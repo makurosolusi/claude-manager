@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { linkSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { LINKED_OUTSIDE_ERROR } from "../src/claude/settings.read.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
 import { saveState } from "../src/host/host.state.ts";
 import { saveManifest } from "../src/install/install.manifest.ts";
@@ -152,6 +154,20 @@ describe("GET /api/claude/settings", () => {
     ]);
     expect(key(v, "language").value).toBe("fr");
     expect(v.warnings.some((w) => w.includes("older local settings"))).toBe(true);
+  });
+
+  test("a settings file symlinked or hard linked outside its roots is an error row and is never read", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    const outside = put(join(ctx.home, "outside", "s.json"), { model: "leak-model", language: "leak" });
+    mkdirSync(join(cwd, ".claude"), { recursive: true });
+    mkdirSync(ctx.claude, { recursive: true });
+    symlinkSync(outside, join(cwd, ".claude", "settings.local.json"));
+    linkSync(outside, join(ctx.claude, "settings.json"));
+    const v = await view(cwd, db);
+    for (const scope of ["user", "local"]) {
+      expect(v.sources.find((s) => s.scope === scope)).toMatchObject({ error: LINKED_OUTSIDE_ERROR, raw: null });
+    }
+    expect(JSON.stringify(v)).not.toContain("leak");
   });
 
   test("HOME is never a project; a broken state.json drops the managers instead of failing", async () => {

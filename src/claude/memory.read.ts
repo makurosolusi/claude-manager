@@ -7,7 +7,7 @@ import type { MdEntry } from "../server/claude.types.ts";
 import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
 import { maskText } from "./secret.mask.ts";
-import { countLines, FileTooLargeError, isUserDotfileLink, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
+import { countLines, FileTooLargeError, isHardLinked, isUserDotfileLink, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
 
 // CLAUDE.md files, rules, imports and auto memory Claude Code loads, in load order (PLAN/17 §2, §5, §8). Paths are
 // derived here from the cwd and HOME only, never from browser input.
@@ -38,14 +38,20 @@ const kids = (dir: string) => readdir(dir).then((n) => n.sort(), () => [] as str
 /** Flag on a canonical file whose real path is outside the allowed roots: listed, never read or served. */
 export const OUTSIDE_FLAG = "outside-project";
 
+/** Claude Code config files by name, wherever they live: never served (their values are host control and secrets). */
+const CONFIG_NAME_RE = /^(?:settings(?:\.local)?\.json|managed-settings.*|\.claude\.json|\.mcp\.json)$/;
+
 /**
- * True when the page may read `path`: neither it nor its real path is a secret (isSecretPath) or a dotfile by name, and
- * the real path is under one of `roots`. This is what stops `@~/.netrc` and symlinks out of the project.
+ * True when the page may read `path`: neither it nor its real path is a secret (isSecretPath), a dotfile or a config file
+ * by name; a real path under claudeDir() is markdown (so settings, history.jsonl and transcripts stay on the server); it
+ * has one hard link; and it is under one of `roots`. This is what stops `@~/.netrc`, `@~/.claude/settings.json` and links.
  */
 export function readableFile(path: string, roots: string[]): boolean {
   try {
     const real = realPathOf(path);
-    if ([path, real].some((p) => isSecretPath(p) || basename(p).startsWith("."))) return false;
+    if ([path, real].some((p) => isSecretPath(p) || basename(p).startsWith(".") || CONFIG_NAME_RE.test(basename(p)))) return false;
+    if (!real.endsWith(".md") && isWithin(claudeDir(), real)) return false;
+    if (isHardLinked(real)) return false;
     return roots.some((r) => isWithin(r, real)) || isUserDotfileLink(path);
   } catch (err) {
     // A link loop or unreadable path can't be checked, so it is not read; the listing goes on without it.

@@ -5,7 +5,8 @@ import { settingsFiles, writablePath, type SettingsFile } from "./claude.paths.t
 import { maskDeep, maskText } from "./secret.mask.ts";
 import { coveredBy, EDITABLE_KEYS, editableKind, NON_MERGING_KEYS, ownedKeys } from "./settings.keys.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
-import { etagOf, readTextCapped } from "./text.file.ts";
+import { assertWritablePath, etagOf, isHardLinked, readTextCapped } from "./text.file.ts";
+import { CliError } from "../cli.error.ts";
 
 // Settings files and the effective merge for one project (PLAN/17 §5). An approximation: `/status` in a session is
 // authoritative, and `--settings` and env vars aren't visible here.
@@ -20,7 +21,27 @@ const WRITABLE_SCOPES: readonly WritableScope[] = ["user", "project", "local"];
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Reads every settings file for `cwd`, lowest precedence first. A missing file is a row; an unreadable, oversized or broken one is an error row. */
+/** Error row text for a settings file whose real path is outside its write roots (or a hard link); nothing of it is read. */
+export const LINKED_OUTSIDE_ERROR = "this file is a link to somewhere else";
+
+/**
+ * True when `path` resolves outside the roots a write to it would accept (assertWritablePath), or is hard linked. Managed
+ * files are not checked: they are admin-owned and their keys must keep locking the page.
+ */
+function linkedOutside(path: string): boolean {
+  try {
+    assertWritablePath(path);
+  } catch (err) {
+    if (err instanceof CliError) return true;
+    throw err;
+  }
+  return isHardLinked(path);
+}
+
+/**
+ * Reads every settings file for `cwd`, lowest precedence first. A missing file is a row; an unreadable, oversized or
+ * broken one is an error row; one linked outside its roots is an error row with nothing read.
+ */
 export async function readSources(cwd: string | null, opts: ReadOpts = {}): Promise<LoadedSource[]> {
   return Promise.all(
     settingsFiles(cwd, opts.managed).map(async (file): Promise<LoadedSource> => {
@@ -28,6 +49,9 @@ export async function readSources(cwd: string | null, opts: ReadOpts = {}): Prom
       const row = { scope: file.scope, path: file.path, readOnly };
       let text: string | undefined;
       try {
+        if (file.scope !== "managed" && linkedOutside(file.path)) {
+          return { file, parsed: null, source: { ...row, exists: true, etag: "none", error: LINKED_OUTSIDE_ERROR, raw: null } };
+        }
         text = await readTextCapped(file.path, MAX_SETTINGS_BYTES);
       } catch (err) {
         return { file, parsed: null, source: { ...row, exists: true, etag: "none", error: `read ${file.path}: ${msg(err)}`, raw: null } };

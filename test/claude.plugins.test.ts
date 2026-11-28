@@ -264,6 +264,35 @@ describe("plugin actions", () => {
     expect(((await (await get(mod)).json()) as { busy: unknown }).busy).toBeNull();
   });
 
+  test("GETs during an action share one list; after it one fresh list, which an older list's finish never drops", async () => {
+    const gates: { verb: string; open: () => void }[] = [];
+    const open = (verb: string) => gates.find((g) => g.verb === verb)!.open();
+    const f = fake();
+    const inner = f.deps.runner;
+    f.deps.runner = async (argv, o) => {
+      await new Promise<void>((r) => gates.push({ verb: argv[2]!, open: r }));
+      return inner(argv, o);
+    };
+    const svc = makePluginService(f.deps);
+    const first = svc.list();
+    const action = svc.act({ action: "enable", id: ID, scope: "user", cwd: null });
+    await Bun.sleep(10);
+    const during = [svc.list(), svc.list(true)];
+    open("enable"); // the action finishes while the first list is still running
+    await action;
+    const after = [svc.list(), svc.list()];
+    await Bun.sleep(10);
+    expect(gates.map((g) => g.verb).sort()).toEqual(["enable", "list", "list"]);
+    open("list"); // the first list finishes: its finally must not clear the newer in-flight list
+    await Promise.all([first, ...during]);
+    const third = svc.list();
+    await Bun.sleep(10);
+    expect(gates).toHaveLength(3); // first list, the action, one post-action list
+    for (const g of gates) g.open();
+    await Promise.all([...after, third]);
+    expect(f.calls.filter((c) => c.argv[2] === "list")).toHaveLength(2);
+  });
+
   test("the config lock is released when the runner throws", async () => {
     const f = fake();
     f.deps.runner = async () => { throw new Error("boom"); };

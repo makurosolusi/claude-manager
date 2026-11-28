@@ -5,7 +5,7 @@ import type { ClaudeProject, FileView, MdEntry } from "../server/claude.types.ts
 import { enabledPluginRoots, listCommands, listSkills } from "./md.catalog.ts";
 import { canonicalMemoryPaths, listMemoryFiles, MAX_MD_VIEW_BYTES, OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
 import { SECRET_REASON } from "./memory.write.ts";
-import { maskText } from "./secret.mask.ts";
+import { maskDeep, maskText } from "./secret.mask.ts";
 import { etagOf, readTextCapped } from "./text.file.ts";
 
 // Opaque id -> file. The browser never sends a path: every request re-lists the memory, skill and command catalogs for the
@@ -37,10 +37,25 @@ export async function resolveFile(project: ClaudeProject | null, id: string): Pr
   return undefined;
 }
 
-/** The masked text of a resolved file with its etag; `editable` only for a canonical file that needed no masking. */
+/** A JSON object or array in `raw`, else undefined (prose, or not JSON). */
+function jsonOf(raw: string | undefined): object | undefined {
+  try {
+    const v: unknown = JSON.parse(raw ?? "");
+    return typeof v === "object" && v !== null ? v : undefined;
+  } catch {
+    return undefined; // not JSON: the caller masks it as prose
+  }
+}
+
+/**
+ * The masked text of a resolved file with its etag; `editable` only for a canonical file that needed no masking. JSON
+ * (an `@package.json` import) goes through maskDeep, which catches the short key-named secrets prose masking lets by, and
+ * is always shown masked and read-only.
+ */
 export async function fileView(file: ResolvedFile): Promise<FileView> {
   const raw = await readTextCapped(file.path, MAX_MD_VIEW_BYTES);
-  const { text, masked } = maskText(raw ?? "", { prose: true });
+  const json = jsonOf(raw);
+  const { text, masked } = json ? { text: `${JSON.stringify(maskDeep(json), null, 2)}\n`, masked: true } : maskText(raw ?? "", { prose: true });
   const editable = file.canonical && !masked;
   return { id: file.entry.id, text, etag: etagOf(raw), editable, masked, reason: masked ? SECRET_REASON : file.canonical ? null : VIEW_ONLY_REASON };
 }

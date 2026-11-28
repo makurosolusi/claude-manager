@@ -1,6 +1,6 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { frontmatterMap } from "../agents/agent.frontmatter.ts";
 import { claudeDir } from "../app.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
@@ -9,7 +9,7 @@ import { MAX_ANCESTOR_LEVELS, localSettingsPath, projectSettingsPath, userSettin
 import { OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
 import { maskText } from "./secret.mask.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
-import { countLines, readTextCapped } from "./text.file.ts";
+import { countLines, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
 
 // Skills and commands Claude Code would load (PLAN/17 §2, §5): user, project (cwd and parents up to the repo root) and
 // enabled plugins. View-only entries; the only write is skillOverrides (claude.ext.api.ts).
@@ -62,9 +62,25 @@ export async function enabledPluginRoots(project: ClaudeProject | null): Promise
     if (!enabled.get(id) || out.length >= MAX_PLUGINS) continue;
     const entries = (Array.isArray(v) ? v : [v]).filter(isObj).filter((e) => typeof e.installPath === "string");
     const fit = entries.find((e) => e.scope === "user" || (project && e.projectPath === project.root)) ?? entries[0];
-    if (fit) out.push({ id, name: id.split("@")[0]!, installPath: fit.installPath as string });
+    if (!fit) continue;
+    const installPath = fit.installPath as string;
+    if (!insidePluginsRoot(installPath)) {
+      console.warn(`dashboard: claude plugins: ${id} has an installPath outside the plugins dir; ignored`);
+      continue;
+    }
+    out.push({ id, name: id.split("@")[0]!, installPath });
   }
   return out;
+}
+
+/** installPath becomes a read root, so it must really be under pluginsRoot() (`"/"` or a link out would serve anything). */
+function insidePluginsRoot(installPath: string): boolean {
+  try {
+    return isAbsolute(installPath) && isWithin(pluginsRoot(), realPathOf(installPath));
+  } catch (err) {
+    if (err instanceof Error) return false; // a link loop or unreadable path can't be checked, so it is not a root
+    throw err;
+  }
 }
 
 const display = (p: string) => (p.startsWith(`${home()}/`) ? `~${p.slice(home().length)}` : p);

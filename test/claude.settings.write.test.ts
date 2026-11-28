@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PARSE_ERROR_HINT, patchSettingsFile } from "../src/claude/settings.write.ts";
-import { backupFile, etagOf, MAX_FILE_BACKUPS, writeTextAtomic } from "../src/claude/text.file.ts";
+import { backupFile, etagOf, LINK_OUTSIDE_MESSAGE, MAX_FILE_BACKUPS, writeTextAtomic } from "../src/claude/text.file.ts";
 import { saveManifest } from "../src/install/install.manifest.ts";
 import { makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
 import type { SettingsView } from "../src/server/claude.types.ts";
@@ -179,6 +179,20 @@ describe("text.file and settings.write mechanics", () => {
     expect(mine).toHaveLength(MAX_FILE_BACKUPS);
     expect(backups()).toContain("0000-old-other.json");
     expect(await backupFile(join(ctx.home, "missing.json"), "x.json")).toBeUndefined();
+  });
+
+  test("a settings file linked outside is refused (409) before it is read or parsed", async () => {
+    const { cwd } = makeProject(ctx.home);
+    const broken = "{ broken";
+    const outside = put(join(ctx.home, "outside", "s.json"), broken);
+    mkdirSync(join(cwd, ".claude"), { recursive: true });
+    const link = join(cwd, ".claude", "settings.local.json");
+    symlinkSync(outside, link);
+    // The etag matches, so before the fix this got as far as parsing and answered the parse hint.
+    const err = (await patchSettingsFile(link, etagOf(broken), () => {}).catch((e: unknown) => e)) as Error;
+    expect(err.message).toBe(LINK_OUTSIDE_MESSAGE);
+    expect(err.message).not.toContain(PARSE_ERROR_HINT);
+    expect(readFileSync(outside, "utf8")).toBe(broken);
   });
 
   test("writeTextAtomic creates missing dirs and leaves no tmp file", async () => {

@@ -4,7 +4,7 @@ import { StaleConfigError, withConfigLock } from "../config/config.apply.ts";
 import { parseSettings } from "../install/install.target.ts";
 import type { WritableScope } from "../server/claude.types.ts";
 import { maskText } from "./secret.mask.ts";
-import { backupFile, backupSuffixFor, etagOf, readTextCapped, writeTextAtomic } from "./text.file.ts";
+import { assertWritablePath, backupFile,backupSuffixFor, etagOf, readTextCapped, writeTextAtomic } from "./text.file.ts";
 
 // The one writer for Claude Code settings files (PLAN/17 §6 write mechanics). Refusals (managed scope, managed lock,
 // claude-manager-owned keys and hooks) are the caller's job, via settings.keys.ts / hooks.read.ts, inside `mutate`.
@@ -35,7 +35,7 @@ export const PARSE_ERROR_HINT = "couldn't parse this file (it may be mid-write b
 export interface PatchResult { etag: string; backup: string | undefined; changed: boolean }
 
 /**
- * Under the config lock: read (1 MiB cap, 413), compare the etag (412), parse (409 PARSE_ERROR_HINT, never repaired),
+ * Under the config lock: refuse a target linked outside the roots (409, nothing read), read (1 MiB cap, 413), compare the etag (412), parse (409 PARSE_ERROR_HINT, never repaired),
  * run `mutate` on the parsed object (it may throw a CliError to refuse), and when anything changed back up the old bytes
  * (suffix per real file) and write atomically with the file's own indent, line endings and a trailing newline. JSON.parse keeps key order, so unknown keys and
  * their order survive. A missing file has etag "none" and is created.
@@ -47,6 +47,8 @@ export function patchSettingsFile(
   opts: { scope?: WritableScope } = {},
 ): Promise<PatchResult> {
   return withConfigLock(async () => {
+    // 409 before anything is read: a settings file linked outside the roots is never parsed or quoted in an error.
+    assertWritablePath(path);
     const before = await readTextCapped(path, MAX_SETTINGS_BYTES);
     const etag = etagOf(before);
     if (etag !== expectedEtag) throw new StaleSettingsError(path);

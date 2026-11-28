@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { chmod, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
@@ -68,13 +68,23 @@ export function isWithin(root: string, p: string): boolean {
   return !rel.startsWith("..") && !isAbsolute(rel);
 }
 
+/**
+ * True when `path` is a file with more than one hard link. Its other names can be anywhere, so reads treat it as outside
+ * the roots; writes are safe anyway (tmp file plus rename replaces this name only).
+ */
+export const isHardLinked = (path: string): boolean => {
+  const s = statSync(path, { throwIfNoEntry: false });
+  return s !== undefined && s.isFile() && s.nlink > 1;
+};
+
 /** User-scope files in claudeDir() that people commonly symlink into a dotfiles repo. */
 const USER_DOTFILES = ["settings.json", "settings.local.json", "CLAUDE.md"];
 
 /**
  * True for a user-scope file (literal path directly in claudeDir()) that is a symlink to a same-named, non-secret file under
- * HOME: the dotfiles-repo setup. Project-scope links never qualify; agents cannot create such links (policy treats `ln` and
- * `.claude` paths as host control).
+ * HOME: the dotfiles-repo setup. Project-scope links never qualify. Nothing here tells a link the owner made from one an
+ * agent made: that is the policy's shell floor for `.claude` paths (`namesClaudeDir` / `namesClaudeConfig` in
+ * src/policy/policy.bash.claudecfg.ts, `~/.claude` paths included) plus the edit floor for files under the dir.
  */
 export function isUserDotfileLink(path: string): boolean {
   if (dirname(path) !== claudeDir() || !USER_DOTFILES.includes(basename(path))) return false;

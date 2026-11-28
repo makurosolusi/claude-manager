@@ -1,5 +1,22 @@
 import { MASKED } from "../server/claude.types.ts";
-import { FLAG_RE, FLAG_VALUE_OK_RE, FLAG_VALUE_PLACEHOLDER_RE, HEX_RE, PEM_RE, QUERY_RE, RUN_RE, VALUE_RE } from "./secret.patterns.ts";
+import {
+  AWS_CONTEXT_RE,
+  AWS_SECRET_RE,
+  BASIC_WORD_RE,
+  FLAG_RE,
+  FLAG_VALUE_OK_RE,
+  FLAG_VALUE_PLACEHOLDER_RE,
+  HEX_RE,
+  KV_RE,
+  KV_VALUE_OK_RE,
+  MYSQL_P_RE,
+  PEM_RE,
+  PROSE_WORD_RE,
+  QUERY_RE,
+  RUN_RE,
+  USERPASS_RE,
+  VALUE_RE,
+} from "./secret.patterns.ts";
 
 // The only path from any settings value or text file to the browser (PLAN/17 §5). Fails safe: a false positive only hides
 // a harmless value; a false negative leaks a secret.
@@ -16,8 +33,8 @@ const SHORT_NUMBER_RE = /^\d{1,6}$/;
 /** In prose `https://user:pass@host` is the usual way to write "a URL with credentials", not a credential. */
 const PLACEHOLDER_USERINFO_RE = /^:\/\/(?:user(?:name)?|name):(?:pass(?:word|wd)?|<[^>]*>|x+|\*+|\$\{[^}]*\})@$/i;
 /** In prose "a Bearer header" is a phrase; a real bearer token is a long run. */
-const SHORT_BEARER_RE = /^[Bb]earer\s+\S{1,15}$/;
-const proseOk = (m: string): boolean => PLACEHOLDER_USERINFO_RE.test(m) || SHORT_BEARER_RE.test(m);
+const SHORT_BEARER_RE = /^[Bb]earer\s+\S{1,7}$/;
+const proseOk = (m: string): boolean => PLACEHOLDER_USERINFO_RE.test(m) || SHORT_BEARER_RE.test(m) || BASIC_WORD_RE.test(m);
 /** A lowercase 40 (git sha-1) or 64 (sha-256) hex run; a hash only when the context says so (see `hashContext`). UUIDs never reach MIN_RUN (dashes). */
 const HASH_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /** Text just before a hex run that marks it as a hash: `commit x`, `sha256: x`, `hash x`, `pkg@x`, `#x`, with optional quote or paren. */
@@ -31,6 +48,20 @@ const GRAPH_RE = /^[\s*|\\/]*$/;
  * ponytail: a real key split by `/` into short pieces slips through.
  */
 const mixed = (s: string) => /\d/.test(s) && /[A-Z]/.test(s) && /[a-z]/.test(s);
+
+/**
+ * True when a `key: value` value is not a credential. Settings mode keeps only counts, flag words and `${VAR}`.
+ * Prose also keeps placeholders, a short value, and an unquoted plain English word ("Authentication: see below");
+ * a quoted value is an explicit assignment, so it is masked from 6 chars.
+ * ponytail: prose `password: correcthorse` (one lowercase word) reads as English and slips through.
+ */
+function kvOk(v: string, prose: boolean): boolean {
+  if (v.includes(MASKED) || KV_VALUE_OK_RE.test(v)) return true;
+  if (!prose || FLAG_VALUE_PLACEHOLDER_RE.test(v)) return prose;
+  if (/^["']/.test(v)) return v.length - 2 < 6;
+  const bare = v.replace(/^(?:Basic|Bearer|Token|Digest)[ \t]+/i, "");
+  return bare.length < 6 || PROSE_WORD_RE.test(bare);
+}
 
 /** True when the hex run at `at` sits next to a hash marker, in a hash-ish fence, or at the start of a git-log-like line. */
 function hashContext(text: string, at: number, len: number): boolean {
@@ -62,6 +93,13 @@ export function maskText(text: string, opts: { prose?: boolean } = {}): { text: 
     .replace(PEM_RE, hit)
     .replace(VALUE_RE, (m) => (opts.prose && proseOk(m) ? m : hit()))
     .replace(FLAG_RE, (m, name: string, value: string) => (flagOk(value) ? m : `${name}${hit()}`))
+    .replace(KV_RE, (m, head: string, value: string) => (kvOk(value, opts.prose === true) ? m : `${head}${hit()}`))
+    .replace(USERPASS_RE, (m, head: string, value: string) => (flagOk(value) ? m : `${head}${hit()}`))
+    .replace(MYSQL_P_RE, (m, head: string, value: string) => (flagOk(value) ? m : `${head}${hit()}`))
+    .replace(AWS_SECRET_RE, (m, off: number, all: string) => {
+      const before = all.slice(Math.max(all.lastIndexOf("\n", off - 1) + 1, off - 60), off);
+      return AWS_CONTEXT_RE.test(before) && mixed(m) ? hit() : m;
+    })
     .replace(HEX_RE, (m, off: number, all: string) => (opts.prose && HASH_RE.test(m) && hashContext(all, off, m.length) ? m : hit()))
     .replace(QUERY_RE, hit)
     .replace(RUN_RE, (m) => (mixed(m) ? hit() : m));

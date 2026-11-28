@@ -143,7 +143,7 @@ export interface ActionOutcome { outcome: "ok"; message: string }
 /** The plugin service; deps are injectable so tests never run the real `claude`. */
 export function makePluginService(deps: PluginDeps = defaultDeps()) {
   let cache: { at: number; ttl: number; view: PluginsResponse } | null = null;
-  let inflight: Promise<PluginsResponse> | null = null;
+  let inflight: { p: Promise<PluginsResponse>; gen: number } | null = null;
   let gen = 0; // bumped by every action so a list that started before it never fills the cache
   let busy: { action: PluginVerb; id: string } | null = null;
 
@@ -172,8 +172,12 @@ export function makePluginService(deps: PluginDeps = defaultDeps()) {
   /** One spawn at a time: concurrent callers await the same promise. Failures are cached for FAIL_CACHE_MS. */
   function list(refresh = false): Promise<PluginsResponse> {
     if (!refresh && cache && deps.now() - cache.at < cache.ttl) return Promise.resolve(cache.view);
-    inflight ??= load().finally(() => { inflight = null; });
-    return inflight;
+    // A list started before the last action is not joined (its answer predates the action) but is left to finish.
+    if (inflight && inflight.gen === gen) return inflight.p;
+    // Clears only itself, so an older list's `.finally` can never drop a newer in-flight one.
+    const p = load().finally(() => { if (inflight?.p === p) inflight = null; });
+    inflight = { p, gen };
+    return p;
   }
 
   function validate(req: ActionRequest): void {
@@ -217,8 +221,7 @@ export function makePluginService(deps: PluginDeps = defaultDeps()) {
     } finally {
       busy = null;
       cache = null;
-      inflight = null;
-      gen++;
+      gen++; // an in-flight list can no longer fill the cache or be joined; it is not dropped here (see list)
     }
   }
 
