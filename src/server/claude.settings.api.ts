@@ -4,14 +4,14 @@ import { writablePath } from "../claude/claude.paths.ts";
 import { knownProjects, projectParam } from "../claude/claude.projects.ts";
 import { listHooks, ownedGroups, removeHook } from "../claude/hooks.read.ts";
 import { assertWritableKey, ownedKeys, validateKeyValue } from "../claude/settings.keys.ts";
-import { managedKeysOf, type ReadOpts, readSettingsView, readSources } from "../claude/settings.read.ts";
+import { managedKeysOf, type ReadOpts, readSettingsView, readSources, writableEtags } from "../claude/settings.read.ts";
 import { patchSettingsFile } from "../claude/settings.write.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import type { ApiModule } from "./api.routes.ts";
 import type { ClaudeProject, HookRow, WritableScope } from "./claude.types.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
-import { checkWrite, MAX_BODY_BYTES } from "./write.guard.ts";
+import { checkWrite, MAX_BODY_BYTES, readCapped } from "./write.guard.ts";
 
 // /api/claude/{projects,settings,hooks} (PLAN/17 §4). Reads work read-only and with the host down; writes need the guard.
 
@@ -41,9 +41,7 @@ function scopePath(scope: unknown, project: ClaudeProject | null): { scope: Writ
 
 async function hooksView(project: ClaudeProject | null, opts: ReadOpts): Promise<HooksView> {
   const [sources, manifest] = await Promise.all([readSources(project?.cwd ?? null, opts), loadManifest()]);
-  const etags: HooksView["etags"] = {};
-  for (const s of sources) if (s.file.scope !== "managed" && !s.file.legacy) etags[s.file.scope] = s.source.etag;
-  return { hooks: listHooks(sources, manifest), etags };
+  return { hooks: listHooks(sources, manifest), etags: writableEtags(sources, project?.root ?? null) };
 }
 
 async function patchSettings(body: unknown, ifMatch: string, project: ClaudeProject | null, opts: ReadOpts): Promise<Response> {
@@ -61,12 +59,12 @@ async function patchSettings(body: unknown, ifMatch: string, project: ClaudeProj
   return Response.json(await readSettingsView(project, opts));
 }
 
-/** The write guard doesn't read a DELETE body, so it is read here, capped like every other body. */
+/** The write guard doesn't read a DELETE body, so it is read here with the guard's byte cap (stops reading past it). */
 async function deleteBody(req: Request): Promise<unknown> {
-  const text = await req.text();
-  if (text.length > MAX_BODY_BYTES) throw new HttpError(HTTP_TOO_LARGE, `body exceeds ${MAX_BODY_BYTES} bytes`);
+  const bytes = await readCapped(req);
+  if (!bytes) throw new HttpError(HTTP_TOO_LARGE, `body exceeds ${MAX_BODY_BYTES} bytes`);
   try {
-    return JSON.parse(text);
+    return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     throw bad("invalid JSON body"); // the parse error says nothing more useful than this
   }

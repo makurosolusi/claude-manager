@@ -12,12 +12,14 @@ export interface ClaudeProject { cwd: string; path_display: string; name: string
 export interface SettingsSource { scope: ClaudeScope; path: string; exists: boolean; etag: string /* sha256 of raw text, "none" when missing */;
   error: string | null; readOnly: boolean; raw: unknown /* parsed and masked; null on error */ }
 /** One effective key after the merge, with the scopes it overrides. */
-export interface EffectiveKey { key: string /* dot path */; value: unknown /* masked */; source: ClaudeScope;
+export interface EffectiveKey { key: string /* dot path */; value: unknown /* masked */; source: ClaudeScope | null /* null: unset */;
   overridden: { scope: ClaudeScope; value: unknown }[]; editable: EditableKind | null; lockedBy: "managed" | "claude-manager" | null }
 /** How an allowlisted key is edited in the UI and validated on the server. */
 export type EditableKind = { type: "bool" } | { type: "enum"; values: string[] } | { type: "string"; max: number } | { type: "int"; min: number; max: number };
 /** GET/PATCH /api/claude/settings answer. */
-export interface SettingsView { project: string | null; sources: SettingsSource[]; effective: EffectiveKey[]; warnings: string[] }
+export interface SettingsView { project: string | null; sources: SettingsSource[]; effective: EffectiveKey[]; warnings: string[];
+  /** ETag of the exact file the server writes per scope; `sources` may list a read-only legacy file first. */
+  writableEtags?: Partial<Record<WritableScope, string>> }
 /** A markdown file Claude Code loads: skill, command, CLAUDE.md, rule, import or memory. */
 export interface MdEntry { id: string /* sha256(path).slice(0,16) */; kind: "skill" | "command" | "claude-md" | "rule" | "import" | "memory";
   name: string; scope: ClaudeScope | "plugin" | "ancestor"; plugin?: string; path_display: string; bytes: number;
@@ -32,7 +34,7 @@ export interface McpView { servers: McpServer[]; etag: string; warnings: string[
 export interface HookRow { event: string; matcher: string | null; type: string; summary: string /* masked command, url or tool */;
   scope: ClaudeScope | "plugin"; plugin?: string; group: number; index: number; ours: boolean; removable: boolean }
 /** One installed plugin from `claude plugin list --json`. */
-export interface PluginRow { id: string; version: string; scope: string; enabled: boolean; errors: string[]; notes: string[]; mcp: string[] }
+export interface PluginRow { id: string; version: string; scope: string; enabled: boolean; errors: string[]; notes: string[]; mcp: string[]; projectPath: string | null }
 /** GET /api/claude/plugins answer. */
 export interface PluginsView { cli: "ok" | "missing" | "failed"; installed: PluginRow[]; available: { id: string; marketplace: string; description: string | null; version: string | null }[];
   marketplaces: { name: string; source: unknown /* masked */ }[]; cachedAt: string | null }

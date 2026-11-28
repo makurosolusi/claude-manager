@@ -26,7 +26,8 @@ async function readFileView(db: Database, url: URL): Promise<Response> {
   const id = url.searchParams.get("id") ?? "";
   if (!ID_RE.test(id)) return fail(STATUS.badRequest, "id: expected a 16-character file id from a list");
   const file = await resolveFile(project, id);
-  return file ? Response.json(await fileView(file)) : fail(STATUS.notFound, "unknown file id for this project");
+  // A listed file outside the project, claudeDir and plugin roots (a symlink out) is not served: same 404 as unknown.
+  return file?.servable ? Response.json(await fileView(file)) : fail(STATUS.notFound, "unknown file id for this project");
 }
 
 /** `{ id, text }` from the PUT body, or a 400 message. */
@@ -45,7 +46,7 @@ async function putMemory(req: Request, db: Database, body: unknown): Promise<Res
   const file = await resolveFile(projectParam(db, new URL(req.url)), parsed.id);
   if (!file) return fail(STATUS.notFound, "unknown file id for this project");
   if (!file.canonical) throw new CliError(NOT_CANONICAL, 1, "conflict");
-  await writeMemoryFile(file.path, ifMatch, parsed.text, `${file.entry.scope}-${file.entry.name}`);
+  await writeMemoryFile(file.path, ifMatch, parsed.text, file.entry.scope);
   return Response.json(await fileView(file));
 }
 

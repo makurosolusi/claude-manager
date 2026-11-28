@@ -53,8 +53,8 @@ async function readSkills(project: ClaudeProject | null): Promise<Response> {
   return Response.json(rows, { headers: { etag: await etagFor(defaultPath(project)) } });
 }
 
-async function readMcpView(project: ClaudeProject | null): Promise<Response> {
-  const view: McpView = { ...(await readMcp(project)), etag: await etagFor(defaultPath(project)) };
+async function readMcpView(project: ClaudeProject | null, opts: ReadOpts = {}): Promise<Response> {
+  const view: McpView = { ...(await readMcp(project, opts)), etag: await etagFor(defaultPath(project)) };
   return Response.json(view);
 }
 
@@ -94,7 +94,7 @@ async function putProjectServer(body: unknown, project: ClaudeProject | null, if
     obj.enabledMcpjsonServers = on;
     obj.disabledMcpjsonServers = off;
   }, { scope: "local" });
-  return readMcpView(project);
+  return readMcpView(project, opts);
 }
 
 const WRITES: Record<string, (b: unknown, p: ClaudeProject | null, m: string, o: ReadOpts) => Promise<Response>> = { [OVERRIDE]: putOverride, [MCP_TOGGLE]: putProjectServer };
@@ -106,7 +106,7 @@ export function makeClaudeExtModule(opts: ReadOpts = {}): ApiModule {
     isWrite: (m, p) => m === "PUT" && trim(p) in WRITES,
     read(db: Database, url: URL) {
       const path = trim(url.pathname);
-      const view = { [SKILLS]: readSkills, [COMMANDS]: async (p: ClaudeProject | null) => Response.json(await listCommands(p)), [MCP]: readMcpView }[path];
+      const view = { [SKILLS]: readSkills, [COMMANDS]: async (p: ClaudeProject | null) => Response.json(await listCommands(p)), [MCP]: (p: ClaudeProject | null) => readMcpView(p, opts) }[path];
       if (!view) return undefined;
       return (async () => view(projectParam(db, url)))().catch((err) => errorResponse(err, `GET ${path}`));
     },

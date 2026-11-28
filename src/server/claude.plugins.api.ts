@@ -5,11 +5,13 @@ import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, STATUS, trim } from "./policy.api.ts";
 import { checkWrite } from "./write.guard.ts";
 
-// Claude plugins (v0.8.0): GET lists installed and available plugins, POST runs one `claude plugin` verb (PLAN/17 §4).
+// Claude plugins (v0.8.0): GET lists installed and available plugins, POST /action runs one `claude plugin` verb, POST /refresh re-lists past the cache (PLAN/17 §4).
 // Reads work in read-only mode; the action goes through the write guard first.
 
 const PLUGINS_PATH = "/api/claude/plugins";
 const ACTION_PATH = `${PLUGINS_PATH}/action`;
+const REFRESH_PATH = `${PLUGINS_PATH}/refresh`;
+const WRITE_PATHS = [ACTION_PATH, REFRESH_PATH];
 const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
 
 function failure(err: unknown, what: string): Response {
@@ -20,23 +22,29 @@ function failure(err: unknown, what: string): Response {
 /** The module, with the plugin service injectable for tests. */
 export function makeClaudePluginsModule(service: PluginService): ApiModule {
   return {
-    matches: (p) => [PLUGINS_PATH, ACTION_PATH].includes(trim(p)),
-    isWrite: (m, p) => m === "POST" && trim(p) === ACTION_PATH,
+    matches: (p) => [PLUGINS_PATH, ACTION_PATH, REFRESH_PATH].includes(trim(p)),
+    isWrite: (m, p) => m === "POST" && WRITE_PATHS.includes(trim(p)),
+    // `read` gets no request, so no token can be checked: GET never forces a spawn (`?refresh=1` is ignored). Fresh data comes from the action answer.
     read(_db, url) {
       if (trim(url.pathname) !== PLUGINS_PATH) return undefined;
-      return service.list(url.searchParams.get("refresh") === "1").then((view) => Response.json(view), (err) => failure(err, `GET ${PLUGINS_PATH}`));
+      return service.list().then((view) => Response.json({ ...view, busy: service.busy() }), (err) => failure(err, `GET ${PLUGINS_PATH}`));
     },
     async write(req: Request, db: Database, pathname, session, port) {
-      const checked = await checkWrite(req, { ...session, port, isWriteRoute: trim(pathname) === ACTION_PATH });
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: WRITE_PATHS.includes(trim(pathname)) });
       if (!checked.ok) return checked.res;
+      if (trim(pathname) === REFRESH_PATH) {
+        // A token-checked spawn on demand: GET never forces one. The shared in-flight list means a double click is one spawn.
+        return service.list(true).then((view) => Response.json({ ...view, busy: service.busy() }), (err) => failure(err, `POST ${REFRESH_PATH}`));
+      }
       const body = obj(checked.body);
       try {
         const project = projectParam(db, new URL(req.url));
         const outcome = await service.act({
           action: body.action as never, id: String(body.id ?? ""), scope: body.scope as never,
           confirm: body.confirm === true, cwd: project?.root ?? null,
+          ...(typeof body.projectPath === "string" ? { projectPath: body.projectPath } : {}), // only selects among listed rows
         });
-        return Response.json({ ...outcome, view: await service.list(true) }, { status: STATUS.ok });
+        return Response.json({ ...outcome, view: { ...(await service.list(true)), busy: null } }, { status: STATUS.ok });
       } catch (err) {
         return failure(err, `POST ${ACTION_PATH}`);
       }
