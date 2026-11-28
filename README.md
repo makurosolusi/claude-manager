@@ -140,6 +140,25 @@ Presets are `strict`, `balanced` (recommended) and `autonomous`. Each decides, p
 - one of your own `ask` rules in settings matches, because Claude Code still prompts after a hook allow;
 - Claude Code's built-in protections apply, such as protected paths and some MCP tools that require interaction.
 
+#### Sleep mode
+
+While you sleep, the manager keeps working without waiting on you. It decides what it can, queues what only you may do (push, publish, deploy, recursive delete), and writes a private report you read in the morning.
+
+```bash
+claude-manager sleep on --until 07:00 --yes   # one project (default: the current git root); --max-continues N sets extra turns (default 10)
+claude-manager sleep status                   # state, counts and sessions
+claude-manager sleep report [--last]          # the night report
+claude-manager sleep off                      # wake up and restore settings.json
+```
+
+Requirements: the Strict or Balanced preset, escalate on, a user-scope policy and Claude Code 2.1.319 or later. `until` must be 10 minutes to 24 hours ahead. The dashboard has the same switch on the Policy page and ends sleep at the wake time; without a dashboard, run `sleep off`.
+
+While sleep is on, `permissions.denyInsteadOfPrompting` is set in `~/.claude/settings.json`, so every Claude Code session on the machine gets a denial instead of a permission prompt, not only the sleep project. A Stop hook keeps the manager working for up to N extra turns per session, and its messages are stored in `~/.claude-manager/sleep/` (last 5 nights, never in the database or audit log).
+
+Limits. The manager only delegates, so how much work is done overnight depends on what the workers' permissions allow. Prompts that can still hang a session: workspace trust for a folder not trusted before, MCP re-authentication, usage-limit waits, and the machine going to sleep.
+
+Sleep never loosens a main-session rule you set yourself. Your deny and ask overrides on main stay, and running tests is not loosened either. The manager may edit and commit in the project. An edited build script, test or git hook could still run commands indirectly, so review the night's commits when you wake. A worker started as its own `claude` process inside the project counts as a main session. Only the 5 most recent sleeps' reports are kept.
+
 ### Analytics
 
 ```bash
@@ -195,7 +214,7 @@ Start it with `claude-manager dashboard`. It serves a single page app with these
   - **Hide**: select one project, several, or a whole folder and hide them. They leave this page only, and their data is kept. An Undo notice follows, and the Hidden (N) view lets you unhide them and shows "Hidden via", the entry that hides each project. Hiding is by path prefix, so a folder entry also hides projects added under it later. The dialog lists any extra projects that a parent or `~` entry would hide. Hiding your home folder needs an explicit "I understand", and `/` is refused. Invalid hand-edited entries in `hiddenProjects` are ignored, and "Clean up" removes them.
 - **Roles** (`#/roles`): usage per role and model in one table. A switch picks By role, By model or By tier, and each role links to the Agents page.
 - **Agents** (`#/agents`): every agent (preset, custom and external), grouped by level, with its prompt, tools, install files and state, 30-day usage and warnings. A hierarchy panel shows You, the main agent and the Think, Work and Basic tier cards with model, price per MTok and 30-day cost. From here you can create, edit, delete, disable and enable managed agents, and change the model behind a tier. The tier picker shows prices and a 30-day cost estimate, and warns about the affected agents and cross-family changes. Writes need a per-process token and a same-origin request. Every save backs up `config.json` and rolls back if applying fails. Changes apply to new Claude Code sessions. Running sessions reload settings and may switch on their next request, so restart them to be sure.
-- **Permission policy** (`#/policy`, linked from Agents): pick a preset and scope, review the diff, then confirm. A per-role matrix editor changes single cells (edited cells are marked), and the owner floors are shown read-only. An Escalation switch sends worker asks to the manager. When the dashboard runs from source, a banner explains that applying needs the installed binary and the apply controls are disabled; set `CLAUDE_MANAGER_DEV_POLICY=1` to enable them for development. A "Set up policy" banner on Overview, Agents and agent detail stays until a policy is enforced. Agents also gets an "Effective permission" column on wide screens, and agent detail has a Permissions panel.
+- **Permission policy** (`#/policy`, linked from Agents): pick a preset and scope, review the diff, then confirm. A per-role matrix editor changes single cells (edited cells are marked), and the owner floors are shown read-only. An Escalation switch sends worker asks to the manager. When the dashboard runs from source, a banner explains that applying needs the installed binary and the apply controls are disabled; set `CLAUDE_MANAGER_DEV_POLICY=1` to enable them for development. A "Set up policy" banner on Overview, Agents and agent detail stays until a policy is enforced. Agents also gets an "Effective permission" column on wide screens, and agent detail has a Permissions panel. A Sleep panel here turns sleep on and off, and a "While you slept" banner on Overview, Agents and Policy summarizes the night.
 - **Policy audit** (`#/policy/audit`): every allow, ask and deny the hook decided, with filters.
 - **Live** (`#/live`): sessions active in the last 15 minutes, with a context bar and estimated context left (OK, warning or critical). It refreshes when new data is synced.
 - **Session detail** (`#/sessions/<id>`): one session with cost, requests, tokens and context. A summary row lists the models, tools used and cost by role. Tabs hold the Requests table (agent, model, tools, stop reason, context, tokens, cost, with Agent, Model, Stop and Tool filters), a searchable, paginated Agents table, and the Prompts timeline. With `storePromptText` set to `false`, no prompt text is stored.
