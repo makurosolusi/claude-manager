@@ -39,13 +39,13 @@ describe("budget tick", () => {
   test("pushes today's spend per manager (forks are their own record) and the evaluated levels", async () => {
     req("m1", local(29), 10);
     req("fork", local(29), 8);
-    req("outside", local(29), 1);
+    req("outside", local(29), 1); // the owner's own session: never counted
     req("m1", local(28), 50); // yesterday: weekly only
     const r = run({ smart: { budget: { enabled: true, dailyUsd: 20, perManager: { fork: { dailyUsd: 5 } } } } });
     expect(await r.tick).toBeNull();
     expect(r.calls.map((c) => c.verb)).toEqual(["budget.state"]);
     expect(r.state()).toMatchObject({
-      level: "runaway", spentTodayUsd: 19, limitTodayUsd: 20,
+      level: "runaway", spentTodayUsd: 18, limitTodayUsd: 20,
       perManager: { m1: { level: "warn", spentTodayUsd: 10 }, fork: { level: "runaway", spentTodayUsd: 8, limitTodayUsd: 5 } },
     });
   });
@@ -64,6 +64,22 @@ describe("budget tick", () => {
     const r = run({ smart: { budget: { enabled: false, dailyUsd: 20, perManager: {} } } });
     await r.tick;
     expect(r.state()).toMatchObject({ level: "ok", limitTodayUsd: 0 });
+  });
+
+  test("owner-only spend never counts; manager spend (subagent rows keyed to the parent session) does", async () => {
+    req("owner", local(29), 500);
+    req("m1", local(29), 3);
+    db.run("UPDATE requests SET agent_id = 'sub1' WHERE session_id = 'm1'"); // a worker's subagent row
+    const r = run({ smart: { budget: { enabled: true, dailyUsd: 20, weeklyUsd: 100, perManager: {} } } });
+    await r.tick;
+    expect(r.state()).toMatchObject({ level: "ok", spentTodayUsd: 3, perManager: { m1: { spentTodayUsd: 3 } } });
+  });
+
+  test("ids with their own limit count even when absent from the host state", async () => {
+    req("gone", local(29), 6);
+    const r = run({ ids: [], smart: { budget: { enabled: true, dailyUsd: 20, perManager: { gone: { dailyUsd: 10 } } } } });
+    await r.tick;
+    expect(r.state()).toMatchObject({ spentTodayUsd: 6, perManager: { gone: { spentTodayUsd: 6 } } });
   });
 
   test("skipped read-only: no host call", async () => {

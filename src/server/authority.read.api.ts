@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { basename } from "node:path";
+import { dayStart } from "../budget/budget.eval.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { delegatedUses } from "../db/policy.repository.ts";
 import { countGrantsSince } from "../host/approvals.audit.ts";
@@ -18,8 +19,6 @@ import { errorResponse, fail } from "./policy.api.ts";
 export type GrantView = Grant & { managerId: string; project?: string };
 /** Every manager the host knows, by project folder name (the per-manager override list offers all of them). */
 export interface ManagerName { id: string; project: string }
-
-const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).toISOString();
 
 /** Active grants from the host, each with its manager's project folder name (when the manager is still known), and the managers. */
 async function hostGrants(call: HostCaller): Promise<{ grants: GrantView[]; managers: ManagerName[] }> {
@@ -41,7 +40,7 @@ export function hostFailure(err: unknown): Response {
 export async function readAuthority(db: Database, call: HostCaller, at: Date): Promise<Response> {
   try {
     const config = await loadConfig();
-    const since = midnight(at);
+    const since = dayStart(at);
     let host: Awaited<ReturnType<typeof hostGrants>> = { grants: [], managers: [] };
     let hostDown = false;
     try {

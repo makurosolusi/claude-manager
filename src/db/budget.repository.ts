@@ -17,8 +17,3 @@ export function spendBySessions(db: Database, sessionIds: string[], sinceIso: st
   for (const r of rows) out[r.id] = r.usd;
   return out;
 }
-
-/** USD spent by every request (all sessions, subagents included) since `sinceIso` (inclusive), via the `requests_ts` index. */
-export function totalSpend(db: Database, sinceIso: string): number {
-  return db.query<{ usd: number }, { since: string }>("SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM requests WHERE ts >= $since").get({ since: sinceIso })!.usd;
-}

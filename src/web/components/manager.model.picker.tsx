@@ -12,12 +12,12 @@ interface Props {
   onPick: (model: string | null, e: MouseEvent<HTMLButtonElement>) => void;
 }
 
-/** Haiku / Sonnet / Opus / Role default with a cost hint each; applies from the next turn (a terminal manager: on restart). */
+/** Haiku / Sonnet / Opus / Role default with a cost hint each; applies from the next turn (a terminal manager: within a few seconds, the mod pins it on each step). */
 export function ManagerModelPicker({ manager: m, busy, itemClass, onPick }: Props) {
   return (
     <div role="group" aria-label="Model" className="flex flex-col border-t">
       <p className="px-3 pt-2 text-xs font-medium text-muted-foreground">
-        Model <span className="font-normal">· {m.mode === "terminal" ? "applies on restart" : "applies from the next turn"}</span>
+        Model <span className="font-normal">· {m.mode === "terminal" ? "applies within a few seconds" : "applies from the next turn"}</span>
       </p>
       {MODEL_CHOICES.map((c) => {
         const on = isChosen(c, m.model);

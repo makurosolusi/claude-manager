@@ -23,6 +23,7 @@ describe("doctor smart section", () => {
       `ok: claude ${MOD_MIN_CLAUDE_VERSION} supports mods (>= ${MOD_MIN_CLAUDE_VERSION})`,
       "ok: plan guard: on",
       "ok: budget: on, today ok",
+    "ok: Budgets are enforced while the dashboard runs (it refreshes spend every few seconds)",
       "ok: triage: shadow",
       "ok: Plugin security guard not active on this account: claude-manager's mod never registers permission hooks",
     ]);

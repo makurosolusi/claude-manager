@@ -5,8 +5,7 @@ import { openDb } from "../db/db.schema.ts";
 import type { TriageStatsResult } from "../host/host.types.ts";
 import { checkMod, MOD_MIN_CLAUDE_VERSION } from "../mod/mod.install.ts";
 import { claudeVersionAtLeast } from "../policy/policy.hook.ts";
-import { loadState } from "../host/host.state.ts";
-import { budgetSpend } from "./dashboard.budget.tick.ts";
+import { budgetManagerIds, budgetSpend } from "./dashboard.budget.tick.ts";
 import type { RoutingCheck } from "./doctor.routing.ts";
 import { fetchTriageStats } from "./triage.command.ts";
 
@@ -24,7 +23,7 @@ const dbLevel = (config: Partial<Config>, now: Date) => () => {
   const { settings } = smartSettings(config, now);
   const db = openDb();
   try {
-    return evaluateBudget(budgetSpend(db, loadState().managers.map((m) => m.id), now), settings, now).level;
+    return evaluateBudget(budgetSpend(db, budgetManagerIds(settings), now), settings, now).level;
   } finally {
     db.close();
   }
@@ -50,9 +49,11 @@ export async function checkSmart(config: Partial<Config>, deps: SmartCheckDeps =
     ? { ok: true, label: "plan guard: on" }
     : { ok: "warn", label: "plan guard: off (plan mode can run on an expensive model)" });
 
-  out.push(settings.budget.enabled
-    ? { ok: true, label: `budget: on, today ${(deps.level ?? dbLevel(config, now))()}` }
-    : { ok: true, label: "budget: off (no spend limits enforced)" });
+  if (settings.budget.enabled) {
+    out.push({ ok: true, label: `budget: on, today ${(deps.level ?? dbLevel(config, now))()}` });
+    // Only the dashboard's sync loop computes spend (the host just enforces the state it is pushed).
+    out.push({ ok: true, label: "Budgets are enforced while the dashboard runs (it refreshes spend every few seconds)" });
+  } else out.push({ ok: true, label: "budget: off (no spend limits enforced)" });
 
   if (settings.triage.mode === "auto") {
     const s = await (deps.stats ?? fetchTriageStats)();

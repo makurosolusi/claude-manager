@@ -4,6 +4,7 @@ import { configEtag } from "../src/config/config.apply.ts";
 import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { HostCallError, HostDownError } from "../src/host/host.client.ts";
+import { saveState } from "../src/host/host.state.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import { readText } from "../src/install/install.target.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
@@ -36,6 +37,7 @@ function spend(session: string, usd: number, hoursAgo = 1) {
     [`m${n++}`, session, ts, usd],
   );
 }
+const seedManagers = (...ids: string[]) => saveState({ version: 1, managers: ids.map((id) => ({ id })) as never, pins: {} }); // test-only records
 const seedConfig = (smart?: unknown) => Bun.write(configPath(), JSON.stringify(smart === undefined ? {} : { smart }));
 const etag = async () => configEtag(await readText(configPath()));
 const savedSmart = async () => (await loadConfig()).smart as Record<string, any>;
@@ -72,8 +74,10 @@ const getBudget = async (mod: Mod) => (await mod.read(db, new URL(`${BASE}/api/b
 describe("GET /api/budget", () => {
   test("computes the state from seeded requests with the override and per-manager limit", async () => {
     await seedConfig({ budget: { dailyUsd: 10, perManager: { [MID]: { dailyUsd: 2 } } }, budgetOverride: { date: TODAY, extraUsd: 5 } });
+    seedManagers("other");
     spend(MID, 8);
     spend("other", 6);
+    spend("owner", 500); // not a manager session: never counted
     spend("old", 100, 30); // yesterday: outside today's window
     const body = await (await getBudget(fakeHost().mod)).json();
     expect(body.state).toMatchObject({ level: "paused", spentTodayUsd: 14, limitTodayUsd: 15 });
@@ -165,6 +169,7 @@ describe("PUT /api/smart", () => {
 describe("POST /api/budget/override", () => {
   test("stacks +$5 on the same day and pushes the fresh state to the host", async () => {
     await seedConfig({ budget: { dailyUsd: 10 } });
+    seedManagers("s1");
     spend("s1", 9);
     const { mod, sent } = fakeHost();
     const first = await (await send(mod, "POST", "/api/budget/override", { confirm: true })).json();
@@ -174,6 +179,25 @@ describe("POST /api/budget/override", () => {
     expect(sent).toHaveLength(2);
     expect(sent[1]).toMatchObject({ verb: "budget.state", args: { state: { limitTodayUsd: 20 } } });
     expect((await savedSmart()).budget.dailyUsd).toBe(10); // the override never rewrites the limit
+  });
+
+  test("pushes the same state the tick would: full perManager; a weekly pause survives the +$5 (it only raises the daily limit)", async () => {
+    await seedConfig({ budget: { dailyUsd: 10, weeklyUsd: 20 } });
+    seedManagers("s1");
+    spend("s1", 21, 30); // yesterday: over the weekly limit, nothing today
+    const { mod, sent } = fakeHost();
+    const body = await (await send(mod, "POST", "/api/budget/override", { confirm: true })).json();
+    const pushed = (sent[0]!.args as { state: any }).state;
+    expect(pushed).toMatchObject({ level: "paused", limitTodayUsd: 15, perManager: { s1: { level: "paused", spentTodayUsd: 0 } } });
+    expect(body.state.level).toBe("paused");
+  });
+
+  test("budget off: the pushed state carries limitTodayUsd 0 (no limit) and still every manager", async () => {
+    await seedConfig({ budget: { enabled: false, dailyUsd: 10 } });
+    seedManagers("s1");
+    const { mod, sent } = fakeHost();
+    await send(mod, "POST", "/api/budget/override", { confirm: true });
+    expect((sent[0]!.args as { state: any }).state).toMatchObject({ level: "ok", limitTodayUsd: 0, perManager: { s1: { level: "ok" } } });
   });
 
   test("an override from another day starts over; the host being down still saves it (pushed: false)", async () => {

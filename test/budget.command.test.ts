@@ -5,6 +5,7 @@ import { smartSettings } from "../src/config/config.smart.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { HostDownError } from "../src/host/host.client.ts";
+import { saveState } from "../src/host/host.state.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -46,7 +47,9 @@ describe("budget show", () => {
   });
 
   test("--json is machine-readable", async () => {
+    saveState({ version: 1, managers: [{ id: "m1" }] as never, pins: {} }); // test-only record
     seed("m1", 4);
+    seed("owner", 90); // not a manager session: not counted
     await run(["set", "--weekly", "100"]);
     const j = JSON.parse((await run(["--json"])).text);
     expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: 20 }, week: { spentUsd: 4, limitUsd: 100 } });
@@ -97,6 +100,14 @@ describe("budget add", () => {
     const sent = calls[0]!;
     expect(sent.verb).toBe("budget.state");
     expect((sent.args as { state: { limitTodayUsd: number } }).state.limitTodayUsd).toBe(30);
+  });
+
+  test("budget off: the pushed state has limitTodayUsd 0 and the full perManager", async () => {
+    saveState({ version: 1, managers: [{ id: "m1" }] as never, pins: {} }); // test-only record
+    await run(["set", "--off"]);
+    const state = ((await run(["add"])).calls[0]!.args as { state: { limitTodayUsd: number; perManager: object } }).state;
+    expect(state.limitTodayUsd).toBe(0);
+    expect(Object.keys(state.perManager)).toEqual(["m1"]);
   });
 
   test("a down host is not a failure: the override is written and the CLI says so", async () => {

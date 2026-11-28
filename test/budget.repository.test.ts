@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { spendBySessions, totalSpend } from "../src/db/budget.repository.ts";
+import { spendBySessions } from "../src/db/budget.repository.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -42,18 +42,5 @@ describe("spendBySessions", () => {
     req({ session: "s1", cost: 0.5 });
     expect(spendBySessions(db, ["s1"], SINCE)).toEqual({ s1: 0.5 });
     expect(spendBySessions(db, [], SINCE)).toEqual({});
-  });
-});
-
-describe("totalSpend", () => {
-  test("sums every session in the window", () => {
-    req({ session: "s1", cost: 1 });
-    req({ session: "s2", agent: "a1", cost: 2 });
-    req({ session: "s2", ts: "2026-11-01T00:00:00.000Z", cost: 50 });
-    expect(totalSpend(db, SINCE)).toBe(3);
-  });
-
-  test("is 0 with no requests", () => {
-    expect(totalSpend(db, SINCE)).toBe(0);
   });
 });

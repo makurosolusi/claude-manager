@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { hostBudgetState } from "../commands/dashboard.budget.tick.ts";
 import { applyConfig } from "../config/config.apply.ts";
 import { smartSettings, nextBudgetOverride } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
@@ -9,7 +10,7 @@ import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
-import { budgetState, budgetView } from "./smart.budget.api.ts";
+import { budgetView } from "./smart.budget.api.ts";
 import { bad, isObj, putSmart, SMART_PATH } from "./smart.settings.api.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -38,8 +39,8 @@ async function postOverride(db: Database, body: unknown, deps: SmartDeps): Promi
       return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: nextBudgetOverride(current, now) } } as Config;
     });
     const view = await budgetView(db, now);
-    const state = budgetState(db, view.smart, now);
-    const pushed = await deps.call({ verb: "budget.state", args: { state } }).then(() => true, (e: unknown) => {
+    const { state } = view;
+    const pushed = await deps.call({ verb: "budget.state", args: { state: hostBudgetState(state, view.smart) } }).then(() => true, (e: unknown) => {
       if (e instanceof HostDownError) return false; // host down: it enforces the next pushed state
       throw e;
     });

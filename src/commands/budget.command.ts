@@ -6,10 +6,9 @@ import { loadConfig, type Config } from "../config/config.store.ts";
 import { CliError } from "../cli.error.ts";
 import { openDb } from "../db/db.schema.ts";
 import { hostCall, HostDownError } from "../host/host.client.ts";
-import { loadState } from "../host/host.state.ts";
-import type { BudgetState, HostCall } from "../host/host.types.ts";
+import type { HostCall } from "../host/host.types.ts";
 import type { Command } from "./command.types.ts";
-import { budgetSpend } from "./dashboard.budget.tick.ts";
+import { budgetManagerIds, budgetSpend, hostBudgetState } from "./dashboard.budget.tick.ts";
 
 const USAGE = `Usage: claude-manager budget [--json]
        claude-manager budget set [--daily <usd>] [--weekly <usd>] [--manager <id> ...] [--off|--on]
@@ -36,10 +35,9 @@ function limitOf(n: number | undefined): string {
 /** Resolved settings plus the evaluated state, from the DB and config (works with the host down). */
 async function view(now: Date) {
   const { settings } = smartSettings(await loadConfig(), now);
-  const ids = [...new Set([...loadState().managers.map((m) => m.id), ...Object.keys(settings.budget.perManager)])];
   const db = openDb();
   try {
-    const spend = budgetSpend(db, ids, now);
+    const spend = budgetSpend(db, budgetManagerIds(settings), now);
     return { settings, spend, state: evaluateBudget(spend, settings, now) };
   } finally {
     db.close();
@@ -101,9 +99,8 @@ async function add(now: Date, call: (req: HostCall) => Promise<unknown>, out: (t
     return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: nextBudgetOverride(settings.budgetOverride, now) } } as Config;
   });
   const { settings: next, state } = await view(now);
-  const sent: BudgetState = next.budget.enabled ? state : { ...state, limitTodayUsd: 0 };
   try {
-    await call({ verb: "budget.state", args: { state: sent } });
+    await call({ verb: "budget.state", args: { state: hostBudgetState(state, next) } });
     out(`budget override +${usd(next.budgetOverride.extraUsd)} today; host updated`);
   } catch (e) {
     if (!(e instanceof HostDownError)) throw e;

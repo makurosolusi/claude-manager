@@ -235,8 +235,8 @@ describe("model picker", () => {
     expect(out).toMatch(/aria-checked="true"[^>]*>(?:(?!<button).)*Haiku/s);
   });
 
-  test("a terminal manager says the change applies on restart", () => {
-    expect(html(createElement(ManagerModelPicker, { manager: { mode: "terminal" }, busy: false, itemClass: "x", onPick: () => {} }))).toContain("applies on restart");
+  test("a terminal manager says the change applies within a few seconds", () => {
+    expect(html(createElement(ManagerModelPicker, { manager: { mode: "terminal" }, busy: false, itemClass: "x", onPick: () => {} }))).toContain("applies within a few seconds");
   });
 
   test("a row calls onPick with the alias, and Role default with null", () => {
