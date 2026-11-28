@@ -8,10 +8,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { defaultWake, sleepBlocker } from "@/lib/policy.status.ts";
 import { startSleep, wakeUp } from "@/lib/policy.write.ts";
+import { SLEEP_DEFAULT_CONTINUES, SLEEP_MAX_CONTINUES } from "../../policy/policy.sleep.constants.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
-
-const DEFAULT_TURNS = "10";
-const MAX_TURNS = 50; // same bound as the server (SLEEP_MAX_CONTINUES)
 
 interface Props {
   policy: PolicyResponse;
@@ -29,12 +27,12 @@ export function PolicySleep({ policy, writable, reportOpen, onDone, onFailure }:
   const id = useId();
   const s = policy.sleep;
   const [until, setUntil] = useState(defaultWake);
-  const [turns, setTurns] = useState(DEFAULT_TURNS);
+  const [turns, setTurns] = useState(String(SLEEP_DEFAULT_CONTINUES));
   const [ask, setAsk] = useState<"start" | "wake" | null>(null);
   const [busy, setBusy] = useState(false);
   const active = s?.state === "asleep" || s?.state === "expired";
   const n = Number(turns);
-  const turnsOk = turns.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= MAX_TURNS;
+  const turnsOk = turns.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= SLEEP_MAX_CONTINUES;
   const blocker = sleepBlocker(policy);
 
   const run = async (fn: () => Promise<unknown>, text: string) => {
@@ -56,12 +54,12 @@ export function PolicySleep({ policy, writable, reportOpen, onDone, onFailure }:
               <Input id={`${id}-until`} type="time" required value={until} onChange={(e) => setUntil(e.target.value)} />
             </label>
             <label className="flex flex-col gap-1 text-sm" htmlFor={`${id}-turns`}>Max extra turns per manager session
-              <Input id={`${id}-turns`} type="number" min={0} max={MAX_TURNS} step={1} inputMode="numeric" value={turns} aria-invalid={!turnsOk} onChange={(e) => setTurns(e.target.value)} />
+              <Input id={`${id}-turns`} type="number" min={0} max={SLEEP_MAX_CONTINUES} step={1} inputMode="numeric" value={turns} aria-invalid={!turnsOk} onChange={(e) => setTurns(e.target.value)} />
             </label>
           </div>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Button type="submit" disabled={busy || !!blocker || !turnsOk || !until} title={blocker ?? undefined} className="max-sm:min-h-11 max-sm:w-full">Start sleep mode</Button>
-            {(blocker || !turnsOk) && <p className="text-xs text-muted-foreground">{blocker ?? `Extra turns must be a whole number from 0 to ${MAX_TURNS}.`}</p>}
+            {(blocker || !turnsOk) && <p className="text-xs text-muted-foreground">{blocker ?? `Extra turns must be a whole number from 0 to ${SLEEP_MAX_CONTINUES}.`}</p>}
           </div>
         </form>
       ) : !s && <p className="text-sm text-muted-foreground">Sleep mode is off.</p>)}
@@ -72,6 +70,8 @@ export function PolicySleep({ policy, writable, reportOpen, onDone, onFailure }:
             <li>The manager decides on its own.</li>
             <li>Owner-only actions (push, publish, deploy, recursive delete) are queued for you, never run.</li>
             <li>Every Claude Code session on this machine gets a denial instead of a permission prompt until you wake it.</li>
+            <li>Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).</li>
+            <li>The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.</li>
             <li>Up to {n} extra turns per manager session.</li>
             <li>Wakes automatically at {until}.</li>
           </ul>

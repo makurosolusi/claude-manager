@@ -61,6 +61,8 @@ describe("sleep command", () => {
     const { out } = await run(...sleepOnArgs(dir));
     expect(out).toContain("owner-only actions (push, publish, deploy, rm -r) are queued, never run");
     expect(out).toContain("denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
+    expect(out).toContain("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
+    expect(out).toContain("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.");
     expect(out).toContain("up to 10 extra turns per manager session");
     expect(out).toContain(`project: ${dir}`);
     expect(out).toMatch(/until \d\d:\d\d \(2\.0 h from now\)/);
@@ -78,6 +80,17 @@ describe("sleep command", () => {
     expect(await fail("on", "--project", repo(), "--dev-hook")).toContain("--yes");
     expect(settings()).toBe(before);
     expect((await loadConfig()).policy!.sleep).toBeUndefined();
+  });
+
+  test("a --project outside a git repo fails before the prompt and writes nothing", async () => {
+    await enforced();
+    const before = settings();
+    const plain = join(ctx.home, "plain");
+    mkdirSync(plain, { recursive: true });
+    const msg = await fail("on", "--project", plain, "--dev-hook"); // no --yes: the non-TTY error would come second
+    expect(msg).toContain("not inside a git repository");
+    expect(msg).not.toContain("--yes");
+    expect(settings()).toBe(before);
   });
 
   test("invalid --until exits 1 with the message and writes nothing", async () => {

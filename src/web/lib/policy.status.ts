@@ -4,8 +4,8 @@ import type { PolicyResponse, PolicyRow, PolicyStatus } from "../../server/polic
 import { plural } from "./format.ts";
 import { CAP_NOUN } from "./policy.matrix.ts";
 
-// policy.sleep.ts pulls in node modules, so the browser keeps its own copies of the clock format and the default.
-const SLEEP_DEFAULT_HOURS = 8;
+// policy.sleep.ts pulls in node modules, so the browser keeps its own clock format; the constants file is node-free.
+import { HOUR_MS, SLEEP_DEFAULT_HOURS } from "../../policy/policy.sleep.constants.ts";
 const pad = (n: number) => String(n).padStart(2, "0");
 /** HH:MM of an ISO time in the browser's local time zone. */
 export const clockOf = (iso: string): string => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -117,7 +117,7 @@ export function timeLeft(until: string, now: number = Date.now()): string {
 
 /** Default wake time for the time input: now + 8 h rounded to 5 minutes, as "HH:MM". */
 export function defaultWake(now: Date = new Date()): string {
-  const t = new Date(Math.round((now.getTime() + SLEEP_DEFAULT_HOURS * 3_600_000) / FIVE_MIN_MS) * FIVE_MIN_MS);
+  const t = new Date(Math.round((now.getTime() + SLEEP_DEFAULT_HOURS * HOUR_MS) / FIVE_MIN_MS) * FIVE_MIN_MS);
   return clockOf(t.toISOString());
 }
 

@@ -71,19 +71,26 @@ export async function finalizeSleepTick(readOnly: boolean, now: Date = new Date(
   }
 }
 
+/** One background tick: sync, then finish an expired sleep. The second step runs even when the sync throws. `syncFn` is injectable for tests. */
+export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean, syncFn: typeof sync = sync): Promise<void> {
+  try {
+    recordSync(state, await syncFn(db));
+  } catch (err) {
+    // Keep serving the last good data; the next tick retries.
+    state.error = (err as Error).message;
+    console.error(`dashboard: background sync failed: ${state.error}`);
+  }
+  const warning = await finalizeSleepTick(readOnly);
+  if (warning) state.warnings = [...state.warnings, warning];
+}
+
 function startSyncLoop(db: Database, state: SyncMeta, readOnly: boolean) {
   let running = false;
   return setInterval(async () => {
     if (running) return;
     running = true;
     try {
-      recordSync(state, await sync(db));
-      const warning = await finalizeSleepTick(readOnly);
-      if (warning) state.warnings = [...state.warnings, warning];
-    } catch (err) {
-      // Keep serving the last good data; the next tick retries.
-      state.error = (err as Error).message;
-      console.error(`dashboard: background sync failed: ${state.error}`);
+      await syncTick(db, state, readOnly);
     } finally {
       running = false;
     }

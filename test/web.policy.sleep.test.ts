@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { PolicyResponse, SleepView } from "../src/server/policy.types.ts";
+import { PolicySleep } from "../src/web/components/policy.sleep.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { clockOf, defaultWake, sleepBanner, sleepBlocker, timeLeft } from "../src/web/lib/policy.status.ts";
 import { fetchSleepReport, startSleep, wakeUp } from "../src/web/lib/policy.write.ts";
@@ -83,6 +86,14 @@ test("startSleep sends PUT with confirm and If-Match; wakeUp sends DELETE", asyn
   expect([put!.init.method, put!.url, hdr(put!, "If-Match")]).toEqual(["PUT", "/api/policy/sleep", "E1"]);
   expect(JSON.parse(put!.init.body as string)).toEqual({ until: "07:00", maxContinues: 5, confirm: true });
   expect([del!.init.method, del!.url, hdr(del!, "If-Match"), del!.init.body]).toEqual(["DELETE", "/api/policy/sleep", "E2", undefined]);
+});
+
+test("the start confirm dialog carries the main-rule and indirect-execution notes", () => {
+  const html = renderToStaticMarkup(createElement(PolicySleep, { policy: policy(), writable: true, reportOpen: false, onDone: () => {}, onFailure: () => {} }));
+  expect(html).toContain("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
+  // renderToStaticMarkup escapes the apostrophe in "night's".
+  expect(html).toContain("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night&#x27;s commits when you wake.");
+  expect(html).toContain("Up to 10 extra turns per manager session");
 });
 
 test("fetchSleepReport builds the query only from given params", async () => {

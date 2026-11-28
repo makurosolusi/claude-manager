@@ -168,6 +168,6 @@ export async function checkPolicy(
   out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []));
   out.push(...(await checkLocalIgnored(rec.settingsPath)));
   out.push(...(await checkManaged(opts.managed ?? managedSettingsPaths())));
-  out.push(...(await checkSleep(config, opts)));
+  out.push(...(await checkSleep(config, { ...opts, rec })));
   return out;
 }

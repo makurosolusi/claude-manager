@@ -1,9 +1,11 @@
 import { parseArgs } from "node:util";
+import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { previewPolicy, sleepOff, sleepOn } from "../policy/policy.apply.ts";
-import { clockOf, SLEEP_DEFAULT_CONTINUES } from "../policy/policy.sleep.ts";
+import { clockOf } from "../policy/policy.sleep.ts";
+import { HOUR_MS, SLEEP_DEFAULT_CONTINUES } from "../policy/policy.sleep.constants.ts";
 import { setSleep } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
 import { DEV_HOOK_OPTION, gitRoot } from "./policy.command.apply.ts";
@@ -19,7 +21,6 @@ const USAGE = `Usage: claude-manager sleep <subcommand>
   sleep report [--last] [--session <id>]
                                        Stored manager reports of the current (or last) sleep`;
 
-const HOUR_MS = 3_600_000;
 const flag = (type: "string" | "boolean") => ({ type });
 const opts = (args: string[], options: Record<string, { type: "string" | "boolean"; default?: boolean }>) =>
   parseArgs({ args, options, allowPositionals: false }).values;
@@ -33,7 +34,8 @@ function parseContinues(raw: string | undefined): number | undefined {
 
 async function sleepStart(args: string[], now: Date): Promise<number> {
   const v = opts(args, { until: flag("string"), "max-continues": flag("string"), project: flag("string"), yes: { type: "boolean", default: false }, ...DEV_HOOK_OPTION });
-  const projectDir = v.project ? resolve(v.project as string) : gitRoot();
+  // Validate the git root before anything is printed or asked; show the real path the manager will work in.
+  const projectDir = realpathSync(gitRoot(v.project ? resolve(v.project as string) : undefined));
   const input = { until: v.until as string | undefined, maxContinues: parseContinues(v["max-continues"] as string | undefined), projectDir };
   const devHook = v["dev-hook"] as boolean;
   // Preview with the same input (400/409 before any prompt); sleepOn re-checks enforcement when it writes.
@@ -44,6 +46,8 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
   console.log(`project: ${projectDir}`);
   console.log("the manager decides; owner-only actions (push, publish, deploy, rm -r) are queued, never run");
   console.log("while asleep, every Claude Code session on this machine denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
+  console.log("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
+  console.log("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.");
   console.log(`up to ${sleep.maxContinues} extra turns per manager session`);
   console.log(`settings: ${plan.settingsPath ?? "-"}`);
   for (const c of plan.changes) {

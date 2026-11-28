@@ -3,7 +3,8 @@ import { CliError } from "../cli.error.ts";
 import { gitRoot } from "../commands/policy.command.apply.ts";
 import { sleepCounts } from "../db/policy.sleep.repository.ts";
 import { type PolicyApplyResult, sleepOff, sleepOn } from "../policy/policy.apply.ts";
-import { listReports, readReport, REPORT_READ_MAX, SLEEP_SESSION_RE } from "../policy/sleep.store.ts";
+import { HOUR_MS, SLEEP_SESSION_RE, SLEEP_SUMMARY_HOURS } from "../policy/policy.sleep.constants.ts";
+import { listReports, readReport, REPORT_READ_MAX } from "../policy/sleep.store.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
 import { bad, HTTP, HttpError } from "./filter.params.ts";
 import type { SleepReport, SleepView } from "./policy.types.ts";
@@ -11,9 +12,6 @@ import type { SleepReport, SleepView } from "./policy.types.ts";
 /** PUT/DELETE target and the read-only report endpoint. */
 export const SLEEP_PATH = "/api/policy/sleep";
 export const SLEEP_REPORT_PATH = "/api/policy/sleep/report";
-/** An ended sleep stays in GET /api/policy for this long (spec PLAN/09 §2.2 SLEEP_SUMMARY_HOURS). */
-export const SLEEP_SUMMARY_HOURS = 24;
-const HOUR_MS = 3_600_000;
 const INPUT_KEYS = new Set(["until", "maxContinues", "confirm"]);
 
 /** The current sleep (asleep/expired), else a `lastSleep` ended under SLEEP_SUMMARY_HOURS ago, else null. */

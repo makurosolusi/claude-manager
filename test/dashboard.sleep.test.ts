@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { finalizeSleepTick } from "../src/commands/dashboard.command.ts";
+import { finalizeSleepTick, syncTick } from "../src/commands/dashboard.command.ts";
 import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { install } from "../src/install/install.service.ts";
@@ -13,6 +13,7 @@ import { appendReport, REPORT_READ_MAX } from "../src/policy/sleep.store.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { sleepView } from "../src/server/policy.sleep.api.ts";
 import type { PolicyResponse, PolicyWriteResult, SleepReport } from "../src/server/policy.types.ts";
+import type { SyncMeta } from "../src/server/dashboard.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -197,10 +198,11 @@ describe("GET /api/policy/sleep/report", () => {
     const { res, body } = await get<SleepReport>("/api/policy/sleep/report", RO);
     expect(res.status).toBe(200);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
-    expect(body.sessions.map((s) => s.id)).toEqual(["a-1", "b_2", "c3"]);
+    // Newest first (mtime, then id), so the order of same-millisecond writes is not asserted.
+    expect(body.sessions.map((s) => s.id).sort()).toEqual(["a-1", "b_2", "c3"]);
     expect(body.sessions.reduce((n, s) => n + Buffer.byteLength(s.text), 0)).toBeLessThanOrEqual(REPORT_READ_MAX);
-    expect(body.sessions[0]!.bytes).toBeGreaterThan(4 * 64 * 1024);
-    expect(body.sessions[2]!.text).toBe(""); // budget used up
+    expect(Math.max(...body.sessions.map((s) => s.bytes))).toBeGreaterThan(4 * 64 * 1024);
+    expect(body.sessions.some((s) => s.text === "")).toBe(true); // budget used up
 
     const one = await get<SleepReport>(`/api/policy/sleep/report?session=c3&since=${encodeURIComponent(iso)}`);
     expect(one.body.sessions).toHaveLength(1);
@@ -248,5 +250,22 @@ describe("dashboard auto-finalize", () => {
     const warning = await finalizeSleepTick(false);
     expect(warning).toStartWith("finish sleep mode: ");
     expect((await loadConfig()).policy!.sleep).toBeDefined();
+  });
+
+  test("a throwing sync is recorded but the expired sleep is still finished", async () => {
+    const awake = text(settingsFile());
+    await sleepOn({ projectDir: repo, until: ahead(-HOUR) }, { now: new Date(Date.now() - 2 * HOUR) });
+    const meta: SyncMeta = { synced_at: null, changed_at: null, error: null, warnings: [], interval_ms: 1 };
+    const [log, err] = [console.log, console.error];
+    console.log = console.error = () => {};
+    try {
+      await syncTick(db, meta, false, async () => { throw new Error("disk gone"); });
+    } finally {
+      [console.log, console.error] = [log, err];
+    }
+    expect(meta.error).toBe("disk gone");
+    expect((await loadConfig()).policy!.sleep).toBeUndefined();
+    expect((await loadConfig()).policy!.lastSleep!.how).toBe("auto");
+    expect(text(settingsFile())).toBe(awake);
   });
 });

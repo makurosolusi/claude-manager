@@ -258,9 +258,40 @@ describe("sleep mode checks", () => {
     expect((await check())?.label).toContain("sleep hook missing or edited");
   });
 
-  test("unknown Claude Code version is an info line only", async () => {
+  test("unknown Claude Code version is a warn", async () => {
     const s = await setup();
-    const info = (await sleepRun(s, 8, null)).find((c) => c.label.includes("could not read the Claude Code version"));
-    expect(info?.ok).toBe(true);
+    const warn = (await sleepRun(s, 8, null)).find((c) => c.label.includes("could not read the Claude Code version"));
+    expect(warn?.ok).toBe("warn");
+  });
+
+  test("denyInsteadOfPrompting left on with no sleep: fails with sleep evidence, warns without, ok when absent or the owner's", async () => {
+    const s = await setup();
+    const stray = (rec: PolicyRecord, config: Config = s.config) => checkSleep(config, { rec });
+    const hit = (cs: { ok: unknown; label: string }[]) => cs.find((c) => c.label.includes("denyInsteadOfPrompting"));
+    const hooks = { PreToolUse: [s.rec.hook!.group] };
+    const permissions = { ask: ["Bash(git push *)"], denyInsteadOfPrompting: true };
+    // OK: key absent
+    expect(hit(await stray(s.rec))).toBeUndefined();
+    // warn: key on, no trace of sleep mode
+    write(settingsOf(), { permissions, hooks });
+    const warned = hit(await stray(s.rec));
+    expect(warned?.ok).toBe("warn");
+    expect(warned?.label).toBe(
+      `permissions.denyInsteadOfPrompting is on in ${settingsOf()}: every prompt on this machine is denied instead of asked. Remove it if you did not set it.`,
+    );
+    // FAIL: a lastSleep in config
+    const ended = { ...s.config, policy: { enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true, lastSleep: { since: untilOf(-9), until: untilOf(-1), projectDir: ctx.home, maxContinues: 10, endedAt: untilOf(-1), how: "off" } } } as Config;
+    const failed = hit(await stray(s.rec, ended));
+    expect(failed?.ok).toBe(false);
+    expect(failed?.label).toBe(
+      `permissions.denyInsteadOfPrompting is still on in ${settingsOf()} but sleep mode is off: every prompt on this machine is denied. Remove the key from ${settingsOf()} (or run claude-manager sleep on then sleep off)`,
+    );
+    // FAIL: a hook sleep group still in the settings file
+    const sleepGroup = { hooks: [{ type: "command", command: s.bin, args: ["hook", "sleep"], timeout: 5 }] };
+    write(settingsOf(), { permissions, hooks: { ...hooks, Stop: [sleepGroup] } });
+    expect(hit(await stray(s.rec))?.ok).toBe(false);
+    // the owner's own key is never flagged
+    const owned = { ...s.rec, keys: { "permissions.denyInsteadOfPrompting": { prev: true, written: true } } };
+    expect(hit(await stray(owned, ended))).toBeUndefined();
   });
 });

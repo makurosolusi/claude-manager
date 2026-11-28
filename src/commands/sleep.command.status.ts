@@ -1,12 +1,10 @@
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
+import { HOUR_MS, SLEEP_SESSION_RE, SLEEP_SUMMARY_HOURS } from "../policy/policy.sleep.constants.ts";
 import { listReports, readReport, REPORT_READ_MAX } from "../policy/sleep.store.ts";
 
-/** A finished sleep is still summarised by `status` for this long (spec PLAN/09 SLEEP_SUMMARY_HOURS). */
-const SUMMARY_HOURS = 24;
-const MINUTE_MS = 60_000, HOUR_MS = 60 * MINUTE_MS;
-const SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const MINUTE_MS = 60_000;
 
 export interface SleepStatus {
   state: "asleep" | "expired" | "ended" | "awake";
@@ -33,7 +31,7 @@ export async function sleepStatus(now: Date): Promise<SleepStatus> {
     return left > 0 ? { state: "asleep", ...base, remainingMinutes: Math.ceil(left / MINUTE_MS) } : { state: "expired", ...base };
   }
   const last = policy?.lastSleep;
-  if (last && now.getTime() - Date.parse(last.endedAt) < SUMMARY_HOURS * HOUR_MS) {
+  if (last && now.getTime() - Date.parse(last.endedAt) < SLEEP_SUMMARY_HOURS * HOUR_MS) {
     return {
       state: "ended", since: last.since, until: last.until, endedAt: last.endedAt, projectDir: last.projectDir,
       maxContinues: last.maxContinues, sessions: listReports(last.since).length,
@@ -60,7 +58,7 @@ export async function showStatus(json: boolean, now = new Date()): Promise<numbe
 
 /** `sleep report [--last] [--session <id>]`: stored session reports of the current (or last) sleep, capped in total. */
 export async function showReport(opts: { last: boolean; session?: string }): Promise<number> {
-  if (opts.session !== undefined && !SESSION_RE.test(opts.session)) throw new CliError("invalid --session: expected letters, digits, '-' or '_'");
+  if (opts.session !== undefined && !SLEEP_SESSION_RE.test(opts.session)) throw new CliError("invalid --session: expected letters, digits, '-' or '_'");
   const policy = (await loadConfig()).policy;
   const sleep = opts.last ? policy?.lastSleep : policy?.sleep;
   if (!sleep) {
