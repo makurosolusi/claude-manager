@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { appDir } from "../app.paths.ts";
+import { pickManagers, type ManagersSettings } from "./config.managers.ts";
 import { sanitizeHidden } from "../projects/projects.hidden.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
 import { TIER_ALIAS_MAP } from "../roles/model.ids.ts";
@@ -31,7 +32,7 @@ export interface CustomRole {
   prompt?: string;
 }
 
-export interface Config {
+export interface Config extends Partial<ManagersSettings> {
   tiers: Record<Tier, string>;
   /** Per-role override: a tier name or a model alias/ID pinned to that role. */
   roleModels: Record<string, string>;
@@ -66,6 +67,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(saved.policy ? { policy: saved.policy } : {}),
     ...(hidden.length ? { hiddenProjects: hidden } : {}),
     ...(typeof saved.archiveEmptySessions === "boolean" ? { archiveEmptySessions: saved.archiveEmptySessions } : {}),
+    ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }
 

@@ -1,0 +1,88 @@
+import { expect, test } from "bun:test";
+import { MANAGERS_DEFAULTS, MANAGERS_RANGES, managersSettings } from "../src/config/config.managers.ts";
+import { parseConfig } from "../src/config/config.store.ts";
+
+const get = (o: object, key: string) => (o as Record<string, unknown>)[key];
+const run =(over: Record<string, unknown>) => managersSettings(over as never);
+
+test("empty config yields the spec defaults and no warnings", () => {
+  const { settings, warnings } = run({});
+  expect(settings).toEqual(MANAGERS_DEFAULTS);
+  expect(warnings).toEqual([]);
+  expect(settings.hostMaxManagers).toBe(4);
+  expect(settings.notifyCommand).toBeNull();
+  expect(settings.allowedHosts).not.toBe(MANAGERS_DEFAULTS.allowedHosts); // no shared mutable default
+});
+
+test("valid values pass through", () => {
+  const over = {
+    hostMaxManagers: 8, hostIdleSuspendMin: 5, approvalTimeoutMin: 0, crashMaxResumes: 0, crashWindowMin: 30,
+    brainCheckpointMinIntervalMin: 2, brainMirrorToAutoMemory: false, dashboardHost: "0.0.0.0",
+    allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"],
+  };
+  const { settings, warnings } = run(over);
+  expect(settings).toEqual(over);
+  expect(warnings).toEqual([]);
+});
+
+for (const [key, [min, max]] of Object.entries(MANAGERS_RANGES) as [string, [number, number]][]) {
+  test(`${key}: clamps out-of-range, defaults non-integers, warns naming the key`, () => {
+    const lo = run({ [key]: min - 1 });
+    expect(get(lo.settings, key)).toBe(min);
+    expect(lo.warnings[0]).toContain(key);
+    const hi = run({ [key]: max + 1 });
+    expect(get(hi.settings, key)).toBe(max);
+    for (const v of ["3", 1.5, NaN, null]) {
+      const r = run({ [key]: v });
+      expect(get(r.settings, key)).toBe(get(MANAGERS_DEFAULTS, key));
+      expect(r.warnings[0]).toContain(key);
+    }
+  });
+}
+
+test("hostMaxManagers is 1-16 per spec", () => {
+  expect(run({ hostMaxManagers: 0 }).settings.hostMaxManagers).toBe(1);
+  expect(run({ hostMaxManagers: 99 }).settings.hostMaxManagers).toBe(16);
+});
+
+test("boolean and string keys fall back with a warning", () => {
+  const r = run({ brainMirrorToAutoMemory: "yes", dashboardHost: "  " });
+  expect(r.settings.brainMirrorToAutoMemory).toBe(true);
+  expect(r.settings.dashboardHost).toBe("127.0.0.1");
+  expect(r.warnings.map((w) => w.split(":")[0]).sort()).toEqual(["brainMirrorToAutoMemory", "dashboardHost"]);
+});
+
+test("allowedHosts: more than 16, non-array or non-string entries are rejected", () => {
+  expect(run({ allowedHosts: Array.from({ length: 17 }, (_, i) => `h${i}`) }).settings.allowedHosts).toEqual([]);
+  expect(run({ allowedHosts: "a" }).warnings[0]).toContain("allowedHosts");
+  expect(run({ allowedHosts: ["a", 1] }).warnings[0]).toContain("allowedHosts");
+  expect(run({ allowedHosts: Array.from({ length: 16 }, (_, i) => `h${i}`) }).warnings).toEqual([]);
+});
+
+test("allowedOrigins must be http(s) origins", () => {
+  const r = run({ allowedOrigins: ["ftp://x"] });
+  expect(r.settings.allowedOrigins).toEqual([]);
+  expect(r.warnings[0]).toContain("allowedOrigins");
+});
+
+test("notifyCommand rejects strings, non-string arrays and empty arrays", () => {
+  for (const v of ["ntfy pub", [1, 2], ["ok", 2], [], [""], {}]) {
+    const r = run({ notifyCommand: v });
+    expect(r.settings.notifyCommand).toBeNull();
+    expect(r.warnings[0]).toContain("notifyCommand");
+  }
+  expect(run({ notifyCommand: null })).toEqual({ settings: MANAGERS_DEFAULTS, warnings: [] });
+});
+
+test("never throws on hostile input", () => {
+  expect(() => run({ hostMaxManagers: {}, allowedHosts: null, allowedOrigins: 5, notifyCommand: 7 })).not.toThrow();
+});
+
+test("a config round-trip keeps the managers keys and drops unknown ones", () => {
+  const keys = { hostMaxManagers: 2, notifyCommand: ["a", "b"], allowedHosts: ["h"], brainMirrorToAutoMemory: false };
+  const cfg = parseConfig(JSON.stringify({ ...keys, bogus: 1 }), "config.json");
+  expect(cfg).toMatchObject(keys);
+  expect("bogus" in cfg).toBe(false);
+  expect(managersSettings(parseConfig(JSON.stringify(cfg), "config.json")).settings.hostMaxManagers).toBe(2);
+  expect("hostMaxManagers" in parseConfig("{}", "config.json")).toBe(false);
+});
