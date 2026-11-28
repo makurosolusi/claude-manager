@@ -68,6 +68,15 @@ describe("session scratchpad", () => {
     expect(run(snapshotFor("balanced"), "Write", { file_path: join(dir, "../../x") }).rule).toBe("outside-project");
   });
 
+  test("a scratchpad that is itself a symlink is refused", () => {
+    const dir = join(ctx.root, `claude-${UID}`, cwdKey(ctx.project), SID, "scratchpad");
+    mkdirSync(join(dir, ".."), { recursive: true });
+    symlinkSync(ctx.project, dir);
+    expect(scratchRoot({ session_id: SID, cwd: ctx.project }, env(), nodePolicyFs)).toBeNull();
+    expect(scratchRoot({ session_id: SID, scratchpad_dir: dir }, env(), nodePolicyFs)).toBeNull();
+    expect(run(strict(), "Write", { file_path: join(dir, "x.ts") }).rule).not.toBe("scratchpad");
+  });
+
   test("another session's scratchpad is not allowed", () => {
     const other = scratch(OTHER);
     scratch();

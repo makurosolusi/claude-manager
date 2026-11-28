@@ -1,5 +1,5 @@
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { HookInput, PolicyEnv, PolicyFs } from "./policy.types.ts";
 
 // Claude Code's per-session scratchpad (docs: claude-directory "Session scratchpad directory"): macOS
@@ -38,7 +38,11 @@ export function scratchRoot(input: HookInput, env: PolicyEnv, fs: PolicyFs): str
     if (typeof input.cwd !== "string" || !isAbsolute(input.cwd)) return null;
     dir = join(tmpBase(env), `claude-${user}`, cwdKey(input.cwd), session, SCRATCH);
   }
-  return fs.realpath(dir);
+  // The scratchpad itself must be a real directory: a `scratchpad` symlink would point the rule anywhere. Comparing with
+  // the realpath'd parent is an lstat of the last component, done with PolicyFs (which has no lstat of its own).
+  const real = fs.realpath(dir);
+  const parent = fs.realpath(dirname(dir));
+  return real !== null && parent !== null && real === join(parent, SCRATCH) ? real : null;
 }
 
 /** Every target (already canonical) is `root` or inside it; false for none, a null target or a null root. */

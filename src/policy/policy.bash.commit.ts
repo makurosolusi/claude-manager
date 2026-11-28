@@ -2,8 +2,9 @@
 // Hook fast path: no imports. Fails closed: at the first character it can't read literally (`$`, backtick, backslash,
 // a redirection, an unclosed quote) it stops and keeps the rest of the command as is, so the scans still see it.
 
-/** One message form the shell passes literally: `"$(cat <<'X'` … `X` … `)"` with a quoted delimiter. */
-const HEREDOC_RE = /^"\$\(cat <<(['"])(\w+)\1\n[\s\S]*?\n\2\n\s*\)"/;
+/** Start of the one message form the shell passes literally: `"$(cat <<'X'` … `X` … `)"` with a quoted delimiter. */
+const HEREDOC_HEAD_RE = /^"\$\(cat <<(['"])(\w+)\1\n/;
+const HEREDOC_CLOSE_RE = /^\s*\)"/;
 const PART_RE = /^(?:'[^']*'|"[^"\\$`]*"|[^\s;&|()<>'"\\$`]+)/;
 const PART_VALUE_RE = /^['"]|['"]$/g;
 const BLANK_RE = /^[ \t]+/;
@@ -39,11 +40,27 @@ function tokenize(cmd: string): Token[] {
   return out;
 }
 
+/**
+ * Length of the quoted heredoc message at the start of `s`, or 0. Bash ends the heredoc at the first line equal to the
+ * delimiter, so that line must be followed directly by `)"`; anything else (e.g. an early `EOF` line hiding more
+ * commands before a second one) is not readable and stays in the command.
+ */
+function heredocLength(s: string): number {
+  const head = HEREDOC_HEAD_RE.exec(s);
+  if (!head) return 0;
+  const body = s.slice(head[0].length);
+  // `\w+` delimiter: no escaping needed. Older bash (macOS 3.2) also ends it at a `X)` line inside `$(…)`: not readable.
+  const end = new RegExp(String.raw`(?:^|\n)${head[2]}(\n|\))`).exec(body);
+  if (!end || end[1] === ")") return 0;
+  const close = HEREDOC_CLOSE_RE.exec(body.slice(end.index + end[0].length));
+  return close ? head[0].length + end.index + end[0].length + close[0].length : 0;
+}
+
 /** A shell word made of literal parts only; `single` = exactly one part (or the quoted heredoc). Null when unreadable. */
 function readWord(s: string): Token | null {
-  const heredoc = HEREDOC_RE.exec(s);
-  if (heredoc && (s.length === heredoc[0].length || /[\s;&|)]/.test(s[heredoc[0].length]!))) {
-    return { raw: heredoc[0], kind: "word", value: heredoc[0], single: true };
+  const len = heredocLength(s);
+  if (len && (s.length === len || /[\s;&|)]/.test(s[len]!))) {
+    return { raw: s.slice(0, len), kind: "word", value: s.slice(0, len), single: true };
   }
   let raw = "";
   let value = "";

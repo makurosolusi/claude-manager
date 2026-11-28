@@ -23,7 +23,7 @@ const sleeping = (preset: "strict" | "balanced", overrides = {}) =>
   snapshotFor(preset, overrides, {
     sleep: { since: NOW.toISOString(), until: UNTIL, projectDir: ctx.project, maxContinues: 10, mainRow: sleepMainRow(preset, snapshotFor(preset, overrides).matrix.main!) },
   });
-const writeUnsafe = (unsafe: string[]) => {
+const writeUnsafe = (unsafe: unknown[]) => {
   mkdirSync(join(home.app, "host", "workers"), { recursive: true });
   writeFileSync(join(home.app, "host", "workers", `${SESSION}.json`), JSON.stringify({ unsafe }));
 };
@@ -109,6 +109,37 @@ describe("worker:unsafe-stop guard", () => {
   test("does not apply to SendMessage", () => {
     writeUnsafe(["w1"]);
     expect(main(snapshotFor("balanced"), "SendMessage", { to: "w1" }).decision).toBe("default");
+  });
+  test("legacy stop tools are guarded like TaskStop", () => {
+    writeUnsafe(["w1"]);
+    for (const tool of ["KillShell", "KillBash"]) {
+      expect(main(snapshotFor("balanced"), tool, { shell_id: "w1" })).toMatchObject({ decision: "deny", rule: "worker:unsafe-stop" });
+    }
+  });
+  test("a subagent of type manager is guarded too", () => {
+    writeUnsafe(["w1"]);
+    const asManager = (task_id: string) =>
+      decide({ agent_id: "m1", agent_type: "manager", session_id: SESSION, tool_name: "TaskStop", tool_input: { task_id }, cwd: ctx.project },
+        snapshotFor("balanced"), nodePolicyFs, { HOME: ctx.home });
+    expect(asManager("w1")).toMatchObject({ decision: "deny", row: "manager", rule: "worker:unsafe-stop" });
+    expect(asManager("w2")).toMatchObject({ decision: "allow", rule: "role:manager.agents" });
+  });
+  test("matches any of a worker's ids (flat, nested list or object entries)", () => {
+    for (const unsafe of [["task-1", "agent-1", "toolu_1"], [["task-1", "agent-1", "toolu_1"]], [{ taskId: "task-1", agentId: "agent-1", toolUseId: "toolu_1" }]]) {
+      writeUnsafe(unsafe);
+      for (const id of ["task-1", "agent-1", "toolu_1"]) {
+        expect(main(snapshotFor("balanced"), "TaskStop", { task_id: id }).rule).toBe("worker:unsafe-stop");
+      }
+      expect(main(snapshotFor("balanced"), "TaskStop", { task_id: "other" }).rule).not.toBe("worker:unsafe-stop");
+    }
+  });
+});
+
+describe("legacy agent-control names", () => {
+  test("a worker may not call KillShell, KillBash or TeamDelete", () => {
+    for (const tool of ["KillShell", "KillBash", "TeamDelete"]) {
+      expect(call(snapshotFor("autonomous"), "coder", tool, { shell_id: "x" })).toMatchObject({ decision: "deny", rule: "worker:agent-control" });
+    }
   });
 });
 
