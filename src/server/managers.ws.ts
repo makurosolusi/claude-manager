@@ -1,52 +1,25 @@
 import { timingSafeEqual } from "node:crypto";
-import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
-import { HostCallError, HostDownError, hostCall, hostSubscribe } from "../host/host.client.ts";
-import type { HostEvent } from "../host/host.types.ts";
+import type { Server, WebSocketHandler } from "bun";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { hostOf, requestInfo } from "./access.guard.ts";
 import { deviceOf, listDevices, onRevoke } from "./devices.store.ts";
-import { withHealthLinks } from "./managers.service.ts";
-import { WS_CLOSE, type ClientFrame, type ServerFrame } from "./managers.types.ts";
+import { createFeeds, type FeedOptions, type Ws, type WsData } from "./managers.hub.ts";
+import { WS_CLOSE, type ClientFrame } from "./managers.types.ts";
 import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 
-// GET /api/managers/ws (PLAN/10 §12): hello → sub/unsub; one host subscription per manager, fanned out to every
-// socket subscribed to it. Closes: 4401 no valid hello in time, 4403 device revoked, 4408 send buffer over the cap.
+export { MAX_BUFFERED_BYTES, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS, type WsData } from "./managers.hub.ts";
+
+// GET /api/managers/ws (PLAN/10 §12): hello → sub/unsub; the per-manager host feeds live in managers.hub.ts.
+// Closes: 4401 no valid hello in time, 4403 device revoked, 4408 send buffer over the cap.
 
 export const HELLO_TIMEOUT_MS = 5000;
-export const MAX_BUFFERED_BYTES = 1024 * 1024;
 /** How often devices.json is re-read so a CLI revoke (another process) closes sockets within ~1 s. */
 export const REVOKE_CHECK_MS = 1000;
-/** Delay before re-subscribing after the host connection ended (host restart). */
-export const RESUBSCRIBE_MS = 1000;
-const OPEN = 1;
 const HTTP = { badRequest: 400, unauthorized: 401, forbidden: 403 } as const;
 
-export interface WsData {
-  deviceId: string | null;
-  hello: boolean;
-  subs: Set<string>;
-  helloTimer: ReturnType<typeof setTimeout> | null;
-}
-type Ws = ServerWebSocket<WsData>;
-
-export interface HubOptions {
+export interface HubOptions extends FeedOptions {
   helloTimeoutMs?: number;
-  maxBufferedBytes?: number;
   revokeCheckMs?: number;
-  resubscribeMs?: number;
-  /** Defaults to `hostSubscribe` / host `status`; injectable for tests. */
-  subscribe?: typeof hostSubscribe;
-  status?: (managerId: string) => Promise<{ events: unknown[] }>;
-}
-
-interface Feed {
-  clients: Set<Ws>;
-  stop: (() => void) | null;
-  retry: ReturnType<typeof setTimeout> | null;
-  /** The host snapshot arrived; later joiners need their own catch-up snapshot. */
-  synced: boolean;
-  /** Bumped per host connection, so callbacks of an old one are ignored. */
-  gen: number;
 }
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -69,87 +42,10 @@ function parse(raw: string | Buffer): ClientFrame | null {
 
 /** The WebSocket hub: `upgrade` for the fetch handler, `websocket` for Bun.serve, `clients()` for the host tick. */
 export function createManagersHub(session: WriteSession, port: number, opts: HubOptions = {}) {
-  const o = {
-    helloTimeoutMs: opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS,
-    maxBuffered: opts.maxBufferedBytes ?? MAX_BUFFERED_BYTES,
-    resubscribeMs: opts.resubscribeMs ?? RESUBSCRIBE_MS,
-    subscribe: opts.subscribe ?? hostSubscribe,
-    status: opts.status ?? ((managerId: string) => hostCall<{ events: unknown[] }>({ verb: "status", args: { managerId } })),
-  };
+  const helloTimeoutMs = opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS;
+  const feeds = createFeeds(opts);
+  const { send } = feeds;
   const sockets = new Set<Ws>();
-  const feeds = new Map<string, Feed>();
-
-  function send(ws: Ws, frame: ServerFrame) {
-    if (ws.readyState !== OPEN) return;
-    ws.send(JSON.stringify(frame));
-    if (ws.getBufferedAmount() > o.maxBuffered) ws.close(WS_CLOSE.tooSlow, `send buffer over ${o.maxBuffered} bytes; reconnect to re-sync`);
-  }
-
-  function drop(id: string) {
-    const feed = feeds.get(id);
-    if (!feed) return;
-    feeds.delete(id);
-    if (feed.retry) clearTimeout(feed.retry);
-    feed.stop?.();
-  }
-
-  function retry(id: string, feed: Feed, gen: number) {
-    if (feeds.get(id) !== feed || feed.gen !== gen || feed.retry) return;
-    feed.stop?.();
-    feed.stop = null;
-    feed.synced = false;
-    feed.retry = setTimeout(() => {
-      feed.retry = null;
-      if (feeds.get(id) === feed) connect(id, feed);
-    }, o.resubscribeMs);
-  }
-
-  function connect(id: string, feed: Feed) {
-    const gen = ++feed.gen;
-    const onEvent = (event: HostEvent) => {
-      if (feed.gen !== gen) return;
-      if (event.type === "snapshot") feed.synced = true;
-      const frame: ServerFrame = event.type === "health" ? { ...event, health: withHealthLinks(event.health) } : event;
-      for (const ws of feed.clients) send(ws, frame);
-    };
-    feed.stop = o.subscribe(id, onEvent, {
-      onError(err) {
-        if (feed.gen !== gen) return;
-        if (err instanceof HostCallError) {
-          for (const ws of feed.clients) send(ws, { type: "error", managerId: id, status: err.status, error: err.message });
-          for (const ws of feed.clients) ws.data.subs.delete(id);
-          return drop(id);
-        }
-        if (err instanceof HostDownError) return retry(id, feed, gen);
-        console.warn(`dashboard: host events for ${id}: ${err.message}`);
-      },
-      onClose: () => retry(id, feed, gen),
-    });
-  }
-
-  function join(id: string, ws: Ws) {
-    ws.data.subs.add(id);
-    const feed = feeds.get(id);
-    if (!feed) {
-      const fresh: Feed = { clients: new Set([ws]), stop: null, retry: null, synced: false, gen: 0 };
-      feeds.set(id, fresh);
-      return connect(id, fresh);
-    }
-    feed.clients.add(ws);
-    if (!feed.synced) return; // the host's own snapshot is on its way to every client
-    // ponytail: catch-up via `status` can miss or repeat an ev sent between its reply and now; the UI dedupes by event id.
-    o.status(id).then(
-      (v) => send(ws, { type: "snapshot", managerId: id, events: v.events }),
-      (err: Error) => send(ws, { type: "error", managerId: id, error: `snapshot for ${id}: ${err.message}` }),
-    );
-  }
-
-  function leave(id: string, ws: Ws) {
-    ws.data.subs.delete(id);
-    const feed = feeds.get(id);
-    feed?.clients.delete(ws);
-    if (feed && feed.clients.size === 0) drop(id);
-  }
 
   const offRevoke = onRevoke((deviceId) => {
     for (const ws of sockets) {
@@ -185,7 +81,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
   const websocket: WebSocketHandler<WsData> = {
     open(ws) {
       sockets.add(ws);
-      ws.data.helloTimer = setTimeout(() => ws.close(WS_CLOSE.badHello, "no hello"), o.helloTimeoutMs);
+      ws.data.helloTimer = setTimeout(() => ws.close(WS_CLOSE.badHello, "no hello"), helloTimeoutMs);
     },
     message(ws, raw) {
       const frame = parse(raw);
@@ -199,14 +95,14 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       if (frame.type === "ping") return send(ws, { type: "pong" });
       if (frame.type === "hello") return;
       if (!isSafeSessionId(frame.id)) return send(ws, { type: "error", error: `${frame.type}: id must be a manager id` });
-      if (frame.type === "sub" || frame.type === "subscribe") return ws.data.subs.has(frame.id) ? undefined : join(frame.id, ws);
-      if (frame.type === "unsub" || frame.type === "unsubscribe") return leave(frame.id, ws);
+      if (frame.type === "sub" || frame.type === "subscribe") return ws.data.subs.has(frame.id) ? undefined : feeds.join(frame.id, ws);
+      if (frame.type === "unsub" || frame.type === "unsubscribe") return feeds.leave(frame.id, ws);
       send(ws, { type: "error", error: `unknown frame type "${(frame as { type: string }).type}"` });
     },
     close(ws) {
       sockets.delete(ws);
       if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer);
-      for (const id of [...ws.data.subs]) leave(id, ws);
+      for (const id of [...ws.data.subs]) feeds.leave(id, ws);
     },
   };
 
@@ -217,7 +113,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     stop() {
       offRevoke();
       clearInterval(revokeTimer);
-      for (const id of [...feeds.keys()]) drop(id);
+      feeds.stop();
     },
   };
 }

@@ -99,7 +99,9 @@ describe("checkAccess", () => {
     const r = req("/api/overview", "127.0.0.1:5757");
     expect(checkAccess(r, "127.0.0.1", lan, no)).toBeUndefined();
     expect(requestInfo(r)).toEqual({ ip: "127.0.0.1", loopback: true });
-    expect(isLoopbackRequest(req("/", "127.0.0.1:5757", { "x-forwarded-for": PHONE_IP }), "127.0.0.1", PORT)).toBe(false);
+    for (const [h, v] of [["x-forwarded-for", PHONE_IP], ["forwarded", `for=${PHONE_IP}`], ["x-real-ip", PHONE_IP], ["x-forwarded-host", "box.example"], ["via", "1.1 caddy"]]) {
+      expect([h, isLoopbackRequest(req("/", "127.0.0.1:5757", { [h!]: v! }), "127.0.0.1", PORT)]).toEqual([h, false]);
+    }
     expect(isLoopbackRequest(req("/", "box.tail.ts.net"), "127.0.0.1", PORT)).toBe(false);
     expect(checkAccess(req("/api/overview", `${LAN}:5757`), "127.0.0.1", lan, no)!.status).toBe(401);
   });

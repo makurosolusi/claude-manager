@@ -5,6 +5,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { openDb } from "../src/db/db.schema.ts";
+import { clearStoppedByOwner, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
 import { writeOwned } from "../src/host/host.owned.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
@@ -99,7 +100,7 @@ describe("managers REST, happy path", () => {
     const r = await call(req("GET", "/api/managers"));
     warn.mockRestore();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ managers: [record()], others: [], max: 4 });
+    expect(r.body).toEqual({ managers: [record()], others: [], max: 4, hostHealth: [] });
   });
 
   test("GET /api/managers/outside: `claude agents --json` rows not owned by the host; cached for 5 s", async () => {
@@ -133,7 +134,7 @@ describe("managers REST, happy path", () => {
     expect((await call(req("GET", "/api/managers/not-an-id"))).status).toBe(404);
   });
 
-  test("actions: messages 202, interrupt 202, stop 200, pin 200, recover 201, checkpoint 200, DELETE 200", async () => {
+  test("actions: messages 202, interrupt 202, stop 200, pin 200, recover 201, DELETE 200; checkpoint is not served", async () => {
     const base = `/api/managers/${ID}`;
     expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID }))).status).toBe(202);
     expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "hello", uuid: UUID } });
@@ -146,7 +147,9 @@ describe("managers REST, happy path", () => {
     expect(lastCall().args).toEqual({ managerId: ID, pinned: true });
     expect((await call(req("POST", `${base}/recover`, { how: "vault" }))).status).toBe(201);
     expect(lastCall().args).toEqual({ managerId: ID, how: "vault" });
-    expect((await call(req("POST", `${base}/checkpoint`, {}))).status).toBe(200);
+    calls.length = 0;
+    expect((await call(req("POST", `${base}/checkpoint`, {}))).status).toBe(405);
+    expect(calls).toEqual([]);
     const gone = await call(req("DELETE", base));
     expect([gone.status, gone.body]).toEqual([200, { forgotten: true }]);
     expect(lastCall()).toEqual({ verb: "forget", args: { managerId: ID } });
@@ -159,9 +162,11 @@ describe("managers REST, happy path", () => {
     mkdirSync(dir, { recursive: true });
     const line = (n: number) => JSON.stringify({ type: "user", uuid: `u${n}`, timestamp: "2026-11-28T10:00:00Z", message: { role: "user", content: `q${n}` } });
     writeFileSync(join(dir, `${ID}.jsonl`), [1, 2, 3].map((n) => `${line(n)}\n`).join(""));
+    mkdirSync(home.app, { recursive: true });
+    writeFileSync(join(home.app, "config.json"), JSON.stringify({ storePromptText: false })); // analytics only: the chat still shows text
     const r = await call(req("GET", `/api/managers/${ID}/transcript?limit=2`));
     expect(r.status).toBe(200);
-    expect((r.body.items as { id: string }[]).map((i) => i.id)).toEqual(["u2", "u3"]);
+    expect((r.body.items as { id: string; text: string }[]).map((i) => [i.id, i.text])).toEqual([["u2", "q2"], ["u3", "q3"]]);
     const older = await call(req("GET", `/api/managers/${ID}/messages?before=${r.body.before}`));
     expect((older.body.items as { id: string }[]).map((i) => i.id)).toEqual(["u1"]);
     expect((await call(req("GET", `/api/managers/${ID}/transcript?limit=0`))).status).toBe(400);
@@ -208,6 +213,20 @@ describe("managers REST, errors", () => {
     }
   });
 
+  test("after `host stop` the 503 and the list carry hostStoppedByOwner; an owner action clears the marker", async () => {
+    markStoppedByOwner();
+    expect((await call(req("GET", "/api/managers"))).body.hostStoppedByOwner).toBe(true);
+    expect((await call(req("POST", "/api/managers/continue", { sessionId: ID, mode: "resume" }))).body.hostStoppedByOwner).toBeUndefined(); // continue cleared it
+    expect(isStoppedByOwner()).toBe(false);
+    markStoppedByOwner();
+    host?.stop();
+    host = null;
+    const down = await call(req("GET", "/api/managers"));
+    expect([down.status, down.body.action, down.body.hostStoppedByOwner]).toEqual([503, "start-host", true]);
+    clearStoppedByOwner();
+    expect((await call(req("GET", "/api/managers"))).body.hostStoppedByOwner).toBeUndefined();
+  });
+
   test("a host error status comes through: 404 unknown manager, 409 already answered", async () => {
     const unknown = await call(req("GET", `/api/managers/${OTHER}`));
     expect([unknown.status, unknown.body.error]).toEqual([404, `unknown manager ${OTHER}`]);
@@ -224,6 +243,9 @@ describe("managers REST, errors", () => {
       [`${base}/recover`, { how: "magic" }],
       ["/api/managers", { cwd: "relative/dir" }],
       ["/api/managers", { separate: "yes" }],
+      ["/api/managers", { agent: "--dangerously-skip-permissions x" }],
+      ["/api/managers", { agent: "a".repeat(65) }],
+      ["/api/managers", { agent: "../evil" }],
       ["/api/managers", []],
       ["/api/managers/continue", { sessionId: "nope", mode: "resume" }],
       ["/api/managers/continue", { sessionId: ID, mode: "takeover" }],

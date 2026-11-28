@@ -12,6 +12,10 @@ export interface ManagersList {
   managers: ManagerRow[];
   others: OutsideSession[];
   max: number;
+  /** Host-level warnings from `ping` (state-corrupt, orphans-stopped); each is dismissed with POST /api/managers/host/dismiss. */
+  hostHealth?: Warning[];
+  /** The owner ran `host stop`; the UI shows "Host stopped by you" and never auto-starts. */
+  hostStoppedByOwner?: true;
 }
 
 /** Where the UI sends the owner for a health action the host can't run (§7.5): a dashboard route or a CLI hint. */
@@ -35,6 +39,7 @@ export interface ManagerDetail {
 export interface HostDownBody {
   error: string;
   action: "start-host";
+  hostStoppedByOwner?: true;
 }
 
 /** Client → server WebSocket frames. `sub`/`unsub` also accept the long names. */

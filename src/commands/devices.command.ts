@@ -20,7 +20,7 @@ const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-d
 async function pairCmd(): Promise<number> {
   const config = await loadConfig();
   const bind = managersSettings(config).settings.dashboardHost;
-  const { code, expiresAt } = pairCode();
+  const { code, expiresAt } = await pairCode();
   console.log(`code: ${code}`);
   console.log(`url:  ${pairUrl(bind, config.dashboardPort ?? DEFAULT_DASHBOARD_PORT, code)}`);
   console.log(`expires at ${clock(expiresAt)} (single use)`);
@@ -36,10 +36,10 @@ function listCmd(): number {
   return 0;
 }
 
-function revokeCmd(rest: string[]): number {
+async function revokeCmd(rest: string[]): Promise<number> {
   const { values, positionals } = parseArgs({ args: rest, options: { all: { type: "boolean", default: false } }, allowPositionals: true });
   if (values.all === (positionals.length === 1) || positionals.length > 1) throw new CliError(`give one device id or --all\n${USAGE}`);
-  const gone = revoke(values.all ? "*" : positionals[0]!);
+  const gone = await revoke(values.all ? "*" : positionals[0]!);
   if (!values.all && gone.length === 0) throw new CliError(`device ${positionals[0]} not found (see: claude-manager devices list)`, 1, "not_found");
   console.log(`revoked ${gone.length} device${gone.length === 1 ? "" : "s"}`);
   return 0;

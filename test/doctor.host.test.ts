@@ -7,7 +7,7 @@ import { ensureHostDir, hostDir, hostPidPath, hostSockPath } from "../src/host/h
 import { saveState } from "../src/host/host.state.ts";
 import { serveHost } from "../src/host/host.socket.ts";
 import { vaultDir } from "../src/host/vault.ts";
-import { pair, pairCode } from "../src/server/devices.store.ts";
+import { devicesPath, pair, pairCode } from "../src/server/devices.store.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ID = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
@@ -73,6 +73,23 @@ describe("doctor host section", () => {
     expect((await labels(LOCAL, true)).some((l) => l.includes("double-writer"))).toBe(false);
   });
 
+  test("a corrupt state.json is a FAIL with the fix, never a throw", async () => {
+    ensureHostDir();
+    writeFileSync(join(hostDir(), "state.json"), "{nope");
+    const out = await labels(LOCAL, true);
+    expect(out.find((l) => l.startsWith("FAIL"))).toStartWith(
+      "FAIL host state is corrupt: the host renames it to state.json.corrupt-<ts> on next start; run claude-manager host start",
+    );
+  });
+
+  test("any other failure inside the section is a FAIL line, not a throw", async () => {
+    withManager();
+    writeFileSync(devicesPath(), "{broken");
+    const out = await labels(LAN, true);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toStartWith("FAIL host check failed:");
+  });
+
   test("no managers: the missing policy is not mentioned here", async () => {
     expect((await labels(LAN, false)).some((l) => l.includes("double-writer") || l.includes("devices pair"))).toBe(false);
   });
@@ -81,7 +98,7 @@ describe("doctor host section", () => {
     withManager();
     expect(await labels(LAN, true)).toContain("ok dashboard binds 0.0.0.0 but no phone is paired: run claude-manager devices pair");
     expect((await labels(LOCAL, true)).some((l) => l.includes("devices pair"))).toBe(false);
-    pair(pairCode().code, "phone", "10.0.0.2");
+    await pair((await pairCode()).code, "phone", "10.0.0.2");
     expect((await labels(LAN, true)).some((l) => l.includes("devices pair"))).toBe(false);
   });
 });

@@ -28,11 +28,31 @@ function checkModes(): RoutingCheck[] {
   return out;
 }
 
+const CORRUPT_STATE = "host state is corrupt: the host renames it to state.json.corrupt-<ts> on next start; run claude-manager host start";
+
 /**
  * Doctor section for the manager host: running or not, private modes, stale pid, vault size, the double-writer guard
- * and the phone hint. With no managers it is the host line plus any failures.
+ * and the phone hint. With no managers it is the host line plus any failures. Never throws: a failure is a FAIL line.
  */
 export async function checkHost(config: Config, policyInstalled: boolean): Promise<RoutingCheck[]> {
+  try {
+    return await hostChecks(config, policyInstalled);
+  } catch (err) {
+    return [{ ok: false, label: `host check failed: ${(err as Error).message}` }];
+  }
+}
+
+/** Host managers count; a corrupt state file is a FAIL line with the fix instead of a throw. */
+function stateManagers(out: RoutingCheck[]): number {
+  try {
+    return loadState().managers.length;
+  } catch (err) {
+    out.push({ ok: false, label: `${CORRUPT_STATE} (${(err as Error).message})` });
+    return 0;
+  }
+}
+
+async function hostChecks(config: Config, policyInstalled: boolean): Promise<RoutingCheck[]> {
   const live = await pingHost({ timeoutMs: 1000 });
   const out: RoutingCheck[] = [
     live
@@ -44,7 +64,7 @@ export async function checkHost(config: Config, policyInstalled: boolean): Promi
   if (!live && pid !== null && !pidAlive(pid)) {
     out.push({ ok: "warn", label: `stale host.pid (pid ${pid} is gone). Fix: claude-manager host start (cleans it up)` });
   }
-  const managers = loadState().managers.length;
+  const managers = stateManagers(out);
   if (managers === 0) return out;
   const vault = vaultSize();
   if (vault.sessions > 0) out.push({ ok: true, label: `vault: ${vault.sessions} session${vault.sessions === 1 ? "" : "s"}, ${(vault.bytes / MIB).toFixed(1)} MiB` });

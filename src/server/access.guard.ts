@@ -12,7 +12,9 @@ export const PAIR_PAGE = "/pair";
 export const PAIR_API = "/api/devices/pair";
 const UNPAIRED_OK = [PAIR_PAGE, PAIR_API];
 const LOOPBACK_IPS = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
-const WILDCARD_BINDS = ["0.0.0.0", "::"];
+/** Any of these means a proxy relayed the request, so a loopback peer is not the owner's own browser. */
+const PROXY_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host", "via"];
+const WILDCARD_BINDS =["0.0.0.0", "::"];
 const HTTP = { found: 302, unauthorized: 401, forbidden: 403 } as const;
 
 const isIPv6 = (a: string) => a.split(":").length > 2 && !a.startsWith("[");
@@ -63,7 +65,7 @@ export function cookieSecure(req: Request, access: Access): boolean {
 /** Loopback peer, loopback Host and no proxy headers: a local proxy forwarding a phone is not loopback. */
 export function isLoopbackRequest(req: Request, ip: string, port: number): boolean {
   if (!LOOPBACK_IPS.includes(ip) && !ip.startsWith("127.")) return false;
-  if (req.headers.has("x-forwarded-for") || req.headers.has("forwarded")) return false;
+  if (PROXY_HEADERS.some((h) => req.headers.has(h))) return false;
   return LOCAL_HOSTS.some((h) => hostOf(req) === `${h}:${port}`);
 }
 

@@ -4,11 +4,10 @@ import { gitRoot } from "../commands/policy.command.apply.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { loadConfig } from "../config/config.store.ts";
 import type { Warning } from "../host/health.ts";
-import { hostCall } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import type { HostCall, ManagerRecord, RecoverHow } from "../host/host.types.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
-import { hostErrorResponse, isObject, outsideNow, str, withHealthLinks } from "./managers.service.ts";
+import { dismissHostWarning, hostCallAs, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail, ManagerRow, ManagersList } from "./managers.types.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -19,12 +18,15 @@ import { checkWrite, type WriteSession } from "./write.guard.ts";
 const BASE = "/api/managers";
 export const MANAGERS_WS_PATH = `${BASE}/ws`;
 const HOST_PATH = `${BASE}/host`;
+const DISMISS_PATH = `${HOST_PATH}/dismiss`;
 const OUTSIDE_PATH = `${BASE}/outside`;
 const CONTINUE_PATH = `${BASE}/continue`;
 const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z]+))?$/;
-const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "checkpoint"] as const;
+const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover"] as const;
 const READ_SUBS = ["transcript", "messages"];
-const RECOVER_HOW: readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
+/** Same shape as the hook's agent_type check; the host validates again before it reaches argv. */
+const AGENT_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
 const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, notFound: 404 } as const;
 
 const trim = (p: string) => p.replace(/\/+$/, "") || "/";
@@ -42,14 +44,13 @@ export const isManagersPath = (p: string) => trim(p) === BASE || trim(p).startsW
 
 export function isManagersWriteRoute(method: string, pathname: string): boolean {
   const path = trim(pathname);
-  if (path === BASE || path === HOST_PATH || path === CONTINUE_PATH) return method === "POST";
+  if (path === BASE || path === HOST_PATH || path === DISMISS_PATH || path === CONTINUE_PATH) return method === "POST";
   const m = idPath(path);
   if (!m) return false;
   return m.sub === undefined ? method === "DELETE" : method === "POST" && (ACTIONS as readonly string[]).includes(m.sub);
 }
 
-const call = <T>(req: HostCall) => hostCall<T>(req);
-
+const call = <T>(req: HostCall) => hostCallAs<T>(req);
 function transcript(id: string, url: URL): Response {
   const path = findTranscript(id);
   if (!path) return fail(HTTP.notFound, `no transcript for session ${id}`);
@@ -58,7 +59,9 @@ function transcript(id: string, url: URL): Response {
   const limit = raw.limit === null ? undefined : Number(raw.limit);
   if (before !== undefined && !(Number.isInteger(before) && before >= 0)) return bad(`invalid before "${raw.before}": use a byte offset from a previous page`);
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_PAGE_LIMIT)) return bad(`invalid limit "${raw.limit}": use 1-${MAX_PAGE_LIMIT}`);
-  return Response.json(readPage(path, { before, limit }));
+  // Always show the user's text: this is the owner's own conversation, read from Claude's transcript.
+  // `storePromptText` only governs what the analytics DB keeps.
+  return Response.json(readPage(path, { before, limit, showUserText: true }));
 }
 
 /** The host's `status` view (with its health warnings) plus health links. */
@@ -73,8 +76,8 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
   try {
     if (path === OUTSIDE_PATH) return Response.json({ items: await outsideNow(db) });
     if (path === BASE) {
-      const [{ managers }, others, config] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig()]);
-      return Response.json({ managers, others, max: managersSettings(config).settings.hostMaxManagers } satisfies ManagersList);
+      const [{ managers }, others, config, hostHealth] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostHealthNow()]);
+      return Response.json({ managers, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth, ...stoppedFlag() } satisfies ManagersList);
     }
     const m = idPath(path);
     if (m && m.sub === undefined) return Response.json(await detail(m.id));
@@ -90,6 +93,7 @@ function startArgs(body: Record<string, unknown>) {
   const cwd = body.cwd === undefined ? gitRoot() : str(body, "cwd");
   if (!cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
   const agent = body.agent === undefined ? undefined : str(body, "agent");
+  if (agent !== undefined && !AGENT_RE.test(agent)) throw new CliError("agent: use 1-64 letters, digits, _ . : or -");
   const prompt = body.prompt === undefined ? undefined : str(body, "prompt", true);
   if (body.separate !== undefined && typeof body.separate !== "boolean") throw new CliError("separate: expected true or false");
   return { cwd, agent, prompt, separate: body.separate as boolean | undefined };
@@ -114,7 +118,6 @@ async function action(id: string, sub: Action, body: Record<string, unknown>): P
   }
   if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
   if (sub === "stop") return Response.json(await call<ManagerRecord>({ verb: "stop", args: { managerId } }));
-  if (sub === "checkpoint") return Response.json(await call<ManagerRecord>({ verb: "checkpoint", args: { managerId } }));
   if (sub === "pin") {
     if (typeof body.on !== "boolean") throw new CliError("on: expected true or false");
     return Response.json(await call<ManagerRecord>({ verb: "pin", args: { managerId, pinned: body.on } }));
@@ -131,10 +134,11 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
   if (!checked.ok) return checked.res;
   const path = trim(pathname);
   try {
-    if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true }));
+    if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true, explicit: true }));
     if (req.method === "DELETE") return Response.json(await call({ verb: "forget", args: { managerId: idPath(path)!.id } }));
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");
+    if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
     if (path === BASE) return Response.json(await call<ManagerRecord>({ verb: "start", args: startArgs(body) }), { status: HTTP.created });
     if (path === CONTINUE_PATH) return Response.json(await call<ManagerRecord>({ verb: "continue", args: continueArgs(body) }), { status: HTTP.created });
     const m = idPath(path)!;

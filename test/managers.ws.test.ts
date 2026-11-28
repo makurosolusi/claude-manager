@@ -3,12 +3,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Server, ServerWebSocket } from "bun";
 import { readFileSync, writeFileSync } from "node:fs";
 import { managersTick } from "../src/commands/dashboard.managers.tick.ts";
-import { HostDownError } from "../src/host/host.client.ts";
+import { HostDownError, type hostSubscribe } from "../src/host/host.client.ts";
 import type { Warning } from "../src/host/health.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import { allowlists } from "../src/server/access.guard.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { devicesPath, pair, pairCode, revoke } from "../src/server/devices.store.ts";
+import { createFeeds, RESUBSCRIBE_JITTER, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS, type Ws } from "../src/server/managers.hub.ts";
 import { createManagersHub, type ManagersHub, type WsData } from "../src/server/managers.ws.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
@@ -133,19 +134,54 @@ describe("managers WebSocket", () => {
     expect((await c.next("snapshot")).managerId).toBe(ID);
   });
 
+  test("host down: re-subscribe backs off min → cap with jitter, and resets after a snapshot", async () => {
+    const at: number[] = [];
+    let lastClose: (() => void) | undefined;
+    const subscribe: typeof hostSubscribe = (id, onEvent, o = {}) => {
+      at.push(Date.now());
+      const up = at.length >= 5; // the host is back for the fifth attempt
+      lastClose = o.onClose;
+      setTimeout(() => (up ? onEvent({ type: "snapshot", managerId: id, events: [] }) : o.onError?.(new HostDownError("down"))), 0);
+      return () => {};
+    };
+    const feeds = createFeeds({ subscribe, resubscribeMs: 20, resubscribeMaxMs: 80 });
+    cleanups.push(feeds.stop);
+    const ws = { data: { deviceId: null, hello: true, subs: new Set(), helloTimer: null }, readyState: 1, send: () => 0, getBufferedAmount: () => 0, close: () => {} };
+    feeds.join(ID, ws as unknown as Ws);
+    const until = async (n: number) => {
+      for (let i = 0; i < 200 && at.length < n; i++) await Bun.sleep(2);
+      expect(at.length).toBeGreaterThanOrEqual(n);
+    };
+    await until(5);
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    for (const [gap, want] of gaps.map((g, i) => [g, [20, 40, 80, 80][i]!])) {
+      expect(gap).toBeGreaterThanOrEqual(want! - 2);
+      expect(gap).toBeLessThan(want! * (1 + RESUBSCRIBE_JITTER) + 40);
+    }
+    await Bun.sleep(10); // the fifth attempt's snapshot lands and resets the delay
+    const before = Date.now();
+    lastClose!();
+    await until(6);
+    expect(at[5]! - before).toBeLessThan(60); // back to ~20 ms, not 80
+  });
+
+  test("the hub defaults back off 1 s → 15 s", () => {
+    expect([RESUBSCRIBE_MIN_MS, RESUBSCRIBE_MAX_MS]).toEqual([1000, 15_000]);
+  });
+
   test("a revoked device's socket closes with 4403 within 1 s (API revoke and a CLI edit of devices.json)", async () => {
     const { port } = start({ lan: true });
-    const device = (name: string) => {
-      const r = pair(pairCode().code, name, PHONE_IP);
+    const device = async (name: string) => {
+      const r = await pair((await pairCode()).code, name, PHONE_IP);
       if (!r.ok) throw new Error(r.error);
       return { cookie: `cm_device=${r.token}`, id: r.device.id };
     };
-    const [one, two] = [device("one"), device("two")];
+    const [one, two] = [await device("one"), await device("two")];
     const a = connect(port, { cookie: one.cookie });
     await hello(a);
     await a.next("ready");
     const t0 = Date.now();
-    revoke(one.id);
+    await revoke(one.id);
     const closedA = await a.closed;
     expect([closedA.code, closedA.at - t0 < 1000]).toEqual([4403, true]);
 

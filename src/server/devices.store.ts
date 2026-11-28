@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
+import { withFileLock } from "../storage/file.lock.ts";
 import { createSessionToken } from "./write.guard.ts";
 
 // `devices.json` (PLAN/10 §10.2): paired devices and live pair codes. The dashboard side owns it (this module, its
@@ -17,6 +18,8 @@ export const MAX_LIVE_CODES = 3;
 export const PAIR_MAX_FAILURES = 10;
 export const PAIR_FAILURE_WINDOW_MS = 60_000;
 export const PAIR_LOCKOUT_MS = 5 * 60_000;
+/** Failures across all IPs within PAIR_FAILURE_WINDOW_MS that cancel every live code (a spread-out guessing attack). */
+export const PAIR_GLOBAL_MAX_FAILURES = 30;
 /** lastSeenAt is written at most this often per device, so reads don't rewrite the file each request. */
 export const LAST_SEEN_WRITE_MS = 10 * 60_000;
 export const MAX_DEVICE_NAME = 40;
@@ -101,41 +104,83 @@ function save(data: DevicesFile) {
 
 const live = (codes: PairCode[], now: Date) => codes.filter((c) => Date.parse(c.expiresAt) > now.getTime());
 
+/** Every read-modify-write of devices.json runs under one cross-process lock, so the CLI and dashboard never drop each other's change. */
+function mutate<T>(fn: (data: DevicesFile) => T): Promise<T> {
+  mkdirSync(appDir(), { recursive: true, mode: DIR_MODE }); // before the lock, which would create the dir with default mode
+  return withFileLock(`${devicesPath()}.lock`, async () => fn(load()));
+}
+
 /** Uppercases and maps look-alikes (I/L → 1, O → 0), dropping spaces and dashes. */
 export const normalizeCode = (raw: string) => raw.toUpperCase().replace(/[\s-]/g, "").replace(/[IL]/g, "1").replace(/O/g, "0");
 
 /** A new single-use pair code (Crockford base32), valid PAIR_CODE_TTL_MS; at most MAX_LIVE_CODES stay live. */
-export function pairCode(now = new Date()): { code: string; expiresAt: string } {
+export async function pairCode(now = new Date()): Promise<{ code: string; expiresAt: string }> {
   const bytes = crypto.getRandomValues(new Uint8Array(PAIR_CODE_LENGTH));
   const code = Array.from(bytes, (b) => CROCKFORD[b & 31]).join(""); // 32 symbols: the low 5 bits are unbiased
   const expiresAt = new Date(now.getTime() + PAIR_CODE_TTL_MS).toISOString();
-  const data = load();
-  save({ ...data, codes: [...live(data.codes, now), { codeHash: sha256(code), expiresAt }].slice(-MAX_LIVE_CODES) });
+  await mutate((data) => save({ ...data, codes: [...live(data.codes, now), { codeHash: sha256(code), expiresAt }].slice(-MAX_LIVE_CODES) }));
   return { code, expiresAt };
 }
 
 // ponytail: failures live in this process's memory; a dashboard restart clears a lockout. Persist if that matters.
 const failures = new Map<string, { at: number[]; lockedUntil: number }>();
+let globalFailures: number[] = [];
 
 /** Clears the rate limiter (tests). */
-export const resetPairLimits = () => failures.clear();
+export const resetPairLimits = () => {
+  failures.clear();
+  globalFailures = [];
+};
+
+const inWindow = (t: number) => (a: number) => t - a < PAIR_FAILURE_WINDOW_MS;
+
+/** Drops failures older than the window and entries with nothing left, so the map can't grow without bound. */
+function pruneFailures(t: number) {
+  for (const [ip, e] of failures) {
+    e.at = e.at.filter(inWindow(t));
+    if (e.at.length === 0 && e.lockedUntil <= t) failures.delete(ip);
+  }
+  globalFailures = globalFailures.filter(inWindow(t));
+}
+
+/** Counts one failure for `ip`; true when the global cap was hit (the caller then cancels every live code). */
+function recordFailure(ip: string, t: number): boolean {
+  const entry = failures.get(ip) ?? { at: [], lockedUntil: 0 };
+  entry.at.push(t);
+  if (entry.at.length >= PAIR_MAX_FAILURES) entry.lockedUntil = t + PAIR_LOCKOUT_MS;
+  failures.set(ip, entry);
+  globalFailures.push(t);
+  if (globalFailures.length < PAIR_GLOBAL_MAX_FAILURES) return false;
+  globalFailures = [];
+  return true;
+}
 
 export type PairResult =
   | { ok: true; token: string; device: DeviceView }
   | { ok: false; status: 403 | 429; error: string; retryAfterS?: number };
 
-/** Trades a live code for a device token (returned once, stored hashed). PAIR_MAX_FAILURES per minute per IP → PAIR_LOCKOUT_MS lockout (429). */
-export function pair(code: string, name: string, ip: string, ua = "", now = new Date()): PairResult {
+/**
+ * Trades a live code for a device token (returned once, stored hashed). PAIR_MAX_FAILURES per window per IP →
+ * PAIR_LOCKOUT_MS lockout (429); PAIR_GLOBAL_MAX_FAILURES per window across all IPs cancels every live code.
+ */
+export function pair(code: string, name: string, ip: string, ua = "", now = new Date()): Promise<PairResult> {
   const t = now.getTime();
-  const entry = failures.get(ip) ?? { at: [], lockedUntil: 0 };
-  if (entry.lockedUntil > t) return { ok: false, status: 429, error: "too many failed pair attempts; try again later", retryAfterS: Math.ceil((entry.lockedUntil - t) / 1000) };
-  const data = load();
+  pruneFailures(t);
+  const lockedUntil = failures.get(ip)?.lockedUntil ?? 0;
+  if (lockedUntil > t) {
+    return Promise.resolve({ ok: false, status: 429, error: "too many failed pair attempts; try again later", retryAfterS: Math.ceil((lockedUntil - t) / 1000) });
+  }
+  return mutate((data) => pairLocked(data, code, name, ip, ua, now));
+}
+
+function pairLocked(data: DevicesFile, code: string, name: string, ip: string, ua: string, now: Date): PairResult {
   const codes = live(data.codes, now);
   const hash = sha256(normalizeCode(code));
   if (!codes.some((c) => c.codeHash === hash)) {
-    entry.at = [...entry.at.filter((a) => t - a < PAIR_FAILURE_WINDOW_MS), t];
-    if (entry.at.length >= PAIR_MAX_FAILURES) entry.lockedUntil = t + PAIR_LOCKOUT_MS;
-    failures.set(ip, entry);
+    if (recordFailure(ip, now.getTime())) {
+      save({ ...data, codes: [] });
+      console.warn(`devices: ${PAIR_GLOBAL_MAX_FAILURES} failed pair attempts within ${PAIR_FAILURE_WINDOW_MS / 1000} s; cancelled every live pair code`);
+    }
     return { ok: false, status: 403, error: "invalid, used or expired pair code" };
   }
   const token = createSessionToken();
@@ -161,25 +206,38 @@ export function deviceOf(req: Request, now = new Date()): DeviceView | null {
   const hash = sha256(token);
   const device = data.devices.find((d) => d.tokenHash === hash);
   if (!device) return null;
-  if (now.getTime() - Date.parse(device.lastSeenAt) > LAST_SEEN_WRITE_MS) {
-    try {
-      save({ ...data, devices: data.devices.map((d) => (d.id === device.id ? { ...d, lastSeenAt: now.toISOString() } : d)) });
-    } catch (err) {
-      // The device is still valid; a failed lastSeen bump must not fail the request.
-      console.warn(`devices: update lastSeen for ${device.id}: ${(err as Error).message}`);
-    }
-  }
+  if (stale(device, now) && !bumping.has(device.id)) void bumpLastSeen(device.id, now);
   return view(device);
+}
+
+const stale = (d: Device, now: Date) => now.getTime() - Date.parse(d.lastSeenAt) > LAST_SEEN_WRITE_MS;
+const bumping = new Set<string>();
+
+/** lastSeenAt write under the lock, off the request path; re-checked inside, since another process may have bumped it. */
+async function bumpLastSeen(id: string, now: Date): Promise<void> {
+  bumping.add(id);
+  try {
+    await mutate((data) => {
+      if (!data.devices.some((d) => d.id === id && stale(d, now))) return;
+      save({ ...data, devices: data.devices.map((d) => (d.id === id ? { ...d, lastSeenAt: now.toISOString() } : d)) });
+    });
+  } catch (err) {
+    // The device is still valid; a failed lastSeen bump must not fail the request.
+    console.warn(`devices: update lastSeen for ${id}: ${(err as Error).message}`);
+  } finally {
+    bumping.delete(id);
+  }
 }
 
 export const listDevices = (): DeviceView[] => load().devices.map(view);
 
 /** Removes one device (or all with "*"); fires onRevoke per device; returns the revoked ids. */
-export function revoke(deviceId: string): string[] {
-  const data = load();
-  const gone = data.devices.filter((d) => deviceId === "*" || d.id === deviceId).map((d) => d.id);
-  if (gone.length === 0) return [];
-  save({ ...data, devices: data.devices.filter((d) => !gone.includes(d.id)) });
-  emitRevoked(gone);
-  return gone;
+export function revoke(deviceId: string): Promise<string[]> {
+  return mutate((data) => {
+    const gone = data.devices.filter((d) => deviceId === "*" || d.id === deviceId).map((d) => d.id);
+    if (gone.length === 0) return [];
+    save({ ...data, devices: data.devices.filter((d) => !gone.includes(d.id)) });
+    emitRevoked(gone);
+    return gone;
+  });
 }
