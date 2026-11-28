@@ -1,0 +1,2 @@
+{"type":"result","subtype":"error_during_execution","duration_ms":0,"duration_api_ms":0,"is_error":true,"num_turns":0,"stop_reason":null,"session_id":"{{SESSION_ID}}","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"modelUsage":{},"permission_denials":[],"uuid":"00000000-0000-4000-8000-000000000062","errors":["No conversation found with session ID: {{SESSION_ID}}"],"result_index":0}
+{"__cue":"exit","code":1,"stderr":"No conversation found with session ID: {{SESSION_ID}}\n"}
