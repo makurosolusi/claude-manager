@@ -15,7 +15,7 @@ const SAFE_RE = /^[A-Za-z0-9_.:-]+$/;
 type Stage = "stdin" | "parse" | "snapshot" | "decide";
 
 /** The only fields ever written to the audit file: never tool input, paths, commands, cwd or prompts. */
-interface AuditLine {
+export interface AuditLine {
   ts: string;
   session_id: string | null;
   agent_id: string | null;
@@ -28,7 +28,7 @@ interface AuditLine {
 }
 
 /** Value if it is a short identifier-like string, else null (untrusted input never reaches the audit as-is). */
-const safe = (v: unknown): string | null => (typeof v === "string" && v.length <= FIELD_MAX && SAFE_RE.test(v) ? v : null);
+export const safe = (v: unknown): string | null => (typeof v === "string" && v.length <= FIELD_MAX && SAFE_RE.test(v) ? v : null);
 
 /** MCP tool names are cut to `mcp__<server>` (spec §2.7). */
 function auditTool(v: unknown): string {
@@ -52,7 +52,7 @@ function auditLine(input: HookInput, r: Pick<PolicyResult, "row" | "cap" | "rule
 }
 
 /** One O_APPEND write per line. Returns an error message for stderr instead of throwing: audit I/O never changes the decision. */
-function appendAudit(line: AuditLine): string | null {
+export function appendAudit(line: AuditLine): string | null {
   const path = policyAuditFilePath();
   try {
     const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, AUDIT_FILE_MODE);
@@ -68,7 +68,7 @@ function appendAudit(line: AuditLine): string | null {
 }
 
 /** Reads at most cap+1 bytes of stdin and throws when the input is over the cap. */
-async function readStdin(): Promise<string> {
+export async function readStdin(): Promise<string> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   const reader = Bun.stdin.stream().getReader();
@@ -129,8 +129,9 @@ export async function runPreToolUse(): Promise<number> {
   return 0;
 }
 
-/** Entry for `claude-manager hook <event>`; only `pre-tool-use` exists. */
-export function runHook(args: string[]): Promise<number> {
-  if (args[0] !== "pre-tool-use") throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use.`);
+/** Entry for `claude-manager hook <event>`: `pre-tool-use` or `sleep` (Stop/SessionStart/UserPromptSubmit/AskUserQuestion). */
+export async function runHook(args: string[]): Promise<number> {
+  if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
+  if (args[0] !== "pre-tool-use") throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep.`);
   return runPreToolUse();
 }

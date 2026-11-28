@@ -1,0 +1,111 @@
+import { readFileSync } from "node:fs";
+import { policySnapshotPath } from "../policy/policy.paths.ts";
+import { nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
+import { asleepAt, clockOf, sleepContext, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
+import { appendReport, readState, writeState } from "../policy/sleep.store.ts";
+import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
+import { appendAudit, type AuditLine, readStdin, safe } from "./hook.command.ts";
+
+// Light imports only (no config store, no sqlite): this runs on every Stop, prompt and session start while asleep.
+
+/** Fields of Stop / SessionStart / UserPromptSubmit / PreToolUse this hook reads (code.claude.com/docs/en/hooks). */
+interface SleepHookInput extends HookInput {
+  hook_event_name?: unknown;
+  last_assistant_message?: unknown;
+  stop_hook_active?: unknown;
+}
+
+/** Docs: `additionalContext` is capped at 10,000 characters; longer output is replaced by a file path and preview. */
+const CONTEXT_MAX_CHARS = 10_000;
+const SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/; // same shape sleep.store accepts for a file name
+const ASK_USER_TOOL = "AskUserQuestion";
+
+type Stage = "stdin" | "parse" | "snapshot" | "run";
+interface Outcome { out: string; decision: string; rule: string }
+
+function auditLine(input: SleepHookInput, o: Pick<Outcome, "decision" | "rule">): AuditLine {
+  return {
+    ts: new Date().toISOString(), session_id: safe(input.session_id), agent_id: safe(input.agent_id), role: "main",
+    tool: safe(input.hook_event_name) ?? "-", cap: null, decision: o.decision, rule: o.rule, mode: safe(input.permission_mode),
+  };
+}
+
+const roots = (input: SleepHookInput) => sleepRoots(input, { CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME }, nodePolicyFs);
+
+function askUser(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
+  if (input.tool_name !== ASK_USER_TOOL || !snap.sleep || !asleepAt(snap, now, roots(input))) return null;
+  const reason = `The owner is asleep until ${clockOf(snap.sleep.until)}. Decide yourself, log the decision in your sleep report and continue.`;
+  const out = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
+  return { out, decision: "deny", rule: "asleep:ask-user" };
+}
+
+function context(input: SleepHookInput, snap: PolicySnapshot, now: Date, event: string): Outcome | null {
+  const text = sleepContext(snap, now, roots(input));
+  if (text === null) return null;
+  const additionalContext = text.slice(0, CONTEXT_MAX_CHARS);
+  return { out: JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }), decision: "context", rule: "sleep:context" };
+}
+
+function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
+  const sleep = snap.sleep;
+  if (!sleep || (input.agent_id !== undefined && input.agent_id !== null)) return null; // main session only
+  if (!asleepAt(snap, now, roots(input))) return null;
+  const sessionId = typeof input.session_id === "string" && SESSION_RE.test(input.session_id) ? input.session_id : null;
+  if (!sessionId) return null;
+  const message = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";
+  appendReport(sleep.since, sessionId, message);
+  const state = readState(sleep.since, sessionId);
+  const d = stopDecision({
+    asleep: true, sessionOk: true, until: sleep.until, maxContinues: sleep.maxContinues, count: state.count, lastHash: state.lastHash,
+    message, stopHookActive: input.stop_hook_active === true, permissionMode: input.permission_mode,
+  });
+  if (d.decision === "allow") return { out: "", decision: "allow", rule: d.rule };
+  writeState(sleep.since, sessionId, { count: d.nextCount, lastHash: d.hash });
+  return { out: JSON.stringify({ decision: "block", reason: d.reason }), decision: "block", rule: "sleep:continue" };
+}
+
+/** Pure dispatch on `hook_event_name`; null = nothing to say. */
+function handle(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
+  const event = input.hook_event_name;
+  if (event === "PreToolUse") return askUser(input, snap, now);
+  if (event === "SessionStart" || event === "UserPromptSubmit") return context(input, snap, now, event);
+  if (event === "Stop") return stop(input, snap, now);
+  return null;
+}
+
+/**
+ * `claude-manager hook sleep`: one entry for the sleep-mode hooks (Stop, SessionStart, UserPromptSubmit, PreToolUse for
+ * AskUserQuestion). Always returns 0; on any error it prints nothing, appends one `error` audit line and a short stderr line.
+ */
+export async function runSleepHook(): Promise<number> {
+  let input: SleepHookInput = {};
+  let stage: Stage = "stdin";
+  let out = "";
+  let audit: AuditLine | null = null;
+  try {
+    const raw = await readStdin();
+    stage = "parse";
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
+    input = parsed as SleepHookInput;
+    stage = "snapshot";
+    const snap = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
+    stage = "run";
+    const o = handle(input, snap, new Date());
+    if (o) {
+      out = o.out;
+      if (o.decision !== "context") audit = auditLine(input, o); // context text is never audited
+    }
+  } catch (err) {
+    out = "";
+    // Name and stage only: error messages can quote the input.
+    process.stderr.write(`claude-manager hook sleep: ${stage} failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); continuing normally\n`);
+    audit = auditLine(input, { decision: "error", rule: `hook-error:${stage}` });
+  }
+  if (audit) {
+    const failure = appendAudit(audit);
+    if (failure) process.stderr.write(`claude-manager hook sleep: ${failure}\n`);
+  }
+  process.stdout.write(out);
+  return 0;
+}
