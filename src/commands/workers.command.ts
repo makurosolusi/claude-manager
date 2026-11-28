@@ -17,7 +17,7 @@ List the workers a manager launched, or stop, pause or resume one (or stop them 
 const ACTIONS = ["stop", "pause", "resume"] as const;
 type Action = (typeof ACTIONS)[number];
 const BY = "cli";
-const REFUSED = "refused"; // the host's only refusal outcome; the others are stopped, paused and resumed
+const FAILED = ["refused", "error"]; // outcomes that exit 1; the others are stopped, paused and resumed (an error carries the error name as its reason)
 const COLUMNS = ["TYPE", "STATUS", "UNSAFE", "LASTTOOL", "TASK"];
 
 type WorkerView = { taskId: string; type: string; status: string; unsafe: boolean; lastTool?: string | null };
@@ -48,7 +48,7 @@ function table(workers: WorkerView[]): string[] {
   return rows.map((r) => r.map((c, i) => c.padEnd(widths[i]!)).join("  ").trimEnd());
 }
 
-/** Runs `claude-manager workers ...`; returns the exit code (1 when the host is down or any result is refused). */
+/** Runs `claude-manager workers ...`; returns the exit code (1 when the host is down or any result is refused or errored). */
 export async function runWorkers(args: string[], deps: WorkersDeps = {}): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
@@ -93,7 +93,7 @@ export async function runWorkers(args: string[], deps: WorkersDeps = {}): Promis
     const { results } = (await call({ verb: "workers.control", args: { managerId, ...target, action: action satisfies Action, ...(values.force ? { force: true } : {}), by: BY } })) as { results: Result[] };
     if (values.json) out(JSON.stringify({ results }));
     else results.forEach((r) => out(`${r.taskId} ${r.outcome}${r.reason ? ` (${r.reason})` : ""}`));
-    return results.some((r) => r.outcome === REFUSED) ? 1 : 0;
+    return results.some((r) => FAILED.includes(r.outcome)) ? 1 : 0;
   } catch (e) {
     if (e instanceof HostDownError) return err("host not running"), 1;
     if (e instanceof HostCallError) return err(`workers: ${e.message}`), 1;

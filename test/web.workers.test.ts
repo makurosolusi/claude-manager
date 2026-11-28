@@ -3,13 +3,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerStatus, WorkerView } from "../src/host/workers.types.ts";
 import { StopAllDialog } from "../src/web/components/manager.session.worker.list.tsx";
-import { LiveWorkers, createWorkerSync, refreshWorkers } from "../src/web/components/manager.session.worker.list.tsx";
-import { WorkerRow, resultText } from "../src/web/components/manager.session.worker.row.tsx";
+import { LiveWorkers } from "../src/web/components/manager.session.worker.list.tsx";
+import { callThenRefresh, createWorkerSync, fetchWorkers, refreshWorkers } from "../src/web/components/manager.session.worker.sync.ts";
+import { WorkerRow, isBad, resultText, stopAllText } from "../src/web/components/manager.session.worker.row.tsx";
 import { WorkersRail } from "../src/web/components/manager.session.workers.tsx";
 import { emptyView, setWorkerViews, touchesWorkers, withWorkerViews } from "../src/web/components/manager.session.model.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
-import { listWorkers, stopAllWorkers, workerAction, workerErrorText } from "../src/web/lib/workers.client.ts";
+import { listWorkers, stopAllWorkers, workerAction, workerErrorText, type WorkerOutcome } from "../src/web/lib/workers.client.ts";
 
 // test-only fixtures
 const w = (over: Partial<WorkerView> = {}): WorkerView => ({
@@ -43,6 +44,15 @@ describe("worker rows", () => {
     for (const s of ["completed", "failed", "stopped"] as WorkerStatus[]) expect(row({ status: s, by: null })).not.toContain("<button");
   });
 
+  test("stopping reads as stopping... with no buttons; a host-stopped worker offers Resume", () => {
+    const stopping = row({ status: "stopping", by: "host" });
+    expect(stopping).toContain("stopping…");
+    expect(stopping).not.toContain("<button");
+    const stopped = row({ status: "stopped", by: "host" });
+    expect([has(stopped, "Resume"), has(stopped, "Stop")]).toEqual([true, false]);
+    expect(stopped).toContain("by host");
+  });
+
   test("unsafe disables Stop, shows the git badge and Force stop", () => {
     const html = row({ unsafe: true });
     expect(html).toContain("in git op");
@@ -58,6 +68,15 @@ describe("worker rows", () => {
   test("refused results carry the reason", () => {
     expect(resultText({ taskId: "t1", outcome: "refused", reason: "in git op" })).toBe("Refused: in git op");
     expect(resultText({ taskId: "t1", outcome: "paused" })).toBe("Paused");
+  });
+
+  test("error outcomes read as failures with the error name, and count in the stop-all summary", () => {
+    expect(resultText({ taskId: "t1", outcome: "error", reason: "EPERM" })).toBe("Failed: EPERM");
+    expect(resultText({ taskId: "t1", outcome: "error" })).toBe("Failed");
+    expect(isBad({ taskId: "t1", outcome: "error" })).toBe(true);
+    expect(isBad({ taskId: "t1", outcome: "stopped" })).toBe(false);
+    const r = (taskId: string, outcome: WorkerOutcome) => ({ taskId, outcome });
+    expect(stopAllText([r("a", "stopped"), r("b", "stopped"), r("c", "error")])).toBe("Stopped 2, refused 0, failed 1");
   });
 });
 
@@ -151,6 +170,38 @@ describe("live worker sync", () => {
     sync.poke();
     await wait(60);
     expect(n.calls).toBe(2);
+  });
+
+  test("a steady stream still refetches once the max wait passes", async () => {
+    const n = { calls: 0 };
+    const sync = createWorkerSync("m-max", noop, 30, feed(n, []), 80);
+    const tick = setInterval(() => sync.poke(), 10); // always inside the 30 ms window: trailing debounce alone never fires
+    sync.poke();
+    await wait(200);
+    clearInterval(tick);
+    sync.cancel();
+    expect(n.calls).toBeGreaterThanOrEqual(1);
+  });
+
+  test("a stale response never overwrites a newer one", async () => {
+    const got: string[] = [];
+    const slow = (async () => { await wait(40); return { workers: [w({ taskId: "old" })] }; }) as unknown as typeof listWorkers;
+    const fast = (async () => ({ workers: [w({ taskId: "new" })] })) as unknown as typeof listWorkers;
+    const onWorkers = (l: WorkerView[]) => got.push(l[0]!.taskId);
+    const first = fetchWorkers("m-seq", onWorkers, slow);
+    await fetchWorkers("m-seq", onWorkers, fast);
+    await first;
+    expect(got).toEqual(["new"]);
+  });
+
+  test("an action that succeeded but whose refetch failed still reports success, with a note", async () => {
+    const down = (async () => { throw new Error("host down"); }) as unknown as typeof listWorkers;
+    const got: WorkerView[][] = [];
+    const r = await callThenRefresh(async () => ({ results: [{ taskId: "t1", outcome: "stopped" as const }] }), "m-run", (l) => got.push(l), down);
+    expect(r.results[0]!.outcome).toBe("stopped");
+    expect(r.note).toContain("couldn't refresh");
+    expect(got).toEqual([]);
+    await expect(callThenRefresh(async () => { throw new Error("boom"); }, "m-run", noop, down)).rejects.toThrow("boom");
   });
 
   test("cancel drops a pending refetch and a failing host never throws", async () => {

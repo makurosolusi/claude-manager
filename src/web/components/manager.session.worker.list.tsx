@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { WorkerRow, resultText } from "@/components/manager.session.worker.row.tsx";
+import { WorkerRow, isBad, resultText, stopAllText } from "@/components/manager.session.worker.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { plural } from "@/lib/format.ts";
-import { listWorkers, stopAllWorkers, workerAction, workerErrorText, type WorkerResult, type WorkerVerb } from "@/lib/workers.client.ts";
+import { callThenRefresh, refreshWorkers } from "@/components/manager.session.worker.sync.ts";
+import { stopAllWorkers, workerAction, workerErrorText, type WorkerResult, type WorkerVerb } from "@/lib/workers.client.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 
 type Notes = Record<string, { text: string; bad: boolean }>;
@@ -40,29 +41,6 @@ export function StopAllDialog({ workers, busy, onConfirm, onCancel }: { workers:
   );
 }
 
-/** Quiet period before a burst of worker-related events becomes one refetch. */
-export const WORKER_REFRESH_MS = 400;
-
-/** Refetches the worker list into the parent; a host that is down or erroring just leaves the list as it was. */
-export async function refreshWorkers(managerId: string, onWorkers: (list: WorkerView[]) => void, fetchList: typeof listWorkers = listWorkers): Promise<void> {
-  try {
-    onWorkers((await fetchList(managerId)).workers);
-  } catch {
-    // Best effort: the next event, action or reload fetches again, and the rail keeps its last state meanwhile.
-  }
-}
-
-/** Debounced `refreshWorkers`: any number of `poke()`s inside the window make one fetch. */
-export function createWorkerSync(managerId: string, onWorkers: (list: WorkerView[]) => void, ms = WORKER_REFRESH_MS, fetchList: typeof listWorkers = listWorkers) {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const cancel = () => { if (timer) clearTimeout(timer); timer = null; };
-  const poke = () => {
-    cancel();
-    timer = setTimeout(() => { timer = null; void refreshWorkers(managerId, onWorkers, fetchList); }, ms);
-  };
-  return { poke, cancel };
-}
-
 /** Background workers from the parent's list (one source of truth), with per-row and stop-all controls (none when the dashboard is read-only). */
 export function LiveWorkers({ managerId, workers, readOnly, onWorkers }: { managerId: string; workers: WorkerView[]; readOnly: boolean; onWorkers?: (list: WorkerView[]) => void }) {
   const [notes, setNotes] = useState<Notes>({});
@@ -74,11 +52,12 @@ export function LiveWorkers({ managerId, workers, readOnly, onWorkers }: { manag
   // A remount (sheet reopened, tab switched) must not show what the page last heard; refetch once on mount.
   useEffect(() => { if (onWorkers) void refreshWorkers(managerId, onWorkers); }, [managerId]);
 
-  const run = async (call: () => Promise<{ results: WorkerResult[] }>, onDone: (r: WorkerResult[]) => void, onFail: (text: string) => void) => {
+  // The action's own result is shown first; a refetch that then fails only adds a note, it never turns a success into a failure.
+  const run = async (call: () => Promise<{ results: WorkerResult[] }>, onDone: (r: WorkerResult[], note: string) => void, onFail: (text: string) => void) => {
     setBusy(true);
     try {
-      onDone((await call()).results);
-      onWorkers?.((await listWorkers(managerId)).workers);
+      const { results, note } = await callThenRefresh(call, managerId, onWorkers);
+      onDone(results, note);
     } catch (err) {
       onFail(workerErrorText(err));
     } finally {
@@ -88,14 +67,14 @@ export function LiveWorkers({ managerId, workers, readOnly, onWorkers }: { manag
   const act = (taskId: string, verb: WorkerVerb, force?: boolean) =>
     run(
       () => workerAction(managerId, taskId, verb, force),
-      (r) => setNotes((n) => ({ ...n, [taskId]: { text: r[0] ? resultText(r[0]) : "Done", bad: r[0]?.outcome === "refused" } })),
+      (r, note) => setNotes((n) => ({ ...n, [taskId]: { text: (r[0] ? resultText(r[0]) : "Done") + note, bad: !!r[0] && isBad(r[0]) } })),
       (text) => setNotes((n) => ({ ...n, [taskId]: { text, bad: true } })),
     );
   const all = (force: boolean) => {
     setStopAll(false);
     return run(
       () => stopAllWorkers(managerId, force),
-      (r) => setHead(`Stopped ${r.filter((x) => x.outcome === "stopped").length}, refused ${r.filter((x) => x.outcome === "refused").length}`),
+      (r, note) => setHead(stopAllText(r) + note),
       setHead,
     );
   };

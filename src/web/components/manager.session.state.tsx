@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
-import { createWorkerSync } from "@/components/manager.session.worker.list.tsx";
+import { createWorkerSync } from "@/components/manager.session.worker.sync.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
 import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, setWorkerViews, touchesWorkers, upsertApproval, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
 import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";

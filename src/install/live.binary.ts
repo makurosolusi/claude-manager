@@ -45,7 +45,9 @@ async function probeVersion(bin: string): Promise<string> {
 export async function promoteBinary(src: string): Promise<LiveInfo> {
   const live = liveBinPath();
   const tmp = `${live}.${process.pid}.tmp`;
-  mkdirSync(join(live, ".."), { recursive: true, mode: BIN_DIR_MODE });
+  const dir = join(live, "..");
+  mkdirSync(dir, { recursive: true, mode: BIN_DIR_MODE });
+  chmodSync(dir, BIN_DIR_MODE); // mkdir's mode is ignored for an existing dir (older installs, umask)
   try {
     copyFileSync(src, tmp);
     chmodSync(tmp, EXEC_MODE);

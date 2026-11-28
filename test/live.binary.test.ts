@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { goLive } from "../src/commands/install.command.ts";
 import { liveBinPath, liveExecPath, liveInfo, promoteBinary } from "../src/install/live.binary.ts";
@@ -65,6 +65,14 @@ test("promotion refuses a binary whose --version fails or prints no version, and
   await expect(promoteBinary(standIn("junk", "hello"))).rejects.toThrow(/not a version/);
   expect(readFileSync(liveBinPath(), "utf8")).toBe(live);
   expect(readdirSync(join(ctx.app, "bin")).sort()).toEqual(["claude-manager", "live.json"]);
+});
+
+test("an existing bin dir with a loose mode is tightened to 0700", async () => {
+  const bin = join(ctx.app, "bin");
+  mkdirSync(bin, { recursive: true, mode: 0o755 });
+  chmodSync(bin, 0o755); // test-only: mkdir's mode is masked, so force the loose state
+  await promoteBinary(standIn("dist", "1.2.3"));
+  expect(statSync(bin).mode & 0o777).toBe(0o700);
 });
 
 test("install (goLive) promotes, and every hook it writes points at the live path", async () => {

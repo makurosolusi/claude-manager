@@ -8,8 +8,6 @@ import type { SyncMeta } from "../server/dashboard.types.ts";
 export const ORPHANS_INTERVAL_MS = 60_000;
 /** An agent's dashboard is left over once its session has written nothing for this long. */
 export const AGENT_IDLE_MS = 30 * 60_000;
-/** Any agent's dashboard older than this is left over, whatever its session is doing. */
-export const AGENT_DASHBOARD_MAX_AGE_MS = 12 * 60 * 60_000;
 export const KILL_GRACE_MS = 3_000;
 
 export interface OrphansDeps {
@@ -64,10 +62,12 @@ function isAlive(kill: OrphansDeps["kill"], pid: number): boolean {
 /** The pid still runs a claude-manager dashboard (guards against a recycled pid). */
 export const isDashboardCommand = (cmd: string | null): boolean => !!cmd && /claude-manager|src\/cli\.ts/.test(cmd) && /\bdashboard\b/.test(cmd);
 
-/** Why `e` is a left-over agent dashboard to kill, or null. Assumes the pid is alive and is a dashboard. */
+/**
+ * Why `e` is a left-over agent dashboard to kill, or null. Assumes the pid is alive and is a dashboard.
+ * Only an idle session transcript counts: an age rule would kill a dashboard its session still uses (an owner dashboard
+ * started inside Claude on a non-config port), and with no transcript we cannot tell, so we leave it alone.
+ */
 function leftoverReason(e: DashboardEntry, d: OrphansDeps, now: number): string | null {
-  const age = now - Date.parse(e.startedAt);
-  if (age >= AGENT_DASHBOARD_MAX_AGE_MS) return `running ${Math.round(age / 3_600_000)}h`;
   const mtime = d.transcriptMtime(e.agentSession!);
   if (mtime !== null && now - mtime >= AGENT_IDLE_MS) return `session idle ${Math.round((now - mtime) / 60_000)} min`;
   return null;
@@ -76,7 +76,8 @@ function leftoverReason(e: DashboardEntry, d: OrphansDeps, now: number): string 
 async function terminate(pid: number, d: OrphansDeps): Promise<void> {
   d.kill(pid, "SIGTERM");
   await d.sleep(KILL_GRACE_MS);
-  if (isAlive(d.kill, pid)) d.kill(pid, "SIGKILL");
+  // The pid may have exited and been reused during the grace period: SIGKILL only what `ps` still shows as a dashboard.
+  if (isAlive(d.kill, pid) && isDashboardCommand(d.ps(pid))) d.kill(pid, "SIGKILL");
 }
 
 /**

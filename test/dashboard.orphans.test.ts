@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { AGENT_DASHBOARD_MAX_AGE_MS, AGENT_IDLE_MS, KILL_GRACE_MS, orphansTick, type OrphansDeps } from "../src/commands/dashboard.orphans.tick.ts";
+import { AGENT_IDLE_MS, KILL_GRACE_MS, orphansTick, type OrphansDeps } from "../src/commands/dashboard.orphans.tick.ts";
 import { dashboardsDir, listDashboards, registerDashboard, unregisterDashboard, type DashboardEntry } from "../src/server/dashboard.registry.ts";
 import { useTempHome } from "./test.home.ts";
 import { WATCHDOG_MAX_RUN_MS, watchdogVerdict } from "./test.preload.ts";
@@ -72,7 +72,7 @@ describe("orphansTick", () => {
   });
 
   test("never touches an entry without an agent session", async () => {
-    const w = world([entry({ agentSession: null, startedAt: new Date(NOW - AGENT_DASHBOARD_MAX_AGE_MS * 2).toISOString() })]);
+    const w = world([entry({ agentSession: null, startedAt: new Date(NOW - 48 * 3_600_000).toISOString() })]);
     await orphansTick(false, w.deps);
     expect(w.killed()).toEqual([]);
     expect(w.removed).toEqual([]);
@@ -90,8 +90,21 @@ describe("orphansTick", () => {
     expect(w.killed()).toEqual([]);
   });
 
-  test("kills an agent dashboard older than the max age even without a transcript", async () => {
-    const w = world([entry({ startedAt: new Date(NOW - AGENT_DASHBOARD_MAX_AGE_MS).toISOString() })], { transcriptMtime: () => null });
+  test("an old dashboard is not killed by age: an active session or a missing transcript keeps it", async () => {
+    const old = new Date(NOW - 48 * 3_600_000).toISOString(); // test-only
+    const active = world([entry({ startedAt: old })], { transcriptMtime: () => NOW - 60_000 });
+    await orphansTick(false, active.deps);
+    expect(active.killed()).toEqual([]);
+    const unknown = world([entry({ startedAt: old })], { transcriptMtime: () => null });
+    await orphansTick(false, unknown.deps);
+    expect(unknown.killed()).toEqual([]);
+  });
+
+  test("re-checks ps before SIGKILL so a pid reused during the grace period survives", async () => {
+    const cmds = [DASH_CMD, "/usr/bin/vim notes.txt"]; // test-only: dashboard at the first check, reused pid after the grace sleep
+    const w = world([entry()], { ps: () => cmds.shift() ?? null });
+    const kill = w.deps.kill!;
+    w.deps.kill = (pid, sig) => (sig === "SIGTERM" ? void w.signals.push([pid, sig]) : kill(pid, sig)); // SIGTERM ignored, pid stays alive
     await orphansTick(false, w.deps);
     expect(w.killed()).toEqual(["4242:SIGTERM"]);
   });

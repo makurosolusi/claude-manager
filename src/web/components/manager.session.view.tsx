@@ -12,6 +12,7 @@ import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.t
 import { SessionHeader } from "@/components/manager.session.header.tsx";
 import { HealthStrip } from "@/components/manager.session.health.tsx";
 import { crashMaxOf, systemRows, type ChatView } from "@/components/manager.session.model.tsx";
+import { railProps } from "@/components/manager.session.rail.props.ts";
 import { ReconnectingBanner } from "@/components/manager.session.states.tsx";
 import { WorkersRail, WorkersSheet } from "@/components/manager.session.workers.tsx";
 
@@ -62,12 +63,6 @@ export interface SessionViewProps {
   actions: SessionActions;
 }
 
-/** The project brain key the status view carries (`brainKey`); undefined from a host without brains. */
-export const brainKeyOf = (m: object): string | undefined => {
-  const v = (m as { brainKey?: unknown }).brainKey;
-  return typeof v === "string" && v ? v : undefined;
-};
-
 /** The session view (spec §13.2): header, health, chat with inline cards, pinned pending cards, composer, workers rail. */
 export function ManagerSessionView(p: SessionViewProps) {
   const { manager: m, view, actions: a } = p;
@@ -81,20 +76,7 @@ export function ManagerSessionView(p: SessionViewProps) {
       <AnsweredCards {...cards} />
     </>
   );
-  const workers = {
-    workers: view.workers,
-    workerViews: view.workerViews,
-    onWorkers: p.onWorkers,
-    tools: view.chat.tools,
-    brain: {
-      brainKey: brainKeyOf(m),
-      managerId: m.id,
-      readOnly: p.readOnly,
-      refresh: view.chat.messages.filter((x) => x.system === "brain").length,
-      checkpointBusy: p.busy === "checkpoint",
-      onCheckpoint: a.checkpoint,
-    },
-  };
+  const workers = railProps(m, view, p, a);
   return (
     <div className={SESSION_FRAME}>
       <SessionHeader
@@ -104,10 +86,7 @@ export function ManagerSessionView(p: SessionViewProps) {
         running={running}
         readOnly={p.readOnly}
         busy={p.busy}
-        onInterrupt={a.interrupt}
-        onStop={a.stop}
-        onPin={a.pin}
-        onCheckpoint={a.checkpoint}
+        onInterrupt={a.interrupt} onStop={a.stop} onPin={a.pin} onCheckpoint={a.checkpoint}
         extra={<WorkersSheet {...workers} />}
       />
       {p.reconnecting && <ReconnectingBanner />}

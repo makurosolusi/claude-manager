@@ -8,13 +8,23 @@ import type { ToneKey } from "@/lib/color.tokens.ts";
 import type { WorkerResult, WorkerVerb } from "@/lib/workers.client.ts";
 import type { WorkerStatus, WorkerView } from "../../host/workers.types.ts";
 
-const TONE: Record<WorkerStatus, ToneKey> = { running: "info", paused: "warning", stopped: "neutral", completed: "success", failed: "danger" };
+const TONE: Record<WorkerStatus, ToneKey> = { running: "info", paused: "warning", stopping: "warning", stopped: "neutral", completed: "success", failed: "danger" };
 const BTN = "max-sm:min-h-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/** Result line after an action: a refused outcome shows the host's reason. */
+/** Whether an outcome is a failure (refused by the guard, or the host hit an error). */
+export const isBad = (r: WorkerResult) => r.outcome === "refused" || r.outcome === "error";
+
+/** Result line after an action: a refused or failed outcome shows the host's reason (for an error, its name). */
 export function resultText(r: WorkerResult): string {
   if (r.outcome === "refused") return `Refused${r.reason ? `: ${r.reason}` : ""}`;
+  if (r.outcome === "error") return `Failed${r.reason ? `: ${r.reason}` : ""}`;
   return r.outcome[0]!.toUpperCase() + r.outcome.slice(1);
+}
+
+/** Stop-all summary, e.g. "Stopped 2, refused 0, failed 1". */
+export function stopAllText(r: WorkerResult[]): string {
+  const n = (o: WorkerResult["outcome"]) => r.filter((x) => x.outcome === o).length;
+  return `Stopped ${n("stopped")}, refused ${n("refused")}, failed ${n("error")}`;
 }
 
 export interface RowProps {
@@ -30,7 +40,7 @@ export interface RowProps {
 export function WorkerRow({ worker: w, readOnly, busy, note, onAct }: RowProps) {
   const [confirm, setConfirm] = useState(false);
   const live = w.status === "running" || w.status === "paused";
-  const canResume = w.status === "paused" || (w.status === "stopped" && w.by === "owner");
+  const canResume = w.status === "paused" || (w.status === "stopped" && (w.by === "owner" || w.by === "host"));
   const startedAt = new Date(w.startedAt).toISOString();
   return (
     <li className="flex min-w-0 flex-col gap-1 px-4 py-3">
@@ -39,7 +49,7 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct }: RowProps) 
         <span className="truncate">{w.type}</span>
         <span className="ml-auto flex shrink-0 gap-1">
           {w.unsafe && live && <ToneBadge tone="warning" icon={GitBranch}>in git op</ToneBadge>}
-          <ToneBadge tone={TONE[w.status]} icon={Bot}>{w.status}</ToneBadge>
+          <ToneBadge tone={TONE[w.status]} icon={Bot}>{w.status === "stopping" ? "stopping…" : w.status}</ToneBadge>
         </span>
       </span>
       {w.description && <span className="truncate text-xs text-muted-foreground">{w.description}</span>}

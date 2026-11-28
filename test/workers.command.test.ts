@@ -124,6 +124,11 @@ describe("workers stop|pause|resume", () => {
     expect(await runWorkers(["pause", MID, "t-one"], s.deps)).toBe(1);
     expect(s.out()).toBe("t-one refused (unsafe, use --force)");
   });
+  test("an error outcome prints the error name and exits 1", async () => {
+    const s = setup({ reply: () => ({ results: [{ taskId: "t-one", outcome: "stopped" }, { taskId: "t-two", outcome: "error", reason: "EPERM" }] }) });
+    expect(await runWorkers(["stop", MID, "--all", "--yes"], s.deps)).toBe(1);
+    expect(s.out()).toBe("t-one stopped\nt-two error (EPERM)");
+  });
   test("a host 409 exits 1 with the message", async () => {
     const s = setup({ reply: () => new HostCallError("worker is not running", 409) });
     expect(await runWorkers(["resume", MID, "t-one"], s.deps)).toBe(1);
