@@ -98,6 +98,13 @@ test("pivotCostByDay: per-day family sums equal raw totals for every day", () =>
   expect(series.map((s) => s.key)).toEqual(["sonnet", "haiku", "other"]);
 });
 
+test("OverviewPage: the empty-state branch still renders the policy/sleep banner host", async () => {
+  // Source check: useApi hooks make the empty branch unreachable under SSR without a fetch mock.
+  const src = await Bun.file(new URL("../src/web/pages/overview.page.tsx", import.meta.url)).text();
+  const empty = src.split("\n").find((l) => l.includes("No usage in this range"))!;
+  expect(empty).toContain("<PolicyBannerHost");
+});
+
 test("FAMILY_LABEL names every family", () => {
   expect(Object.keys(FAMILY_LABEL).sort()).toEqual(Object.keys(FAMILY_COLOR).sort());
   expect(FAMILY_LABEL).toEqual({ opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable", other: "Other" });

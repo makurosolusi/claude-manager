@@ -86,7 +86,7 @@ export function OverviewPage({ since, range, dataVersion, tiers }: PageProps) {
   }
   const d = ov.data;
   if (d && d.total.requests === 0) {
-    return <>{header}<p className="rounded-lg border bg-card p-12 text-center text-[13px] text-muted-foreground">No usage in this range. Try a wider range.</p></>;
+    return <>{header}<PolicyBannerHost tick={tick} /><p className="rounded-lg border bg-card p-12 text-center text-[13px] text-muted-foreground">No usage in this range. Try a wider range.</p></>;
   }
 
   const deltas = d ? overviewDeltas(d.total, d.prev) : null;
