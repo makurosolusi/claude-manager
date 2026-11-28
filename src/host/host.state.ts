@@ -1,0 +1,145 @@
+import { appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import type { HostState } from "./host.types.ts";
+import { ensureHostDir, hostLogPath, hostPidPath, hostStartsPath, hostStatePath } from "./host.paths.ts";
+
+const FILE_MODE = 0o600;
+/** state.json is written at most this long after the first unsaved change (PLAN/10 §4.1). */
+export const STATE_DEBOUNCE_MS = 1000;
+/** host.log rotates at this size, keeping one old file (PLAN/10 §4.2). */
+export const LOG_ROTATE_BYTES = 5 * 1024 * 1024;
+const TAIL_BYTES = 4096;
+const TAIL_LINE_MAX = 300;
+
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const isEnoent = (err: unknown) => (err as NodeJS.ErrnoException)?.code === "ENOENT";
+
+export const emptyState = (): HostState => ({ version: 1, managers: [], pins: {} });
+
+/** Text of `path`, or null when it doesn't exist. */
+function readOrNull(path: string): string | null {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (err) {
+    if (isEnoent(err)) return null;
+    throw new Error(`read ${path}: ${msg(err)}`, { cause: err });
+  }
+}
+
+/** Atomic write: tmp file (0600) then rename. */
+function writeAtomic(path: string, text: string): void {
+  ensureHostDir();
+  const tmp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, text, { mode: FILE_MODE });
+    renameSync(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw new Error(`write ${path}: ${msg(err)}`, { cause: err });
+  }
+}
+
+/** Host state; a missing file reads as empty. A broken or unknown-version file throws (never silently reset). */
+export function loadState(path = hostStatePath()): HostState {
+  const text = readOrNull(path);
+  if (text === null) return emptyState();
+  let v: Partial<HostState>;
+  try {
+    v = JSON.parse(text) as Partial<HostState>;
+  } catch (err) {
+    throw new Error(`invalid host state JSON in ${path}: ${msg(err)}`, { cause: err });
+  }
+  if (v?.version !== 1) throw new Error(`unsupported host state version in ${path}: ${JSON.stringify(v?.version)}`);
+  if (!Array.isArray(v.managers) || typeof v.pins !== "object" || v.pins === null) {
+    throw new Error(`invalid host state in ${path}: expected managers[] and pins{}`);
+  }
+  return { version: 1, managers: v.managers, pins: v.pins };
+}
+
+/** Writes state now (atomic, 0600). */
+export function saveState(state: HostState, path = hostStatePath()): void {
+  writeAtomic(path, `${JSON.stringify(state, null, 2)}\n`);
+}
+
+let pending: HostState | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+/** Schedules a write of the latest state within STATE_DEBOUNCE_MS of the first unsaved change. A failed write is logged and retried on the next change. */
+export function saveStateDebounced(state: HostState, delayMs = STATE_DEBOUNCE_MS): void {
+  pending = state;
+  timer ??= setTimeout(() => {
+    try {
+      flushState();
+    } catch (err) {
+      hostLog(`save state failed: ${msg(err)}`);
+    }
+  }, delayMs);
+}
+
+/** Writes any pending debounced state now (call on shutdown). */
+export function flushState(): void {
+  clearTimeout(timer);
+  timer = undefined;
+  const s = pending;
+  pending = null;
+  if (s) saveState(s);
+}
+
+/** Pid recorded in host.pid; null when missing or unreadable (an unreadable file is stale). */
+export function readPid(): number | null {
+  const n = Number((readOrNull(hostPidPath()) ?? "").trim());
+  return Number.isInteger(n) && n > 1 ? n : null;
+}
+
+export const writePid = (pid: number) => writeAtomic(hostPidPath(), `${pid}\n`);
+
+/** Removes host.pid only if it still names `pid`. */
+export function removePidIf(pid: number): void {
+  if (readPid() === pid) rmSync(hostPidPath(), { force: true });
+}
+
+/** Appends one timestamped line to host.log (0600), rotating at LOG_ROTATE_BYTES. Never pass prompt text or tool input. */
+export function hostLog(line: string): void {
+  ensureHostDir();
+  const path = hostLogPath();
+  try {
+    if ((statSync(path, { throwIfNoEntry: false })?.size ?? 0) > LOG_ROTATE_BYTES) renameSync(path, `${path}.1`);
+    appendFileSync(path, `${new Date().toISOString()} ${line}\n`, { mode: FILE_MODE });
+  } catch (err) {
+    throw new Error(`write host log ${path}: ${msg(err)}`, { cause: err });
+  }
+}
+
+/** The most useful recent host.log line: the last `error:` line in the tail, else the last non-empty line; "" when none. */
+export function logTail(): string {
+  let fd: number;
+  try {
+    fd = openSync(hostLogPath(), "r");
+  } catch (err) {
+    if (isEnoent(err)) return "";
+    throw new Error(`read host log: ${msg(err)}`, { cause: err });
+  }
+  try {
+    const size = fstatSync(fd).size;
+    const buf = Buffer.alloc(Math.min(TAIL_BYTES, size));
+    readSync(fd, buf, 0, buf.length, size - buf.length);
+    const lines = buf.toString("utf8").split("\n").map((l) => l.trim()).filter(Boolean);
+    const line = lines.findLast((l) => /(^|\s)error:/.test(l)) ?? lines.at(-1) ?? "";
+    return line.slice(0, TAIL_LINE_MAX);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Recent host spawn times (ISO), newest last. */
+export function readStarts(): string[] {
+  const text = readOrNull(hostStartsPath());
+  if (text === null) return [];
+  try {
+    const v = JSON.parse(text) as unknown;
+    return Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : [];
+  } catch (err) {
+    throw new Error(`invalid JSON in ${hostStartsPath()}: ${msg(err)}`, { cause: err });
+  }
+}
+
+export const writeStarts = (starts: string[]) => writeAtomic(hostStartsPath(), `${JSON.stringify(starts)}\n`);
