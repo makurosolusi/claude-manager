@@ -8,7 +8,9 @@ import { PolicyFloors } from "@/components/policy.floors.tsx";
 import { inputFromConfig, usePolicyFlow } from "@/components/policy.flow.tsx";
 import { EscalationState, EscalationSwitch } from "@/components/policy.escalate.tsx";
 import { PolicyActions } from "@/components/policy.header.tsx";
+import { SleepBannerBar } from "@/components/policy.banner.tsx";
 import { PolicyMatrix } from "@/components/policy.matrix.tsx";
+import { PolicySleep } from "@/components/policy.sleep.tsx";
 import { DEFAULT_SETUP, formFromConfig, PolicySetup, PolicySummary, type SetupForm } from "@/components/policy.setup.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -60,6 +62,7 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
         <Panel title="Couldn't load the policy"><p className="text-sm text-muted-foreground">{error.message}</p>
           <div><Button variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry</Button></div></Panel>
       )}
+      {data?.sleep && data.sleep.state !== "asleep" && <SleepBannerBar policy={data} readOnly={readOnly} onChanged={() => setRetry((n) => n + 1)} />}
       {data && <PolicyCause policy={data} readOnly={readOnly} busy={flow.busy} onReapply={reapply} />}
       {readOnly && status !== "enforced" && <p className="font-mono text-xs text-muted-foreground">{CLI_HINT}</p>}
       {stored && !showSetup && !flow.pending && (
@@ -71,6 +74,8 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
       {showSetup && !flow.pending && <PolicySetup form={form} onChange={setForm} busy={flow.busy} canApply={data?.can_apply !== false} onPreview={() => flow.fromForm(form)} />}
       {flow.pending && <p className="text-xs text-muted-foreground">{flow.pending.input.escalate ? "Worker asks → manager (only the manager prompts you)." : "Worker asks → you (workers prompt you directly)."}</p>}
       {flow.pending && <PolicyDiff preview={flow.pending.data} title="Confirm & apply" busy={flow.busy} onApply={() => flow.setAsk("apply")} onCancel={() => flow.setPending(null)} />}
+      {data && <PolicySleep policy={data} writable={write === true} reportOpen={params.get("sleep") === "report"} onFailure={flow.fail}
+        onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} />}
       {data && status !== "not_set_up" && <PolicyMatrix policy={data} roles={roles} editable={write === true && status !== "blocked"}
         onSaved={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
       <PolicyFloors escalate={!!stored?.escalate} />

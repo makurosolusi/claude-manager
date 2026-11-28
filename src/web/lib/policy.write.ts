@@ -1,5 +1,6 @@
-import type { PolicyInput, PolicyPreview, PolicyWriteResult } from "../../server/policy.types.ts";
+import type { PolicyInput, PolicyPreview, PolicyWriteResult, SleepInput, SleepReport } from "../../server/policy.types.ts";
 import type { PresetName } from "../../policy/policy.types.ts";
+import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
 import type { PatchRequest } from "./policy.matrix.ts";
 
@@ -22,6 +23,17 @@ export const disablePolicy = (etag: string): Promise<PolicyWriteResult> => sendJ
 
 /** Turns worker escalation (worker asks go to the manager) on or off without touching the rest of the policy. */
 export const setEscalate = (escalate: boolean, etag: string): Promise<PolicyWriteResult> => sendJson("PATCH", BASE, { escalate }, etag);
+
+/** Starts sleep mode in the dashboard's project (`confirm: true` is always sent; the UI confirms first). */
+export const startSleep = (input: Omit<SleepInput, "confirm">, etag: string): Promise<PolicyWriteResult> =>
+  sendJson("PUT", `${BASE}/sleep`, { ...input, confirm: true }, etag);
+
+/** Ends sleep mode now (also finishes an expired one): settings revert, the report stays. */
+export const wakeUp = (etag: string): Promise<PolicyWriteResult> => sendJson("DELETE", `${BASE}/sleep`, undefined, etag);
+
+/** Report text per session; defaults to the current or last sleep. */
+export const fetchSleepReport = (since?: string, session?: string): Promise<SleepReport> =>
+  getJson(`${BASE}/sleep/report`, { since, session });
 
 /** Sets cells of one row. */
 export const setCell = (row: string, body: PatchRequest["body"], etag: string): Promise<PolicyWriteResult> =>

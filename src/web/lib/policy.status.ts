@@ -1,7 +1,17 @@
 import type { Capability } from "../../policy/policy.types.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { PolicyResponse, PolicyRow, PolicyStatus } from "../../server/policy.types.ts";
+import { plural } from "./format.ts";
 import { CAP_NOUN } from "./policy.matrix.ts";
+
+// policy.sleep.ts pulls in node modules, so the browser keeps its own copies of the clock format and the default.
+const SLEEP_DEFAULT_HOURS = 8;
+const pad = (n: number) => String(n).padStart(2, "0");
+/** HH:MM of an ISO time in the browser's local time zone. */
+export const clockOf = (iso: string): string => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const MINUTE_MS = 60_000;
+const FIVE_MIN_MS = 5 * MINUTE_MS;
+const MINUTES_PER_HOUR = 60;
 
 export const STATUS_LABEL: Record<PolicyStatus, string> = {
   enforced: "Enforced", disabled: "Off", drift: "Drift", blocked: "Blocked", not_set_up: "Not set up",
@@ -57,6 +67,58 @@ export function policyBanner(p: PolicyResponse | null, readOnly: boolean): Banne
   if (readOnly && b.cta) return { ...b, cta: null, hint: CLI_HINT };
   // Set up, Turn on and Repair all need the hook; from source the only honest action is to open the page that explains why.
   return b.cta && !p.can_apply ? { ...b, cta: { label: "Open policy", action: b.cta.action }, hint: DEV_HINT } : b;
+}
+
+export type SleepAction = "wake" | "report" | "finish";
+export interface SleepBanner {
+  tone: "info" | "success" | "warning";
+  text: string;
+  /** Primary button; null when read-only (asleep/expired) so only a hint shows. */
+  cta: { label: string; action: SleepAction; href?: string } | null;
+  hint?: string;
+}
+export const SLEEP_HINT = "Run: claude-manager sleep off";
+export const SLEEP_REPORT_HREF = "#/policy?sleep=report";
+
+/** Sleep banner (PLAN/09 §6.1); null when no sleep is current or recent. */
+export function sleepBanner(p: PolicyResponse | null, readOnly: boolean): SleepBanner | null {
+  const s = p?.sleep;
+  if (!s) return null;
+  const roHint = readOnly ? { cta: null, hint: SLEEP_HINT } : null;
+  if (s.state === "asleep") {
+    return { tone: "info", text: `Sleep mode until ${clockOf(s.until)} — the manager decides; owner-only actions are queued.`, cta: { label: "Wake up", action: "wake", href: "#/policy" }, ...roHint };
+  }
+  if (s.state === "expired") return { tone: "warning", text: "Sleep ended; prompts are still denied.", cta: { label: "Finish wake-up", action: "finish" }, ...roHint };
+  const { decisions: d, escalations: e, queued: q } = s.counts;
+  return {
+    tone: "success", cta: { label: "Open report", action: "report", href: SLEEP_REPORT_HREF },
+    text: `While you slept (${clockOf(s.since)}–${clockOf(s.endedAt ?? s.until)}): ${plural(d, "decision")}, ${plural(e, "escalation")}, ${plural(q, "action")} queued for you.`,
+  };
+}
+
+/** Why sleep mode can't start from the UI, with the fix; null when it can. */
+export function sleepBlocker(p: PolicyResponse): string | null {
+  if (!p.can_apply) return "Start the dashboard from the installed binary to use sleep mode";
+  if (p.status === "not_set_up" || !p.config) return "Set up a policy first: sleep mode needs Balanced or Strict";
+  if (p.status === "disabled") return "Turn the policy on to use sleep mode";
+  if (p.status !== "enforced") return "Repair the policy first: it is not enforced";
+  if (!p.config.escalate) return "Turn escalation on to use sleep mode";
+  if (p.config.preset === "autonomous") return "Switch to Balanced to use sleep mode";
+  if (p.config.scope === "project") return "Apply the policy at user scope to use sleep mode";
+  return null;
+}
+
+/** "3h 12m" left until `until`; "under a minute" at the end. */
+export function timeLeft(until: string, now: number = Date.now()): string {
+  const min = Math.max(0, Math.floor((Date.parse(until) - now) / MINUTE_MS));
+  if (min < 1) return "under a minute";
+  return min < MINUTES_PER_HOUR ? `${min}m` : `${Math.floor(min / MINUTES_PER_HOUR)}h ${min % MINUTES_PER_HOUR}m`;
+}
+
+/** Default wake time for the time input: now + 8 h rounded to 5 minutes, as "HH:MM". */
+export function defaultWake(now: Date = new Date()): string {
+  const t = new Date(Math.round((now.getTime() + SLEEP_DEFAULT_HOURS * 3_600_000) / FIVE_MIN_MS) * FIVE_MIN_MS);
+  return clockOf(t.toISOString());
 }
 
 /** Warning dot on the Agents/Policy switch while the policy isn't enforced. */
