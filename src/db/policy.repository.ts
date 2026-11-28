@@ -86,6 +86,22 @@ export function auditPage(db: Database, f: AuditFilter, page: PageQuery): AuditP
   return { ...p, facets };
 }
 
+export interface EscalateDenyCount { role: string; cap: string; count: number }
+
+/**
+ * Escalated worker denies per role and capability since `since` (ISO), most first; feeds the policy-request watcher
+ * (v0.6.0 §8). Rows without a capability (unknown tools) are left out: no cell can be requested for them.
+ */
+export function escalateDenyCounts(db: Database, since: string): EscalateDenyCount[] {
+  return db
+    .query<EscalateDenyCount, Params>(
+      `SELECT role, cap, COUNT(*) AS count FROM policy_decisions
+       WHERE decision = 'deny' AND rule LIKE 'escalated:%' AND ts >= $since AND cap IS NOT NULL
+       GROUP BY role, cap ORDER BY count DESC, role, cap LIMIT ${SUMMARY_LIMIT}`,
+    )
+    .all({ since });
+}
+
 /** Decision counts per role since `since` (ISO); feeds the Agents permission surfaces and the policy banner. */
 export function auditSummary(db: Database, since: string): AuditSummaryRow[] {
   return db

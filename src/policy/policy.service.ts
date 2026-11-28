@@ -7,9 +7,11 @@ import {
   isPresetName, PRESET_NAMES,
 } from "./policy.presets.ts";
 import { assertSleep, clockOf, parseUntil, SLEEP_DEFAULT_CONTINUES } from "./policy.sleep.ts";
-import type { Capability, Decision, PolicyConfig, PresetName } from "./policy.types.ts";
+import type { Capability, Decision, PolicyConfig, PresetName, TemporaryCell } from "./policy.types.ts";
 
-const POLICY_KEYS = new Set(["enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "escalate", "sleep", "lastSleep"]);
+const POLICY_KEYS = new Set([
+  "enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "escalate", "sleep", "lastSleep", "temporary",
+]);
 const SLEEP_ENDS = new Set(["off", "auto"]);
 const SLEEP_NEEDS_POLICY = 'sleep mode needs the permission policy on. Run "claude-manager policy apply balanced"';
 
@@ -50,7 +52,33 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
     if (typeof last.endedAt !== "string" || Number.isNaN(Date.parse(last.endedAt))) throw new CliError("policy.lastSleep.endedAt: expected an ISO time");
     if (!SLEEP_ENDS.has(last.how as string)) throw new CliError('policy.lastSleep.how: expected "off" or "auto"');
   }
+  if (p.temporary !== undefined) assertTemporary(p.temporary);
 }
+
+/** Throws a 400 CliError unless `v` is a list of valid temporary cells, at most one per row and capability. */
+function assertTemporary(v: unknown): asserts v is TemporaryCell[] {
+  if (!Array.isArray(v)) throw new CliError("policy.temporary: expected a list");
+  const seen = new Set<string>();
+  for (const t of v) {
+    if (!t || typeof t !== "object" || typeof t.row !== "string" || !t.row) throw new CliError("policy.temporary: each entry needs a row");
+    assertCells({ [String(t.cap)]: t.decision }, `policy.temporary ${t.row}`);
+    assertCells({ [String(t.cap)]: t.from }, `policy.temporary ${t.row} (from)`);
+    if (typeof t.until !== "string" || Number.isNaN(Date.parse(t.until))) throw new CliError("policy.temporary.until: expected an ISO time");
+    const key = `${t.row}.${t.cap}`;
+    if (seen.has(key)) throw new CliError(`policy.temporary: ${key} is listed twice`);
+    seen.add(key);
+  }
+}
+
+/** `policy` with `temporary` set to `list`, or the key removed when the list is empty. */
+const withTemporary = (policy: PolicyConfig, list: TemporaryCell[]): PolicyConfig => {
+  const { temporary: _old, ...rest } = policy;
+  return list.length ? { ...rest, temporary: list } : rest;
+};
+
+/** The effective decision of one cell; undefined when the row doesn't exist. */
+export const cellValue = (config: Config, row: string, cap: Capability): Decision | undefined =>
+  effectivePolicy(config).find((r) => r.row === row)?.cells[cap].decision;
 
 /** A stored window is checked against its own start, so it stays valid after `since` (assertSleep's range rule). */
 const assertStoredSleep = (v: unknown) => assertSleep(v, new Date(Date.parse((v as { since?: string })?.since ?? "")));
@@ -145,7 +173,40 @@ export function setCell(config: Config, row: string, cap: string, decision: stri
   else cells[cap] = decision;
   if (Object.keys(cells).length) overrides[row] = cells;
   else delete overrides[row];
-  return withPolicy(config, { ...policy, overrides });
+  // A direct set (approve, revoke, Policy page) ends any temporary entry for the cell, so it is never reverted later.
+  const temporary = (policy.temporary ?? []).filter((t) => t.row !== row || t.cap !== cap);
+  return withPolicy(config, withTemporary({ ...policy, overrides }, temporary));
+}
+
+/**
+ * Sets one cell until `until` (ISO, in the future), then `finalizeExpiredTemporary` and the hook revert it to the value it
+ * had before. Re-setting a temporary cell keeps the original `from`. 409 when the cell already holds `decision`.
+ */
+export function setTemporary(config: Config, row: string, cap: string, decision: string, until: string, now: Date): Config {
+  const end = Date.parse(until);
+  if (Number.isNaN(end) || end <= now.getTime()) throw new CliError("temporary: until must be a future ISO time");
+  const next = setCell(config, row, cap, decision); // validates row, capability and decision
+  const c = cap as Capability, d = decision as Decision;
+  const from = config.policy!.temporary?.find((t) => t.row === row && t.cap === c)?.from ?? cellValue(config, row, c)!;
+  if (from === d) conflict(`${row}.${cap} is already ${decision}`);
+  const policy = next.policy!;
+  return withPolicy(next, withTemporary(policy, [...(policy.temporary ?? []), { row, cap: c, decision: d, from, until: new Date(end).toISOString() }]));
+}
+
+/**
+ * Drops every temporary entry whose `until` has passed; each cell that still holds the temporary value goes back to
+ * `from` (a cell the owner changed since, or a removed row, is left alone). Nothing expired → `config` unchanged.
+ */
+export function finalizeExpiredTemporary(config: Config, now: Date): Config {
+  const expired = (t: TemporaryCell) => Date.parse(t.until) <= now.getTime();
+  const list = config.policy?.temporary;
+  if (!list?.some(expired)) return config;
+  let next = config;
+  for (const t of list.filter(expired)) {
+    if (cellValue(next, t.row, t.cap) === t.decision) next = setCell(next, t.row, t.cap, t.from);
+  }
+  const policy = next.policy!;
+  return withPolicy(next, withTemporary(policy, (policy.temporary ?? []).filter((t) => !expired(t))));
 }
 
 /** Replaces all overrides; every row must exist. */

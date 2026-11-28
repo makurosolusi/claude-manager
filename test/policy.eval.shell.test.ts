@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { PRESET_NAMES } from "../src/policy/policy.presets.ts";
+import { applySleep } from "../src/policy/policy.sleep.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
 const { ctx, bash } = useProject();
@@ -49,6 +50,40 @@ describe("owner-only floor (§3 step 2)", () => {
     for (const c of ["rm a.txt", "rm -f a.txt", "bun test release.test.ts", "git commit -m pushed", "ls src/push.ts"]) {
       expect([c, bash(snap, "coder", c).rule]).not.toEqual([c, "owner-only:push"]);
     }
+  });
+});
+
+describe("host control is owner-only", () => {
+  const loose = snapshotFor("autonomous", { coder: { shell: "allow" } });
+  const HOST = ["nc -U ~/.claude-manager/host/host.sock", "claude-manager policy apply", "claude-manager host stop", "claude-manager run --attach x",
+    "~/.local/bin/claude-manager devices revoke '*'", "claude-manager --json sleep on", "bunx claude-manager policy set coder push allow", "socat - UNIX:HOST.SOCK",
+    "echo x > /Users/u/.claude-manager/host/host.sock", "/usr/local/bin/claude-manager policy apply"];
+
+  test("socket and host/run/devices/policy/sleep subcommands → ask, owner-only:push, host reason", () => {
+    for (const c of HOST) {
+      const r = bash(loose, "coder", c);
+      expect([c, r.decision, r.rule, r.cap]).toEqual([c, "ask", "owner-only:push", "push"]);
+      expect(r.reason).toContain("controls the claude-manager host/policy; only the owner may run it");
+    }
+  });
+  test("other claude-manager subcommands are not affected", () => {
+    for (const c of ["claude-manager doctor", "claude-manager sessions list", "claude-manager doctor policy"]) {
+      expect([c, bash(loose, "coder", c).rule]).toEqual([c, "role:coder.shell"]);
+    }
+  });
+  test("look-alike names are not host control (socket test file, host.command.ts, claude-manager-foo, docs path)", () => {
+    for (const c of ["git add test/host.socket.test.ts src/host/host.daemon.ts", "cat src/commands/host.command.ts", "claude-manager-foo host",
+      "cat docs/claude-manager/run.md"]) {
+      expect([c, bash(loose, "coder", c).rule]).not.toEqual([c, "owner-only:push"]);
+    }
+  });
+  test("asleep: the main row's host control is queued, not asked", () => {
+    const r = decide({ tool_name: "Bash", tool_input: { command: "claude-manager policy apply" }, cwd: ctx.project }, snapshotFor("balanced"), nodePolicyFs, {});
+    expect(r).toMatchObject({ row: "main", decision: "ask", rule: "owner-only:push" });
+    expect(applySleep(r, { asleep: true, until: new Date().toISOString(), tool: "Bash" })).toMatchObject({ decision: "deny", rule: "asleep:queued:owner-only:push" });
+  });
+  test("push cell deny → deny", () => {
+    expect(bash(snapshotFor("autonomous", { coder: { push: "deny" } }), "coder", "claude-manager host start").decision).toBe("deny");
   });
 });
 

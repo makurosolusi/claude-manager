@@ -1,0 +1,18 @@
+import { CliError } from "../cli.error.ts";
+import { serveStdio } from "../mcp/mcp.server.ts";
+import type { HostCall } from "../host/host.types.ts";
+import { buildTools } from "../mcp/mcp.tools.ts";
+
+/**
+ * `claude-manager mcp serve [--manager <id>]`: the MCP server on stdio (NDJSON JSON-RPC), started by a manager's claude
+ * process. Offers request_policy_change; the manager id defaults to $CLAUDE_MANAGER_HOST_SESSION. Light imports only.
+ */
+export async function runMcp(args: string[]): Promise<number> {
+  if (args[0] !== "serve") throw new CliError(`unknown mcp subcommand "${args[0] ?? ""}". Usage: claude-manager mcp serve [--manager <id>]`);
+  const i = args.indexOf("--manager");
+  const managerId = (i >= 0 ? args[i + 1] : undefined) ?? process.env.CLAUDE_MANAGER_HOST_SESSION ?? "unknown";
+  const call = async (req: HostCall): Promise<unknown> => (await import("../host/host.client.ts")).hostCall(req);
+  const loadConfig = async () => (await import("../config/config.store.ts")).loadConfig();
+  await serveStdio(buildTools({ managerId, call, loadConfig }), Bun.stdin.stream(), (line) => void process.stdout.write(line));
+  return 0;
+}

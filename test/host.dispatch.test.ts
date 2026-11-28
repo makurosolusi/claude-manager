@@ -1,0 +1,64 @@
+import { describe, expect, test } from "bun:test";
+import type { Warning } from "../src/host/health.ts";
+import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
+import type { HandlerContext } from "../src/host/host.socket.ts";
+import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
+import type { ManagerRegistry } from "../src/host/manager.registry.ts";
+
+const warning: Warning = { code: "crashed", severity: "warn", message: "x", primaryAction: { label: "Resume", verb: "recover", args: {} } };
+const manager = { id: "m1" } as ManagerRecord;
+const registry = { status: () => ({ manager, events: [], openCalls: [], approvals: [] }) } as unknown as ManagerRegistry;
+
+function setup() {
+  const subscribers = new Subscribers();
+  const handlers = buildHandlers({ registry, approvals: {} as never, subscribers, restore: () => "noop", health: () => [warning], crashNote: () => null, agents: async () => null });
+  const conn = {};
+  const got: HostEvent[] = [];
+  const closers: (() => void)[] = [];
+  const ctx: HandlerContext = { conn, push: (e) => void got.push(e), onClose: (fn) => void closers.push(fn) };
+  const tick = () => subscribers.emit({ type: "status", managerId: "m1", status: "waiting", manager });
+  return { handlers, ctx, got, closers, tick };
+}
+
+describe("host dispatch", () => {
+  test("status carries the current health warnings", async () => {
+    const { handlers, ctx } = setup();
+    expect(await handlers.status!({ managerId: "m1" }, ctx)).toMatchObject({ manager, health: [warning] });
+  });
+
+  test("unsubscribe stops live events on that connection and keeps the connection", async () => {
+    const { handlers, ctx, got, tick } = setup();
+    await handlers.subscribe!({ managerId: "m1" }, ctx);
+    tick();
+    expect(got.map((e) => e.type)).toEqual(["snapshot", "health", "status"]);
+    expect(await handlers.unsubscribe!({ managerId: "m1" }, ctx)).toEqual({ subscribed: false });
+    tick();
+    expect(got).toHaveLength(3);
+  });
+
+  test("a closer from before an unsubscribe cannot drop a later subscription", async () => {
+    const { handlers, ctx, got, closers, tick } = setup();
+    await handlers.subscribe!({ managerId: "m1" }, ctx);
+    await handlers.unsubscribe!({ managerId: "m1" }, ctx);
+    await handlers.subscribe!({ managerId: "m1" }, ctx);
+    closers[0]!();
+    tick();
+    expect(got.filter((e) => e.type === "status")).toHaveLength(1);
+    closers[1]!();
+    tick();
+    expect(got.filter((e) => e.type === "status")).toHaveLength(1);
+  });
+
+  test("approvals: pending by default, the answered history with history: true", async () => {
+    const approvals = { pending: () => [{ id: "p" }], history: () => [{ id: "h2" }, { id: "h1" }] } as never;
+    const h = buildHandlers({ registry, approvals, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
+    expect(await h.approvals!({}, {} as HandlerContext)).toEqual({ items: [{ id: "p" }] } as never);
+    expect(await h.approvals!({ history: true }, {} as HandlerContext)).toEqual({ items: [{ id: "h2" }, { id: "h1" }] } as never);
+  });
+
+  test("unsubscribe without a managerId is a 400, and without a subscription it is a no-op", async () => {
+    const { handlers, ctx } = setup();
+    expect(() => handlers.unsubscribe!({} as never, ctx)).toThrow("managerId must be a non-empty string");
+    expect(await handlers.unsubscribe!({ managerId: "m1" }, ctx)).toEqual({ subscribed: false });
+  });
+});

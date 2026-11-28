@@ -49,7 +49,8 @@ The manager can also pick a cheaper or stronger model for a single task through 
 ## Requirements
 
 - **OS:** macOS and Linux, on x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update.
-- **Claude Code:** the `claude` CLI on your `PATH`. No minimum version is enforced. `doctor` only checks that `claude --version` runs.
+- **Claude Code:** the `claude` CLI on your `PATH`. No minimum version is enforced for analytics, roles and policy. `doctor` only checks that `claude --version` runs.
+- Managers need Claude Code 2.1.332 or newer (the version they were tested with); `claude-manager doctor` warns on older versions.
 - **Install script:** `curl`, and either `sha256sum` or `shasum` for checksum verification.
 - **Dashboard:** a modern web browser.
 - **Development:** Bun 1.4.2 (the `packageManager` field in `package.json`; the release workflow uses the same version).
@@ -159,6 +160,46 @@ Limits. The manager only delegates, so how much work is done overnight depends o
 
 Sleep never loosens a main-session rule you set yourself. Your deny and ask overrides on main stay, and running tests is not loosened either. The manager may edit and commit in the project. An edited build script, test or git hook could still run commands indirectly, so review the night's commits when you wake. A worker started as its own `claude` process inside the project counts as a main session. Only the 5 most recent sleeps' reports are kept.
 
+### Managers
+
+A manager is a long-lived Claude Code session that plans and delegates to workers. A background host daemon owns these sessions, so the terminal, the dashboard and your phone are all clients of the same session. The dashboard starts the host on demand, or run `claude-manager host start|stop|status` yourself.
+
+Quick start:
+
+```bash
+claude-manager run "fix the failing tests"   # start a manager in this project and chat in the terminal
+claude-manager run --attach <id>             # reattach to a running manager
+```
+
+Or open the **Managers** page in the dashboard, start a manager (one is pinned per project), and chat there. Ctrl-C interrupts the turn, and pressing it twice detaches while the manager keeps running. Approvals and questions appear in the terminal (y/N), in the session chat and in the **Needs you** inbox; the first answer from any device wins. Managers file policy changes with the `request_policy_change` MCP tool, and you approve or deny them in the inbox. Other live sessions offer **Continue here**, which resumes when safe and forks otherwise. A private transcript vault restores a session before a resume if Claude Code removed its file, and the policy hook denies a terminal `claude --resume` into a session the host owns.
+
+Phone access:
+
+1. Run `claude-manager dashboard --host 0.0.0.0` (or set `dashboardHost`), on a trusted network or VPN.
+2. Run `claude-manager devices pair` and enter the 8-character code on the phone. It is valid 10 minutes and works once.
+3. Revoke with `claude-manager devices revoke <id>` (or `--all`). The device's live sockets close within a second.
+
+Loopback needs no pairing. If you reach the dashboard through a VPN or proxy name, add it to `allowedHosts` and `allowedOrigins`. TLS is not built in, so use your VPN or a reverse proxy.
+
+- If you put the dashboard behind a reverse proxy on the same machine, don't let the proxy rewrite the Host header to 127.0.0.1. Requests with proxy headers are never treated as loopback.
+- The manager chat always shows your own messages, read from Claude Code's transcript. `storePromptText` only controls what the analytics database keeps.
+
+Settings in `config.json`:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `hostMaxManagers` | `4` | Managers the host runs at once (1-16). |
+| `hostIdleSuspendMin` | `30` | Minutes idle before a manager is suspended. |
+| `approvalTimeoutMin` | `60` | Minutes an approval waits before it is denied. `0` waits forever. |
+| `crashMaxResumes` | `3` | Automatic resumes after crashes within `crashWindowMin`. |
+| `crashWindowMin` | `10` | Window for counting crashes, in minutes. |
+| `dashboardHost` | `127.0.0.1` | Address `dashboard` binds to. `--host` overrides it. |
+| `allowedHosts` | none | Extra Host header names to accept (VPN, proxy). |
+| `allowedOrigins` | none | Extra `http(s)://` origins to accept. |
+| `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. |
+
+Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; Brain (project memory), automatic mid-turn resume, Take over, "Allow for 24 hours" and QR pairing are not in 0.6.0.
+
 ### Analytics
 
 ```bash
@@ -216,6 +257,7 @@ Start it with `claude-manager dashboard`. It serves a single page app with these
 - **Agents** (`#/agents`): every agent (preset, custom and external), grouped by level, with its prompt, tools, install files and state, 30-day usage and warnings. A hierarchy panel shows You, the main agent and the Think, Work and Basic tier cards with model, price per MTok and 30-day cost. From here you can create, edit, delete, disable and enable managed agents, and change the model behind a tier. The tier picker shows prices and a 30-day cost estimate, and warns about the affected agents and cross-family changes. Writes need a per-process token and a same-origin request. Every save backs up `config.json` and rolls back if applying fails. Changes apply to new Claude Code sessions. Running sessions reload settings and may switch on their next request, so restart them to be sure.
 - **Permission policy** (`#/policy`, linked from Agents): pick a preset and scope, review the diff, then confirm. A per-role matrix editor changes single cells (edited cells are marked), and the owner floors are shown read-only. An Escalation switch sends worker asks to the manager. When the dashboard runs from source, a banner explains that applying needs the installed binary and the apply controls are disabled; set `CLAUDE_MANAGER_DEV_POLICY=1` to enable them for development. A "Set up policy" banner on Overview, Agents and agent detail stays until a policy is enforced. Agents also gets an "Effective permission" column on wide screens, and agent detail has a Permissions panel. A Sleep panel here turns sleep on and off, and a "While you slept" banner on Overview, Agents and Policy summarizes the night.
 - **Policy audit** (`#/policy/audit`): every allow, ask and deny the hook decided, with filters.
+- **Managers** (`#/managers`): start and chat with managers, see status, health, workers and cost, and open the **Needs you** inbox. A switch inside shows Live sessions with **Continue here**.
 - **Live** (`#/live`): sessions active in the last 15 minutes, with a context bar and estimated context left (OK, warning or critical). It refreshes when new data is synced.
 - **Session detail** (`#/sessions/<id>`): one session with cost, requests, tokens and context. A summary row lists the models, tools used and cost by role. Tabs hold the Requests table (agent, model, tools, stop reason, context, tokens, cost, with Agent, Model, Stop and Tool filters), a searchable, paginated Agents table, and the Prompts timeline. With `storePromptText` set to `false`, no prompt text is stored.
 
@@ -312,12 +354,12 @@ Environment variables:
 | A worker says it was blocked and must report to the manager | Escalate is on, so the worker's ask was turned into a deny. | Expected. The manager asks you once. To get worker prompts instead, run `claude-manager policy escalate off`. |
 | A built-in agent (general-purpose, Explore) is blocked and reports to the manager | Expected with escalate on: its Ask or Default cell was sent to the manager. | Give the role the right in the matrix or the unknown row, or run `claude-manager policy escalate off`. |
 | `another claude-manager process is changing config (pid N); try again` | Another claude-manager command or dashboard write holds `~/.claude-manager/config.lock`. | Wait and retry. If no such process is running, check `pid N`. A lock from a dead process is cleared automatically. See the config lock limits below. |
-
-Config lock limits: the lock checks the holder's pid, which only works on the same machine. On network filesystems, or in containers that share `~/.claude-manager`, it falls back to an age check, and a lock older than 2 minutes is treated as abandoned.
 | A project disappeared from the Projects page | It is hidden. Hiding works by path prefix, so a hidden parent folder also hides projects under it. | Open Hidden (N) on the Projects page, which shows "Hidden via" for each entry, or run `claude-manager projects list --hidden`. Unhide it there, or with `claude-manager projects unhide <path>`. |
 | Delete permanently is refused (409) | The session is not archived, or it is an empty session that was active in the last 15 minutes, so it may still be starting. | Archive it first. For a live empty session, archive it by hand, or wait until it has been idle for 15 minutes. |
 | The Leftover processes card lists my second dashboard | Expected. Any other `claude-manager dashboard` process is shown. | If its terminal is still open, it is listed under "Other dashboards", not counted as a leftover. Stop it from that terminal. |
 | `Permission denied` when running a manually downloaded binary | The file is not executable. The shell prints this message, not claude-manager. | Run `chmod +x` on the binary, for example `chmod +x ~/.local/bin/claude-manager`. |
+
+Config lock limits: the lock checks the holder's pid, which only works on the same machine. On network filesystems, or in containers that share `~/.claude-manager`, it falls back to an age check, and a lock older than 2 minutes is treated as abandoned.
 
 ## Development
 

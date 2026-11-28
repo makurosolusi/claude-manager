@@ -85,21 +85,22 @@ function route(db: Database, url: URL, meta: MetaProvider): unknown {
 }
 
 /** Host allowlist first, then GET-only (plus the API_MODULES write routes); undefined when the request may proceed. */
-function guard(req: Request, url: URL, port: number): Response | undefined {
+function guard(req: Request, url: URL, port: number, hosts?: readonly string[]): Response | undefined {
   // DNS rebinding guard: a foreign page resolving its own name to 127.0.0.1 still sends its own Host.
   // Bun.serve builds req.url from Host, so url.host is the fallback when the header is absent.
+  // `hosts` (access.guard allowlists) replaces the loopback list on a non-loopback bind.
   const host = req.headers.get("host") ?? url.host;
-  if (!LOCAL_HOSTS.some((h) => host === `${h}:${port}`)) return fail(HTTP.forbidden, "forbidden host");
+  if (!(hosts ?? LOCAL_HOSTS.map((h) => `${h}:${port}`)).includes(host)) return fail(HTTP.forbidden, "forbidden host");
   if (req.method !== "GET" && !isWriteRoute(req.method, url.pathname)) return fail(HTTP.notAllowed, "method not allowed");
   return undefined;
 }
 
 /** Serves the read-only dashboard JSON API; undefined for non-/api paths. */
-export function handleApi(req: Request, db: Database, port = DEFAULT_DASHBOARD_PORT, meta: MetaProvider = NO_META): Response | undefined {
+export function handleApi(req: Request, db: Database, port = DEFAULT_DASHBOARD_PORT, meta: MetaProvider = NO_META, hosts?: readonly string[]): Response | undefined {
   const url = new URL(req.url);
   if (FAVICON_PATHS.includes(url.pathname)) return faviconResponse();
   if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return undefined;
-  const denied = guard(req, url, port);
+  const denied = guard(req, url, port, hosts);
   if (denied) return denied;
   try {
     const body = route(db, url, meta);
@@ -115,12 +116,13 @@ const NO_SESSION: WriteSession = { readOnly: true, token: null };
 /** handleApi plus /api/session and the async API_MODULES routes (same Host guard); undefined for non-/api paths. */
 export function handleRequest(req: Request, db: Database, port = DEFAULT_DASHBOARD_PORT, meta: MetaProvider = NO_META, session: WriteSession = NO_SESSION): Response | Promise<Response> | undefined {
   const url = new URL(req.url);
+  const hosts = session.access?.hosts;
   if (url.pathname.replace(/\/+$/, "") === "/api/session") {
-    return guard(req, url, port) ?? Response.json({ write: !session.readOnly, token: session.token }, { headers: { "Cache-Control": "no-store" } });
+    return guard(req, url, port, hosts) ?? Response.json({ write: !session.readOnly, token: session.token }, { headers: { "Cache-Control": "no-store" } });
   }
   const mod = API_MODULES.find((m) => m.matches(url.pathname));
-  if (!mod) return handleApi(req, db, port, meta);
-  const denied = guard(req, url, port);
+  if (!mod) return handleApi(req, db, port, meta, hosts);
+  const denied = guard(req, url, port, hosts);
   if (denied) return denied;
   return req.method === "GET" ? mod.read(db, url) : mod.write(req, db, url.pathname, session, port);
 }

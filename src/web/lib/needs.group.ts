@@ -1,0 +1,35 @@
+import type { Approval } from "../../host/approvals.ts";
+import type { RequestView } from "../../server/policy.requests.api.ts";
+
+/** One waiting item; `gone` marks one that left the pending list while the page was open (it stays as a collapsed line). */
+export type Pending = ({ kind: "approval"; at: string; approval: Approval } | { kind: "policy"; at: string; request: RequestView }) & { gone?: boolean };
+export interface NeedsGroup { managerId: string | null; items: Pending[] }
+
+const byAge = (a: Pending, b: Pending) => Date.parse(a.at) - Date.parse(b.at);
+export const pendingId = (p: Pending): string => (p.kind === "approval" ? p.approval.id : p.request.id);
+
+/**
+ * Pending approvals and policy requests grouped per manager (requests without one form the last group); oldest first everywhere.
+ * Items in `earlier` (what this page showed before) that are no longer pending stay, flagged `gone`, so an answered card can collapse instead of vanishing.
+ */
+export function groupPending(approvals: readonly Approval[], requests: readonly RequestView[], earlier: readonly Pending[] = []): NeedsGroup[] {
+  const now: Pending[] = [
+    ...approvals.filter((a) => a.status === "pending").map((approval): Pending => ({ kind: "approval", at: approval.createdAt, approval })),
+    ...requests.filter((r) => r.status === "pending").map((request): Pending => ({ kind: "policy", at: request.createdAt, request })),
+  ];
+  const ids = new Set(now.map(pendingId));
+  const items = [...now, ...earlier.filter((p) => !ids.has(pendingId(p))).map((p): Pending => ({ ...p, gone: true }))].sort(byAge);
+  const groups = new Map<string | null, Pending[]>();
+  for (const it of items) {
+    const key = it.kind === "approval" ? it.approval.managerId : (it.request.managerId ?? null);
+    groups.set(key, [...(groups.get(key) ?? []), it]);
+  }
+  // Map keeps first-insertion order = the group whose oldest item is oldest; the manager-less group goes last.
+  return [...groups].map(([managerId, list]) => ({ managerId, items: list })).sort((a, b) => Number(a.managerId === null) - Number(b.managerId === null));
+}
+
+/** "project (abc12345)" from a manager's cwd and id; the id alone when the manager is unknown. */
+export const managerLabel = (id: string, cwd?: string): string => {
+  const base = cwd?.split("/").filter(Boolean).at(-1);
+  return base ? `${base} · ${id.slice(0, 8)}` : id.slice(0, 8);
+};

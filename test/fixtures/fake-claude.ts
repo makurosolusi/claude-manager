@@ -1,0 +1,121 @@
+#!/usr/bin/env bun
+// test-only: stand-in for `claude -p --input-format stream-json --output-format stream-json`.
+// Replays test/fixtures/stream-json/<FAKE_CLAUDE_FIXTURE>.jsonl to stdout and reads NDJSON from stdin.
+//
+// Lines with a `__cue` key are not printed; they control the replay:
+//   {"__cue":"wait_user"}                                     wait for a stdin `user` message (sets {{USER_UUID}})
+//   {"__cue":"wait_control_request","subtype":"interrupt"}    wait for a stdin control_request (sets {{REQUEST_ID}})
+//   {"__cue":"wait_control_response","request_id":"p1","expect":"allow"}
+//                                                             wait for our control_response; exit 2 if behavior != expect
+//   {"__cue":"exit","code":1,"stderr":"..."}                  write stderr and exit
+// Placeholders {{SESSION_ID}} (from --session-id / --resume), {{USER_UUID}}, {{REQUEST_ID}} are substituted.
+// Env: FAKE_CLAUDE_FIXTURE = fixture name or path (required); FAKE_CLAUDE_CRASH_AFTER = N exits 1 after N printed lines.
+// Stdin EOF while waiting for a user turn (idle) exits 0; EOF while waiting on anything else exits 1.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+type Msg = Record<string, any>;
+
+const fixture = process.env.FAKE_CLAUDE_FIXTURE;
+if (!fixture) {
+  process.stderr.write("fake-claude: FAKE_CLAUDE_FIXTURE is not set\n");
+  process.exit(64);
+}
+const path = existsSync(fixture) ? fixture : join(import.meta.dir, "stream-json", `${fixture}.jsonl`);
+if (!existsSync(path)) {
+  process.stderr.write(`fake-claude: fixture not found: ${fixture} (looked at ${path})\n`);
+  process.exit(64);
+}
+
+const argv = process.argv.slice(2);
+const argAfter = (flag: string) => {
+  const i = argv.indexOf(flag);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const vars: Record<string, string> = {
+  SESSION_ID: argAfter("--session-id") ?? argAfter("--resume") ?? crypto.randomUUID(),
+  USER_UUID: "",
+  REQUEST_ID: "",
+};
+const crashAfter = Number(process.env.FAKE_CLAUDE_CRASH_AFTER ?? "0");
+
+// stdin: queue of parsed messages; unmatched messages stay queued (like a real queued turn).
+const queue: Msg[] = [];
+let eof = false;
+let wake = null as (() => void) | null;
+(async () => {
+  let buf = "";
+  const dec = new TextDecoder();
+  for await (const chunk of Bun.stdin.stream()) {
+    buf += dec.decode(chunk);
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      try {
+        queue.push(JSON.parse(line));
+      } catch {
+        process.stderr.write(`fake-claude: ignoring non-JSON stdin line\n`);
+      }
+      wake?.();
+    }
+  }
+  eof = true;
+  wake?.();
+})();
+
+async function take(pred: (m: Msg) => boolean, idle: boolean): Promise<Msg> {
+  for (;;) {
+    const i = queue.findIndex(pred);
+    if (i >= 0) return queue.splice(i, 1)[0]!;
+    if (eof) process.exit(idle ? 0 : 1);
+    await new Promise<void>((r) => (wake = r));
+    wake = null;
+  }
+}
+
+const fill = (s: string) => s.replace(/\{\{(SESSION_ID|USER_UUID|REQUEST_ID)\}\}/g, (_, k: string) => vars[k] ?? "");
+
+let printed = 0;
+for (const raw of readFileSync(path, "utf8").split("\n")) {
+  if (!raw.trim()) continue;
+  const line = JSON.parse(raw) as Msg;
+  switch (line.__cue) {
+    case undefined:
+      process.stdout.write(fill(raw) + "\n");
+      if (crashAfter > 0 && ++printed >= crashAfter) {
+        process.stderr.write(`fake-claude: crash after ${printed} lines\n`);
+        process.exit(1);
+      }
+      break;
+    case "wait_user": {
+      const m = await take((m) => m.type === "user", true);
+      vars.USER_UUID = typeof m.uuid === "string" ? m.uuid : crypto.randomUUID();
+      break;
+    }
+    case "wait_control_request": {
+      const m = await take((m) => m.type === "control_request" && (!line.subtype || m.request?.subtype === line.subtype), false);
+      vars.REQUEST_ID = String(m.request_id ?? "");
+      break;
+    }
+    case "wait_control_response": {
+      const m = await take((m) => m.type === "control_response" && m.response?.request_id === line.request_id, false);
+      const behavior = m.response?.response?.behavior;
+      if (line.expect && behavior !== line.expect) {
+        process.stderr.write(`fake-claude: expected ${line.expect} for ${line.request_id}, got ${behavior}\n`);
+        process.exit(2);
+      }
+      break;
+    }
+    case "exit":
+      if (line.stderr) process.stderr.write(fill(line.stderr));
+      process.exit(line.code ?? 1);
+    default:
+      process.stderr.write(`fake-claude: unknown cue ${line.__cue}\n`);
+      process.exit(65);
+  }
+}
+
+// Fixture done: stay alive like an idle `claude -p` until stdin closes.
+await take(() => false, true);

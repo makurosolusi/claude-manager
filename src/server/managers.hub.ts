@@ -1,0 +1,134 @@
+import type { ServerWebSocket } from "bun";
+import { HostCallError, HostDownError, hostCall, hostSubscribe } from "../host/host.client.ts";
+import type { HostEvent } from "../host/host.types.ts";
+import { withHealthLinks } from "./managers.service.ts";
+import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
+
+// Host feeds behind GET /api/managers/ws (PLAN/10 §12): one host subscription per manager, fanned out to every
+// socket subscribed to it. While the host is down the re-subscribe backs off RESUBSCRIBE_MIN_MS → RESUBSCRIBE_MAX_MS.
+
+export const MAX_BUFFERED_BYTES = 1024 * 1024;
+/** First delay before re-subscribing after the host connection ended (host restart); doubles per failure. */
+export const RESUBSCRIBE_MIN_MS = 1000;
+export const RESUBSCRIBE_MAX_MS = 15_000;
+/** Up to this fraction is added at random, so many feeds don't hit a restarting host in lockstep. */
+export const RESUBSCRIBE_JITTER = 0.2;
+const OPEN = 1;
+
+export interface WsData {
+  deviceId: string | null;
+  hello: boolean;
+  subs: Set<string>;
+  helloTimer: ReturnType<typeof setTimeout> | null;
+}
+export type Ws = ServerWebSocket<WsData>;
+
+export interface FeedOptions {
+  maxBufferedBytes?: number;
+  /** First re-subscribe delay (tests shorten it); doubles up to resubscribeMaxMs. */
+  resubscribeMs?: number;
+  resubscribeMaxMs?: number;
+  /** Defaults to `hostSubscribe` / host `status`; injectable for tests. */
+  subscribe?: typeof hostSubscribe;
+  status?: (managerId: string) => Promise<{ events: unknown[] }>;
+}
+
+interface Feed {
+  clients: Set<Ws>;
+  stop: (() => void) | null;
+  retry: ReturnType<typeof setTimeout> | null;
+  /** Next re-subscribe delay; back to the minimum once a snapshot arrives. */
+  delay: number;
+  /** The host snapshot arrived; later joiners need their own catch-up snapshot. */
+  synced: boolean;
+  /** Bumped per host connection, so callbacks of an old one are ignored. */
+  gen: number;
+}
+
+/** Per-manager host feeds: `join`/`leave` per socket, `send` with the buffer cap, `stop` drops every feed. */
+export function createFeeds(opts: FeedOptions = {}) {
+  const o = {
+    maxBuffered: opts.maxBufferedBytes ?? MAX_BUFFERED_BYTES,
+    minMs: opts.resubscribeMs ?? RESUBSCRIBE_MIN_MS,
+    maxMs: opts.resubscribeMaxMs ?? RESUBSCRIBE_MAX_MS,
+    subscribe: opts.subscribe ?? hostSubscribe,
+    status: opts.status ?? ((managerId: string) => hostCall<{ events: unknown[] }>({ verb: "status", args: { managerId } })),
+  };
+  const feeds = new Map<string, Feed>();
+
+  function send(ws: Ws, frame: ServerFrame) {
+    if (ws.readyState !== OPEN) return;
+    ws.send(JSON.stringify(frame));
+    if (ws.getBufferedAmount() > o.maxBuffered) ws.close(WS_CLOSE.tooSlow, `send buffer over ${o.maxBuffered} bytes; reconnect to re-sync`);
+  }
+
+  function drop(id: string) {
+    const feed = feeds.get(id);
+    if (!feed) return;
+    feeds.delete(id);
+    if (feed.retry) clearTimeout(feed.retry);
+    feed.stop?.();
+  }
+
+  function retry(id: string, feed: Feed, gen: number) {
+    if (feeds.get(id) !== feed || feed.gen !== gen || feed.retry) return;
+    feed.stop?.();
+    feed.stop = null;
+    feed.synced = false;
+    const wait = feed.delay * (1 + Math.random() * RESUBSCRIBE_JITTER);
+    feed.delay = Math.min(feed.delay * 2, o.maxMs);
+    feed.retry = setTimeout(() => {
+      feed.retry = null;
+      if (feeds.get(id) === feed) connect(id, feed);
+    }, wait);
+  }
+
+  function connect(id: string, feed: Feed) {
+    const gen = ++feed.gen;
+    const onEvent = (event: HostEvent) => {
+      if (feed.gen !== gen) return;
+      if (event.type === "snapshot") [feed.synced, feed.delay] = [true, o.minMs];
+      const frame: ServerFrame = event.type === "health" ? { ...event, health: withHealthLinks(event.health) } : event;
+      for (const ws of feed.clients) send(ws, frame);
+    };
+    feed.stop = o.subscribe(id, onEvent, {
+      onError(err) {
+        if (feed.gen !== gen) return;
+        if (err instanceof HostCallError) {
+          for (const ws of feed.clients) send(ws, { type: "error", managerId: id, status: err.status, error: err.message });
+          for (const ws of feed.clients) ws.data.subs.delete(id);
+          return drop(id);
+        }
+        if (err instanceof HostDownError) return retry(id, feed, gen);
+        console.warn(`dashboard: host events for ${id}: ${err.message}`);
+      },
+      onClose: () => retry(id, feed, gen),
+    });
+  }
+
+  function join(id: string, ws: Ws) {
+    ws.data.subs.add(id);
+    const feed = feeds.get(id);
+    if (!feed) {
+      const fresh: Feed = { clients: new Set([ws]), stop: null, retry: null, delay: o.minMs, synced: false, gen: 0 };
+      feeds.set(id, fresh);
+      return connect(id, fresh);
+    }
+    feed.clients.add(ws);
+    if (!feed.synced) return; // the host's own snapshot is on its way to every client
+    // ponytail: catch-up via `status` can miss or repeat an ev sent between its reply and now; the UI dedupes by event id.
+    o.status(id).then(
+      (v) => send(ws, { type: "snapshot", managerId: id, events: v.events }),
+      (err: Error) => send(ws, { type: "error", managerId: id, error: `snapshot for ${id}: ${err.message}` }),
+    );
+  }
+
+  function leave(id: string, ws: Ws) {
+    ws.data.subs.delete(id);
+    const feed = feeds.get(id);
+    feed?.clients.delete(ws);
+    if (feed && feed.clients.size === 0) drop(id);
+  }
+
+  return { send, join, leave, stop: () => [...feeds.keys()].forEach(drop) };
+}

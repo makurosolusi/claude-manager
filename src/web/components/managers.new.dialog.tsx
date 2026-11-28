@@ -1,0 +1,78 @@
+import { useState } from "react";
+import type { ManagerRecord } from "../../host/host.types.ts";
+import type { ProjectsResponse } from "../../server/dashboard.types.ts";
+import { failureOf, FailurePanel, type Failure } from "@/components/managers.failure.tsx";
+import { Modal } from "@/components/managers.dialog.tsx";
+import { cwdOf, NewManagerFields, type NewValues } from "@/components/managers.new.form.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { useApi } from "@/lib/api.client.ts";
+import { startManager, stop } from "@/lib/managers.client.ts";
+
+export const DEFAULT_AGENT = "manager";
+const PROJECT_CHOICES = 30;
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  managers: readonly ManagerRecord[];
+  since: string;
+  range: string;
+  onStarted: (m: ManagerRecord) => void;
+}
+
+/** New manager: pick a project (or any folder), agent, optional first message. A pinned project continues its manager instead. */
+export function NewManagerDialog(props: Props) {
+  return (
+    <Modal open={props.open} title="New manager" onClose={props.onClose}>
+      <Body {...props} />
+    </Modal>
+  );
+}
+
+function Body({ onClose, managers, since, range, onStarted }: Props) {
+  const { data, loading } = useApi<ProjectsResponse>("/api/projects", { since, range, page: 1, pageSize: PROJECT_CHOICES });
+  const projects = (data?.items ?? []).filter((p) => p.kind !== "temp");
+  const [v, setV] = useState<NewValues>({ choice: "", other: "", agent: DEFAULT_AGENT, prompt: "" });
+  const [separate, setSeparate] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [fail, setFail] = useState<Failure | null>(null);
+
+  const values = { ...v, choice: v.choice || projects[0]?.project || "__other__" };
+  const cwd = cwdOf(values);
+  const pinned = managers.find((m) => m.pinned && m.cwd === cwd);
+
+  const run = async (suspend: string | null) => {
+    setBusy(true);
+    setFail(null);
+    try {
+      if (suspend) await stop(suspend);
+      const m = await startManager({ cwd, agent: values.agent.trim() || DEFAULT_AGENT, ...(values.prompt.trim() ? { prompt: values.prompt.trim() } : {}), ...(separate ? { separate: true } : {}) });
+      onStarted(m);
+      onClose();
+    } catch (err) {
+      setFail(failureOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void run(null); }} className="flex flex-col gap-4">
+      {loading ? <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>
+        : <NewManagerFields values={values} projects={projects} onChange={(p) => setV((s) => ({ ...s, ...p }))} />}
+      {pinned && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} className="size-4" />
+          Start a separate manager instead of the pinned one
+        </label>
+      )}
+      {fail && <FailurePanel fail={fail} busy={busy} onSuspend={(id) => void run(id)} />}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onClose} className="min-h-11 sm:min-h-0">Cancel</Button>
+        <Button type="submit" disabled={busy || cwd === ""} className="min-h-11 sm:min-h-0">
+          {busy ? "Working…" : pinned && !separate ? "Continue pinned manager" : "Start"}
+        </Button>
+      </div>
+    </form>
+  );
+}

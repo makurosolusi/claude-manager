@@ -4,6 +4,7 @@ import { parseSettings, readText } from "../install/install.target.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { sha256 } from "../storage/json.file.ts";
 import type { Command } from "./command.types.ts";
+import { checkHost } from "./doctor.host.ts";
 import { checkPolicy } from "./doctor.policy.ts";
 import { checkRouting } from "./doctor.routing.ts";
 
@@ -69,6 +70,7 @@ export const doctorCommand: Command = {
         roles.map((r) => r.name),
       )),
       ...(await checkPolicy(config, manifest.policy)),
+      ...(await checkHost(config, manifest.policy !== undefined)),
     ];
     for (const c of checks) console.log(`${c.ok === true ? "ok  " : c.ok === "warn" ? "warn" : "FAIL"}  ${c.label}`);
     return checks.some((c) => c.ok === false) ? 1 : 0;

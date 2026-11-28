@@ -1,0 +1,49 @@
+import type { Approval } from "../../host/approvals.ts";
+import type { PolicyChange } from "../../policy/policy.types.ts";
+
+/** Longest input summary shown on a card. */
+export const SUMMARY_MAX = 300;
+const KEYS = ["command", "file_path", "path", "notebook_path", "url", "pattern", "query", "description"] as const;
+
+/** One short line for what a tool call touches (Bash command, file path, ...); plain text, never markup. */
+export function summarizeInput(input: Record<string, unknown>): string {
+  for (const k of KEYS) {
+    const v = input[k];
+    if (typeof v === "string" && v.trim()) return v.length > SUMMARY_MAX ? `${v.slice(0, SUMMARY_MAX)}…` : v;
+  }
+  return "";
+}
+
+export interface AskQuestion { question: string; header?: string; multiSelect: boolean; options: { label: string; description?: string }[] }
+
+/** Questions of an `AskUserQuestion` approval; malformed entries are dropped. */
+export function questionsOf(a: Pick<Approval, "input">): AskQuestion[] {
+  const raw = a.input.questions;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((q): AskQuestion[] => {
+    if (!q || typeof q.question !== "string") return [];
+    const options = (Array.isArray(q.options) ? q.options : []).flatMap((o: unknown) => (o && typeof (o as { label?: unknown }).label === "string" ? [o as AskQuestion["options"][number]] : []));
+    return [{ question: q.question, multiSelect: q.multiSelect === true, options, ...(typeof q.header === "string" ? { header: q.header } : {}) }];
+  });
+}
+
+/** Plan text of an `ExitPlanMode` approval. */
+export const planOf = (a: Pick<Approval, "input">): string => (typeof a.input.plan === "string" ? a.input.plan : "");
+
+/** Who answered, as a person would say it: a device name, "this computer" for the dashboard itself, or the raw id. */
+export function whoAnswered(by: string | undefined, names: Record<string, string>): string {
+  if (!by) return "another device";
+  if (by === "loopback") return "this computer";
+  return names[by] ?? by;
+}
+
+/** Collapsed text for a 409 `already answered by <id>`. */
+export const alreadyAnswered = (serverMessage: string, names: Record<string, string>): string =>
+  `Already answered by ${whoAnswered(/answered by (.+)$/.exec(serverMessage)?.[1], names)}`;
+
+export type Risk = "low" | "medium" | "high";
+// Mirrors riskOf in policy/policy.request.ts (server-only module): high = allow on shell, web, mcp or push; medium = other allow.
+const HIGH_CAPS = ["shell", "web", "mcp", "push"];
+export const riskOf = (c: Pick<PolicyChange, "capability" | "decision">): Risk => (c.decision !== "allow" ? "low" : HIGH_CAPS.includes(c.capability) ? "high" : "medium");
+/** The worst risk among the changes. */
+export const worstRisk = (cs: readonly Pick<PolicyChange, "capability" | "decision">[]): Risk => (cs.some((c) => riskOf(c) === "high") ? "high" : cs.some((c) => riskOf(c) === "medium") ? "medium" : "low");

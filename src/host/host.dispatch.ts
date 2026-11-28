@@ -1,0 +1,150 @@
+import { CliError } from "../cli.error.ts";
+import type { Approvals } from "./approvals.ts";
+import type { Warning } from "./health.ts";
+import type { HostHandler, HostHandlers } from "./host.socket.ts";
+import { SHUTDOWN_SAFE_VERBS, type HostEvent, type HostVerb, type ManagerRecord, type RecoverHow } from "./host.types.ts";
+import { continueCwd, type ContinueDeps } from "./manager.continue.ts";
+import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
+import type { ManagerRegistry } from "./manager.registry.ts";
+
+// Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
+
+type Push = (e: HostEvent) => void;
+
+/** Per-manager subscriber connections; `inbox` and policy `resolved` events go to every subscriber. */
+export class Subscribers {
+  private readonly by = new Map<string, Set<Push>>();
+
+  add(managerId: string, push: Push): () => void {
+    const set = this.by.get(managerId) ?? new Set();
+    this.by.set(managerId, set.add(push));
+    return () => {
+      set.delete(push);
+      if (!set.size) this.by.delete(managerId);
+    };
+  }
+
+  /** True when at least one client watches this manager (notifications are skipped then). */
+  has(managerId: string): boolean {
+    return (this.by.get(managerId)?.size ?? 0) > 0;
+  }
+
+  emit(e: HostEvent): void {
+    const all = e.type === "inbox" || (e.type === "resolved" && e.kind === "policy");
+    const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
+    for (const push of targets) push(e);
+  }
+}
+
+export interface DispatchDeps extends ContinueDeps {
+  registry: ManagerRegistry;
+  approvals: Approvals;
+  subscribers: Subscribers;
+  /** Vault restore (`recover { how: "vault" }`). */
+  restore: (id: string) => "noop" | "restored" | "restored-truncated" | "missing";
+  /** Current warnings for one manager. */
+  health: (rec: ManagerRecord) => Warning[];
+  /** Crash note for `recover { note: true }`; null = none recorded. */
+  crashNote: (id: string) => string | null;
+}
+
+/** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
+export function guardHandlers(handlers: HostHandlers, stopping: () => boolean): HostHandlers {
+  const out: Record<string, HostHandler<HostVerb>> = {};
+  for (const [verb, h] of Object.entries(handlers) as [HostVerb, HostHandler<HostVerb>][]) {
+    out[verb] = SHUTDOWN_SAFE_VERBS.has(verb) ? h : (args, ctx) => {
+      if (stopping()) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
+      return h(args, ctx);
+    };
+  }
+  return out as HostHandlers;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** A required non-empty string arg, else 400 naming it. */
+function str(args: unknown, key: string): string {
+  const v = isRecord(args) ? args[key] : undefined;
+  if (typeof v !== "string" || !v) throw new CliError(`${key} must be a non-empty string`);
+  return v;
+}
+const optStr = (args: Record<string, unknown>, key: string): string | undefined => (args[key] === undefined ? undefined : str(args, key));
+const HOW: Record<RecoverHow, "vault" | "resume" | "new"> = { vault: "vault", resume: "resume", new: "new", brain: "new" };
+
+/** Handlers for every manager verb. `ping`, `shutdown` are the daemon's; policy verbs come from `policyHandlers`. */
+export function buildHandlers(d: DispatchDeps): HostHandlers {
+  const { registry: reg } = d;
+  /** Live subscriptions per connection, so `unsubscribe` can end one without closing the connection. */
+  const held = new WeakMap<object, Map<string, () => void>>();
+
+  const recover: HostHandler<"recover"> = async (args) => {
+    const id = str(args, "managerId");
+    const how = HOW[args.how as RecoverHow];
+    if (!how) throw new CliError(`how must be one of: ${Object.keys(HOW).join(", ")}`);
+    const old = reg.status(id).manager; // 404 first
+    if (how === "new") {
+      const fresh = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
+      return old.pinned ? reg.pin(fresh.id, true) : fresh;
+    }
+    const restored = how === "vault" ? d.restore(id) : "noop";
+    if (restored === "missing") throw new CliError(`no vault copy for manager ${id}`, 1, "conflict");
+    const rec = await reg.resume(id, { restored: restored.startsWith("restored") });
+    const note = args.note ? d.crashNote(id) : null;
+    if (note) await reg.send(id, note, crypto.randomUUID());
+    return rec;
+  };
+
+  return {
+    list: () => ({ managers: reg.list() }),
+    start: (args) => {
+      const a = args as Record<string, unknown>;
+      return reg.start({ cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true });
+    },
+    send: async (args) => (await reg.send(str(args, "managerId"), str(args, "text"), str(args, "uuid")), { accepted: true }),
+    interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
+    stop: (args) => reg.stop(str(args, "managerId")),
+    forget: async (args) => (await reg.forget(str(args, "managerId")), { forgotten: true }),
+    pin: (args) => reg.pin(str(args, "managerId"), args.pinned !== false),
+    status: (args) => {
+      const view = reg.status(str(args, "managerId"));
+      return { ...view, health: d.health(view.manager) };
+    },
+    recover,
+    subscribe: (args, ctx) => {
+      const view = reg.status(str(args, "managerId"));
+      const id = view.manager.id;
+      ctx.push({ type: "snapshot", managerId: id, events: view.events });
+      const warnings = d.health(view.manager);
+      if (warnings.length) ctx.push({ type: "health", managerId: id, health: warnings });
+      const mine = held.get(ctx.conn) ?? new Map<string, () => void>();
+      held.set(ctx.conn, mine);
+      const off = d.subscribers.add(id, ctx.push);
+      mine.set(id, off);
+      // A later unsubscribe (or re-subscribe) replaces the entry, which turns this closer into a no-op.
+      ctx.onClose(() => mine.get(id) === off && off());
+      return { subscribed: true };
+    },
+    unsubscribe: (args, ctx) => {
+      const id = str(args, "managerId");
+      held.get(ctx.conn)?.get(id)?.();
+      held.get(ctx.conn)?.delete(id);
+      return { subscribed: false };
+    },
+    approvals: (args) => ({ items: isRecord(args) && args.history === true ? d.approvals.history() : d.approvals.pending() }),
+    continue: async (args) => {
+      const a = args as Record<string, unknown>;
+      const sessionId = str(a, "sessionId");
+      const mode = a.mode;
+      if (mode !== "resume" && mode !== "fork") throw new CliError('mode must be "resume" or "fork"');
+      const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d);
+      return reg.adopt({ sessionId, mode, cwd });
+    },
+    "approval.answer": (args) => {
+      if (args.decision !== "allow" && args.decision !== "deny") throw new CliError('decision must be "allow" or "deny"');
+      const a = args as Record<string, unknown>;
+      const answers = isRecord(a.answers) ? (a.answers as Record<string, string>) : undefined;
+      const message = optStr(a, "message") ?? optStr(a, "response");
+      return d.approvals.answer(str(a, "approvalId"), str(a, "by"), args.decision, { ...(message ? { message } : {}), ...(answers ? { answers } : {}) });
+    },
+  };
+}

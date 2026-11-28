@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOOK_STDIN_MAX_BYTES } from "../src/commands/hook.command.ts";
 import { hookCommand } from "../src/policy/policy.hook.ts";
@@ -139,4 +139,59 @@ test("dev hook: a hostile bunfig.toml preload and .env in the project dir don't 
   const out = JSON.parse(await spawnIn([command, ...args]));
   expect(out.hookSpecificOutput.permissionDecision).toBe("deny");
   expect(out.hookSpecificOutput.permissionDecisionReason).toStartWith("claude-manager policy:");
+});
+
+describe("hook pre-tool-use: host-owned guard (double writer)", () => {
+  const SID = "s-owned";
+  const own = (sessions: Record<string, number>) => {
+    mkdirSync(join(e.app, "host"), { recursive: true });
+    writeFileSync(join(e.app, "host", "owned.json"), JSON.stringify(sessions));
+  };
+  const edit = (session: string) =>
+    JSON.stringify({ session_id: session, agent_id: "a-1", agent_type: "coder", tool_name: "Edit", tool_input: { file_path: join(e.project, "a.ts") }, cwd: e.project });
+  const decision = (stdout: string) => JSON.parse(stdout).hookSpecificOutput.permissionDecision;
+
+  test("denies every tool of a host-owned session resumed elsewhere, audited as host-owned", async () => {
+    e = hookEnv();
+    own({ [SID]: 4242 });
+    const out = JSON.parse((await call(edit(SID))).stdout).hookSpecificOutput;
+    expect(out.permissionDecision).toBe("deny");
+    expect(out.permissionDecisionReason).toBe(`This session is owned by the claude-manager host (dashboard/phone). Continue it there, or run claude-manager run --attach ${SID}.`);
+    expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ session_id: SID, decision: "deny", rule: "host-owned", tool: "Edit" });
+  });
+
+  test("denies even without a policy snapshot", async () => {
+    e = hookEnv(false);
+    own({ [SID]: 4242 });
+    expect(decision((await call(edit(SID))).stdout)).toBe("deny");
+  });
+
+  test("the host child itself (env matches) goes through decide", async () => {
+    e = hookEnv();
+    own({ [SID]: 4242 });
+    const r = await runHookProc(CLI, { ...e.env, CLAUDE_MANAGER_HOST_SESSION: SID }, edit(SID));
+    expect(decision(r.stdout)).toBe("allow");
+    expect(JSON.parse(e.auditLines()[0]!).rule).toBe("role:coder.edit");
+  });
+
+  test("another session is unaffected, and without owned.json nothing changes", async () => {
+    e = hookEnv();
+    expect(decision((await call(edit(SID))).stdout)).toBe("allow");
+    own({ [SID]: 4242 });
+    expect(decision((await call(edit("s-other"))).stdout)).toBe("allow");
+  });
+
+  test("a broken owned.json skips only the guard: one error note, the snapshot still decides", async () => {
+    e = hookEnv();
+    mkdirSync(join(e.app, "host"), { recursive: true });
+    writeFileSync(join(e.app, "host", "owned.json"), "{nope");
+    const secret = await call(worker("Read", { file_path: join(e.project, ".env") }));
+    expect(decision(secret.stdout)).toBe("deny");
+    expect(secret.stderr).toContain("host-owned guard skipped");
+    const owner = await call(JSON.stringify({ session_id: SID, tool_name: "Bash", tool_input: { command: "git -C . push" }, cwd: e.project }));
+    expect(decision(owner.stdout)).toBe("ask");
+    expect(e.auditLines().map((l) => JSON.parse(l)).map((l) => [l.decision, l.rule])).toEqual([
+      ["error", "hook-error:owned"], ["deny", "secret"], ["error", "hook-error:owned"], ["ask", "owner-only:push"],
+    ]);
+  });
 });

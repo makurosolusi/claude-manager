@@ -32,6 +32,8 @@ export async function run(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   // Fast path: the hook runs on every tool call, so it must not load the registry, sqlite, the dashboard or React.
   if (cmd === "hook") return (await import("./commands/hook.command.ts")).runHook(rest);
+  // Same for `mcp serve`: a long-lived stdio server per manager, so it skips the registry too.
+  if (cmd === "mcp") return (await import("./commands/mcp.command.ts")).runMcp(rest);
   const { commands } = await import("./commands/commands.registry.ts");
   if (!cmd || cmd === "-h" || cmd === "--help") {
     console.log(renderHelp(commands));

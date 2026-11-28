@@ -49,5 +49,8 @@ export function compileSnapshot(config: Config, manifest: Manifest): PolicySnaps
     const mainRow = sleepMainRow(policy.preset as keyof typeof SLEEP_MAIN_ROW, matrix[MAIN_ROW]!, policy.overrides[MAIN_ROW]);
     snapshot.sleep = { ...policy.sleep, mainRow };
   }
+  // Only cells that still hold the temporary value: a cell changed since must never fall back to the old one.
+  const temporary = (policy.temporary ?? []).filter((t) => Object.hasOwn(matrix, t.row) && matrix[t.row]![t.cap] === t.decision);
+  if (temporary.length) snapshot.temporary = Object.fromEntries(temporary.map((t) => [`${t.row}.${t.cap}`, { until: t.until, fallback: t.from }]));
   return snapshot;
 }

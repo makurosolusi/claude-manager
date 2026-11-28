@@ -31,7 +31,7 @@ export const STOP_ICON: Record<string, LucideIcon> = {
 };
 
 /** Navigation icons. */
-export const NAV_ICON = { overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, roles: Users, live: Radio };
+export const NAV_ICON = { overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, roles: Users, live: Radio, managers: Bot };
 /** KPI card icons. */
 export const KPI_ICON = { cost: Coins, requests: Activity, sessions: MessagesSquare, cache: DatabaseZap, tokens: Layers, agents: Bot };
 /** Table-toolkit and generic UI icons. */

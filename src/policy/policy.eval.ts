@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { bashCap, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
+import { bashCap, isHostControl, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
 import { absDir, isShadowed } from "./policy.shadow.ts";
 import { applySleep, parseSleep, sleepView } from "./policy.sleep.ts";
@@ -23,7 +23,28 @@ export function parseSnapshot(text: string): PolicySnapshot {
   if (!isRecord(s.owned) || !Object.values(s.owned).every((v) => typeof v === "string")) throw new Error("policy snapshot: bad owned");
   if (s.projectDir !== undefined && typeof s.projectDir !== "string") throw new Error("policy snapshot: bad projectDir");
   if (s.escalate !== undefined && typeof s.escalate !== "boolean") throw new Error("policy snapshot: bad escalate");
-  return { ...s, escalate: s.escalate === true, sleep: parseSleep(s.sleep) } as unknown as PolicySnapshot;
+  return { ...s, escalate: s.escalate === true, sleep: parseSleep(s.sleep), temporary: parseTemporary(s.temporary) } as unknown as PolicySnapshot;
+}
+
+const isTemporary = (t: unknown) => isRecord(t) && typeof t.until === "string" && !Number.isNaN(Date.parse(t.until)) && isDecision(t.fallback);
+function parseTemporary(raw: unknown): PolicySnapshot["temporary"] {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw) || !Object.values(raw).every(isTemporary)) throw new Error("policy snapshot: bad temporary");
+  return raw as PolicySnapshot["temporary"];
+}
+
+/** v0.6.0 §8: a temporary cell whose `until` has passed reads as its fallback, even if nothing finalized it yet. */
+function temporaryView(snap: PolicySnapshot, now: Date): PolicySnapshot {
+  if (!snap.temporary) return snap;
+  let matrix: PolicySnapshot["matrix"] | null = null;
+  for (const [key, t] of Object.entries(snap.temporary)) {
+    const dot = key.lastIndexOf("."); // role names may contain dots, capabilities never do
+    const row = key.slice(0, dot);
+    if (dot < 1 || Date.parse(t.until) > now.getTime() || !Object.hasOwn(snap.matrix, row)) continue;
+    matrix ??= { ...snap.matrix };
+    matrix[row] = { ...matrix[row]!, [key.slice(dot + 1)]: t.fallback };
+  }
+  return matrix ? { ...snap, matrix } : snap;
 }
 
 /** §3 row selection: agent_type regex. */
@@ -111,13 +132,15 @@ const cellOf = (snap: PolicySnapshot, row: string, cap: Capability): Decision =>
 const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the owner for", deny: "may not use", default: "" };
 const SECRET_REASON = "claude-manager policy: secrets (.env, keys, credentials) stay with the owner.";
 const OWNER_REASON = "claude-manager policy: push, publish, deploy, release and rm -r are owner-only; the owner decides.";
+const HOST_CONTROL_REASON = "claude-manager policy: this command controls the claude-manager host/policy; only the owner may run it.";
 
 /**
  * PreToolUse decision for one hook input (§3), first match wins, then worker escalation (v0.4.1). No I/O except through
  * `fs`. `default` = no hook output. `reason` names row and capability only; it never echoes the input.
  */
 export function decide(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): PolicyResult {
-  const { snap, ctx } = sleepView(input, snapshot, fs, env, now); // v0.5.0: sleep main row, then the asleep step
+  // v0.6.0: expired temporary cells first; v0.5.0: sleep main row, then the asleep step.
+  const { snap, ctx } = sleepView(input, temporaryView(snapshot, now), fs, env, now);
   return applySleep(escalate(decideCell(input, snap, fs, env), snap), ctx);
 }
 
@@ -140,8 +163,10 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
 
   // 2. Owner-only floor: ask, or deny when the row's push cell says deny. Never allow.
   const tokens = new Set([...OWNER_ONLY_TOKENS, ...snapshot.ownerOnly.map((t) => t.toLowerCase())]);
-  if (cmd !== null && isOwnerOnly(cmd, tokens)) {
-    return out(cellOf(snapshot, row, "push") === "deny" ? "deny" : "ask", "push", "owner-only:push", OWNER_REASON);
+  // Host control rides the same rule, so sleep queues it and workers escalate it exactly like a push.
+  const hostControl = cmd !== null && isHostControl(cmd);
+  if (cmd !== null && (hostControl || isOwnerOnly(cmd, tokens))) {
+    return out(cellOf(snapshot, row, "push") === "deny" ? "deny" : "ask", "push", "owner-only:push", hostControl ? HOST_CONTROL_REASON : OWNER_REASON);
   }
 
   // 3-4. Capability; Bash compound commands fall to `shell`.

@@ -1,0 +1,152 @@
+import { describe, expect, test } from "bun:test";
+import { handleMessage, serveStdio, type McpTool } from "../src/mcp/mcp.server.ts";
+import { HostCallError, HostDownError } from "../src/host/host.client.ts";
+import type { HostCall } from "../src/host/host.types.ts";
+import { APPROVE_TOOL_ENABLED, buildTools } from "../src/mcp/mcp.tools.ts";
+import { applyPreset } from "../src/policy/policy.service.ts";
+import { baseConfig } from "./policy.eval.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+const config = applyPreset(baseConfig(), "balanced", "user");
+const GOOD = { changes: [{ row: "coder", capability: "shell", decision: "allow" }], reason: "tests need bun" };
+
+function tools(call: (r: HostCall) => Promise<unknown>, approve?: boolean): McpTool[] {
+  return buildTools({ managerId: "m1", call, loadConfig: () => config }, approve);
+}
+const callTool = async (t: McpTool[], name: string, args: unknown) =>
+  (await handleMessage(t, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })) as { result: { content: { text: string }[]; isError?: boolean } };
+const textOf = (r: { result: { content: { text: string }[] } }) => r.result.content[0]!.text;
+
+describe("protocol", () => {
+  const t = tools(async () => ({}));
+  test("initialize negotiates the version and offers tools; notifications get no reply", async () => {
+    const r = (await handleMessage(t, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })) as { result: Record<string, any> };
+    expect(r.result.protocolVersion).toBe("2025-06-18");
+    expect(r.result.capabilities).toEqual({ tools: {} });
+    expect(r.result.serverInfo.name).toBe("claude-manager");
+    expect((await handleMessage(t, { jsonrpc: "2.0", method: "notifications/initialized" }))).toBeNull();
+    const old = (await handleMessage(t, { jsonrpc: "2.0", id: 2, method: "initialize", params: { protocolVersion: "1999-01-01" } })) as { result: Record<string, any> };
+    expect(old.result.protocolVersion).toBe("2025-06-18");
+  });
+  test("tools/list names request_policy_change with its schema", async () => {
+    const r = (await handleMessage(t, { jsonrpc: "2.0", id: 3, method: "tools/list" })) as { result: { tools: { name: string; inputSchema: any }[] } };
+    expect(r.result.tools.map((x) => x.name)).toEqual(["request_policy_change"]);
+    expect(r.result.tools[0]!.inputSchema.required).toEqual(["changes", "reason"]);
+  });
+  test("unknown method, unknown tool and junk are JSON-RPC errors", async () => {
+    expect(await handleMessage(t, { jsonrpc: "2.0", id: 4, method: "nope" })).toMatchObject({ error: { code: -32601 } });
+    expect(await handleMessage(t, { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "x" } })).toMatchObject({ error: { code: -32602 } });
+    expect(await handleMessage(t, { hello: 1 })).toMatchObject({ error: { code: -32600 } });
+  });
+  test("serveStdio frames by newline across chunk splits, answers a parse error, waits for in-flight calls", async () => {
+    const slow: McpTool = { name: "slow", description: "", inputSchema: {}, handler: async () => { await Bun.sleep(30); return { content: [{ type: "text", text: "done" }] }; } };
+    const out: string[] = [];
+    const msg = (o: object) => JSON.stringify(o);
+    const input = [`${msg({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "slow" } })}\n{bad json\n${msg({ jsonrpc: "2.0", id: 2, method: "pi`, `ng" })}\n`];
+    await serveStdio([slow], (async function* () { yield* input; })(), (l) => out.push(l));
+    const parsed = out.map((l) => { expect(l.endsWith("\n")).toBe(true); expect(l.slice(0, -1)).not.toContain("\n"); return JSON.parse(l); });
+    expect(parsed.map((p) => p.id)).toEqual([null, 2, 1]); // the slow call answers last
+    expect(parsed[0].error.code).toBe(-32700);
+  });
+});
+
+describe("request_policy_change", () => {
+  test("ok: sends policy.request to the host and returns the filed id", async () => {
+    const sent: HostCall[] = [];
+    const r = await callTool(tools(async (req) => { sent.push(req); return { status: "filed", id: "req-1", message: "Filed for the owner." }; }), "request_policy_change", { ...GOOD, blocked: { worker: "coder" } });
+    expect(r.result.isError).toBeUndefined();
+    expect(JSON.parse(textOf(r))).toEqual({ status: "filed", id: "req-1", message: "Filed for the owner." });
+    expect(sent[0]).toMatchObject({ verb: "policy.request", args: { managerId: "m1", reason: "tests need bun", blocked: { worker: "coder" } } });
+    expect((sent[0] as any).args.changes[0]).toMatchObject({ row: "coder", capability: "shell", decision: "allow", before: "ask" });
+  });
+  test("`cap` is accepted for `capability`", async () => {
+    const r = await callTool(tools(async () => ({ status: "filed", id: "x", message: "m" })), "request_policy_change", { ...GOOD, changes: [{ row: "coder", cap: "shell", decision: "allow" }] });
+    expect(r.result.isError).toBeUndefined();
+  });
+  test("refused locally (push) never reaches the host", async () => {
+    let called = 0;
+    const r = await callTool(tools(async () => { called++; return {}; }), "request_policy_change", { ...GOOD, changes: [{ row: "coder", capability: "push", decision: "allow" }] });
+    expect(r.result.isError).toBe(true);
+    expect(textOf(r)).toContain("push is owner-only");
+    expect(called).toBe(0);
+  });
+  test("bad reason is a tool error; an already-set cell is a plain answer", async () => {
+    const t = tools(async () => ({ status: "filed", id: "x", message: "m" }));
+    expect((await callTool(t, "request_policy_change", { ...GOOD, reason: "" })).result.isError).toBe(true);
+    const same = await callTool(t, "request_policy_change", { ...GOOD, changes: [{ row: "coder", capability: "read", decision: "allow" }] });
+    expect(same.result.isError).toBeUndefined();
+    expect(textOf(same)).toContain("already allow");
+  });
+  test("host refusal text comes back as a tool error", async () => {
+    const r = await callTool(tools(async () => { throw new HostCallError("too many pending requests; wait for the owner.", 400); }), "request_policy_change", GOOD);
+    expect(r.result.isError).toBe(true);
+    expect(textOf(r)).toBe("too many pending requests; wait for the owner.");
+  });
+  test("an answered reply is a plain result", async () => {
+    const r = await callTool(tools(async () => ({ status: "answered", message: "Already allowed." })), "request_policy_change", GOOD);
+    expect(r.result.isError).toBeUndefined();
+    expect(textOf(r)).toBe("Already allowed.");
+  });
+  test("a non-400 host error is treated as not filed", async () => {
+    const r = await callTool(tools(async () => { throw new HostCallError("boom", 500); }), "request_policy_change", GOOD);
+    expect(r.result.isError).toBe(true);
+    expect(textOf(r)).toContain("NOT filed");
+  });
+  test("host down: a tool error that says so and never implies approval", async () => {
+    const r = await callTool(tools(async () => { throw new HostDownError("connect ENOENT host.sock"); }), "request_policy_change", GOOD);
+    expect(r.result.isError).toBe(true);
+    expect(textOf(r)).toContain("host is not reachable");
+    expect(textOf(r)).toContain("ENOENT");
+    expect(textOf(r)).toContain("NOT filed");
+    expect(textOf(r)).toContain("nothing was approved");
+  });
+  test("an unrecognisable host answer is not read as filed", async () => {
+    const r = await callTool(tools(async () => "ok"), "request_policy_change", GOOD);
+    expect(r.result.isError).toBe(true);
+  });
+});
+
+describe("dormant approve tool", () => {
+  test("the flag is off and the tool is absent by default", () => {
+    expect(APPROVE_TOOL_ENABLED).toBe(false);
+    expect(buildTools({ managerId: "m", call: async () => ({}), loadConfig: () => config }).map((t) => t.name)).toEqual(["request_policy_change"]);
+  });
+  test("when on: relays allow/deny from the host and denies on host error", async () => {
+    const args = { tool_name: "Bash", input: { command: "ls" }, tool_use_id: "tu1" };
+    let sent: HostCall | undefined;
+    const allow = tools(async (r) => { sent = r; return { behavior: "allow", updatedInput: { command: "ls" } }; }, true);
+    expect(allow.map((t) => t.name)).toEqual(["approve", "request_policy_change"]);
+    expect(JSON.parse(textOf(await callTool(allow, "approve", args)))).toEqual({ behavior: "allow", updatedInput: { command: "ls" } });
+    expect(sent).toMatchObject({ verb: "approval.request", args: { sessionId: "m1", toolName: "Bash", input: { command: "ls" }, toolUseId: "tu1" } });
+    const deny = tools(async () => ({ behavior: "deny", message: "no" }), true);
+    expect(JSON.parse(textOf(await callTool(deny, "approve", args)))).toEqual({ behavior: "deny", message: "no" });
+    for (const bad of [async () => { throw new Error("down"); }, async () => ({ behavior: "allow" }), async () => null]) {
+      expect(JSON.parse(textOf(await callTool(tools(bad, true), "approve", args))).behavior).toBe("deny");
+    }
+  });
+});
+
+describe("mcp serve over stdio (fast path)", () => {
+  test("bun src/cli.ts mcp serve: handshake, tools/list, and host-down error", async () => {
+    const proc = Bun.spawn(["bun", "src/cli.ts", "mcp", "serve"], {
+      cwd: `${import.meta.dir}/..`, stdin: "pipe", stdout: "pipe", stderr: "pipe",
+      env: { ...process.env, CLAUDE_MANAGER_HOME: ctx.app, CLAUDE_CONFIG_DIR: ctx.claude, HOME: ctx.home },
+    });
+    const lines = [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "0" } } },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "request_policy_change", arguments: GOOD } },
+    ];
+    proc.stdin.write(lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
+    await proc.stdin.end();
+    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    expect(code).toBe(0);
+    const byId = Object.fromEntries(out.trim().split("\n").map((l) => JSON.parse(l)).map((m) => [m.id, m]));
+    expect(byId[1].result.serverInfo.name).toBe("claude-manager");
+    expect(byId[2].result.tools[0].name).toBe("request_policy_change");
+    // A fresh home has no policy: refused locally, so the call reports a tool error, never a filed request.
+    expect(byId[3].result.isError).toBe(true);
+  }, 20_000);
+});

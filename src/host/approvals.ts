@@ -1,0 +1,187 @@
+import { CliError } from "../cli.error.ts";
+import { asleepAt, clockOf } from "../policy/policy.sleep.ts";
+import type { PolicySnapshot } from "../policy/policy.types.ts";
+import { appendApprovalAudit, type ApprovalAuditLine, type AuditDecision } from "./approvals.audit.ts";
+
+// Approval model (PLAN/10 §6.2): create, first answer wins, timeout, away. Transport (stdio can_use_tool) is the chat layer's.
+
+export type ApprovalKind = "tool" | "question" | "plan";
+export type Resolution = "allow" | "deny" | "timeout" | "away";
+
+export interface Approval {
+  id: string;
+  managerId: string;
+  /** The stdio control request id (or MCP tool_use_id) the answer goes back to. */
+  requestId: string;
+  tool: string;
+  kind: ApprovalKind;
+  agentId?: string;
+  /** Memory only: never audited, never logged. */
+  input: Record<string, unknown>;
+  createdAt: string;
+  /** null = no timeout. */
+  expiresAt: string | null;
+  status: "pending" | "allowed" | "denied";
+  resolution?: Resolution;
+  by?: string;
+  message?: string;
+  answeredAt?: string;
+  /** Question answers, kept for `toCliResult`. */
+  answers?: Record<string, string>;
+}
+
+export interface ApprovalDecision {
+  decision: "allow" | "deny";
+  message?: string;
+  /** Who answered: "loopback", a device id, "timeout" or "away". */
+  by: string;
+  answers?: Record<string, string>;
+}
+
+export type CliResult =
+  | { behavior: "allow"; updatedInput: Record<string, unknown> }
+  | { behavior: "deny"; message: string };
+
+export interface ApprovalDeps {
+  /** approvalTimeoutMin; 0 = never. */
+  timeoutMin: number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  audit?: (line: ApprovalAuditLine) => string | null;
+}
+
+const MINUTE_MS = 60_000;
+/** Answered approvals kept so a late answer gets "already answered by <by>". */
+const RESOLVED_KEEP = 100;
+const DEFAULT_DENY = "The owner denied this request.";
+
+/** Spec §6.2 timeout text. */
+export const timeoutMessage = (min: number) =>
+  `The owner did not answer within ${min} minutes. Don't retry; continue with what you can and list this in your report.`;
+
+/** Away while asleep: deny at once with the sleep wording (never waits for an answer that won't come). */
+export function awayDecision(_approval: Approval, snapshot: PolicySnapshot | null, cwd: string, now: Date): ApprovalDecision | null {
+  if (!snapshot?.sleep || !asleepAt(snapshot, now, [cwd])) return null;
+  return {
+    decision: "deny", by: "away",
+    message: `The owner is asleep until ${clockOf(snapshot.sleep.until)}. Don't wait for an answer: decide yourself or add this under "Queued for the owner" in your sleep report, then continue.`,
+  };
+}
+
+/** The stdio `can_use_tool` response body. Questions carry `{ questions, answers }` in `updatedInput`. */
+export function toCliResult(a: Approval): CliResult {
+  if (a.status === "pending") throw new CliError(`approval ${a.id} is still pending`, 1, "conflict");
+  if (a.status === "denied") return { behavior: "deny", message: a.message || DEFAULT_DENY };
+  const updatedInput = a.kind === "question" ? { questions: a.input.questions, answers: a.answers ?? {} } : a.input;
+  return { behavior: "allow", updatedInput };
+}
+
+/** In-memory approvals of one host. Single-threaded, so `answer` is a compare-and-set by construction. */
+export class Approvals {
+  private items = new Map<string, Approval>();
+  private waiters = new Map<string, ((a: Approval) => void)[]>();
+  private timers = new Map<string, unknown>();
+  private timeoutMin: number;
+  private setTimer: NonNullable<ApprovalDeps["setTimer"]>;
+  private clearTimer: NonNullable<ApprovalDeps["clearTimer"]>;
+  private audit: NonNullable<ApprovalDeps["audit"]>;
+  /** Called after each audit failure; the host logs it. */
+  onAuditError: (msg: string) => void = () => undefined;
+
+  constructor(deps: ApprovalDeps) {
+    this.timeoutMin = deps.timeoutMin;
+    this.setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+    this.clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+    this.audit = deps.audit ?? ((line) => appendApprovalAudit(line));
+  }
+
+  /** A new pending approval; arms the timeout when `approvalTimeoutMin` > 0. */
+  createApproval(
+    a: { managerId: string; requestId: string; tool: string; input: Record<string, unknown>; agentId?: string; kind: ApprovalKind },
+    now: Date,
+  ): Approval {
+    const ms = this.timeoutMin * MINUTE_MS;
+    const approval: Approval = {
+      id: crypto.randomUUID(), managerId: a.managerId, requestId: a.requestId, tool: a.tool, kind: a.kind, input: a.input,
+      createdAt: now.toISOString(), expiresAt: ms > 0 ? new Date(now.getTime() + ms).toISOString() : null, status: "pending",
+      ...(a.agentId ? { agentId: a.agentId } : {}),
+    };
+    this.items.set(approval.id, approval);
+    if (ms > 0) {
+      const min = this.timeoutMin;
+      this.timers.set(approval.id, this.setTimer(() => {
+        this.settle(approval.id, { decision: "deny", by: "timeout", message: timeoutMessage(min) }, new Date());
+      }, ms));
+    }
+    return approval;
+  }
+
+  get(id: string): Approval | undefined {
+    return this.items.get(id);
+  }
+
+  pending(): Approval[] {
+    return [...this.items.values()].filter((a) => a.status === "pending");
+  }
+
+  /** The answered approvals still kept (at most 100), newest answer first. */
+  history(): Approval[] {
+    // reversed first, so the stable sort keeps the later-created one first on an equal answer time
+    const done = [...this.items.values()].filter((a) => a.status !== "pending").reverse();
+    return done.sort((a, b) => b.answeredAt!.localeCompare(a.answeredAt!));
+  }
+
+  /** First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. */
+  answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string> } = {}, now = new Date()): Approval {
+    const a = this.items.get(id);
+    if (!a) throw new CliError(`approval ${id} not found`, 1, "not_found");
+    if (a.status !== "pending") throw new CliError(`already answered by ${a.by}`, 1, "conflict");
+    return this.settle(id, { decision, by, ...payload }, now);
+  }
+
+  /** Applies an `awayDecision` (or any host-made decision) through the same CAS. */
+  resolve(id: string, d: ApprovalDecision, now = new Date()): Approval {
+    return this.answer(id, d.by, d.decision, { ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}) }, now);
+  }
+
+  /** Resolves once the approval is answered (immediately if it already is). */
+  wait(id: string): Promise<Approval> {
+    const a = this.items.get(id);
+    if (!a) return Promise.reject(new CliError(`approval ${id} not found`, 1, "not_found"));
+    if (a.status !== "pending") return Promise.resolve(a);
+    return new Promise((resolve) => this.waiters.set(id, [...(this.waiters.get(id) ?? []), resolve]));
+  }
+
+  /** Clears every timer (host shutdown). Pending approvals stay pending. */
+  dispose(): void {
+    for (const h of this.timers.values()) this.clearTimer(h);
+    this.timers.clear();
+  }
+
+  private settle(id: string, d: ApprovalDecision, now: Date): Approval {
+    const a = this.items.get(id)!;
+    if (a.status !== "pending") return a; // a timer firing after an answer
+    const t = this.timers.get(id);
+    if (t !== undefined) this.clearTimer(t);
+    this.timers.delete(id);
+    const resolution: Resolution = d.by === "timeout" ? "timeout" : d.by === "away" ? "away" : d.decision;
+    Object.assign(a, {
+      status: d.decision === "allow" ? "allowed" : "denied", resolution, by: d.by, answeredAt: now.toISOString(),
+      ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}),
+    });
+    const failure = this.audit({
+      ts: a.answeredAt!, approval_id: a.id, manager_id: a.managerId, tool: a.tool, kind: a.kind,
+      decision: resolution satisfies AuditDecision, by: d.by, latency_ms: Math.max(0, now.getTime() - Date.parse(a.createdAt)),
+    });
+    if (failure) this.onAuditError(failure);
+    for (const w of this.waiters.get(id) ?? []) w(a);
+    this.waiters.delete(id);
+    this.prune();
+    return a;
+  }
+
+  private prune(): void {
+    const done = [...this.items.values()].filter((a) => a.status !== "pending");
+    for (const a of done.slice(0, Math.max(0, done.length - RESOLVED_KEEP))) this.items.delete(a.id);
+  }
+}

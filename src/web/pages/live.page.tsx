@@ -6,6 +6,7 @@ import { FAMILIES, SESSION_STATUSES, SESSION_STATUS_MIN } from "../../server/das
 import { ClientTable, type ClientGrouping } from "@/components/client.table.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { LIVE_HIDEABLE, liveColumns } from "@/components/live.columns.tsx";
+import { ViewSwitch } from "@/components/managers.switch.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { fmtProject, plural } from "@/lib/format.ts";
@@ -62,6 +63,7 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
 
   return (
     <div className="flex flex-col gap-4">
+      <ViewSwitch active="live" />
       <PageHeader title="Live" icon={NAV_ICON.live} description={`Active in the last ${SESSION_STATUS_MIN.idle} minutes`} />
       <ClientTable
         label="Live sessions"

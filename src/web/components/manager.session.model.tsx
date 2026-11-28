@@ -1,0 +1,95 @@
+import type { Approval } from "../../host/approvals.ts";
+import type { ManagerRecord } from "../../host/host.types.ts";
+import type { UiMessage } from "../../managers/transcript.read.ts";
+import { applyEvent, emptyChat, type ChatState, type WireEvent } from "@/lib/managers.model.ts";
+
+// Session-view state on top of the shared chat reducer: turn footers and worker groups, which `ChatState` does not keep.
+
+/** "$0.08 · 41 s" under the last message of a turn. */
+export interface Footer {
+  afterId: string | null;
+  costUsd: number;
+  durationMs: number;
+  isError: boolean;
+}
+
+/** Worker (sub-agent) events under one Agent/Task call. */
+export interface WorkerGroup {
+  parentToolUseId: string;
+  count: number;
+  kinds: Record<string, number>;
+}
+
+export interface ChatView {
+  chat: ChatState;
+  footers: Footer[];
+  workers: WorkerGroup[];
+}
+
+export const emptyView = (): ChatView => ({ chat: emptyChat(), footers: [], workers: [] });
+
+export const isWire = (v: unknown): v is WireEvent => typeof v === "object" && v !== null && typeof (v as { type?: unknown }).type === "string";
+
+function addWorker(groups: WorkerGroup[], ev: Extract<WireEvent, { type: "worker" }>): WorkerGroup[] {
+  const cur = groups.find((g) => g.parentToolUseId === ev.parentToolUseId) ?? { parentToolUseId: ev.parentToolUseId, count: 0, kinds: {} };
+  const next = { ...cur, count: cur.count + 1, kinds: { ...cur.kinds, [ev.kind]: (cur.kinds[ev.kind] ?? 0) + 1 } };
+  return [...groups.filter((g) => g !== cur), next];
+}
+
+/** Applies one live event; returns the same object when the chat reducer dropped it (a duplicate), so no footer is added twice. */
+export function reduceView(v: ChatView, ev: WireEvent): ChatView {
+  if (ev.type === "worker") return { ...v, workers: addWorker(v.workers, ev) };
+  const chat = applyEvent(v.chat, ev);
+  if (chat === v.chat) return v;
+  if (ev.type !== "turn_end") return { ...v, chat };
+  // `total_cost_usd` is per process and grows each turn (fixture: 0.0011 then 0.0023), so a turn costs the difference.
+  // ponytail: after a respawn the total restarts at 0 and the first turn shows its own total, which is right.
+  const prev = v.chat.costUsd;
+  const costUsd = ev.costUsd >= prev ? ev.costUsd - prev : ev.costUsd;
+  return { ...v, chat, footers: [...v.footers, { afterId: v.chat.messages.at(-1)?.id ?? null, costUsd, durationMs: ev.durationMs, isError: ev.isError }] };
+}
+
+/**
+ * Applies a host ring snapshot on top of what the view has: repeats are dropped by the chat reducer, so a reconnect keeps earlier
+ * turns. Worker counts can't be deduped, so groups in the snapshot replace the ones held.
+ */
+export function mergeSnapshot(v: ChatView, events: readonly unknown[]): ChatView {
+  const evs = events.filter(isWire);
+  const next = evs.reduce((s, e) => (e.type === "worker" ? s : reduceView(s, e)), v);
+  const snap = evs.reduce<WorkerGroup[]>((g, e) => (e.type === "worker" ? addWorker(g, e) : g), []);
+  if (snap.length === 0) return next;
+  return { ...next, workers: [...v.workers.filter((w) => !snap.some((s) => s.parentToolUseId === w.parentToolUseId)), ...snap] };
+}
+
+/** Transcript items older than the live chat: everything before the first live message the transcript also has. */
+export function olderThanLive(items: readonly UiMessage[], chat: ChatState): UiMessage[] {
+  const live = new Set(chat.messages.map((m) => m.id));
+  const cut = items.findIndex((m) => live.has(m.id));
+  return cut < 0 ? [...items] : items.slice(0, cut);
+}
+
+/** Inserts or replaces an approval by id. */
+export const upsertApproval = (list: readonly Approval[], a: Approval): Approval[] => [...list.filter((x) => x.id !== a.id), a];
+
+/** Marks an approval answered from a `resolved` frame. */
+export const resolveApproval = (list: readonly Approval[], r: { approvalId: string; decision: string; by: string }, at: string): Approval[] =>
+  list.map((a) => (a.id === r.approvalId ? { ...a, status: r.decision === "allow" ? "allowed" : "denied", by: r.by, answeredAt: at } : a));
+
+/** The crash cap (`crashMax`) the status view carries; undefined from an older host. */
+export const crashMaxOf = (m: object): number | undefined => {
+  const v = (m as { crashMax?: unknown }).crashMax;
+  return typeof v === "number" ? v : undefined;
+};
+
+/**
+ * Automatic actions the record shows: crash restarts ("Restarted after crash · 2/3" when `crashMax` is known) and a host restart.
+ * A kind the chat already holds as a `system` event (`seen`) is skipped, so the record is only the source when the events aren't.
+ */
+export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit">, crashMax?: number, seen: readonly string[] = []): { key: string; text: string }[] {
+  const rows = seen.includes("restarted") ? [] : m.restarts.map((at, i) => ({ key: `restart:${at}`, text: `Restarted after crash · ${i + 1}${crashMax ? `/${crashMax}` : ""}` }));
+  if (m.exit?.reason === "host-restart" && !seen.includes("host-restart")) rows.push({ key: "host-restart", text: "Host restarted while this manager was working" });
+  return rows;
+}
+
+/** The crash note the host sends as a user turn reads as a system row, not as the owner's words. */
+export const isHostNote = (text: string): boolean => text.startsWith("[claude-manager]");

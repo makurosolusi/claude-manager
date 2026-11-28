@@ -1,71 +1,17 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, writeSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
-import { policyAuditFilePath, policySnapshotPath } from "../policy/policy.paths.ts";
+import { isHostOwnedElsewhereSafe } from "../host/host.owned.ts";
+import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
+import { appendAudit, auditLine, safe, type AuditLine } from "./hook.audit.ts";
+
+export { appendAudit, HOOK_AUDIT_MAX_BYTES, safe, type AuditLine } from "./hook.audit.ts";
 
 /** Stdin larger than this is rejected (fail-open), spec §3. */
 export const HOOK_STDIN_MAX_BYTES = 1024 * 1024;
-/** The hook stops appending past this size; `sync` has not ingested/rotated the file (spec §2.7). */
-export const HOOK_AUDIT_MAX_BYTES = 20 * 1024 * 1024;
-const AUDIT_FILE_MODE = 0o600;
-const FIELD_MAX = 64; // keeps every audit line far below PIPE_BUF so one write() is atomic
-const SAFE_RE = /^[A-Za-z0-9_.:-]+$/;
 
-type Stage = "stdin" | "parse" | "snapshot" | "decide";
-
-/** The only fields ever written to the audit file: never tool input, paths, commands, cwd or prompts. */
-export interface AuditLine {
-  ts: string;
-  session_id: string | null;
-  agent_id: string | null;
-  role: string;
-  tool: string;
-  cap: string | null;
-  decision: string;
-  rule: string;
-  mode: string | null;
-}
-
-/** Value if it is a short identifier-like string, else null (untrusted input never reaches the audit as-is). */
-export const safe = (v: unknown): string | null => (typeof v === "string" && v.length <= FIELD_MAX && SAFE_RE.test(v) ? v : null);
-
-/** MCP tool names are cut to `mcp__<server>` (spec §2.7). */
-function auditTool(v: unknown): string {
-  const t = typeof v === "string" ? v : "";
-  const name = t.startsWith("mcp__") ? t.split("__").slice(0, 2).join("__") : t;
-  return safe(name) ?? "-";
-}
-
-function auditLine(input: HookInput, r: Pick<PolicyResult, "row" | "cap" | "rule"> & { decision: string }): AuditLine {
-  return {
-    ts: new Date().toISOString(),
-    session_id: safe(input.session_id),
-    agent_id: safe(input.agent_id),
-    role: r.row,
-    tool: auditTool(input.tool_name),
-    cap: r.cap,
-    decision: r.decision,
-    rule: r.rule,
-    mode: safe(input.permission_mode),
-  };
-}
-
-/** One O_APPEND write per line. Returns an error message for stderr instead of throwing: audit I/O never changes the decision. */
-export function appendAudit(line: AuditLine): string | null {
-  const path = policyAuditFilePath();
-  try {
-    const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT, AUDIT_FILE_MODE);
-    try {
-      if (fstatSync(fd).size <= HOOK_AUDIT_MAX_BYTES) writeSync(fd, `${JSON.stringify(line)}\n`);
-    } finally {
-      closeSync(fd);
-    }
-    return null;
-  } catch (err) {
-    return `audit append failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})`;
-  }
-}
+type Stage = "stdin" | "parse" | "owned" | "snapshot" | "decide";
 
 /** Reads at most cap+1 bytes of stdin and throws when the input is over the cap. */
 export async function readStdin(): Promise<string> {
@@ -94,6 +40,30 @@ function render(r: PolicyResult): string {
   });
 }
 
+function note(line: AuditLine) {
+  const failure = appendAudit(line);
+  if (failure) process.stderr.write(`claude-manager hook: ${failure}\n`);
+}
+
+/**
+ * Double-writer guard (PLAN/10 §6.3): a host-owned session resumed from a terminal gets every tool denied.
+ * A corrupt owned.json skips only this guard (one `hook-error:owned` note); the policy itself still decides.
+ */
+function hostOwnedResult(input: HookInput): PolicyResult | null {
+  if (typeof input.session_id !== "string") return null;
+  const owned = isHostOwnedElsewhereSafe(input.session_id, process.env);
+  if (owned.error) {
+    process.stderr.write(`claude-manager hook: host-owned guard skipped: ${owned.error}\n`);
+    note(auditLine(input, { decision: "error", row: "unknown", cap: null, rule: "hook-error:owned" }));
+  }
+  if (!owned.owned) return null;
+  const id = safe(input.session_id) ?? "<id>";
+  return {
+    decision: "deny", row: "unknown", cap: null, rule: "host-owned",
+    reason: `This session is owned by the claude-manager host (dashboard/phone). Continue it there, or run claude-manager run --attach ${id}.`,
+  };
+}
+
 /**
  * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0 (fail-open, spec §11.5):
  * any error yields empty output plus an `error` audit line, so Claude Code falls back to its normal permission flow.
@@ -109,10 +79,14 @@ export async function runPreToolUse(): Promise<number> {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     input = parsed as HookInput;
-    stage = "snapshot";
-    const snapshot = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
-    stage = "decide";
-    const result = decide(input, snapshot, nodePolicyFs, { CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME });
+    stage = "owned";
+    let result = hostOwnedResult(input);
+    if (!result) {
+      stage = "snapshot";
+      const snapshot = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
+      stage = "decide";
+      result = decide(input, snapshot, nodePolicyFs, { CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME });
+    }
     out = render(result);
     if (result.decision !== "default") audit = auditLine(input, result);
   } catch (err) {
@@ -121,10 +95,7 @@ export async function runPreToolUse(): Promise<number> {
     process.stderr.write(`claude-manager hook: ${stage} failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); using normal permissions\n`);
     audit = auditLine(input, { decision: "error", row: "unknown", cap: null, rule: `hook-error:${stage}` });
   }
-  if (audit) {
-    const failure = appendAudit(audit);
-    if (failure) process.stderr.write(`claude-manager hook: ${failure}\n`);
-  }
+  if (audit) note(audit);
   process.stdout.write(out);
   return 0;
 }

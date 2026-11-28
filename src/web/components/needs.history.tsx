@@ -1,0 +1,43 @@
+import { useState } from "react";
+import type { Approval } from "../../host/approvals.ts";
+import type { RequestView } from "../../server/policy.requests.api.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
+import { whoAnswered } from "@/lib/approval.summary.ts";
+import { listApprovalHistory } from "@/lib/managers.client.ts";
+
+export interface HistoryRow { id: string; text: string; at: string | undefined }
+
+/** Answered approvals and policy requests, newest first. */
+export function historyRows(approvals: readonly Approval[], requests: readonly RequestView[], names: Record<string, string>): HistoryRow[] {
+  const rows: HistoryRow[] = [
+    ...approvals.filter((a) => a.status !== "pending").map((a) => ({ id: a.id, text: `${a.tool} ${a.status} by ${whoAnswered(a.by, names)}`, at: a.answeredAt })),
+    ...requests.filter((r) => r.status !== "pending").map((r) => ({ id: r.id, text: `Policy request ${r.status}: ${r.changes.map((c) => `${c.row}.${c.capability} → ${c.decision}`).join(", ")}`, at: r.answeredAt })),
+  ];
+  return rows.sort((a, b) => (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0)).slice(0, 100);
+}
+
+/** History disclosure: fetches the host's resolved approvals when first opened (`listApprovalHistory`), merged with the page's policy requests. */
+export function NeedsHistory({ requests, names }: { requests: readonly RequestView[]; names: Record<string, string> }) {
+  const [approvals, setApprovals] = useState<Approval[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () => {
+    if (approvals) return;
+    listApprovalHistory().then((r) => setApprovals(r.items), (e: unknown) => setError((e as Error).message));
+  };
+  const rows = historyRows(approvals ?? [], requests, names);
+  return (
+    <details className="rounded-lg border bg-card p-4" onToggle={(e) => e.currentTarget.open && load()}>
+      <summary className="min-h-6 cursor-pointer rounded-sm text-[13px] font-medium text-muted-foreground outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">History</summary>
+      {error && <p role="alert" className="mt-2 text-xs text-tone-danger-fg">{error}</p>}
+      {!rows.length && !error && <p className="mt-2 text-sm text-muted-foreground">No answered items yet.</p>}
+      <ul className="mt-2 flex flex-col divide-y">
+        {rows.map((r) => (
+          <li key={r.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+            <span className="min-w-0 break-words">{r.text}</span>
+            <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={r.at ?? null} /></span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}

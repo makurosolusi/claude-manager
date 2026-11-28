@@ -1,10 +1,13 @@
 import type { Command } from "./command.types.ts";
 import { dashboardCommand } from "./dashboard.command.ts";
+import { devicesCommand } from "./devices.command.ts";
 import { doctorCommand } from "./doctor.command.ts";
+import { hostCommand } from "./host.command.ts";
 import { installCommand } from "./install.command.ts";
 import { policyCommand } from "./policy.command.ts";
 import { projectsCommand } from "./projects.command.ts";
 import { rolesCommand } from "./roles.command.ts";
+import { runCommand } from "./run.command.ts";
 import { sessionsCommand } from "./sessions.command.ts";
 import { sleepCommand } from "./sleep.command.ts";
 import { statsCommand } from "./stats.command.ts";
@@ -25,6 +28,9 @@ export const commands: Command[] = [
   syncCommand,
   statsCommand,
   dashboardCommand,
+  devicesCommand,
+  hostCommand,
+  runCommand,
   doctorCommand,
   updateCommand,
 ];

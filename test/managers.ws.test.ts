@@ -1,0 +1,282 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import type { Server, ServerWebSocket } from "bun";
+import { readFileSync, writeFileSync } from "node:fs";
+import { managersTick } from "../src/commands/dashboard.managers.tick.ts";
+import { HostDownError, type hostSubscribe } from "../src/host/host.client.ts";
+import type { Warning } from "../src/host/health.ts";
+import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
+import { allowlists } from "../src/server/access.guard.ts";
+import { gatedFetch } from "../src/server/dashboard.serve.ts";
+import { devicesPath, pair, pairCode, revoke } from "../src/server/devices.store.ts";
+import { createFeeds, RESUBSCRIBE_JITTER, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS, type Ws } from "../src/server/managers.hub.ts";
+import { createManagersHub, type ManagersHub, type WsData } from "../src/server/managers.ws.ts";
+import type { WriteSession } from "../src/server/write.guard.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+// test-only values
+const TOKEN = "t".repeat(64);
+const ID = "4b0cf840-1111-4222-8333-444455556666";
+const PHONE_IP = "192.168.1.30";
+const WARNING: Warning = { code: "policy-missing", severity: "warn", message: "No policy", primaryAction: { label: "Enable policy", verb: "policy.enable", args: {} } };
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const fn of cleanups.splice(0).reverse()) fn();
+});
+
+let subscribeCalls = 0;
+function fakeHost(): { stop(): void } {
+  const handlers: HostHandlers = {
+    subscribe: (args, ctx) => {
+      subscribeCalls++;
+      setTimeout(() => {
+        ctx.push({ type: "snapshot", managerId: args.managerId, events: [{ n: 0 }] });
+        ctx.push({ type: "ev", managerId: args.managerId, ev: { n: 1 } });
+        ctx.push({ type: "health", managerId: args.managerId, health: [WARNING] });
+      }, 10);
+      return { subscribed: true };
+    },
+    status: () => ({ manager: {}, events: [{ n: 0 }, { n: 1 }], openCalls: [], approvals: [] }) as never,
+  };
+  return serveHost({ handlers, log: () => {} });
+}
+
+/** A real Bun.serve with the hub behind the access gate; `lan` puts a non-loopback bind and peer IP in front. */
+function start(opts: { lan?: boolean; hub?: Parameters<typeof createManagersHub>[2] } = {}) {
+  let hub!: ManagersHub;
+  const server = Bun.serve<WsData>({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(req, srv) {
+      const peer = { requestIP: () => ({ address: opts.lan ? PHONE_IP : "127.0.0.1" }), upgrade: (r: Request, o: { data: WsData }) => srv.upgrade(r, o) };
+      return gatedFetch((r, s) => hub.upgrade(r, s) ?? new Response(null), session.access!)(req, peer as unknown as Server<unknown>);
+    },
+    websocket: { open: (ws) => hub.websocket.open!(ws), message: (ws, m) => hub.websocket.message!(ws, m), close: (ws, c, r) => hub.websocket.close!(ws, c, r) },
+  });
+  const port = server.port!;
+  const session: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, opts.lan ? "0.0.0.0" : "127.0.0.1", port) };
+  hub = createManagersHub(session, port, opts.hub);
+  cleanups.push(() => server.stop(true), () => hub.stop());
+  return { port, hub };
+}
+
+interface Client { frames: Record<string, unknown>[]; closed: Promise<{ code: number; at: number }>; ws: WebSocket; next(type: string): Promise<Record<string, unknown>> }
+
+function connect(port: number, headers: Record<string, string> = {}): Client {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/managers/ws`, { headers: { origin: `http://127.0.0.1:${port}`, ...headers } } as never);
+  const frames: Record<string, unknown>[] = [];
+  const waiters: (() => void)[] = [];
+  ws.onmessage = (e) => {
+    frames.push(JSON.parse(String(e.data)));
+    for (const w of waiters.splice(0)) w();
+  };
+  const closed = new Promise<{ code: number; at: number }>((resolve) => (ws.onclose = (e) => resolve({ code: e.code, at: Date.now() })));
+  cleanups.push(() => ws.close());
+  const next = async (type: string) => {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      const i = frames.findIndex((f) => f.type === type);
+      if (i >= 0) return frames.splice(i, 1)[0]!;
+      await new Promise<void>((r) => (waiters.push(r), setTimeout(r, 50)));
+    }
+    throw new Error(`no ${type} frame; got ${JSON.stringify(frames)}`);
+  };
+  return { frames, closed, ws, next };
+}
+const opened = (c: Client) => new Promise<void>((r) => (c.ws.onopen = () => r()));
+const hello = async (c: Client, token = TOKEN) => {
+  await opened(c);
+  c.ws.send(JSON.stringify({ type: "hello", token }));
+};
+
+describe("managers WebSocket", () => {
+  test("no hello within the timeout → 4401; a wrong token → 4401", async () => {
+    const { port } = start({ hub: { helloTimeoutMs: 100 } });
+    expect((await connect(port).closed).code).toBe(4401);
+    const c = connect(port);
+    await hello(c, "wrong");
+    expect((await c.closed).code).toBe(4401);
+  });
+
+  test("subscribe: snapshot then ev; health carries the UI link; one host subscription per manager", async () => {
+    cleanups.push(fakeHost().stop);
+    subscribeCalls = 0;
+    const { port } = start();
+    const a = connect(port);
+    await hello(a);
+    await a.next("ready");
+    a.ws.send(JSON.stringify({ type: "subscribe", id: ID }));
+    expect(await a.next("snapshot")).toEqual({ type: "snapshot", managerId: ID, events: [{ n: 0 }] });
+    expect(await a.next("ev")).toEqual({ type: "ev", managerId: ID, ev: { n: 1 } });
+    expect(((await a.next("health")).health as { link?: unknown }[])[0]!.link).toEqual({ href: "#/policy" });
+    const b = connect(port);
+    await hello(b);
+    b.ws.send(JSON.stringify({ type: "sub", id: ID }));
+    expect(await b.next("snapshot")).toEqual({ type: "snapshot", managerId: ID, events: [{ n: 0 }, { n: 1 }] }); // catch-up via status
+    expect(subscribeCalls).toBe(1);
+    b.ws.send(JSON.stringify({ type: "ping" }));
+    expect(await b.next("pong")).toEqual({ type: "pong" });
+  });
+
+  test("host restart → re-subscribes and the client gets a fresh snapshot", async () => {
+    let host = fakeHost();
+    cleanups.push(() => host.stop());
+    const { port } = start({ hub: { resubscribeMs: 50 } });
+    const c = connect(port);
+    await hello(c);
+    c.ws.send(JSON.stringify({ type: "sub", id: ID }));
+    await c.next("snapshot");
+    host.stop();
+    await Bun.sleep(150); // at least one failed reconnect while the host is down
+    host = fakeHost();
+    expect((await c.next("snapshot")).managerId).toBe(ID);
+  });
+
+  test("host down: re-subscribe backs off min → cap with jitter, and resets after a snapshot", async () => {
+    const at: number[] = [];
+    let lastClose: (() => void) | undefined;
+    const subscribe: typeof hostSubscribe = (id, onEvent, o = {}) => {
+      at.push(Date.now());
+      const up = at.length >= 5; // the host is back for the fifth attempt
+      lastClose = o.onClose;
+      setTimeout(() => (up ? onEvent({ type: "snapshot", managerId: id, events: [] }) : o.onError?.(new HostDownError("down"))), 0);
+      return () => {};
+    };
+    const feeds = createFeeds({ subscribe, resubscribeMs: 20, resubscribeMaxMs: 80 });
+    cleanups.push(feeds.stop);
+    const ws = { data: { deviceId: null, hello: true, subs: new Set(), helloTimer: null }, readyState: 1, send: () => 0, getBufferedAmount: () => 0, close: () => {} };
+    feeds.join(ID, ws as unknown as Ws);
+    const until = async (n: number) => {
+      for (let i = 0; i < 200 && at.length < n; i++) await Bun.sleep(2);
+      expect(at.length).toBeGreaterThanOrEqual(n);
+    };
+    await until(5);
+    const gaps = at.slice(1).map((t, i) => t - at[i]!);
+    for (const [gap, want] of gaps.map((g, i) => [g, [20, 40, 80, 80][i]!])) {
+      expect(gap).toBeGreaterThanOrEqual(want! - 2);
+      expect(gap).toBeLessThan(want! * (1 + RESUBSCRIBE_JITTER) + 40);
+    }
+    await Bun.sleep(10); // the fifth attempt's snapshot lands and resets the delay
+    const before = Date.now();
+    lastClose!();
+    await until(6);
+    expect(at[5]! - before).toBeLessThan(60); // back to ~20 ms, not 80
+  });
+
+  test("the hub defaults back off 1 s → 15 s", () => {
+    expect([RESUBSCRIBE_MIN_MS, RESUBSCRIBE_MAX_MS]).toEqual([1000, 15_000]);
+  });
+
+  test("a revoked device's socket closes with 4403 within 1 s (API revoke and a CLI edit of devices.json)", async () => {
+    const { port } = start({ lan: true });
+    const device = async (name: string) => {
+      const r = await pair((await pairCode()).code, name, PHONE_IP);
+      if (!r.ok) throw new Error(r.error);
+      return { cookie: `cm_device=${r.token}`, id: r.device.id };
+    };
+    const [one, two] = [await device("one"), await device("two")];
+    const a = connect(port, { cookie: one.cookie });
+    await hello(a);
+    await a.next("ready");
+    const t0 = Date.now();
+    await revoke(one.id);
+    const closedA = await a.closed;
+    expect([closedA.code, closedA.at - t0 < 1000]).toEqual([4403, true]);
+
+    const b = connect(port, { cookie: two.cookie });
+    await hello(b);
+    await b.next("ready");
+    const file = JSON.parse(readFileSync(devicesPath(), "utf8"));
+    file.devices = [];
+    const t1 = Date.now();
+    writeFileSync(devicesPath(), JSON.stringify(file)); // what another process (the CLI) does
+    const closedB = await b.closed;
+    expect(closedB.code).toBe(4403);
+    expect(closedB.at - t1).toBeLessThan(1500);
+  });
+
+  test("upgrade refusals: bad Origin or Host → 403, phone without a cookie → 401; no CORS headers", async () => {
+    const lan = start({ lan: true });
+    const loop = start();
+    const up = (port: number, headers: Record<string, string>) =>
+      fetch(`http://127.0.0.1:${port}/api/managers/ws`, { headers: { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", ...headers } });
+    const evil = await up(loop.port, { origin: "http://evil.example" });
+    expect(evil.status).toBe(403);
+    expect(evil.headers.get("access-control-allow-origin")).toBeNull();
+    expect((await up(loop.port, {})).status).toBe(403); // no Origin at all
+    expect((await up(loop.port, { origin: `http://127.0.0.1:${loop.port}`, host: "evil.example" })).status).toBe(403);
+    expect((await up(lan.port, { origin: `http://127.0.0.1:${lan.port}` })).status).toBe(401);
+  });
+
+  test("a send buffer over 1 MiB closes the socket with 4408", () => {
+    const hub = createManagersHub({ readOnly: false, token: TOKEN }, 5757);
+    cleanups.push(() => hub.stop());
+    const closes: number[] = [];
+    const fake = {
+      data: { deviceId: null, hello: false, subs: new Set(), helloTimer: null },
+      readyState: 1,
+      send: () => 0,
+      getBufferedAmount: () => 2 * 1024 * 1024,
+      close: (code: number) => {
+        closes.push(code);
+        fake.readyState = 3;
+      },
+    };
+    const ws = fake as unknown as ServerWebSocket<WsData>;
+    hub.websocket.open!(ws);
+    hub.websocket.message!(ws, JSON.stringify({ type: "hello", token: TOKEN }));
+    expect(closes).toEqual([4408]);
+    hub.websocket.close!(ws, 4408, "");
+  });
+});
+
+describe("managersTick (ensureHost gating)", () => {
+  const db = null as unknown as Database; // test-only: the watcher stub never touches it
+  const deps = (managers: number, ensure: () => Promise<{ started: boolean; pid: number }>) => {
+    const seen = { ensure: 0, watcher: 0 };
+    return {
+      seen,
+      deps: {
+        managerCount: () => managers,
+        ensure: async () => (seen.ensure++, ensure()),
+        watcher: async () => (seen.watcher++, {}),
+      },
+    };
+  };
+  const up = async () => ({ started: false, pid: 1 });
+
+  test("no managers and no client → no host start, no watcher", async () => {
+    const t = deps(0, up);
+    expect(await managersTick(db, false, 0, new Date(), t.deps)).toBeNull();
+    expect(t.seen).toEqual({ ensure: 0, watcher: 0 });
+  });
+
+  test("managers in host state, or a connected client → ensureHost once, then the watcher", async () => {
+    for (const [managers, clients] of [[2, 0], [0, 1]] as const) {
+      const t = deps(managers, up);
+      expect(await managersTick(db, false, clients, new Date(), t.deps)).toBeNull();
+      expect(t.seen).toEqual({ ensure: 1, watcher: 1 });
+    }
+  });
+
+  test("read-only never starts the host", async () => {
+    const t = deps(3, up);
+    expect(await managersTick(db, true, 1, new Date(), t.deps)).toBeNull();
+    expect(t.seen.ensure).toBe(0);
+  });
+
+  test("a failed start becomes a sync warning, never a throw; the watcher is skipped", async () => {
+    const t = deps(1, async () => {
+      throw new HostDownError("claude-manager host restart cap reached");
+    });
+    expect(await managersTick(db, false, 0, new Date(), t.deps)).toBe("managers host: claude-manager host restart cap reached");
+    expect(t.seen.watcher).toBe(0);
+  });
+
+  test("a broken host state file is a warning too", async () => {
+    const broken = { managerCount: () => { throw new Error("invalid host state JSON"); } };
+    expect(await managersTick(db, false, 0, new Date(), broken)).toBe("managers host: invalid host state JSON");
+  });
+});

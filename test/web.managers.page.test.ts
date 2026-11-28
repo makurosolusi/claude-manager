@@ -1,0 +1,159 @@
+import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import type { OutsideSession } from "../src/managers/outside.sessions.ts";
+import type { ManagersList } from "../src/server/managers.types.ts";
+import { PairPhone } from "../src/web/components/devices.pair.tsx";
+import { failureOf, FailurePanel } from "../src/web/components/managers.failure.tsx";
+import { OtherSessions } from "../src/web/components/managers.others.tsx";
+import { HostDownPanel } from "../src/web/components/managers.states.tsx";
+import { ManagersView, type ManagersViewState } from "../src/web/components/managers.view.tsx";
+import { ManagersApiError } from "../src/web/lib/managers.client.ts";
+import { continueOf, homeFromCwds, outsideWhere, parseCap, sortManagers, withManager } from "../src/web/lib/managers.list.ts";
+import { summaryOf, worstOf } from "../src/web/lib/managers.live.ts";
+import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
+
+const rec = (id: string, over: Partial<ManagerRecord> = {}): ManagerRecord => ({
+  id, cwd: `/Users/dev/code/${id}`, projectKey: id, agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
+  createdAt: "2026-11-28T10:00:00.000Z", lastEventAt: "2026-11-28T10:05:00.000Z", pid: null, exit: null, restarts: [], ...over,
+});
+const outside = (over: Partial<OutsideSession> = {}): OutsideSession => ({
+  sessionId: "s1", title: "Refactor", cwd: "/Users/dev/code/zed", source: "both", alive: true, status: "busy", agentId: "ab12", lastTs: null, continueOptions: ["fork"], ...over,
+});
+const list = (managers: ManagerRecord[], others: OutsideSession[] = []): ManagersList => ({ managers, others, max: 3 });
+
+const noop = () => {};
+const view = (over: Partial<ManagersViewState> = {}, data: ManagersList | undefined = list([])) =>
+  renderToStaticMarkup(createElement(ManagersView, {
+    live: { data, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: noop },
+    approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
+    onStartHost: noop, onNew: noop, onDevices: noop, onContinue: noop, onAnswered: noop, ...over,
+  }));
+
+describe("managers list model", () => {
+  test("pinned rows come first, then the most recent activity", () => {
+    const rows = sortManagers([rec("old", { lastEventAt: "2026-11-28T09:00:00.000Z" }), rec("new"), rec("pin", { pinned: true, lastEventAt: "2026-11-01T00:00:00.000Z" })]);
+    expect(rows.map((m) => m.id)).toEqual(["pin", "new", "old"]);
+  });
+
+  test("a status frame replaces the row, an unknown manager is appended", () => {
+    const l = withManager(list([rec("a")]), rec("a", { status: "working" }));
+    expect(l.managers[0]?.status).toBe("working");
+    expect(withManager(l, rec("b")).managers.map((m) => m.id)).toEqual(["a", "b"]);
+  });
+
+  test("home is guessed from a user directory", () => {
+    expect(homeFromCwds(["/srv/app", "/Users/dev/code/x"])).toBe("/Users/dev");
+    expect(homeFromCwds(["/srv/app"])).toBeNull();
+  });
+
+  test("summary counts running workers and keeps the turn cost", () => {
+    let c = applyEvent(emptyChat(), { type: "message", msgId: "m", text: "", toolUses: [{ id: "t1", name: "Agent", input: {} }, { id: "t2", name: "Bash", input: {} }] });
+    c = applyEvent(c, { type: "turn_end", subtype: "success", isError: false, costUsd: 0.42, durationMs: 1, terminalReason: null, userMessageUuid: null });
+    expect(summaryOf(c)).toEqual({ costUsd: 0.42, workers: 1 });
+    expect(worstOf([{ severity: "info" }, { severity: "error" }, { severity: "warn" }])).toBe("error");
+  });
+});
+
+describe("continue options", () => {
+  test("resume is offered only when the host allows it, otherwise fork", () => {
+    expect(continueOf({ continueOptions: ["resume", "fork"] })).toEqual({ how: "resume", label: "Continue here" });
+    expect(continueOf({ continueOptions: ["fork"] })).toEqual({ how: "fork", label: "Fork here" });
+  });
+
+  test("where a session runs", () => {
+    expect(outsideWhere({ alive: true, agentId: "ab12" })).toBe("In terminal (ab12)");
+    expect(outsideWhere({ alive: false, agentId: null })).toBe("Background");
+  });
+
+  test("other sessions render the right action, and none when read-only", () => {
+    const props = { others: [outside(), outside({ sessionId: "s2", alive: false, agentId: null, continueOptions: ["resume", "fork"] })], busyId: null, fail: null, onContinue: noop };
+    const html = renderToStaticMarkup(createElement(OtherSessions, { ...props, canWrite: true }));
+    expect(html).toContain("Fork here");
+    expect(html).toContain("Continue here");
+    expect(html).toContain("Background");
+    expect(renderToStaticMarkup(createElement(OtherSessions, { ...props, canWrite: false }))).not.toContain("<button");
+  });
+});
+
+describe("managers page", () => {
+  test("renders the table and the phone cards from fixtures, pinned first", () => {
+    const live = { data: list([rec("alpha"), rec("beta", { pinned: true, status: "working" })]), error: undefined, loading: false, connected: true, summaries: { beta: { costUsd: 0.42, workers: 2 } }, health: {}, reload: noop };
+    const html = view({ live });
+    expect(html).toContain("2 workers · $0.42 ·");
+    expect(html).toContain("Managers running on this machine. Continue them from any device.");
+    expect(html.indexOf("beta")).toBeLessThan(html.indexOf("alpha"));
+    expect(html).toContain("<table");
+    expect(html).toContain("~/code/beta");
+    expect(html).toContain("working");
+    expect(html).toContain("min-h-11");
+    expect(html).toContain("New manager");
+    expect(html).toContain("Devices");
+    expect(html).toContain("#/managers/beta");
+  });
+
+  test("read-only shows the CLI hint and no buttons", () => {
+    const html = view({ canWrite: false, readOnly: true }, list([rec("alpha")], [outside()]));
+    expect(html).toContain("claude-manager run");
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("New manager");
+  });
+
+  test("empty state offers New manager", () => {
+    expect(view()).toContain("No managers yet");
+  });
+
+  test("loading shows a skeleton and nothing else", () => {
+    const html = view({ live: { data: undefined, error: undefined, loading: true, connected: true, summaries: {}, health: {}, reload: noop } });
+    expect(html).toContain("Loading managers");
+    expect(html).not.toContain("<table");
+  });
+
+  test("a dropped socket shows the reconnect banner", () => {
+    expect(view({ live: { data: list([rec("a")]), error: undefined, loading: false, connected: false, summaries: {}, health: {}, reload: noop } })).toContain("Reconnecting");
+  });
+
+  test("host down shows the cause and Start host, read-only shows the hint instead", () => {
+    const err = new ManagersApiError("GET", "/api/managers", 503, "host did not start: port busy", true);
+    const live = { data: undefined, error: err, loading: false, connected: true, summaries: {}, health: {}, reload: noop };
+    const html = view({ live });
+    expect(html).toContain("host did not start: port busy");
+    expect(html).toContain("Start host");
+    expect(html).toContain("Host down");
+    const ro = renderToStaticMarkup(createElement(HostDownPanel, { cause: "x", canWrite: false, busy: false, onStart: noop }));
+    expect(ro).not.toContain("Start host");
+    expect(ro).toContain("claude-manager run");
+  });
+});
+
+describe("cap error", () => {
+  const msg = "manager cap reached (3). Stop or suspend one: 0a1b2c3d-0000-4000-8000-000000000001";
+  test("parses the cap and the oldest idle id", () => {
+    expect(parseCap(msg)).toEqual({ max: 3, idleId: "0a1b2c3d-0000-4000-8000-000000000001" });
+    expect(parseCap("manager cap reached (3). Stop or suspend one: none is idle")).toEqual({ max: 3, idleId: null });
+    expect(parseCap("boom")).toBeNull();
+  });
+
+  test("the panel shows the text and the suspend button for a 409 cap", () => {
+    const f = failureOf(new ManagersApiError("POST", "/api/managers", 409, msg));
+    const html = renderToStaticMarkup(createElement(FailurePanel, { fail: f, busy: false, onSuspend: noop }));
+    expect(html).toContain("manager cap reached (3)");
+    expect(html).toContain("Suspend the oldest idle one and continue");
+  });
+
+  test("no suspend button when nothing is idle or the error is not a cap", () => {
+    const none = renderToStaticMarkup(createElement(FailurePanel, { fail: failureOf(new ManagersApiError("POST", "/api/managers", 409, "manager cap reached (3). Stop or suspend one: none is idle")), busy: false, onSuspend: noop }));
+    expect(none).not.toContain("Suspend");
+    expect(renderToStaticMarkup(createElement(FailurePanel, { fail: failureOf(new Error("bad cwd")), busy: false, onSuspend: noop }))).not.toContain("<button");
+  });
+});
+
+describe("devices", () => {
+  test("a phone is told to pair from the laptop", () => {
+    const html = renderToStaticMarkup(createElement(PairPhone, { loopback: false }));
+    expect(html).toContain("Pair from the laptop");
+    expect(html).not.toContain("<button");
+    expect(renderToStaticMarkup(createElement(PairPhone, { loopback: true }))).toContain("Pair a phone");
+  });
+});
