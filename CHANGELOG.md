@@ -31,8 +31,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     conflict protection. Files that look like they hold a secret are view-only.
 - Safe writes. Secret values (tokens, keys, passwords, env and header values) are masked on the server and never sent
   to the browser; there is no reveal. Every write changes one key or one file, with conflict protection (Reload on
-  "Changed on disk"), a backup (newest 20 kept) and an atomic write that follows symlinks and keeps file modes.
-  `~/.claude.json` is never written. Read-only mode and device auth apply.
+  "Changed on disk") and an atomic write that keeps file modes. `~/.claude.json` is never written. Read-only mode and
+  device auth apply.
+  - Settings and CLAUDE.md edits back up the previous file, newest 20 per file, in `~/.claude-manager/backups/`. Each
+    backup has a `.source` note naming the file it came from. Creating a new CLAUDE.md has nothing to back up.
+  - Plugin actions go through the `claude plugin` CLI, which writes `enabledPlugins` itself; uninstall keeps plugin
+    data. The MCP approve/reject moves one server name between two lists.
+  - Project files that are links pointing outside the project are view-blocked and write-refused ("this file is a link
+    to somewhere else; edit it in your editor"). User-scope `~/.claude/settings.json` and `~/.claude/CLAUDE.md` linked
+    into your dotfiles still work.
+  - CLAUDE.md `@imports` are followed only inside the project and `~/.claude`. Imports of secret-looking or dot files
+    are never read or shown; Claude Code itself may still load them.
+  - Plugin rows from another project are shown read-only under "All projects"; changes run in the plugin's own
+    project. Installs show "Installing…", and other Claude settings saves wait until they finish. Claude Code before
+    2.1.268 shows "Needs Claude Code 2.1.268 or newer". The cm-smart mod can't be changed here.
+  - Unset allowlisted keys show "not set" and can be set. CRLF files keep CRLF. Saving a value that comes from another
+    scope says "Nothing changed".
 
 ### Changed
 
@@ -45,9 +59,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - shell commands naming `.claude/settings.json`, `.claude/settings.local.json`, `managed-settings`, `.claude.json`
     or `.mcp.json`;
   - `claude plugin` or `claude mcp` with a changing subcommand (`list`, `get` and `validate` stay allowed);
-  - `/api/session` or `x-cm-token`.
+  - `/api/session` or `x-cm-token`;
+  - `claude config set|add|remove`;
+  - a WebFetch or MCP fetch to the local dashboard's `/api`;
+  - touching a `.claude` folder itself (copy, move, link, delete, extract). Plain reads (`ls`, `cat`, `grep`,
+    `git add/status/diff`) stay normal.
+- Shell paths are normalised (`//`, `/./`, `..`) before the Claude-config check.
+- `.mcp.json` is a protected file for the Edit and Write tools.
+- More secret shapes are masked: webhook URLs, `--token=`-style flags, GitLab, Stripe, xAI, npm and Hugging Face tokens,
+  and private key blocks. Long hex in docs is shown only when it is clearly a hash.
 
-Known limits. The merged settings view is an approximation. Plugin and frontmatter hooks are not listed. Deferred to
+Known limits. The merged settings view is an approximation. Plugin and frontmatter hooks are not listed. Extracting an
+archive in place without naming `.claude` isn't detected by the shell floor. Deferred to
 0.9.0: editing env and permissions; `~/.claude.json` and user/local MCP toggles; MCP add, remove and health;
 marketplace management and plugin update; editing rules, imports, skills and commands.
 
