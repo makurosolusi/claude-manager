@@ -27,6 +27,8 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   start: SPAWN_TIMEOUT_MS,
   recover: SPAWN_TIMEOUT_MS,
   send: SEND_TIMEOUT_MS,
+  mode: STOP_TIMEOUT_MS + SPAWN_TIMEOUT_MS, // a switch stops the old child, then spawns the new one
+  "term.keyboard": SPAWN_TIMEOUT_MS, // taking the keyboard of a suspended manager resumes (spawns) it
   "workers.control": WORKERS_CONTROL_TIMEOUT_MS,
   "approval.request": APPROVAL_REQUEST_TIMEOUT_MS,
 };

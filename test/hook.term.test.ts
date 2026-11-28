@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { handleTerm, TERM_LINE_MAX_BYTES, termLedgerPath, termLine } from "../src/commands/hook.term.ts";
+import { handleTerm, TERM_LINE_MAX_BYTES, termLine } from "../src/commands/hook.term.ts";
+import { CliError } from "../src/cli.error.ts";
+import { serveHost } from "../src/host/host.socket.ts";
+import { termLedgerPath } from "../src/host/term.paths.ts";
 import { lifecycleHooks } from "../src/install/lifecycle.hooks.ts";
 import { termSettings, TERM_NOTIFY_MATCHER } from "../src/install/term.hooks.ts";
 import { hookGroup } from "../src/policy/policy.hook.ts";
@@ -71,6 +74,51 @@ describe("term ledger lines", () => {
       expect([await new Response(ok.stdout).text(), await ok.exited]).toEqual(["", 0]);
       expect(readFileSync(join(e.app, "host", "term", `${MID}.jsonl`), "utf8")).toContain('"ev":"stop"');
     } finally {
+      e.cleanup();
+    }
+  });
+});
+
+describe("termLedgerPath", () => {
+  test("accepts a manager id and rejects anything that could leave host/term", () => {
+    expect(termLedgerPath(MID)).toMatch(/host[\\/]term[\\/]aaaaaaaa-0000-4000-8000-0000000000aa\.jsonl$/);
+    for (const bad of ["", "../x", "a/b", "a.b", "x".repeat(101)]) expect(() => termLedgerPath(bad)).toThrow("invalid manager id");
+  });
+});
+
+describe("hook speed and relay refusal", () => {
+  test("hook term stays fast (non-strict: logs the time, fails only far over budget)", async () => {
+    const e = hookEnv(false);
+    try {
+      const run = () => Bun.spawn(["bun", CLI, "hook", "term"], { env: { ...e.env, ...ENV }, stdin: new Blob([JSON.stringify({ hook_event_name: "Stop" })]), stdout: "pipe" }).exited;
+      await run(); // warm the disk cache
+      const t0 = performance.now();
+      await run();
+      const ms = performance.now() - t0;
+      console.log(`hook term: ${ms.toFixed(0)} ms`);
+      expect(ms).toBeLessThan(3000);
+    } finally {
+      e.cleanup();
+    }
+  });
+
+  test("a 429 from the host (too many waiting approvals): permission-request prints nothing and exits 0", async () => {
+    const e = hookEnv(false);
+    const app = mkdtempSync("/tmp/cmh-"); // test-only: a short path, the temp-dir one is over the unix socket limit on macOS
+    mkdirSync(join(app, "host"), { recursive: true });
+    const server = serveHost({
+      path: join(app, "host", "host.sock"), log: () => {},
+      handlers: { "approval.request": () => { throw new CliError("too many approvals waiting", 429, "conflict"); } },
+    });
+    try {
+      const input = JSON.stringify({ hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "ls" } });
+      const proc = Bun.spawn(["bun", CLI, "hook", "permission-request"], { env: { ...e.env, CLAUDE_MANAGER_HOME: app, ...ENV }, stdin: new Blob([input]), stdout: "pipe", stderr: "pipe" });
+      const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+      expect({ out, code }).toEqual({ out: "", code: 0 });
+      expect(err).toContain("the dialog decides");
+    } finally {
+      server.stop();
+      rmSync(app, { recursive: true, force: true });
       e.cleanup();
     }
   });

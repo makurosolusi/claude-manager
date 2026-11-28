@@ -159,9 +159,10 @@ export interface HostVerbs {
   shutdown: { args: Empty; result: { stopping: true } };
   /**
    * Switches a manager between chat and terminal (`ManagerRegistry.setMode`): pending approvals are denied, a live child
-   * restarts in the other mode on the same session; a suspended one only flips. 400 bad mode, 404, 409 cap.
+   * restarts in the other mode on the same session; a suspended one only flips. 400 bad mode, 404, 409 cap, or 409
+   * "manager is working; switch anyway?" mid-turn unless `force`.
    */
-  mode: { args: ById & { mode: ManagerRecord["mode"]; by: string }; result: ManagerRecord };
+  mode: { args: ById & { mode: ManagerRecord["mode"]; by: string; force?: boolean }; result: ManagerRecord };
   /** The connection gets a `pty.snapshot`, then `pty` chunks until it closes. 409 no live terminal child. */
   "term.subscribe": { args: ById; result: { subscribed: true; cols: number; rows: number } };
   /** Raw keyboard bytes (base64). A refusal (another device holds the keyboard) is 409; `accepted: false` only on a full queue or a closed PTY. */

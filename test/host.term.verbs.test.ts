@@ -6,7 +6,7 @@ import { CliError } from "../src/cli.error.ts";
 import { hostCall, hostStream } from "../src/host/host.client.ts";
 import { guardHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import { serveHost, type HandlerContext } from "../src/host/host.socket.ts";
-import { termHandlers, TERM_INPUT_MAX_BYTES, type TermRegistry } from "../src/host/host.term.verbs.ts";
+import { RELAY_PENDING_MAX, termHandlers, TERM_INPUT_MAX_BYTES, type TermRegistry } from "../src/host/host.term.verbs.ts";
 import type { HostEvent, ManagerRecord, PermissionDecision } from "../src/host/host.types.ts";
 import type { TerminalHandle } from "../src/host/manager.types.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
@@ -51,6 +51,7 @@ function setup(o: { live?: boolean } = {}) {
   let live = o.live ?? true;
   const resolved: string[] = [];
   const pending = new Map<string, (d: PermissionDecision) => void>();
+  const modeCalls: { id: string; mode: string; force?: boolean }[] = [];
   const reg = {
     status: (id: string) => {
       const manager = recs[id];
@@ -59,7 +60,7 @@ function setup(o: { live?: boolean } = {}) {
     },
     terminal: (id: string) => (id === "t1" && live ? term.handle : null),
     resume: async (id: string) => ((live = true), recs[id]!),
-    setMode: async (id: string, mode: ManagerRecord["mode"]) => ({ ...recs[id]!, mode }),
+    setMode: async (id: string, mode: ManagerRecord["mode"], _by: string, force?: boolean) => (modeCalls.push({ id, mode, force }), { ...recs[id]!, mode }),
     relayApproval: (_id: string, req: { toolName: string }) => {
       const approval = { id: `a-${req.toolName}` };
       const wait = new Promise<PermissionDecision>((r) => pending.set(approval.id, r));
@@ -70,7 +71,7 @@ function setup(o: { live?: boolean } = {}) {
   const subs = new Subscribers();
   const h = termHandlers(reg, subs);
   const ctx = (got: HostEvent[] = [], closers: (() => void)[] = []): HandlerContext => ({ conn: {}, push: (e) => void got.push(e), onClose: (fn) => void closers.push(fn) });
-  return { h, term, ctx, resolved, pending };
+  return { h, term, ctx, resolved, pending, modeCalls };
 }
 
 const b64 = (s: string | Buffer) => Buffer.from(s).toString("base64");
@@ -147,6 +148,13 @@ describe("term verbs", () => {
     expect(await h.mode!({ managerId: "c1", mode: "terminal", by: "d1" }, ctx())).toMatchObject({ id: "c1", mode: "terminal" });
   });
 
+  test("mode passes force through (only a literal true)", async () => {
+    const { h, ctx, modeCalls } = setup();
+    await h.mode!({ managerId: "c1", mode: "chat", by: "d1", force: true } as never, ctx());
+    await h.mode!({ managerId: "c1", mode: "chat", by: "d1" }, ctx());
+    expect(modeCalls.map((c) => c.force)).toEqual([true, false]);
+  });
+
   test("while the host stops, mode and term input are 409; term.subscribe still works", async () => {
     const { h, ctx } = setup();
     const g = guardHandlers(h, () => true);
@@ -168,6 +176,25 @@ describe("approval.request relay", () => {
     expect(await deny).toEqual({ behavior: "deny", message: "no" });
     for (const fn of closers) fn();
     expect(resolved).toEqual([]);
+  });
+
+  test("a chat-mode manager is 409 and an unknown one 404", async () => {
+    const { h, ctx } = setup();
+    await expect(h["approval.request"]!({ sessionId: "c1", toolName: "Bash", input: {} }, ctx())).rejects.toMatchObject({ reason: "conflict", message: "manager c1 is not in terminal mode" });
+    await expect(h["approval.request"]!({ sessionId: "nope", toolName: "Bash", input: {} }, ctx())).rejects.toMatchObject({ reason: "not_found" });
+  });
+
+  test("more than RELAY_PENDING_MAX waiting approvals is 429; answering one frees a slot", async () => {
+    const { h, ctx, pending } = setup();
+    const calls = Array.from({ length: RELAY_PENDING_MAX }, (_, i) => h["approval.request"]!({ sessionId: "t1", toolName: `T${i}`, input: {} }, ctx()));
+    await expect(h["approval.request"]!({ sessionId: "t1", toolName: "over", input: {} }, ctx())).rejects.toMatchObject({ exitCode: 429 });
+    pending.get("a-T0")!({ behavior: "deny", message: "no" });
+    await calls[0];
+    const next = h["approval.request"]!({ sessionId: "t1", toolName: "again", input: {} }, ctx());
+    pending.get("a-again")!({ behavior: "deny", message: "no" });
+    expect(await next).toEqual({ behavior: "deny", message: "no" });
+    for (let i = 1; i < RELAY_PENDING_MAX; i++) pending.get(`a-T${i}`)!({ behavior: "deny", message: "no" });
+    await Promise.all(calls);
   });
 
   test("a connection closed before the answer means the TUI answered: resolveTerminal", async () => {

@@ -11,6 +11,9 @@ import type { ManagerRegistry } from "./manager.registry.ts";
 export const TERM_INPUT_MAX_BYTES = 64 * 1024;
 export const TERM_COLS_MAX = 500;
 export const TERM_ROWS_MAX = 200;
+/** Relay approvals one manager may have waiting at once; past it the hook prints nothing and the TUI dialog decides. */
+export const RELAY_PENDING_MAX = 8;
+const TOO_MANY_REQUESTS = 429;
 
 export type TermRegistry = Pick<ManagerRegistry, "status" | "terminal" | "setMode" | "resume" | "relayApproval" | "resolveTerminal">;
 
@@ -51,10 +54,13 @@ export function termHandlers(reg: TermRegistry, subscribers: Subscribers): HostH
     return t;
   };
 
+  /** In-flight `approval.request`s per manager. */
+  const relaying = new Map<string, number>();
+
   return {
     mode: async (args) => {
       if (args.mode !== "chat" && args.mode !== "terminal") throw new CliError('mode must be "chat" or "terminal"');
-      return reg.setMode(str(args, "managerId"), args.mode, str(args, "by"));
+      return reg.setMode(str(args, "managerId"), args.mode, str(args, "by"), args.force === true);
     },
     "term.subscribe": (args, ctx) => {
       const rec = terminalRecord(args);
@@ -96,6 +102,9 @@ export function termHandlers(reg: TermRegistry, subscribers: Subscribers): HostH
     },
     "approval.request": async (args, ctx) => {
       const managerId = str(args, "sessionId");
+      terminalRecord({ managerId }); // 404 unknown, 409 chat mode
+      const open = relaying.get(managerId) ?? 0;
+      if (open >= RELAY_PENDING_MAX) throw new CliError(`manager ${managerId} has ${open} approvals waiting`, TOO_MANY_REQUESTS, "conflict");
       const toolName = str(args, "toolName");
       const input = isRecord(args.input) ? args.input : {};
       const agentId = typeof args.agentId === "string" && args.agentId ? args.agentId : undefined;
@@ -103,10 +112,14 @@ export function termHandlers(reg: TermRegistry, subscribers: Subscribers): HostH
       // The hook drops the connection when the TUI's own dialog answered first: that answer wins.
       let settled = false;
       ctx.onClose(() => !settled && reg.resolveTerminal(approval.id));
+      relaying.set(managerId, open + 1);
       try {
         return await wait;
       } finally {
         settled = true;
+        const left = (relaying.get(managerId) ?? 1) - 1;
+        if (left > 0) relaying.set(managerId, left);
+        else relaying.delete(managerId);
       }
     },
   };
