@@ -1,4 +1,5 @@
 import { MASKED } from "../server/claude.types.ts";
+import { FLAG_RE, FLAG_VALUE_OK_RE, FLAG_VALUE_PLACEHOLDER_RE, HEX_RE, PEM_RE, QUERY_RE, RUN_RE, VALUE_RE } from "./secret.patterns.ts";
 
 // The only path from any settings value or text file to the browser (PLAN/17 §5). Fails safe: a false positive only hides
 // a harmless value; a false negative leaks a secret.
@@ -11,37 +12,35 @@ const SECRET_CONTAINERS = new Set(["env", "headers"]);
 const VAR_REF_RE = /^\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}$/;
 /** A port, a flag or a count, never a credential. */
 const SHORT_NUMBER_RE = /^\d{1,6}$/;
-const MIN_RUN = 32;
 
-/** Value shapes of known credentials, matched anywhere in a string. */
-const VALUE_PATTERNS: readonly RegExp[] = [
-  /\bsk-ant-[\w-]+/,
-  /\bsk-[\w-]{8,}/,
-  /\b(?:ghp|gho|github_pat)_\w+/,
-  /\bxox[abpr]-[\w-]+/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\beyJ[\w-]*\.[\w-]+\.[\w-]*/,
-  /\b[Bb]earer\s+\S+/,
-  /:\/\/[^/\s:@]+:[^/\s@]+@/,
-];
-const VALUE_RE = new RegExp(VALUE_PATTERNS.map((r) => `(?:${r.source})`).join("|"), "g");
 /** In prose `https://user:pass@host` is the usual way to write "a URL with credentials", not a credential. */
 const PLACEHOLDER_USERINFO_RE = /^:\/\/(?:user(?:name)?|name):(?:pass(?:word|wd)?|<[^>]*>|x+|\*+|\$\{[^}]*\})@$/i;
 /** In prose "a Bearer header" is a phrase; a real bearer token is a long run. */
 const SHORT_BEARER_RE = /^[Bb]earer\s+\S{1,15}$/;
 const proseOk = (m: string): boolean => PLACEHOLDER_USERINFO_RE.test(m) || SHORT_BEARER_RE.test(m);
-/** A bare hex run, masked as a likely key. */
-const HEX_RE = new RegExp(`\\b[0-9a-fA-F]{${MIN_RUN},}\\b`, "g");
-/** In prose a lowercase 40 (git sha-1) or 64 (sha-256) hex run is a hash, not a key. UUIDs never reach MIN_RUN (dashes). */
+/** A lowercase 40 (git sha-1) or 64 (sha-256) hex run; a hash only when the context says so (see `hashContext`). UUIDs never reach MIN_RUN (dashes). */
 const HASH_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-/** Query params named like a credential (`?token=`, `&api_key=`, `&sig=`); the one case-insensitive pattern. */
-const QUERY_RE = /[?&][\w.-]*(?:token|key|secret|sig)[\w.-]*=[^&#\s]+/gi;
+/** Text just before a hex run that marks it as a hash: `commit x`, `sha256: x`, `hash x`, `pkg@x`, `#x`, with optional quote or paren. */
+const HASH_BEFORE_RE = /(?:commit|sha[-_ ]?\d*|hash|[@#])[\s:=`"'(]*$/i;
+/** Fence languages that hold hashes. */
+const HASH_FENCE_RE = /^(?:git|diff|patch|log|sha\d*|hash)/i;
+/** Line-start graph characters of a `git log --graph`. */
+const GRAPH_RE = /^[\s*|\\/]*$/;
 /**
- * A base64-like run. `/` is left out of the class so plain paths never match.
- * ponytail: a run must mix digits, upper and lower case, so a long kebab name passes; a real key split by `/` into short pieces slips through.
+ * A base64-like run must mix digits, upper and lower case (`RUN_RE`), so a long kebab name passes.
+ * ponytail: a real key split by `/` into short pieces slips through.
  */
-const RUN_RE = new RegExp(`[A-Za-z0-9+_-]{${MIN_RUN},}={0,2}`, "g");
 const mixed = (s: string) => /\d/.test(s) && /[A-Z]/.test(s) && /[a-z]/.test(s);
+
+/** True when the hex run at `at` sits next to a hash marker, in a hash-ish fence, or at the start of a git-log-like line. */
+function hashContext(text: string, at: number, len: number): boolean {
+  const lineStart = text.lastIndexOf("\n", at - 1) + 1;
+  const before = text.slice(lineStart, at);
+  if (HASH_BEFORE_RE.test(before)) return true;
+  if (GRAPH_RE.test(before) && /^[ \t]+\S/.test(text.slice(at + len))) return true;
+  const fences = [...text.slice(0, at).matchAll(/^```(\w*)/gm)];
+  return fences.length % 2 === 1 && HASH_FENCE_RE.test(fences[fences.length - 1]![1]!);
+}
 
 /** True when a string holds any credential-shaped value. */
 export function looksSecret(s: string): boolean {
@@ -58,9 +57,12 @@ export function maskText(text: string, opts: { prose?: boolean } = {}): { text: 
     masked = true;
     return MASKED;
   };
+  const flagOk = (v: string) => FLAG_VALUE_OK_RE.test(v) || (opts.prose === true && FLAG_VALUE_PLACEHOLDER_RE.test(v));
   const out = text
+    .replace(PEM_RE, hit)
     .replace(VALUE_RE, (m) => (opts.prose && proseOk(m) ? m : hit()))
-    .replace(HEX_RE, (m) => (opts.prose && HASH_RE.test(m) ? m : hit()))
+    .replace(FLAG_RE, (m, name: string, value: string) => (flagOk(value) ? m : `${name}${hit()}`))
+    .replace(HEX_RE, (m, off: number, all: string) => (opts.prose && HASH_RE.test(m) && hashContext(all, off, m.length) ? m : hit()))
     .replace(QUERY_RE, hit)
     .replace(RUN_RE, (m) => (mixed(m) ? hit() : m));
   return { text: out, masked };

@@ -1,9 +1,9 @@
 import { loadManifest, type Manifest } from "../install/install.manifest.ts";
 import { parseSettings } from "../install/install.target.ts";
-import type { ClaudeProject, ClaudeScope, EffectiveKey, SettingsSource, SettingsView } from "../server/claude.types.ts";
-import { settingsFiles, type SettingsFile } from "./claude.paths.ts";
+import type { ClaudeProject, ClaudeScope, EffectiveKey, SettingsSource, SettingsView, WritableScope } from "../server/claude.types.ts";
+import { settingsFiles, writablePath, type SettingsFile } from "./claude.paths.ts";
 import { maskDeep, maskText } from "./secret.mask.ts";
-import { coveredBy, editableKind, NON_MERGING_KEYS, ownedKeys } from "./settings.keys.ts";
+import { coveredBy, EDITABLE_KEYS, editableKind, NON_MERGING_KEYS, ownedKeys } from "./settings.keys.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
 import { etagOf, readTextCapped } from "./text.file.ts";
 
@@ -16,6 +16,7 @@ export interface LoadedSource { file: SettingsFile; source: SettingsSource; pars
 /** Options the tests inject. */
 export interface ReadOpts { managed?: () => string[] }
 
+const WRITABLE_SCOPES: readonly WritableScope[] = ["user", "project", "local"];
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -66,7 +67,7 @@ function mergeOne(key: string, list: Contribution[], managedKeys: Set<string>, m
   const cmOwned = list.some((c) => c.scope !== "managed" && coveredBy(ownedKeys(manifest, c.path), key));
   const lockedBy = coveredBy(managedKeys, key) ? "managed" : cmOwned ? "claude-manager" : null;
   const base = { key, source: top.scope, editable: editableKind(key), lockedBy } as const;
-  if (list.every((c) => Array.isArray(c.value))) {
+  if (!NON_MERGING_KEYS.has(key) && list.every((c) => Array.isArray(c.value))) {
     const seen = new Set<string>();
     const entries: { value: unknown; source: ClaudeScope }[] = [];
     for (const c of list) {
@@ -82,9 +83,19 @@ function mergeOne(key: string, list: Contribution[], managedKeys: Set<string>, m
   return { ...base, value: top.value, overridden: list.slice(0, -1).reverse().map((c) => ({ scope: c.scope, value: c.value })) };
 }
 
+/** Rows for allowlisted keys no file sets (`source` null), so the page can set them; managed and claude-manager locks still apply. */
+function unsetKeys(sources: LoadedSource[], set: ReadonlySet<string>, managedKeys: Set<string>, manifest: Manifest): EffectiveKey[] {
+  const owned = sources.filter((s) => s.file.scope !== "managed").map((s) => ownedKeys(manifest, s.file.path));
+  return Object.entries(EDITABLE_KEYS).filter(([key]) => !set.has(key)).map(([key, editable]) => ({
+    key, value: undefined, source: null, overridden: [], editable,
+    lockedBy: coveredBy(managedKeys, key) ? "managed" : owned.some((o) => coveredBy(o, key)) ? "claude-manager" : null,
+  }));
+}
+
 /**
  * The effective keys: scalars from the highest scope (the others listed as overridden, highest first), arrays as the
- * deduped concatenation with a source per entry (`value` is `{ value, source }[]`), the non-merging keys whole. Masked.
+ * deduped concatenation with a source per entry (`value` is `{ value, source }[]`), the non-merging keys whole, then
+ * the allowlisted keys nobody sets. Masked.
  */
 export function effectiveKeys(sources: LoadedSource[], manifest: Manifest): EffectiveKey[] {
   const byKey = new Map<string, Contribution[]>();
@@ -97,7 +108,19 @@ export function effectiveKeys(sources: LoadedSource[], manifest: Manifest): Effe
     }
   }
   const managedKeys = managedKeysOf(sources);
-  return [...byKey.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, list]) => mergeOne(key, list, managedKeys, manifest));
+  const set = [...byKey.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, list]) => mergeOne(key, list, managedKeys, manifest));
+  return [...set, ...unsetKeys(sources, new Set(byKey.keys()), managedKeys, manifest)];
+}
+
+/** The etag of the exact file a write to each scope goes to (never the read-only legacy copy). */
+export function writableEtags(sources: LoadedSource[], root: string | null): Partial<Record<WritableScope, string>> {
+  const out: Partial<Record<WritableScope, string>> = {};
+  for (const scope of WRITABLE_SCOPES) {
+    const path = writablePath(scope, root);
+    const hit = path === undefined ? undefined : sources.find((s) => s.file.path === path);
+    if (hit) out[scope] = hit.source.etag;
+  }
+  return out;
 }
 
 /** GET /api/claude/settings body; `project` null = user and managed scopes only. */
@@ -107,5 +130,8 @@ export async function readSettingsView(project: ClaudeProject | null, opts: Read
   for (const s of sources) {
     if (s.file.legacy && s.source.exists) warnings.push(`${s.file.path} is an older local settings copy Claude Code still reads; it is shown read-only`);
   }
-  return { project: project?.cwd ?? null, sources: sources.map((s) => s.source), effective: effectiveKeys(sources, manifest), warnings };
+  return {
+    project: project?.cwd ?? null, sources: sources.map((s) => s.source), effective: effectiveKeys(sources, manifest), warnings,
+    writableEtags: writableEtags(sources, project?.root ?? null),
+  };
 }

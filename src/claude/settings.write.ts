@@ -1,9 +1,10 @@
+import { basename } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { StaleConfigError, withConfigLock } from "../config/config.apply.ts";
 import { parseSettings } from "../install/install.target.ts";
 import type { WritableScope } from "../server/claude.types.ts";
 import { maskText } from "./secret.mask.ts";
-import { backupFile, etagOf, readTextCapped, writeTextAtomic } from "./text.file.ts";
+import { backupFile, backupSuffixFor, etagOf, readTextCapped, writeTextAtomic } from "./text.file.ts";
 
 // The one writer for Claude Code settings files (PLAN/17 §6 write mechanics). Refusals (managed scope, managed lock,
 // claude-manager-owned keys and hooks) are the caller's job, via settings.keys.ts / hooks.read.ts, inside `mutate`.
@@ -17,7 +18,7 @@ const INDENT_RE = /^([ \t]+)\S/m;
 export class StaleSettingsError extends StaleConfigError {
   constructor(path: string) {
     super();
-    this.message = `${path} changed on disk since this page read it; reload`;
+    this.message = `${basename(path)} changed on disk since this page read it; reload`;
   }
 }
 
@@ -28,15 +29,15 @@ export function detectIndent(text: string | undefined): string | number {
   return lead.startsWith("\t") ? "\t" : lead.length;
 }
 
-/** Backup name per PLAN/17 §6 step 5. */
-export const settingsBackupName = (scope: WritableScope | undefined) => (scope ? `claude-${scope}-settings.json` : "claude-settings.json");
+/** 409 text for a file that doesn't parse; Claude Code may be mid-write, so retrying comes before hand-fixing. */
+export const PARSE_ERROR_HINT = "couldn't parse this file (it may be mid-write by Claude Code); reload and try again. If it persists, fix the JSON";
 
 export interface PatchResult { etag: string; backup: string | undefined; changed: boolean }
 
 /**
- * Under the config lock: read (1 MiB cap, 413), compare the etag (412), parse (409 "fix the JSON first", never repaired),
+ * Under the config lock: read (1 MiB cap, 413), compare the etag (412), parse (409 PARSE_ERROR_HINT, never repaired),
  * run `mutate` on the parsed object (it may throw a CliError to refuse), and when anything changed back up the old bytes
- * and write atomically with the file's own indent and a trailing newline. JSON.parse keeps key order, so unknown keys and
+ * (suffix per real file) and write atomically with the file's own indent, line endings and a trailing newline. JSON.parse keeps key order, so unknown keys and
  * their order survive. A missing file has etag "none" and is created.
  */
 export function patchSettingsFile(
@@ -54,13 +55,14 @@ export function patchSettingsFile(
       obj = parseSettings(before, path);
     } catch (err) {
       // A parse error can quote the file, so it goes through the masker like any value bound for the browser.
-      throw new CliError(`${maskText((err as Error).message).text}; fix the JSON first`, 1, "conflict");
+      throw new CliError(`${maskText((err as Error).message).text}: ${PARSE_ERROR_HINT}`, 1, "conflict");
     }
     const original = JSON.stringify(obj);
     mutate(obj);
     if (JSON.stringify(obj) === original) return { etag, backup: undefined, changed: false };
-    const text = `${JSON.stringify(obj, null, detectIndent(before))}\n`;
-    const backup = await backupFile(path, settingsBackupName(opts.scope));
+    const lf = `${JSON.stringify(obj, null, detectIndent(before))}\n`;
+    const text = before?.includes("\r\n") ? lf.replaceAll("\n", "\r\n") : lf;
+    const backup = await backupFile(path, backupSuffixFor("settings", opts.scope ?? "any", path));
     await writeTextAtomic(path, text);
     return { etag: etagOf(text), backup, changed: true };
   });

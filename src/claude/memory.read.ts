@@ -5,8 +5,9 @@ import { claudeDir } from "../app.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
 import type { MdEntry } from "../server/claude.types.ts";
 import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
+import { isSecretPath } from "../policy/policy.eval.paths.ts";
 import { maskText } from "./secret.mask.ts";
-import { countLines, FileTooLargeError, readTextCapped } from "./text.file.ts";
+import { countLines, FileTooLargeError, isUserDotfileLink, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
 
 // CLAUDE.md files, rules, imports and auto memory Claude Code loads, in load order (PLAN/17 §2, §5, §8). Paths are
 // derived here from the cwd and HOME only, never from browser input.
@@ -34,6 +35,24 @@ const display = (p: string) => (p === home() || p.startsWith(`${home()}/`) ? `~$
 const isFile = (p: string) => stat(p).then((s) => s.isFile(), () => false);
 const isDir = (p: string) => stat(p).then((s) => s.isDirectory(), () => false);
 const kids = (dir: string) => readdir(dir).then((n) => n.sort(), () => [] as string[]);
+/** Flag on a canonical file whose real path is outside the allowed roots: listed, never read or served. */
+export const OUTSIDE_FLAG = "outside-project";
+
+/**
+ * True when the page may read `path`: neither it nor its real path is a secret (isSecretPath) or a dotfile by name, and
+ * the real path is under one of `roots`. This is what stops `@~/.netrc` and symlinks out of the project.
+ */
+export function readableFile(path: string, roots: string[]): boolean {
+  try {
+    const real = realPathOf(path);
+    if ([path, real].some((p) => isSecretPath(p) || basename(p).startsWith("."))) return false;
+    return roots.some((r) => isWithin(r, real)) || isUserDotfileLink(path);
+  } catch (err) {
+    // A link loop or unreadable path can't be checked, so it is not read; the listing goes on without it.
+    if (err instanceof Error) return false;
+    throw err;
+  }
+}
 
 /** The four files PUT /memory may write: user CLAUDE.md, and the project's CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md. */
 export function canonicalMemoryPaths(cwd: string | null): string[] {
@@ -74,8 +93,11 @@ function resolveRef(ref: string, from: string): string {
   return resolve(dirname(from), ref);
 }
 
-/** Imports reachable from `roots`, breadth first: at most MAX_IMPORT_HOPS hops, MAX_IMPORT_FILES files, each file once (the cycle stop). */
-async function followImports(roots: string[], visited: Set<string>): Promise<{ path: string; depth: number }[]> {
+/**
+ * Imports reachable from `roots`, breadth first: at most MAX_IMPORT_HOPS hops, MAX_IMPORT_FILES files, each file once (the
+ * cycle stop). A target `allowed` rejects is neither listed nor read.
+ */
+async function followImports(roots: string[], visited: Set<string>, allowed: (p: string) => boolean): Promise<{ path: string; depth: number }[]> {
   const out: { path: string; depth: number }[] = [];
   let frontier = roots;
   for (let depth = 1; depth <= MAX_IMPORT_HOPS && frontier.length > 0; depth++) {
@@ -85,7 +107,7 @@ async function followImports(roots: string[], visited: Set<string>): Promise<{ p
       if (text === undefined) continue;
       for (const ref of importsOf(text)) {
         const path = resolveRef(ref, from);
-        if (visited.has(path) || out.length >= MAX_IMPORT_FILES || !(await isFile(path))) continue;
+        if (visited.has(path) || out.length >= MAX_IMPORT_FILES || !allowed(path) || !(await isFile(path))) continue;
         visited.add(path);
         out.push({ path, depth });
         next.push(path);
@@ -113,17 +135,36 @@ class Lister {
   readonly files: MemoryFile[] = [];
   readonly seen = new Set<string>();
   private readonly canonical: Set<string>;
+  /** The project (cwd) and claudeDir(): only files whose real path is under one of them are read. */
+  readonly roots: string[];
   constructor(cwd: string | null) {
     this.canonical = new Set(canonicalMemoryPaths(cwd));
+    this.roots = cwd === null ? [claudeDir()] : [cwd, claudeDir()];
   }
 
   full() {
     return this.files.length >= MAX_MEMORY_ENTRIES;
   }
 
-  /** Adds one file once; a missing file is listed only when it is canonical (so the page can offer to create it). */
+  /** Ancestor and managed files are fixed names outside the project: readable only when not a link out of their own dir. */
+  allowed(path: string, scope: MdEntry["scope"]): boolean {
+    return readableFile(path, scope === "ancestor" || scope === "managed" ? [dirname(path)] : this.roots);
+  }
+
+  /**
+   * Adds one file once; a missing file is listed only when it is canonical (so the page can offer to create it). A file
+   * `allowed` rejects is skipped, or for a canonical one listed with OUTSIDE_FLAG and nothing read.
+   */
   async add(path: string, spec: Spec): Promise<boolean> {
     if (this.seen.has(path) || this.full()) return false;
+    const ok = this.allowed(path, spec.scope);
+    if (!ok && !this.canonical.has(path)) return false;
+    if (!ok) {
+      this.seen.add(path);
+      const entry = { id: idOf(path), ...spec, path_display: display(path), bytes: 0, lines: 0, flags: [OUTSIDE_FLAG], description: null, editable: false };
+      this.files.push({ path, entry });
+      return true;
+    }
     const text = await textOf(path);
     const exists = await isFile(path);
     if (!exists && !this.canonical.has(path)) return false;
@@ -151,17 +192,20 @@ class Lister {
     const a = join(dir, "CLAUDE.md");
     const b = join(dir, ".claude", "CLAUDE.md");
     await this.add(a, { kind: "claude-md", name: "CLAUDE.md", scope });
-    await this.add(b, { kind: "claude-md", name: ".claude/CLAUDE.md", scope });
+    // At HOME, .claude/CLAUDE.md is the user-scope file, already listed.
+    const userDir = dir === home();
+    if (!userDir) await this.add(b, { kind: "claude-md", name: ".claude/CLAUDE.md", scope });
     if (!(await isFile(a)) && !(await isFile(b))) await this.add(join(dir, "AGENTS.md"), { kind: "claude-md", name: "AGENTS.md", scope });
   }
 }
 
-/** Ancestor directories of `cwd` (including it), root first, at most MAX_ANCESTOR_LEVELS. */
+/** Ancestor directories of `cwd` (including it), root first, at most MAX_ANCESTOR_LEVELS; the walk ends at HOME, never above it. */
 function ancestors(cwd: string): string[] {
   const out: string[] = [];
   let dir = cwd;
   for (let i = 0; i < MAX_ANCESTOR_LEVELS; i++) {
     out.push(dir);
+    if (dir === home()) break;
     const up = dirname(dir);
     if (up === dir) break;
     dir = up;
@@ -183,8 +227,8 @@ export async function listMemoryFiles(cwd: string | null): Promise<MemoryFile[]>
     await l.add(join(cwd, "CLAUDE.local.md"), { kind: "claude-md", name: "CLAUDE.local.md", scope: "local" });
     await l.rules(join(cwd, ".claude", "rules"), "project");
   }
-  const roots = l.files.filter((f) => !f.entry.flags.includes("missing")).map((f) => f.path);
-  for (const imp of await followImports(roots, new Set(l.seen))) {
+  const roots = l.files.filter((f) => !f.entry.flags.some((x) => x === "missing" || x === OUTSIDE_FLAG)).map((f) => f.path);
+  for (const imp of await followImports(roots, new Set(l.seen), (p) => l.allowed(p, "project"))) {
     await l.add(imp.path, { kind: "import", name: basename(imp.path), scope: "project", depth: imp.depth });
   }
   if (cwd !== null) {

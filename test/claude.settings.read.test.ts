@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { hostStatePath } from "../src/host/host.paths.ts";
 import { saveState } from "../src/host/host.state.ts";
 import { saveManifest } from "../src/install/install.manifest.ts";
 import { makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
@@ -99,7 +100,23 @@ describe("GET /api/claude/settings", () => {
     put(join(ctx.claude, "settings.json"), `{"model":"${"x".repeat(1024 * 1024)}"}`);
     const v = await view(null);
     expect(v.sources[0]!.error).toContain("byte limit");
-    expect(v.effective).toEqual([]);
+    expect(v.effective.filter((k) => k.source !== null)).toEqual([]);
+  });
+
+  test("a non-merging array key takes the highest scope's whole list", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    put(join(ctx.claude, "settings.json"), { availableModels: ["opus", "sonnet"] });
+    put(join(cwd, ".claude", "settings.local.json"), { availableModels: ["haiku"] });
+    expect(key(await view(cwd, db), "availableModels")).toMatchObject({ value: ["haiku"], source: "local", overridden: [{ scope: "user", value: ["opus", "sonnet"] }] });
+  });
+
+  test("allowlisted keys nobody sets are rows with source null; managed locks still apply", async () => {
+    put(join(ctx.claude, "settings.json"), { model: "m" });
+    put(managedPath(), { language: "en" });
+    const v = await view(null);
+    expect(key(v, "effortLevel")).toEqual({ key: "effortLevel", value: undefined, source: null, overridden: [], editable: { type: "enum", values: ["low", "medium", "high", "xhigh"] }, lockedBy: null } as never);
+    expect(v.effective.filter((k) => k.key === "model")).toHaveLength(1);
+    expect(key(v, "language")).toMatchObject({ source: "managed", lockedBy: "managed" });
   });
 
   test("raw and effective values are masked", async () => {
@@ -135,5 +152,15 @@ describe("GET /api/claude/settings", () => {
     ]);
     expect(key(v, "language").value).toBe("fr");
     expect(v.warnings.some((w) => w.includes("older local settings"))).toBe(true);
+  });
+
+  test("HOME is never a project; a broken state.json drops the managers instead of failing", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('s-home', ?, ?)", [ctx.home, new Date().toISOString()]);
+    put(hostStatePath(), "{ not json");
+    const res = await get(mod(), db, "/api/claude/projects");
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as ClaudeProject[]).map((p) => p.cwd)).toEqual([cwd]);
+    expect((await get(mod(), db, `/api/claude/settings${projectQuery(ctx.home)}`)).status).toBe(404);
   });
 });

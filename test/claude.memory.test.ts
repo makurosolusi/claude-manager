@@ -125,7 +125,7 @@ describe("PUT /memory", () => {
     expect(v).toMatchObject({ editable: true, masked: false, text: "# hello\n" });
     const second = await putReq({ id, text: "# two\n" }, { etag: v.etag });
     expect(second.status).toBe(200);
-    expect(readdirSync(join(home.app, "backups")).some((f) => f.endsWith("claude-md-project-CLAUDE.md"))).toBe(true);
+    expect(readdirSync(join(home.app, "backups")).some((f) => /-claude-md-project-[0-9a-f]{8}-CLAUDE\.md$/.test(f))).toBe(true);
   });
 
   test("answers 412 when stale and 428 without If-Match", async () => {

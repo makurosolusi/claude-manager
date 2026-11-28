@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { patchSettingsFile } from "../src/claude/settings.write.ts";
+import { PARSE_ERROR_HINT, patchSettingsFile } from "../src/claude/settings.write.ts";
 import { backupFile, etagOf, MAX_FILE_BACKUPS, writeTextAtomic } from "../src/claude/text.file.ts";
 import { saveManifest } from "../src/install/install.manifest.ts";
 import { makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
 import type { SettingsView } from "../src/server/claude.types.ts";
-import { makeProject, projectQuery, put, write } from "./claude.fixture.ts";
+import { MAX_BODY_BYTES } from "../src/server/write.guard.ts";
+import { get, makeProject, projectQuery, put, write } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -30,7 +31,7 @@ describe("PATCH /api/claude/settings", () => {
     expect(readFileSync(path, "utf8")).toBe('{\n    "zeta": 1,\n    "spinnerTipsEnabled": false,\n    "custom": {\n        "b": 2,\n        "a": 1\n    }\n}\n');
     const v = (await res.json()) as SettingsView;
     expect(v.sources.find((s) => s.path === path)!.etag).toBe(etag(path));
-    expect(backups().filter((f) => f.endsWith("-claude-local-settings.json"))).toHaveLength(1);
+    expect(backups().filter((f) => /-claude-settings-local-[0-9a-f]{8}-settings\.local\.json$/.test(f))).toHaveLength(1);
     expect((await patch({ scope: "local", key: "spinnerTipsEnabled", value: true }, old, cwd, db)).status).toBe(412);
   });
 
@@ -87,21 +88,55 @@ describe("PATCH /api/claude/settings", () => {
     const path = put(userPath(), '{ "model": "x", }');
     const res = await patch({ scope: "user", key: "model", value: "y" }, etag(path));
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: string }).error).toContain("fix the JSON first");
+    expect(((await res.json()) as { error: string }).error).toContain(PARSE_ERROR_HINT);
     expect(readFileSync(path, "utf8")).toBe('{ "model": "x", }');
+  });
+
+  test("cwd below the git root with a legacy copy: writableEtags names the root file, and writing with it works", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    const sub = join(cwd, "pkg");
+    db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('s-sub', ?, ?)", [sub, new Date().toISOString()]);
+    put(join(sub, ".claude", "settings.local.json"), { language: "fr" });
+    const root = put(join(cwd, ".claude", "settings.local.json"), { model: "m" });
+    const view = (await (await get(mod(), db, `/api/claude/settings${projectQuery(sub)}`)).json()) as SettingsView;
+    expect(view.sources.find((s) => s.scope === "local")!.readOnly).toBe(true); // the legacy row comes first
+    expect(view.writableEtags?.local).toBe(etag(root));
+    const ok = await patch({ scope: "local", key: "spinnerTipsEnabled", value: false }, view.writableEtags!.local!, sub, db);
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(readFileSync(root, "utf8"))).toEqual({ model: "m", spinnerTipsEnabled: false });
+  });
+});
+
+describe("DELETE /api/claude/hooks body", () => {
+  test("the cap counts bytes, not characters", async () => {
+    const pad = "é".repeat(MAX_BODY_BYTES / 2 + 10); // under the cap in chars, over it in UTF-8 bytes
+    const res = await write(mod(), makeProject(ctx.home).db, "DELETE", "/api/claude/hooks", { confirm: true, pad }, { headers: { "if-match": "none" } });
+    expect(res.status).toBe(413);
   });
 });
 
 describe("text.file and settings.write mechanics", () => {
-  test("a symlinked file is written through to its target, which keeps its mode", async () => {
-    const real = put(join(ctx.home, "dotfiles", "settings.json"), { a: 1 });
+  test("a symlink inside claudeDir is written through to its target, which keeps its mode", async () => {
+    const real = put(join(ctx.claude, "dotfiles", "settings.json"), { a: 1 });
     chmodSync(real, 0o640);
-    mkdirSync(ctx.claude, { recursive: true });
     symlinkSync(real, userPath());
-    await patchSettingsFile(userPath(), etag(real), (o) => void (o.model = "m"), { scope: "user" });
+    const out = await patchSettingsFile(userPath(), etag(real), (o) => void (o.model = "m"), { scope: "user" });
     expect(readFileSync(real, "utf8")).toBe('{\n  "a": 1,\n  "model": "m"\n}\n');
     expect(statSync(real).mode & 0o777).toBe(0o640);
+    expect(statSync(out.backup!).mode & 0o777).toBe(0o640); // the backup keeps the source mode
     expect(lstatSync(userPath()).isSymbolicLink()).toBe(true);
+  });
+
+  test("a symlinked settings file pointing outside its roots is 409 and the target is unchanged", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    const outside = put(join(ctx.home, "outside", "x.json"), { a: 1 });
+    mkdirSync(join(cwd, ".claude"), { recursive: true });
+    symlinkSync(outside, join(cwd, ".claude", "settings.local.json"));
+    const res = await patch({ scope: "local", key: "model", value: "m" }, etag(outside), cwd, db);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toContain("link to somewhere else");
+    expect(JSON.parse(readFileSync(outside, "utf8"))).toEqual({ a: 1 });
+    expect(backups()).toEqual([]); // refused before the outside bytes were copied
   });
 
   test("a no-op mutate writes nothing and keeps the etag", async () => {
@@ -109,6 +144,23 @@ describe("text.file and settings.write mechanics", () => {
     const out = await patchSettingsFile(path, etag(path), () => {});
     expect(out).toEqual({ etag: etag(path), backup: undefined, changed: false });
     expect(readFileSync(path, "utf8")).toBe('{"model":"x"}');
+  });
+
+  test("CRLF line endings are kept", async () => {
+    const path = put(userPath(), '{\r\n  "a": 1\r\n}\r\n');
+    await patchSettingsFile(path, etag(path), (o) => void (o.b = 2));
+    expect(readFileSync(path, "utf8")).toBe('{\r\n  "a": 1,\r\n  "b": 2\r\n}\r\n');
+  });
+
+  test("backups are per real file: two files of one scope don't share a suffix", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    const other = makeProject(ctx.home, "other");
+    for (const [d, c] of [[db, cwd], [other.db, other.cwd]] as const) {
+      const p = put(join(c, ".claude", "settings.local.json"), { model: "a" });
+      expect((await patch({ scope: "local", key: "model", value: "b" }, etag(p), c, d)).status).toBe(200);
+    }
+    const local = backups().filter((f) => f.includes("claude-settings-local-") && !f.endsWith(".source"));
+    expect(new Set(local.map((f) => f.replace(/^.*?-claude-/, ""))).size).toBe(2);
   });
 
   test("tab indent is kept", async () => {

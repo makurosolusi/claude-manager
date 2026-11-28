@@ -1,8 +1,9 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { claudeDir } from "../app.paths.ts";
 import type { ClaudeProject, FileView, MdEntry } from "../server/claude.types.ts";
-import { listCommands, listSkills } from "./md.catalog.ts";
-import { canonicalMemoryPaths, listMemoryFiles, MAX_MD_VIEW_BYTES } from "./memory.read.ts";
+import { enabledPluginRoots, listCommands, listSkills } from "./md.catalog.ts";
+import { canonicalMemoryPaths, listMemoryFiles, MAX_MD_VIEW_BYTES, OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
 import { SECRET_REASON } from "./memory.write.ts";
 import { maskText } from "./secret.mask.ts";
 import { etagOf, readTextCapped } from "./text.file.ts";
@@ -10,8 +11,11 @@ import { etagOf, readTextCapped } from "./text.file.ts";
 // Opaque id -> file. The browser never sends a path: every request re-lists the memory, skill and command catalogs for the
 // project and matches the id (PLAN/17 §7.3).
 
-/** A listed file; `canonical` is true for the four files PUT /memory may write. */
-export interface ResolvedFile { path: string; entry: MdEntry; canonical: boolean }
+/**
+ * A listed file; `canonical` is true for the four files PUT /memory may write. `servable` is false when its real path is
+ * outside the project, claudeDir() and enabled plugin roots (or it looks like a secret): GET /file answers 404 for it.
+ */
+export interface ResolvedFile { path: string; entry: MdEntry; canonical: boolean; servable: boolean }
 
 const home = () => process.env.HOME || homedir();
 const VIEW_ONLY_REASON = "view only here; edit it in your editor";
@@ -20,11 +24,15 @@ const VIEW_ONLY_REASON = "view only here; edit it in your editor";
 export async function resolveFile(project: ClaudeProject | null, id: string): Promise<ResolvedFile | undefined> {
   const canonical = new Set(canonicalMemoryPaths(project?.cwd ?? null));
   const memory = (await listMemoryFiles(project?.cwd ?? null)).find((f) => f.entry.id === id);
-  if (memory) return { ...memory, canonical: canonical.has(memory.path) };
+  // listMemoryFiles already applied the root and secret checks; a canonical file that failed them carries OUTSIDE_FLAG.
+  if (memory) return { ...memory, canonical: canonical.has(memory.path), servable: !memory.entry.flags.includes(OUTSIDE_FLAG) };
   // md.catalog lists carry no paths, only the same sha256(path) ids and display paths; their files are re-read by display path.
   for (const list of [listSkills, listCommands]) {
     const entry = (await list(project)).find((e) => e.id === id);
-    if (entry) return { path: entry.path_display.startsWith("~/") ? join(home(), entry.path_display.slice(2)) : entry.path_display, entry, canonical: false };
+    if (!entry) continue;
+    const path = entry.path_display.startsWith("~/") ? join(home(), entry.path_display.slice(2)) : entry.path_display;
+    const roots = [claudeDir(), ...(project ? [project.root, project.cwd] : []), ...(await enabledPluginRoots(project)).map((p) => p.installPath)];
+    return { path, entry, canonical: false, servable: readableFile(path, roots) };
   }
   return undefined;
 }

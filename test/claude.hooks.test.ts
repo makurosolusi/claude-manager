@@ -5,8 +5,7 @@ import { etagOf } from "../src/claude/text.file.ts";
 import { saveManifest } from "../src/install/install.manifest.ts";
 import { liveBinPath } from "../src/install/live.binary.ts";
 import { type HooksView, makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
-import { get, makeProject, projectQuery, put, write } from "./claude.fixture.ts";
-import { useTempHome } from "./test.home.ts";
+import { get, makeProject, projectQuery, put, write } from "./claude.fixture.ts";import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
 const managedPath = () => join(ctx.home, "managed", "managed-settings.json");
@@ -63,6 +62,18 @@ describe("DELETE /api/claude/hooks", () => {
       const res = await del(db, { scope: "user", event, group, index: 0, confirm: true }, etag(path));
       expect(res.status).toBe(409);
       expect(((await res.json()) as { error: string }).error).toContain("set by claude-manager");
+    }
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a dev-mode hook (src/cli.ts hook …, or a command ending in hook sleep) is 409 with no manifest", async () => {
+    const { db } = makeProject(ctx.home);
+    const dev = { hooks: [{ type: "command", command: "bun /work/cm/src/cli.ts hook pre-tool-use --x" }] };
+    const sleep = { hooks: [{ type: "command", command: "/opt/bun", args: ["run", "start", "hook", "sleep"] }] };
+    const path = put(userPath(), { hooks: { PreToolUse: [POLICY_GROUP, dev], Stop: [sleep] } });
+    const before = readFileSync(path, "utf8");
+    for (const [event, group] of [["PreToolUse", 0], ["PreToolUse", 1], ["Stop", 0]] as const) {
+      expect((await del(db, { scope: "user", event, group, index: 0, confirm: true }, etag(path))).status).toBe(409);
     }
     expect(readFileSync(path, "utf8")).toBe(before);
   });

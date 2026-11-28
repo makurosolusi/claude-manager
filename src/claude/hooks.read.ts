@@ -7,35 +7,45 @@ import type { HookRow } from "../server/claude.types.ts";
 import { maskText } from "./secret.mask.ts";
 import { CM_OWNED_MESSAGE } from "./settings.keys.ts";
 import type { LoadedSource } from "./settings.read.ts";
+import { sameFile } from "./text.file.ts";
 
 // Hooks from the settings files (PLAN/17 §2, §6): list them with an `ours` flag, and remove one entry with pruning.
 // ponytail: plugin `hooks/hooks.json` and skill/agent frontmatter hooks aren't listed; add them with the plugin scan.
 
 const CM_BIN = "claude-manager";
 const MAX_SUMMARY = 300;
+/** The subcommands claude-manager installs as hooks; a command line ending in one is ours. */
+const CM_HOOK_TAILS = ["hook pre-tool-use", "hook sleep"];
+/** A source checkout's entry point (`bun <path>/src/cli.ts hook …`). */
+const DEV_CLI_RE = /(?:^|\/)src\/cli\.ts$/;
 type Obj = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-/** Hook groups claude-manager recorded for the settings file at `path`, by event. */
+/** Hook groups claude-manager recorded for the settings file at `path` (compared by real path, so a symlink matches), by event. */
 export function ownedGroups(manifest: Manifest, path: string): { event: HookEvent; group: unknown }[] {
   const out: { event: HookEvent; group: unknown }[] = [];
-  for (const rec of Object.values(manifest.installs)) if (rec.settingsPath === path) out.push(...(rec.hooks ?? []));
+  for (const rec of Object.values(manifest.installs)) if (sameFile(rec.settingsPath, path)) out.push(...(rec.hooks ?? []));
   const pol = manifest.policy;
-  if (pol?.settingsPath === path) {
+  if (pol && sameFile(pol.settingsPath, path)) {
     if (pol.hook) out.push({ event: "PreToolUse", group: pol.hook.group });
     out.push(...(pol.extraHooks ?? []));
   }
   return out;
 }
 
-/** True when the hook runs the claude-manager binary (the live copy, or any `claude-manager` on the command line). */
+/**
+ * True when the hook runs claude-manager: the live copy or any `claude-manager` on the command line, a command line that
+ * ends in `hook pre-tool-use` / `hook sleep`, or a dev-mode `<path>/src/cli.ts hook …`.
+ */
 export function runsClaudeManager(hook: unknown): boolean {
   if (!isObj(hook)) return false;
   const args = Array.isArray(hook.args) ? hook.args.filter((a): a is string => typeof a === "string") : [];
-  const tokens = [...str(hook.command).split(/\s+/), ...args].map((t) => t.replace(/^["']|["']$/g, ""));
-  return tokens.some((t) => t === liveBinPath() || basename(t) === CM_BIN);
+  const tokens = [...str(hook.command).split(/\s+/), ...args].map((t) => t.replace(/^["']|["']$/g, "")).filter(Boolean);
+  const tail = tokens.slice(-2).join(" ");
+  if (CM_HOOK_TAILS.includes(tail)) return true;
+  return tokens.some((t, i) => t === liveBinPath() || basename(t) === CM_BIN || (DEV_CLI_RE.test(t) && tokens[i + 1] === "hook"));
 }
 
 /** Masked one-line summary: command and args, url, server/tool, or the prompt. */

@@ -2,8 +2,9 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeStateFile } from "../app.paths.ts";
 import type { ClaudeProject, McpServer } from "../server/claude.types.ts";
-import { enabledPluginRoots, readJsonObject, settingsObjects } from "./md.catalog.ts";
+import { enabledPluginRoots, readJsonObject } from "./md.catalog.ts";
 import { maskDeep, maskText } from "./secret.mask.ts";
+import { type ReadOpts, readSources } from "./settings.read.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
 import { FileTooLargeError, readTextCapped } from "./text.file.ts";
 
@@ -61,7 +62,9 @@ async function readState(): Promise<StateSubset> {
   if (cache?.key === key) return cache.subset;
   const read = await readObjectWarn(path, "~/.claude.json", MAX_STATE_BYTES);
   const subset = subsetOf(read.obj, read.warnings);
-  cache = { key, subset };
+  // ponytail: Claude Code rewrites ~/.claude.json often; a read that lands mid-rewrite shows the parse warning once and
+  // isn't cached, so the next GET re-parses. Retry inside one request if that warning shows up in practice.
+  if (!read.warnings.length) cache = { key, subset };
   return subset;
 }
 
@@ -95,13 +98,15 @@ async function projectMap(project: ClaudeProject): Promise<{ map: Obj; warnings:
 }
 
 /** Servers in precedence order local > project > user > plugin; a name already taken makes the later row "shadowed". */
-export async function readMcp(project: ClaudeProject | null): Promise<{ servers: McpServer[]; warnings: string[] }> {
+export async function readMcp(project: ClaudeProject | null, opts: ReadOpts = {}): Promise<{ servers: McpServer[]; warnings: string[] }> {
   const state = await readState();
-  const settings = Object.assign({}, ...(await settingsObjects(project))) as Obj;
+  const files = (await readSources(project?.cwd ?? null, opts)).flatMap((s) => (s.parsed ? [s.parsed] : []));
+  const settings = Object.assign({}, ...files) as Obj; // scalars: lowest first, so the highest scope wins
   const here = project ? [state.projects.get(project.root), state.projects.get(project.cwd)].filter((e): e is ProjectEntry => !!e) : [];
   const off = new Set(here.flatMap((e) => e.disabled));
-  const approved = new Set(strings(settings.enabledMcpjsonServers));
-  const rejected = new Set(strings(settings.disabledMcpjsonServers));
+  // The approval lists are arrays, which Claude Code concatenates across user, project, local and managed.
+  const approved = new Set(files.flatMap((f) => strings(f.enabledMcpjsonServers)));
+  const rejected = new Set(files.flatMap((f) => strings(f.disabledMcpjsonServers)));
   const local = fromMap("local", Object.assign({}, ...here.map((e) => e.mcpServers)));
   const proj = project ? await projectMap(project) : { map: {}, warnings: [] as string[] };
   const project_ = fromMap("project", proj.map);

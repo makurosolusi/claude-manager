@@ -210,6 +210,15 @@ describe("mcp", () => {
     expect((await send(`/api/claude/mcp/project-server${p.q}`, { name: "web", enabled: false }, { etag })).status).toBe(412);
   });
 
+  test("approval lists concatenate across scopes: a user-approved server stays approved when local has its own list", async () => {
+    const p = setup();
+    put(JSON.stringify({ enabledMcpjsonServers: ["web"] }), () => join(ctx.claude, "settings.json"));
+    put(JSON.stringify({ enabledMcpjsonServers: [], disabledMcpjsonServers: ["dup"] }), () => join(p.root, ".claude/settings.local.json"));
+    const { servers } = await mcpOf(p.q);
+    expect(servers.find((s) => s.name === "web")!.status).toBe("configured");
+    expect(servers.find((s) => s.name === "dup" && s.scope === "project")!.status).toBe("rejected");
+  });
+
   test("refuses unknown servers, a missing project, bad input and a missing token", async () => {
     const p = setup();
     const path = `/api/claude/mcp/project-server${p.q}`;

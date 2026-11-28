@@ -2,6 +2,7 @@ import { CliError } from "../cli.error.ts";
 import type { Manifest } from "../install/install.manifest.ts";
 import { hookPath } from "../install/settings.hooks.ts";
 import type { ClaudeScope, EditableKind } from "../server/claude.types.ts";
+import { sameFile } from "./text.file.ts";
 
 // Which settings keys the page may write (PLAN/17 §6), how their values are checked, and who locks a key.
 
@@ -59,16 +60,19 @@ export function validateKeyValue(key: unknown, value: unknown): asserts key is s
   }
 }
 
-/** Dot paths claude-manager recorded for the settings file at `path`: install and policy keys, policy lists and owned hook events. */
+/**
+ * Dot paths claude-manager recorded for the settings file at `path` (compared by real path, so a symlink matches): install
+ * and policy keys, policy lists and owned hook events.
+ */
 export function ownedKeys(manifest: Manifest, path: string): Set<string> {
   const out = new Set<string>();
   for (const rec of Object.values(manifest.installs)) {
-    if (rec.settingsPath !== path) continue;
+    if (!sameFile(rec.settingsPath, path)) continue;
     for (const k of Object.keys(rec.settings?.keys ?? {})) out.add(k);
     for (const h of rec.hooks ?? []) out.add(hookPath(h.event));
   }
   const pol = manifest.policy;
-  if (pol?.settingsPath === path) {
+  if (pol && sameFile(pol.settingsPath, path)) {
     for (const k of Object.keys(pol.keys ?? {})) out.add(k);
     for (const e of pol.entries ?? []) out.add(e.list);
     if (pol.hook) out.add(hookPath());

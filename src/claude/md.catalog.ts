@@ -6,6 +6,7 @@ import { claudeDir } from "../app.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
 import type { ClaudeProject, MdEntry } from "../server/claude.types.ts";
 import { MAX_ANCESTOR_LEVELS, localSettingsPath, projectSettingsPath, userSettingsPath } from "./claude.paths.ts";
+import { OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
 import { maskText } from "./secret.mask.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
 import { countLines, readTextCapped } from "./text.file.ts";
@@ -130,13 +131,22 @@ async function describe(f: Found, kind: "skill" | "command", scope: MdEntry["sco
   };
 }
 
+/** A row for a file outside the allowed roots: nothing of it is read, so no description, size or line count. */
+const outside = (f: Found, kind: "skill" | "command", scope: MdEntry["scope"], plugin?: string): MdEntry => ({
+  id: idOf(f.path), kind, name: plugin ? `${plugin}:${f.name}` : f.name, scope, plugin, path_display: display(f.path), bytes: 0, lines: 0,
+  description: null, flags: [OUTSIDE_FLAG], editable: false,
+});
+
 async function collect(kind: "skill" | "command", project: ClaudeProject | null): Promise<MdEntry[]> {
   const sub = kind === "skill" ? "skills" : "commands";
   const find = (d: string) => (kind === "skill" ? findSkills(d) : findCommands(d));
   const sources: { dir: string; scope: MdEntry["scope"]; plugin?: string }[] = [];
   sources.push({ dir: join(claudeDir(), sub), scope: "user" });
   for (const dir of project ? projectDirs(project, sub) : []) sources.push({ dir, scope: "project" });
-  for (const p of await enabledPluginRoots(project)) sources.push({ dir: join(p.installPath, sub), scope: "plugin", plugin: p.name });
+  const plugins = await enabledPluginRoots(project);
+  for (const p of plugins) sources.push({ dir: join(p.installPath, sub), scope: "plugin", plugin: p.name });
+  // Same roots as GET /file (file.resolve.ts): a file whose real path is elsewhere is listed but never read.
+  const roots = [claudeDir(), ...(project ? [project.root, project.cwd] : []), ...plugins.map((p) => p.installPath)];
   const out: MdEntry[] = [];
   const seen = new Set<string>();
   for (const s of sources) {
@@ -144,7 +154,7 @@ async function collect(kind: "skill" | "command", project: ClaudeProject | null)
       if (out.length >= MAX_MD_ENTRIES) return out;
       if (seen.has(f.path)) continue;
       seen.add(f.path);
-      out.push(await describe(f, kind, s.scope, s.plugin));
+      out.push(readableFile(f.path, roots) ? await describe(f, kind, s.scope, s.plugin) : outside(f, kind, s.scope, s.plugin));
     }
   }
   return out;

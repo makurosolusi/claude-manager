@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
 import { withConfigLock } from "../config/config.apply.ts";
+import { MOD_PLUGIN_NAME } from "../mod/mod.manifest.ts";
 import type { PluginRow, PluginsView } from "../server/claude.types.ts";
 import { HttpError } from "../server/filter.params.ts";
 import { maskDeep } from "./secret.mask.ts";
@@ -12,16 +13,22 @@ export type PluginVerb = "enable" | "disable" | "install" | "uninstall";
 export type PluginScope = "user" | "project" | "local";
 export interface RunResult { code: number | null; stdout: string; timedOut: boolean }
 export type Runner = (argv: string[], opts: { cwd: string; timeoutMs: number }) => Promise<RunResult>;
+/** The list answer: the shared view plus an optional failure reason and the running action (busy is never cached). */
+export type PluginsResponse = PluginsView & { message?: string; busy?: { action: PluginVerb; id: string } | null };
 export interface PluginDeps { runner: Runner; which: () => string | null; now: () => number; pluginsDir: () => string; home: () => string }
 
 export const PLUGIN_VERBS: readonly PluginVerb[] = ["enable", "disable", "install", "uninstall"];
 export const PLUGIN_SCOPES: readonly PluginScope[] = ["user", "project", "local"];
-/** `<name>@<marketplace>`; the CLI argument, so it is validated before it reaches argv. */
-export const PLUGIN_ID_RE = /^[\w.-]{1,64}@[\w.-]{1,64}$/;
+/** `<name>@<marketplace>`; the CLI argument, so it is validated before it reaches argv (no leading `-`). */
+export const PLUGIN_ID_RE = /^\w[\w.-]{0,63}@\w[\w.-]{0,63}$/;
 const LIST_TIMEOUT_MS = 30_000;
 const ACTION_TIMEOUT_MS = 60_000;
 const INSTALL_TIMEOUT_MS = 180_000;
 export const LIST_CACHE_MS = 60_000;
+export const FAIL_CACHE_MS = 15_000;
+export const OLD_CLI_MESSAGE = "Needs Claude Code 2.1.268 or newer (run `claude update`)";
+const KILL_GRACE_MS = 3_000;
+const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const MAX_PLUGINS = 100;
 const HTTP = { badRequest: 400, conflict: 409, internal: 500, unavailable: 503, gatewayTimeout: 504 } as const;
 const ALREADY_IN_GOAL_STATE = "already_in_goal_state";
@@ -34,22 +41,40 @@ export class PluginError extends HttpError {
   }
 }
 
-/** Default runner: Bun.spawn, stdout captured, stderr dropped (it can echo env), killed when the timeout hits. */
-export const spawnRunner: Runner = async (argv, { cwd, timeoutMs }) => {
-  const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    proc.kill();
-  }, timeoutMs);
-  try {
-    const stdout = await new Response(proc.stdout).text();
-    await proc.exited;
-    return { code: proc.exitCode, stdout, timedOut };
-  } finally {
-    clearTimeout(timer);
-  }
-};
+/**
+ * Runner: stdout captured (capped), stderr dropped (it can echo env). On timeout or overflow the child gets SIGTERM, then
+ * SIGKILL after `graceMs`, so a CLI that ignores TERM cannot outlive the request.
+ */
+export function makeSpawnRunner({ graceMs = KILL_GRACE_MS, maxBytes = MAX_STDOUT_BYTES } = {}): Runner {
+  return async (argv, { cwd, timeoutMs }) => {
+    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+    let timedOut = false;
+    let hard: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      proc.kill("SIGTERM");
+      hard ??= setTimeout(() => proc.kill("SIGKILL"), graceMs);
+      void proc.exited.then(() => clearTimeout(hard));
+    };
+    const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+    try {
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      for await (const chunk of proc.stdout) {
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          stop();
+          throw new PluginError(HTTP.internal, `plugin ${argv[2]}: claude printed more than ${maxBytes} bytes; killed`);
+        }
+        chunks.push(chunk);
+      }
+      await proc.exited;
+      return { code: proc.exitCode, stdout: Buffer.concat(chunks).toString("utf8"), timedOut };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+export const spawnRunner: Runner = makeSpawnRunner();
 
 export const defaultDeps = (): PluginDeps => ({
   runner: spawnRunner,
@@ -75,7 +100,7 @@ function parseInstalled(v: unknown): PluginRow[] {
   if (!Array.isArray(v)) return [];
   return v.filter(isObj).slice(0, MAX_PLUGINS).map((p) => ({
     id: str(p.id), version: str(p.version), scope: str(p.scope), enabled: p.enabled === true,
-    errors: strings(p.errors), notes: strings(p.notes), mcp: mcpLines(p.mcpServers),
+    errors: strings(p.errors), notes: strings(p.notes), mcp: mcpLines(p.mcpServers), projectPath: str(p.projectPath) || null,
   }));
 }
 
@@ -111,27 +136,44 @@ async function readMarketplaces(dir: string): Promise<PluginsView["marketplaces"
   }
 }
 
-export interface ActionRequest { action: PluginVerb; id: string; scope: PluginScope; confirm?: boolean; cwd: string | null }
+/** `projectPath` only picks among the listed rows; the cwd always comes from the listed row. `cwd` is the selected project (install only). */
+export interface ActionRequest { action: PluginVerb; id: string; scope: PluginScope; confirm?: boolean; cwd: string | null; projectPath?: string }
 export interface ActionOutcome { outcome: "ok"; message: string }
 
 /** The plugin service; deps are injectable so tests never run the real `claude`. */
 export function makePluginService(deps: PluginDeps = defaultDeps()) {
-  let cache: { at: number; view: PluginsView } | null = null;
+  let cache: { at: number; ttl: number; view: PluginsResponse } | null = null;
+  let inflight: Promise<PluginsResponse> | null = null;
+  let gen = 0; // bumped by every action so a list that started before it never fills the cache
+  let busy: { action: PluginVerb; id: string } | null = null;
 
-  async function list(refresh = false): Promise<PluginsView> {
-    if (!refresh && cache && deps.now() - cache.at < LIST_CACHE_MS) return cache.view;
+  async function load(): Promise<PluginsResponse> {
+    const started = gen;
     const bin = deps.which();
     const base = { installed: [], available: [], marketplaces: await readMarketplaces(deps.pluginsDir()), cachedAt: null };
     if (!bin) return { cli: "missing", ...base };
-    const res = await deps.runner([bin, "plugin", "list", "--json", "--available"], { cwd: deps.home(), timeoutMs: LIST_TIMEOUT_MS });
-    const doc = res.timedOut || res.code !== 0 ? null : parseJson(res.stdout);
-    if (!isObj(doc)) return { cli: "failed", ...base };
-    const view: PluginsView = {
-      cli: "ok", installed: parseInstalled(doc.installed), available: parseAvailable(doc.available),
-      marketplaces: base.marketplaces, cachedAt: new Date(deps.now()).toISOString(),
-    };
-    cache = { at: deps.now(), view };
+    const failed = (message?: string): PluginsResponse => ({ cli: "failed", ...base, ...(message ? { message } : {}) });
+    let view: PluginsResponse;
+    try {
+      const res = await deps.runner([bin, "plugin", "list", "--json", "--available"], { cwd: deps.home(), timeoutMs: LIST_TIMEOUT_MS });
+      const doc = res.timedOut ? null : parseJson(res.stdout);
+      if (isObj(doc) && res.code === 0) {
+        view = { cli: "ok", installed: parseInstalled(doc.installed), available: parseAvailable(doc.available), marketplaces: base.marketplaces, cachedAt: new Date(deps.now()).toISOString() };
+      } else {
+        view = failed(!res.timedOut && res.code !== 0 && !isObj(doc) ? OLD_CLI_MESSAGE : undefined);
+      }
+    } catch (err) {
+      view = failed(err instanceof PluginError ? err.message : "could not run the Claude Code CLI");
+    }
+    if (started === gen) cache = { at: deps.now(), ttl: view.cli === "ok" ? LIST_CACHE_MS : FAIL_CACHE_MS, view };
     return view;
+  }
+
+  /** One spawn at a time: concurrent callers await the same promise. Failures are cached for FAIL_CACHE_MS. */
+  function list(refresh = false): Promise<PluginsResponse> {
+    if (!refresh && cache && deps.now() - cache.at < cache.ttl) return Promise.resolve(cache.view);
+    inflight ??= load().finally(() => { inflight = null; });
+    return inflight;
   }
 
   function validate(req: ActionRequest): void {
@@ -139,28 +181,48 @@ export function makePluginService(deps: PluginDeps = defaultDeps()) {
     if (!PLUGIN_ID_RE.test(req.id)) throw new PluginError(HTTP.badRequest, "id: expected <name>@<marketplace>");
     if (!PLUGIN_SCOPES.includes(req.scope)) throw new PluginError(HTTP.badRequest, `scope: expected one of ${PLUGIN_SCOPES.join(", ")}`);
     if (req.action === "uninstall" && req.confirm !== true) throw new PluginError(HTTP.badRequest, "uninstall needs { confirm: true } (plugin data is kept)");
-    if (req.id.endsWith("@inline")) throw new PluginError(HTTP.conflict, "inline plugins are not managed here (this keeps the cm-smart mod on)");
-    if (req.scope !== "user" && !req.cwd) throw new PluginError(HTTP.badRequest, `scope ${req.scope} needs a project: pick one first`);
+    if (req.id.startsWith(`${MOD_PLUGIN_NAME}@`)) throw new PluginError(HTTP.conflict, "this is claude-manager's own mod");
+    if (req.id.endsWith("@inline")) throw new PluginError(HTTP.conflict, "inline plugins are not managed here");
+    if (req.action === "install" && req.scope !== "user" && !req.cwd) throw new PluginError(HTTP.badRequest, `scope ${req.scope} needs a project: pick one first`);
   }
 
-  /** Runs `claude plugin <verb> <id> -s <scope> --json` under the config lock; the list cache is dropped either way. */
+  /** User scope runs in HOME; install in a project scope runs in the selected project; every other project/local action in the listed row's own project. */
+  async function cwdFor(req: ActionRequest): Promise<string> {
+    if (req.scope === "user") return deps.home();
+    if (req.action === "install") return req.cwd!; // validate() guarantees it
+    const view = await list(true);
+    if (view.cli !== "ok") throw new PluginError(HTTP.conflict, view.message ?? "could not list plugins to find the project");
+    const rows = view.installed.filter((p) => p.id === req.id && p.scope === req.scope && (!req.projectPath || p.projectPath === req.projectPath));
+    if (rows.length > 1) throw new PluginError(HTTP.conflict, `${req.id} is installed in several projects: pass projectPath`);
+    if (!rows[0]?.projectPath) throw new PluginError(HTTP.conflict, `${req.id} is not installed at scope ${req.scope} in a known project`);
+    return rows[0].projectPath;
+  }
+
+  /** Runs `claude plugin <verb> <id> -s <scope> --json`; the config lock is held around the CLI call only. The list cache is dropped either way. */
   async function act(req: ActionRequest): Promise<ActionOutcome> {
     validate(req);
     const bin = deps.which();
     if (!bin) throw new PluginError(HTTP.unavailable, "Claude Code CLI not found on PATH", { action: "install-claude" });
+    if (busy) throw new PluginError(HTTP.conflict, `plugin ${busy.action} ${busy.id} is still running`);
+    busy = { action: req.action, id: req.id };
     const what = `plugin ${req.action} ${req.id}`;
     // Never -y or --accept-command: a plugin that wants to run an install command must be installed from a terminal.
     const argv = [bin, "plugin", req.action, req.id, "-s", req.scope, ...(req.action === "uninstall" ? ["--keep-data"] : []), "--json"];
     const timeoutMs = req.action === "install" ? INSTALL_TIMEOUT_MS : ACTION_TIMEOUT_MS;
     try {
-      const res = await withConfigLock(() => deps.runner(argv, { cwd: req.cwd ?? deps.home(), timeoutMs }));
+      const cwd = await cwdFor(req);
+      // The CLI writes the same settings files our writers touch, so it shares their lock (an install can hold it up to 180 s).
+      const res = await withConfigLock(() => deps.runner(argv, { cwd, timeoutMs }));
       return interpret(what, res, timeoutMs);
     } finally {
+      busy = null;
       cache = null;
+      inflight = null;
+      gen++;
     }
   }
 
-  return { list, act };
+  return { list, act, busy: () => busy };
 }
 
 function interpret(what: string, res: RunResult, timeoutMs: number): ActionOutcome {
@@ -169,7 +231,7 @@ function interpret(what: string, res: RunResult, timeoutMs: number): ActionOutco
   const last = parseJson(lines[lines.length - 1] ?? "");
   if (!isObj(last)) {
     if (res.code === 0) return { outcome: "ok", message: `${what}: done` };
-    throw new PluginError(HTTP.internal, `${what}: claude exited with code ${res.code} and no JSON result`);
+    throw new PluginError(HTTP.conflict, `${what}: ${OLD_CLI_MESSAGE}`);
   }
   const message = String(maskDeep(str(last.message) || what));
   if (last.shownCommand) throw new PluginError(HTTP.conflict, TERMINAL_HINT);

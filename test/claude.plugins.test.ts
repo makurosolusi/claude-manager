@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { makePluginService, type PluginDeps, type RunResult } from "../src/claude/plugins.cli.ts";
+import { withConfigLock } from "../src/config/config.apply.ts";
+import { makePluginService, makeSpawnRunner, OLD_CLI_MESSAGE, type PluginDeps, type RunResult } from "../src/claude/plugins.cli.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { makeClaudePluginsModule } from "../src/server/claude.plugins.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -21,7 +22,17 @@ const LIST = JSON.stringify({
   available: [{ pluginId: "other@acme", name: "other", marketplaceName: "acme", description: "d", version: "2" }],
 });
 
-type Call = { argv: string[]; cwd: string; timeoutMs: number };
+const PROJECT_LIST = JSON.stringify({
+  installed: [
+    { id: ID, version: "1", scope: "local", enabled: true, projectPath: "/work/app" },
+    { id: ID, version: "1", scope: "project", enabled: true, projectPath: "/work/other" },
+    { id: ID, version: "1", scope: "project", enabled: true, projectPath: "/work/third" },
+    { id: "u@acme", version: "1", scope: "user", enabled: true },
+  ],
+  available: [],
+});
+
+type Call ={ argv: string[]; cwd: string; timeoutMs: number };
 function fake(reply: (argv: string[]) => Partial<RunResult> = () => ({}), bin: string | null = "/bin/claude") {
   const calls: Call[] = [];
   let t = 1_000_000;
@@ -86,10 +97,83 @@ describe("plugin list", () => {
     expect(JSON.stringify(view)).not.toContain(SECRET);
   });
 
-  test("a missing CLI gives the empty state, a failing one cli: failed", async () => {
+  test("a missing CLI gives the empty state, a failing one cli: failed with the old-CLI hint", async () => {
     expect((await makePluginService(fake(undefined, null).deps).list()).cli).toBe("missing");
-    expect((await makePluginService(fake(() => ({ code: 1, stdout: "" })).deps).list()).cli).toBe("failed");
+    const v = await makePluginService(fake(() => ({ code: 1, stdout: "" })).deps).list();
+    expect(v).toMatchObject({ cli: "failed", message: OLD_CLI_MESSAGE });
+    expect((await makePluginService(fake(() => ({ code: 0, stdout: "not json" })).deps).list()).message).toBeUndefined();
   });
+
+  test("concurrent GETs spawn the CLI once", async () => {
+    const f = fake();
+    const inner = f.deps.runner;
+    f.deps.runner = async (argv, o) => { await Bun.sleep(20); return inner(argv, o); };
+    const mod = makeClaudePluginsModule(makePluginService(f.deps));
+    const all = await Promise.all([get(mod), get(mod), get(mod)]);
+    expect(all.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(f.calls).toHaveLength(1);
+  });
+
+  test("GET ?refresh=1 cannot force a spawn (no token on reads)", async () => {
+    const f = fake();
+    const mod = makeClaudePluginsModule(makePluginService(f.deps));
+    await get(mod);
+    await get(mod, "?refresh=1");
+    expect(f.calls).toHaveLength(1);
+  });
+
+  test("POST /plugins/refresh is 403 without a token and spawns a fresh list with one, past the cache", async () => {
+    const f = fake();
+    const mod = makeClaudePluginsModule(makePluginService(f.deps));
+    const refresh = (token: string | null) => {
+      const headers: Record<string, string> = { origin: BASE, "content-type": "application/json", ...(token ? { "x-cm-token": token } : {}) };
+      return mod.write(new Request(`${BASE}/api/claude/plugins/refresh`, { method: "POST", headers, body: "{}" }), openDb(), "/api/claude/plugins/refresh", RW, PORT);
+    };
+    expect(mod.isWrite("POST", "/api/claude/plugins/refresh")).toBe(true);
+    await get(mod);
+    expect(f.calls).toHaveLength(1);
+    expect((await refresh(null)).status).toBe(403);
+    expect(f.calls).toHaveLength(1);
+    const res = await refresh(TOKEN);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { cli: string }).cli).toBe("ok");
+    expect(f.calls).toHaveLength(2);
+  });
+
+  test("a failed list is cached for 15 s", async () => {
+    const f = fake(() => ({ code: 1, stdout: "" }));
+    const svc = makePluginService(f.deps);
+    await svc.list();
+    await svc.list();
+    expect(f.calls).toHaveLength(1);
+    f.tick(16_000);
+    await svc.list();
+    expect(f.calls).toHaveLength(2);
+  });
+
+  test("parseInstalled keeps projectPath", async () => {
+    const v = await makePluginService(fake((a) => (a[2] === "list" ? { stdout: PROJECT_LIST } : {})).deps).list();
+    expect(v.installed.map((p) => p.projectPath)).toEqual(["/work/app", "/work/other", "/work/third", null]);
+  });
+});
+
+describe("spawn runner", () => {
+  const ARGV = (script: string) => [process.execPath, "-e", script]; // a throwaway bun child, never the real claude
+
+  test("SIGKILL follows the grace period when the child ignores SIGTERM", async () => {
+    const run = makeSpawnRunner({ graceMs: 400 });
+    const t0 = Date.now();
+    const res = await run(ARGV('process.on("SIGTERM",()=>{});setInterval(()=>{},1000)'), { cwd: home.home, timeoutMs: 500 });
+    expect(res.timedOut).toBe(true);
+    expect(res.code === 0).toBe(false);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(850); // timeout + grace: TERM alone did not stop it
+  }, 15_000);
+
+  test("stdout over the cap kills the child and fails with context", async () => {
+    const run = makeSpawnRunner({ maxBytes: 1024 });
+    await expect(run(ARGV('process.stdout.write("x".repeat(200000));setInterval(()=>{},1000)'), { cwd: home.home, timeoutMs: 10_000 }))
+      .rejects.toThrow("more than 1024 bytes");
+  }, 15_000);
 });
 
 describe("plugin actions", () => {
@@ -118,22 +202,75 @@ describe("plugin actions", () => {
     expect(f.calls.find((c) => c.argv[2] === "uninstall")!.argv).toContain("--keep-data");
   });
 
-  test("project and local scope run in the project root, and need a project", async () => {
-    const f = fake();
+  test("project and local actions run in the listed row's projectPath; install needs the selected project", async () => {
+    const f = fake((a) => (a[2] === "list" ? { stdout: PROJECT_LIST } : {}));
     const svc = makePluginService(f.deps);
-    await svc.act({ action: "enable", id: ID, scope: "local", cwd: "/work/app" });
-    expect(f.calls[0]!.cwd).toBe("/work/app");
-    await expect(svc.act({ action: "enable", id: ID, scope: "project", cwd: null })).rejects.toMatchObject({ status: 400 });
+    await svc.act({ action: "enable", id: ID, scope: "local", cwd: "/selected" });
+    expect(f.calls.at(-1)!.cwd).toBe("/work/app");
+    await svc.act({ action: "disable", id: ID, scope: "project", cwd: null, projectPath: "/work/other" });
+    expect(f.calls.at(-1)!.cwd).toBe("/work/other");
+    await svc.act({ action: "install", id: "new@acme", scope: "project", cwd: "/selected" });
+    expect(f.calls.at(-1)!.cwd).toBe("/selected");
+    await expect(svc.act({ action: "install", id: "new@acme", scope: "project", cwd: null })).rejects.toMatchObject({ status: 400 });
   });
 
-  test("bad id, bad scope and bad action are 400; @inline is 409; nothing is spawned", async () => {
+  test("a browser projectPath that is not a listed row is refused, never used as cwd", async () => {
+    const f = fake((a) => (a[2] === "list" ? { stdout: PROJECT_LIST } : {}));
+    const mod = makeClaudePluginsModule(makePluginService(f.deps));
+    const res = await post(mod, act("enable", { scope: "project", projectPath: "/etc" }));
+    expect(res.status).toBe(409);
+    expect(f.calls.every((c) => c.cwd !== "/etc")).toBe(true);
+    expect(f.calls.some((c) => c.argv[2] === "enable")).toBe(false);
+    // two rows for one id/scope and no projectPath is ambiguous, not a guess
+    expect((await post(mod, act("disable", { scope: "project" }))).status).toBe(409);
+  });
+
+  test("bad id, bad scope and bad action are 400; @inline and cm-smart are 409; nothing is spawned", async () => {
     const f = fake();
     const mod = makeClaudePluginsModule(makePluginService(f.deps));
-    for (const id of ["nomarket", "a b@c", "x@y;rm", `${"a".repeat(65)}@m`, ""]) expect((await post(mod, act("enable", { id }))).status).toBe(400);
+    for (const id of ["nomarket", "a b@c", "x@y;rm", `${"a".repeat(65)}@m`, "", "--help@m", "a@-b", "-a@b"]) expect((await post(mod, act("enable", { id }))).status).toBe(400);
     expect((await post(mod, act("enable", { scope: "managed" }))).status).toBe(400);
     expect((await post(mod, act("update"))).status).toBe(400);
-    expect((await post(mod, act("disable", { id: "cm-smart@inline" }))).status).toBe(409);
+    expect((await post(mod, act("disable", { id: "foo@inline" }))).status).toBe(409);
+    for (const id of ["cm-smart@inline", "cm-smart@acme", "cm-smart@x"]) {
+      const res = await post(mod, act("disable", { id }));
+      expect(res.status).toBe(409);
+      expect(((await res.json()) as { error: string }).error).toContain("claude-manager's own mod");
+    }
     expect(f.calls).toHaveLength(0);
+  });
+
+  test("an old CLI (non-zero exit, no JSON) is 409 with the update hint", async () => {
+    const f = fake((a) => (a[2] === "enable" ? { code: 1, stdout: "error: unknown option '--json'\n" } : {}));
+    const res = await post(makeClaudePluginsModule(makePluginService(f.deps)), act("enable"));
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toContain(OLD_CLI_MESSAGE);
+  });
+
+  test("busy is reported while an action runs, the second action is 409, and it clears afterwards", async () => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => { release = r; });
+    const f = fake();
+    const inner = f.deps.runner;
+    f.deps.runner = async (argv, o) => { if (argv[2] === "install") await gate; return inner(argv, o); };
+    const svc = makePluginService(f.deps);
+    const mod = makeClaudePluginsModule(svc);
+    const pending = post(mod, act("install"));
+    await Bun.sleep(10);
+    expect(await (await get(mod)).json()).toMatchObject({ busy: { action: "install", id: ID } });
+    expect((await post(mod, act("enable"))).status).toBe(409);
+    release();
+    expect((await pending).status).toBe(200);
+    expect(((await (await get(mod)).json()) as { busy: unknown }).busy).toBeNull();
+  });
+
+  test("the config lock is released when the runner throws", async () => {
+    const f = fake();
+    f.deps.runner = async () => { throw new Error("boom"); };
+    const svc = makePluginService(f.deps);
+    await expect(svc.act({ action: "enable", id: ID, scope: "user", cwd: null })).rejects.toThrow("boom");
+    expect(await withConfigLock(async () => "free")).toBe("free");
+    expect(svc.busy()).toBeNull();
   });
 
   test("shownCommand is 409 with a terminal hint", async () => {
