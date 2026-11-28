@@ -1,0 +1,21 @@
+{
+  "_provenance": "stdin keys + env verified on claude 2.1.332 (source startup, agent_type manager, no scratchpad_dir because not logged in). source resume|compact|fork and model/context_tokens fields are from docs, UNVERIFIED. additionalContext output is from docs, UNVERIFIED end to end (needs a logged-in run).",
+  "stdin": {
+    "session_id": "{{SESSION_ID}}",
+    "transcript_path": "/PROJ/.claude/projects/-PROJ/{{SESSION_ID}}.jsonl",
+    "cwd": "/PROJ",
+    "agent_type": "manager",
+    "hook_event_name": "SessionStart",
+    "source": "startup"
+  },
+  "stdin_variants": {
+    "compact": { "source": "compact" },
+    "resume": { "source": "resume", "model": "claude-opus-5", "seconds_since_last_response": 5400, "context_tokens": 182340, "prompt_cache_likely_expired": true }
+  },
+  "stdout": {
+    "hookSpecificOutput": {
+      "hookEventName": "SessionStart",
+      "additionalContext": "## Project brain\n### Goal\n- Ship v0.6.1\nFull brain: /HOME/.claude-manager/brain/KEY/brain.md"
+    }
+  }
+}

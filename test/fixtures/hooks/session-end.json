@@ -1,0 +1,12 @@
+{
+  "_provenance": "VERIFIED on claude 2.1.332 in a stream-json chat child (stdin keys, reason other when stdin closes). reason values clear|resume|logout|prompt_input_exit|other are from docs. Budget: SessionEnd hooks share about 1.5 s.",
+  "stdin": {
+    "session_id": "{{SESSION_ID}}",
+    "transcript_path": "/PROJ/.claude/projects/-PROJ/{{SESSION_ID}}.jsonl",
+    "cwd": "/PROJ",
+    "prompt_id": "{{USER_UUID}}",
+    "agent_type": "manager",
+    "hook_event_name": "SessionEnd",
+    "reason": "other"
+  }
+}

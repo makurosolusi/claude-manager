@@ -1,0 +1,24 @@
+{
+  "_provenance": "REAL, claude 2.1.332 not logged in, claude -p --output-format json --json-schema ... (ids redacted). Note exit code 1, subtype still success, is_error true, modelUsage {} (no contextWindow), no structured_output.",
+  "exit_code": 1,
+  "stdout": {
+    "duration_api_ms": 0,
+    "stop_reason": "stop_sequence",
+    "session_id": "{{SESSION_ID}}",
+    "total_cost_usd": 0,
+    "usage": { "input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0 },
+    "modelUsage": {},
+    "permission_denials": [],
+    "terminal_reason": "api_error",
+    "is_error": true,
+    "num_turns": 1,
+    "subtype": "success",
+    "api_error_status": null,
+    "result": "Not logged in · Please run /login",
+    "type": "result",
+    "duration_ms": 105,
+    "uuid": "{{USER_UUID}}",
+    "queued_turn_count": 0,
+    "result_index": 0
+  }
+}

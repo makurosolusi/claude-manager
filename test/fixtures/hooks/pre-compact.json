@@ -1,0 +1,13 @@
+{
+  "_provenance": "UNVERIFIED: documented shape (trigger manual|auto, custom_instructions). Not observed; needs a logged-in run that compacts. Exit 0 stdout becomes compaction instructions; exit 2 blocks.",
+  "stdin": {
+    "session_id": "{{SESSION_ID}}",
+    "transcript_path": "/PROJ/.claude/projects/-PROJ/{{SESSION_ID}}.jsonl",
+    "cwd": "/PROJ",
+    "agent_type": "manager",
+    "hook_event_name": "PreCompact",
+    "trigger": "auto",
+    "custom_instructions": ""
+  },
+  "stdout_text": "Preserve the goal, open tasks, decisions and the current step."
+}

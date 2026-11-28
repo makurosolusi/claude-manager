@@ -1,0 +1,20 @@
+{
+  "_provenance": "UNVERIFIED shape for structured_output (needs a logged-in run). Envelope keys are the real 2.1.332 result keys (see the auth-error run); structured_output, a populated modelUsage and a non-zero cost are synthetic, from the SDK result shape. Fallback: parse JSON from result text if structured_output is absent.",
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "result": "{\"ops\":[{\"section\":\"Decisions\",\"op\":\"add\",\"text\":\"Use Bun test\",\"why\":\"already the runner\"}]}",
+  "structured_output": {
+    "ops": [{ "section": "Decisions", "op": "add", "text": "Use Bun test", "why": "already the runner" }]
+  },
+  "session_id": "{{SESSION_ID}}",
+  "total_cost_usd": 0.0021,
+  "num_turns": 2,
+  "terminal_reason": "completed",
+  "stop_reason": "end_turn",
+  "usage": { "input_tokens": 1800, "output_tokens": 120, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0 },
+  "modelUsage": {
+    "claude-haiku-5-5": { "inputTokens": 1800, "outputTokens": 120, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "costUSD": 0.0021, "contextWindow": 200000 }
+  },
+  "permission_denials": []
+}

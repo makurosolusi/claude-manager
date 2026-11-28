@@ -1,0 +1,13 @@
+{
+  "_provenance": "UNVERIFIED: documented shape. last_assistant_message is documented (hooks should prefer it over the transcript). stop_hook_active is from memory of the docs, not seen in the fetched excerpt.",
+  "stdin": {
+    "session_id": "{{SESSION_ID}}",
+    "transcript_path": "/PROJ/.claude/projects/-PROJ/{{SESSION_ID}}.jsonl",
+    "cwd": "/PROJ",
+    "permission_mode": "default",
+    "agent_type": "manager",
+    "hook_event_name": "Stop",
+    "stop_hook_active": false,
+    "last_assistant_message": "Done. BRAIN-UPDATE block follows."
+  }
+}
