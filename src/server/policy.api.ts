@@ -13,7 +13,7 @@ import { currentEtag } from "../policy/policy.apply.ts";
 import { canApplyHook, hookSource } from "../policy/policy.hook.ts";
 import { effectivePolicy } from "../policy/policy.effective.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
-import type { HookGroup } from "../install/settings.lists.ts";
+import type { HookGroup } from "../install/settings.hooks.ts";
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
 import type { AuditResponse, PolicyResponse, PolicyStatus } from "./policy.types.ts";

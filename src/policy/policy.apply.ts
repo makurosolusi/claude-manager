@@ -1,14 +1,16 @@
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { checkPolicy } from "../commands/doctor.policy.ts";
 import { type ConfigBuild, StaleConfigError, withConfigLock } from "../config/config.apply.ts";
 import { type Config, configPath, loadConfig } from "../config/config.store.ts";
 import { backupPath, loadManifest, type Manifest, type PolicyRecord, saveManifest } from "../install/install.manifest.ts";
 import { parseSettings, readText, resolveTarget } from "../install/install.target.ts";
 import { getKey, type Settings } from "../install/settings.merge.ts";
+import type { HookGroup } from "../install/settings.hooks.ts";
 import {
-  applyPolicySettings, type HookGroup, type ListChange, planPolicy, type PolicyDesired, policySettingsPath, type PolicySettingsRecord,
+  applyPolicySettings, type ListChange, planPolicy, type PolicyDesired, policySettingsPath, type PolicySettingsRecord,
   revertPolicySettings,
 } from "../install/settings.lists.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
@@ -16,7 +18,8 @@ import { effectivePolicy } from "./policy.effective.ts";
 import { policySnapshotPath } from "./policy.paths.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
-import { assertPolicy } from "./policy.service.ts";
+import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
+import { assertPolicy, clearSleep, conflict, setSleep } from "./policy.service.ts";
 import type { PolicyRow, PolicySnapshot } from "./policy.types.ts";
 
 /** One planned settings change in one file (§5 `SettingsChange`). */
@@ -95,8 +98,10 @@ function adoptEditedHook(settings: Settings, prior: PolicySettingsRecord | undef
   if (!prior || !group || !Array.isArray(groups) || groups.some((g) => Bun.deepEquals(g, group))) return prior;
   const ours = group.hooks?.[0];
   const hooksOf = (g: unknown) => (Array.isArray((g as HookGroup)?.hooks) ? (g as HookGroup).hooks : []);
-  const edited = groups.find((g) => hooksOf(g).some((h) => h?.command === ours?.command && Bun.deepEquals(h?.args, ours?.args)))
-    ?? groups.find((g) => hooksOf(g).some(isPolicyHandler));
+  // Only `… hook pre-tool-use` groups qualify, so a sleep group (`hook sleep`) is never adopted as the main group.
+  const candidates = groups.filter((g) => hooksOf(g).some(isPolicyHandler));
+  const edited = candidates.find((g) => hooksOf(g).some((h) => h?.command === ours?.command && Bun.deepEquals(h?.args, ours?.args)))
+    ?? candidates[0];
   return edited ? { ...prior, hook: { group: edited } } : prior;
 }
 
@@ -212,4 +217,43 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     const etag = await currentEtag(next, manifest);
     return { config: next, plan: { ...plan, changes, etag }, etag };
   });
+}
+
+/** 409 unless the stored policy is enforced: no managed-settings block, no drift (spec PLAN/09 §2.3; same inputs as the API status). */
+async function assertEnforced(config: Config, manifest: Manifest, managed: string[]): Promise<void> {
+  for (const path of managed.filter((p) => existsSync(p))) {
+    const keys = blockingKeys(parseSettings(await readText(path), path));
+    if (keys.length) conflict(`Blocked by your organization's managed settings (${path} sets ${keys.join(", ")}): ask your administrator`);
+  }
+  const fix = 'Run "claude-manager policy enable"';
+  if (!manifest.policy) conflict(`policy is not enforced: policy is on in config.json but was never written to settings. ${fix}`);
+  const failed = (await checkPolicy(config, manifest.policy, { managed: [] })).find((c) => c.ok === false);
+  if (failed) conflict(`policy is not enforced: ${failed.label}. ${fix}`);
+}
+
+/** 400 unless `dir` is an absolute path holding `.git` (a dir, or a worktree's file); returns its realpath. */
+function gitRootOf(dir: string): string {
+  if (!isAbsolute(dir) || !existsSync(join(dir, ".git"))) throw new CliError(`${dir} is not a git root: sleep mode covers one repository, given by its root`);
+  return realpathSync(dir);
+}
+
+export interface SleepOnInput { until?: string; maxContinues?: number; projectDir: string }
+type SleepWriteOpts = PolicyWriteOpts & { expectedEtag?: string; now?: Date; /** test-only override */ managed?: string[] };
+
+/** Starts sleep mode through `applyPolicy` (lock, etag, rollback): preconditions 409, bad input 400. */
+export function sleepOn(input: SleepOnInput, opts: SleepWriteOpts = {}): Promise<PolicyApplyResult> {
+  const now = opts.now ?? new Date();
+  return applyPolicy(async (config, manifest) => {
+    if (config.policy?.enabled) await assertEnforced(config, manifest, opts.managed ?? managedSettingsPaths());
+    return setSleep(config, { ...input, projectDir: gitRootOf(input.projectDir) }, now);
+  }, opts);
+}
+
+/** Ends sleep mode (also after `until`) through `applyPolicy`; 409 when no sleep is set. */
+export function sleepOff(opts: SleepWriteOpts = {}): Promise<PolicyApplyResult> {
+  const now = opts.now ?? new Date();
+  return applyPolicy((config) => {
+    if (!config.policy?.sleep) conflict('sleep mode is not on. Start it with "claude-manager sleep on"');
+    return clearSleep(config, "off", now);
+  }, opts);
 }
