@@ -1,0 +1,47 @@
+/**
+ * Approval transport adapter: `--permission-prompt-tool stdio` (manager decision, v0.6.0 §6).
+ * The CLI asks with a stdout `control_request` of subtype `can_use_tool`; the host answers on stdin with a
+ * `control_response`. Everything that knows this wire shape lives here, so an MCP relay (§6.1) can replace it
+ * if a logged-in F5 run disproves the stdio path. Shapes follow the Agent SDK protocol; not yet observed live (spike F5).
+ */
+
+/** CLI flags that route permission prompts to the host over stdio. */
+export const PERMISSION_ARGV = ["--permission-prompt-tool", "stdio"] as const;
+
+/** One pending tool approval, as the host sees it. */
+export interface PermissionRequest {
+  requestId: string;
+  toolName: string;
+  input: Record<string, unknown>;
+  toolUseId: string | null;
+  agentId: string | null;
+}
+
+/** The owner's answer. An allow without `updatedInput` is sent with the original input (the CLI requires one). */
+export type PermissionResult =
+  | { behavior: "allow"; updatedInput?: Record<string, unknown> }
+  | { behavior: "deny"; message: string };
+
+type Json = Record<string, any>;
+
+/** Returns the request when `msg` is a `can_use_tool` control_request, else null. */
+export function parsePermissionRequest(msg: Json): PermissionRequest | null {
+  if (msg.type !== "control_request" || msg.request?.subtype !== "can_use_tool") return null;
+  const r = msg.request;
+  return {
+    requestId: String(msg.request_id ?? ""),
+    toolName: String(r.tool_name ?? ""),
+    input: r.input && typeof r.input === "object" ? r.input : {},
+    toolUseId: typeof r.tool_use_id === "string" ? r.tool_use_id : null,
+    agentId: typeof r.agent_id === "string" ? r.agent_id : null,
+  };
+}
+
+/** The stdin line that answers `req` with `result`. */
+export function permissionResponse(req: PermissionRequest, result: PermissionResult): Json {
+  const response =
+    result.behavior === "allow"
+      ? { behavior: "allow", updatedInput: result.updatedInput ?? req.input }
+      : { behavior: "deny", message: result.message };
+  return { type: "control_response", response: { subtype: "success", request_id: req.requestId, response } };
+}

@@ -1,0 +1,201 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { chatArgv, CHAT_BASE_ARGV } from "../src/host/chat.argv.ts";
+import { mapLine, newMapState, TOOL_RESULT_PREVIEW_MAX, type UiEvent } from "../src/host/chat.events.ts";
+import { parsePermissionRequest, permissionResponse } from "../src/host/chat.permission.ts";
+import { Ring } from "../src/host/chat.ring.ts";
+
+const FIXTURES = join(import.meta.dir, "fixtures", "stream-json");
+const SID = "11111111-2222-4333-8444-555555555555"; // test-only
+
+async function fixtureLines(name: string): Promise<unknown[]> {
+  const text = await Bun.file(join(FIXTURES, `${name}.jsonl`)).text();
+  return text
+    .trim()
+    .split("\n")
+    .map((l) => l.replaceAll("{{SESSION_ID}}", SID).replaceAll("{{USER_UUID}}", "u-1").replaceAll("{{REQUEST_ID}}", "r-1"))
+    .map((l) => JSON.parse(l))
+    .filter((m) => !("__cue" in m));
+}
+
+const TURN = ["lifecycle", "lifecycle", "meta", "-", "user"];
+const STREAMED = ["-", "-", "delta", "delta", "-", "-", "message", "turn_end"];
+const EXPECTED: Record<string, string[]> = {
+  "multi-turn": [...TURN, ...STREAMED, ...TURN, ...STREAMED],
+  interrupt: [...TURN, "message", "-", "tool_result", "notice", "turn_end"],
+  "permission-allow": [...TURN, "message", "-", "tool_result", "-", "-", "delta", "-", "-", "message", "turn_end"],
+  "permission-deny": [...TURN, "message", "-", "tool_result", "message", "turn_end"],
+  "ask-user": [...TURN, "message", "-", "tool_result", "message", "turn_end"],
+  "resume-missing": ["turn_end"],
+  crash: [...TURN, "-", "-", "delta", "delta"],
+};
+
+async function mapFixture(name: string) {
+  const st = newMapState();
+  const events = (await fixtureLines(name)).map((l) => mapLine(l, st));
+  return { st, events, types: events.map((e): string => e?.type ?? "-") };
+}
+
+describe("mapLine on every fixture line", () => {
+  for (const [name, types] of Object.entries(EXPECTED)) {
+    test(name, async () => {
+      const r = await mapFixture(name);
+      expect(r.types).toEqual(types);
+      expect(r.st.unknown).toBe(0);
+    });
+  }
+
+  test("multi-turn values: meta, replayed user, deltas tagged with the stream message id, turn_end", async () => {
+    const { events } = await mapFixture("multi-turn");
+    const meta = events.find((e) => e?.type === "meta");
+    expect(meta).toMatchObject({ sessionId: SID, model: "claude-haiku-5-5", toolsCount: 7, cwd: "/PROJ", unknown: 0 });
+    expect(meta?.type === "meta" && meta.capabilities).toContain("interrupt_receipt_v1");
+    expect(events.find((e) => e?.type === "user")).toEqual({ type: "user", uuid: "u-1", text: "the codeword is PELICAN" });
+    expect(events.filter((e) => e?.type === "delta")).toEqual([
+      { type: "delta", msgId: "msg_1", kind: "text", text: "Got" },
+      { type: "delta", msgId: "msg_1", kind: "text", text: " it." },
+      { type: "delta", msgId: "msg_2", kind: "text", text: "PELI" },
+      { type: "delta", msgId: "msg_2", kind: "text", text: "CAN" },
+    ]);
+    expect(events.find((e) => e?.type === "lifecycle")).toEqual({ type: "lifecycle", commandUuid: "u-1", state: "queued" });
+    expect(events.filter((e) => e?.type === "turn_end").at(-1)).toEqual({
+      type: "turn_end", subtype: "success", isError: false, costUsd: 0.0023, durationMs: 900, terminalReason: "completed", userMessageUuid: "u-1",
+    });
+  });
+
+  test("interrupt values: tool_use row, errored tool_result, notice, interrupted turn_end", async () => {
+    const { events } = await mapFixture("interrupt");
+    expect(events.find((e) => e?.type === "message")).toMatchObject({ msgId: "msg_1", text: "", toolUses: [{ id: "toolu_1", name: "Bash", input: { command: "sleep 60" } }] });
+    expect(events.find((e) => e?.type === "tool_result")).toEqual({ type: "tool_result", toolUseId: "toolu_1", isError: true, preview: "Interrupted by user" });
+    expect(events.find((e) => e?.type === "notice")).toEqual({ type: "notice", text: "[Request interrupted by user]" });
+    expect(events.at(-1)).toMatchObject({ type: "turn_end", isError: true, terminalReason: "interrupted" });
+  });
+
+  test("resume-missing maps to an errored turn_end with no terminal reason", async () => {
+    const { events } = await mapFixture("resume-missing");
+    expect(events[0]).toMatchObject({ type: "turn_end", subtype: "error_during_execution", isError: true, costUsd: 0, terminalReason: null, userMessageUuid: null });
+  });
+});
+
+describe("mapLine on synthetic lines", () => {
+  test("worker, retry, denied, thinking delta, api error, long tool_result preview", () => {
+    const st = newMapState();
+    expect(mapLine({ type: "assistant", parent_tool_use_id: "toolu_9", message: { content: [] } }, st)).toEqual({ type: "worker", parentToolUseId: "toolu_9", kind: "assistant" });
+    expect(mapLine({ type: "system", subtype: "api_retry", attempt: 2, max_retries: 10, retry_delay_ms: 500, error: "overloaded" }, st)).toEqual({
+      type: "retry", attempt: 2, max: 10, delayMs: 500, error: "overloaded",
+    });
+    expect(mapLine({ type: "system", subtype: "permission_denied", tool_name: "Bash" }, st)).toEqual({ type: "denied", tool: "Bash" });
+    mapLine({ type: "stream_event", event: { type: "message_start", message: { id: "m9" } } }, st);
+    expect(mapLine({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "hm" } } }, st)).toEqual({
+      type: "delta", msgId: "m9", kind: "thinking", text: "hm",
+    });
+    expect(mapLine({ type: "assistant", error: "authentication_failed", message: { id: "x", content: [{ type: "text", text: "Not logged in" }] } }, st)).toMatchObject({
+      type: "message", text: "Not logged in", error: "authentication_failed",
+    });
+    const long = mapLine({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t", content: [{ type: "text", text: "x".repeat(5000) }] }] } }, st);
+    expect(long?.type === "tool_result" && long.preview.length).toBe(TOOL_RESULT_PREVIEW_MAX + 1);
+    expect(st.unknown).toBe(0);
+  });
+
+  test("unknown types and odd input are counted, return null, never throw", () => {
+    const st = newMapState();
+    for (const odd of [null, 42, "x", [], {}, { type: "keep_alive" }, { type: "system", subtype: "brand_new" }, { type: "stream_event" }, { type: "assistant", message: null }]) {
+      expect(() => mapLine(odd, st)).not.toThrow();
+    }
+    expect(st.unknown).toBe(7); // the two stream_event/assistant shapes are known types
+    expect(mapLine({ type: "system", subtype: "init" }, st)).toMatchObject({ type: "meta", unknown: 7, toolsCount: 0, capabilities: [] });
+  });
+});
+
+const delta = (msgId: string, text: string, kind: "text" | "thinking" = "text"): UiEvent => ({ type: "delta", msgId, kind, text });
+const notice = (text: string): UiEvent => ({ type: "notice", text });
+
+describe("Ring", () => {
+  test("merges consecutive deltas of one message and kind only", () => {
+    const r = new Ring();
+    for (const e of [delta("m1", "a"), delta("m1", "b"), delta("m1", "t", "thinking"), delta("m1", "c"), notice("n"), delta("m1", "d"), delta("m2", "e")]) r.push(e);
+    expect(r.snapshot().map((e) => (e.type === "delta" ? e.text : "|"))).toEqual(["ab", "t", "c", "|", "d", "e"]);
+  });
+
+  test("merging doesn't mutate the pushed event or an earlier snapshot", () => {
+    const r = new Ring();
+    const first = delta("m1", "a");
+    r.push(first);
+    const before = r.snapshot();
+    r.push(delta("m1", "b"));
+    expect(first).toEqual(delta("m1", "a"));
+    expect(before).toEqual([delta("m1", "a")]);
+    expect(r.snapshot()).toEqual([delta("m1", "ab")]);
+  });
+
+  test("event cap drops the oldest", () => {
+    const r = new Ring(3);
+    for (let i = 0; i < 7; i++) r.push(notice(`n${i}`));
+    expect(r.snapshot()).toEqual([notice("n4"), notice("n5"), notice("n6")]);
+  });
+
+  test("byte cap drops the oldest, counts merged text, and keeps at least the newest", () => {
+    const r = new Ring(2000, 200);
+    for (let i = 0; i < 10; i++) r.push(notice(`${i}`.padEnd(40, "x")));
+    expect(r.size).toBeLessThanOrEqual(200);
+    expect(r.snapshot().at(-1)).toEqual(notice("9".padEnd(40, "x")));
+    for (let i = 0; i < 10; i++) r.push(delta("m1", "y".repeat(30)));
+    expect(r.snapshot()).toHaveLength(1);
+    expect(r.size).toBe(JSON.stringify(r.snapshot()[0]).length);
+  });
+
+  test("the default caps are 2,000 events and 2 MiB", () => {
+    const r = new Ring();
+    for (let i = 0; i < 2100; i++) r.push(notice(String(i)));
+    expect(r.snapshot()).toHaveLength(2000);
+    for (let i = 0; i < 40; i++) r.push(notice("z".repeat(100_000)));
+    expect(r.size).toBeLessThanOrEqual(2 * 1024 * 1024);
+  });
+
+  test("a started lifecycle begins a new turn; openToolCalls lists calls without a result", () => {
+    const r = new Ring();
+    const tool = (id: string): UiEvent => ({ type: "message", msgId: "m", text: "", toolUses: [{ id, name: "Bash", input: {} }] });
+    r.push(tool("t0"));
+    r.push({ type: "lifecycle", commandUuid: "u", state: "queued" });
+    expect(r.snapshot()).toHaveLength(2);
+    r.push({ type: "lifecycle", commandUuid: "u", state: "started" });
+    expect(r.snapshot()).toHaveLength(1);
+    r.push(tool("t1"));
+    r.push(tool("t2"));
+    r.push({ type: "tool_result", toolUseId: "t1", isError: false, preview: "" });
+    expect(r.openToolCalls().map((t) => t.id)).toEqual(["t2"]);
+  });
+});
+
+describe("chatArgv", () => {
+  test("new: base flags, session id, stdio permission tool, options in order", () => {
+    expect(chatArgv({ id: SID, mode: "new", agent: "manager", model: "opus", mcpConfig: "{}", settingsJson: "{\"hooks\":{}}", addDirs: ["/b1", "/b2"] })).toEqual([
+      ...CHAT_BASE_ARGV, "--session-id", SID, "--agent", "manager", "--model", "opus", "--mcp-config", "{}",
+      "--permission-prompt-tool", "stdio", "--settings", "{\"hooks\":{}}", "--add-dir", "/b1", "--add-dir", "/b2",
+    ]);
+  });
+
+  test("resume and fork", () => {
+    expect(chatArgv({ id: SID, mode: "resume" })).toEqual([...CHAT_BASE_ARGV, "--resume", SID, "--permission-prompt-tool", "stdio"]);
+    expect(chatArgv({ id: SID, mode: "fork" })).toEqual([...CHAT_BASE_ARGV, "--resume", SID, "--fork-session", "--permission-prompt-tool", "stdio"]);
+  });
+});
+
+describe("permission adapter", () => {
+  const raw = { type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, tool_use_id: "toolu_1", agent_id: "a1" } };
+
+  test("parses can_use_tool only", () => {
+    expect(parsePermissionRequest(raw)).toEqual({ requestId: "p1", toolName: "Bash", input: { command: "ls" }, toolUseId: "toolu_1", agentId: "a1" });
+    expect(parsePermissionRequest({ type: "control_request", request_id: "i", request: { subtype: "interrupt" } })).toBeNull();
+    expect(parsePermissionRequest({ type: "assistant" })).toBeNull();
+  });
+
+  test("allow always carries updatedInput; deny carries the message", () => {
+    const req = parsePermissionRequest(raw)!;
+    expect(permissionResponse(req, { behavior: "allow" })).toEqual({
+      type: "control_response", response: { subtype: "success", request_id: "p1", response: { behavior: "allow", updatedInput: { command: "ls" } } },
+    });
+    expect(permissionResponse(req, { behavior: "allow", updatedInput: { command: "pwd" } }).response.response.updatedInput).toEqual({ command: "pwd" });
+    expect(permissionResponse(req, { behavior: "deny", message: "no" }).response.response).toEqual({ behavior: "deny", message: "no" });
+  });
+});

@@ -1,0 +1,202 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { chatArgv } from "../src/host/chat.argv.ts";
+import type { UiEvent } from "../src/host/chat.events.ts";
+import type { PermissionRequest } from "../src/host/chat.permission.ts";
+import { ChatProcess, classifyExit, createLineSplitter, type ChatTimeouts } from "../src/host/chat.process.ts";
+
+const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
+const SID = "11111111-2222-4333-8444-555555555555"; // test-only
+
+/** Spawns fake-claude as the chat child, collecting events and permission requests. */
+function start(fixture: string, mode: "new" | "resume" = "new", env: Record<string, string> = {}, timeouts?: Partial<ChatTimeouts>) {
+  const cp = ChatProcess.spawn(["bun", FAKE, ...chatArgv({ id: SID, mode })], {
+    cwd: import.meta.dir,
+    env: { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: fixture, ...env },
+    timeouts,
+  });
+  const events: UiEvent[] = [];
+  const perms: PermissionRequest[] = [];
+  cp.onEvent((e) => events.push(e));
+  cp.onPermission((r) => perms.push(r));
+  const until = async <T>(get: () => T | undefined, what: string, ms = 5000): Promise<T> => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const v = get();
+      if (v !== undefined) return v;
+      if (Date.now() > deadline) throw new Error(`${fixture}: no ${what} within ${ms} ms; events ${events.map((e) => e.type).join(",")}`);
+      await Bun.sleep(10);
+    }
+  };
+  const turnEnd = (uuid: string) => until(() => events.find((e) => e.type === "turn_end" && e.userMessageUuid === uuid), `turn_end for ${uuid}`);
+  return { cp, events, perms, until, turnEnd };
+}
+
+describe("createLineSplitter", () => {
+  test("joins lines split across chunks and multi-byte characters, skips blanks, flushes the tail", () => {
+    const out: string[] = [];
+    const s = createLineSplitter((l) => out.push(l));
+    const bytes = new TextEncoder().encode('{"a":"é"}\n\n{"b":1}\n{"c":"日本"}');
+    s.push(new Uint8Array()); // an empty chunk is harmless
+    let prev = 0;
+    for (const cut of [3, 7, 9, 14, 22, 27, 30, bytes.length]) {
+      s.push(bytes.slice(prev, cut));
+      prev = cut;
+    }
+    expect(out).toEqual(['{"a":"é"}', '{"b":1}']);
+    s.end();
+    expect(out).toEqual(['{"a":"é"}', '{"b":1}', '{"c":"日本"}']);
+  });
+});
+
+describe("classifyExit", () => {
+  const f = { stopping: false, interruptSignalled: false };
+  test("markers, then stop, then interrupt, then the code", () => {
+    expect(classifyExit(1, "No conversation found with session ID: x\n", { ...f, stopping: true })).toBe("missing-transcript");
+    expect(classifyExit(1, "Error: That session is running in the background (4b0cf840).", f)).toBe("bg-session");
+    expect(classifyExit(null, "", { stopping: true, interruptSignalled: true })).toBe("stopped");
+    expect(classifyExit(null, "", { ...f, interruptSignalled: true })).toBe("interrupted");
+    expect(classifyExit(0, "", f)).toBe("ok");
+    expect(classifyExit(1, "boom", f)).toBe("crash");
+  });
+});
+
+describe("ChatProcess with fake-claude", () => {
+  test("multi-turn in one process; idle stop exits fast as stopped; ring holds the last turn", async () => {
+    const t = start("multi-turn");
+    t.cp.send("the codeword is PELICAN", "u-1"); // no wait for init (the CLI emits it only after this)
+    await t.turnEnd("u-1");
+    t.cp.send("what is the codeword?", "u-2");
+    const end = await t.turnEnd("u-2");
+    expect(end).toMatchObject({ subtype: "success", costUsd: 0.0023 });
+    expect(t.events.filter((e) => e.type === "meta")).toHaveLength(2);
+    expect(t.events.find((e) => e.type === "meta")).toMatchObject({ sessionId: SID });
+    const ring = t.cp.ring.snapshot();
+    expect(ring[0]).toMatchObject({ type: "lifecycle", state: "started" });
+    expect(ring.filter((e) => e.type === "delta")).toEqual([{ type: "delta", msgId: "msg_2", kind: "text", text: "PELICAN" }]);
+    let onExitArgs: unknown[] = [];
+    t.cp.onExit((...a) => (onExitArgs = a));
+    const began = Date.now();
+    const exit = await t.cp.stop();
+    expect(Date.now() - began).toBeLessThan(2000);
+    expect(exit).toEqual({ code: 0, signal: null, reason: "stopped", stderrTail: "" });
+    expect(onExitArgs).toEqual([exit, []]);
+    expect(await t.cp.stop()).toBe(exit); // idempotent
+    expect(() => t.cp.send("late", "u-3")).toThrow("stdin is closed");
+  });
+
+  test("interrupt: control message acked, turn ends interrupted, process stays alive", async () => {
+    const t = start("interrupt");
+    t.cp.send("run sleep 60", "u-1");
+    await t.until(() => t.events.find((e) => e.type === "message"), "tool_use message");
+    expect(t.cp.ring.openToolCalls().map((c) => c.id)).toEqual(["toolu_1"]);
+    expect(await t.cp.interrupt()).toBe("ack");
+    expect(await t.turnEnd("u-1")).toMatchObject({ terminalReason: "interrupted", isError: true });
+    expect(t.cp.ring.openToolCalls()).toEqual([]);
+    expect((await t.cp.stop()).reason).toBe("stopped");
+  });
+
+  test("permission allow: request surfaced, answered with the original input, turn completes", async () => {
+    const t = start("permission-allow");
+    t.cp.send("run git status", "u-1");
+    const req = await t.until(() => t.perms[0], "permission request");
+    expect(req).toEqual({ requestId: "p1", toolName: "Bash", input: { command: "git status", description: "Show status" }, toolUseId: "toolu_1", agentId: null });
+    expect(t.cp.pendingPermissions()).toEqual([req]);
+    expect(t.cp.answerPermission("p1", { behavior: "allow" })).toBe(true);
+    expect(t.cp.answerPermission("p1", { behavior: "allow" })).toBe(false); // first answer wins
+    expect(await t.turnEnd("u-1")).toMatchObject({ subtype: "success" });
+    expect(t.events.some((e) => e.type === "tool_result" && !e.isError)).toBe(true);
+    expect((await t.cp.stop()).code).toBe(0); // the fake exits 2 on a wrong behavior
+  });
+
+  test("permission deny: the turn continues and records the denial", async () => {
+    const t = start("permission-deny");
+    t.cp.send("run git status", "u-1");
+    const req = await t.until(() => t.perms[0], "permission request");
+    expect(t.cp.answerPermission(req.requestId, { behavior: "deny", message: "Denied by owner" })).toBe(true);
+    await t.turnEnd("u-1");
+    expect(t.events.find((e) => e.type === "tool_result")).toMatchObject({ isError: true, preview: "Denied by owner" });
+    expect((await t.cp.stop()).code).toBe(0);
+  });
+
+  test("crash mid-turn: reason crash with the stderr tail", async () => {
+    const t = start("crash");
+    t.cp.send("write a long essay", "u-1");
+    const exit = await t.cp.exited;
+    expect(exit).toEqual({ code: 1, signal: null, reason: "crash", stderrTail: "Error: simulated crash mid-turn\n" });
+    expect(t.events.filter((e) => e.type === "delta")).toHaveLength(2);
+  });
+
+  test("crash with a tool call open: onExit gets the open calls", async () => {
+    const t = start("permission-allow", "new", { FAKE_CLAUDE_CRASH_AFTER: "6" }); // 6th line = the tool_use assistant
+    const got = new Promise<unknown[]>((r) => t.cp.onExit((exit, open) => r([exit.reason, open.map((c) => c.id)])));
+    t.cp.send("run git status", "u-1");
+    expect(await got).toEqual(["crash", ["toolu_1"]]);
+  });
+
+  test("resume of a missing transcript: typed reason, no stdin needed", async () => {
+    const t = start("resume-missing", "resume");
+    const exit = await t.cp.exited;
+    expect(exit.reason).toBe("missing-transcript");
+    expect(exit.code).toBe(1);
+    expect(exit.stderrTail).toBe(`No conversation found with session ID: ${SID}\n`);
+    expect(t.events).toEqual([expect.objectContaining({ type: "turn_end", isError: true })]);
+    expect(await t.cp.interrupt()).toBe("exited");
+  });
+
+  test("onExit registered after the exit still fires", async () => {
+    const t = start("resume-missing", "resume");
+    await t.cp.exited;
+    const reason = await new Promise((r) => t.cp.onExit((e) => r(e.reason)));
+    expect(reason).toBe("missing-transcript");
+  });
+});
+
+describe("ChatProcess stop escalation", () => {
+  // The fake always exits on stdin EOF, so a stand-in that ignores EOF (and optionally SIGINT) drives escalation.
+  const stubborn = (ignoreSigint: boolean) =>
+    ChatProcess.spawn(["bun", "-e", `${ignoreSigint ? "process.on('SIGINT', () => {});" : ""} setInterval(() => {}, 1000);`], {
+      cwd: import.meta.dir,
+      env: { PATH: process.env.PATH ?? "" },
+      timeouts: { sigintAfterMs: 150, sigtermAfterMs: 150 },
+    });
+
+  test("stdin close ignored: SIGINT after sigintAfterMs", async () => {
+    const cp = stubborn(false);
+    await Bun.sleep(300); // let bun install its handlers
+    const began = Date.now();
+    const exit = await cp.stop();
+    const took = Date.now() - began;
+    expect(exit).toMatchObject({ signal: "SIGINT", reason: "stopped", code: null });
+    expect(took).toBeGreaterThanOrEqual(140);
+    expect(took).toBeLessThan(290);
+  });
+
+  test("SIGINT ignored too: SIGTERM after sigtermAfterMs more", async () => {
+    const cp = stubborn(true);
+    await Bun.sleep(300);
+    const began = Date.now();
+    const exit = await cp.stop();
+    const took = Date.now() - began;
+    expect(exit).toMatchObject({ signal: "SIGTERM", reason: "stopped" });
+    expect(took).toBeGreaterThanOrEqual(290);
+    expect(took).toBeLessThan(1000);
+  });
+
+  test("interrupt without an ack falls back to SIGINT; the exit reads interrupted", async () => {
+    const cp = ChatProcess.spawn(["bun", "-e", "setInterval(() => {}, 1000);"], {
+      cwd: import.meta.dir,
+      env: { PATH: process.env.PATH ?? "" },
+      timeouts: { interruptAckMs: 100 },
+    });
+    await Bun.sleep(300);
+    expect(await cp.interrupt()).toBe("signal");
+    expect(await cp.exited).toMatchObject({ signal: "SIGINT", reason: "interrupted" });
+  });
+
+  test("send rejects a message over 32 KiB", async () => {
+    const t = start("multi-turn");
+    expect(() => t.cp.send("x".repeat(32 * 1024 + 1), "u-big")).toThrow("limit is 32768");
+    await t.cp.stop();
+  });
+});
