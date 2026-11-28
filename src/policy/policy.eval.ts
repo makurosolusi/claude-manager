@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { bashCap, isHostControl, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
+import { insideScratch, scratchRoot } from "./policy.scratch.ts";
 import { absDir, isShadowed } from "./policy.shadow.ts";
 import { applySleep, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isCellAllowed, isDecision, MAIN_ROW, OWNER_ONLY_TOKENS, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
@@ -185,7 +186,12 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   // `read` is scoped too (§2.4: it only matters inside), else read allow would auto-approve ~/.npmrc or ~/.netrc.
   // Any `..` segment drops allow: lexical and kernel resolution disagree after a symlink (`lnk/../.zshrc`).
   const scoped = cap === "edit" || cap === "read";
-  if (scoped && decision === "allow" && (paths.some((p) => DOTDOT_RE.test(p)) || !insideProject(target, scopeRoot(snapshot, env, cwd, fs), cap))) {
+  // Claude Code's own session scratchpad: allow unless the cell says deny (the secret floor above already ran).
+  const dotdot = paths.some((p) => DOTDOT_RE.test(p));
+  if (scoped && paths.length && !dotdot && decision !== "deny" && insideScratch(resolved, scratchRoot(input, env, fs))) {
+    decision = "allow";
+    rule = "scratchpad";
+  } else if (scoped && decision === "allow" && (dotdot || !insideProject(target, scopeRoot(snapshot, env, cwd, fs), cap))) {
     decision = "default";
     rule = "outside-project";
   }

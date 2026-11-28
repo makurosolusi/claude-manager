@@ -1,7 +1,9 @@
 import { SHELL_META_RE, TEST_COMMAND_MAX_CHARS } from "./policy.presets.ts";
+import { stripCommitMessages } from "./policy.bash.commit.ts";
 import type { Capability } from "./policy.types.ts";
 
-// Bash command text heuristics for the hook (§3 steps 1, 2, 4, §10). Hook fast path: no imports beyond presets.
+// Bash command text heuristics for the hook (§3 steps 1, 2, 4, §10). Hook fast path: no imports beyond presets and the
+// commit-message stripper (the owner-only and host-control scans skip literal `git commit -m` text).
 // ponytail: text heuristics, not a sandbox. Odd quoting is normalised by `unquote` first. A secret name counts after a
 // path/argument boundary (`@.env`, `HEAD:.env`, `=.env`) and before any word end (`.env-prod`, `.env~`, `.env.local`).
 // `x.env` counts as a whole segment only (`my.env.d.ts` passes); `process.env`, `import.meta.env`, `bun.env` and
@@ -44,7 +46,7 @@ const tail = (w: string) => w.slice(w.lastIndexOf("-") + 1);
 
 /** §3 step 2: an owner-only word anywhere (stricter than "after git/npm/…"), or `rm` with a recursive flag. */
 export function isOwnerOnly(cmd: string, tokens: Set<string>): boolean {
-  const ws = words(cmd);
+  const ws = words(stripCommitMessages(cmd));
   if (ws.some((w) => tokens.has(w) || tokens.has(tail(w)))) return true;
   if (ws.includes("gh") && ws.some((w) => GH_REMOTE_SUBCOMMANDS.includes(w))) return true;
   if (ws.includes("npm") && ws.some((w) => NPM_ABBREV.some(([full, min]) => w.length >= min && full.startsWith(w)))) return true;
@@ -60,7 +62,7 @@ const HOST_CLI_RE = new RegExp(String.raw`(?:^|[\s;&|(/])claude-manager\s+(?:-\S
 
 /** Text that talks to the host socket, or a `claude-manager host|run|devices|policy|sleep` call: owner-only like a push. */
 export function isHostControl(cmd: string): boolean {
-  const flat = unquote(cmd).toLowerCase();
+  const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
   return HOST_SOCK_RE.test(flat) || HOST_CLI_RE.test(flat);
 }
 
