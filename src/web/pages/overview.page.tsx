@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { PageProps } from "@/lib/page.props.ts";
 import { OverviewError } from "@/components/overview.error.tsx";
+import { ProcessesCard } from "@/components/overview.processes.tsx";
 import { PolicyBannerHost } from "@/components/policy.banner.tsx";
 import { ModelDot } from "@/components/model.badge.tsx";
 import { NAV_ICON, KPI_ICON } from "@/lib/icon.map.ts";
@@ -126,6 +127,7 @@ export function OverviewPage({ since, range, dataVersion, tiers }: PageProps) {
         <KpiCard icon={KPI_ICON.sessions} label="Sessions" value={kpi(fmtInt(d?.total.sessions ?? 0))} delta={delta(deltas?.sessions, "pct")} />
         <KpiCard icon={KPI_ICON.cache} tone={d ? cacheLevel(cacheHitRate(d.total)) : undefined} label="Cache hit rate" value={kpi(d ? fmtPct(cacheHitRate(d.total)) : "")} delta={delta(deltas?.cacheHit, "pt")} />
       </div>
+      <ProcessesCard tick={tick} />
       <Panel title="Cost per day (est.)" action={chart && <CostLegend series={chart.series} />}>
         {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} /> : <Skeleton className="h-56 w-full" />}
       </Panel>
