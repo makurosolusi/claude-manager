@@ -3,6 +3,10 @@ import { isAgentsPath, routeAgents } from "./agents.api.ts";
 import { isAgentsWriteRoute, routeAgentsWrite } from "./agents.write.api.ts";
 import { isApprovalsPath, isApprovalsWriteRoute, routeApprovalsRead, routeApprovalsWrite } from "./approvals.api.ts";
 import { brainModule } from "./brain.api.ts";
+import { claudeExtModule } from "./claude.ext.api.ts";
+import { claudeMemoryModule } from "./claude.memory.api.ts";
+import { claudePluginsModule } from "./claude.plugins.api.ts";
+import { claudeSettingsModule } from "./claude.settings.api.ts";
 import { grantsModule } from "./grants.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { isMachinePath, routeMachineRead, routeMachineWrite } from "./machine.api.ts";
@@ -47,6 +51,10 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
   grantsModule, // /api/authority (no overlap with the prefixes below)
+  claudeSettingsModule, // /api/claude/{projects,settings,hooks}; the four /api/claude modules match exact paths, no overlap
+  claudeExtModule,
+  claudePluginsModule,
+  claudeMemoryModule,
   policyRequestsModule, // before the policy module, whose /api/policy/* prefix would swallow /api/policy/requests
   policySuggestModule, // same: /api/policy/suggestions
   { matches: isPolicyPath, isWrite: isPolicyWriteRoute, read: routePolicyRead, write: routePolicyWrite },

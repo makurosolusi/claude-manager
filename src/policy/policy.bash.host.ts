@@ -1,6 +1,6 @@
-import { realpathSync } from "node:fs";
 import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
+import { isClaudeConfigCall, namesClaudeConfig, namesClaudeDir, normalizePaths, realPathCached } from "./policy.bash.claudecfg.ts";
 
 // Host control (owner-only like a push, §3 step 2): the host socket, the app dir, `claude-manager` calls off the
 // read-only allowlist and session-taking Claude Code launches. Hook fast path: light imports only.
@@ -140,24 +140,10 @@ function isReadOnlyCall(argText: string): boolean {
   return READ_ONLY.get(cmd)?.(args) ?? false;
 }
 
-/** Realpath of the app dir, once per process per literal; only a success is cached (a missing dir is retried). */
-const realApp = new Map<string, string>();
-function appDirReal(literal: string): string {
-  const hit = realApp.get(literal);
-  if (hit !== undefined) return hit;
-  try {
-    const real = realpathSync.native(literal);
-    realApp.set(literal, real);
-    return real;
-  } catch {
-    return literal; // fail safe: missing or unreadable, the literal path is still matched
-  }
-}
-
 /** True when `flat` names the app dir (`appDir()`, e.g. a CLAUDE_MANAGER_HOME override, or its realpath) as a whole path prefix. */
 function namesAppDir(flat: string): boolean {
   const literal = appDir();
-  const dirs = new Set([literal, appDirReal(literal)].map((d) => d.toLowerCase().replace(/\/+$/, "")));
+  const dirs = new Set([literal, realPathCached(literal)].map((d) => d.toLowerCase().replace(/\/+$/, "")));
   for (const dir of dirs) {
     for (let i = flat.indexOf(dir); dir && i >= 0; i = flat.indexOf(dir, i + 1)) {
       if (!/[\w.-]/.test(flat[i + dir.length] ?? "")) return true;
@@ -173,10 +159,15 @@ function namesAppDir(flat: string): boolean {
  */
 export function isHostControl(cmd: string): boolean {
   const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
-  if (HOST_SOCK_RE.test(flat) || APP_DIR_TOKEN_RE.test(flat) || namesAppDir(flat)) return true;
+  if (HOST_SOCK_RE.test(flat) || APP_DIR_TOKEN_RE.test(flat) || namesAppDir(flat) || namesClaudeConfig(flat) || namesClaudeDir(flat)) return true;
+  // Dot segments (`.claude//settings.json`, `/app//dir`, `x/a/../.claude`): the normalised text is matched as well.
+  const norm = normalizePaths(flat);
+  if (norm !== flat && (APP_DIR_TOKEN_RE.test(norm) || namesAppDir(norm) || namesClaudeConfig(norm) || namesClaudeDir(norm))) return true;
   if (flat.includes("claude")) {
     for (const args of cliCalls(flat, CLAUDE_WORD_RE, true)) {
-      if (args.split(" ").some((w) => isClaudeFlag(w) || w.startsWith(CLAUDE_CONFIG_ASSIGN))) return true;
+      const ws = args.split(" ");
+      if (ws.some((w) => isClaudeFlag(w) || w.startsWith(CLAUDE_CONFIG_ASSIGN))) return true;
+      if (isClaudeConfigCall(ws.filter((w) => !ASSIGN_RE.test(w)))) return true;
     }
   }
   if (!flat.includes("claude-manager")) return false;

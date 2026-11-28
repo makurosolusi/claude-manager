@@ -4,6 +4,85 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-11-29
+
+### Added
+
+- A **Claude** page (`#/claude`) that shows what Claude Code loads on this machine and in each known project, and where
+  each item comes from. Pick a project, or "All projects (user)". Seven tabs:
+  - **Settings:** the effective value of every key with its source (Managed, Local, Project, User or claude-manager)
+    and what it overrides. One-tap edits for a safe allowlist (`model`, `effortLevel`, `outputStyle`, `language`,
+    `alwaysThinkingEnabled`, `spinnerTipsEnabled`, `autoMemoryEnabled`, `respectGitignore`, `prefersReducedMotion`,
+    `cleanupPeriodDays`), saved to Local, Project (with a "shared" warning) or User. Keys set by managed settings or
+    by claude-manager are locked. A read-only Raw view shows masked JSON. The merged view is an approximation;
+    `/status` is authoritative.
+  - **Skills:** user, project and plugin skills, with an on/off switch through `skillOverrides`.
+  - **Plugins:** installed (enable, disable, uninstall, which keeps data) and available from known marketplaces
+    (install), through the official `claude plugin` CLI. Plugins that need an install command are refused ("install it
+    from a terminal"), and the built-in cm-smart mod is never disabled. Run `/reload-plugins` in a running session, or
+    start a new one.
+  - **Commands:** list and view.
+  - **MCP:** servers per scope with masked env and headers. Project `.mcp.json` servers can be approved or rejected.
+    User and local servers are read-only: toggle them with `/mcp`.
+  - **Hooks:** configured hooks with their source. claude-manager's own hooks are badged and can't be removed; others
+    can be removed after a confirm.
+  - **CLAUDE.md:** files in load order (managed, user, ancestors, local, rules, imports, auto memory) with lines and
+    size. `~/.claude/CLAUDE.md`, `./CLAUDE.md`, `./.claude/CLAUDE.md` and `./CLAUDE.local.md` are editable with
+    conflict protection. Files that look like they hold a secret are view-only.
+- Safe writes. Secret values (tokens, keys, passwords, env and header values) are masked on the server and never sent
+  to the browser; there is no reveal. Every write changes one key or one file, with conflict protection (Reload on
+  "Changed on disk") and an atomic write that keeps file modes. `~/.claude.json` is never written. Read-only mode and
+  device auth apply.
+  - Settings and CLAUDE.md edits back up the previous file, newest 20 per file, in `~/.claude-manager/backups/`. Each
+    backup has a `.source` note naming the file it came from. Creating a new CLAUDE.md has nothing to back up.
+  - Plugin actions go through the `claude plugin` CLI, which writes `enabledPlugins` itself; uninstall keeps plugin
+    data. The MCP approve/reject moves one server name between two lists.
+  - Links pointing outside the project and `~/.claude` are view-blocked and write-refused ("this file is a link to
+    somewhere else; edit it in your editor"). User-scope `~/.claude/settings.json` and `~/.claude/CLAUDE.md` linked
+    into your dotfiles still work.
+  - CLAUDE.md `@imports` are followed only inside the project and `~/.claude`. Imports of secret-looking or dot files
+    are never read or shown; Claude Code itself may still load them.
+  - Plugin rows from another project are shown read-only under "All projects"; changes run in the plugin's own
+    project. Installs show "Installing…", and other Claude settings saves wait until they finish. Claude Code before
+    2.1.268 shows "Needs Claude Code 2.1.268 or newer". The cm-smart mod can't be changed here.
+  - Unset allowlisted keys show "not set" and can be set. Settings files that use CRLF keep it. Saving a value that comes from another
+    scope says "Nothing changed".
+
+### Changed
+
+- Reading Claude Code's config files from a shell (see Security) now asks on a manager, because they can hold secrets.
+
+### Security
+
+- Closes a gap that predates this release: agent shells could rewrite Claude Code's own config and read the dashboard
+  token. These now count as host control, so workers are denied, managers are asked, and no grant lifts it:
+  - shell commands naming `.claude/settings.json`, `.claude/settings.local.json`, `managed-settings`, `.claude.json`
+    or `.mcp.json`;
+  - `claude plugin` or `claude mcp` with a changing subcommand (`list`, `get` and `validate` stay allowed);
+  - `/api/session` or `x-cm-token`;
+  - `claude config set|add|remove`;
+  - a WebFetch or MCP fetch to the local dashboard's `/api`;
+  - touching a `.claude` folder itself (copy, move, link, delete, extract). Plain reads (`ls`, `cat`, `grep`,
+    `git add/status/diff`) stay normal.
+- Shell paths are normalised (`//`, `/./`, `..`) before the Claude-config check.
+- `.mcp.json` is a protected file for the Edit and Write tools.
+- More secret shapes are masked: webhook URLs, `--token=`-style flags, GitLab, Stripe, xAI, npm and Hugging Face tokens,
+  and private key blocks. Long hex in docs is shown only when it is clearly a hash.
+- Under `~/.claude`, only Markdown files are read for the CLAUDE.md, skills and commands views. Settings, JSON and
+  transcript files are never served through imports.
+- Shell commands that write anywhere under `~/.claude` (CLAUDE.md, agents, hooks, skills, plugins) count as host
+  control. Plain reads stay normal.
+- Shell commands that call the local dashboard's `/api` (for example `curl 127.0.0.1:5757/api/...`) count as host
+  control.
+- Plugin install paths outside the plugins folder are ignored.
+- Settings and config files (`settings*.json`, `.claude.json`, `.mcp.json`) are never served through CLAUDE.md imports,
+  wherever they are. Other JSON files imported from inside the project are shown masked and read-only.
+
+Known limits. The merged settings view is an approximation. Plugin and frontmatter hooks are not listed. Skills, commands or rules symlinked from outside `~/.claude` (for example into a dotfiles repo) are listed as outside, without a description, and can't be opened here; only `~/.claude/settings.json`, `settings.local.json` and `CLAUDE.md` links into your home folder are followed. Extracting an
+archive in place without naming `.claude` isn't detected by the shell floor. Deferred to
+0.9.0: editing env and permissions; `~/.claude.json` and user/local MCP toggles; MCP add, remove and health;
+marketplace management and plugin update; editing rules, imports, skills and commands.
+
 ## [0.7.0] - 2026-11-29
 
 ### Added

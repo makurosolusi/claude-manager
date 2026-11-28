@@ -1,6 +1,7 @@
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { agentBlock, CM_TOOLS_REASON, CM_TOOLS_RULE, cmToolsDecision, MAIN_CM_TOOLS_RULE } from "./policy.agents.ts";
 import { bashCap, isHostControl, isOwnerOnly, isSimple, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
+import { isDashboardUrl } from "./policy.bash.claudecfg.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
 import { canonical, DOTDOT_RE, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
 /** Re-exported: the hook and tests take the real PolicyFs from here. */
@@ -59,8 +60,8 @@ const TOOL_CAP: Record<string, Capability> = {
   WebFetch: "web", WebSearch: "web", Agent: "agents", SendMessage: "agents", TaskStop: "agents",
 };
 const MCP_PREFIX = "mcp__";
-/** Never "project" for edit: git internals, Claude Code config, and direnv's `.envrc` (it runs on cd). */
-const PROTECTED_NAMES = [".git", ".claude", ".envrc"];
+/** Never "project" for edit: git internals, Claude Code config (incl. the project's MCP servers), and direnv's `.envrc` (it runs on cd). */
+const PROTECTED_NAMES = [".git", ".claude", ".mcp.json", ".envrc"];
 const PATH_FIELDS = ["file_path", "notebook_path", "path"];
 
 function selectRow(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, cwd: string | undefined) {
@@ -160,12 +161,14 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   // 2. Owner-only floor: ask, or deny when the row's push cell says deny. Never allow.
   const tokens = new Set([...OWNER_ONLY_TOKENS, ...snapshot.ownerOnly.map((t) => t.toLowerCase())]);
   // Host control rides the same rule, so sleep queues it and workers escalate it exactly like a push.
-  const hostControl = cmd !== null && isHostControl(cmd);
-  if (cmd !== null && (hostControl || isOwnerOnly(cmd, tokens))) {
+  // A WebFetch/MCP `url` at the local dashboard API is the same host control as `curl` there.
+  const fetchesDashboard = (tool === "WebFetch" || tool.startsWith(MCP_PREFIX)) && typeof ti.url === "string" && isDashboardUrl(ti.url);
+  const hostControl = cmd !== null ? isHostControl(cmd) : fetchesDashboard;
+  if (hostControl || (cmd !== null && isOwnerOnly(cmd, tokens))) {
     const denied = cellOf(snapshot, row, "push") === "deny";
     // Bypass: host control and the owner's push deny stay; only a simple command the floor can read literally is lifted.
     if (bypass && !hostControl && !denied) {
-      const certain = isSimple(cmd) && !isUncertain(cmd, tokens);
+      const certain = cmd !== null && isSimple(cmd) && !isUncertain(cmd, tokens);
       if (row === MAIN_ROW) return out(certain ? "allow" : "default", "push", "owner-only:bypass", BYPASS_MAIN_REASON);
       const g = grantFor("push");
       if (g) return certain ? out("allow", "push", `delegated:${g.id}`, DELEGATED_PUSH_REASON) : out("ask", "push", "owner-check-uncertain", UNCERTAIN_REASON(row, "push"));

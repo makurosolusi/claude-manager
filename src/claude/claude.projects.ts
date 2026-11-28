@@ -1,0 +1,76 @@
+import type { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { loadState } from "../host/host.state.ts";
+import type { ClaudeProject } from "../server/claude.types.ts";
+import { HttpError } from "../server/filter.params.ts";
+import { pathEnv } from "../server/project.env.ts";
+import { describeProject } from "../server/project.path.ts";
+import { gitRoot } from "./claude.paths.ts";
+
+// The projects the Claude settings page may show (PLAN/17 §5). `?project=` must match one exactly: the API is never a
+// general file reader.
+
+/** Most recent ingest cwds considered. */
+export const MAX_RECENT_PROJECTS = 200;
+/** How long the known cwd set is reused; every tab fetch calls projectParam. */
+export const PROJECTS_CACHE_MS = 5000;
+const HTTP_NOT_FOUND = 404;
+const SHOWN_KINDS = new Set(["project", "worktree"]);
+
+const RECENT_CWDS_SQL = `SELECT project_cwd AS cwd FROM sessions WHERE project_cwd IS NOT NULL AND project_cwd != ''
+  GROUP BY project_cwd ORDER BY MAX(last_ts) DESC LIMIT ?`;
+
+interface KnownCwd { cwd: string; manager: boolean }
+// ponytail: one entry per db handle, 5 s TTL; a manager started in the last 5 s 404s until it expires.
+const cache = new WeakMap<Database, { at: number; home: string; list: KnownCwd[] }>();
+
+// HOME as app.paths reads it: os.homedir() can be cached at process start, and claudeDir() follows HOME.
+const homeDir = () => process.env.HOME || homedir();
+
+/** Managers' cwds from state.json; a broken file only drops them (the host owns recovery, so it is never moved aside here). */
+function managerCwds(): string[] {
+  try {
+    return loadState().managers.flatMap((m) => (typeof m.cwd === "string" && m.cwd ? [m.cwd] : []));
+  } catch (err) {
+    console.warn(`dashboard: claude projects: managers left out: ${(err as Error).message}`);
+    return [];
+  }
+}
+
+/** Managers first, then recent ingest cwds that still exist and are real projects; HOME itself is never a project. */
+function knownCwds(db: Database): KnownCwd[] {
+  const home = homeDir();
+  const hit = cache.get(db);
+  if (hit && hit.home === home && Date.now() - hit.at < PROJECTS_CACHE_MS) return hit.list;
+  const env = { ...pathEnv(), home };
+  const seen = new Set<string>([home]);
+  const list: KnownCwd[] = [];
+  const add = (cwd: string, manager: boolean) => {
+    if (seen.has(cwd)) return;
+    seen.add(cwd);
+    list.push({ cwd, manager });
+  };
+  for (const cwd of managerCwds()) add(cwd, true);
+  const rows = db.query<{ cwd: string }, [number]>(RECENT_CWDS_SQL).all(MAX_RECENT_PROJECTS);
+  for (const { cwd } of rows) if (SHOWN_KINDS.has(describeProject(cwd, env).kind) && existsSync(cwd)) add(cwd, false);
+  cache.set(db, { at: Date.now(), home, list });
+  return list;
+}
+
+function toProject({ cwd, manager }: KnownCwd): ClaudeProject {
+  const { path_display, name } = describeProject(cwd, { ...pathEnv(), home: homeDir() });
+  return { cwd, path_display, name, manager, root: gitRoot(cwd) };
+}
+
+/** GET /api/claude/projects. */
+export const knownProjects = (db: Database): ClaudeProject[] => knownCwds(db).map(toProject);
+
+/** `?project=`: null when absent; the matching project (git root computed only for it); else 404. */
+export function projectParam(db: Database, url: URL): ClaudeProject | null {
+  const cwd = url.searchParams.get("project");
+  if (cwd === null || cwd === "") return null;
+  const hit = knownCwds(db).find((p) => p.cwd === cwd);
+  if (!hit) throw new HttpError(HTTP_NOT_FOUND, "unknown project: pick one from GET /api/claude/projects");
+  return toProject(hit);
+}

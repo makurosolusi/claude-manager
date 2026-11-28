@@ -25,6 +25,7 @@ import { NeedsBadge } from "@/components/needs.badge.tsx";
 
 import { BrainPage } from "@/pages/brain.page.tsx";
 import { BudgetPage } from "@/pages/budget.page.tsx";
+import { ClaudePage } from "@/pages/claude.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 
@@ -40,6 +41,7 @@ const NAV = [
   { path: "/agents", label: "Agents", icon: NAV_ICON.agents, match: (p: string) => p.startsWith("/agents") || p.startsWith("/policy") },
   { path: "/roles", label: "Roles", icon: NAV_ICON.roles, match: (p: string) => p.startsWith("/roles") },
   { path: "/managers", label: "Managers", icon: NAV_ICON.managers, match: (p: string) => p.startsWith("/managers") || p.startsWith("/live"), badge: true },
+  { path: "/claude", label: "Claude", icon: NAV_ICON.claude, match: (p: string) => p.startsWith("/claude") },
 ];
 
 /** URL value for a range; the default is omitted so clean URLs stay clean. */
@@ -63,7 +65,7 @@ export function App() {
   const agentName = path.match(/^\/agents\/(.+)$/)?.[1];
   const brainKey = path.match(/^\/managers\/brain\/(.+)$/)?.[1];
   const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
-  const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/managers") || path.startsWith("/agents") || path.startsWith("/policy");
+  const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/managers") || path.startsWith("/agents") || path.startsWith("/policy") || path.startsWith("/claude");
 
   let page;
   if (sessionId) page = <SessionDetailPage id={decodeURIComponent(sessionId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
@@ -80,6 +82,7 @@ export function App() {
   else if (brainKey) page = <BrainPage key={brainKey} brainKey={decodeURIComponent(brainKey)} params={params} />;
   else if (managerId) page = <ManagerSessionPage id={decodeURIComponent(managerId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/claude") page = <ClaudePage params={params} />;
   else if (path === "/") page = <OverviewPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else page = <p className="text-sm text-muted-foreground">Page not found.</p>;
 
@@ -87,13 +90,13 @@ export function App() {
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="sr-only z-30 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring">Skip to content</a>
       <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur">
-        {/* <1024: row 1 = logo · sync · range · theme, row 2 = 6-column nav (all links visible, 48px targets). ≥1024: one h-12 row. */}
+        {/* <1024: row 1 = logo · sync · range · theme, row 2 = 7-column nav (all links visible, 48px targets). ≥1024: one h-12 row. */}
         <div className={cn(CONTAINER, "flex flex-wrap items-center gap-x-3 gap-y-0 lg:h-12 lg:flex-nowrap lg:gap-x-4")}>
           <a href={hashHref("/", { range: rangeParam(range) })} className="order-1 flex min-h-11 shrink-0 items-center gap-2 rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring lg:min-h-0">
             <span aria-hidden className="size-2.5 rounded-[2px] bg-brand" />
             <span className="font-mono text-[13px] font-semibold">claude-manager</span>
           </a>
-          <nav aria-label="Main" className="order-5 -mx-4 grid basis-full grid-cols-6 lg:order-2 lg:mx-0 lg:flex lg:min-w-0 lg:flex-1 lg:basis-0 lg:gap-0.5">
+          <nav aria-label="Main" className="order-5 -mx-4 grid basis-full grid-cols-7 lg:order-2 lg:mx-0 lg:flex lg:min-w-0 lg:flex-1 lg:basis-0 lg:gap-0.5">
             {NAV.map((n) => {
               const active = n.match(path);
               return (

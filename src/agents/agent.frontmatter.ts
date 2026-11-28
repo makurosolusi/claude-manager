@@ -28,6 +28,14 @@ function unquote(v: string): string {
   return v.length >= 2 && v.startsWith("'") && v.endsWith("'") ? v.slice(1, -1) : v;
 }
 
+/** Every `key: value` line of a file's frontmatter, unquoted; empty when there is no closed frontmatter. */
+export function frontmatterMap(text: string): Record<string, string> {
+  const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+  const end = lines[0]?.trim() === "---" ? lines.findIndex((l, i) => i > 0 && l.trim() === "---") : -1;
+  const pairs = (end < 0 ? [] : lines.slice(1, end)).map((l) => /^([A-Za-z][\w-]*):\s*(.*)$/.exec(l));
+  return Object.fromEntries(pairs.filter((m) => m).map((m) => [m![1]!, unquote(m![2]!.trim())]));
+}
+
 /**
  * Reads the subagent fields claude-manager displays from a `.md` file's frontmatter.
  * ponytail: line parser, no YAML lists/multiline; swap for a YAML parser if externals render wrong.

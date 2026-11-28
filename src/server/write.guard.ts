@@ -39,7 +39,7 @@ function tokenMatches(given: string | null, token: string): boolean {
 }
 
 /** Reads at most MAX_BODY_BYTES from the stream; null when the cap is exceeded. */
-async function readCapped(req: Request): Promise<Uint8Array | null> {
+export async function readCapped(req: Request): Promise<Uint8Array | null> {
   if (!req.body) return new Uint8Array();
   const chunks: Uint8Array[] = [];
   let total = 0;

@@ -204,6 +204,19 @@ describe("host state", () => {
     expect(() => loadState()).toThrow("unsupported host state version");
   });
 
+  test("a debounced save lands in the home it was scheduled in, not the one current when it fires", async () => {
+    ensureHostDir();
+    const first = hostStatePath();
+    const state = { ...emptyState(), pins: { k: "s1" } };
+    saveStateDebounced(state, 20);
+    const other = join(ctx.home, "other-home");
+    process.env.CLAUDE_MANAGER_HOME = other; // what the next test's temp home does to the module-level timer
+    writeFileSync(join(ensureHostDir(), "state.json"), JSON.stringify({ version: 1, managers: [{ id: "m1", cwd: "/x" }], pins: {} }));
+    await Bun.sleep(80);
+    expect(loadState().managers.map((m) => m.id)).toEqual(["m1"]);
+    expect(loadState(first)).toEqual(state);
+  });
+
   test("the boot read moves a corrupt file aside (0600) and starts from the rebuild", () => {
     ensureHostDir();
     writeFileSync(hostStatePath(), "{broken");
