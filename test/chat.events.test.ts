@@ -61,6 +61,7 @@ describe("mapLine on every fixture line", () => {
     expect(events.find((e) => e?.type === "lifecycle")).toEqual({ type: "lifecycle", commandUuid: "u-1", state: "queued" });
     expect(events.filter((e) => e?.type === "turn_end").at(-1)).toEqual({
       type: "turn_end", subtype: "success", isError: false, costUsd: 0.0023, durationMs: 900, terminalReason: "completed", userMessageUuid: "u-1",
+      contextPct: 0, // 12 tokens of a 200k window
     });
   });
 

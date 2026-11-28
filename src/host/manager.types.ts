@@ -37,6 +37,18 @@ export interface RegistryDeps {
   findTranscript?: (sessionId: string) => string | null;
   /** How long a leftover child of the previous host gets after SIGTERM before SIGKILL; defaults to `ORPHAN_TERM_WAIT_MS`. */
   orphanWaitMs?: number;
+  /** Rewrites the first user turn written to a new child (brain injection, PLAN/12 §6); identity when unset. */
+  firstTurn?: (rec: ManagerRecord, text: string) => string;
+  /** Extra `--add-dir` entries for a child (the project brain dir). */
+  addDirs?: (rec: ManagerRecord) => string[];
+}
+
+/** Brain checkpoint state of the manager's project (`Checkpointer.status`). */
+export interface BrainStatus {
+  running: boolean;
+  lastCheckpointAt?: string;
+  failure?: { at: string; cause: string };
+  costWeek: { weekStart: string; usd: number };
 }
 
 /** `status(id)`: the record, the ring snapshot, open tool calls and pending approvals. */
@@ -49,6 +61,8 @@ export interface ManagerStatusView {
   crashMax: number;
   /** Added by the host's `status` verb; the registry itself doesn't compute it. */
   health?: Warning[];
+  /** Added by the host's `status` verb: checkpoints of `manager.brainKey`. */
+  brain?: BrainStatus;
 }
 
 /** Registry-internal state of one running child. */

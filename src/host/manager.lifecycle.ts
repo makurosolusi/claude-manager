@@ -46,6 +46,7 @@ export abstract class RegistryCore {
     for (const m of this.state.managers) {
       this.bootStatus.set(m.id, m.status ?? "suspended");
       Object.assign(m, { status: "suspended", pid: null });
+      m.brainKey ??= m.projectKey; // records saved before v0.6.1
       // ponytail: a resume timer dies with the host; the crash keeps its Resume button. Re-arm at boot if that matters.
       delete m.resumeAt;
     }
@@ -88,7 +89,9 @@ export abstract class RegistryCore {
   protected spawn(rec: ManagerRecord, mode: LaunchMode): Live {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
-    const { cmd, env } = childLaunch({ claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env });
+    const { cmd, env } = childLaunch({
+      claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
+    });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
     const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false };
     this.live.set(rec.id, live);
@@ -101,8 +104,9 @@ export abstract class RegistryCore {
     return live;
   }
 
+  /** Writes one user turn; the first one to a new child goes through `firstTurn` (brain injection). */
   protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string): void {
-    live.child.send(text, uuid);
+    live.child.send(!live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text, uuid);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
   }

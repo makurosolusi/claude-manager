@@ -40,13 +40,14 @@ const MS_PER_DAY = 86_400_000;
 const MS_PER_SEC = 1000;
 /** Warn this many days before Claude Code would delete the transcript. */
 export const CLEANUP_MARGIN_DAYS = 5;
-export const CONTEXT_WARN_PCT = 80;
+/** `context-full` from this fill; the host already forced a checkpoint at 80 % (host.brain CONTEXT_CHECKPOINT_PCT). */
+export const CONTEXT_WARN_PCT = 90;
 
 const act = (label: string, verb: string, args: Record<string, unknown>): PrimaryAction => ({ label, verb, args });
 const resume = (label: string, note = false) => act(label, "recover", { how: "resume", ...(note ? { note: true } : {}) });
 const fromVault = () => act("Restore from vault and continue", "recover", { how: "vault" });
-// The project brain is v0.6.1; until then the fallback is a fresh manager in the same cwd.
-const startNew = () => act("Start a new manager", "recover", { how: "new" });
+// A fresh pinned manager in the same cwd whose first turn hands over the brain, open tasks and last messages.
+const startNew = () => act("Start a new manager with the project brain", "recover", { how: "brain" });
 
 /** Host-level warnings (not tied to one manager), listed in `ping` until dismissed with `health.dismiss { code }`. */
 export const DISMISS_VERB = "health.dismiss";

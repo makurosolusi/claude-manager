@@ -1,3 +1,4 @@
+import type { BrainHistoryLine, BrainView } from "../brain/brain.types.ts";
 import type { PolicyRequest } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
 import type { Warning } from "./health.ts";
@@ -19,6 +20,8 @@ export interface ManagerRecord {
   cwd: string;
   /** §7.4 key of the git root. */
   projectKey: string;
+  /** Key of the project brain (`projectKeyOf(cwd)`, same as `projectKey`); the `brain.*` verbs take it. */
+  brainKey: string;
   /** Main agent, default "manager". */
   agent: string;
   mode: "chat" | "terminal";
@@ -68,7 +71,10 @@ export type PermissionDecision =
 /** Answer to `policy.request`; validation failures come back as an error reply whose message is the tool error. */
 export type PolicyRequestReply = { status: "filed"; id: string; message: string } | { status: "answered"; message: string };
 
-/** `recover` modes. `new` = a fresh manager in the same cwd, pinned in place; `brain` is the v0.6.0 alias of `new`. */
+/**
+ * `recover` modes. `new` = a fresh manager in the same cwd, pinned in place; `brain` = the same, whose first turn is a
+ * takeover turn (brain summary, open tasks, last vault messages).
+ */
 export type RecoverHow = "vault" | "resume" | "new" | "brain";
 
 type Empty = Record<string, never>;
@@ -95,7 +101,8 @@ export interface HostVerbs {
   status: { args: ById; result: ManagerStatusView };
   /** `note` sends the crash note after a resume. 409 no vault copy (`vault`), cap. Result: the resumed or the new manager. */
   recover: { args: ById & { how: RecoverHow; note?: boolean }; result: ManagerRecord };
-  checkpoint: { args: ById; result: ManagerRecord };
+  /** The owner's "Checkpoint now" / "Retry": a forced checkpoint. `queued: false` with why (coalesced, no transcript yet). */
+  checkpoint: { args: ById; result: { queued: boolean; reason?: string } };
   /** The connection gets a `snapshot` event, then `health` if any, then live events until it closes. */
   subscribe: { args: ById; result: { subscribed: true } };
   /** Ends this connection's subscription to one manager; closing the connection ends all of them. */
@@ -123,9 +130,14 @@ export interface HostVerbs {
     args: { id: string; decision: "approve" | "temporary" | "deny"; by: string; note?: string };
     result: { status: "approved" | "denied"; request: PolicyRequest };
   };
-  "brain.get": { args: { key: string }; result: unknown };
-  "brain.put": { args: { key: string; sections: unknown; etag: string }; result: unknown };
-  "brain.item": { args: { key: string; itemId: string; pinned?: boolean; undo?: boolean }; result: unknown };
+  /** 404 for an invalid key; a project without a brain reads as empty sections. */
+  "brain.get": { args: { key: string }; result: BrainView };
+  /** Newest first; `limit` defaults to 50. */
+  "brain.history": { args: { key: string; limit?: number }; result: { items: BrainHistoryLine[] } };
+  /** Replaces every section as the owner. 412 stale etag, 400 over the caps. */
+  "brain.put": { args: { key: string; sections: unknown; etag: string }; result: BrainView };
+  /** `pin`/`unpin` take `id`; `undo` takes the history line's `ts`. 404 unknown id or ts, 409 nothing to undo. */
+  "brain.item": { args: { key: string; id?: string; action: "pin" | "unpin" | "undo"; ts?: string }; result: BrainView };
   /**
    * Continue an outside session here (§6.5). `resume` adopts it under its own id; `fork` branches it under a new id
    * (`forkedFrom` = `sessionId`). `cwd` defaults to the transcript's. 404 unknown session; 409 alive in `claude agents`,
@@ -144,11 +156,11 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.put", "brain.item", "continue", "health.dismiss", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "shutdown",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
-  "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "health.dismiss", "shutdown",
+  "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "shutdown",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

@@ -133,7 +133,8 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
       const result = await handler(args as HostArgs<HostVerb>, ctx);
       reply(c, { type: "reply", id, ok: true, result } as HostWireMessage);
     } catch (err) {
-      const status = err instanceof CliError ? STATUS[err.reason] : 500;
+      // A stale brain etag carries 412 as its exit code (brain.store BRAIN_STALE_CODE); every other CliError maps by reason.
+      const status = err instanceof CliError ? (err.exitCode === 412 ? 412 : STATUS[err.reason]) : 500;
       if (status === 500) log(`host socket: ${verb} failed: ${(err as Error).message}`);
       fail(c, id, status, (err as Error)?.message ?? String(err));
     }

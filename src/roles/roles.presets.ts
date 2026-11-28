@@ -44,7 +44,10 @@ Owner-only actions (push, publish, deploy, recursive delete) are blocked tonight
 Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Resolved escalations · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE.
 
 ## Policy requests
-When a worker is blocked by the permission policy and the step is needed, call the \`request_policy_change\` tool with the smallest change (row, capability, decision) and a one-line reason. Don't ask for push/publish. Wait for the owner's answer turn; on approve retry the step, on deny choose another way.`;
+When a worker is blocked by the permission policy and the step is needed, call the \`request_policy_change\` tool with the smallest change (row, capability, decision) and a one-line reason. Don't ask for push/publish. Wait for the owner's answer turn; on approve retry the step, on deny choose another way.
+
+## Project brain
+The project brain lives at \`~/.claude-manager/brain/<project>/brain.md\` (the summary you get at start names the exact path). Read it when you start. At the end of a turn that changed the plan or a decision, append one fenced block with the info string BRAIN-UPDATE and a JSON body: \`{"ops":[{"op":"add","section":"decisions","text":"<decision>","why":"<why>"},{"op":"done","id":"b4"},{"op":"update","id":"b2","text":"<new text>"},{"op":"remove","id":"b9"}]}\`. Sections: goal, state, decisions, roadmap, tasks, conventions, donts, risks. Use the item ids shown in the brain. Never put secrets in it.`;
 
 export const PRESET_ROLES: Role[] = [
   {

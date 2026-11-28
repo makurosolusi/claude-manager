@@ -1,7 +1,7 @@
 import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { brainFile, brainQueueFile, BRAIN_FILE_MODE, ensureBrainRoot } from "../brain/brain.paths.ts";
 import { INJECT_MAX_CHARS, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
-import { readBrain, writeMeta } from "../brain/brain.store.ts";
+import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import type { HookInput } from "../policy/policy.types.ts";
@@ -58,19 +58,16 @@ function enqueue(input: LifecycleInput, env: Env, trigger: LifecycleEvent, force
   }
 }
 
-/** SessionStart `additionalContext` with the brain summary; records `meta.injected` once built. Empty = nothing to say. */
+/**
+ * SessionStart `additionalContext` with the brain summary. Empty = nothing to say. Read only: the host records
+ * `meta.injected` (at the child's init, after this hook ran), so the hook and the host never race on meta.json.
+ */
 function sessionStart(input: LifecycleInput, env: Env): string {
   const key = projectKey(input, env);
   const view = readBrain(key);
   const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
   const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   if (!summary) return "";
-  try {
-    writeMeta(key, { ...view.meta, injected: { etag: view.etag, at: new Date().toISOString() } });
-  } catch (err) {
-    // The summary is still worth injecting; the next resume just re-injects it.
-    process.stderr.write(`claude-manager hook session-start: could not record injection (${(err as Error).message})\n`);
-  }
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: summary } });
 }
 

@@ -147,7 +147,7 @@ describe("host end to end", () => {
   test("a manager that was working when the host died loads suspended with a host-restart warning", async () => {
     const id = crypto.randomUUID();
     saveState({ version: 1, pins: {}, managers: [{
-      id, cwd: project(), projectKey: "-proj", agent: "manager", mode: "chat", pinned: false, status: "working", transcriptPath: null,
+      id, cwd: project(), projectKey: "-proj", brainKey: "-proj", agent: "manager", mode: "chat", pinned: false, status: "working", transcriptPath: null,
       createdAt: new Date().toISOString(), lastEventAt: null, pid: 99999, exit: null, restarts: [],
     }] });
     await boot();

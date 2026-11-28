@@ -4,6 +4,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { MANAGERS_DEFAULTS, managersSettings, type ManagersSettings } from "../config/config.managers.ts";
 import { loadConfig, loadConfigSync } from "../config/config.store.ts";
+import { loadManifest, type InstallRecord } from "../install/install.manifest.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
@@ -14,6 +15,7 @@ import { rebuildFromOwned } from "./crash.recovery.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, readClaudeVersion, readPolicyInstalled, type HostFacts } from "./health.context.ts";
+import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { pingHost } from "./host.client.ts";
 import { buildHandlers, guardHandlers, Subscribers } from "./host.dispatch.ts";
 import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
@@ -148,6 +150,8 @@ export interface ManagerHostOptions {
   policy?: Partial<PolicyDeps>;
   /** test-only: replaces `claude agents --json` for `continue`. */
   agents?: ContinueDeps["agents"];
+  /** test-only: brain overrides (summarize, installs, queue file, clock). */
+  brain?: Partial<HostBrainDeps>;
 }
 
 function loadSettings(): ManagersSettings {
@@ -183,6 +187,13 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     approvals.onAuditError = log;
     const subscribers = new Subscribers();
     let registry: ManagerRegistry | undefined;
+    const claudeBin = o.registry?.claudeBin ?? [process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN];
+    let installs: InstallRecord[] = [];
+    const refreshInstalls = () => loadManifest().then((m) => void (installs = Object.values(m.installs))).catch((err: unknown) => log(`install manifest unknown: ${msg(err)}`));
+    void refreshInstalls();
+    const brain = new HostBrain({
+      managers: () => registry?.list() ?? [], emit: (e) => subscribers.emit(e), claudeBin, settings, log, installs: () => installs, ...o.brain,
+    });
 
     const notify = (kind: NotifyKind, managerId: string) => {
       if (!settings.notifyCommand || subscribers.has(managerId)) return;
@@ -199,6 +210,7 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     };
     const onEvent = (e: HostEvent) => {
       subscribers.emit(e);
+      brain.onEvent(e);
       if (e.type === "approval") notify("approval", e.managerId);
       if (e.type === "ev" && (e.ev as UiEvent).type === "turn_end") {
         vaultCopy(e.managerId);
@@ -210,20 +222,20 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     void (o.claudeVersion ?? readClaudeVersion)().then((v) => void (facts.claudeVersion = v)).catch((err: unknown) => log(`claude version unknown: ${msg(err)}`));
     const refreshPolicy = () => readPolicyInstalled().then((v) => void (facts.policyInstalled = v)).catch((err: unknown) => log(`policy install unknown: ${msg(err)}`));
     void refreshPolicy();
-    const healthOf = (rec: ManagerRecord): Warning[] => health(rec, healthContext(rec, facts));
+    const healthOf = (rec: ManagerRecord): Warning[] => health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec)));
 
     const restore = (id: string) => {
       const r = vaultRestore(id);
       if (r.startsWith("restored")) log(`vault: ${r} ${id}`);
       return r;
     };
-    const claudeBin = o.registry?.claudeBin ?? [process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN];
     // A broken state.json never stops the host: it is saved aside and the managers come back from owned.json.
     const hostWarnings: Warning[] = [];
     const loaded = o.registry?.state ? null : loadStateOrRecover(() => rebuildFromOwned({ now: new Date(), log }));
     if (loaded?.corrupt) hostWarnings.push(stateCorruptWarning(loaded.corrupt));
     const reg = (registry = new ManagerRegistry({
       claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
+      firstTurn: (rec, text) => brain.firstTurn(rec, text), addDirs: (rec) => brain.addDirs(rec),
       ...(loaded ? { state: loaded.state } : {}), ...o.registry,
     }));
     if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
@@ -232,7 +244,8 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
 
     // A manager that was working when the previous host died: suspended, resumed on the next message with the note.
     markHostRestarts(reg);
-    reg.onChildExit((m) => vaultCopy(m.id));
+    reg.onChildExit((m) => (vaultCopy(m.id), brain.onExit(m)));
+    brain.start();
     const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
     const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log });
 
@@ -241,11 +254,13 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
       setInterval(() => {
         reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
         void refreshPolicy();
+        void refreshInstalls();
       }, VAULT_COPY_INTERVAL_MS),
     ];
     const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
     const dispatch = buildHandlers({
       registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
+      brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id) },
     });
     const dismiss: HostHandler<"health.dismiss"> = (args) => {
       const i = hostWarnings.findIndex((w) => w.code === args.code);
@@ -253,12 +268,13 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
       return { dismissed: i >= 0 };
     };
     return {
-      handlers: { ...dispatch, ...policy, "health.dismiss": dismiss },
+      handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss },
       managers: () => reg.list(),
       health: () => hostWarnings,
       onShutdown: async () => {
         for (const t of timers) clearInterval(t);
         resumer.dispose();
+        brain.dispose();
         approvals.dispose();
         await reg.stopAll();
       },

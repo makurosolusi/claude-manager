@@ -3,6 +3,7 @@
  * spike). Shapes marked "synthetic" in PLAN/11 (deltas, api_retry, permission_denied) follow the Agent SDK protocol
  * and are unverified against a logged-in run.
  */
+import { contextWindow } from "../server/context.window.ts";
 
 /** A tool call the assistant started. */
 export interface ToolUse {
@@ -13,7 +14,8 @@ export interface ToolUse {
 
 /** One event the host fans out to clients. */
 export type UiEvent =
-  | { type: "meta"; sessionId: string; model: string; toolsCount: number; capabilities: string[]; cwd: string; unknown: number }
+  /** `memoryDir` = init's `memory_paths.auto`, the project's auto memory dir, when Claude Code reports it. */
+  | { type: "meta"; sessionId: string; model: string; toolsCount: number; capabilities: string[]; cwd: string; unknown: number; memoryDir?: string }
   | { type: "lifecycle"; commandUuid: string; state: string }
   | { type: "delta"; msgId: string; kind: "text" | "thinking"; text: string }
   | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string }
@@ -23,8 +25,11 @@ export type UiEvent =
   | { type: "worker"; parentToolUseId: string; kind: string }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string }
   | { type: "denied"; tool: string }
-  /** Made by the host, never mapped from stdout: a resume restored the vault copy, followed a crash, or a host restart. */
-  | { type: "system"; kind: "restored" | "restarted" | "host-restart"; text: string }
+  /**
+   * Chat notes. `restored`/`restarted`/`host-restart`/`brain` are made by the host (a vault restore, a crash, a host
+   * restart, a checkpoint that changed the brain: "Brain updated · N changes"); `compact` maps `system/compact_boundary`.
+   */
+  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compact"; text: string }
   | {
       type: "turn_end";
       subtype: string;
@@ -33,15 +38,33 @@ export type UiEvent =
       durationMs: number;
       terminalReason: string | null;
       userMessageUuid: string | null;
+      /** Context fill after this turn, 0-100 (estimate, PLAN/12 §6); absent when the result has no usage. */
+      contextPct?: number;
     };
 
-/** Per-child mapping state: the open stream message id and the count of dropped unknown lines. */
+/** Per-child mapping state: the open stream message id, the count of dropped unknown lines and the init model. */
 export interface MapState {
   msgId: string;
   unknown: number;
+  model?: string;
 }
 
 export const newMapState = (): MapState => ({ msgId: "", unknown: 0 });
+export const COMPACT_TEXT = "Context compacted";
+
+/**
+ * Context fill of the last request: (input + cache read + cache write) ÷ the window, in percent. The window is
+ * `modelUsage[*].contextWindow` when present (unverified, F11), else estimated from the model id. Null without usage.
+ */
+export function contextPctOf(result: Json, model = ""): number | null {
+  const iters = result.usage?.iterations;
+  const u = Array.isArray(iters) && iters.length ? iters[iters.length - 1] : result.usage;
+  if (!u || typeof u !== "object") return null;
+  const used = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens);
+  const windows = Object.values(result.modelUsage ?? {}).map((m) => num((m as Json)?.contextWindow)).filter((w) => w > 0);
+  const window = windows[0] ?? contextWindow(model || Object.keys(result.modelUsage ?? {})[0] || "", used);
+  return Math.min(100, Math.round((used / window) * 1000) / 10);
+}
 
 /** Max tool_result preview, in characters. */
 export const TOOL_RESULT_PREVIEW_MAX = 2048;
@@ -94,7 +117,9 @@ function mapUser(m: Json): UiEvent | null {
 
 function mapSystem(m: Json, st: MapState): UiEvent | null {
   switch (m.subtype) {
-    case "init":
+    case "init": {
+      st.model = str(m.model);
+      const memoryDir = m.memory_paths?.auto;
       return {
         type: "meta",
         sessionId: str(m.session_id),
@@ -103,7 +128,11 @@ function mapSystem(m: Json, st: MapState): UiEvent | null {
         capabilities: Array.isArray(m.capabilities) ? m.capabilities.filter((c: unknown) => typeof c === "string") : [],
         cwd: str(m.cwd),
         unknown: st.unknown,
+        ...(typeof memoryDir === "string" && memoryDir ? { memoryDir } : {}),
       };
+    }
+    case "compact_boundary":
+      return { type: "system", kind: "compact", text: COMPACT_TEXT };
     case "api_retry":
       return {
         type: "retry",
@@ -154,7 +183,8 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
     }
     case "user":
       return mapUser(j);
-    case "result":
+    case "result": {
+      const contextPct = contextPctOf(j, st.model);
       return {
         type: "turn_end",
         subtype: str(j.subtype),
@@ -163,7 +193,9 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
         durationMs: num(j.duration_ms),
         terminalReason: typeof j.terminal_reason === "string" ? j.terminal_reason : null,
         userMessageUuid: typeof j.user_message_uuid === "string" ? j.user_message_uuid : null,
+        ...(contextPct !== null ? { contextPct } : {}),
       };
+    }
     default:
       st.unknown++;
       return null;

@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { handleLifecycle, isManagerSession, PRESERVE_INSTRUCTIONS, QUEUE_LINE_MAX_BYTES, type LifecycleEvent } from "../src/commands/hook.lifecycle.ts";
 import { INJECT_MAX_CHARS } from "../src/brain/brain.inject.ts";
 import { brainQueueFile } from "../src/brain/brain.paths.ts";
-import { readBrain, readMeta, writeBrain } from "../src/brain/brain.store.ts";
+import { readBrain, readMeta, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainItem, type BrainSectionId } from "../src/brain/brain.types.ts";
 import { writeOwned } from "../src/host/host.owned.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
@@ -17,6 +17,12 @@ const ctx = useTempHome();
 const SID = "11111111-2222-4333-8444-555555555555";
 const REPO = resolve(import.meta.dir, "..");
 const CLI = join(REPO, "src", "cli.ts");
+const LIFECYCLE_WARMUPS = 3;
+const LIFECYCLE_RUNS = 15;
+/** Spec §3 budget for one hook call on the compiled binary; asserted only with CM_PERF_STRICT=1. */
+const LIFECYCLE_P95_BUDGET_MS = 50;
+/** Default median bound for a source run (~25 ms idle): catches sqlite/config loaded on the hot path, not load noise. */
+const LIFECYCLE_P50_SANITY_MS = 150;
 const project = () => realpathSync(mkdtempSync(join(tmpdir(), "cm-lc-proj-")));
 const input = (cwd: string, extra: Record<string, unknown> = {}) => ({
   session_id: SID, transcript_path: `/p/.claude/projects/x/${SID}.jsonl`, cwd, agent_type: "manager", ...extra,
@@ -66,7 +72,7 @@ describe("manager gate", () => {
 });
 
 describe("session-start", () => {
-  test("injects the summary as additionalContext and records meta.injected", () => {
+  test("injects the summary as additionalContext and leaves meta.injected to the host", () => {
     const cwd = project();
     const key = seed(cwd, { goal: ["Ship v0.6.1"], tasks: ["Write hooks"] });
     const out = JSON.parse(run("session-start", input(cwd, { source: "startup" })));
@@ -74,13 +80,14 @@ describe("session-start", () => {
     expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart");
     expect(out.hookSpecificOutput.additionalContext).toContain("- Ship v0.6.1");
     expect(out.hookSpecificOutput.additionalContext).toContain(`brain/${key}/brain.md`);
-    expect(readMeta(key).injected?.etag).toBe(readBrain(key).etag);
+    expect(readMeta(key).injected).toBeUndefined();
   });
 
   test("resume with an unchanged etag prints nothing; startup and a changed brain inject again", () => {
     const cwd = project();
     const key = seed(cwd, { goal: ["A"] });
     expect(run("session-start", input(cwd, { source: "startup" }))).not.toBe("");
+    writeMeta(key, { ...readMeta(key), injected: { etag: readBrain(key).etag, at: "2026-11-28T00:00:00Z" } }); // as the host records it
     expect(run("session-start", input(cwd, { source: "resume" }))).toBe("");
     expect(run("session-start", input(cwd, { source: "startup" }))).not.toBe("");
     const view = readBrain(key);
@@ -172,20 +179,24 @@ describe("process", () => {
     const e = hookEnv();
     try {
       const stdin = JSON.stringify(input(e.project));
-      await spawn(["stop", "--main", "manager"], stdin, e.env); // warm
+      // Warm-ups take the cold start (transpiling src/ and filling the file cache) out of the samples.
+      for (let i = 0; i < LIFECYCLE_WARMUPS; i++) await spawn(["stop", "--main", "manager"], stdin, e.env);
       const times: number[] = [];
-      for (let i = 0; i < 15; i++) {
+      for (let i = 0; i < LIFECYCLE_RUNS; i++) {
         const t0 = performance.now();
         const r = await spawn(["stop", "--main", "manager"], stdin, e.env);
         times.push(performance.now() - t0);
         expect(r).toEqual({ stdout: "", stderr: "", code: 0 });
       }
       times.sort((a, b) => a - b);
-      const p95 = times[Math.ceil(15 * 0.95) - 1]!;
-      console.log(`hook lifecycle perf (bun source): p95=${p95.toFixed(1)}ms over 15 runs (budget 50ms on the compiled binary)`);
-      // Source-run bun is slower than the compiled binary the budget is for; hook.perf asserts the same sanity bound.
-      expect(p95).toBeLessThanOrEqual(process.env.CM_PERF_STRICT === "1" ? 50 : 250);
-      expect(readFileSync(join(e.app, "brain", "queue.jsonl"), "utf8").split("\n").filter(Boolean)).toHaveLength(16);
+      const p50 = times[Math.floor(LIFECYCLE_RUNS / 2)]!;
+      const p95 = times[Math.ceil(LIFECYCLE_RUNS * 0.95) - 1]!;
+      console.log(`hook lifecycle perf (bun source): p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${LIFECYCLE_RUNS} runs (budget ${LIFECYCLE_P95_BUDGET_MS}ms on the compiled binary)`);
+      // The p95 of a few samples is one scheduler stall away from failing under a parallel suite; the median is the
+      // stable signal that the hot path stays cheap. The spec budget (p95) is asserted only with CM_PERF_STRICT=1.
+      if (process.env.CM_PERF_STRICT === "1") expect(p95).toBeLessThanOrEqual(LIFECYCLE_P95_BUDGET_MS);
+      else expect(p50).toBeLessThanOrEqual(LIFECYCLE_P50_SANITY_MS);
+      expect(readFileSync(join(e.app, "brain", "queue.jsonl"), "utf8").split("\n").filter(Boolean)).toHaveLength(LIFECYCLE_WARMUPS + LIFECYCLE_RUNS);
     } finally {
       e.cleanup();
     }
