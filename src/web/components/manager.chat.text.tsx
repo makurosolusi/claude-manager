@@ -1,0 +1,51 @@
+import { useState } from "react";
+import { Check, Copy } from "lucide-react";
+import { splitMessage } from "@/lib/message.text.ts";
+
+/** How long the Copy button shows "Copied". */
+const COPIED_MS = 1500;
+
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () =>
+    navigator.clipboard.writeText(code).then(
+      () => { setCopied(true); setTimeout(() => setCopied(false), COPIED_MS); },
+      (e: unknown) => console.warn(`copy code block failed: ${(e as Error).message}`),
+    );
+  return (
+    <div className="my-2 min-w-0 overflow-hidden rounded-md border bg-muted/50">
+      <div className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
+        <span className="truncate font-mono">{lang || "code"}</span>
+        <button
+          type="button"
+          onClick={copy}
+          className="inline-flex min-h-7 items-center gap-1 rounded-sm px-1.5 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        >
+          {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      {/* Long lines scroll inside the block, never the page. */}
+      <pre className="overflow-x-auto px-3 py-2 font-mono text-xs leading-relaxed"><code>{code}</code></pre>
+    </div>
+  );
+}
+
+/** Message text: plain text (pre-wrap), inline code and fenced blocks with Copy. Text nodes only, so model output cannot inject markup. */
+export function MessageText({ text, caret = false }: { text: string; caret?: boolean }) {
+  return (
+    <div className="min-w-0 text-sm leading-relaxed break-words whitespace-pre-wrap">
+      {splitMessage(text).map((s, i) =>
+        s.kind === "fence" ? <CodeBlock key={i} lang={s.lang} code={s.code} />
+        : s.kind === "code" ? <code key={i} className="rounded-sm bg-muted px-1 py-px font-mono text-[0.9em]">{s.text}</code>
+        : <span key={i}>{s.text}</span>,
+      )}
+      {caret && <StreamCaret />}
+    </div>
+  );
+}
+
+/** Blinking caret while text streams; steady under prefers-reduced-motion. */
+export const StreamCaret = () => (
+  <span aria-hidden className="ml-0.5 inline-block h-[1.1em] w-1.5 translate-y-0.5 bg-foreground/70 motion-safe:animate-pulse" />
+);

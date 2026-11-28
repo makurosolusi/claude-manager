@@ -1,0 +1,82 @@
+import { useRef, useState, type KeyboardEvent } from "react";
+import { SendHorizontal } from "lucide-react";
+import { Button } from "@/components/ui/button.tsx";
+
+/** Host limit for one user turn (spec §5.3), in characters as a close-enough stand-in for bytes. */
+export const MESSAGE_MAX = 32 * 1024;
+/** Tallest the textarea grows before it scrolls, in px. */
+const MAX_HEIGHT_PX = 200;
+
+/** Helper chips: they only insert text; the owner edits and sends. */
+export const TEMPLATES = [
+  { label: "Delegate…", text: "Delegate this to a worker: " },
+  { label: "Status?", text: "Status? What is done, what is in progress, and what is blocked?" },
+  { label: "Wrap up", text: "Wrap up: finish the current step, summarize what changed, and list anything left for me." },
+] as const;
+
+/** Touch devices type newlines with Enter and send with the button. */
+const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
+interface Props {
+  onSend: (text: string) => void;
+  /** This tab has a message the host has not echoed back yet. */
+  sending: boolean;
+}
+
+/** Autosizing composer: Enter sends on desktop (Shift+Enter = newline); on touch Enter is a newline and Send sends. */
+export function Composer({ onSend, sending }: Props) {
+  const [text, setText] = useState("");
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
+  };
+  const set = (v: string) => {
+    setText(v);
+    requestAnimationFrame(fit);
+  };
+  const tooLong = text.length > MESSAGE_MAX;
+  const submit = () => {
+    if (!text.trim() || tooLong) return;
+    onSend(text);
+    set("");
+  };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || isTouch()) return;
+    e.preventDefault();
+    submit();
+  };
+  const insert = (t: string) => {
+    set(text.trim() ? `${text.replace(/\s+$/, "")}\n${t}` : t);
+    ref.current?.focus();
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex gap-1.5 overflow-x-auto" role="group" aria-label="Message templates">
+        {TEMPLATES.map((t) => (
+          <Button key={t.label} type="button" size="xs" variant="outline" className="rounded-full" onClick={() => insert(t.text)}>{t.label}</Button>
+        ))}
+        {sending && <span role="status" className="ml-auto self-center text-xs whitespace-nowrap text-muted-foreground">sending…</span>}
+      </div>
+      <div className="flex items-end gap-2 rounded-lg border bg-background p-1.5 focus-within:border-ring">
+        <textarea
+          ref={ref}
+          rows={1}
+          value={text}
+          aria-label="Message the manager"
+          placeholder="Message the manager"
+          enterKeyHint="enter"
+          onChange={(e) => set(e.target.value)}
+          onKeyDown={onKey}
+          className="max-h-[200px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base outline-hidden placeholder:text-muted-foreground focus-visible:outline-solid focus-visible:outline-0 sm:text-sm"
+        />
+        <Button type="button" size="icon" aria-label="Send" disabled={!text.trim() || tooLong} onClick={submit} className="max-sm:size-11">
+          <SendHorizontal aria-hidden />
+        </Button>
+      </div>
+      {tooLong && <p role="alert" className="text-xs text-tone-danger-fg">Message is too long (max {MESSAGE_MAX.toLocaleString()} characters).</p>}
+    </div>
+  );
+}

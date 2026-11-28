@@ -1,0 +1,94 @@
+import { useState } from "react";
+import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
+import type { UiMessage } from "../../managers/transcript.read.ts";
+import { fetchTranscript, interrupt, ManagersApiError, pin, recover, sendMessage, stop } from "@/lib/managers.client.ts";
+
+/** A message sent from this tab, shown with "sending…" until the host replays it (same uuid) to every client. */
+export interface PendingSend {
+  key: string;
+  text: string;
+  uuid?: string;
+  error?: string;
+}
+
+/** Older messages from the transcript; `before` undefined = not fetched yet, null = start of the conversation reached. */
+export interface Earlier {
+  items: UiMessage[];
+  before: number | null | undefined;
+  loading: boolean;
+  error: string | null;
+}
+
+export interface SessionActions {
+  send: (text: string) => void;
+  dismissPending: (key: string) => void;
+  interrupt: () => void;
+  stop: () => void;
+  pin: (on: boolean) => void;
+  recover: (how: RecoverHow, note?: boolean) => void;
+  loadEarlier: () => void;
+}
+
+/** Runs `call`, then hands its result to `after`. Not `after?.(await call())`: an optional call skips its arguments, so `call` would never run. */
+export async function runStep<T>(call: () => Promise<T>, after?: (r: T) => void): Promise<void> {
+  const r = await call();
+  after?.(r);
+}
+
+/** Owner actions on one manager plus the transcript pager; failures land in `error` with the server's text. */
+export function useSessionActions(id: string) {
+  const [pending, setPending] = useState<PendingSend[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [earlier, setEarlier] = useState<Earlier>({ items: [], before: undefined, loading: false, error: null });
+
+  const patch = (key: string, p: Partial<PendingSend>) => setPending((list) => list.map((x) => (x.key === key ? { ...x, ...p } : x)));
+
+  const run = async (name: string, call: () => Promise<unknown>, after?: (r: unknown) => void) => {
+    setBusy(name);
+    setError(null);
+    try {
+      await runStep(call, after);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const loadEarlier = async () => {
+    if (earlier.loading || earlier.before === null) return;
+    setEarlier((e) => ({ ...e, loading: true, error: null }));
+    try {
+      const page = await fetchTranscript(id, earlier.before);
+      setEarlier((e) => ({ items: [...page.items, ...e.items], before: page.before, loading: false, error: null }));
+    } catch (e) {
+      // No transcript yet (a fresh manager) is the start of the conversation, not an error.
+      if (e instanceof ManagersApiError && e.status === 404) setEarlier((x) => ({ ...x, before: null, loading: false }));
+      else setEarlier((x) => ({ ...x, loading: false, error: (e as Error).message }));
+    }
+  };
+
+  const actions: SessionActions = {
+    send: (text) => {
+      const key = crypto.randomUUID();
+      setPending((list) => [...list, { key, text }]);
+      sendMessage(id, text).then(
+        (r) => patch(key, { uuid: r.uuid }),
+        (e: unknown) => patch(key, { error: (e as Error).message }),
+      );
+    },
+    dismissPending: (key) => setPending((list) => list.filter((x) => x.key !== key)),
+    interrupt: () => void run("interrupt", () => interrupt(id)),
+    stop: () => void run("stop", () => stop(id)),
+    pin: (on) => void run("pin", () => pin(id, on)),
+    recover: (how, note) =>
+      void run("recover", () => recover(id, how, note), (r) => {
+        // `new` starts a different session: follow it.
+        const next = (r as ManagerRecord | null)?.id;
+        if (next && next !== id) location.hash = `#/managers/${encodeURIComponent(next)}`;
+      }),
+    loadEarlier: () => void loadEarlier(),
+  };
+  return { pending, busy, error, clearError: () => setError(null), earlier, actions };
+}

@@ -1,0 +1,101 @@
+import type { ReactNode } from "react";
+import type { UiMessage } from "../../managers/transcript.read.ts";
+import { MessageText, StreamCaret } from "@/components/manager.chat.text.tsx";
+import { ToolRow } from "@/components/manager.chat.tool.tsx";
+import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
+import { isHostNote, olderThanLive, type ChatView, type Footer } from "@/components/manager.session.model.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { fmtUsd } from "@/lib/format.ts";
+
+const UserBubble = ({ children }: { children: ReactNode }) => (
+  <div className="ml-auto flex max-w-[85%] min-w-0 flex-col items-end gap-1">
+    <div className="max-w-full rounded-lg bg-secondary px-3 py-2 text-secondary-foreground">{children}</div>
+  </div>
+);
+
+/** An automatic action or a notice: one centered muted line. */
+export const SystemRow = ({ text }: { text: string }) => (
+  <p role="note" className="mx-auto max-w-full px-2 text-center text-xs break-words text-muted-foreground">{text}</p>
+);
+
+const FooterRow = ({ f }: { f: Footer }) => (
+  <p className="text-xs text-muted-foreground tabular-nums">
+    {fmtUsd(f.costUsd)} · {Math.round(f.durationMs / 1000)} s{f.isError ? " · ended with an error" : ""}
+  </p>
+);
+
+/** One saved transcript message (older pages, and sessions outside the host). */
+export function TranscriptItem({ m }: { m: UiMessage }) {
+  if (m.role === "user") return <UserBubble><MessageText text={m.text || "(prompt text not stored)"} /></UserBubble>;
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      {m.text && <MessageText text={m.text} />}
+      {m.tools.length > 0 && <p className="font-mono text-xs text-muted-foreground">{m.tools.join(" · ")}</p>}
+    </div>
+  );
+}
+
+interface Props {
+  view: ChatView;
+  earlier: Earlier;
+  onLoadEarlier: () => void;
+  pending: PendingSend[];
+  onDismissPending: (key: string) => void;
+  /** Record-derived rows (restarts) and answered cards, shown after the messages. */
+  after?: ReactNode;
+}
+
+/** The conversation: older transcript pages, live messages with tool rows and turn footers, the streaming text, and this tab's unsent messages. */
+export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after }: Props) {
+  const { chat, footers } = view;
+  const footersAfter = (id: string | null) => footers.filter((f) => f.afterId === id).map((f, i) => <FooterRow key={`${id}:${i}`} f={f} />);
+  const older = olderThanLive(earlier.items, chat);
+  const streaming = Object.entries(chat.streaming);
+  const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
+  return (
+    <ol className="flex flex-col gap-4" aria-label="Conversation">
+      {earlier.before !== null && (
+        <li className="flex flex-col items-center gap-1">
+          <Button size="sm" variant="ghost" disabled={earlier.loading} onClick={onLoadEarlier}>{earlier.loading ? "Loading…" : "Load earlier"}</Button>
+          {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}
+        </li>
+      )}
+      {older.map((m) => <li key={`t:${m.id}`}><TranscriptItem m={m} /></li>)}
+      {footersAfter(null).map((f, i) => <li key={`f0:${i}`}>{f}</li>)}
+      {chat.messages.map((m) => (
+        <li key={m.id} className="flex min-w-0 flex-col gap-2">
+          {m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
+            <SystemRow text={m.text} />
+          ) : m.role === "user" ? (
+            <UserBubble><MessageText text={m.text} /></UserBubble>
+          ) : (
+            <div className="flex min-w-0 flex-col gap-2">
+              {m.text && <MessageText text={m.text} />}
+              {m.toolIds.map((tid) => chat.tools[tid] && <ToolRow key={tid} tool={chat.tools[tid]!} />)}
+              {m.error && <p role="alert" className="text-xs text-tone-danger-fg">{m.error}</p>}
+            </div>
+          )}
+          {footersAfter(m.id)}
+        </li>
+      ))}
+      {streaming.map(([mid, s]) => (
+        <li key={`s:${mid}`} aria-live="polite">
+          {s.text ? <MessageText text={s.text} caret /> : <p className="text-sm text-muted-foreground">Thinking…<StreamCaret /></p>}
+        </li>
+      ))}
+      {chat.turn === "running" && streaming.length === 0 && (
+        <li><p className="text-sm text-muted-foreground">Working…<StreamCaret /></p></li>
+      )}
+      {chat.retry && <li><SystemRow text={`API error, retrying · attempt ${chat.retry.attempt}/${chat.retry.max}`} /></li>}
+      {after && <li className="flex flex-col gap-2">{after}</li>}
+      {shownPending.map((p) => (
+        <li key={p.key}>
+          <UserBubble><MessageText text={p.text} /></UserBubble>
+          <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
+            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : "sending…"}
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+}

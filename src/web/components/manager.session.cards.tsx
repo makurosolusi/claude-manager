@@ -1,0 +1,38 @@
+import type { Approval } from "../../host/approvals.ts";
+import type { RequestView } from "../../server/policy.requests.api.ts";
+import { ApprovalCard } from "@/components/approval.card.tsx";
+import { PolicyRequestCard } from "@/components/policy.request.card.tsx";
+
+interface Props {
+  approvals: readonly Approval[];
+  requests: readonly RequestView[];
+  deviceNames: Record<string, string>;
+  readOnly: boolean;
+}
+
+const byAge = <T extends { createdAt: string }>(xs: readonly T[]) => [...xs].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+
+/** Pending approvals and policy requests, pinned above the composer until answered (here or on another device). */
+export function PinnedCards({ approvals, requests, deviceNames, readOnly }: Props) {
+  const a = byAge(approvals.filter((x) => x.status === "pending"));
+  const r = byAge(requests.filter((x) => x.status === "pending"));
+  if (a.length + r.length === 0) return null;
+  return (
+    <section aria-label="Waiting for you" className="flex max-h-[45dvh] flex-col gap-2 overflow-y-auto">
+      {a.map((x) => <ApprovalCard key={x.id} approval={x} deviceNames={deviceNames} compact readOnly={readOnly} />)}
+      {r.map((x) => <PolicyRequestCard key={x.id} request={x} deviceNames={deviceNames} readOnly={readOnly} />)}
+    </section>
+  );
+}
+
+/** Answered cards, collapsed to "Allowed from Laptop · 4s", inline at the end of the conversation. */
+export function AnsweredCards({ approvals, requests, deviceNames, readOnly }: Props) {
+  const a = byAge(approvals.filter((x) => x.status !== "pending"));
+  const r = byAge(requests.filter((x) => x.status !== "pending"));
+  return (
+    <>
+      {a.map((x) => <ApprovalCard key={x.id} approval={x} deviceNames={deviceNames} readOnly={readOnly} />)}
+      {r.map((x) => <PolicyRequestCard key={x.id} request={x} deviceNames={deviceNames} readOnly={readOnly} />)}
+    </>
+  );
+}
