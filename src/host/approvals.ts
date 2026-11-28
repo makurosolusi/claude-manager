@@ -124,6 +124,13 @@ export class Approvals {
     return [...this.items.values()].filter((a) => a.status === "pending");
   }
 
+  /** The answered approvals still kept (at most 100), newest answer first. */
+  history(): Approval[] {
+    // reversed first, so the stable sort keeps the later-created one first on an equal answer time
+    const done = [...this.items.values()].filter((a) => a.status !== "pending").reverse();
+    return done.sort((a, b) => b.answeredAt!.localeCompare(a.answeredAt!));
+  }
+
   /** First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. */
   answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string> } = {}, now = new Date()): Approval {
     const a = this.items.get(id);

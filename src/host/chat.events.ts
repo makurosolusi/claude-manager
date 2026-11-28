@@ -23,6 +23,8 @@ export type UiEvent =
   | { type: "worker"; parentToolUseId: string; kind: string }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string }
   | { type: "denied"; tool: string }
+  /** Made by the host, never mapped from stdout: a resume restored the vault copy, followed a crash, or a host restart. */
+  | { type: "system"; kind: "restored" | "restarted" | "host-restart"; text: string }
   | {
       type: "turn_end";
       subtype: string;

@@ -6,6 +6,7 @@ import { healthContext, MIN_CLAUDE, readClaudeVersion, readPolicyInstalled, type
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { exitRecord } from "../src/host/manager.spawn.ts";
 import { vaultDir } from "../src/host/vault.ts";
+import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { saveManifest } from "../src/install/install.manifest.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -25,7 +26,7 @@ describe("host health context", () => {
     expect(codes(rec(), { ...facts, claudeVersion: null })).toEqual([]);
   });
 
-  test("a missing policy record warns", () => {
+  test("a policy that is on but not applied warns", () => {
     expect(codes(rec(), { ...facts, policyInstalled: false })).toEqual(["policy-missing"]);
   });
 
@@ -45,9 +46,15 @@ describe("host health context", () => {
     expect(await readClaudeVersion(async () => null)).toBeNull();
   });
 
-  test("readPolicyInstalled follows the manifest policy record", async () => {
+  test("readPolicyInstalled is false only for a policy turned on but not applied", async () => {
+    expect(await readPolicyInstalled()).toBe(true); // no policy set up: the owner's choice, no warning
+    const policy = { enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true } as never;
+    await saveConfig({ ...(await loadConfig()), policy });
     expect(await readPolicyInstalled()).toBe(false);
     await saveManifest({ version: 1, installs: {}, policy: { settingsPath: "/s", entries: [], hook: null, keys: {}, compiledPath: "/c", appliedAt: "2026-11-28T00:00:00Z" } });
+    expect(await readPolicyInstalled()).toBe(true);
+    await saveManifest({ version: 1, installs: {} });
+    await saveConfig({ ...(await loadConfig()), policy: { ...(policy as object), enabled: false } as never });
     expect(await readPolicyInstalled()).toBe(true);
   });
 });

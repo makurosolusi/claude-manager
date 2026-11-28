@@ -70,6 +70,19 @@ describe("create and answer", () => {
     book.answer(a.id, "loopback", "deny");
     expect((await waited).status).toBe("denied");
   });
+
+  test("history: answered approvals only, newest answer first, capped at 100", () => {
+    const { book, make } = setup(0);
+    const [a, b, c] = [make(), make(), make()];
+    book.answer(b.id, "loopback", "allow", {}, new Date(NOW.getTime() + 1000));
+    book.answer(a.id, "loopback", "deny", {}, new Date(NOW.getTime() + 2000));
+    expect(book.history().map((x) => x.id)).toEqual([a.id, b.id]);
+    expect(book.pending().map((x) => x.id)).toEqual([c.id]);
+    for (let i = 0; i < 110; i++) book.answer(make().id, "loopback", "allow", {}, new Date(NOW.getTime() + 3000 + i));
+    const h = book.history();
+    expect(h).toHaveLength(100);
+    expect(Date.parse(h[0]!.answeredAt!)).toBe(NOW.getTime() + 3000 + 109);
+  });
 });
 
 describe("timeout", () => {

@@ -11,7 +11,7 @@ const registry = { status: () => ({ manager, events: [], openCalls: [], approval
 
 function setup() {
   const subscribers = new Subscribers();
-  const handlers = buildHandlers({ registry, approvals: {} as never, subscribers, restore: () => "noop", health: () => [warning], crashNote: () => null });
+  const handlers = buildHandlers({ registry, approvals: {} as never, subscribers, restore: () => "noop", health: () => [warning], crashNote: () => null, agents: async () => null });
   const conn = {};
   const got: HostEvent[] = [];
   const closers: (() => void)[] = [];
@@ -47,6 +47,13 @@ describe("host dispatch", () => {
     closers[1]!();
     tick();
     expect(got.filter((e) => e.type === "status")).toHaveLength(1);
+  });
+
+  test("approvals: pending by default, the answered history with history: true", async () => {
+    const approvals = { pending: () => [{ id: "p" }], history: () => [{ id: "h2" }, { id: "h1" }] } as never;
+    const h = buildHandlers({ registry, approvals, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
+    expect(await h.approvals!({}, {} as HandlerContext)).toEqual({ items: [{ id: "p" }] } as never);
+    expect(await h.approvals!({ history: true }, {} as HandlerContext)).toEqual({ items: [{ id: "h2" }, { id: "h1" }] } as never);
   });
 
   test("unsubscribe without a managerId is a 400, and without a subscription it is a no-op", async () => {

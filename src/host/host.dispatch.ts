@@ -3,6 +3,7 @@ import type { Approvals } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { HostHandler, HostHandlers } from "./host.socket.ts";
 import type { HostEvent, ManagerRecord, RecoverHow } from "./host.types.ts";
+import { continueCwd, type ContinueDeps } from "./manager.continue.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
@@ -34,7 +35,7 @@ export class Subscribers {
   }
 }
 
-export interface DispatchDeps {
+export interface DispatchDeps extends ContinueDeps {
   registry: ManagerRegistry;
   approvals: Approvals;
   subscribers: Subscribers;
@@ -72,8 +73,9 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const fresh = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
       return old.pinned ? reg.pin(fresh.id, true) : fresh;
     }
-    if (how === "vault" && d.restore(id) === "missing") throw new CliError(`no vault copy for manager ${id}`, 1, "conflict");
-    const rec = await reg.resume(id);
+    const restored = how === "vault" ? d.restore(id) : "noop";
+    if (restored === "missing") throw new CliError(`no vault copy for manager ${id}`, 1, "conflict");
+    const rec = await reg.resume(id, { restored: restored.startsWith("restored") });
     const note = args.note ? d.crashNote(id) : null;
     if (note) await reg.send(id, note, crypto.randomUUID());
     return rec;
@@ -115,7 +117,15 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       held.get(ctx.conn)?.delete(id);
       return { subscribed: false };
     },
-    approvals: () => ({ items: d.approvals.pending() }),
+    approvals: (args) => ({ items: isRecord(args) && args.history === true ? d.approvals.history() : d.approvals.pending() }),
+    continue: async (args) => {
+      const a = args as Record<string, unknown>;
+      const sessionId = str(a, "sessionId");
+      const mode = a.mode;
+      if (mode !== "resume" && mode !== "fork") throw new CliError('mode must be "resume" or "fork"');
+      const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d);
+      return reg.adopt({ sessionId, mode, cwd });
+    },
     "approval.answer": (args) => {
       if (args.decision !== "allow" && args.decision !== "deny") throw new CliError('decision must be "allow" or "deny"');
       const a = args as Record<string, unknown>;

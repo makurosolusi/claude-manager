@@ -14,7 +14,7 @@ export type ExitReason =
 
 /** One manager session the host owns (PLAN/10 §4.2). */
 export interface ManagerRecord {
-  /** Claude session UUID (also the URL id). */
+  /** Claude session UUID (also the URL id). A fork gets its own, passed as `--session-id` next to `--fork-session`. */
   id: string;
   cwd: string;
   /** §7.4 key of the git root. */
@@ -33,6 +33,7 @@ export interface ManagerRecord {
   exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string } | null;
   /** ISO times of automatic resumes, pruned to the crash window. */
   restarts: string[];
+  /** Session a `continue { mode: "fork" }` branched from. */
   forkedFrom?: string;
 }
 
@@ -70,7 +71,7 @@ type ById = { managerId: string };
 /**
  * Every host socket verb (PLAN/10 §12) with its args and result. Device verbs are not here: the dashboard owns devices.
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
- * Payloads typed `unknown` belong to later work (brain, continue).
+ * Payloads typed `unknown` belong to later work (brain).
  */
 export interface HostVerbs {
   ping: { args: Empty; result: PingResult };
@@ -93,7 +94,7 @@ export interface HostVerbs {
   subscribe: { args: ById; result: { subscribed: true } };
   /** Ends this connection's subscription to one manager; closing the connection ends all of them. */
   unsubscribe: { args: ById; result: { subscribed: false } };
-  /** Pending approvals. */
+  /** Pending approvals; `history` = the last 100 answered ones, newest first. */
   approvals: { args: { history?: boolean }; result: { items: Approval[] } };
   "approval.request": {
     args: { sessionId: string | null; toolName: string; input: Record<string, unknown>; toolUseId?: string; agentId?: string };
@@ -119,7 +120,12 @@ export interface HostVerbs {
   "brain.get": { args: { key: string }; result: unknown };
   "brain.put": { args: { key: string; sections: unknown; etag: string }; result: unknown };
   "brain.item": { args: { key: string; itemId: string; pinned?: boolean; undo?: boolean }; result: unknown };
-  continue: { args: { sessionId: string; how: "resume" | "takeover" | "fork"; confirm: true }; result: ManagerRecord };
+  /**
+   * Continue an outside session here (§6.5). `resume` adopts it under its own id; `fork` branches it under a new id
+   * (`forkedFrom` = `sessionId`). `cwd` defaults to the transcript's. 404 unknown session; 409 alive in `claude agents`,
+   * already a host manager, cap, or a resume refused as a background session ("use Fork"); 400 bad or missing cwd.
+   */
+  continue: { args: { sessionId: string; mode: "resume" | "fork"; cwd?: string }; result: ManagerRecord };
   /** Graceful stop: the daemon replies, then runs `onShutdown` and exits. */
   shutdown: { args: Empty; result: { stopping: true } };
 }

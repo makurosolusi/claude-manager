@@ -20,6 +20,7 @@ const BASE = "/api/managers";
 export const MANAGERS_WS_PATH = `${BASE}/ws`;
 const HOST_PATH = `${BASE}/host`;
 const OUTSIDE_PATH = `${BASE}/outside`;
+const CONTINUE_PATH = `${BASE}/continue`;
 const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z]+))?$/;
 const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "checkpoint"] as const;
 const READ_SUBS = ["transcript", "messages"];
@@ -41,7 +42,7 @@ export const isManagersPath = (p: string) => trim(p) === BASE || trim(p).startsW
 
 export function isManagersWriteRoute(method: string, pathname: string): boolean {
   const path = trim(pathname);
-  if (path === BASE || path === HOST_PATH) return method === "POST";
+  if (path === BASE || path === HOST_PATH || path === CONTINUE_PATH) return method === "POST";
   const m = idPath(path);
   if (!m) return false;
   return m.sub === undefined ? method === "DELETE" : method === "POST" && (ACTIONS as readonly string[]).includes(m.sub);
@@ -60,7 +61,7 @@ function transcript(id: string, url: URL): Response {
   return Response.json(readPage(path, { before, limit }));
 }
 
-/** `status` view plus health with links; the host's `status` has no health yet (it comes on subscribe), so it is [] until then. */
+/** The host's `status` view (with its health warnings) plus health links. */
 async function detail(id: string): Promise<ManagerDetail> {
   const view = await call<Omit<ManagerDetail, "health"> & { health?: Warning[] }>({ verb: "status", args: { managerId: id } });
   return { ...view, health: withHealthLinks(view.health ?? []) };
@@ -94,6 +95,16 @@ function startArgs(body: Record<string, unknown>) {
   return { cwd, agent, prompt, separate: body.separate as boolean | undefined };
 }
 
+/** POST /api/managers/continue body → `continue` args; the host resolves a missing cwd from the transcript. */
+function continueArgs(body: Record<string, unknown>) {
+  const sessionId = str(body, "sessionId");
+  if (!isSafeSessionId(sessionId)) throw new CliError("sessionId: must be a UUID");
+  if (body.mode !== "resume" && body.mode !== "fork") throw new CliError("mode: use one of resume, fork");
+  const cwd = body.cwd === undefined ? undefined : str(body, "cwd");
+  if (cwd !== undefined && !cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
+  return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}) };
+}
+
 async function action(id: string, sub: Action, body: Record<string, unknown>): Promise<Response> {
   const managerId = id;
   if (sub === "messages") {
@@ -125,6 +136,7 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");
     if (path === BASE) return Response.json(await call<ManagerRecord>({ verb: "start", args: startArgs(body) }), { status: HTTP.created });
+    if (path === CONTINUE_PATH) return Response.json(await call<ManagerRecord>({ verb: "continue", args: continueArgs(body) }), { status: HTTP.created });
     const m = idPath(path)!;
     return await action(m.id, m.sub as Action, body);
   } catch (err) {

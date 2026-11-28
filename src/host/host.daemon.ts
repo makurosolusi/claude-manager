@@ -20,6 +20,7 @@ import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import { serveHost, type HostHandlers } from "./host.socket.ts";
 import { flushState, hostLog, loadState, removePidIf, writePid } from "./host.state.ts";
 import type { HostEvent, ManagerRecord, PingResult } from "./host.types.ts";
+import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { runNotify, type NotifyKind } from "./notify.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
@@ -118,6 +119,8 @@ export interface ManagerHostOptions {
   claudeVersion?: () => Promise<string | null>;
   /** test-only: policy-request overrides (apply, loadConfig, audit). */
   policy?: Partial<PolicyDeps>;
+  /** test-only: replaces `claude agents --json` for `continue`. */
+  agents?: ContinueDeps["agents"];
 }
 
 function loadSettings(): ManagersSettings {
@@ -183,14 +186,17 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     void refreshPolicy();
     const healthOf = (rec: ManagerRecord): Warning[] => health(rec, healthContext(rec, facts));
 
+    const restore = (id: string) => {
+      const r = vaultRestore(id);
+      if (r.startsWith("restored")) log(`vault: ${r} ${id}`);
+      return r;
+    };
+    const claudeBin = o.registry?.claudeBin ?? [process.env.CLAUDE_MANAGER_CLAUDE_BIN || "claude"];
     const reg = (registry = new ManagerRegistry({
-      claudeBin: [process.env.CLAUDE_MANAGER_CLAUDE_BIN || "claude"], approvals, settings, onEvent, log, loadSnapshot,
-      restore: (id) => {
-        const r = vaultRestore(id);
-        if (r.startsWith("restored")) log(`vault: ${r} ${id}`);
-      },
-      ...o.registry,
+      claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"), ...o.registry,
     }));
+    // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
+    const agents = o.agents ?? (() => runAgents(claudeBin).catch((err: unknown) => (log(`claude agents unavailable: ${msg(err)}`), null)));
 
     // A manager that was working when the previous host died: mark it, keep it suspended, resume on the next message.
     const at = new Date().toISOString();
@@ -230,7 +236,7 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     ];
     const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
     const dispatch = buildHandlers({
-      registry: reg, approvals, subscribers, restore: vaultRestore, health: healthOf, crashNote: (id) => notes.get(id) ?? null,
+      registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => notes.get(id) ?? null, agents,
     });
     return {
       handlers: { ...dispatch, ...policy },

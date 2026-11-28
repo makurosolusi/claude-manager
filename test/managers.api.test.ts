@@ -54,6 +54,10 @@ const HANDLERS: HostHandlers = {
   pin: rec("pin", (a) => record({ pinned: a.pinned as boolean })),
   recover: rec("recover", record()),
   forget: rec("forget", { forgotten: true as const }),
+  continue: rec("continue", (a) => {
+    if (a.sessionId === OTHER) throw new CliError(`session ${OTHER} is running in the background; use Fork`, 1, "conflict");
+    return record({ id: a.sessionId as string });
+  }),
   approvals: rec("approvals", { items: [] }),
   "approval.answer": rec("approval.answer", (a) => {
     if (a.approvalId === "gone") throw new CliError("already answered by loopback", 1, "conflict");
@@ -175,6 +179,16 @@ describe("managers REST, happy path", () => {
     expect(lastCall().args).toEqual({ approvalId: "ap1", decision: "allow", message: "ok", by: "loopback" });
   });
 
+  test("POST /api/managers/continue → 201 record; the host's 409 comes through", async () => {
+    const r = await call(req("POST", "/api/managers/continue", { sessionId: ID, mode: "resume" }));
+    expect([r.status, r.body.id]).toEqual([201, ID]);
+    expect(lastCall()).toEqual({ verb: "continue", args: { sessionId: ID, mode: "resume" } });
+    await call(req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork", cwd: "/tmp/x" }));
+    expect(lastCall().args).toEqual({ sessionId: ID, mode: "fork", cwd: "/tmp/x" });
+    expect(await call(req("POST", "/api/managers/continue", { sessionId: OTHER, mode: "resume" })))
+      .toEqual({ status: 409, body: { error: `session ${OTHER} is running in the background; use Fork` } });
+  });
+
   test("POST /api/managers/host: ensures the host (already running → started false)", async () => {
     const r = await call(req("POST", "/api/managers/host", {}));
     expect(r).toEqual({ status: 200, body: { started: false, pid: process.pid } });
@@ -185,7 +199,8 @@ describe("managers REST, errors", () => {
   test("host down → 503 with the cause and action start-host", async () => {
     host?.stop();
     host = null;
-    for (const r of [req("GET", "/api/managers"), req("GET", `/api/managers/${ID}`), req("POST", `/api/managers/${ID}/stop`, {}), req("GET", "/api/approvals")]) {
+    const continued = req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork" });
+    for (const r of [req("GET", "/api/managers"), req("GET", `/api/managers/${ID}`), req("POST", `/api/managers/${ID}/stop`, {}), req("GET", "/api/approvals"), continued]) {
       const res = await call(r);
       expect(res.status).toBe(503);
       expect(res.body.action).toBe("start-host");
@@ -210,6 +225,9 @@ describe("managers REST, errors", () => {
       ["/api/managers", { cwd: "relative/dir" }],
       ["/api/managers", { separate: "yes" }],
       ["/api/managers", []],
+      ["/api/managers/continue", { sessionId: "nope", mode: "resume" }],
+      ["/api/managers/continue", { sessionId: ID, mode: "takeover" }],
+      ["/api/managers/continue", { sessionId: ID, mode: "fork", cwd: "relative" }],
       ["/api/approvals/ap1", { decision: "maybe" }],
       ["/api/approvals/ap1", { decision: "allow", extra: 1 }],
     ];

@@ -27,6 +27,8 @@ export interface ManagerDetail {
   openCalls: unknown[];
   approvals: unknown[];
   health: HealthItem[];
+  /** `crashMaxResumes`, the M of the chat's "Restarted after crash · N/M". */
+  crashMax: number;
 }
 
 /** 503 body when the host can't be reached; the UI's one button calls POST /api/managers/host. */

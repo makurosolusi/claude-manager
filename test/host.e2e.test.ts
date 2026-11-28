@@ -11,7 +11,6 @@ import { hostSockPath } from "../src/host/host.paths.ts";
 import { flushState, loadState, saveState } from "../src/host/host.state.ts";
 import type { HostEvent, HostResult, ManagerRecord } from "../src/host/host.types.ts";
 import { vaultDir } from "../src/host/vault.ts";
-import { saveManifest } from "../src/install/install.manifest.ts";
 import { useTempHome } from "./test.home.ts";
 
 // End to end: the real daemon, socket and registry, with test/fixtures/fake-claude.ts as `claude`.
@@ -22,10 +21,9 @@ let daemon: DaemonHandle | undefined;
 const unsubs: (() => void)[] = [];
 const savedFixture = process.env.FAKE_CLAUDE_FIXTURE;
 
-beforeEach(async () => {
+beforeEach(() => {
+  // No manifest and no config here on purpose: a fresh install must not add host-wide warnings to every manager.
   process.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
-  // A policy record in the manifest, so health doesn't add `policy-missing` to the warnings these tests assert on.
-  await saveManifest({ version: 1, installs: {}, policy: { settingsPath: "/s", entries: [], hook: null, keys: {}, compiledPath: "/c", appliedAt: "2026-11-28T00:00:00Z" } });
 });
 afterEach(async () => {
   for (const u of unsubs.splice(0)) u();
@@ -89,6 +87,18 @@ describe("host end to end", () => {
     expect((await hostCall<HostResult<"status">>({ verb: "status", args: { managerId: m.id } })).manager.status).toBe("waiting");
   }, 20_000);
 
+  test("a fresh idle manager in a fresh home has no health warnings, before and after its first turn", async () => {
+    await boot();
+    const m = await start();
+    const status = () => hostCall<HostResult<"status">>({ verb: "status", args: { managerId: m.id } });
+    expect(await status()).toMatchObject({ health: [], crashMax: MANAGERS_DEFAULTS.crashMaxResumes });
+    const sub = await subscribe(m.id);
+    await send(m.id, "u-1");
+    await sub.turnEnd("u-1");
+    expect((await status()).health).toEqual([]);
+    expect(sub.events.some((e) => e.type === "health")).toBe(false);
+  }, 20_000);
+
   test("a mid-turn crash pushes status and a health warning; recover resumes it", async () => {
     process.env.FAKE_CLAUDE_FIXTURE = "crash";
     await boot();
@@ -121,6 +131,7 @@ describe("host end to end", () => {
     await send(m.id, "u-2");
     await sub.turnEnd("u-2");
     expect(readFileSync(transcript, "utf8")).toContain('"uuid":"t1"');
+    expect(sub.events).toContainEqual({ type: "ev", managerId: m.id, ev: { type: "system", kind: "restored", text: "Restored from vault" } });
     // the cut brain mode starts a fresh manager in the same cwd, pinned in place of the old one
     const fresh = await hostCall<ManagerRecord>({ verb: "recover", args: { managerId: m.id, how: "brain" } });
     expect(fresh).toMatchObject({ cwd: m.cwd, pinned: true });
@@ -141,6 +152,9 @@ describe("host end to end", () => {
     expect(sub.events[0]!.type).toBe("snapshot");
     await expect(hostCall({ verb: "recover", args: { managerId: id, how: "vault" } })).rejects.toMatchObject({ status: 409 });
     await expect(hostCall({ verb: "recover", args: { managerId: id, how: "later" as never } })).rejects.toMatchObject({ status: 400 });
+    await hostCall({ verb: "recover", args: { managerId: id, how: "resume" } });
+    const note = { type: "ev", managerId: id, ev: { type: "system", kind: "host-restart", text: "Host restarted" } };
+    await until(() => sub.events.some((e) => JSON.stringify(e) === JSON.stringify(note)), "host-restart note");
   }, 20_000);
 
   test("shutdown stops every child, records them suspended and closes the socket", async () => {

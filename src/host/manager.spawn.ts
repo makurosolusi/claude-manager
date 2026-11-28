@@ -1,12 +1,15 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { CliError } from "../cli.error.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
 import { chatArgv } from "./chat.argv.ts";
+import type { UiEvent } from "./chat.events.ts";
 import type { Exit } from "./chat.process.ts";
 import { HOST_SESSION_ENV } from "./host.owned.ts";
 import { ensureHostDir, hostDir } from "./host.paths.ts";
 import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
+import { projectKeyOf } from "./pins.ts";
 
 /** Per-manager MCP config (dir 0700, file 0600). */
 export const mcpConfigPath = (id: string) => join(hostDir(), "mcp", `${id}.json`);
@@ -58,12 +61,42 @@ export function exitRecord(exit: Exit, stopReason: ExitReason | null, at: Date):
   };
 }
 
-/** The full child command and env for a new or resumed manager session (PLAN/10 §5.1). */
+/** How a child starts: a new session, a resume of its own, or a fork of session `from` under the manager's id. */
+export type LaunchMode = "new" | "resume" | { fork: string };
+
+/** The full child command and env for a new, resumed or forked manager session (PLAN/10 §5.1). */
 export function childLaunch(
-  o: { claudeBin: string[]; id: string; agent: string; mode: "new" | "resume"; mcpConfig: string; env: Record<string, string | undefined> },
+  o: { claudeBin: string[]; id: string; agent: string; mode: LaunchMode; mcpConfig: string; env: Record<string, string | undefined> },
 ): { cmd: string[]; env: Record<string, string | undefined> } {
+  const base = { agent: o.agent, mcpConfig: o.mcpConfig };
+  const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.id, mode: o.mode });
+  return { cmd: [...o.claudeBin, ...argv], env: { ...o.env, [HOST_SESSION_ENV]: o.id } };
+}
+
+/** A fresh `starting` record (unpinned, no child yet). */
+export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { forkedFrom?: string }, now: Date): ManagerRecord {
   return {
-    cmd: [...o.claudeBin, ...chatArgv({ id: o.id, mode: o.mode, agent: o.agent, mcpConfig: o.mcpConfig })],
-    env: { ...o.env, [HOST_SESSION_ENV]: o.id },
+    ...o, projectKey: projectKeyOf(o.cwd), mode: "chat", pinned: false, transcriptPath: null, createdAt: now.toISOString(),
+    lastEventAt: null, pid: null, exit: null, restarts: [], status: "starting",
   };
+}
+
+/** 400 unless `cwd` is an absolute path to an existing directory. */
+export function checkCwd(cwd: string): void {
+  if (!isAbsolute(cwd) || !statSync(cwd, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new CliError(`manager cwd must be an absolute path to an existing directory: ${cwd}`);
+  }
+}
+
+const CRASHES: readonly (ExitReason | undefined)[] = ["crash", "crash-unsafe", "crash-loop"];
+const sys = (kind: SystemEvent["kind"], text: string): SystemEvent => ({ type: "system", kind, text });
+type SystemEvent = Extract<UiEvent, { type: "system" }>;
+
+/** Chat notes for a resume: vault restore, the crash it follows (N of `crashMax` in the window) or a host restart. Pure. */
+export function resumeNotes(o: { restored: boolean; was: ExitReason | undefined; crashes: number; crashMax: number }): SystemEvent[] {
+  const out: SystemEvent[] = [];
+  if (o.restored) out.push(sys("restored", "Restored from vault"));
+  if (CRASHES.includes(o.was)) out.push(sys("restarted", `Restarted after crash · ${o.crashes}/${o.crashMax}`));
+  if (o.was === "host-restart") out.push(sys("host-restart", "Host restarted"));
+  return out;
 }

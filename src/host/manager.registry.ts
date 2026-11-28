@@ -1,15 +1,15 @@
-import { rmSync, statSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
-import { awayDecision, toCliResult, type Approval, type ApprovalKind } from "./approvals.ts";
+import type { Approval } from "./approvals.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
-import type { PermissionRequest } from "./chat.permission.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { writeOwned } from "./host.owned.ts";
 import { hostLog, loadState, saveStateDebounced } from "./host.state.ts";
 import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { WriterLocks } from "./host.writer.ts";
-import { adoptTranscript, childLaunch, exitRecord, mcpConfigPath, writeMcpConfig } from "./manager.spawn.ts";
+import { adoptTranscript, checkCwd, childLaunch, exitRecord, mcpConfigPath, newRecord, resumeNotes, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
+import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
+import { bridgePermission } from "./manager.permission.ts";
 import type { ChildExitHook, LiveChild as Live, ManagerStatusView, RegistryDeps } from "./manager.types.ts";
 import { pinnedFor, projectKeyOf, reconcilePins, setPin } from "./pins.ts";
 
@@ -21,7 +21,6 @@ const AGENT_TOOLS = new Set(["Agent", "Task"]);
 /** Deny text for approvals still pending when the child exits. */
 export const STOPPED_MESSAGE = "manager stopped";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-const kindOf = (tool: string): ApprovalKind => (tool === "AskUserQuestion" ? "question" : tool === "ExitPlanMode" ? "plan" : "tool");
 
 /** Owns every manager child of the host (PLAN/10 §4, §5): start, send/resume, stop, pins, approvals, reaping. */
 export class ManagerRegistry {
@@ -49,31 +48,31 @@ export class ManagerRegistry {
 
   /** Starts a manager, or continues the project's pinned one unless `separate`. */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean }): Promise<ManagerRecord> {
-    if (!isAbsolute(o.cwd) || !statSync(o.cwd, { throwIfNoEntry: false })?.isDirectory()) {
-      throw new CliError(`manager cwd must be an absolute path to an existing directory: ${o.cwd}`);
-    }
-    const projectKey = projectKeyOf(o.cwd);
-    const pinned = pinnedFor(this.state, projectKey);
+    checkCwd(o.cwd);
+    const pinned = pinnedFor(this.state, projectKeyOf(o.cwd));
     if (pinned && !o.separate) {
       if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID());
       return { ...pinned };
     }
-    this.assertCap();
-    const rec: ManagerRecord = {
-      id: crypto.randomUUID(), cwd: o.cwd, projectKey, agent: o.agent ?? "manager", mode: "chat", pinned: false,
-      transcriptPath: null, createdAt: this.now().toISOString(), lastEventAt: null, pid: null, exit: null, restarts: [], status: "starting",
-    };
-    this.state.managers.push(rec);
-    if (!pinned) setPin(this.state, rec, true);
-    try {
-      this.syncOwned();
-      await this.locks.withWriter(rec.id, () => {
-        const live = this.spawn(rec, "new");
-        if (o.prompt) this.sendLive(rec, live, o.prompt, crypto.randomUUID());
-      });
-    } catch (err) {
+    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? "manager" }, "new", o.prompt)) };
+  }
+
+  /**
+   * Continue here (§6.5): `resume` adopts an outside session under its own id, `fork` branches it under a new one.
+   * The caller checked the transcript and `claude agents`. 409 when the host already runs the session, at the cap, or
+   * when the resume is refused because the session runs in the background (spike F13).
+   */
+  async adopt(o: { sessionId: string; cwd: string; mode: "resume" | "fork" }): Promise<ManagerRecord> {
+    checkCwd(o.cwd);
+    if (o.mode === "fork") return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: "manager", forkedFrom: o.sessionId }, { fork: o.sessionId })) };
+    if (this.state.managers.some((m) => m.id === o.sessionId)) throw new CliError(`session ${o.sessionId} is already a host manager`, 1, "conflict");
+    const rec = await this.launch({ id: o.sessionId, cwd: o.cwd, agent: "manager" }, "resume");
+    const child = this.live.get(rec.id)?.child;
+    // ponytail: fixed probe window; a refusal after it still ends as exit reason bg-session, which offers Fork.
+    if (child) await Promise.race([child.exited, Bun.sleep(this.d.continueProbeMs ?? CONTINUE_PROBE_MS)]);
+    if (rec.exit?.reason === "bg-session") {
       this.drop(rec.id);
-      throw new Error(`start manager in ${o.cwd}: ${msg(err)}`, { cause: err });
+      throw new CliError(`session ${o.sessionId} is running in the background; use Fork`, 1, "conflict");
     }
     return { ...rec };
   }
@@ -84,10 +83,10 @@ export class ManagerRegistry {
     await this.locks.withWriter(id, async () => this.sendLive(rec, await this.ensureLive(rec), text, uuid));
   }
 
-  /** Restores (vault) and resumes a manager without a child; no-op when it has one. */
-  async resume(id: string): Promise<ManagerRecord> {
+  /** Restores (vault) and resumes a manager without a child; no-op when it has one. `restored`: the caller already did. */
+  async resume(id: string, o: { restored?: boolean } = {}): Promise<ManagerRecord> {
     const rec = this.get(id);
-    await this.locks.withWriter(id, () => this.ensureLive(rec));
+    await this.locks.withWriter(id, () => this.ensureLive(rec, o.restored));
     return { ...rec };
   }
 
@@ -140,7 +139,10 @@ export class ManagerRegistry {
   status(id: string): ManagerStatusView {
     const rec = this.get(id);
     const ring = this.live.get(id)?.child.ring;
-    return { manager: { ...rec }, events: ring?.snapshot() ?? [], openCalls: ring?.openToolCalls() ?? [], approvals: this.pendingFor(id) };
+    return {
+      manager: { ...rec }, events: ring?.snapshot() ?? [], openCalls: ring?.openToolCalls() ?? [], approvals: this.pendingFor(id),
+      crashMax: this.d.settings.crashMaxResumes,
+    };
   }
 
   /** Runs after every child exit, once the record is updated (crash recovery hooks in here). */
@@ -157,13 +159,38 @@ export class ManagerRegistry {
     return ids;
   }
 
-  /** Call under the writer lock. */
-  private async ensureLive(rec: ManagerRecord): Promise<Live> {
+  /** Call under the writer lock. The new child's chat gets a system note for a vault restore, a crash or a host restart. */
+  private async ensureLive(rec: ManagerRecord, restored = false): Promise<Live> {
     const live = this.live.get(rec.id);
     if (live) return live;
     this.assertCap();
-    await this.d.restore?.(rec.id);
-    return this.spawn(rec, "resume");
+    restored = (await this.d.restore?.(rec.id)) === true || restored;
+    const was = rec.exit?.reason;
+    const next = this.spawn(rec, "resume");
+    for (const ev of resumeNotes({ restored, was, crashes: rec.restarts.length, crashMax: this.d.settings.crashMaxResumes })) {
+      next.child.ring.push(ev); // late subscribers see it in the snapshot until the next turn starts
+      this.d.onEvent({ type: "ev", managerId: rec.id, ev });
+    }
+    return next;
+  }
+
+  /** Adds a record (pinned when its project has no pin) and spawns it; on failure the record is dropped again. */
+  private async launch(o: Parameters<typeof newRecord>[0], mode: LaunchMode, prompt?: string): Promise<ManagerRecord> {
+    this.assertCap();
+    const rec = newRecord(o, this.now());
+    if (!pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);
+    this.state.managers.push(rec);
+    try {
+      this.syncOwned();
+      await this.locks.withWriter(rec.id, () => {
+        const live = this.spawn(rec, mode);
+        if (prompt) this.sendLive(rec, live, prompt, crypto.randomUUID());
+      });
+    } catch (err) {
+      this.drop(rec.id);
+      throw new Error(`start manager in ${o.cwd}: ${msg(err)}`, { cause: err });
+    }
+    return rec;
   }
 
   private get(id: string): ManagerRecord {
@@ -189,7 +216,7 @@ export class ManagerRegistry {
     throw new CliError(`manager cap reached (${max}). Stop or suspend one: ${idle ?? "none is idle"}`, 1, "conflict");
   }
 
-  private spawn(rec: ManagerRecord, mode: "new" | "resume"): Live {
+  private spawn(rec: ManagerRecord, mode: LaunchMode): Live {
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const { cmd, env } = childLaunch({ claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
@@ -197,7 +224,8 @@ export class ManagerRegistry {
     this.live.set(rec.id, live);
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
-    child.onPermission((req) => this.onPermission(rec, live, req));
+    const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
+    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d }));
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     return live;
@@ -219,35 +247,10 @@ export class ManagerRegistry {
     if (e.type === "tool_result") live.agents.delete(e.toolUseId);
     if (e.type === "lifecycle" && e.state === "started") live.turnOpen = true;
     if (e.type === "turn_end") live.turnOpen = false;
+    if (e.type === "meta" && e.sessionId && e.sessionId !== rec.id) this.log(`manager ${rec.id}: claude runs session ${e.sessionId} instead`);
     if ((e.type === "meta" || e.type === "turn_end") && adoptTranscript(rec, this.d.findTranscript)) this.persist();
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: e });
     this.refresh(rec, live);
-  }
-
-  private onPermission(rec: ManagerRecord, live: Live, req: PermissionRequest): void {
-    const now = this.now();
-    const approvals = this.d.approvals;
-    const a = approvals.createApproval({
-      managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
-      ...(req.agentId ? { agentId: req.agentId } : {}),
-    }, now);
-    const away = awayDecision(a, this.d.loadSnapshot(), rec.cwd, now);
-    if (away) approvals.resolve(a.id, away, now);
-    else {
-      this.d.onEvent({ type: "approval", managerId: rec.id, approval: a });
-      this.refresh(rec, live);
-    }
-    void approvals.wait(a.id).then((done) => this.answered(rec, live, done));
-  }
-
-  private answered(rec: ManagerRecord, live: Live, a: Approval): void {
-    try {
-      live.child.answerPermission(a.requestId, toCliResult(a));
-    } catch (err) {
-      this.log(`manager ${rec.id}: answering approval ${a.id} failed: ${msg(err)}`);
-    }
-    this.d.onEvent({ type: "resolved", managerId: rec.id, approvalId: a.id, decision: a.resolution ?? a.status, by: a.by ?? "" });
-    if (this.live.get(rec.id) === live) this.refresh(rec, live);
   }
 
   private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {

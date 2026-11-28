@@ -16,6 +16,11 @@ export const CHAT_BASE_ARGV = [
 export interface ChatArgvOptions {
   id: string;
   mode: "new" | "resume" | "fork";
+  /**
+   * `fork` only: the branch's own session id. Claude accepts `--session-id` next to `--resume` only with
+   * `--fork-session` (checked on the installed CLI), so the fork's id is ours from the start, not read back from init.
+   */
+  forkId?: string;
   agent?: string;
   model?: string;
   settingsJson?: string;
@@ -28,7 +33,7 @@ export function chatArgv(o: ChatArgvOptions): string[] {
   const out: string[] = [...CHAT_BASE_ARGV];
   if (o.mode === "new") out.push("--session-id", o.id);
   else out.push("--resume", o.id);
-  if (o.mode === "fork") out.push("--fork-session");
+  if (o.mode === "fork") out.push("--fork-session", ...(o.forkId ? ["--session-id", o.forkId] : []));
   if (o.agent) out.push("--agent", o.agent);
   if (o.model) out.push("--model", o.model);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);

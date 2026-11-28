@@ -14,8 +14,10 @@ export interface RegistryDeps {
   /** The `claude` argv prefix, e.g. `["claude"]` or `[$CLAUDE_MANAGER_CLAUDE_BIN]`. */
   claudeBin: string[];
   approvals: Approvals;
-  /** Vault restore (PLAN/10 §7.2), run before every resume. */
-  restore?: (id: string) => void | Promise<void>;
+  /** Vault restore (PLAN/10 §7.2), run before every resume. `true` = it copied the vault file back (the chat is told). */
+  restore?: (id: string) => void | boolean | Promise<void | boolean>;
+  /** How long `adopt` waits for a refused resume; defaults to `CONTINUE_PROBE_MS`. */
+  continueProbeMs?: number;
   onEvent: (e: HostEvent) => void;
   now?: () => Date;
   settings: ManagersSettings;
@@ -41,6 +43,8 @@ export interface ManagerStatusView {
   events: UiEvent[];
   openCalls: ToolUse[];
   approvals: Approval[];
+  /** `crashMaxResumes`, the M of "Restarted after crash · N/M". */
+  crashMax: number;
   /** Added by the host's `status` verb; the registry itself doesn't compute it. */
   health?: Warning[];
 }
