@@ -1,6 +1,7 @@
 import { SHELL_META_RE, TEST_COMMAND_MAX_CHARS } from "./policy.presets.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { unquote } from "./policy.bash.host.ts";
+import { MAX_PATH_TOKEN_CHARS } from "./policy.bash.claudecfg.ts";
 import type { Capability } from "./policy.types.ts";
 
 // Bash command text heuristics for the hook (§3 steps 1, 2, 4, §10). Hook fast path: no imports beyond presets, the
@@ -68,6 +69,8 @@ function globRe(glob: string): RegExp {
 export function isUncertain(cmd: string, tokens: Set<string>): boolean {
   const flat = unquote(cmd);
   if (/[$`]/.test(flat) || EVAL_WORD_RE.test(flat) || /\{[^}]*,[^}]*\}/.test(flat)) return true;
+  // A token too long to path-normalise (normalizePaths skips it) can hide `a/../.claude/settings.json`.
+  if (flat.split(/\s+/).some((w) => w.length > MAX_PATH_TOKEN_CHARS)) return true;
   const probes = [...GLOB_PROBES, ...tokens];
   return flat.split(SHELL_WORD_RE).filter((w) => /[*?[]/.test(w)).some((w) => {
     let re: RegExp;

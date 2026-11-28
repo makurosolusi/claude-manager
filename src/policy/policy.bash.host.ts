@@ -1,7 +1,6 @@
-import { realpathSync } from "node:fs";
 import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
-import { isClaudeConfigCall, namesClaudeConfig, namesClaudeDir, normalizePaths } from "./policy.bash.claudecfg.ts";
+import { isClaudeConfigCall, namesClaudeConfig, namesClaudeDir, normalizePaths, realPathCached } from "./policy.bash.claudecfg.ts";
 
 // Host control (owner-only like a push, §3 step 2): the host socket, the app dir, `claude-manager` calls off the
 // read-only allowlist and session-taking Claude Code launches. Hook fast path: light imports only.
@@ -141,24 +140,10 @@ function isReadOnlyCall(argText: string): boolean {
   return READ_ONLY.get(cmd)?.(args) ?? false;
 }
 
-/** Realpath of the app dir, once per process per literal; only a success is cached (a missing dir is retried). */
-const realApp = new Map<string, string>();
-function appDirReal(literal: string): string {
-  const hit = realApp.get(literal);
-  if (hit !== undefined) return hit;
-  try {
-    const real = realpathSync.native(literal);
-    realApp.set(literal, real);
-    return real;
-  } catch {
-    return literal; // fail safe: missing or unreadable, the literal path is still matched
-  }
-}
-
 /** True when `flat` names the app dir (`appDir()`, e.g. a CLAUDE_MANAGER_HOME override, or its realpath) as a whole path prefix. */
 function namesAppDir(flat: string): boolean {
   const literal = appDir();
-  const dirs = new Set([literal, appDirReal(literal)].map((d) => d.toLowerCase().replace(/\/+$/, "")));
+  const dirs = new Set([literal, realPathCached(literal)].map((d) => d.toLowerCase().replace(/\/+$/, "")));
   for (const dir of dirs) {
     for (let i = flat.indexOf(dir); dir && i >= 0; i = flat.indexOf(dir, i + 1)) {
       if (!/[\w.-]/.test(flat[i + dir.length] ?? "")) return true;

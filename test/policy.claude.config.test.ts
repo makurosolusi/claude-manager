@@ -83,6 +83,67 @@ describe("claude config as host control", () => {
   });
 });
 
+describe("the user Claude dir through the shell", () => {
+  const WRITES = [
+    "echo x > ~/.claude/plugins/installed_plugins.json", "echo hi >> ~/.claude/CLAUDE.md", "ln -sf /tmp/x ~/.claude/CLAUDE.md",
+    "cp x ~/.claude/hooks/guard.sh", "cp x ~/.claude/agents/worker.md", "tee ~/.claude/skills/x/SKILL.md",
+    "cp x $HOME/.claude/agents/w.md", "cp x ${HOME}/.claude/CLAUDE.md", "cp x ~/a/../.claude/agents/w.md", "rsync -a x/ ~/.claude/skills/",
+    "find ~/.claude -delete", "rg --pre ./x.sh foo ~/.claude", "rg --pre=./x.sh foo .claude", "tree -o out.txt ~/.claude", "tree -fo out.txt .claude",
+  ];
+  const READS = [
+    "cat ~/.claude/CLAUDE.md", "ls ~/.claude/skills", "grep -r x ~/.claude/agents", "head ~/.claude/hooks/guard.sh", "rg foo ~/.claude",
+    "rg --pre-glob x foo ~/.claude", "tree ~/.claude", "cat ~/.claude/CLAUDE.md > notes.txt", "cp x .claude/agents/y.md", "cp x ~/.claude-x/y",
+    "cp x ~/notes.claude/y",
+  ];
+  test("writes anywhere under it are flagged, readers are not", () => {
+    for (const c of WRITES) expect([c, isHostControl(c)]).toEqual([c, true]);
+    for (const c of READS) expect([c, isHostControl(c)]).toEqual([c, false]);
+  });
+  test("the literal claudeDir() path (CLAUDE_CONFIG_DIR) counts, a sibling does not", () => {
+    const saved = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = `${ctx.root}/cfg`;
+    try {
+      for (const c of [`cp x ${ctx.root}/cfg/agents/w.md`, `echo x >${ctx.root}/cfg/CLAUDE.md`, `cp --target-directory=${ctx.root}/cfg x`, `cp x ${ctx.root}/cfg`]) {
+        expect([c, isHostControl(c)]).toEqual([c, true]);
+      }
+      for (const c of [`cat ${ctx.root}/cfg/CLAUDE.md`, `cp x ${ctx.root}/cfg2/a`]) expect([c, isHostControl(c)]).toEqual([c, false]);
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+      else process.env.CLAUDE_CONFIG_DIR = saved;
+    }
+  });
+  test("a worker copying into ~/.claude/agents is denied, main asks", () => {
+    expect(call(loose(), "coder", "Bash", { command: "cp x ~/.claude/agents/w.md" }).decision).toBe("deny");
+    const m = decide({ tool_name: "Bash", tool_input: { command: "cp x ~/.claude/agents/w.md" }, cwd: ctx.project, session_id: MGR }, loose(), nodePolicyFs, { HOME: ctx.home });
+    expect(m).toMatchObject({ decision: "ask", rule: "owner-only:push" });
+    const r = decide({ tool_name: "Bash", tool_input: { command: "cat ~/.claude/CLAUDE.md" }, cwd: ctx.project, session_id: MGR }, loose(), nodePolicyFs, { HOME: ctx.home });
+    expect(r.decision).toBe("allow");
+  });
+});
+
+describe("the dashboard API through the shell", () => {
+  test("local /api routes are flagged, other hosts and paths are not", () => {
+    for (const c of ["curl http://127.0.0.1:5757/api/claude/file?id=x", "curl localhost:5757/api/claude/settings", "curl -s http://[::1]:5757/api",
+      "wget -qO- 127.0.0.1:9000//api/x", "curl http://0.0.0.0:5757/api/x"]) expect([c, isHostControl(c)]).toEqual([c, true]);
+    for (const c of ["curl https://example.com/api", "curl http://127.0.0.1:5757/", "curl http://127.0.0.1:5757/apix", "curl http://mylocalhost:80/api/x",
+      "cat src/api/x.ts"]) expect([c, isHostControl(c)]).toEqual([c, false]);
+  });
+});
+
+describe("path normalisation cost", () => {
+  test("an 80 KB nested dot-segment token is fast and never allowed", () => {
+    const token = `${"a/".repeat(13_000)}${"../".repeat(13_000)}x`; // ~80 KB
+    const command = `cp y ${token}`;
+    const t0 = performance.now();
+    isHostControl(command);
+    expect(performance.now() - t0).toBeLessThan(20);
+    const m = decide({ tool_name: "Bash", tool_input: { command }, cwd: ctx.project, session_id: MGR }, loose(), nodePolicyFs, { HOME: ctx.home });
+    expect(m.decision).not.toBe("allow");
+    expect(isHostControl(`cp x .claude/${"a/".repeat(500)}${"../".repeat(500)}settings.json`)).toBe(true);
+    expect(isHostControl(`cp x --to=.claude/a/../settings.json`)).toBe(true);
+  });
+});
+
 describe("web/MCP fetch of the dashboard API as host control", () => {
   const web = () => snapshotFor("autonomous", { coder: { web: "allow", mcp: "allow" }, main: { web: "allow" } });
   const DASH = [
