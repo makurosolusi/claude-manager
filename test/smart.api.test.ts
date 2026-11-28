@@ -202,8 +202,9 @@ describe("GET /api/triage/stats", () => {
 
   test("hostTriageStats: the host verb's numbers are available; a down host or a verb error is unavailable; others throw", async () => {
     const asked: HostCall[] = [];
-    const ok = await hostTriageStats(async (req) => (asked.push(req), { decisions: 60, agreement: 0.97, since: "x" }));
-    expect([asked, ok]).toEqual([[{ verb: "triage.stats", args: {} }], { decisions: 60, agreement: 0.97, available: true }]);
+    const today = { calls: 7, spentUsd: 0.03 };
+    const ok = await hostTriageStats(async (req) => (asked.push(req), { decisions: 60, agreement: 0.97, since: "x", today }));
+    expect([asked, ok]).toEqual([[{ verb: "triage.stats", args: {} }], { decisions: 60, agreement: 0.97, available: true, today }]);
     const off = { decisions: 0, agreement: 0, available: false };
     expect(await hostTriageStats(async () => Promise.reject(new HostDownError("down")))).toEqual(off);
     expect(await hostTriageStats(async () => Promise.reject(new HostCallError("unknown verb", 501)))).toEqual(off);

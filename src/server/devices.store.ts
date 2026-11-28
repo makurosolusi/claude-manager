@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } 
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
+import { requestInfo } from "./access.guard.ts";
 import { createSessionToken } from "./write.guard.ts";
 
 // `devices.json` (PLAN/10 §10.2): paired devices and live pair codes. The dashboard side owns it (this module, its
@@ -209,6 +210,9 @@ export function deviceOf(req: Request, now = new Date()): DeviceView | null {
   if (stale(device, now) && !bumping.has(device.id)) void bumpLastSeen(device.id, now);
   return view(device);
 }
+
+/** Who sent a write, for host verbs and audit lines: "loopback", the paired device's id, or "unknown". */
+export const actedBy = (req: Request): string => (requestInfo(req).loopback ? "loopback" : (deviceOf(req)?.id ?? "unknown"));
 
 const stale = (d: Device, now: Date) => now.getTime() - Date.parse(d.lastSeenAt) > LAST_SEEN_WRITE_MS;
 const bumping = new Set<string>();
