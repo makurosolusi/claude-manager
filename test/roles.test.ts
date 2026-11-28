@@ -32,6 +32,16 @@ describe("role rendering", () => {
     expect(manager).not.toContain("{{ROSTER}}");
   });
 
+  test("manager can stop and message its workers and carries the worker-control rules", async () => {
+    const roles = resolveRoles(await loadConfig());
+    const role = roles.find((r) => r.name === "manager")!;
+    expect(role.tools).toEqual(expect.arrayContaining(["TaskStop", "SendMessage", "mcp__cm"]));
+    const manager = renderRole(role, roles);
+    expect(manager).toContain("Controlling workers");
+    expect(manager).toContain("list_workers");
+    expect(manager).toContain("unsafe");
+  });
+
   test("coder inherits tools except Agent; description is YAML-safe", async () => {
     const roles = resolveRoles(await loadConfig());
     const coder = renderRole(roles.find((r) => r.name === "coder")!, roles);
