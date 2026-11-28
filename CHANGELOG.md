@@ -4,6 +4,49 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.2] - 2026-11-29
+
+### Added
+
+- Terminal mode. A manager can run as the real interactive Claude Code TUI inside the host (a PTY).
+  - Switch from the session menu (**Switch to terminal** / **Switch to chat**; pending approvals are denied and the
+    manager restarts in the other mode) or with `claude-manager attach <id> [--switch] [--take]`.
+  - `attach` puts your terminal in raw mode and follows resizes. **Ctrl-]** detaches and the manager keeps running.
+  - The dashboard shows a live terminal (xterm.js, loaded only on that view). **Take keyboard** gives one holder at a
+    time.
+  - Paired phones can watch but not type unless you set `terminalInput: "paired"`. The default is `"loopback"`, because
+    the TUI's `!` bash mode makes typing equal to a shell. Read-only dashboards are view-only.
+  - Permission prompts in the TUI are relayed to **Needs you**, and the first answer wins (Needs you, the phone or the
+    TUI). A prompt only waiting in the TUI shows "Waiting in terminal" with **Open terminal**.
+  - Terminal-mode managers start in the `default` permission mode, so prompts are not skipped.
+- Worker control in terminal mode. Subagent start and stop hooks keep a ledger. Stop and pause use a "drain": the
+  stopped worker's next tool call is denied with "end now with a short report". The rail, `claude-manager workers` and
+  the API work the same in both modes.
+- Permission suggestions. The Policy page shows up to 5 cells that blocked work most in the last 7 days, each with the
+  smallest safe step (deny to ask, ask to allow), with **Apply** (diff preview) or **File request**.
+
+### Changed
+
+- Worker control in chat mode is more reliable (verified against Claude Code 2.1.332):
+  - A stop is confirmed by the worker's own task event, not by the acknowledgement, which is always "success".
+  - A worker revived with SendMessage reopens.
+  - Resume continues the same worker with SendMessage when it is still in the same process, otherwise it starts a new
+    one with the transcript.
+  - Stopped workers survive host restarts.
+- `claude-manager attach` is owner-only for agents.
+
+### Fixed
+
+- `/compact` shows one "Context compacted" row with the right context %, instead of raw XML.
+- Queued turns no longer flip the chat to idle.
+- Plan approvals link to the plan in the chat.
+- When the host is down, dashboard polling no longer logs 503 errors.
+- The session rail no longer jumps under your click.
+- Host-child hooks without a policy no longer log snapshot errors.
+
+Known limits. SendMessage across a process restart is not used (a new worker is started instead). The PTY write path
+works around a Bun 1.4.2 drain issue. Terminal-mode crashes show one-tap Resume (no automatic resume).
+
 ## [0.6.1] - 2026-11-28
 
 ### Added
