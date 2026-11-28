@@ -19,16 +19,18 @@ export type AuditDecision =
   /** `kind: "worker"` lines: the outcome of an owner's worker control. */
   | "stopped" | "stopping" | "paused" | "resumed" | "refused" | "error"
   /** A triage line (`by: "triage"`): what the model said, or why it was not asked; never an answer. */
-  | "triage";
+  | "triage"
+  /** `kind: "grant"` lines: a manager grant was set or revoked. */
+  | "grant" | "revoke";
 
 export interface ApprovalAuditLine {
   ts: string;
-  /** For `kind: "worker"`, the worker's task id. */
+  /** For `kind: "worker"`, the worker's task id; for `kind: "grant"`, the grant id. */
   approval_id: string;
   manager_id: string;
-  /** For `kind: "worker"`, the action: stop, pause or resume. */
+  /** For `kind: "worker"`, the action: stop, pause or resume; for `kind: "grant"`, the verb. */
   tool: string;
-  kind: "tool" | "question" | "plan" | "policy" | "worker";
+  kind: "tool" | "question" | "plan" | "policy" | "worker" | "grant";
   decision: AuditDecision;
   /** "loopback", a device id, "timeout", "away" or "watcher". */
   by: string;
@@ -41,10 +43,22 @@ export interface ApprovalAuditLine {
   /** Triage flags, each cleaned, at most `AUDIT_FLAGS_MAX`. */
   flags?: string[];
   model?: string;
+  /** Grant lines only: the target worker type and id, the capabilities, the expiry and the manager's reason (capped). */
+  agent_type?: string;
+  agent_id?: string;
+  caps?: string[];
+  until?: string;
+  reason?: string;
 }
 
 /** Triage flags kept per audit line, so the line stays under `AUDIT_LINE_MAX_BYTES`. */
 export const AUDIT_FLAGS_MAX = 3;
+/** Grant reasons are free text from the manager: cut to this, printable ASCII only, so the line stays short. */
+export const AUDIT_REASON_MAX = 120;
+const CAPS_MAX = 10;
+
+/** Free text made safe for one audit line: non-printable characters, quotes and backslashes become "?", then cut to `AUDIT_REASON_MAX`. */
+export const auditReason = (v: unknown): string => (typeof v === "string" ? v.replace(/[^\x20-\x7e]|["\\]/g, "?").slice(0, AUDIT_REASON_MAX) : "");
 
 /** Short identifier-like value, else "-": untrusted text never reaches the audit as-is. MCP tool names are cut to `mcp__<server>`. */
 export function clean(v: unknown): string {
@@ -58,7 +72,7 @@ export const approvalAuditPath = () => join(appDir(), "host", "approvals.jsonl")
 
 /** The line as it will be written: every free field cleaned. Throws only if a clean line is still too long (a bug). */
 export function renderAuditLine(line: ApprovalAuditLine): string {
-  const out = JSON.stringify({
+  const obj = {
     ...line,
     approval_id: clean(line.approval_id), manager_id: clean(line.manager_id), tool: clean(line.tool), by: clean(line.by),
     ...(line.change === undefined ? {} : { change: clean(line.change) }),
@@ -66,9 +80,42 @@ export function renderAuditLine(line: ApprovalAuditLine): string {
     ...(line.verdict === undefined ? {} : { verdict: line.verdict === "allow" ? "allow" : "ask" }),
     ...(line.flags === undefined ? {} : { flags: line.flags.slice(0, AUDIT_FLAGS_MAX).map(clean) }),
     ...(line.model === undefined ? {} : { model: clean(line.model) }),
-  });
+    ...(line.agent_type === undefined ? {} : { agent_type: clean(line.agent_type) }),
+    ...(line.agent_id === undefined ? {} : { agent_id: clean(line.agent_id) }),
+    ...(line.caps === undefined ? {} : { caps: line.caps.slice(0, CAPS_MAX).map(clean) }),
+    ...(line.until === undefined ? {} : { until: clean(line.until) }),
+    ...(line.reason === undefined ? {} : { reason: auditReason(line.reason) }),
+  };
+  let out = JSON.stringify(obj);
+  // A grant reason gives way first: it is cut by the overflow (one byte per character, nothing in it needs escaping).
+  const over = Buffer.byteLength(out) - (AUDIT_LINE_MAX_BYTES - 1);
+  if (over > 0 && obj.reason) out = JSON.stringify({ ...obj, reason: obj.reason.slice(0, Math.max(0, obj.reason.length - over)) });
   if (Buffer.byteLength(out) >= AUDIT_LINE_MAX_BYTES) throw new Error(`approval audit line is ${Buffer.byteLength(out)} bytes; limit ${AUDIT_LINE_MAX_BYTES}`);
   return `${out}\n`;
+}
+
+/**
+ * Grant lines (`kind: "grant"`, `decision: "grant"`) at or after `since` (ISO) in the audit file and its rotated copy;
+ * grants that expired since still count. A missing file counts 0; a torn or foreign line is skipped.
+ * ponytail: reads the whole file (at most 2 × AUDIT_ROTATE_BYTES) per call; keep a host-side counter if this gets polled hard.
+ */
+export async function countGrantsSince(since: string, path = approvalAuditPath()): Promise<number> {
+  let n = 0;
+  for (const p of [`${path}.1`, path]) {
+    const f = Bun.file(p);
+    if (!(await f.exists()) || f.lastModified < Date.parse(since)) continue; // untouched since `since`: nothing new in it
+    for (const raw of (await f.text()).split("\n")) {
+      if (!raw.includes('"decision":"grant"')) continue;
+      let l: Partial<ApprovalAuditLine>;
+      try {
+        l = JSON.parse(raw) as Partial<ApprovalAuditLine>;
+      } catch {
+        continue; // a torn last line (concurrent append) is not a grant yet
+      }
+      if (l.kind === "grant" && l.decision === "grant" && typeof l.ts === "string" && l.ts >= since) n++;
+    }
+  }
+  return n;
 }
 
 /** Appends one line (rotating at 5 MiB, keeping one). Returns an error message instead of throwing: audit I/O never changes an answer. */

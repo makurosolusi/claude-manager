@@ -20,6 +20,7 @@ import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { budgetHealth, HostBudget } from "./host.budget.ts";
 import type { DaemonOptions } from "./host.daemon.ts";
 import { buildHandlers, Subscribers } from "./host.dispatch.ts";
+import { HostGrants } from "./host.grants.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import type { HostHandler } from "./host.socket.ts";
 import { hostLog, loadStateOrRecover } from "./host.state.ts";
@@ -171,7 +172,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // Triage (PLAN/15 §5.1) hooks `approvals.onPending`; settings are re-read per step, so `off` stops it at once.
   // Its verdict events go to subscribers only: the approval itself already notified the owner.
   // ponytail: triage spend is logged, not counted in the budget (no host-side spend sink yet); add one if it matters.
-  new ApprovalTriager({
+  const triager = new ApprovalTriager({
     approvals, settings: () => smartSettings(loadConfigSync()).settings.triage, loadSnapshot, onEvent: (e) => subscribers.emit(e), claudeBin: claudeBin[0]!,
     onSpend: (usd, model) => log(`triage: spent $${usd.toFixed(4)} on ${model}`), log, ...o.triage,
   });
@@ -195,9 +196,10 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     }, VAULT_COPY_INTERVAL_MS),
   ];
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
+  const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
-    brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id) }, budget,
+    brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id) }, budget, grants,
   });
   const dismiss: HostHandler<"health.dismiss"> = (args) => {
     const i = hostWarnings.findIndex((w) => w.code === args.code);
@@ -205,7 +207,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     return { dismissed: i >= 0 };
   };
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "triage.stats": () => triageStats() },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "triage.stats": () => ({ ...triageStats(), today: triager.today() }) },
     managers: () => reg.list(),
     health: () => hostWarnings,
     // Closing first: the children stopped below must start no crash resume and no exit checkpoint. The brain's timers

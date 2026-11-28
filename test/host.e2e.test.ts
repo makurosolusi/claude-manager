@@ -105,7 +105,8 @@ describe("host end to end", () => {
     const audit: ApprovalAuditLine[] = [];
     const mods: ModState[] = [];
     await boot({ triage: { audit: (l) => (audit.push(l), null), call: async () => Promise.reject(new Error("no model in tests")) }, writeModState: (s) => void mods.push(s) });
-    expect(await hostCall({ verb: "triage.stats", args: {} })).toEqual(triageStats()); // process-wide: other test files may have counted
+    // process-wide agreement (other test files may have counted) plus this host's triager day counter
+    expect(await hostCall({ verb: "triage.stats", args: {} })).toEqual({ ...triageStats(), today: { calls: 0, spentUsd: 0 } });
     const m = await start();
     expect(mods.at(-1)?.perManager[m.id]?.model).toBe(DEFAULT_TIER_MODELS.think); // no explicit model: the role default, as a full id
     const sub = await subscribe(m.id);

@@ -1,6 +1,6 @@
 import type { Socket } from "bun";
 import { MANAGERS_RANGES } from "../config/config.managers.ts";
-import { STOP_TASK_ACK_MS } from "./chat.process.ts";
+import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { lineReader, socketWriter } from "./host.socket.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
@@ -18,6 +18,8 @@ const WORKERS_CONTROL_TIMEOUT_MS = STOP_TASK_ACK_MS + SEND_TIMEOUT_MS + WORKERS_
  * shorter timeout; this default only keeps other callers from giving up before the host's timeout deny.
  */
 const APPROVAL_REQUEST_TIMEOUT_MS = (MANAGERS_RANGES.approvalTimeoutMin[1] + 1) * 60_000;
+/** `model`: the host waits up to `SET_MODEL_ACK_MS` for the child's set_model ack, so its own 503 must beat our timeout. */
+const MODEL_TIMEOUT_MS = SET_MODEL_ACK_MS + 5_000;
 
 /** Per-verb default for `hostCall`, for the verbs that outlast `HOST_CALL_TIMEOUT_MS`; `opts.timeoutMs` still wins. */
 export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
@@ -31,6 +33,8 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "term.keyboard": SPAWN_TIMEOUT_MS, // taking the keyboard of a suspended manager resumes (spawns) it
   "workers.control": WORKERS_CONTROL_TIMEOUT_MS,
   "approval.request": APPROVAL_REQUEST_TIMEOUT_MS,
+  model: MODEL_TIMEOUT_MS,
+  // grants.* stay on the plain default: config read + DB write, no child round trip.
 };
 
 /** The host can't be reached: no socket (ENOENT), nobody listening (ECONNREFUSED), timeout, or a start that failed. `cause` holds the original error. */

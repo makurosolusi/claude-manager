@@ -1,9 +1,12 @@
 import type { BrainHistoryLine, BrainView } from "../brain/brain.types.ts";
-import type { PolicyRequest } from "../policy/policy.types.ts";
+import type { Capability, Grant, PolicyRequest } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
+import type { BudgetState, TriageStatsResult } from "./host.smart.types.ts";
+
+export type { ApprovalTriage, BudgetLevel, BudgetState, TriageStatsResult } from "./host.smart.types.ts";
 
 /** Manager lifecycle status (PLAN/10 §4.2). */
 export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "suspended" | "stuck" | "exited";
@@ -15,27 +18,6 @@ export type ExitReason =
   | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript"
   /** Interrupted by the budget guard: spend reached the runaway ratio (PLAN/15). */
   | "budget";
-
-/** Budget level (PLAN/15): `warn` at BUDGET_WARN_RATIO (routing forced to saver), `paused` at PAUSE, `runaway` at RUNAWAY. */
-export type BudgetLevel = "ok" | "warn" | "paused" | "runaway";
-/** Spend vs limits, computed by the dashboard and pushed to the host (`budget.state`); limits already include today's override. */
-export interface BudgetState {
-  level: BudgetLevel;
-  spentTodayUsd: number;
-  limitTodayUsd: number;
-  /** Keyed by manager id; `limitTodayUsd` unset = no per-manager limit (the global one still applies). */
-  perManager: Record<string, { level: BudgetLevel; spentTodayUsd: number; limitTodayUsd?: number }>;
-  /** ISO time it was computed. */
-  at: string;
-}
-
-/** The triage verdict on one approval (PLAN/15 §5); "allow" only acts when the approval was eligible and triage mode is "auto". */
-export interface ApprovalTriage {
-  verdict: "allow" | "ask";
-  reason: string;
-  at: string;
-  flags?: string[];
-}
 
 /** One manager session the host owns (PLAN/10 §4.2). */
 export interface ManagerRecord {
@@ -201,14 +183,12 @@ export interface HostVerbs {
   model: { args: ById & { model: string | null; by: string }; result: ManagerRecord };
   /** Shadow triage verdicts the owner answered since the host started, and the share that matched (`triageStats`). */
   "triage.stats": { args: Empty; result: TriageStatsResult };
-}
-
-/** Result of `triage.stats`; `agreement` is 0..1, 0 with no decisions. */
-export interface TriageStatsResult {
-  decisions: number;
-  agreement: number;
-  /** ISO time of the first counted decision; null before any. */
-  since: string | null;
+  /** A manager grants a worker type caps for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 rate limit or max active. */
+  "grants.set": { args: ById & { agentType: string; agentId?: string; caps: Capability[]; ttlMin?: number; reason: string; by?: string }; result: { grant: Grant } };
+  /** Active grants of one manager, or of every manager when `managerId` is omitted. */
+  "grants.list": { args: { managerId?: string }; result: { grants: (Grant & { managerId: string })[] } };
+  /** Revokes one grant (`id`, 404 unknown) or every one (`all`). */
+  "grants.revoke": { args: ById & { id?: string; all?: true; by?: string }; result: { revoked: number } };
 }
 
 /** What the owner can do to a worker. */
@@ -231,11 +211,12 @@ export const HOST_VERBS = [
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "triage.stats",
+  "grants.set", "grants.list", "grants.revoke",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
-  "workers.list", "shutdown", "term.subscribe", "triage.stats",
+  "workers.list", "shutdown", "term.subscribe", "triage.stats", "grants.list",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */
@@ -268,7 +249,9 @@ export type HostEvent =
   /** The keyboard holder changed; the registry sends it through `RegistryDeps.onEvent` (the manager's subscribers). */
   | { type: "pty.keyboard"; managerId: string; holder: string | null }
   /** Broadcast to every subscriber after each `budget.state`. */
-  | { type: "budget"; state: BudgetState };
+  | { type: "budget"; state: BudgetState }
+  /** Broadcast to every subscriber: a manager's grants changed (set, revoke, expiry pruned, forget). */
+  | { type: "grants"; managerId: string };
 
 /** Any line the host writes. */
 export type HostWireMessage = HostResponse | { type: "event"; event: HostEvent };

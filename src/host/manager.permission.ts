@@ -9,9 +9,19 @@ import type { RegistryDeps } from "./manager.types.ts";
 const kindOf = (tool: string): ApprovalKind => (tool === "AskUserQuestion" ? "question" : tool === "ExitPlanMode" ? "plan" : "tool");
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** `by` of a worker's prompt the host denied itself (audited like any answer). */
+export const BY_HOST = "host";
+export const WORKER_ASK_DENY =
+  "claude-manager: workers don't ask the owner. Stop and report what you need to your manager; the manager can grant it with grant_worker.";
+export const WORKER_QUESTION_DENY = "claude-manager: workers don't ask the owner. Don't ask here: put it in your report to the manager.";
+
+/** A worker (the request carries its `agent_id`) never reaches the owner: its prompt is denied at once, pointing it at its manager. */
+const workerDecision = (kind: ApprovalKind) =>
+  ({ decision: "deny", by: BY_HOST, message: kind === "tool" ? WORKER_ASK_DENY : WORKER_QUESTION_DENY }) as const;
+
 /**
- * Files the approval (sleep mode answers it at once, without asking), broadcasts it, and answers the child when it is
- * resolved. `changed` runs after each step that can move the status (needs_you and back).
+ * Files the approval (a worker's, or any while asleep, is answered at once, without asking), broadcasts it, and answers
+ * the child when it is resolved. `changed` runs after each step that can move the status (needs_you and back).
  */
 export function bridgePermission(o: {
   rec: ManagerRecord; child: ChatProcess; req: PermissionRequest; now: Date; changed: () => void; log: (line: string) => void;
@@ -22,7 +32,7 @@ export function bridgePermission(o: {
     managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
     ...(req.agentId ? { agentId: req.agentId } : {}),
   }, now);
-  const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now);
+  const away = req.agentId ? workerDecision(a.kind) : awayDecision(a, d.loadSnapshot(), rec.cwd, now);
   if (away) d.approvals.resolve(a.id, away, now);
   else {
     d.onEvent({ type: "approval", managerId: rec.id, approval: a });

@@ -12,6 +12,7 @@ import { termHandlers } from "./host.term.verbs.ts";
 import { workersHandlers } from "./workers.control.ts";
 import type { HostBudget } from "./host.budget.ts";
 import { modelHandlers } from "./host.model.verbs.ts";
+import type { HostGrants } from "./host.grants.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -36,7 +37,7 @@ export class Subscribers {
   }
 
   emit(e: HostEvent): void {
-    const all = e.type === "inbox" || e.type === "budget" || (e.type === "resolved" && e.kind === "policy");
+    const all = e.type === "inbox" || e.type === "budget" || e.type === "grants" || (e.type === "resolved" && e.kind === "policy");
     const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
     for (const push of targets) push(e);
   }
@@ -60,6 +61,8 @@ export interface DispatchDeps extends ContinueDeps {
   termSubscribers?: Subscribers;
   /** Budget gate (409 while paused) for `send`, `start`, `recover` and `continue`, and the `budget.state` verb. */
   budget?: Pick<HostBudget, "gate" | "handlers">;
+  /** Manager grants: the `grants.*` verbs, and `forget` deletes the manager's grants file. */
+  grants?: Pick<HostGrants, "handlers" | "forget">;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -118,6 +121,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     ...d.budget?.handlers(),
     ...modelHandlers(reg),
+    ...d.grants?.handlers(),
     list: () => ({ managers: reg.list() }),
     start: (args) => {
       const a = args as Record<string, unknown>;
@@ -133,7 +137,12 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     },
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
     stop: (args) => reg.stop(str(args, "managerId")),
-    forget: async (args) => (await reg.forget(str(args, "managerId")), { forgotten: true }),
+    forget: async (args) => {
+      const id = str(args, "managerId");
+      await reg.forget(id);
+      await d.grants?.forget(id);
+      return { forgotten: true };
+    },
     pin: (args) => reg.pin(str(args, "managerId"), args.pinned !== false),
     status: (args) => {
       const view = reg.status(str(args, "managerId"));
