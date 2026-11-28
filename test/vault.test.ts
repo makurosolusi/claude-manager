@@ -152,3 +152,54 @@ test("vaultSize counts bytes and sessions; forgetVault removes them", () => {
   expect(vaultSize()).toEqual({ bytes: 0, sessions: 0 });
   expect(existsSync(join(vaultDir(), `${ID}.meta.json`))).toBe(false);
 });
+
+test("a crash between the append and the meta write does not duplicate bytes", () => {
+  writeFileSync(src, line(1));
+  copyIncremental(ID);
+  appendFileSync(src, line(2));
+  // the crashed copy: bytes appended and fsynced, meta still at line 1
+  appendFileSync(join(vaultDir(), `${ID}.jsonl`), line(2));
+  appendFileSync(src, line(3));
+  expect(copyIncremental(ID)).toBe(line(2).length + line(3).length);
+  expect(readFileSync(join(vaultDir(), `${ID}.jsonl`)).equals(readFileSync(src))).toBe(true);
+  expect(restore(ID)).toBe("noop"); // not restored-truncated: the copy is no longer longer than the source
+});
+
+test("a copy shorter than the meta offset is appended from its own size", () => {
+  writeFileSync(src, line(1) + line(2));
+  copyIncremental(ID);
+  writeFileSync(join(vaultDir(), `${ID}.jsonl`), line(1)); // lost its tail
+  copyIncremental(ID);
+  expect(readFileSync(join(vaultDir(), `${ID}.jsonl`)).equals(readFileSync(src))).toBe(true);
+});
+
+test("a smaller subagent source never overwrites a larger vault copy; a larger one does", () => {
+  writeFileSync(src, line(1));
+  const subs = join(tmp, "claude", "projects", "-proj", ID, "subagents");
+  mkdirSync(subs, { recursive: true });
+  const sub = join(subs, "agent-a.jsonl");
+  const kept = join(vaultDir(), ID, "subagents", "agent-a.jsonl");
+  writeFileSync(sub, line(5) + line(6));
+  copyIncremental(ID);
+  writeFileSync(sub, line(5)); // source shrank
+  copyIncremental(ID);
+  expect(readFileSync(kept, "utf8")).toBe(line(5) + line(6));
+  writeFileSync(sub, line(5) + line(6) + line(7));
+  copyIncremental(ID);
+  expect(readFileSync(kept, "utf8")).toBe(line(5) + line(6) + line(7));
+});
+
+test("restore writes a subagent file only when the live one is missing or smaller", () => {
+  writeFileSync(src, line(1));
+  const subs = join(tmp, "claude", "projects", "-proj", ID, "subagents");
+  mkdirSync(subs, { recursive: true });
+  writeFileSync(join(subs, "agent-a.jsonl"), line(5));
+  writeFileSync(join(subs, "agent-b.jsonl"), line(6));
+  copyIncremental(ID);
+  writeFileSync(src, ""); // transcript lost, so restore runs
+  writeFileSync(join(subs, "agent-a.jsonl"), line(5) + line(8)); // live one grew past the copy
+  rmSync(join(subs, "agent-b.jsonl"));
+  expect(restore(ID)).toBe("restored-truncated");
+  expect(readFileSync(join(subs, "agent-a.jsonl"), "utf8")).toBe(line(5) + line(8));
+  expect(readFileSync(join(subs, "agent-b.jsonl"), "utf8")).toBe(line(6));
+});

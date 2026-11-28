@@ -1,6 +1,6 @@
-import { closeSync, openSync, readSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
-import type { AgentEntry } from "../managers/outside.sessions.ts";
+import { QUIET_RESUME_MS, type AgentEntry } from "../managers/outside.sessions.ts";
 import { findTranscript as findDefault, isSafeSessionId } from "../managers/transcript.read.ts";
 
 // Continue here / Fork here (PLAN/10 §6.5): checks before the registry adopts an outside session, and `claude agents`.
@@ -45,6 +45,15 @@ export function transcriptCwd(path: string): string | null {
   }
 }
 
+/** When the transcript was last appended to (its mtime: Claude Code writes an entry per event). */
+const lastWriteMs = (path: string): number => {
+  try {
+    return statSync(path).mtimeMs;
+  } catch (err) {
+    throw new CliError(`session transcript ${path}: ${(err as Error).message}`, 1, "not_found");
+  }
+};
+
 export interface ContinueDeps {
   /** `claude agents --json`; null when it is unavailable (then only the bg-session refusal at spawn guards a resume). */
   agents: () => Promise<AgentEntry[] | null>;
@@ -59,8 +68,13 @@ export async function continueCwd(sessionId: string, mode: "resume" | "fork", cw
   const path = isSafeSessionId(sessionId) ? (d.findTranscript ?? findDefault)(sessionId) : null;
   if (!path) throw new CliError(`session ${sessionId} not found`, 1, "not_found");
   if (mode === "resume") {
-    const alive = (await d.agents())?.find((a) => a?.sessionId === sessionId);
+    const agents = await d.agents();
+    const alive = agents?.find((a) => a?.sessionId === sessionId);
     if (alive) throw new CliError(`session ${sessionId} is ${alive.status ?? "running"} in another claude process (${alive.id ?? "?"}); use Fork`, 1, "conflict");
+    // Without `claude agents` nothing proves the session is idle, so the server applies the same quiet rule as the list.
+    if (!agents && Date.now() - lastWriteMs(path) < QUIET_RESUME_MS) {
+      throw new CliError("can't confirm the session is idle; use Fork, or wait until it has been quiet for 10 minutes", 1, "conflict");
+    }
   }
   const where = cwd ?? transcriptCwd(path);
   if (!where) throw new CliError(`cwd: session ${sessionId} doesn't record one; pass cwd`);

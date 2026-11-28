@@ -51,3 +51,16 @@ export function isHostOwnedElsewhere(sessionId: string, env: Record<string, stri
   if (!sessionId) return false;
   return Object.hasOwn(readOwned(path), sessionId) && env[HOST_SESSION_ENV] !== sessionId;
 }
+
+/** `isHostOwnedElsewhere` that never throws: an unreadable owned.json comes back as `error` so the caller picks fail-open or fail-closed. */
+export function isHostOwnedElsewhereSafe(
+  sessionId: string,
+  env: Record<string, string | undefined> = process.env,
+  path = ownedPath(),
+): { owned: boolean; error?: string } {
+  try {
+    return { owned: isHostOwnedElsewhere(sessionId, env, path) };
+  } catch (err) {
+    return { owned: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}

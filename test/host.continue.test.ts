@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { MANAGERS_DEFAULTS, type ManagersSettings } from "../src/config/config.managers.ts";
@@ -14,7 +14,7 @@ import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { transcriptCwd } from "../src/host/manager.continue.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { resumeNotes } from "../src/host/manager.spawn.ts";
-import type { AgentEntry } from "../src/managers/outside.sessions.ts";
+import { QUIET_RESUME_MS, type AgentEntry } from "../src/managers/outside.sessions.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Continue here / Fork here (PLAN/10 §6.5) and the chat's system notes, with test/fixtures/fake-claude.ts as `claude`.
@@ -58,7 +58,7 @@ function setup(o: { fixture?: string; agents?: AgentEntry[] | null; settings?: P
   regs.push(reg);
   const handlers = buildHandlers({
     registry: reg, approvals: new Approvals({ timeoutMin: 0 }), subscribers: new Subscribers(), restore: () => "noop",
-    health: () => [], crashNote: () => null, agents: async () => o.agents ?? null,
+    health: () => [], crashNote: () => null, agents: async () => (o.agents === undefined ? [] : o.agents), // `agents: null` is `claude agents` being unavailable
   });
   const go = (args: Record<string, unknown>) => handlers.continue!(args as never, ctx) as Promise<ManagerRecord>;
   const fail = (args: Record<string, unknown>) => go(args).then(() => null, (e: CliError) => e);
@@ -93,6 +93,20 @@ describe("continue resume", () => {
     const err = await s.fail({ sessionId: SID, mode: "resume" });
     expect(err).toMatchObject({ reason: "conflict", message: `session ${SID} is busy in another claude process (ab12); use Fork` });
     expect(s.cmds).toEqual([]);
+  });
+
+  test("without `claude agents`, a resume of a recently written transcript is a 409; a quiet one goes through", async () => {
+    const path = transcript(project());
+    const s = setup({ agents: null });
+    const err = await s.fail({ sessionId: SID, mode: "resume" });
+    expect(err).toMatchObject({ reason: "conflict", message: expect.stringContaining("can't confirm the session is idle; use Fork") });
+    expect(s.cmds).toEqual([]);
+    const old = new Date(Date.now() - QUIET_RESUME_MS - 1000);
+    utimesSync(path, old, old);
+    expect((await s.go({ sessionId: SID, mode: "resume" })).id).toBe(SID);
+    // Fork never needs the idle proof, even for a transcript written just now
+    utimesSync(path, new Date(), new Date());
+    expect((await setup({ agents: null }).go({ sessionId: SID, mode: "fork" })).forkedFrom).toBe(SID);
   });
 
   test("a session the host already owns is a 409", async () => {

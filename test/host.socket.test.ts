@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
-import { HostCallError, HostDownError, hostCall, hostSubscribe } from "../src/host/host.client.ts";
+import { HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS, HostCallError, HostDownError, hostCall, hostSubscribe } from "../src/host/host.client.ts";
 import { lineReader, MAX_LINE_BYTES, serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { HostEvent, HostWireMessage, ManagerRecord } from "../src/host/host.types.ts";
 
@@ -158,6 +158,32 @@ describe("hostCall", () => {
     expect(timeout).toBeInstanceOf(HostDownError);
     expect((timeout as Error).message).toContain("within 150 ms");
     expect(Date.now() - t0).toBeLessThan(2000);
+  });
+});
+
+describe("hostCall timeouts", () => {
+  test("slow verbs get longer defaults than the plain call; an explicit timeoutMs wins", () => {
+    expect(HOST_VERB_TIMEOUT_MS).toEqual({ stop: 20_000, forget: 20_000, continue: 10_000, start: 10_000, recover: 10_000, send: 15_000 });
+    expect(HOST_VERB_TIMEOUT_MS.ping).toBeUndefined();
+    expect(Math.min(...Object.values(HOST_VERB_TIMEOUT_MS) as number[])).toBeGreaterThan(HOST_CALL_TIMEOUT_MS);
+  });
+
+  test("hostCall reads the map: a stop outlives the plain default, ping and an override do not", async () => {
+    const slow = serve({ ping: () => new Promise(() => {}), stop: () => new Promise(() => {}) });
+    const real = globalThis.setTimeout;
+    const asked: number[] = [];
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => (asked.push(ms ?? 0), real(fn, ms))) as typeof setTimeout;
+    try {
+      const calls = [
+        hostCall({ verb: "stop", args: { managerId: "m1" } }, { path: slow }),
+        hostCall({ verb: "ping", args: {} }, { path: slow }),
+        hostCall({ verb: "stop", args: { managerId: "m1" } }, { path: slow, timeoutMs: 100 }),
+      ].map((p) => p.catch((e: unknown) => e));
+      await calls[2];
+      for (const ms of [HOST_VERB_TIMEOUT_MS.stop!, HOST_CALL_TIMEOUT_MS, 100]) expect(asked).toContain(ms);
+    } finally {
+      globalThis.setTimeout = real;
+    }
   });
 });
 

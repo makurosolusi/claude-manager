@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { statSync, writeFileSync } from "node:fs";
-import { isHostOwnedElsewhere, ownedPath, readOwned, writeOwned } from "../src/host/host.owned.ts";
+import { isHostOwnedElsewhere, isHostOwnedElsewhereSafe, ownedPath, readOwned, writeOwned } from "../src/host/host.owned.ts";
 import { useTempHome } from "./test.home.ts";
 
 const A = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
@@ -36,5 +36,17 @@ describe("owned.json", () => {
     expect(isHostOwnedElsewhere(A, { CLAUDE_MANAGER_HOST_SESSION: A })).toBe(false); // the host child itself
     expect(isHostOwnedElsewhere(A, { CLAUDE_MANAGER_HOST_SESSION: B })).toBe(true); // another host child
     expect(isHostOwnedElsewhere("", {})).toBe(false);
+  });
+
+  test("isHostOwnedElsewhereSafe never throws; corrupt JSON comes back as an error", () => {
+    writeOwned({ [A]: 4242 });
+    expect(isHostOwnedElsewhereSafe(A, {})).toEqual({ owned: true });
+    expect(isHostOwnedElsewhereSafe(B, {})).toEqual({ owned: false });
+    writeFileSync(ownedPath(), "{nope");
+    const r = isHostOwnedElsewhereSafe(A, {});
+    expect(r.owned).toBe(false);
+    expect(r.error).toContain(ownedPath());
+    writeFileSync(ownedPath(), "[1]");
+    expect(isHostOwnedElsewhereSafe(A, {}).error).toContain("expected an object");
   });
 });

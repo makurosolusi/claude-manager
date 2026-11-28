@@ -1,9 +1,23 @@
 import type { Socket } from "bun";
 import { hostSockPath } from "./host.paths.ts";
 import { lineReader, socketWriter } from "./host.socket.ts";
-import type { HostCall, HostEvent, HostWireMessage, PingResult } from "./host.types.ts";
+import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
 
 export const HOST_CALL_TIMEOUT_MS = 5000;
+
+const STOP_TIMEOUT_MS = 20_000; // stop and forget wait for the child to exit (SIGINT, then SIGTERM)
+const SPAWN_TIMEOUT_MS = 10_000; // start, recover and continue spawn a child and probe it
+const SEND_TIMEOUT_MS = 15_000; // a send to a suspended manager restores the vault copy and spawns first
+
+/** Per-verb default for `hostCall`, for the verbs that outlast `HOST_CALL_TIMEOUT_MS`; `opts.timeoutMs` still wins. */
+export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
+  stop: STOP_TIMEOUT_MS,
+  forget: STOP_TIMEOUT_MS,
+  continue: SPAWN_TIMEOUT_MS,
+  start: SPAWN_TIMEOUT_MS,
+  recover: SPAWN_TIMEOUT_MS,
+  send: SEND_TIMEOUT_MS,
+};
 
 /** The host can't be reached: no socket (ENOENT), nobody listening (ECONNREFUSED), timeout, or a start that failed. `cause` holds the original error. */
 export class HostDownError extends Error {
@@ -38,7 +52,7 @@ function parse(line: string): HostWireMessage {
 /** One request/reply over a fresh connection. Typed results: `hostCall<HostResult<"ping">>({ verb: "ping", args: {} })`. */
 export function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Promise<T> {
   const path = opts.path ?? hostSockPath();
-  const timeoutMs = opts.timeoutMs ?? HOST_CALL_TIMEOUT_MS;
+  const timeoutMs = opts.timeoutMs ?? HOST_VERB_TIMEOUT_MS[req.verb] ?? HOST_CALL_TIMEOUT_MS;
   const id = crypto.randomUUID();
   return new Promise<T>((resolve, reject) => {
     let settled = false;

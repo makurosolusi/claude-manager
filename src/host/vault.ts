@@ -1,10 +1,11 @@
 import {
-  chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync,
+  chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, openSync, readFileSync,
   readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
 import { hostDir } from "./host.paths.ts";
+import { ensureDir, fsyncDir, fsyncFile, readRange, settleCopy, syncJsonlDir } from "./vault.files.ts";
 
 const HEAD_BYTES = 4096;
 const NEWLINE = 0x0a;
@@ -32,8 +33,6 @@ const oldPath = (id: string) => join(vaultDir(), `${id}.1.jsonl`);
 const metaPath = (id: string) => join(vaultDir(), `${id}.meta.json`);
 const subDir = (id: string) => join(vaultDir(), id, "subagents");
 
-const ensureDir = (dir: string) => (mkdirSync(dir, { recursive: true, mode: 0o700 }), chmodSync(dir, 0o700));
-
 function readMeta(id: string): VaultMeta | null {
   try {
     return JSON.parse(readFileSync(metaPath(id), "utf8")) as VaultMeta;
@@ -47,17 +46,6 @@ function writeMeta(id: string, meta: VaultMeta): void {
   const tmp = `${metaPath(id)}.tmp`;
   writeFileSync(tmp, JSON.stringify(meta), { mode: 0o600 });
   renameSync(tmp, metaPath(id));
-}
-
-function readRange(path: string, start: number, length: number): Buffer {
-  const fd = openSync(path, "r");
-  try {
-    const buf = Buffer.alloc(length);
-    const n = readSync(fd, buf, 0, length, start);
-    return buf.subarray(0, n);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 /** True when the source no longer starts with the bytes already copied (or shrank). */
@@ -87,28 +75,12 @@ export function rotateIfRewritten(sessionId: string, sourcePath?: string): boole
   return true;
 }
 
-// ponytail: subagent files are re-copied whole when their size differs; they are small, make them incremental if that changes.
+// ponytail: subagent files are re-copied whole when the source is larger; they are small, make them incremental if that changes.
 function copySubagents(id: string, source: string): void {
-  const from = join(dirname(source), id, "subagents");
-  let names: string[];
   try {
-    names = readdirSync(from).filter((n) => n.endsWith(".jsonl"));
+    syncJsonlDir(join(dirname(source), id, "subagents"), subDir(id));
   } catch (err) {
-    if (["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException).code ?? "")) return;
-    return fail("list subagents", id, from, err);
-  }
-  const to = subDir(id);
-  ensureDir(to);
-  for (const name of names) {
-    const src = join(from, name);
-    const dst = join(to, name);
-    try {
-      if (existsSync(dst) && statSync(dst).size === statSync(src).size) continue;
-      copyFileSync(src, dst);
-      chmodSync(dst, 0o600);
-    } catch (err) {
-      fail("copy subagent", id, src, err);
-    }
+    fail("copy subagents", id, source, err);
   }
 }
 
@@ -119,9 +91,11 @@ export function copyIncremental(sessionId: string, sourcePath?: string): number 
   if (!source || !existsSync(source)) return null;
   ensureDir(vaultDir());
   rotateIfRewritten(sessionId, source);
-  const meta: VaultMeta = readMeta(sessionId) ?? { offset: 0, size: 0, mtimeMs: 0, sourcePath: source };
+  const prior: VaultMeta = readMeta(sessionId) ?? { offset: 0, size: 0, mtimeMs: 0, sourcePath: source };
   let added = 0;
   try {
+    // Drops bytes a crash left after the last recorded offset, or the next append would write them twice.
+    const meta = { ...prior, offset: settleCopy(copyPath(sessionId), prior.offset) };
     const st = statSync(source);
     const chunk = readRange(source, meta.offset, Math.max(0, st.size - meta.offset));
     const end = chunk.lastIndexOf(NEWLINE) + 1; // a half-written last line waits for the next copy
@@ -175,13 +149,10 @@ export function restore(sessionId: string): "noop" | "restored" | "restored-trun
     const tmp = `${target}.restore.tmp`;
     copyFileSync(copyPath(sessionId), tmp);
     chmodSync(tmp, 0o600);
+    fsyncFile(tmp); // the bytes must be on disk before the rename makes them the transcript
     renameSync(tmp, target);
-    const subs = subDir(sessionId);
-    if (existsSync(subs)) {
-      const out = join(dirname(target), sessionId, "subagents");
-      ensureDir(out);
-      for (const name of readdirSync(subs)) copyFileSync(join(subs, name), join(out, name));
-    }
+    fsyncDir(dirname(target));
+    syncJsonlDir(subDir(sessionId), join(dirname(target), sessionId, "subagents")); // never replaces a larger live file
   } catch (err) {
     return fail("restore", sessionId, target, err);
   }
