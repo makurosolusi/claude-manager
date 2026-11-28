@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     one with the transcript.
   - Stopped workers survive host restarts.
 - `claude-manager attach` is owner-only for agents.
+- Switching mode while the manager is working asks for confirmation first. **Switch anyway** restarts it and adds a note to check the last step.
 
 ### Fixed
 
@@ -43,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the host is down, dashboard polling no longer logs 503 errors.
 - The session rail no longer jumps under your click.
 - Host-child hooks without a policy no longer log snapshot errors.
+- Chat messages sent while the keyboard is held or a prompt is waiting are held, then delivered when the turn ends or the keyboard is released.
+- The keyboard is released automatically when the holder's device disconnects (for a local browser, when that tab closes).
+- Each local browser tab holds the keyboard on its own; the others show "Held by this computer (another tab)".
+- A device that took the keyboard and then went quiet for one idle window no longer holds chat messages back.
+- Too many relayed permission prompts at once now answer 429 instead of 409.
+- Terminal status and exit reason are more reliable.
 
 Known limits. SendMessage across a process restart is not used (a new worker is started instead). The PTY write path
 works around a Bun 1.4.2 drain issue. Terminal-mode crashes show one-tap Resume (no automatic resume).
