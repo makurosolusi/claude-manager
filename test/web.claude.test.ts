@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ClaudeProject, FileView, HookRow, McpServer, MdEntry, PluginsView, SettingsView } from "../src/server/claude.types.ts";
+import type { ClaudeProject, EffectiveKey, FileView, HookRow, McpServer, MdEntry, PluginsView, SettingsView } from "../src/server/claude.types.ts";
 import { ConfirmDialog } from "../src/web/components/confirm.dialog.tsx";
-import { FileBody } from "../src/web/components/claude.file.panel.tsx";
+import { FileBody, KEPT_DRAFT_TEXT } from "../src/web/components/claude.file.panel.tsx";
 import { HooksTable, SCOPE_NOTE } from "../src/web/components/claude.hooks.tsx";
-import { McpTable, MCP_HINT } from "../src/web/components/claude.mcp.tsx";
+import { McpTable, MCP_HINT, SESSION_OFF_HINT } from "../src/web/components/claude.mcp.tsx";
 import { MemoryList, indentOf, sizeText } from "../src/web/components/claude.memory.tsx";
 import { CLI_MISSING, PluginsPanel, RELOAD_HINT, UNINSTALL_BODY } from "../src/web/components/claude.plugins.tsx";
-import { SaveTo, SettingsTable, SHARED_WARNING } from "../src/web/components/claude.settings.tsx";
+import { NOT_SET, SaveTo, SettingsTable, SHARED_WARNING } from "../src/web/components/claude.settings.tsx";
 import { SkillState, PLUGIN_MANAGED } from "../src/web/components/claude.skills.tsx";
 import { ClaudeTabs, ProjectPicker } from "../src/web/components/claude.tabs.tsx";
 import { ClaudeNotice } from "../src/web/components/claude.ui.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
-import { claudeError, normHooks, NO_CLI_TEXT, STALE_TEXT } from "../src/web/lib/claude.api.ts";
+import { claudeError, etagForScope, noOpText, normHooks, NO_CLI_TEXT, STALE_TEXT } from "../src/web/lib/claude.api.ts";
 import { CLAUDE_TABS, claudeHref, parseProject, parseTab } from "../src/web/lib/claude.params.ts";
 
 // test-only fixtures
@@ -105,6 +105,27 @@ describe("claude settings", () => {
     expect(user).not.toContain('value="project"');
   });
 
+  test("an unset allowlisted key says not set and still gets its control", () => {
+    const v = { ...view(), effective: [{ key: "language", value: undefined, source: null, overridden: [], editable: { type: "string", max: 40 }, lockedBy: null } satisfies EffectiveKey] };
+    const out = html(createElement(SettingsTable, { view: v, readOnly: false, pending: null, onSave: noop }));
+    expect(out).toContain(NOT_SET);
+    expect(out).toContain('aria-label="language"');
+  });
+
+  test("any pending write disables every control in the table", () => {
+    const out = html(createElement(SettingsTable, { view: view(), readOnly: false, pending: "effortLevel", onSave: noop }));
+    expect(out).toMatch(/role="switch"[^>]*disabled/);
+  });
+
+  test("the etag comes from writableEtags, never a read-only legacy row listed first; a kept etag means nothing changed", () => {
+    const legacy = { scope: "local" as const, path: "/p/sub/.claude/settings.local.json", exists: true, etag: "legacy", error: null, readOnly: true, raw: {} };
+    const before: SettingsView = { ...view(), sources: [legacy, ...view().sources], writableEtags: { local: "root", user: "e1" } };
+    expect(etagForScope(before, "local")).toBe("root");
+    expect(etagForScope({ ...view(), writableEtags: {} }, "local")).toBe("none");
+    expect(noOpText(before, before, "local", "spinnerTipsEnabled")).toBe("Nothing changed — the value comes from local");
+    expect(noOpText(before, { ...before, writableEtags: { local: "new" } }, "local", "spinnerTipsEnabled")).toBeNull();
+  });
+
   test("a 412 maps to the Reload message and the notice offers Reload", () => {
     const err = claudeError(new ApiWriteError("PATCH", "/api/claude/settings", 412, "stale etag"));
     expect(err).toEqual({ text: STALE_TEXT, reload: true });
@@ -132,7 +153,7 @@ describe("claude skills", () => {
 describe("claude plugins", () => {
   const pv = (over: Partial<PluginsView> = {}): PluginsView => ({
     cli: "ok", marketplaces: [], cachedAt: null,
-    installed: [{ id: "a@mkt", version: "1.0.0", scope: "user", enabled: true, errors: ["load failed"], notes: ["needs reload"], mcp: [] }],
+    installed: [{ id: "a@mkt", version: "1.0.0", scope: "user", enabled: true, errors: ["load failed"], notes: ["needs reload"], mcp: [], projectPath: null }],
     available: [{ id: "b@mkt", marketplace: "mkt", description: "does b", version: "2.0" }],
     ...over,
   });
@@ -195,6 +216,14 @@ describe("claude mcp", () => {
     expect(out).toContain("KEY=[masked]");
   });
 
+  test("a project server turned off with /mcp shows its approval switch on plus the session hint; pending disables it", () => {
+    const off = [srv("proj", { scope: "project", toggle: true, status: "disabled" })];
+    const out = html(createElement(McpTable, { servers: off, readOnly: false, pending: "other", onToggle: noop }));
+    expect(out).toContain('aria-checked="true"');
+    expect(out).toContain(SESSION_OFF_HINT);
+    expect(out).toMatch(/role="switch"[^>]*disabled/);
+  });
+
   test("read-only hides the switch", () => {
     const out = mcp(true);
     expect(out).not.toContain('role="switch"');
@@ -220,6 +249,7 @@ describe("claude hooks", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]!.summary).toBe("echo hi");
     expect(html(createElement(HooksTable, { hooks, readOnly: true, onAskRemove: noop }))).not.toContain("<button");
+    expect(html(createElement(HooksTable, { hooks, readOnly: false, busy: true, onAskRemove: noop }))).toMatch(/<button[^>]*disabled/);
   });
 
   test("the scope note says plugin and frontmatter hooks are not listed", () => {
@@ -257,6 +287,13 @@ describe("claude CLAUDE.md", () => {
     const ro = html(createElement(FileBody, { file: file(), canEdit: false, busy: false, onSave: noop }));
     expect(ro).not.toContain("<textarea");
     expect(ro).toContain("<pre");
+  });
+
+  test("a draft kept across a 412 Reload seeds the textarea and says it was based on an older version", () => {
+    const out = html(createElement(FileBody, { file: file({ etag: "new" }), canEdit: true, busy: false, draft: "# my edit", kept: true, onSave: noop }));
+    expect(out).toContain("# my edit");
+    expect(out).toContain(KEPT_DRAFT_TEXT);
+    expect(html(createElement(FileBody, { file: file(), canEdit: true, busy: false, onSave: noop }))).not.toContain(KEPT_DRAFT_TEXT);
   });
 
   test("a masked file shows its reason, never a textarea, and renders text as escaped plain text", () => {

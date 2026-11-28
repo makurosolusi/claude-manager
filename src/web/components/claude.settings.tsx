@@ -5,12 +5,14 @@ import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { Async, ClaudeNotice, Scroll, Switch, TABLE, TAP, TD, TH } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { patchSetting, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
+import { etagForScope, noOpText, patchSetting, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 export const SHARED_WARNING = "shared: committed files reach teammates";
 export const APPROX_NOTE = "Approximation; /status in a session is authoritative. --settings and env vars are not visible here.";
-const LOCK_TEXT = { managed: "Set by managed settings", "claude-manager": "Set by claude-manager; change it on the Roles or Policy page" };
+/** Value cell of an allowlisted key no file sets. */
+export const NOT_SET = "not set";
+const LOCK_TEXT ={ managed: "Set by managed settings", "claude-manager": "Set by claude-manager; change it on the Roles or Policy page" };
 const SELECT = "h-11 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 sm:h-8";
 
 /** A merged value as short text; strings stay bare, everything else is JSON. */
@@ -60,6 +62,8 @@ export function SaveTo({ scope, hasProject, onChange }: { scope: WritableScope; 
 /** The effective table: key, value, source, overrides, and an edit control or lock per row. */
 export function SettingsTable({ view, readOnly, pending, onSave }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: (key: string, value: unknown) => void }) {
   if (!view.effective.length) return <p className="py-4 text-sm text-muted-foreground">No settings are set here yet.</p>;
+  // Any pending write disables every control: a second write would carry the etag the first one just changed (412).
+  const busy = pending !== null;
   return (
     <Scroll>
       <table className={TABLE}>
@@ -68,10 +72,10 @@ export function SettingsTable({ view, readOnly, pending, onSave }: { view: Setti
           {view.effective.map((k) => (
             <tr key={k.key}>
               <td className={`${TD} font-mono text-xs`}>{k.key}</td>
-              <td className={`${TD} max-w-80 font-mono text-xs break-all`}>{showValue(k.value)}</td>
+              <td className={`${TD} max-w-80 font-mono text-xs break-all`}>{k.source === null ? <span className="font-sans text-muted-foreground">{NOT_SET}</span> : showValue(k.value)}</td>
               <td className={TD}>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <SourceBadge scope={k.source} />
+                  {k.source !== null && <SourceBadge scope={k.source} />}
                   {k.overridden.length > 0 && <span className="text-xs text-muted-foreground">overrides {k.overridden.map((o) => o.scope).join(", ")}</span>}
                 </div>
               </td>
@@ -80,7 +84,7 @@ export function SettingsTable({ view, readOnly, pending, onSave }: { view: Setti
                   {k.lockedBy ? (
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5 shrink-0" />{LOCK_TEXT[k.lockedBy]}</span>
                   ) : k.editable ? (
-                    <Control k={k} kind={k.editable} busy={pending === k.key} onSave={(v) => onSave(k.key, v)} />
+                    <Control k={k} kind={k.editable} busy={busy} onSave={(v) => onSave(k.key, v)} />
                   ) : null}
                 </td>
               )}
@@ -114,7 +118,7 @@ export function SettingsTab({ project, readOnly }: { project: string | undefined
             {raw ? <SettingsRaw sources={view.sources} /> : (
               <SettingsTable
                 view={view} readOnly={readOnly} pending={w.pending}
-                onSave={(key, value) => void w.run(key, async () => { await patchSetting(project, scope, key, value, view.sources.find((s) => s.scope === scope)?.etag ?? "none"); })}
+                onSave={(key, value) => void w.run(key, async () => noOpText(view, await patchSetting(project, scope, key, value, etagForScope(view, scope)), scope, key) ?? undefined)}
               />
             )}
             <p className="text-xs text-muted-foreground">{APPROX_NOTE}</p>

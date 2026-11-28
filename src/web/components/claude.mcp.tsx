@@ -5,6 +5,8 @@ import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { setMcpServer, useClaude, useClaudeWrite, type McpView } from "@/lib/claude.api.ts";
 
 export const MCP_HINT = "toggle with /mcp in a session";
+/** Under the switch of an approved .mcp.json server that /mcp turned off. */
+export const SESSION_OFF_HINT = "approved, but turned off in a session; turn it back on with /mcp";
 
 const pairs = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `${k}=${v}`);
 
@@ -16,7 +18,9 @@ export function McpTable({ servers, readOnly, pending, onToggle }: { servers: Mc
         <thead><tr><th className={TH}>Name</th><th className={TH}>Scope</th><th className={TH}>Transport</th><th className={TH}>Target</th><th className={TH}>Status</th><th className={TH}>Enabled</th></tr></thead>
         <tbody className="divide-y">
           {servers.map((s) => {
-            const on = s.status === "configured";
+            // The switch is the .mcp.json approval; a server turned off with /mcp is still approved, so it shows on plus the hint.
+            const on = s.status === "configured" || s.status === "disabled";
+            const offInSession = s.toggle && s.status === "disabled";
             const extra = [...pairs(s.env), ...pairs(s.headers)];
             return (
               <tr key={`${s.scope}:${s.name}`}>
@@ -30,8 +34,9 @@ export function McpTable({ servers, readOnly, pending, onToggle }: { servers: Mc
                 <td className={`${TD} text-xs`}>{s.status}</td>
                 <td className={TD}>
                   {s.toggle && !readOnly ? (
-                    <Switch on={on} label={`${s.name} ${on ? "enabled" : "disabled"}`} busy={pending === s.name} onToggle={() => onToggle(s, !on)} />
+                    <Switch on={on} label={`${s.name} ${on ? "enabled" : "disabled"}`} busy={pending !== null} onToggle={() => onToggle(s, !on)} />
                   ) : s.toggle ? <span className="text-xs">{on ? "On" : "Off"}</span> : <span className="text-xs text-muted-foreground">{MCP_HINT}</span>}
+                  {offInSession && <p className="mt-1 text-xs text-muted-foreground">{SESSION_OFF_HINT}</p>}
                 </td>
               </tr>
             );

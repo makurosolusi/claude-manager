@@ -56,7 +56,7 @@ export function SkillsTab({ project, readOnly }: { project: string | undefined; 
                 <thead><tr><th className={TH}>Name</th><th className={TH}>Source</th><th className={TH}>Description</th><th className={TH}>Status</th><th className={TH}><span className="sr-only">Open</span></th></tr></thead>
                 <tbody className="divide-y">
                   <MdRows entries={entries} selected={open?.id ?? null} onView={setOpen}>
-                    {(e) => <SkillState e={e} readOnly={readOnly} busy={w.pending === e.name} onToggle={(on) => void w.run(e.name, async () => { await setSkill(project, e.name, on); })} />}
+                    {(e) => <SkillState e={e} readOnly={readOnly} busy={w.pending !== null} onToggle={(on) => void w.run(e.name, async () => { await setSkill(project, e.name, on); })} />}
                   </MdRows>
                 </tbody>
               </table>

@@ -11,7 +11,7 @@ export const OURS_NOTE = "claude-manager's hooks are managed on the Policy page"
 export const SCOPE_NOTE = "Hooks from plugins and from skill or agent frontmatter are not listed yet.";
 
 /** Hooks table: event, matcher, type, masked summary and source. claude-manager's own hooks link to Policy and have no Remove. Hook-free. */
-export function HooksTable({ hooks, readOnly, onAskRemove }: { hooks: HookRow[]; readOnly: boolean; onAskRemove: (h: HookRow) => void }) {
+export function HooksTable({ hooks, readOnly, busy = false, onAskRemove }: { hooks: HookRow[]; readOnly: boolean; busy?: boolean; onAskRemove: (h: HookRow) => void }) {
   return (
     <Scroll>
       <table className={TABLE}>
@@ -30,7 +30,7 @@ export function HooksTable({ hooks, readOnly, onAskRemove }: { hooks: HookRow[];
                   {h.plugin && <span className="text-xs text-muted-foreground">{h.plugin}</span>}
                 </div>
               </td>
-              {!readOnly && <td className={TD}>{h.removable && <Button size="xs" variant="outline" onClick={() => onAskRemove(h)} className={TAP}>Remove</Button>}</td>}
+              {!readOnly && <td className={TD}>{h.removable && <Button size="xs" variant="outline" disabled={busy} onClick={() => onAskRemove(h)} className={TAP}>Remove</Button>}</td>}
             </tr>
           ))}
         </tbody>
@@ -53,7 +53,7 @@ export function HooksTab({ project, readOnly }: { project: string | undefined; r
       <Async state={{ ...state, data: view }} what="hooks" reload={reload}>
         {(v) => !v.hooks.length ? <Empty>No hooks configured.</Empty> : (
           <>
-            <HooksTable hooks={v.hooks} readOnly={readOnly} onAskRemove={setAsk} />
+            <HooksTable hooks={v.hooks} readOnly={readOnly} busy={w.pending !== null} onAskRemove={setAsk} />
             {v.hooks.some((h) => h.ours) && <p className="text-xs text-muted-foreground">{OURS_NOTE}.</p>}
           </>
         )}

@@ -47,12 +47,23 @@ export const patchSetting = (project: string | undefined, scope: WritableScope, 
 export const removeHook = (project: string | undefined, h: HookRow, etag: string) =>
   sendJson<HookRow[]>("DELETE", url("/hooks", project), hookBody(h), etag);
 
-/** Skill on/off in local settings (project chosen) or user settings; fetches the file's current etag first. */
+/** The etag a write to `scope` must send: the file the server writes, never a read-only legacy copy listed first. */
+export const etagForScope = (view: SettingsView, scope: WritableScope): string => view.writableEtags?.[scope] ?? "none";
+
+/** "Nothing changed" text for a PATCH whose target file kept its etag; null when the write changed the file. */
+export function noOpText(before: SettingsView, after: SettingsView, scope: WritableScope, key: string): string | null {
+  if (etagForScope(before, scope) !== etagForScope(after, scope)) return null;
+  const from = after.effective.find((k) => k.key === key)?.source;
+  return from ? `Nothing changed — the value comes from ${from}` : "Nothing changed";
+}
+
+/** Skill on/off in local settings (project chosen) or user settings, with the etag `/skills` sends for that same file. */
 export async function setSkill(project: string | undefined, name: string, on: boolean): Promise<MdEntry[]> {
   const scope: WritableScope = project ? "local" : "user";
-  const view = await getJson<SettingsView>(`${BASE}/settings`, { project });
-  const etag = view.sources.find((s) => s.scope === scope)?.etag ?? "none";
-  return sendJson<MdEntry[]>("PUT", url("/skills/override", project), { scope, name, value: on ? "on" : "off" }, etag);
+  const path = url("/skills", project);
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(`GET ${path} failed (${res.status}): ${res.statusText}`);
+  return sendJson<MdEntry[]>("PUT", url("/skills/override", project), { scope, name, value: on ? "on" : "off" }, res.headers.get("etag") ?? "none");
 }
 
 /** Approves or rejects a project `.mcp.json` server. */
@@ -62,6 +73,9 @@ export const setMcpServer = (project: string | undefined, name: string, enabled:
 /** Runs a plugin CLI verb; `message` is the CLI's one-line answer. */
 export const pluginAction = (project: string | undefined, body: PluginAction) =>
   sendJson<{ outcome: string; message: string }>("POST", url("/plugins/action", project), body, ANY);
+
+/** Re-lists plugins past the server's 60 s cache (spawns `claude plugin list`). */
+export const refreshPlugins = (project: string | undefined) => sendJson<unknown>("POST", url("/plugins/refresh", project), {}, ANY);
 
 /** Saves a CLAUDE.md the server marked editable. */
 export const saveMemory = (project: string | undefined, id: string, text: string, etag: string) =>
