@@ -67,8 +67,8 @@ describe("validation", () => {
 
 describe("snapshot", () => {
   test("compiles delegate from config, defaults when absent", () => {
-    expect(compileSnapshot(cfg(), EMPTY_MANIFEST).delegate).toEqual({ enabled: true, caps: [...DEFAULT_DELEGATION.caps] });
-    const c = setDelegation(cfg(), { caps: ["edit"], managers: { m1: ["edit"] } });
-    expect(compileSnapshot(c, EMPTY_MANIFEST).delegate).toEqual({ enabled: true, caps: ["edit"], managers: { m1: ["edit"] } });
+    expect(compileSnapshot(cfg(), EMPTY_MANIFEST).delegate).toEqual({ enabled: true, caps: [...DEFAULT_DELEGATION.caps], maxTtlMin: DEFAULT_DELEGATION.maxTtlMin });
+    const c = setDelegation(cfg(), { caps: ["edit"], managers: { m1: ["edit"] }, maxTtlMin: 45 });
+    expect(compileSnapshot(c, EMPTY_MANIFEST).delegate).toEqual({ enabled: true, caps: ["edit"], managers: { m1: ["edit"] }, maxTtlMin: 45 });
   });
 });

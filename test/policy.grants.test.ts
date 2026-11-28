@@ -37,10 +37,13 @@ describe("a grant lifts a worker's ask/default cell", () => {
     writeGrants([grant()]);
     expect(sh(snap(), "coder", "ls")).toMatchObject({ decision: "allow", row: "coder", cap: "shell", rule: "delegated:g1" });
   });
-  test("a default cell (coder mcp) and compound shell are lifted too", () => {
+  test("a default cell (coder mcp) is lifted too; compound shell never is", () => {
     writeGrants([grant({ caps: ["mcp", "shell"] })]);
     expect(w(snap(), "coder", "mcp__x__y", {})).toMatchObject({ decision: "allow", rule: "delegated:g1" });
-    expect(sh(snap(), "coder", "bun test | head")).toMatchObject({ decision: "allow", rule: "delegated:g1" });
+    const r = sh(snap(), "coder", "bun test | head");
+    expect(r).toMatchObject({ decision: "deny", rule: "escalated:compound-shell" });
+    expect(r.reason).not.toContain("grant_worker");
+    expect(sh(snap(), "coder", "bun test | head", BYPASS)).toMatchObject({ decision: "deny", rule: "escalated:compound-shell" });
   });
   test("an unknown-row agent is matched by its agent_type", () => {
     writeGrants([grant({ agentType: "general-purpose" })]);
@@ -90,6 +93,18 @@ describe("grants that no longer hold are ignored", () => {
     writeGrants([grant({ until: inMin(GRANT_TTL_MAX_MIN + 5) })]);
     expect(sh(snap(), "coder", "ls").decision).toBe("deny");
   });
+  test("the snapshot's maxTtlMin cuts a grant whose lifetime or remaining time is longer", () => {
+    const short = snap("balanced", {}, { delegate: { ...SCOPE, maxTtlMin: 30 } });
+    writeGrants([grant({ until: inMin(20) })]);
+    expect(sh(short, "coder", "ls").rule).toBe("delegated:g1");
+    writeGrants([grant({ until: inMin(60) })]); // remaining 60 > 30
+    expect(sh(short, "coder", "ls").decision).toBe("deny");
+    expect(sh(snap(), "coder", "ls").rule).toBe("delegated:g1"); // no maxTtlMin: the hard cap only
+    writeGrants([grant({ at: inMin(-50), until: inMin(10) })]); // lifetime 60 > 30, though only 10 remain
+    expect(sh(short, "coder", "ls").decision).toBe("deny");
+    expect(parseSnapshot(JSON.stringify(short)).delegate?.maxTtlMin).toBe(30);
+    expect(() => parseSnapshot(JSON.stringify({ ...short, delegate: { ...SCOPE, maxTtlMin: 0 } }))).toThrow(/bad delegate/);
+  });
   test("a capability removed from the scope cuts the grant off at once", () => {
     writeGrants([grant()]);
     expect(sh(snap("balanced", {}, { delegate: { enabled: true, caps: ["edit"] } }), "coder", "ls").decision).toBe("deny");
@@ -135,7 +150,7 @@ describe("floors refuse every grant", () => {
     every();
     expect(w(snap("strict"), "coder", "Edit", { file_path: join(ctx.outside, "a.ts") })).toMatchObject({ decision: "deny", rule: "escalated:outside-project" });
     expect(w(snap("strict"), "coder", "Edit", { file_path: join(ctx.project, ".git", "config") })).toMatchObject({ rule: "escalated:outside-project" });
-    expect(sh(snap("strict"), "coder", "ls $(pwd)")).toMatchObject({ decision: "deny", rule: "escalated:owner-check-uncertain" });
+    expect(sh(snap("strict"), "coder", "ls pu?h")).toMatchObject({ decision: "deny", rule: "escalated:owner-check-uncertain" });
     expect(w(snap("strict"), "coder", "Edit", { file_path: join(ctx.project, "a.ts") }).rule).toBe("delegated:g1");
   });
   test("a shadowed agent is never lifted", () => {
@@ -161,8 +176,10 @@ describe("worker:cm-tools and the main row", () => {
     expect(main(snap(), "mcp__cm__grant_worker", {}, { session_id: undefined }, { CLAUDE_MANAGER_HOST_SESSION: "" }).rule).toBe("role:main.mcp");
     expect(main(snap("balanced", { main: { mcp: "deny" } }), "mcp__cm__grant_worker", {}, {}, env)).toMatchObject({ decision: "deny", rule: "role:main.mcp" });
   });
-  test("the manager row keeps its cell", () => {
-    expect(w(snap(), "manager", "mcp__cm__list_workers", {}).rule).not.toBe("worker:cm-tools");
+  test("a manager-type subagent is a worker here: denied, even with an mcp allow override", () => {
+    const s = snap("balanced", { manager: { mcp: "allow" } });
+    expect(w(s, "manager", "mcp__cm__list_workers", {})).toMatchObject({ decision: "deny", row: "manager", rule: "worker:cm-tools" });
+    expect(w(s, "manager", "mcp__cm__grant_worker", {}, BYPASS)).toMatchObject({ decision: "deny", rule: "worker:cm-tools" });
   });
 });
 
@@ -206,6 +223,17 @@ describe("escalation texts", () => {
     expect(r.reason).toContain("coder needs the owner for shell commands.");
     expect(sh(snap(), "coder", "git push").reason).toContain("owner-only actions and must go through the manager");
     expect(sh(snap(), "coder", "claude-manager host stop").reason).toContain("only the owner may run it.");
+  });
+  test("a path no grant can open (protected, outside the project) says to report it, not to grant", () => {
+    const s = snap("balanced", { coder: { edit: "ask" } }, { delegate: { enabled: true, caps: ["edit", "shell"] } });
+    const inside = w(s, "coder", "Edit", { file_path: join(ctx.project, "a.ts") });
+    expect(inside.reason).toContain("grant_worker agentType=coder caps=[edit]"); // control: a grantable cell still hints
+    for (const file_path of [join(ctx.project, ".git", "config"), join(ctx.outside, "a.ts")]) {
+      const r = w(s, "coder", "Edit", { file_path });
+      expect(r).toMatchObject({ decision: "deny", rule: "escalated:role:coder.edit" });
+      expect(r.reason).not.toContain("grant_worker");
+      expect(r.reason).toContain("outside what a grant can open; report it to your manager");
+    }
   });
   test("bypass: grantable text, owner-only grantable, and no text mentions the owner", () => {
     expect(sh(snap(), "coder", "ls", BYPASS).reason).toBe(`${GRANT_HINT("shell")}.`);

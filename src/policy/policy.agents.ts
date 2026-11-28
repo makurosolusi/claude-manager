@@ -38,13 +38,13 @@ export interface AgentBlock { rule: string; reason: string }
 /**
  * `mcp__cm__*` calls: hard deny for every worker row (never escalated, never grantable); for main, `allow` only in the
  * host's own manager child (CLAUDE_MANAGER_HOST_SESSION equals the hook's session_id), else null (the cell decides).
- * The manager row (a manager subagent) is left to its cell.
+ * A `manager`-type subagent (it has an agent_id) is a worker here too: only the host's manager session holds these tools.
  */
 export function cmToolsDecision(row: string, tool: string, input: HookInput, hostSession: string | undefined): "deny" | "allow" | null {
   if (!tool.startsWith(CM_TOOL_PREFIX)) return null;
-  if (row !== MAIN_ROW && row !== MANAGER_ROW) return "deny";
+  if (row !== MAIN_ROW) return "deny";
   const sid = input.session_id;
-  return row === MAIN_ROW && typeof sid === "string" && sid !== "" && hostSession === sid ? "allow" : null;
+  return typeof sid === "string" && sid !== "" && hostSession === sid ? "allow" : null;
 }
 
 /** Target id of a TaskStop call, or null when the input names none. */

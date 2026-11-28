@@ -1,8 +1,10 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, relative, sep } from "node:path";
 import { agentBlock, CM_TOOLS_REASON, CM_TOOLS_RULE, cmToolsDecision, MAIN_CM_TOOLS_RULE } from "./policy.agents.ts";
 import { bashCap, isHostControl, isOwnerOnly, isSimple, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
+import { canonical, DOTDOT_RE, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
+/** Re-exported: the hook and tests take the real PolicyFs from here. */
+export { nodePolicyFs } from "./policy.eval.paths.ts";
 import { BYPASS_MODE, findGrant, grantScope, parseDelegate } from "./policy.grants.ts";
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
 import { absDir, isShadowed } from "./policy.shadow.ts";
@@ -53,52 +55,13 @@ function temporaryView(snap: PolicySnapshot, now: Date): PolicySnapshot {
 /** §3 row selection: agent_type regex. */
 const AGENT_NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TOOL_CAP: Record<string, Capability> = {
-  Read: "read", Grep: "read", Glob: "read", LSP: "read", Edit: "edit", Write: "edit", NotebookEdit: "edit",
+  Read: "read", Grep: "read", Glob: "read", LSP: "read", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit",
   WebFetch: "web", WebSearch: "web", Agent: "agents", SendMessage: "agents", TaskStop: "agents",
 };
 const MCP_PREFIX = "mcp__";
 /** Never "project" for edit: git internals, Claude Code config, and direnv's `.envrc` (it runs on cd). */
 const PROTECTED_NAMES = [".git", ".claude", ".envrc"];
 const PATH_FIELDS = ["file_path", "notebook_path", "path"];
-const SECRET_BASE_RE = /^\.env(?:\..*)?$|^\.envrc$|\.(?:pem|key|p12|pfx)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^credentials\.json$|^service-account\.json$/;
-/** A `..` path segment: the kernel resolves a symlink before it, `path.resolve` collapses it first (§3 step 3). */
-const DOTDOT_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
-
-function isSecretPath(p: string): boolean {
-  const parts = p.toLowerCase().split(/[\\/]+/);
-  return parts.some((s) => s === ".ssh" || s === ".aws") || SECRET_BASE_RE.test(parts.at(-1) ?? "");
-}
-
-/**
- * Applies each `..` to the realpath of the prefix before it, as the kernel does (`lnk/..` = parent of lnk's target).
- * Needed because `path.resolve` and Bun's realpathSync both collapse `..` lexically first. Null when a prefix is missing.
- */
-function kernelDotDot(abs: string, fs: PolicyFs): string | null {
-  let acc: string = sep;
-  for (const seg of abs.split(/[\\/]+/)) {
-    if (!seg || seg === ".") continue;
-    if (seg !== "..") acc = join(acc, seg);
-    else {
-      const real = fs.realpath(acc);
-      if (real === null) return null;
-      acc = dirname(real);
-    }
-  }
-  return acc;
-}
-
-/** Symlink-free absolute path, walking up to the nearest existing ancestor; null for a dangling link or no existing ancestor. */
-function canonical(path: string, fs: PolicyFs): string | null {
-  const abs = DOTDOT_RE.test(path) ? kernelDotDot(path, fs) : path;
-  if (abs === null) return null;
-  const tail: string[] = [];
-  for (let p = abs; ; p = dirname(p)) {
-    const real = fs.realpath(p);
-    if (real !== null) return join(real, ...tail);
-    if (fs.lexists(p) || dirname(p) === p) return null; // a dangling link's target can't be checked
-    tail.unshift(basename(p));
-  }
-}
 
 function selectRow(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, cwd: string | undefined) {
   if (input.agent_id === undefined || input.agent_id === null) return { row: MAIN_ROW, shadowed: false };
@@ -126,6 +89,7 @@ function insideProject(target: string | null, root: string | null, cap: Capabili
   return !!rel && !rel.toLowerCase().split(sep).some((s) => PROTECTED_NAMES.includes(s));
 }
 
+
 const cellOf = (snap: PolicySnapshot, row: string, cap: Capability): Decision => {
   const cells = ownValue(snap.matrix, row) as Record<string, unknown> | undefined;
   const d = cells && typeof cells === "object" ? ownValue(cells, cap) : undefined;
@@ -136,6 +100,9 @@ const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the ow
 const SECRET_REASON = "claude-manager policy: secrets (.env, keys, credentials) stay with the owner.";
 const OWNER_REASON = "claude-manager policy: push, publish, deploy, release and rm -r are owner-only; the owner decides.";
 const HOST_CONTROL_REASON = "claude-manager policy: this command controls the claude-manager host/policy; only the owner may run it.";
+const APP_DIR_RULE = "app-dir";
+const APP_DIR_REASON = "claude-manager policy: this path is claude-manager's own state (config, policy, grants, mods, vault, audit); workers never edit it and the manager must ask.";
+const BYPASS_OUTSIDE_RULE = "bypass:outside-project";
 const BYPASS_MAIN_REASON = "claude-manager policy: the owner runs in bypassPermissions mode, so owner-only actions are the session's call.";
 const DELEGATED_PUSH_REASON = "claude-manager policy: bypassPermissions mode, and the manager granted this owner-only action.";
 const UNCERTAIN_REASON = (row: string, cap: Capability) =>
@@ -155,12 +122,13 @@ export function decide(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs,
   // v0.6.0: expired temporary cells first; v0.5.0: sleep main row, then the asleep step.
   const { snap, ctx } = sleepView(input, temporaryView(snapshot, now), fs, env, now);
   const bypass = input.permission_mode === BYPASS_MODE;
-  const result = decideCell(input, snap, fs, env, now, bypass);
+  const { pathFloor, ...result } = decideCell(input, snap, fs, env, now, bypass);
   const scope = grantScope(snap.delegate, input.session_id, bypass);
-  return applySleep(escalate(result, snap, { bypass, scope, agentType: agentTypeOf(input, result.row) }), ctx);
+  return applySleep(escalate(result, snap, { bypass, scope, agentType: agentTypeOf(input, result.row), pathFloor: pathFloor === true }), ctx);
 }
 
-function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, now: Date, bypass: boolean): PolicyResult {
+/** `pathFloor`: the project/protected-path check applies, so no grant of the cell can clear it (escalate words the hint from it). */
+function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, now: Date, bypass: boolean): PolicyResult & { pathFloor?: true } {
   const cwd = absDir(input.cwd);
   const { row, shadowed } = selectRow(input, snapshot, fs, env, cwd);
   const out = (decision: Decision, cap: Capability | null, rule: string, reason = ""): PolicyResult =>
@@ -168,7 +136,7 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   // A manager grant for `cap`; never for a shadowed agent, never for main/manager (findGrant), read only on this path.
   const grantFor = (cap: Capability) => shadowed ? null : findGrant(fs, {
     managerId: input.session_id, row, agentType: agentTypeOf(input, row), agentId: input.agent_id, cap,
-    scope: grantScope(snapshot.delegate, input.session_id, bypass), now,
+    scope: grantScope(snapshot.delegate, input.session_id, bypass), maxTtlMin: snapshot.delegate?.maxTtlMin, now,
   });
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
@@ -181,6 +149,11 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   // 1. Secret floor. Main is covered by the settings deny rules, so the hook stays out of its way.
   const secret = cmd !== null ? SECRET_CMD_RE.test(unquote(cmd).toLowerCase()) : [...paths, ...resolved].some((p) => p && isSecretPath(p));
   if (secret) return row === MAIN_ROW ? out("default", null, "secret") : out("deny", null, "secret", SECRET_REASON);
+  // 1b. App-dir floor: config, compiled policy, grants, mods, vault and audit are host state. Workers never (no grant
+  // lifts it); main asks, bypass included. Runs before the scratchpad allowance, which never covers the app dir.
+  if (TOOL_CAP[tool] === "edit" && underAppDir(paths, resolved, fs)) {
+    return row === MAIN_ROW ? out("ask", "edit", APP_DIR_RULE, APP_DIR_REASON) : out("deny", "edit", APP_DIR_RULE, APP_DIR_REASON);
+  }
 
   // 2. Owner-only floor: ask, or deny when the row's push cell says deny. Never allow.
   const tokens = new Set([...OWNER_ONLY_TOKENS, ...snapshot.ownerOnly.map((t) => t.toLowerCase())]);
@@ -219,7 +192,8 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   let rule = shadowed ? "shadowed" : compound ? "compound-shell" : `role:${row}.${cap}`;
   // 5b. Manager grant (v0.7.0): only where escalation would apply (ask, or a default that isn't a read). The owner's
   // deny is never lifted; the checks below (project scope, scratchpad, uncertain shell) still run on the lifted allow.
-  if (decision === "ask" || (decision === "default" && cap !== "read")) {
+  // Compound shell is never lifted: its text can't be read literally, so a shell grant covers simple commands only.
+  if (!compound && (decision === "ask" || (decision === "default" && cap !== "read"))) {
     const g = grantFor(cap);
     if (g) [decision, rule] = ["allow", `delegated:${g.id}`];
   }
@@ -230,37 +204,23 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   // `read` is scoped too (§2.4: it only matters inside), else read allow would auto-approve ~/.npmrc or ~/.netrc.
   // Any `..` segment drops allow: lexical and kernel resolution disagree after a symlink (`lnk/../.zshrc`).
   const scoped = cap === "edit" || cap === "read";
+  let pathFloor = false;
   // Claude Code's own session scratchpad: allow unless the cell says deny (the secret floor above already ran).
   const dotdot = paths.some((p) => DOTDOT_RE.test(p));
   if (scoped && paths.length && !dotdot && decision !== "deny" && insideScratch(resolved, scratchRoot(input, env, fs))) {
     decision = "allow";
     rule = "scratchpad";
-  } else if (scoped && decision === "allow" && (dotdot || !insideProject(target, scopeRoot(snapshot, env, cwd, fs), cap))) {
-    decision = "default";
-    rule = "outside-project";
+  } else if (scoped && decision !== "deny" && (dotdot || !insideProject(target, scopeRoot(snapshot, env, cwd, fs), cap))) {
+    // Bypass auto-allows `default`, so there an allow (or an edit's default) outside the project or under a protected
+    // name (.git/hooks, .claude/settings*.json) asks instead; a worker's ask then escalates to deny (policy.escalate.ts).
+    pathFloor = true;
+    if (bypass && (decision === "allow" || cap === "edit")) [decision, rule] = ["ask", BYPASS_OUTSIDE_RULE];
+    else if (decision === "allow") [decision, rule] = ["default", "outside-project"];
   }
   // Text the owner-only and secret floors can't read literally (`git pu$(true)sh`, `cat .en?`) never reaches allow.
   if (cmd !== null && decision === "allow" && isUncertain(cmd, tokens)) {
     return out("ask", cap, "owner-check-uncertain", UNCERTAIN_REASON(row, cap));
   }
-  return out(decision, cap, rule, `claude-manager policy: ${row} ${VERB[decision]} ${cap} (${rule}). Change it: claude-manager policy set ${row} ${cap} <allow|ask|deny|default>`);
+  const last = out(decision, cap, rule, `claude-manager policy: ${row} ${VERB[decision]} ${cap} (${rule}). Change it: claude-manager policy set ${row} ${cap} <allow|ask|deny|default>`);
+  return pathFloor ? { ...last, pathFloor: true } : last;
 }
-
-/** ENOENT-like errors mean "not there"; anything else is rethrown with the operation and path. */
-const ABSENT = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EISDIR"]);
-function orNull<T>(op: string, path: string, fn: () => T): T | null {
-  try {
-    return fn();
-  } catch (err) {
-    if (ABSENT.has((err as NodeJS.ErrnoException).code ?? "")) return null;
-    throw new Error(`policy ${op} ${path}: ${(err as Error).message}`, { cause: err });
-  }
-}
-
-/** Real `PolicyFs` for the hook (sync: one small call per check). */
-export const nodePolicyFs: PolicyFs = {
-  realpath: (p) => orNull("realpath", p, () => realpathSync.native(p)),
-  lexists: (p) => orNull("lstat", p, () => lstatSync(p)) !== null,
-  readText: (p) => orNull("read", p, () => readFileSync(p, "utf8")),
-  listDir: (p) => orNull("readdir", p, () => readdirSync(p)),
-};

@@ -28,8 +28,8 @@ export function delegationOf(policy: PolicyConfig | undefined): DelegationConfig
 
 /** The snapshot `delegate` scope compiled from config. */
 export function delegateScope(policy: PolicyConfig | undefined): DelegateScope {
-  const { enabled, caps, managers } = delegationOf(policy);
-  return managers ? { enabled, caps, managers } : { enabled, caps };
+  const { enabled, caps, managers, maxTtlMin } = delegationOf(policy);
+  return managers ? { enabled, caps, managers, maxTtlMin } : { enabled, caps, maxTtlMin };
 }
 
 /** Capabilities `managerId` may grant now (outside bypass): none when delegation is off, else caps ∩ its managers entry. */

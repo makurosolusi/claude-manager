@@ -21,11 +21,11 @@ export function snapshotFor(preset: PresetName, overrides: PolicyConfig["overrid
   return { version: 1, matrix, testCommands: [...DEFAULT_TEST_COMMANDS], ownerOnly: [...OWNER_ONLY_TOKENS], owned: {}, escalate: false, ...extra };
 }
 
-/** Temp project + HOME per test, realpath'd (macOS /var → /private/var). */
-export function useProject() {
+/** Temp project + HOME per test under `base`, realpath'd (macOS /var → /private/var). */
+export function useProject(base = tmpdir()) {
   const ctx = { root: "", project: "", home: "", outside: "" };
   beforeEach(() => {
-    ctx.root = realpathSync(mkdtempSync(join(tmpdir(), "cm-policy-")));
+    ctx.root = realpathSync(mkdtempSync(join(base, "cm-policy-")));
     ctx.project = join(ctx.root, "project");
     ctx.home = join(ctx.root, "home");
     ctx.outside = join(ctx.root, "outside");

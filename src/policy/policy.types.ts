@@ -56,6 +56,8 @@ export interface DelegateScope {
   enabled: boolean;
   caps: Capability[];
   managers?: Record<string, Capability[]>;
+  /** `policy.delegation.maxTtlMin`: the hook ignores a grant longer than this; missing = GRANT_TTL_MAX_MIN. */
+  maxTtlMin?: number;
 }
 
 /** One temporary cell: `decision` holds until `until` (ISO), then the cell goes back to `from` (its decision before). */

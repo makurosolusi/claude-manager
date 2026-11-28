@@ -46,17 +46,24 @@ const withAllow = (snap: PolicySnapshot, row: string, cap: Capability): PolicySn
 
 /**
  * Whether triage may judge this approval. Deterministic: only kind, sleep, the policy and the shell text. Eligible only
- * for a `tool` approval while the owner is awake, whose `decide()` is a plain `default` cell (never `ask`, a floor,
+ * for a main-session (no `agentId`) `tool` approval whose serialized input fits INPUT_MAX_CHARS with nothing to mask,
+ * while the owner is awake, whose `decide()` is a plain `default` cell (never `ask`, a floor,
  * `escalated:` or `outside-project`), whose capability is read/edit/test/shell, and which an `allow` cell would allow
  * on its own rule (so: inside the project, no secret, no owner-only, host-control, uncertain or compound shell).
  */
 export function eligible(a: TriageSubject, snapshot: PolicySnapshot | null, env: TriageEnv): Eligibility {
   if (a.kind !== "tool") return no(`kind-${a.kind}`);
+  // A worker's approval belongs to its manager and the owner, never to a model.
+  if (a.agentId) return no("worker");
   if (!snapshot) return no("no-policy");
+  // The model must see the whole input as it is: a cut or masked input could hide what the call really does.
+  const text = JSON.stringify(a.input) ?? "{}";
+  if (text.length > INPUT_MAX_CHARS) return no("input-too-long");
+  if (maskSecrets(text) !== text) return no("masked");
   const fs = env.fs ?? nodePolicyFs;
   const penv = env.policyEnv ?? {};
   const now = env.now ?? new Date();
-  const input: HookInput = { tool_name: a.tool, tool_input: a.input, cwd: env.cwd, ...(a.agentId ? { agent_id: a.agentId } : {}) };
+  const input: HookInput = { tool_name: a.tool, tool_input: a.input, cwd: env.cwd };
   if (snapshot.sleep && asleepAt(snapshot, now, sleepRoots(input, penv, fs))) return no("asleep");
   const r = decide(input, snapshot, fs, penv, now);
   if (r.decision !== "default") return no(`decision-${r.decision}`);

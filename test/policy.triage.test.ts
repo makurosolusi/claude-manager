@@ -5,7 +5,8 @@ import { eligible, maskSecrets, parseVerdict, triageKey, triagePrompt, type Tria
 import type { PolicyConfig, PolicySnapshot } from "../src/policy/policy.types.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
-const { ctx, write } = useProject();
+// test-only: /tmp, not tmpdir(): a macOS /var/folders/<long id> path is key-like, so masking would rule every input out.
+const { ctx, write } = useProject("/tmp");
 const FIXTURES = join(import.meta.dir, "fixtures", "smart");
 
 const tool = (t: string, input: Record<string, unknown>, more: Partial<TriageSubject> = {}): TriageSubject => ({ kind: "tool", tool: t, input, ...more });
@@ -71,9 +72,15 @@ describe("eligible: every ineligible class goes to the owner", () => {
     expect(why(tool("Bash", { command: "" }))).toBe("compound-shell");
   });
 
-  test("escalated worker rules", () => {
-    const snap = snapshotFor("balanced", {}, { escalate: true });
-    expect(why(tool("Bash", { command: "ls" }, { agentId: "w1" }), snap)).toBe("decision-deny");
+  test("a worker's approval is never eligible, escalation on or off", () => {
+    expect(why(tool("Bash", { command: "ls" }, { agentId: "w1" }), snapshotFor("balanced", {}, { escalate: true }))).toBe("worker");
+    expect(why(tool("Bash", { command: "ls" }, { agentId: "w1" }))).toBe("worker");
+  });
+
+  test("an input too long to send whole, or one masking would change, is never eligible", () => {
+    expect(why(tool("Bash", { command: `ls ${"a ".repeat(2100)}` }))).toBe("input-too-long");
+    expect(why(tool("Bash", { command: "ls sk-ant-api03-AbCdEf0123456789XyZ0123456789" }))).toBe("masked");
+    expect(why(tool("Bash", { command: "ls src" }))).toBe("ok:shell");
   });
 
   test("web, mcp, agents and git capabilities", () => {

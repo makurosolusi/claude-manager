@@ -4,7 +4,9 @@ import { SESSION_ID_RE } from "./policy.agents.ts";
 import { isCapability, MAIN_ROW } from "./policy.presets.ts";
 import type { Capability, DelegateScope, Grant, PolicyFs } from "./policy.types.ts";
 
-// Manager grants (v0.7.0): a manager lifts a worker's ask/default cell for a while. Hook fast path: light imports only.
+// Manager grants (v0.7.0): a manager lifts a worker's ask/default cell for a while. A grant never lifts a floor (secret,
+// app dir, host control, agent control, cm tools), compound shell, outside-project or uncertain text (policy.eval.ts).
+// Hook fast path: light imports only.
 
 export const GRANTS_VERSION = 1;
 /** A grants file is a few small records; anything bigger is not ours, so no grant applies. */
@@ -44,6 +46,7 @@ export function parseDelegate(raw: unknown): DelegateScope | undefined {
   const bad = new Error("policy snapshot: bad delegate");
   if (!isRecord(raw) || typeof raw.enabled !== "boolean" || !isCaps(raw.caps)) throw bad;
   if (raw.managers !== undefined && (!isRecord(raw.managers) || !Object.values(raw.managers).every(isCaps))) throw bad;
+  if (raw.maxTtlMin !== undefined && (!Number.isInteger(raw.maxTtlMin) || (raw.maxTtlMin as number) < 1)) throw bad;
   return raw as unknown as DelegateScope;
 }
 
@@ -81,13 +84,17 @@ export interface GrantQuery {
   agentId: unknown;
   cap: Capability;
   scope: Capability[];
+  /** The snapshot's `delegate.maxTtlMin` (minutes); undefined or above GRANT_TTL_MAX_MIN reads as GRANT_TTL_MAX_MIN. */
+  maxTtlMin: number | undefined;
   now: Date;
 }
 
 /**
  * The first grant that lifts `cap` for this worker, or null. It must name the hook's `agent_type` (or the row), its
- * `agentId` when set, include `cap`, be unexpired and no longer than GRANT_TTL_MAX_MIN from now, and `cap` must be in
- * the manager's current scope (so narrowing the scope cuts grants off at once). Rows main/manager never match.
+ * `agentId` when set, include `cap`, be unexpired, and neither its lifetime (`until - at`) nor its remaining time
+ * (`until - now`) may exceed `maxTtlMin` (so a lowered `maxTtlMin` cuts long grants off at once, and a future `at` can't
+ * stretch one). `cap` must be in the manager's current scope (so narrowing the scope cuts grants off at once). Rows
+ * main/manager never match.
  */
 export function findGrant(fs: PolicyFs, q: GrantQuery): Grant | null {
   if (NO_GRANT_ROWS.includes(q.row) || !q.scope.includes(q.cap)) return null;
@@ -96,7 +103,8 @@ export function findGrant(fs: PolicyFs, q: GrantQuery): Grant | null {
     if (NO_GRANT_ROWS.includes(g.agentType) || (g.agentType !== q.agentType && g.agentType !== q.row)) continue;
     if (g.agentId !== undefined && g.agentId !== q.agentId) continue;
     const until = Date.parse(g.until);
-    if (until <= now || until - now > GRANT_TTL_MAX_MIN * MINUTE_MS || !g.caps.includes(q.cap)) continue;
+    const max = Math.min(q.maxTtlMin ?? GRANT_TTL_MAX_MIN, GRANT_TTL_MAX_MIN) * MINUTE_MS;
+    if (until <= now || until - now > max || until - Date.parse(g.at) > max || !g.caps.includes(q.cap)) continue;
     return g;
   }
   return null;
