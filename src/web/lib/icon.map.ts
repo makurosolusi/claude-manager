@@ -5,7 +5,7 @@ import {
   Gauge, Gem, GitBranch, Globe, Group, Hammer, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
   MessageSquare, MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, RotateCcw, Rows3, Rows4, Scissors,
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
-  WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
+  Laptop, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
 } from "lucide-react";
 import type { ModelFamily, TierKey } from "./model.tier.ts";
 
@@ -31,7 +31,11 @@ export const STOP_ICON: Record<string, LucideIcon> = {
 };
 
 /** Navigation icons. */
-export const NAV_ICON = { overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, roles: Users, live: Radio, managers: Bot };
+export const NAV_ICON = { overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, roles: Users, live: Radio, managers: Bot, claude: Sparkles };
+/** Icon per Claude Code config source (settings scopes, plugins, ancestor CLAUDE.md, claude-manager's own entries). */
+export const SCOPE_ICON: Record<string, LucideIcon> = {
+  managed: Lock, user: UserRound, project: FolderGit2, local: Laptop, plugin: Plug, ancestor: FolderOpen, "claude-manager": Workflow,
+};
 /** KPI card icons. */
 export const KPI_ICON = { cost: Coins, requests: Activity, sessions: MessagesSquare, cache: DatabaseZap, tokens: Layers, agents: Bot };
 /** Table-toolkit and generic UI icons. */
