@@ -48,6 +48,8 @@ export interface Config extends Partial<ManagersSettings> {
   hiddenProjects?: string[];
   /** Treat sessions with 0 requests as archived in the dashboard; absent = true (see `archivesEmpty`). */
   archiveEmptySessions?: boolean;
+  /** v0.7.0 smart settings (PLAN/15), kept raw; `smartSettings` validates. Absent = all defaults. */
+  smart?: Partial<import("./config.smart.ts").SmartSettings>;
 }
 
 /** The effective `archiveEmptySessions` (absent = true). */
@@ -67,6 +69,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(saved.policy ? { policy: saved.policy } : {}),
     ...(hidden.length ? { hiddenProjects: hidden } : {}),
     ...(typeof saved.archiveEmptySessions === "boolean" ? { archiveEmptySessions: saved.archiveEmptySessions } : {}),
+    ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }
