@@ -7,7 +7,7 @@ import { appendApprovalAudit, type ApprovalAuditLine, type AuditDecision } from 
 
 /** `terminal` = a prompt waiting in a terminal manager's TUI ("Waiting in terminal"): no timeout, answered only there. */
 export type ApprovalKind = "tool" | "question" | "plan" | "terminal";
-/** `terminal` = answered at the TUI (by "terminal"); its outcome is unknown, so it is not audited. */
+/** `terminal` = answered at the TUI (by "terminal"); audited with decision "terminal" (the TUI's outcome is unknown). */
 export type Resolution = "allow" | "deny" | "timeout" | "away" | "terminal";
 /** `by` of an approval the TUI answered (`resolveTerminal`, or input/stop/exit clearing a terminal one). */
 export const BY_TERMINAL = "terminal";
@@ -174,9 +174,9 @@ export class Approvals {
       status: d.decision === "allow" ? "allowed" : "denied", resolution, by: d.by, answeredAt: now.toISOString(),
       ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}),
     });
-    // A terminal prompt or a TUI answer has no owner decision the host saw: nothing to audit.
+    // A `terminal`-kind prompt is never audited (no decision the host saw); a relayed approval answered at the TUI is, as "terminal".
     const kind = a.kind;
-    if (kind !== "terminal" && resolution !== "terminal") {
+    if (kind !== "terminal") {
       const failure = this.audit({
         ts: a.answeredAt!, approval_id: a.id, manager_id: a.managerId, tool: a.tool, kind,
         decision: resolution satisfies AuditDecision, by: d.by, latency_ms: Math.max(0, now.getTime() - Date.parse(a.createdAt)),

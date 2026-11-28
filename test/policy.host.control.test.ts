@@ -30,6 +30,7 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
   },
   doctor: { read: ["", "--help"], owner: [] },
   update: { read: ["--help"], owner: ["", "--check"] },
+  attach: { read: ["--help", "-h"], owner: ["", MID, `${MID} --read-only`] },
 };
 
 describe("claude-manager read-only allowlist", () => {

@@ -164,7 +164,7 @@ export interface HostVerbs {
   mode: { args: ById & { mode: ManagerRecord["mode"]; by: string }; result: ManagerRecord };
   /** The connection gets a `pty.snapshot`, then `pty` chunks until it closes. 409 no live terminal child. */
   "term.subscribe": { args: ById; result: { subscribed: true; cols: number; rows: number } };
-  /** Raw keyboard bytes (base64). `accepted: false` while another device holds the keyboard. */
+  /** Raw keyboard bytes (base64). A refusal (another device holds the keyboard) is 409; `accepted: false` only on a full queue or a closed PTY. */
   "term.input": { args: ById & { data: string; by: string }; result: { accepted: boolean } };
   "term.resize": { args: ById & { cols: number; rows: number; by: string }; result: { ok: boolean } };
   /** `take: true` makes `by` the keyboard holder (taking it over); `false` releases it when `by` holds it. */

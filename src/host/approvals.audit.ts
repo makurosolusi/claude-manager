@@ -14,6 +14,8 @@ const SAFE_RE = /^[A-Za-z0-9_.:=-]+$/;
 
 export type AuditDecision =
   | "allow" | "deny" | "timeout" | "away" | "host-error" | "approve" | "temporary"
+  /** Answered at the TUI of a terminal manager; the outcome is not known to the host. */
+  | "terminal"
   /** `kind: "worker"` lines: the outcome of an owner's worker control. */
   | "stopped" | "stopping" | "paused" | "resumed" | "refused" | "error";
 
