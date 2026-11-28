@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
-import { isClaudeConfigCall, namesClaudeConfig } from "./policy.bash.claudecfg.ts";
+import { isClaudeConfigCall, namesClaudeConfig, namesClaudeDir, normalizePaths } from "./policy.bash.claudecfg.ts";
 
 // Host control (owner-only like a push, §3 step 2): the host socket, the app dir, `claude-manager` calls off the
 // read-only allowlist and session-taking Claude Code launches. Hook fast path: light imports only.
@@ -174,7 +174,10 @@ function namesAppDir(flat: string): boolean {
  */
 export function isHostControl(cmd: string): boolean {
   const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
-  if (HOST_SOCK_RE.test(flat) || APP_DIR_TOKEN_RE.test(flat) || namesAppDir(flat) || namesClaudeConfig(flat)) return true;
+  if (HOST_SOCK_RE.test(flat) || APP_DIR_TOKEN_RE.test(flat) || namesAppDir(flat) || namesClaudeConfig(flat) || namesClaudeDir(flat)) return true;
+  // Dot segments (`.claude//settings.json`, `/app//dir`, `x/a/../.claude`): the normalised text is matched as well.
+  const norm = normalizePaths(flat);
+  if (norm !== flat && (APP_DIR_TOKEN_RE.test(norm) || namesAppDir(norm) || namesClaudeConfig(norm) || namesClaudeDir(norm))) return true;
   if (flat.includes("claude")) {
     for (const args of cliCalls(flat, CLAUDE_WORD_RE, true)) {
       const ws = args.split(" ");

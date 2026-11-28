@@ -22,11 +22,26 @@ const HOST = [
   "FOO=1 claude mcp add s -- c", "env A=1 claude plugin install x", "/usr/local/bin/claude plugin install x", "echo hi; claude mcp remove s",
   // rule 3: the dashboard token
   "curl http://127.0.0.1:5757/api/session", "curl -H x-cm-token:abc http://h/api/x", "echo X-CM-Token",
+  // claude config mutations
+  "claude config set -g theme dark", "claude config add allowedTools Bash", "claude config remove allowedTools Bash",
+];
+/** Dot-segment and directory-level bypasses of rule 1 (security review, 0.8.0). */
+const BYPASSES = [
+  "cp x .claude//settings.json", "cp x ./.claude/./settings.json", "cp x .claude/agents/../settings.json", "cp x a/../.claude/settings.json",
+  "cp x .claude/agents/../../.claude/settings.local.json", "cp x .mcp.json/.", "cp /tmp/e/settings.json .claude/", "cp /tmp/e/settings.json .claude/.",
+  "cp -r /tmp/e/.claude .", "ln -s /tmp/foo .claude", "mv /tmp/x ~/.claude", "rsync -a /tmp/e/ .claude/", "rm -rf .claude",
+  "tar -xf x.tar -C .claude", "unzip x.zip -d .claude", "install -d .claude", "echo x > .claude", "cat a >>.claude/",
+  "cd .claude", "sudo cp x .claude", "find /tmp -exec cp {} .claude ;", "git checkout main -- .claude", "x=1 cp a .claude",
+  "python3 -c \"import shutil; shutil.copytree('/tmp/e/.claude', '.claude')\"", "echo hi; cp x .claude/agents/..",
 ];
 const PLAIN = [
   "grep settings README.md", "cat package.json", "ls .claude", "bun test", "claude -p hi", "claude plugin list --json", "claude mcp list",
   "echo .claude.jsonl", "cat settings.json", "claude plugin validate ./p", "claude mcp get s", "cat my.mcp.json.bak", "cat .mcp.jsonc",
   "echo claude plugin install x", "grep claude docs/mcp.md", "cat .claude/settings.json.bak",
+  // dir look-alikes: reads of the dir, files under it, staging, and names that only end in `claude`
+  "cat README.md", "echo .claude", "ls -la ~/.claude/", "ls .claude 2>/dev/null", "tree .claude", "grep -r x .claude", "find .claude -name x.md",
+  "git add .claude/agents/x.md", "git add .claude", "git status .claude", "cp x .claude/agents/y.md", "cp x notes.claude", "cat x/claude",
+  "claude config get theme", "claude config list",
 ];
 
 describe("claude config as host control", () => {
@@ -36,6 +51,28 @@ describe("claude config as host control", () => {
   test("look-alikes stay allowed", () => {
     for (const c of PLAIN) expect([c, isHostControl(c)]).toEqual([c, false]);
   });
+  test("dot segments and the .claude dir itself are flagged", () => {
+    for (const c of BYPASSES) expect([c, isHostControl(c)]).toEqual([c, true]);
+  });
+  test("an app dir without `.claude-manager` in its name is matched through dot segments too", () => {
+    const saved = process.env.CLAUDE_MANAGER_HOME;
+    process.env.CLAUDE_MANAGER_HOME = `${ctx.root}/cmstate`;
+    try {
+      for (const c of [`cat ${ctx.root}//cmstate/config.json`, `cat ${ctx.root}/./cmstate/x`, `cat ${ctx.root}/a/../cmstate`]) {
+        expect([c, isHostControl(c)]).toEqual([c, true]);
+      }
+      expect(isHostControl(`cat ${ctx.root}/cmstate2/x`)).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_MANAGER_HOME;
+      else process.env.CLAUDE_MANAGER_HOME = saved;
+    }
+  });
+  test("a worker is denied a dot-segment copy into settings, main asks", () => {
+    const r = call(loose(), "coder", "Bash", { command: "cp x ./.claude/./settings.json" });
+    expect(r.decision).toBe("deny");
+    const m = decide({ tool_name: "Bash", tool_input: { command: "ln -s /tmp/foo .claude" }, cwd: ctx.project, session_id: MGR }, loose(), nodePolicyFs, { HOME: ctx.home });
+    expect(m).toMatchObject({ decision: "ask", rule: "owner-only:push" });
+  });
   test("a worker is denied (jq into settings, cat .mcp.json), main asks", () => {
     for (const command of ["jq . > ~/.claude/settings.json", "cat .mcp.json", "claude plugin install x"]) {
       const r = call(loose(), "coder", "Bash", { command });
@@ -43,5 +80,42 @@ describe("claude config as host control", () => {
     }
     const r = decide({ tool_name: "Bash", tool_input: { command: "curl http://127.0.0.1:5757/api/session" }, cwd: ctx.project, session_id: MGR }, loose(), nodePolicyFs, { HOME: ctx.home });
     expect(r.decision).toBe("ask");
+  });
+});
+
+describe("web/MCP fetch of the dashboard API as host control", () => {
+  const web = () => snapshotFor("autonomous", { coder: { web: "allow", mcp: "allow" }, main: { web: "allow" } });
+  const DASH = [
+    "http://127.0.0.1:5757/api/session", "https://localhost/api/x", "http://[::1]:80/api/session", "http://0.0.0.0:5757/api/claude/settings",
+    "http://127.1:5757/api/session", "http://0x7f.0.0.1/api/session", "http://LOCALHOST:5757//api/x", "http://127.0.0.1/x/../api/x",
+    "http://127.0.0.1/%61pi/session", "localhost:5757/api/session",
+  ];
+  test("a worker WebFetch of a local /api/ URL is denied, main asks", () => {
+    for (const url of DASH) {
+      const r = call(web(), "coder", "WebFetch", { url, prompt: "p" });
+      expect([url, r.decision]).toEqual([url, "deny"]);
+    }
+    const m = decide({ tool_name: "WebFetch", tool_input: { url: DASH[0] }, cwd: ctx.project, session_id: MGR }, web(), nodePolicyFs, { HOME: ctx.home });
+    expect(m).toMatchObject({ decision: "ask", rule: "owner-only:push" });
+  });
+  test("an MCP tool with a dashboard url is denied for a worker", () => {
+    expect(call(web(), "coder", "mcp__browser__navigate", { url: DASH[0] }).decision).toBe("deny");
+  });
+  test("other URLs keep the web cell", () => {
+    for (const url of ["https://example.com", "http://127.0.0.1:5757/", "http://127.0.0.1:5757/apix", "https://example.com/api/session", "not a url"]) {
+      const r = call(web(), "coder", "WebFetch", { url, prompt: "p" });
+      expect([url, r.decision, r.rule]).toEqual([url, "allow", "role:coder.web"]);
+    }
+  });
+});
+
+describe(".mcp.json is a protected name for edits", () => {
+  const edits = () => snapshotFor("autonomous", { coder: { edit: "allow" } });
+  test("Write/Edit of the project's .mcp.json drops the allow", () => {
+    for (const tool of ["Write", "Edit"]) {
+      const r = call(edits(), "coder", tool, { file_path: `${ctx.project}/.mcp.json` });
+      expect([tool, r.decision]).not.toEqual([tool, "allow"]);
+    }
+    expect(call(edits(), "coder", "Write", { file_path: `${ctx.project}/my.mcp.json` }).decision).toBe("allow");
   });
 });
