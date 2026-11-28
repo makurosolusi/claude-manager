@@ -74,24 +74,24 @@ describe("GET /api/policy/requests", () => {
 });
 
 describe("POST /api/policy/requests/:id", () => {
-  test("approve and deny are proxied with by = owner on loopback and the note", async () => {
+  test("approve and deny are proxied with by = loopback on loopback and the note", async () => {
     const { sent, mod } = fakeHost();
     expect((await post(mod, "abc-1", { decision: "approve" })).status).toBe(200);
     expect((await post(mod, "abc-2", { decision: "deny", note: "not now" })).status).toBe(200);
     expect(sent).toEqual([
-      { verb: "policy.answer", args: { id: "abc-1", decision: "approve", by: "owner" } },
-      { verb: "policy.answer", args: { id: "abc-2", decision: "deny", note: "not now", by: "owner" } },
+      { verb: "policy.answer", args: { id: "abc-1", decision: "approve", by: "loopback" } },
+      { verb: "policy.answer", args: { id: "abc-2", decision: "deny", note: "not now", by: "loopback" } },
     ]);
   });
-  test("a paired device answers under its name", async () => {
-    const { token } = pair(pairCode().code, "Pixel", "192.168.1.9") as { token: string };
+  test("a paired device answers under its id", async () => {
+    const { token, device } = pair(pairCode().code, "Pixel", "192.168.1.9") as { token: string; device: { id: string } };
     const access = allowlists({ allowedHosts: [], allowedOrigins: [] },"0.0.0.0", PORT);
     const headers = { cookie: `${DEVICE_COOKIE}=${token}`, origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" };
     const req = new Request(`${BASE}/api/policy/requests/abc-1`, { method: "POST", headers, body: JSON.stringify({ decision: "approve" }) });
     expect(checkAccess(req, "192.168.1.9", access, () => true)).toBeUndefined();
     const { sent, mod } = fakeHost();
     await mod.write(req, db, "/api/policy/requests/abc-1", RW, PORT);
-    expect(sent[0]!.args.by).toBe("Pixel");
+    expect(sent[0]!.args.by).toBe(device.id);
   });
   test("host 409 and 404 pass through with their message", async () => {
     const { mod } = fakeHost(() => new HostCallError("policy changed since the request", 409));

@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import type { Approval } from "../src/host/approvals.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
+import { MIN_CLAUDE } from "../src/host/health.context.ts";
 import { hostCall, hostSubscribe } from "../src/host/host.client.ts";
 import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
 import { hostSockPath } from "../src/host/host.paths.ts";
 import { flushState, loadState, saveState } from "../src/host/host.state.ts";
 import type { HostEvent, HostResult, ManagerRecord } from "../src/host/host.types.ts";
 import { vaultDir } from "../src/host/vault.ts";
+import { saveManifest } from "../src/install/install.manifest.ts";
 import { useTempHome } from "./test.home.ts";
 
 // End to end: the real daemon, socket and registry, with test/fixtures/fake-claude.ts as `claude`.
@@ -20,8 +22,10 @@ let daemon: DaemonHandle | undefined;
 const unsubs: (() => void)[] = [];
 const savedFixture = process.env.FAKE_CLAUDE_FIXTURE;
 
-beforeEach(() => {
+beforeEach(async () => {
   process.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
+  // A policy record in the manifest, so health doesn't add `policy-missing` to the warnings these tests assert on.
+  await saveManifest({ version: 1, installs: {}, policy: { settingsPath: "/s", entries: [], hook: null, keys: {}, compiledPath: "/c", appliedAt: "2026-11-28T00:00:00Z" } });
 });
 afterEach(async () => {
   for (const u of unsubs.splice(0)) u();
@@ -34,6 +38,7 @@ afterEach(async () => {
 const boot = async () =>
   (daemon = await startManagerHost({
     settings: { ...MANAGERS_DEFAULTS, approvalTimeoutMin: 0 },
+    claudeVersion: async () => MIN_CLAUDE,
     registry: { claudeBin: ["bun", FAKE], timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, interruptAckMs: 500 } },
   }));
 

@@ -62,6 +62,8 @@ export function socketWriter(s: Pick<Socket<unknown>, "write">, maxQueued = OUTB
 
 /** What a handler gets besides its args: push events to this connection, and run cleanup when it closes. */
 export interface HandlerContext {
+  /** Identity of this connection, the same object for every request on it. */
+  conn: object;
   push(event: HostEvent): void;
   onClose(fn: () => void): void;
 }
@@ -119,6 +121,7 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
     const args = req.args ?? {};
     if (typeof args !== "object" || args === null || Array.isArray(args)) return fail(c, id, 400, "args must be an object");
     const ctx: HandlerContext = {
+      conn: c,
       push: (event) => {
         if (c.dead || reply(c, { type: "event", event })) return;
         log(`host socket: subscriber outbox over ${OUTBOX_MAX_BYTES} bytes; closing it`);

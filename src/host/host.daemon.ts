@@ -12,6 +12,7 @@ import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { classify, crashHistory, crashNote, ringFacts } from "./crash.recovery.ts";
 import { health, type Warning } from "./health.ts";
+import { healthContext, readClaudeVersion, readPolicyInstalled, type HostFacts } from "./health.context.ts";
 import { pingHost } from "./host.client.ts";
 import { buildHandlers, Subscribers } from "./host.dispatch.ts";
 import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
@@ -21,14 +22,13 @@ import { flushState, hostLog, loadState, removePidIf, writePid } from "./host.st
 import type { HostEvent, ManagerRecord, PingResult } from "./host.types.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { runNotify, type NotifyKind } from "./notify.ts";
-import { copyIncremental, hasVaultCopy, restore as vaultRestore } from "./vault.ts";
+import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 
 /** How long a starting daemon probes an existing socket before treating it as dead. */
 const PROBE_TIMEOUT_MS = 1000;
 /** Idle-reap check and vault copy of running managers (PLAN/10 §5.4, §7.2). */
 export const REAP_INTERVAL_MS = 60_000;
 export const VAULT_COPY_INTERVAL_MS = 60_000;
-const DEFAULT_CLEANUP_DAYS = 30;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface DaemonOptions {
@@ -114,6 +114,8 @@ export interface ManagerHostOptions {
   settings?: ManagersSettings;
   /** test-only: registry overrides (claudeBin, env, timeouts, spawn). */
   registry?: Partial<RegistryDeps>;
+  /** test-only: replaces the `claude --version` read at start. */
+  claudeVersion?: () => Promise<string | null>;
   /** test-only: policy-request overrides (apply, loadConfig, audit). */
   policy?: Partial<PolicyDeps>;
 }
@@ -174,12 +176,12 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
         notify("turn_end", e.managerId);
       }
     };
-    // ponytail: cleanup age, context fill, claude version and policy install aren't gathered yet; add them here when shown.
-    const healthOf = (rec: ManagerRecord): Warning[] => health(rec, {
-      now: Date.now(), transcriptExists: rec.transcriptPath === null || existsSync(rec.transcriptPath), vaultCopy: hasVaultCopy(rec.id),
-      cleanupPeriodDays: DEFAULT_CLEANUP_DAYS, transcriptMtimeMs: null, contextPct: null, resumeBroken: false, brainFailure: null,
-      claudeVersion: null, minClaudeVersion: "0", policyInstalled: true, managedBlocking: [], crashMaxResumes: settings.crashMaxResumes,
-    });
+    // The claude version is read once; the policy record is re-read on the vault tick. Both stay cached between.
+    const facts: HostFacts = { claudeVersion: null, policyInstalled: true, crashMaxResumes: settings.crashMaxResumes };
+    void (o.claudeVersion ?? readClaudeVersion)().then((v) => void (facts.claudeVersion = v)).catch((err: unknown) => log(`claude version unknown: ${msg(err)}`));
+    const refreshPolicy = () => readPolicyInstalled().then((v) => void (facts.policyInstalled = v)).catch((err: unknown) => log(`policy install unknown: ${msg(err)}`));
+    void refreshPolicy();
+    const healthOf = (rec: ManagerRecord): Warning[] => health(rec, healthContext(rec, facts));
 
     const reg = (registry = new ManagerRegistry({
       claudeBin: [process.env.CLAUDE_MANAGER_CLAUDE_BIN || "claude"], approvals, settings, onEvent, log, loadSnapshot,
@@ -221,7 +223,10 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
 
     const timers = [
       setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
-      setInterval(() => reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id)), VAULT_COPY_INTERVAL_MS),
+      setInterval(() => {
+        reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
+        void refreshPolicy();
+      }, VAULT_COPY_INTERVAL_MS),
     ];
     const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
     const dispatch = buildHandlers({

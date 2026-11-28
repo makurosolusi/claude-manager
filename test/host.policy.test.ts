@@ -13,7 +13,7 @@ import { applyPreset, cellValue, setCell } from "../src/policy/policy.service.ts
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
-const ctx: HandlerContext = { push: () => undefined, onClose: () => undefined };
+const ctx: HandlerContext = { conn: {}, push: () => undefined, onClose: () => undefined };
 const shell = [{ row: "coder", capability: "shell", decision: "allow" }];
 
 function setup() {

@@ -14,7 +14,7 @@ import { checkWrite } from "./write.guard.ts";
 export const REQUESTS_PATH = "/api/policy/requests";
 export const ANSWER_NOTE_MAX = 500;
 const ID_RE = /^\/api\/policy\/requests\/([A-Za-z0-9-]{1,64})$/;
-const OWNER = "owner";
+const LOOPBACK = "loopback";
 const HTTP = { badRequest: 400, unavailable: 503 } as const;
 
 /** Sends one verb to the host; injectable so tests and the watcher need no socket. */
@@ -56,8 +56,8 @@ function hostFailure(err: unknown): Response {
   throw err;
 }
 
-/** Who answers: the paired device's name, or "owner" on loopback. */
-const answeredBy = (req: Request) => (requestInfo(req).loopback ? OWNER : (deviceOf(req)?.name ?? OWNER));
+/** Who answers, same as approvals: the paired device id, or "loopback". The UI maps an id to the device name. */
+const answeredBy = (req: Request) => (requestInfo(req).loopback ? LOOPBACK : (deviceOf(req)?.id ?? "unknown"));
 
 /** The module, with the host caller injectable for tests. */
 export function makePolicyRequestsModule(call: HostCaller): ApiModule {

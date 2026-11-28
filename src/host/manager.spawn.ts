@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { findTranscript } from "../managers/transcript.read.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
 import { chatArgv } from "./chat.argv.ts";
 import type { Exit } from "./chat.process.ts";
@@ -31,11 +32,18 @@ export function writeMcpConfig(id: string, server: (id: string) => { command: st
   return path;
 }
 
+/** Records where Claude Code wrote the session once it exists; true when `rec` changed (the caller persists). */
+export function adoptTranscript(rec: ManagerRecord, find: (sessionId: string) => string | null = findTranscript): boolean {
+  if (rec.transcriptPath !== null) return false;
+  rec.transcriptPath = find(rec.id);
+  return rec.transcriptPath !== null;
+}
+
 const DETAIL_MAX = 200;
 
 /**
  * The record's `exit` and next status after a child ended. Our own stop (or an interrupt's SIGINT) suspends; anything
- * else is `exited` as `crash` / `bg-session` until crash recovery reclassifies it. Pure.
+ * else is `exited` as `crash` / `bg-session` / `missing-transcript` until crash recovery reclassifies it. Pure.
  */
 export function exitRecord(exit: Exit, stopReason: ExitReason | null, at: Date): { status: ManagerStatus; record: NonNullable<ManagerRecord["exit"]> } {
   const owner = stopReason ?? (exit.reason === "interrupted" ? "owner" : null);
@@ -44,7 +52,7 @@ export function exitRecord(exit: Exit, stopReason: ExitReason | null, at: Date):
     status: owner ? "suspended" : "exited",
     record: {
       code: exit.code, signal: exit.signal, at: at.toISOString(),
-      reason: owner ?? (exit.reason === "bg-session" ? "bg-session" : "crash"),
+      reason: owner ?? (exit.reason === "bg-session" || exit.reason === "missing-transcript" ? exit.reason : "crash"),
       detail: (firstErr ? `${exit.reason}: ${firstErr}` : exit.reason).slice(0, DETAIL_MAX),
     },
   };

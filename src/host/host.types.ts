@@ -84,13 +84,14 @@ export interface HostVerbs {
   /** Stops the child and drops the record, its pin and its MCP config. */
   forget: { args: ById; result: { forgotten: true } };
   pin: { args: ById & { pinned?: boolean }; result: ManagerRecord };
-  /** Record, ring snapshot, open tool calls, pending approvals. */
+  /** Record, ring snapshot, open tool calls, pending approvals, current health warnings. */
   status: { args: ById; result: ManagerStatusView };
   /** `note` sends the crash note after a resume. 409 no vault copy (`vault`), cap. Result: the resumed or the new manager. */
   recover: { args: ById & { how: RecoverHow; note?: boolean }; result: ManagerRecord };
   checkpoint: { args: ById; result: ManagerRecord };
   /** The connection gets a `snapshot` event, then `health` if any, then live events until it closes. */
   subscribe: { args: ById; result: { subscribed: true } };
+  /** Ends this connection's subscription to one manager; closing the connection ends all of them. */
   unsubscribe: { args: ById; result: { subscribed: false } };
   /** Pending approvals. */
   approvals: { args: { history?: boolean }; result: { items: Approval[] } };

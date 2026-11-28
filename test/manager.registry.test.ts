@@ -22,7 +22,7 @@ afterEach(async () => {
 });
 const home = useTempHome();
 
-interface Opts { fixture?: string; settings?: Partial<ManagersSettings>; snapshot?: PolicySnapshot | null; state?: HostState }
+interface Opts { fixture?: string; settings?: Partial<ManagersSettings>; snapshot?: PolicySnapshot | null; state?: HostState; find?: (id: string) => string | null }
 
 function setup(o: Opts = {}) {
   const env: Record<string, string> = { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: o.fixture ?? "multi-turn" };
@@ -34,7 +34,7 @@ function setup(o: Opts = {}) {
   const reg = new ManagerRegistry({
     claudeBin: ["bun", FAKE], approvals, env, onEvent: (e) => events.push(e), now: () => new Date(clock.t),
     settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null, save: () => undefined,
-    restore: (id) => void order.push(`restore ${id}`), state: o.state, log: () => undefined,
+    restore: (id) => void order.push(`restore ${id}`), state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null),
     timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, interruptAckMs: 500 },
     spawn: (cmd, opts) => {
       order.push("spawn");
@@ -82,6 +82,21 @@ describe("start and send", () => {
     expect(one(s.reg, m.id).status).toBe("waiting");
     const statuses = s.events.flatMap((e) => (e.type === "status" ? [e.status] : []));
     expect(statuses).toContain("working");
+  });
+
+  test("the transcript path is recorded once Claude Code has written the session", async () => {
+    const found = join(home.home, "session.jsonl"); // test-only
+    const s = setup({ find: () => found });
+    const m = await s.reg.start({ cwd: project(), prompt: "hi" });
+    await s.turnEnd();
+    expect(one(s.reg, m.id).transcriptPath).toBe(found);
+  });
+
+  test("a transcript that is not on disk yet leaves the path null", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project(), prompt: "hi" });
+    await s.turnEnd();
+    expect(one(s.reg, m.id).transcriptPath).toBeNull();
   });
 
   test("a relative or missing cwd is a 400", async () => {

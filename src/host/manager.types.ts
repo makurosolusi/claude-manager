@@ -3,6 +3,7 @@ import type { PolicySnapshot } from "../policy/policy.types.ts";
 import type { Approval, Approvals } from "./approvals.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import type { Ring } from "./chat.ring.ts";
+import type { Warning } from "./health.ts";
 import type { ChatProcess, ChatSpawnOptions, ChatTimeouts, Exit } from "./chat.process.ts";
 import type { ExitReason, HostEvent, HostState, ManagerRecord } from "./host.types.ts";
 
@@ -30,6 +31,8 @@ export interface RegistryDeps {
   /** The MCP server command; defaults to this binary (or the dev opt-in source run) with `mcp serve --manager <id>`. */
   mcpServer?: (id: string) => { command: string; args: string[] };
   log?: (line: string) => void;
+  /** Locates a session's transcript file; defaults to `findTranscript`. */
+  findTranscript?: (sessionId: string) => string | null;
 }
 
 /** `status(id)`: the record, the ring snapshot, open tool calls and pending approvals. */
@@ -38,6 +41,8 @@ export interface ManagerStatusView {
   events: UiEvent[];
   openCalls: ToolUse[];
   approvals: Approval[];
+  /** Added by the host's `status` verb; the registry itself doesn't compute it. */
+  health?: Warning[];
 }
 
 /** Registry-internal state of one running child. */

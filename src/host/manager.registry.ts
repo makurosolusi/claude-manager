@@ -9,7 +9,7 @@ import { writeOwned } from "./host.owned.ts";
 import { hostLog, loadState, saveStateDebounced } from "./host.state.ts";
 import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { WriterLocks } from "./host.writer.ts";
-import { childLaunch, exitRecord, mcpConfigPath, writeMcpConfig } from "./manager.spawn.ts";
+import { adoptTranscript, childLaunch, exitRecord, mcpConfigPath, writeMcpConfig } from "./manager.spawn.ts";
 import type { ChildExitHook, LiveChild as Live, ManagerStatusView, RegistryDeps } from "./manager.types.ts";
 import { pinnedFor, projectKeyOf, reconcilePins, setPin } from "./pins.ts";
 
@@ -219,6 +219,7 @@ export class ManagerRegistry {
     if (e.type === "tool_result") live.agents.delete(e.toolUseId);
     if (e.type === "lifecycle" && e.state === "started") live.turnOpen = true;
     if (e.type === "turn_end") live.turnOpen = false;
+    if ((e.type === "meta" || e.type === "turn_end") && adoptTranscript(rec, this.d.findTranscript)) this.persist();
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: e });
     this.refresh(rec, live);
   }

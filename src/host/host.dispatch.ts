@@ -60,6 +60,8 @@ const HOW: Record<RecoverHow, "vault" | "resume" | "new"> = { vault: "vault", re
 /** Handlers for every manager verb. `ping`, `shutdown` are the daemon's; policy verbs come from `policyHandlers`. */
 export function buildHandlers(d: DispatchDeps): HostHandlers {
   const { registry: reg } = d;
+  /** Live subscriptions per connection, so `unsubscribe` can end one without closing the connection. */
+  const held = new WeakMap<object, Map<string, () => void>>();
 
   const recover: HostHandler<"recover"> = async (args) => {
     const id = str(args, "managerId");
@@ -88,7 +90,10 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     stop: (args) => reg.stop(str(args, "managerId")),
     forget: async (args) => (await reg.forget(str(args, "managerId")), { forgotten: true }),
     pin: (args) => reg.pin(str(args, "managerId"), args.pinned !== false),
-    status: (args) => reg.status(str(args, "managerId")),
+    status: (args) => {
+      const view = reg.status(str(args, "managerId"));
+      return { ...view, health: d.health(view.manager) };
+    },
     recover,
     subscribe: (args, ctx) => {
       const view = reg.status(str(args, "managerId"));
@@ -96,8 +101,19 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       ctx.push({ type: "snapshot", managerId: id, events: view.events });
       const warnings = d.health(view.manager);
       if (warnings.length) ctx.push({ type: "health", managerId: id, health: warnings });
-      ctx.onClose(d.subscribers.add(id, ctx.push));
+      const mine = held.get(ctx.conn) ?? new Map<string, () => void>();
+      held.set(ctx.conn, mine);
+      const off = d.subscribers.add(id, ctx.push);
+      mine.set(id, off);
+      // A later unsubscribe (or re-subscribe) replaces the entry, which turns this closer into a no-op.
+      ctx.onClose(() => mine.get(id) === off && off());
       return { subscribed: true };
+    },
+    unsubscribe: (args, ctx) => {
+      const id = str(args, "managerId");
+      held.get(ctx.conn)?.get(id)?.();
+      held.get(ctx.conn)?.delete(id);
+      return { subscribed: false };
     },
     approvals: () => ({ items: d.approvals.pending() }),
     "approval.answer": (args) => {
