@@ -43,6 +43,9 @@ export const CONTEXT_WARN_PCT = 80;
 
 const act = (label: string, verb: string, args: Record<string, unknown>): PrimaryAction => ({ label, verb, args });
 const resume = (label: string, note = false) => act(label, "recover", { how: "resume", ...(note ? { note: true } : {}) });
+const fromVault = () => act("Restore from vault and continue", "recover", { how: "vault" });
+// The project brain is v0.6.1; until then the fallback is a fresh manager in the same cwd.
+const startNew = () => act("Start a new manager", "recover", { how: "new" });
 
 /** True when dotted version `a` is lower than `b`; missing or non-numeric parts count as 0. */
 export function versionBelow(a: string, b: string): boolean {
@@ -61,18 +64,21 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   const add = (code: string, severity: Severity, message: string, primaryAction: PrimaryAction) => out.push({ code, severity, message, primaryAction });
 
   if (record.transcriptPath !== null && !ctx.transcriptExists) {
-    if (ctx.vaultCopy) add("session-missing", "warn", "The session transcript is missing; a vault copy exists.", act("Restore from vault and continue", "recover", { how: "vault" }));
-    else add("session-missing-no-vault", "error", "The session transcript is missing and there is no vault copy.", act("Start a new manager with the project brain", "recover", { how: "brain" }));
+    if (ctx.vaultCopy) add("session-missing", "warn", "The session transcript is missing; a vault copy exists.", fromVault());
+    else add("session-missing-no-vault", "error", "The session transcript is missing and there is no vault copy.", startNew());
   } else if (ctx.transcriptMtimeMs !== null && ctx.now - ctx.transcriptMtimeMs > (ctx.cleanupPeriodDays - CLEANUP_MARGIN_DAYS) * MS_PER_DAY) {
     add("transcript-aging", "info", ctx.vaultCopy ? "Claude Code may delete this transcript soon. Saved in vault." : "Claude Code may delete this transcript soon.", resume("Continue manager"));
   }
-  if (ctx.resumeBroken) add("session-broken", "error", "The session cannot be resumed.", act("Start a new manager with the project brain", "recover", { how: "brain" }));
+  if (ctx.resumeBroken) add("session-broken", "error", "The session cannot be resumed.", startNew());
 
   const exit = record.exit;
   if (exit?.reason === "crash-loop") add("crash-loop", "error", `Crashed ${ctx.crashMaxResumes} times in a short time; automatic resume stopped.`, resume("Resume"));
   else if (exit?.reason === "crash-unsafe") add("crash-unsafe", "warn", "It crashed while a git or approval-gated action was open; check the result before it retries.", resume("Resume and tell it what happened", true));
   else if (exit?.reason === "crash") add("crashed", "warn", "The manager process crashed.", resume("Resume"));
   else if (exit?.reason === "startup-failed") add("startup-failed", "error", exit.detail ? `Startup failed: ${exit.detail}` : "Startup failed.", act("Retry", "recover", { how: "resume" }));
+  else if (exit?.reason === "missing-transcript") {
+    add("missing-transcript", "error", ctx.vaultCopy ? "Claude Code has no conversation for this session; a vault copy exists." : "Claude Code has no conversation for this session and there is no vault copy.", ctx.vaultCopy ? fromVault() : startNew());
+  } else if (exit?.reason === "host-restart") add("host-restart", "warn", "The host restarted while this manager was working.", resume("Resume and tell it what happened", true));
 
   if (ctx.contextPct !== null && ctx.contextPct >= CONTEXT_WARN_PCT) add("context-full", "warn", `Context is ${Math.round(ctx.contextPct)}% full.`, act("Checkpoint now", "checkpoint", {}));
   if (ctx.brainFailure) add("brain-failing", "warn", `Brain checkpoints are failing: ${ctx.brainFailure}`, act("Retry", "checkpoint", {}));

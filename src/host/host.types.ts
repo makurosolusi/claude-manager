@@ -1,9 +1,16 @@
 import type { PolicyRequest } from "../policy/policy.types.ts";
+import type { Approval } from "./approvals.ts";
+import type { Warning } from "./health.ts";
+import type { ManagerStatusView } from "./manager.types.ts";
 
 /** Manager lifecycle status (PLAN/10 §4.2). */
 export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "suspended" | "stuck" | "exited";
-/** Why a manager's process ended (PLAN/10 §4.2). */
-export type ExitReason = "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart";
+/**
+ * Why a manager's process ended (PLAN/10 §4.2). `missing-transcript` = a resume found no conversation (the UI offers
+ * Restore from the vault).
+ */
+export type ExitReason =
+  | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript";
 
 /** One manager session the host owns (PLAN/10 §4.2). */
 export interface ManagerRecord {
@@ -16,6 +23,8 @@ export interface ManagerRecord {
   agent: string;
   mode: "chat" | "terminal";
   pinned: boolean;
+  /** Last status; kept in state.json so a restart knows who was `working`. */
+  status: ManagerStatus;
   /** Found once after init. */
   transcriptPath: string | null;
   createdAt: string;
@@ -52,41 +61,60 @@ export type PermissionDecision =
 /** Answer to `policy.request`; validation failures come back as an error reply whose message is the tool error. */
 export type PolicyRequestReply = { status: "filed"; id: string; message: string } | { status: "answered"; message: string };
 
+/** `recover` modes. `new` = a fresh manager in the same cwd, pinned in place; `brain` is the v0.6.0 alias of `new`. */
+export type RecoverHow = "vault" | "resume" | "new" | "brain";
+
 type Empty = Record<string, never>;
 type ById = { managerId: string };
 
 /**
  * Every host socket verb (PLAN/10 §12) with its args and result. Device verbs are not here: the dashboard owns devices.
- * Payloads typed `unknown` belong to the workers that implement them (approvals, brain); they narrow on their side.
+ * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
+ * Payloads typed `unknown` belong to later work (brain, continue).
  */
 export interface HostVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
+  /** Continues the project's pinned manager unless `separate`. 400 bad cwd, 409 cap. */
   start: { args: { cwd: string; prompt?: string; agent?: string; separate?: boolean }; result: ManagerRecord };
+  /** Restores and resumes a manager without a child first. 404, 409 cap. */
   send: { args: ById & { text: string; uuid: string }; result: { accepted: true } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
+  /** Stops the child and drops the record, its pin and its MCP config. */
+  forget: { args: ById; result: { forgotten: true } };
   pin: { args: ById & { pinned?: boolean }; result: ManagerRecord };
-  recover: { args: ById & { how: "resume" | "vault" | "brain" }; result: ManagerRecord };
+  /** Record, ring snapshot, open tool calls, pending approvals. */
+  status: { args: ById; result: ManagerStatusView };
+  /** `note` sends the crash note after a resume. 409 no vault copy (`vault`), cap. Result: the resumed or the new manager. */
+  recover: { args: ById & { how: RecoverHow; note?: boolean }; result: ManagerRecord };
   checkpoint: { args: ById; result: ManagerRecord };
-  /** The connection then receives `{ type: "event" }` lines until it closes or unsubscribes. */
+  /** The connection gets a `snapshot` event, then `health` if any, then live events until it closes. */
   subscribe: { args: ById; result: { subscribed: true } };
   unsubscribe: { args: ById; result: { subscribed: false } };
-  approvals: { args: { history?: boolean }; result: { items: unknown[] } };
+  /** Pending approvals. */
+  approvals: { args: { history?: boolean }; result: { items: Approval[] } };
   "approval.request": {
     args: { sessionId: string | null; toolName: string; input: Record<string, unknown>; toolUseId?: string; agentId?: string };
     result: PermissionDecision;
   };
+  /** First answer wins: 409 "already answered by <by>", 404 unknown. */
   "approval.answer": {
     args: { approvalId: string; decision: "allow" | "deny"; message?: string; answers?: Record<string, string>; response?: string; by: string };
-    result: unknown;
+    result: Approval;
   };
+  /** 400 with the tool error (also "no policy is active": the owner has to set one up). */
   "policy.request": {
     args: { managerId: string | null; changes: unknown; reason: string; blocked?: { worker?: string; tool?: string } };
     result: PolicyRequestReply;
   };
-  policyRequests: { args: Empty; result: { items: PolicyRequest[] } };
-  policyAnswer: { args: { id: string; decision: "approve" | "temporary" | "deny"; message?: string; by: string }; result: PolicyRequest };
+  /** Every stored request (pending + recent answered), oldest first. */
+  "policy.requests.list": { args: Empty; result: { requests: PolicyRequest[] } };
+  /** 404 unknown; 409 already answered; 409 "policy changed since the request" when a cell moved since filing. */
+  "policy.answer": {
+    args: { id: string; decision: "approve" | "deny"; by: string; note?: string };
+    result: { status: "approved" | "denied"; request: PolicyRequest };
+  };
   "brain.get": { args: { key: string }; result: unknown };
   "brain.put": { args: { key: string; sections: unknown; etag: string }; result: unknown };
   "brain.item": { args: { key: string; itemId: string; pinned?: boolean; undo?: boolean }; result: unknown };
@@ -99,8 +127,8 @@ export type HostVerb = keyof HostVerbs;
 export type HostArgs<V extends HostVerb> = HostVerbs[V]["args"];
 export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
-  "ping", "list", "start", "send", "interrupt", "stop", "pin", "recover", "checkpoint", "subscribe", "unsubscribe",
-  "approvals", "approval.request", "approval.answer", "policy.request", "policyRequests", "policyAnswer",
+  "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
+  "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.put", "brain.item", "continue", "shutdown",
 ] as const satisfies readonly HostVerb[];
 
@@ -120,9 +148,11 @@ export type HostEvent =
   | { type: "ev"; managerId: string; ev: unknown }
   | { type: "status"; managerId: string; status: ManagerStatus; manager: ManagerRecord }
   | { type: "approval"; managerId: string; approval: unknown }
-  | { type: "resolved"; managerId: string; approvalId: string; decision: string; by: string }
+  /** `kind: "policy"` = a policy request was answered (`approvalId` is the request id). */
+  | { type: "resolved"; managerId: string; approvalId: string; decision: string; by: string; kind?: "approval" | "policy" }
+  /** Broadcast to every subscriber: pending policy requests. */
   | { type: "inbox"; count: number }
-  | { type: "health"; managerId: string; health: unknown };
+  | { type: "health"; managerId: string; health: Warning[] };
 
 /** Any line the host writes. */
 export type HostWireMessage = HostResponse | { type: "event"; event: HostEvent };

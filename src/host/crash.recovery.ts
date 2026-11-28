@@ -1,7 +1,7 @@
 import type { ExitReason } from "./host.types.ts";
 import type { Exit } from "./chat.process.ts";
 import type { Ring } from "./chat.ring.ts";
-import type { ToolUse } from "./chat.events.ts";
+import type { ToolUse, UiEvent } from "./chat.events.ts";
 
 /** Automatic-resume delays by attempt (PLAN/10 §7.3: 10 s, 60 s, 5 min); the last one repeats. */
 export const RESUME_BACKOFF_MS = [10_000, 60_000, 300_000] as const;
@@ -36,7 +36,7 @@ export function classify(exit: Pick<Exit, "reason"> | null, ctx: ClassifyContext
   if (exit === null) return "host-restart";
   switch (exit.reason) {
     case "bg-session": return "bg-session";
-    case "missing-transcript": return "startup-failed";
+    case "missing-transcript": return "missing-transcript";
     case "stopped":
     case "interrupted":
     case "ok": return "owner";
@@ -47,6 +47,15 @@ export function classify(exit: Pick<Exit, "reason"> | null, ctx: ClassifyContext
   return unsafe ? "crash-unsafe" : "crash";
 }
 
+const AUTH_ERRORS = /authentication_failed|billing_error/;
+
+/** `initSeen` / `authFailure` for `classify`, read from a dead child's ring (events of its last turn). */
+export function ringFacts(events: UiEvent[]): { initSeen: boolean; authFailure: boolean } {
+  const last = events.at(-1);
+  const err = last?.type === "retry" ? last.error : last?.type === "message" ? (last.error ?? "") : "";
+  return { initSeen: events.some((e) => e.type === "meta"), authFailure: AUTH_ERRORS.test(err) };
+}
+
 /** Delay before the next automatic resume, or null when `crashMaxResumes` were used inside the window. */
 export function nextResume(restarts: string[], now: number, cfg: { crashMaxResumes: number; crashWindowMin: number }): number | null {
   const since = now - cfg.crashWindowMin * MS_PER_MIN;
@@ -55,7 +64,17 @@ export function nextResume(restarts: string[], now: number, cfg: { crashMaxResum
   return RESUME_BACKOFF_MS[Math.min(recent, RESUME_BACKOFF_MS.length - 1)]!;
 }
 
-const safeName = (n: string) => n.replace(/[^\w.:-]/g, "").slice(0, TOOL_NAME_MAX) || "tool";
+/**
+ * Adds a crash at `now` to `restarts`, pruned to the crash window. `loop` = `crashMaxResumes` crashes now fall inside
+ * it. v0.6.0 has no automatic resume, so the history counts crashes (each followed by the owner's resume).
+ */
+export function crashHistory(restarts: string[], now: number, cfg: { crashMaxResumes: number; crashWindowMin: number }): { restarts: string[]; loop: boolean } {
+  const since = now - cfg.crashWindowMin * MS_PER_MIN;
+  const kept = [...restarts.filter((t) => Date.parse(t) > since), new Date(now).toISOString()];
+  return { restarts: kept, loop: nextResume(kept, now, cfg) === null };
+}
+
+const safeName =(n: string) => n.replace(/[^\w.:-]/g, "").slice(0, TOOL_NAME_MAX) || "tool";
 
 /** Note for the manager after a resume. Tool names only, never inputs or results (§7.3). */
 export function crashNote(ring: Ring, at: Date = new Date()): string {

@@ -1,20 +1,19 @@
 import { rmSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { CliError } from "../cli.error.ts";
-import type { PolicySnapshot } from "../policy/policy.types.ts";
 import { awayDecision, toCliResult, type Approval, type ApprovalKind } from "./approvals.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { writeOwned } from "./host.owned.ts";
 import { hostLog, loadState, saveStateDebounced } from "./host.state.ts";
-import type { ExitReason, HostState, ManagerStatus } from "./host.types.ts";
+import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { WriterLocks } from "./host.writer.ts";
 import { childLaunch, exitRecord, mcpConfigPath, writeMcpConfig } from "./manager.spawn.ts";
-import type { ChildExitHook, LiveChild as Live, ManagerStatusView, RegistryDeps, StoredManager } from "./manager.types.ts";
+import type { ChildExitHook, LiveChild as Live, ManagerStatusView, RegistryDeps } from "./manager.types.ts";
 import { pinnedFor, projectKeyOf, reconcilePins, setPin } from "./pins.ts";
 
-export type { ChildExitHook, ManagerStatusView, RegistryDeps, StoredManager } from "./manager.types.ts";
+export type { ChildExitHook, ExitInfo, ManagerStatusView, RegistryDeps } from "./manager.types.ts";
 export { mcpConfigPath } from "./manager.spawn.ts";
 
 const MINUTE_MS = 60_000;
@@ -39,7 +38,7 @@ export class ManagerRegistry {
     this.now = d.now ?? (() => new Date());
     this.log = d.log ?? hostLog;
     this.state = d.state ?? loadState();
-    for (const m of this.records()) {
+    for (const m of this.state.managers) {
       this.bootStatus.set(m.id, m.status ?? "suspended");
       Object.assign(m, { status: "suspended", pid: null });
     }
@@ -49,18 +48,18 @@ export class ManagerRegistry {
   }
 
   /** Starts a manager, or continues the project's pinned one unless `separate`. */
-  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean }): Promise<StoredManager> {
+  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean }): Promise<ManagerRecord> {
     if (!isAbsolute(o.cwd) || !statSync(o.cwd, { throwIfNoEntry: false })?.isDirectory()) {
       throw new CliError(`manager cwd must be an absolute path to an existing directory: ${o.cwd}`);
     }
     const projectKey = projectKeyOf(o.cwd);
-    const pinned = pinnedFor(this.state, projectKey) as StoredManager | undefined;
+    const pinned = pinnedFor(this.state, projectKey);
     if (pinned && !o.separate) {
       if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID());
       return { ...pinned };
     }
     this.assertCap();
-    const rec: StoredManager = {
+    const rec: ManagerRecord = {
       id: crypto.randomUUID(), cwd: o.cwd, projectKey, agent: o.agent ?? "manager", mode: "chat", pinned: false,
       transcriptPath: null, createdAt: this.now().toISOString(), lastEventAt: null, pid: null, exit: null, restarts: [], status: "starting",
     };
@@ -82,15 +81,22 @@ export class ManagerRegistry {
   /** Sends one user turn; a manager with no child is restored (vault) and resumed first. Never waits for `init`. */
   async send(id: string, text: string, uuid: string): Promise<void> {
     const rec = this.get(id);
-    await this.locks.withWriter(id, async () => {
-      let live = this.live.get(id);
-      if (!live) {
-        this.assertCap();
-        await this.d.restore?.(id);
-        live = this.spawn(rec, "resume");
-      }
-      this.sendLive(rec, live, text, uuid);
-    });
+    await this.locks.withWriter(id, async () => this.sendLive(rec, await this.ensureLive(rec), text, uuid));
+  }
+
+  /** Restores (vault) and resumes a manager without a child; no-op when it has one. */
+  async resume(id: string): Promise<ManagerRecord> {
+    const rec = this.get(id);
+    await this.locks.withWriter(id, () => this.ensureLive(rec));
+    return { ...rec };
+  }
+
+  /** Crash recovery's verdict on an ended (or, at boot, interrupted) manager: its exit, restarts and status. */
+  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; status?: ManagerStatus }): ManagerRecord {
+    const rec = this.get(id);
+    Object.assign(rec, { exit: patch.exit, ...(patch.restarts ? { restarts: patch.restarts } : {}) });
+    this.setStatus(rec, patch.status ?? rec.status, true);
+    return { ...rec };
   }
 
   /** Interrupts the running turn; no-op without a child. */
@@ -100,13 +106,11 @@ export class ManagerRegistry {
   }
 
   /** Suspends: stops the child (spec §5.3 sequence), keeps the record. */
-  async stop(id: string, reason: ExitReason = "owner"): Promise<StoredManager> {
+  async stop(id: string, reason: ExitReason = "owner"): Promise<ManagerRecord> {
     const rec = this.get(id);
     await this.locks.withWriter(id, async () => {
       const live = this.live.get(id);
-      if (!live) return;
-      live.stopReason = reason;
-      await live.child.stop();
+      if (live) await Object.assign(live, { stopReason: reason }).child.stop();
     });
     return { ...rec };
   }
@@ -122,16 +126,15 @@ export class ManagerRegistry {
     this.drop(id);
   }
 
-  pin(id: string, on: boolean): StoredManager {
+  pin(id: string, on: boolean): ManagerRecord {
     const rec = this.get(id);
     setPin(this.state, rec, on);
-    this.persist();
-    this.d.onEvent({ type: "status", managerId: id, status: rec.status, manager: { ...rec } });
+    this.setStatus(rec, rec.status, true); // persists and pushes the new pin
     return { ...rec };
   }
 
-  list(): StoredManager[] {
-    return this.records().map((m) => ({ ...m }));
+  list(): ManagerRecord[] {
+    return this.state.managers.map((m) => ({ ...m }));
   }
 
   status(id: string): ManagerStatusView {
@@ -154,12 +157,17 @@ export class ManagerRegistry {
     return ids;
   }
 
-  private records(): StoredManager[] {
-    return this.state.managers as StoredManager[];
+  /** Call under the writer lock. */
+  private async ensureLive(rec: ManagerRecord): Promise<Live> {
+    const live = this.live.get(rec.id);
+    if (live) return live;
+    this.assertCap();
+    await this.d.restore?.(rec.id);
+    return this.spawn(rec, "resume");
   }
 
-  private get(id: string): StoredManager {
-    const rec = this.records().find((m) => m.id === id);
+  private get(id: string): ManagerRecord {
+    const rec = this.state.managers.find((m) => m.id === id);
     if (!rec) throw new CliError(`manager ${id} not found`, 1, "not_found");
     return rec;
   }
@@ -181,7 +189,7 @@ export class ManagerRegistry {
     throw new CliError(`manager cap reached (${max}). Stop or suspend one: ${idle ?? "none is idle"}`, 1, "conflict");
   }
 
-  private spawn(rec: StoredManager, mode: "new" | "resume"): Live {
+  private spawn(rec: ManagerRecord, mode: "new" | "resume"): Live {
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const { cmd, env } = childLaunch({ claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
@@ -195,14 +203,14 @@ export class ManagerRegistry {
     return live;
   }
 
-  private sendLive(rec: StoredManager, live: Live, text: string, uuid: string): void {
+  private sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string): void {
     live.child.send(text, uuid);
     live.turnOpen = true;
     live.activeAt = this.now().getTime();
     this.refresh(rec, live);
   }
 
-  private onChildEvent(rec: StoredManager, live: Live, e: UiEvent): void {
+  private onChildEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
     const now = this.now();
     rec.lastEventAt = now.toISOString();
     // ponytail: a background worker counts as active only while it emits; a silent long worker can be reaped after the idle window.
@@ -215,14 +223,14 @@ export class ManagerRegistry {
     this.refresh(rec, live);
   }
 
-  private onPermission(rec: StoredManager, live: Live, req: PermissionRequest): void {
+  private onPermission(rec: ManagerRecord, live: Live, req: PermissionRequest): void {
     const now = this.now();
     const approvals = this.d.approvals;
     const a = approvals.createApproval({
       managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
       ...(req.agentId ? { agentId: req.agentId } : {}),
     }, now);
-    const away = awayDecision(a, this.snapshot(), rec.cwd, now);
+    const away = awayDecision(a, this.d.loadSnapshot(), rec.cwd, now);
     if (away) approvals.resolve(a.id, away, now);
     else {
       this.d.onEvent({ type: "approval", managerId: rec.id, approval: a });
@@ -231,7 +239,7 @@ export class ManagerRegistry {
     void approvals.wait(a.id).then((done) => this.answered(rec, live, done));
   }
 
-  private answered(rec: StoredManager, live: Live, a: Approval): void {
+  private answered(rec: ManagerRecord, live: Live, a: Approval): void {
     try {
       live.child.answerPermission(a.requestId, toCliResult(a));
     } catch (err) {
@@ -241,36 +249,28 @@ export class ManagerRegistry {
     if (this.live.get(rec.id) === live) this.refresh(rec, live);
   }
 
-  /** A broken policy file must not hang approvals: log it and ask the owner. */
-  private snapshot(): PolicySnapshot | null {
-    try {
-      return this.d.loadSnapshot();
-    } catch (err) {
-      this.log(`policy snapshot unreadable, asking the owner: ${msg(err)}`);
-      return null;
-    }
-  }
-
-  private onExit(rec: StoredManager, live: Live, exit: Exit, open: ToolUse[]): void {
+  private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
     if (this.live.get(rec.id) === live) this.live.delete(rec.id);
-    for (const a of this.pendingFor(rec.id)) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
+    const pending = this.pendingFor(rec.id);
+    for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     const { status, record } = exitRecord(exit, live.stopReason, this.now());
     Object.assign(rec, { exit: record, pid: null });
     this.setStatus(rec, status, true);
+    const info = { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length };
     for (const cb of this.exitHooks) {
       try {
-        cb({ ...rec }, exit, open);
+        cb({ ...rec }, exit, info);
       } catch (err) {
         this.log(`manager ${rec.id}: exit hook failed: ${msg(err)}`);
       }
     }
   }
 
-  private refresh(rec: StoredManager, live: Live, force = false): void {
+  private refresh(rec: ManagerRecord, live: Live, force = false): void {
     this.setStatus(rec, this.pendingFor(rec.id).length ? "needs_you" : live.turnOpen ? "working" : "waiting", force);
   }
 
-  private setStatus(rec: StoredManager, status: ManagerStatus, force = false): void {
+  private setStatus(rec: ManagerRecord, status: ManagerStatus, force = false): void {
     if (rec.status === status && !force) return;
     rec.status = status;
     this.persist();
@@ -278,7 +278,7 @@ export class ManagerRegistry {
   }
 
   private drop(id: string): void {
-    this.state.managers = this.records().filter((m) => m.id !== id);
+    this.state.managers = this.state.managers.filter((m) => m.id !== id);
     reconcilePins(this.state);
     this.syncOwned();
     rmSync(mcpConfigPath(id), { force: true });
@@ -286,7 +286,7 @@ export class ManagerRegistry {
   }
 
   private syncOwned(): void {
-    writeOwned(Object.fromEntries(this.records().map((m) => [m.id, process.pid])));
+    writeOwned(Object.fromEntries(this.state.managers.map((m) => [m.id, process.pid])));
   }
 
   private persist(): void {

@@ -144,14 +144,33 @@ export function copyIncremental(sessionId: string, sourcePath?: string): number 
   return added;
 }
 
-/** Puts the vault copy back at the original path when Claude Code's transcript is gone. */
-export function restore(sessionId: string): "noop" | "restored" | "missing" {
+/** True when the vault holds a copy of this session (false for an id that can't have one). */
+export const hasVaultCopy = (sessionId: string): boolean => isSafeSessionId(sessionId) && existsSync(copyPath(sessionId));
+
+/** Where a shorter source is kept before a restore replaces it; a timestamped name when one is already kept. */
+const truncatedPath = (id: string) => {
+  const p = join(vaultDir(), `${id}.truncated.jsonl`);
+  return existsSync(p) ? join(vaultDir(), `${id}.truncated.${Date.now()}.jsonl`) : p;
+};
+
+/**
+ * Puts the vault copy back at the original path when Claude Code's transcript is gone, or shorter than the copy
+ * (`restored-truncated`: the shorter source is kept in the vault as `<id>.truncated.jsonl`, never dropped). `noop`
+ * when the source is at least as long as the copy; `missing` when there is nothing to restore.
+ */
+export function restore(sessionId: string): "noop" | "restored" | "restored-truncated" | "missing" {
   checkId(sessionId);
   const meta = readMeta(sessionId);
-  if (findTranscript(sessionId) || (meta && existsSync(meta.sourcePath))) return "noop";
-  if (!meta || !existsSync(copyPath(sessionId))) return "missing";
-  const target = meta.sourcePath;
+  const found = findTranscript(sessionId) ?? (meta && existsSync(meta.sourcePath) ? meta.sourcePath : null);
+  if (!meta || !existsSync(copyPath(sessionId))) return found ? "noop" : "missing";
+  const target = found ?? meta.sourcePath;
   try {
+    if (found) {
+      if (statSync(found).size >= statSync(copyPath(sessionId)).size) return "noop";
+      const keep = truncatedPath(sessionId);
+      copyFileSync(found, keep);
+      chmodSync(keep, 0o600);
+    }
     ensureDir(dirname(target));
     const tmp = `${target}.restore.tmp`;
     copyFileSync(copyPath(sessionId), tmp);
@@ -166,7 +185,7 @@ export function restore(sessionId: string): "noop" | "restored" | "missing" {
   } catch (err) {
     return fail("restore", sessionId, target, err);
   }
-  return "restored";
+  return found ? "restored-truncated" : "restored";
 }
 
 const walk = (dir: string): string[] =>
@@ -190,7 +209,8 @@ export function vaultSize(): { bytes: number; sessions: number } {
 /** Removes every vault file of one session. */
 export function forgetVault(sessionId: string): void {
   checkId(sessionId);
-  for (const p of [copyPath(sessionId), oldPath(sessionId), metaPath(sessionId), join(vaultDir(), sessionId)]) {
+  const truncated = existsSync(vaultDir()) ? readdirSync(vaultDir()).filter((n) => n.startsWith(`${sessionId}.truncated.`)).map((n) => join(vaultDir(), n)) : [];
+  for (const p of [copyPath(sessionId), oldPath(sessionId), metaPath(sessionId), join(vaultDir(), sessionId), ...truncated]) {
     try {
       rmSync(p, { recursive: true, force: true });
     } catch (err) {

@@ -5,7 +5,7 @@ import type { ManagerRecord } from "../src/host/host.types.ts";
 const NOW = Date.parse("2026-11-28T12:00:00Z");
 const DAY = 86_400_000;
 const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
-  id: "s1", cwd: "/p", projectKey: "-p", agent: "manager", mode: "chat", pinned: true, transcriptPath: "/t.jsonl",
+  id: "s1", cwd: "/p", projectKey: "-p", agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: "/t.jsonl",
   createdAt: "2026-11-01T00:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], ...over,
 });
 const ctx = (over: Partial<HealthContext> = {}): HealthContext => ({
@@ -29,7 +29,18 @@ describe("health", () => {
     const [w] = health(rec(), ctx({ transcriptExists: false, vaultCopy: false }));
     expect(w?.code).toBe("session-missing-no-vault");
     expect(w?.severity).toBe("error");
-    expect(w?.primaryAction.args).toEqual({ how: "brain" });
+    expect(w?.primaryAction).toEqual({ label: "Start a new manager", verb: "recover", args: { how: "new" } });
+  });
+  test("a resume with no conversation offers Restore when a vault copy exists, else a new manager", () => {
+    const [w] = health(rec({ exit: exit("missing-transcript") }), ctx());
+    expect(w?.code).toBe("missing-transcript");
+    expect(w?.primaryAction).toEqual({ label: "Restore from vault and continue", verb: "recover", args: { how: "vault" } });
+    expect(health(rec({ exit: exit("missing-transcript") }), ctx({ vaultCopy: false }))[0]?.primaryAction.args).toEqual({ how: "new" });
+  });
+  test("a host restart mid-turn offers a resume with the note", () => {
+    const [w] = health(rec({ exit: exit("host-restart") }), ctx());
+    expect(w?.code).toBe("host-restart");
+    expect(w?.primaryAction.args).toEqual({ how: "resume", note: true });
   });
   test("a manager that never found its transcript is not reported missing", () => {
     expect(health(rec({ transcriptPath: null }), ctx({ transcriptExists: false }))).toEqual([]);
@@ -45,7 +56,7 @@ describe("health", () => {
   test("session broken", () => {
     const [w] = health(rec(), ctx({ resumeBroken: true }));
     expect(w?.code).toBe("session-broken");
-    expect(w?.primaryAction.label).toBe("Start a new manager with the project brain");
+    expect(w?.primaryAction).toEqual({ label: "Start a new manager", verb: "recover", args: { how: "new" } });
   });
   test("crash loop offers Resume", () => {
     const [w] = health(rec({ exit: exit("crash-loop") }), ctx());

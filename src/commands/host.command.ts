@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
-import { runDaemon } from "../host/host.daemon.ts";
+import { startManagerHost } from "../host/host.daemon.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import type { Command } from "./command.types.ts";
 
@@ -57,8 +57,7 @@ async function status(json: boolean): Promise<number> {
 
 /** Foreground daemon; SIGTERM/SIGINT stop it gracefully. */
 async function serve(): Promise<number> {
-  // TODO(managers-wave2): pass the manager registry's handlers and onShutdown here (PLAN/10 §14 Wave 1 seam).
-  const daemon = await runDaemon({});
+  const daemon = await startManagerHost();
   const onSignal = (sig: NodeJS.Signals) => void daemon.shutdown(sig).catch((err: unknown) => console.error(`host shutdown: ${(err as Error).message}`));
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);

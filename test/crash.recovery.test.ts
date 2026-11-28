@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { classify, nextResume, crashNote, RESUME_BACKOFF_MS, NOTE_MAX_CHARS, NOTE_MAX_TOOLS, type ClassifyContext } from "../src/host/crash.recovery.ts";
+import { classify, crashHistory, nextResume, crashNote, ringFacts, RESUME_BACKOFF_MS, NOTE_MAX_CHARS, NOTE_MAX_TOOLS, type ClassifyContext } from "../src/host/crash.recovery.ts";
 import { Ring } from "../src/host/chat.ring.ts";
 import type { ToolUse } from "../src/host/chat.events.ts";
 
@@ -12,7 +12,14 @@ describe("classify", () => {
   });
   test("bg-session and missing transcript", () => {
     expect(classify({ reason: "bg-session" }, idle)).toBe("bg-session");
-    expect(classify({ reason: "missing-transcript" }, idle)).toBe("startup-failed");
+    expect(classify({ reason: "missing-transcript" }, idle)).toBe("missing-transcript");
+  });
+  test("ringFacts: init seen, and an auth failure as the last event", () => {
+    expect(ringFacts([])).toEqual({ initSeen: false, authFailure: false });
+    const meta = { type: "meta" as const, sessionId: "s", model: "m", toolsCount: 0, capabilities: [], cwd: "/", unknown: 0 };
+    expect(ringFacts([meta, { type: "retry", attempt: 1, max: 3, delayMs: 1, error: "authentication_failed" }])).toEqual({ initSeen: true, authFailure: true });
+    expect(ringFacts([meta, { type: "message", msgId: "m", text: "", toolUses: [], error: "billing_error" }]).authFailure).toBe(true);
+    expect(ringFacts([meta, { type: "message", msgId: "m", text: "ok", toolUses: [] }]).authFailure).toBe(false);
   });
   test("host restart has no exit", () => {
     expect(classify(null, idle)).toBe("host-restart");
@@ -54,6 +61,18 @@ describe("nextResume", () => {
   });
   test("crashMaxResumes 0 never resumes", () => {
     expect(nextResume([], now, { ...cfg, crashMaxResumes: 0 })).toBeNull();
+  });
+});
+
+describe("crashHistory", () => {
+  const cfg = { crashMaxResumes: 3, crashWindowMin: 10 };
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const ago = (min: number) => new Date(now - min * 60_000).toISOString();
+  test("adds this crash, drops ones outside the window", () => {
+    expect(crashHistory([ago(30), ago(2)], now, cfg)).toEqual({ restarts: [ago(2), new Date(now).toISOString()], loop: false });
+  });
+  test("the crashMaxResumes-th crash inside the window is a loop", () => {
+    expect(crashHistory([ago(1), ago(2)], now, cfg).loop).toBe(true);
   });
 });
 

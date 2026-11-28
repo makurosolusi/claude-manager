@@ -2,11 +2,9 @@ import type { ManagersSettings } from "../config/config.managers.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
 import type { Approval, Approvals } from "./approvals.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
+import type { Ring } from "./chat.ring.ts";
 import type { ChatProcess, ChatSpawnOptions, ChatTimeouts, Exit } from "./chat.process.ts";
-import type { ExitReason, HostEvent, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
-
-/** A stored record: ManagerRecord plus its last status (kept in state.json so a restart knows who was `working`). */
-export type StoredManager = ManagerRecord & { status: ManagerStatus };
+import type { ExitReason, HostEvent, HostState, ManagerRecord } from "./host.types.ts";
 
 /** What `ManagerRegistry` is built from; everything with a side effect is injectable for tests. */
 export interface RegistryDeps {
@@ -20,7 +18,7 @@ export interface RegistryDeps {
   onEvent: (e: HostEvent) => void;
   now?: () => Date;
   settings: ManagersSettings;
-  /** Policy snapshot for `awayDecision`; null = no policy. */
+  /** Policy snapshot for `awayDecision`; null = no policy. Must not throw: an unreadable file is null (the owner is asked). */
   loadSnapshot: () => PolicySnapshot | null;
   /** Previous run's state; defaults to `loadState()`. */
   state?: HostState;
@@ -36,7 +34,7 @@ export interface RegistryDeps {
 
 /** `status(id)`: the record, the ring snapshot, open tool calls and pending approvals. */
 export interface ManagerStatusView {
-  manager: StoredManager;
+  manager: ManagerRecord;
   events: UiEvent[];
   openCalls: ToolUse[];
   approvals: Approval[];
@@ -53,5 +51,16 @@ export interface LiveChild {
   stopReason: ExitReason | null;
 }
 
+/** What the child looked like when it ended (crash recovery classifies from it). */
+export interface ExitInfo {
+  openCalls: ToolUse[];
+  /** The dead child's ring (events since the start of its last turn). */
+  ring: Ring;
+  /** A turn was running. */
+  turnOpen: boolean;
+  /** Approvals that were pending (the registry has denied them by now). */
+  pendingApprovals: number;
+}
+
 /** Runs after a child exit, with the updated record. */
-export type ChildExitHook = (manager: StoredManager, exit: Exit, openCalls: ToolUse[]) => void;
+export type ChildExitHook = (manager: ManagerRecord, exit: Exit, info: ExitInfo) => void;

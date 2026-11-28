@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readPage } from "../src/managers/transcript.read.ts";
-import { copyIncremental, forgetVault, restore, rotateIfRewritten, vaultDir, vaultSize } from "../src/host/vault.ts";
+import { copyIncremental, forgetVault, hasVaultCopy, restore, rotateIfRewritten, vaultDir, vaultSize } from "../src/host/vault.ts";
 
 const ID = "11111111-2222-3333-4444-555555555555";
 let tmp: string;
@@ -90,6 +90,26 @@ test("restore is a noop when the source exists", () => {
 
 test("restore reports missing when there is no copy", () => {
   expect(restore(ID)).toBe("missing");
+  expect(hasVaultCopy(ID)).toBe(false);
+  expect(hasVaultCopy("../nope")).toBe(false);
+});
+
+test("a source shorter than the copy is restored; the short one is kept in the vault, never dropped", () => {
+  writeFileSync(src, line(1) + line(2));
+  copyIncremental(ID);
+  expect(hasVaultCopy(ID)).toBe(true);
+  writeFileSync(src, line(1));
+  expect(restore(ID)).toBe("restored-truncated");
+  expect(readFileSync(src, "utf8")).toBe(line(1) + line(2));
+  expect(readFileSync(join(vaultDir(), `${ID}.truncated.jsonl`), "utf8")).toBe(line(1));
+  expect(mode(join(vaultDir(), `${ID}.truncated.jsonl`))).toBe(0o600);
+  writeFileSync(src, line(3));
+  expect(restore(ID)).toBe("restored-truncated");
+  // the first kept copy is not overwritten; the second gets its own name
+  expect(readFileSync(join(vaultDir(), `${ID}.truncated.jsonl`), "utf8")).toBe(line(1));
+  expect(readdirSync(vaultDir()).filter((n) => n.startsWith(`${ID}.truncated.`))).toHaveLength(2);
+  forgetVault(ID);
+  expect(readdirSync(vaultDir()).filter((n) => n.startsWith(ID))).toEqual([]);
 });
 
 test("a bad id is rejected everywhere", () => {

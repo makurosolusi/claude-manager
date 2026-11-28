@@ -7,9 +7,9 @@ import { Approvals, type Approval } from "../src/host/approvals.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import { readOwned } from "../src/host/host.owned.ts";
-import type { HostEvent, HostState } from "../src/host/host.types.ts";
+import type { HostEvent, HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { WriterLocks } from "../src/host/host.writer.ts";
-import { ManagerRegistry, mcpConfigPath, STOPPED_MESSAGE, type StoredManager } from "../src/host/manager.registry.ts";
+import { ManagerRegistry, mcpConfigPath, STOPPED_MESSAGE, type ExitInfo } from "../src/host/manager.registry.ts";
 import type { PolicySnapshot } from "../src/policy/policy.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -133,6 +133,30 @@ describe("stop and resume", () => {
     expect(s.cmds[1]).toContain(m.id);
   });
 
+  test("resume restores and spawns without a turn; a live manager is left alone", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project() });
+    await s.reg.resume(m.id);
+    expect(s.order).toEqual(["spawn"]);
+    await s.reg.stop(m.id);
+    expect(one(s.reg, m.id).pid).toBeNull();
+    expect((await s.reg.resume(m.id)).pid).toBeNumber();
+    expect(s.order).toEqual(["spawn", `restore ${m.id}`, "spawn"]);
+  });
+
+  test("the exit hook sees the turn, open calls and the ring; recordExit updates the record and emits status", async () => {
+    const s = setup({ fixture: "crash" });
+    const infos: ExitInfo[] = [];
+    s.reg.onChildExit((_m, _exit, info) => infos.push(info));
+    const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
+    await s.until(() => infos[0], "exit hook");
+    expect(infos[0]).toMatchObject({ turnOpen: true, pendingApprovals: 0 });
+    expect(infos[0]!.ring.snapshot().some((e) => e.type === "meta")).toBe(true);
+    const exit = { code: 1, signal: null, at: new Date(T0).toISOString(), reason: "crash-loop" as const };
+    expect(s.reg.recordExit(m.id, { exit, restarts: ["x"], status: "exited" })).toMatchObject({ exit, restarts: ["x"], status: "exited" });
+    expect(s.events.at(-1)).toMatchObject({ type: "status", managerId: m.id, status: "exited" });
+  });
+
   test("forget removes the record, its pin and its owned.json entry", async () => {
     const s = setup();
     const m = await s.reg.start({ cwd: project() });
@@ -144,7 +168,7 @@ describe("stop and resume", () => {
 
   test("records from a previous run load as suspended, keeping their old status for recovery", () => {
     const rec = { id: "old-1", cwd: "/x", projectKey: "-x", agent: "manager", mode: "chat", pinned: true, transcriptPath: null,
-      createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: 999, exit: null, restarts: [], status: "working" } as StoredManager;
+      createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: 999, exit: null, restarts: [], status: "working" } as ManagerRecord;
     const s = setup({ state: { version: 1, managers: [rec], pins: { "-x": "old-1", "-gone": "missing" } } });
     expect(one(s.reg, "old-1")).toMatchObject({ status: "suspended", pid: null, pinned: true });
     expect(s.reg.bootStatus.get("old-1")).toBe("working");
