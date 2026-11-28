@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { agentBlock } from "./policy.agents.ts";
 import { bashCap, isHostControl, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
@@ -169,6 +170,10 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   if (cmd !== null && (hostControl || isOwnerOnly(cmd, tokens))) {
     return out(cellOf(snapshot, row, "push") === "deny" ? "deny" : "ask", "push", "owner-only:push", hostControl ? HOST_CONTROL_REASON : OWNER_REASON);
   }
+
+  // 2b. Agent-control floor: workers never TaskStop/SendMessage; main never stops a worker mid git command.
+  const blocked = agentBlock(row, tool, ti, input, fs);
+  if (blocked) return out("deny", "agents", blocked.rule, blocked.reason);
 
   // 3-4. Capability; Bash compound commands fall to `shell`.
   let cap: Capability | undefined = Object.hasOwn(TOOL_CAP, tool) ? TOOL_CAP[tool] : tool.startsWith(MCP_PREFIX) ? "mcp" : undefined;
