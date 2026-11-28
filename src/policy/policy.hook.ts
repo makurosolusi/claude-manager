@@ -1,5 +1,5 @@
 import { basename, resolve } from "node:path";
-import type { HookGroup } from "../install/settings.lists.ts";
+import type { ExtraHook, HookGroup } from "../install/settings.hooks.ts";
 import { conflict } from "./policy.service.ts";
 
 /**
@@ -37,14 +37,57 @@ export const canApplyHook = (): boolean => hookSource() === "binary" || devHookA
  * `<bun> --config=/dev/null --no-env-file <abs src/cli.ts> hook pre-tool-use`. Doctor reports a source hook as FAIL:
  * whoever can edit the checkout can change its decisions.
  */
-export function hookCommand(execPath = process.execPath, devHook = false): { command: string; args: string[] } {
-  if (hookSource(execPath) === "binary") return { command: execPath, args: [...HOOK_ARGS] };
+export function hookCommand(execPath = process.execPath, devHook = false, tail: readonly string[] = HOOK_ARGS): { command: string; args: string[] } {
+  if (hookSource(execPath) === "binary") return { command: execPath, args: [...tail] };
   if (!devHookAllowed(devHook)) conflict(SOURCE_HOOK_ERROR);
-  return { command: execPath, args: [...DEV_BUN_FLAGS, resolve(import.meta.dir, "..", "cli.ts"), ...HOOK_ARGS] };
+  return { command: execPath, args: [...DEV_BUN_FLAGS, resolve(import.meta.dir, "..", "cli.ts"), ...tail] };
 }
 
 /** The PreToolUse hook group registered in settings. */
 export function hookGroup(execPath?: string, devHook?: boolean): HookGroup {
   const { command, args } = hookCommand(execPath, devHook);
   return { matcher: HOOK_MATCHER, hooks: [{ type: "command", command, args, timeout: HOOK_TIMEOUT_SECONDS }] };
+}
+
+export const SLEEP_HOOK_ARGS: readonly string[] = ["hook", "sleep"];
+export const SLEEP_ASK_MATCHER = "^AskUserQuestion$";
+
+/** The sleep-mode groups (spec PLAN/09 §2.4): AskUserQuestion guard, Stop, SessionStart (all sources), UserPromptSubmit. */
+export function sleepHooks(execPath?: string, devHook?: boolean): ExtraHook[] {
+  const { command, args } = hookCommand(execPath, devHook, SLEEP_HOOK_ARGS);
+  const hooks = () => [{ type: "command" as const, command, args: [...args], timeout: HOOK_TIMEOUT_SECONDS }];
+  return [
+    { event: "PreToolUse", group: { matcher: SLEEP_ASK_MATCHER, hooks: hooks() } },
+    { event: "Stop", group: { hooks: hooks() } },
+    { event: "SessionStart", group: { hooks: hooks() } },
+    { event: "UserPromptSubmit", group: { hooks: hooks() } },
+  ];
+}
+
+const CLAUDE_VERSION_TIMEOUT_MS = 3000;
+const SEMVER_RE = /(\d+)\.(\d+)\.(\d+)/;
+
+/** `claude --version` stdout; null when claude isn't on PATH. Other spawn errors throw with context. */
+async function runClaudeVersion(): Promise<string | null> {
+  try {
+    const proc = Bun.spawn(["claude", "--version"], { stdout: "pipe", stderr: "ignore", timeout: CLAUDE_VERSION_TIMEOUT_MS });
+    const [out] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return out;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`claude --version: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+/**
+ * Whether the installed Claude Code is at least `min` (x.y.z). `ok` is null when the version is unknown (not installed,
+ * timed out, unparsable). `run` is injectable so tests never spawn a process.
+ */
+export async function claudeVersionAtLeast(min: string, run: () => Promise<string | null> = runClaudeVersion) {
+  const version = SEMVER_RE.exec((await run()) ?? "")?.slice(1).map(Number);
+  const want = SEMVER_RE.exec(min)?.slice(1).map(Number);
+  if (!want) throw new Error(`claudeVersionAtLeast: bad minimum version "${min}"`);
+  if (!version) return { ok: null, version: null };
+  const diff = version.map((n, i) => n - want[i]!).find((d) => d !== 0) ?? 0;
+  return { ok: diff >= 0, version: version.join(".") };
 }

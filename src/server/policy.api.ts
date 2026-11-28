@@ -13,9 +13,10 @@ import { currentEtag } from "../policy/policy.apply.ts";
 import { canApplyHook, hookSource } from "../policy/policy.hook.ts";
 import { effectivePolicy } from "../policy/policy.effective.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
-import type { HookGroup } from "../install/settings.lists.ts";
+import type { HookGroup } from "../install/settings.hooks.ts";
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
+import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
 import type { AuditResponse, PolicyResponse, PolicyStatus } from "./policy.types.ts";
 
 export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, internal: 500 } as const;
@@ -79,6 +80,7 @@ export async function policyResponse(db: Database): Promise<PolicyResponse> {
     can_apply: canApplyHook(),
     installed_scopes: [...new Set(Object.values(manifest.installs).map((i) => i.scope))],
     audit_summary: auditSummary(db, since30d()),
+    sleep: sleepView(db, config.policy),
     etag: await currentEtag(config, manifest),
   };
 }
@@ -107,12 +109,13 @@ function audit(db: Database, url: URL): AuditResponse {
   return { items: items.map(({ agent_id: _a, ...row }) => row), total, page: pq.page, size: pq.pageSize, facets };
 }
 
-/** GET /api/policy and /api/policy/audit; works in read-only mode. */
+/** GET /api/policy, /api/policy/audit and /api/policy/sleep/report; works in read-only mode. */
 export async function routePolicyRead(db: Database, url: URL): Promise<Response> {
   const path = trim(url.pathname);
   try {
     if (path === "/api/policy") return Response.json(await policyResponse(db));
     if (path === "/api/policy/audit") return Response.json(audit(db, url));
+    if (path === SLEEP_REPORT_PATH) return Response.json(sleepReport(url, (await loadConfig()).policy));
     return fail(STATUS.notFound, `unknown endpoint ${path}`);
   } catch (err) {
     return errorResponse(err, `GET ${path}`);

@@ -1,0 +1,95 @@
+import { parseArgs } from "node:util";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { CliError } from "../cli.error.ts";
+import { loadConfig } from "../config/config.store.ts";
+import { previewPolicy, sleepOff, sleepOn } from "../policy/policy.apply.ts";
+import { clockOf } from "../policy/policy.sleep.ts";
+import { HOUR_MS, SLEEP_DEFAULT_CONTINUES } from "../policy/policy.sleep.constants.ts";
+import { setSleep } from "../policy/policy.service.ts";
+import type { Command } from "./command.types.ts";
+import { DEV_HOOK_OPTION, gitRoot } from "./policy.command.apply.ts";
+import { showReport, showStatus } from "./sleep.command.status.ts";
+
+const USAGE = `Usage: claude-manager sleep <subcommand>
+
+  sleep on [--until 07:00|ISO] [--max-continues ${SLEEP_DEFAULT_CONTINUES}] [--project <dir>] [--yes] [--dev-hook]
+                                       Owner sleep mode: the manager decides, owner-only actions are queued.
+                                       Prompts on a terminal; without a terminal --yes is required.
+  sleep off                            Wake up: restore prompts and settings
+  sleep status [--json]                Asleep / expired / awake, and the last sleep summary
+  sleep report [--last] [--session <id>]
+                                       Stored manager reports of the current (or last) sleep`;
+
+const flag = (type: "string" | "boolean") => ({ type });
+const opts = (args: string[], options: Record<string, { type: "string" | "boolean"; default?: boolean }>) =>
+  parseArgs({ args, options, allowPositionals: false }).values;
+
+/** `--max-continues` as an integer; range is checked by the service. */
+function parseContinues(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  if (!/^\d+$/.test(raw)) throw new CliError(`invalid --max-continues "${raw}": expected an integer`);
+  return Number(raw);
+}
+
+async function sleepStart(args: string[], now: Date): Promise<number> {
+  const v = opts(args, { until: flag("string"), "max-continues": flag("string"), project: flag("string"), yes: { type: "boolean", default: false }, ...DEV_HOOK_OPTION });
+  // Validate the git root before anything is printed or asked; show the real path the manager will work in.
+  const projectDir = realpathSync(gitRoot(v.project ? resolve(v.project as string) : undefined));
+  const input = { until: v.until as string | undefined, maxContinues: parseContinues(v["max-continues"] as string | undefined), projectDir };
+  const devHook = v["dev-hook"] as boolean;
+  // Preview with the same input (400/409 before any prompt); sleepOn re-checks enforcement when it writes.
+  const next = setSleep(await loadConfig(), input, now);
+  const sleep = next.policy!.sleep!;
+  const plan = await previewPolicy(next, { devHook });
+  console.log(`asleep until ${clockOf(sleep.until)} (${((Date.parse(sleep.until) - now.getTime()) / HOUR_MS).toFixed(1)} h from now)`);
+  console.log(`project: ${projectDir}`);
+  console.log("the manager decides; owner-only actions (push, publish, deploy, rm -r) are queued, never run");
+  console.log("while asleep, every Claude Code session on this machine denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
+  console.log("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
+  console.log("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.");
+  console.log(`up to ${sleep.maxContinues} extra turns per manager session`);
+  console.log(`settings: ${plan.settingsPath ?? "-"}`);
+  for (const c of plan.changes) {
+    const sign = { add: "+", remove: "-", keep: "=", set: "~" }[c.op];
+    console.log(`  ${sign} ${c.list ?? "key"}: ${typeof c.value === "string" ? c.value : JSON.stringify(c.value)}`);
+  }
+  if (!v.yes) {
+    if (!process.stdin.isTTY) throw new CliError("not a terminal: pass --yes to start sleep mode without the prompt");
+    if (!/^y(es)?$/i.test((prompt("\nSleep? [y/N]") ?? "").trim())) return console.log("Cancelled, nothing written."), 1;
+  }
+  await sleepOn(input, { expectedEtag: plan.etag, devHook, now });
+  console.log(`\nSleep mode on until ${clockOf(sleep.until)}. Wake up with: claude-manager sleep off`);
+  return 0;
+}
+
+async function sleepWake(): Promise<number> {
+  if (!(await loadConfig()).policy?.sleep) return console.log("not asleep"), 0;
+  await sleepOff();
+  console.log("awake; prompts restored");
+  return 0;
+}
+
+export const sleepCommand: Command = {
+  name: "sleep",
+  summary: "Owner sleep mode: the manager keeps working, owner-only actions are queued",
+  usage: USAGE,
+  async run(args) {
+    const [sub, ...rest] = args;
+    switch (sub) {
+      case "on":
+        return sleepStart(rest, new Date());
+      case "off":
+        opts(rest, {});
+        return sleepWake();
+      case "status":
+        return showStatus(opts(rest, { json: { type: "boolean", default: false } }).json as boolean);
+      case "report": {
+        const v = opts(rest, { last: { type: "boolean", default: false }, session: flag("string") });
+        return showReport({ last: v.last as boolean, session: v.session as string | undefined });
+      }
+      default:
+        throw new CliError(sub ? `unknown sleep subcommand "${sub}"\n${USAGE}` : USAGE);
+    }
+  },
+};

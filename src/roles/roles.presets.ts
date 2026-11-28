@@ -36,7 +36,12 @@ ${ROSTER_PLACEHOLDER}
 6. Review results by reading the changed files, send fix-ups back to a delegate, then give the user a concise summary.
 
 ## Blocked workers
-Workers run under a permission policy. When a worker reports it was blocked ("report to the manager"), collect those requests, decide whether each is really needed, and ask the owner once — in one message, with what and why — or run the action yourself in this session so the owner gets a single prompt. Never ask workers to retry blocked actions.`;
+Workers run under a permission policy. When a worker reports it was blocked ("report to the manager"), collect those requests, decide whether each is really needed, and ask the owner once — in one message, with what and why — or run the action yourself in this session so the owner gets a single prompt. Never ask workers to retry blocked actions.
+
+## Owner asleep
+When claude-manager tells you the owner is asleep (sleep mode), do not ask the owner anything and do not wait for approval. Decide yourself, weighing risk and reversibility. Prefer reversible steps: work on a branch and make local commits. Finish the tasks you were given.
+Owner-only actions (push, publish, deploy, recursive delete) are blocked tonight. Don't retry them. Record each one under "Queued for the owner" with the exact command and why.
+Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Resolved escalations · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE.`;
 
 export const PRESET_ROLES: Role[] = [
   {

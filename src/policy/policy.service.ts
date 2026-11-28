@@ -6,9 +6,12 @@ import {
   assertCells, assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision,
   isPresetName, PRESET_NAMES,
 } from "./policy.presets.ts";
+import { assertSleep, clockOf, parseUntil, SLEEP_DEFAULT_CONTINUES } from "./policy.sleep.ts";
 import type { Capability, Decision, PolicyConfig, PresetName } from "./policy.types.ts";
 
-const POLICY_KEYS = new Set(["enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "escalate"]);
+const POLICY_KEYS = new Set(["enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "escalate", "sleep", "lastSleep"]);
+const SLEEP_ENDS = new Set(["off", "auto"]);
+const SLEEP_NEEDS_POLICY = 'sleep mode needs the permission policy on. Run "claude-manager policy apply balanced"';
 
 /** Throws the 409 CliError used for state conflicts (no policy yet, source-run hook). */
 export const conflict = (msg: string): never => {
@@ -40,12 +43,64 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
   }
   if (p.testCommands !== undefined) assertTestCommands(p.testCommands);
   if (p.escalate !== undefined && typeof p.escalate !== "boolean") throw new CliError("policy.escalate: expected true or false");
+  if (p.sleep !== undefined) assertStoredSleep(p.sleep);
+  if (p.lastSleep !== undefined) {
+    assertStoredSleep(p.lastSleep);
+    const last = p.lastSleep as Record<string, unknown>;
+    if (typeof last.endedAt !== "string" || Number.isNaN(Date.parse(last.endedAt))) throw new CliError("policy.lastSleep.endedAt: expected an ISO time");
+    if (!SLEEP_ENDS.has(last.how as string)) throw new CliError('policy.lastSleep.how: expected "off" or "auto"');
+  }
 }
 
+/** A stored window is checked against its own start, so it stays valid after `since` (assertSleep's range rule). */
+const assertStoredSleep = (v: unknown) => assertSleep(v, new Date(Date.parse((v as { since?: string })?.since ?? "")));
+
+/** Why this policy can't hold a sleep (spec PLAN/09 §2.3), or null. */
+function sleepConflict(p: PolicyConfig): string | null {
+  if (!p.enabled) return SLEEP_NEEDS_POLICY;
+  if (p.escalate !== true) return 'sleep mode needs worker escalation. Run "claude-manager policy escalate on"';
+  if (p.scope !== "user") {
+    return 'sleep mode needs a user-scope policy (denyInsteadOfPrompting is read from ~/.claude/settings.json). Run "claude-manager policy apply balanced --scope user"';
+  }
+  if (p.preset !== "strict" && p.preset !== "balanced") return 'sleep mode needs the Strict or Balanced preset. Run "claude-manager policy apply balanced"';
+  return null;
+}
+
+/** Every write: a policy that holds a sleep must still meet the sleep preconditions, else 409 (§2.2 rule 4). */
 const withPolicy = (config: Config, policy: PolicyConfig): Config => {
   assertPolicy(policy);
+  if (policy.sleep && sleepConflict(policy)) conflict(`sleep mode is on until ${clockOf(policy.sleep.until)}; run "claude-manager sleep off" first`);
   return { ...structuredClone(config), policy };
 };
+
+/**
+ * Starts a sleep window for `projectDir` (absolute; the git-root check is the apply layer's). `until` is HH:MM, ISO or
+ * empty (default hours); `maxContinues` defaults to SLEEP_DEFAULT_CONTINUES. 409 on a failed precondition, 400 on bad input.
+ */
+export function setSleep(config: Config, input: { until?: string; maxContinues?: number; projectDir: string }, now: Date): Config {
+  const policy = config.policy;
+  if (!policy?.enabled) return conflict(SLEEP_NEEDS_POLICY);
+  if (policy.sleep) conflict(`sleep mode is already on until ${clockOf(policy.sleep.until)}. Run "claude-manager sleep off" first`);
+  const why = sleepConflict(policy);
+  if (why) conflict(why);
+  const sleep = {
+    since: now.toISOString(), until: parseUntil(input.until, now), projectDir: input.projectDir,
+    maxContinues: input.maxContinues ?? SLEEP_DEFAULT_CONTINUES,
+  };
+  assertSleep(sleep, now);
+  return withPolicy(config, { ...policy, sleep });
+}
+
+/** Ends the sleep: `sleep` → `lastSleep` with `endedAt` and `how`. No sleep set → `config` unchanged. */
+export function clearSleep(config: Config, how: "off" | "auto", now: Date): Config {
+  if (!config.policy?.sleep) return config;
+  const { sleep, ...policy } = config.policy;
+  return withPolicy(config, { ...policy, lastSleep: { ...sleep, endedAt: now.toISOString(), how } });
+}
+
+/** `clearSleep(…, "auto")` once `until` has passed; otherwise `config` unchanged. */
+export const finalizeExpiredSleep = (config: Config, now: Date): Config =>
+  config.policy?.sleep && Date.parse(config.policy.sleep.until) <= now.getTime() ? clearSleep(config, "auto", now) : config;
 
 /**
  * Sets the preset and scope and turns the policy on. Resets overrides (§7). `defaultMode`/`testCommands` left out keep
@@ -62,6 +117,9 @@ export function applyPreset(
   if (defaultMode !== undefined) policy.defaultMode = defaultMode;
   const testCommands = extra.testCommands ?? prev?.testCommands;
   if (testCommands !== undefined) policy.testCommands = [...testCommands];
+  // Sleep state survives a preset change; withPolicy refuses a change that breaks an active sleep.
+  if (prev?.sleep) policy.sleep = structuredClone(prev.sleep);
+  if (prev?.lastSleep) policy.lastSleep = structuredClone(prev.lastSleep);
   return withPolicy(config, policy);
 }
 
@@ -112,5 +170,8 @@ export const setEscalate = (config: Config, on: boolean): Config => withPolicy(c
 /** Turns the stored policy back on (writes settings + snapshot again on apply). */
 export const enablePolicy = (config: Config): Config => withPolicy(config, { ...requirePolicy(config), enabled: true });
 
-/** Turns the policy off; the matrix stays in config.json so enable restores it (§5 DELETE). */
-export const disablePolicy = (config: Config): Config => withPolicy(config, { ...requirePolicy(config), enabled: false });
+/** Turns the policy off (ending any sleep first, `how: "off"`); the matrix stays in config.json so enable restores it (§5 DELETE). */
+export const disablePolicy = (config: Config): Config => {
+  const policy = requirePolicy(clearSleep(config, "off", new Date()));
+  return withPolicy(config, { ...policy, enabled: false });
+};

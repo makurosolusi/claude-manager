@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkPolicy } from "../src/commands/doctor.policy.ts";
-import { loadConfig } from "../src/config/config.store.ts";
+import { checkSleep } from "../src/commands/doctor.sleep.ts";
+import { type Config, loadConfig } from "../src/config/config.store.ts";
+import { clockOf } from "../src/policy/policy.sleep.ts";
 import type { PolicyRecord } from "../src/install/install.manifest.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
 import { DEV_POLICY_ENV, HOOK_MATCHER } from "../src/policy/policy.hook.ts";
@@ -200,4 +202,96 @@ test("project scope: settings.local.json not gitignored warns, ignored is ok, ou
   expect(await gitCheck()).toEqual({ ok: "warn", label: expect.stringContaining("is not gitignored") });
   writeFileSync(join(repo, ".gitignore"), ".claude/settings.local.json\n");
   expect(await gitCheck()).toEqual({ ok: true, label: `${local} is gitignored` });
+});
+
+describe("sleep mode checks", () => {
+  const NOW = new Date("2026-11-28T22:00:00.000Z");
+  const untilOf = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000).toISOString();
+  const withSleep = (s: Awaited<ReturnType<typeof setup>>, hours: number): Config => ({
+    ...s.config,
+    policy: {
+      enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true,
+      sleep: { since: untilOf(-1), until: untilOf(hours), projectDir: ctx.home, maxContinues: 10 },
+    },
+  } as Config);
+  const sleepRun = (s: Awaited<ReturnType<typeof setup>>, hours: number, version: string | null) =>
+    checkPolicy(withSleep(s, hours), s.rec, { cwd: ctx.home, managed: [], execPath: s.bin, now: NOW, claudeVersion: async () => version });
+
+  test("not asleep: no sleep lines at all", async () => {
+    const s = await setup();
+    expect(labels(await run(s))).not.toContain("sleep");
+  });
+
+  test("asleep: warns until HH:MM, and a new enough Claude Code is ok", async () => {
+    const s = await setup();
+    const cs = await sleepRun(s, 8, "2.1.319 (Claude Code)");
+    expect(cs.find((c) => c.label.startsWith("sleep mode on until"))).toEqual({ ok: "warn", label: expect.stringContaining(clockOf(untilOf(8))) });
+    expect(cs.find((c) => c.label.includes("supports denyInsteadOfPrompting"))?.ok).toBe(true);
+  });
+
+  test("expired but not finalized: warns with the fix command", async () => {
+    const s = await setup();
+    const cs = await sleepRun(s, -0.5, "2.2.0");
+    const warn = cs.find((c) => c.label.includes("prompts are still denied"));
+    expect(warn?.ok).toBe("warn");
+    expect(warn?.label).toContain('Run "claude-manager sleep off"');
+    expect(labels(cs)).not.toContain("sleep mode on until");
+  });
+
+  test("Claude Code older than 2.1.319 warns", async () => {
+    const s = await setup();
+    const warn = (await sleepRun(s, 8, "2.1.318")).find((c) => c.label.includes("needs Claude Code 2.1.319+"));
+    expect(warn?.ok).toBe("warn");
+    expect(warn?.label).toContain("older versions may hang on prompts while you sleep");
+  });
+
+  test("a sleep hook group missing or edited while asleep fails; intact passes", async () => {
+    const s = await setup();
+    const stop = { hooks: [{ type: "command", command: s.bin, args: ["hook", "sleep"], timeout: 5 }] };
+    const rec: PolicyRecord = { ...s.rec, extraHooks: [{ event: "Stop", group: stop }] };
+    const check = async () => (await checkSleep(withSleep(s, 8), { now: NOW, claudeVersion: async () => "2.2.0", rec })).find((c) => c.ok === false);
+    write(settingsOf(), { hooks: { Stop: [stop] } });
+    expect(await check()).toBeUndefined();
+    write(settingsOf(), { hooks: { Stop: [{ hooks: [{ ...stop.hooks[0], timeout: 9 }] }] } });
+    expect(labels([(await check())!])).toBe(`sleep hook missing or edited in ${settingsOf()}: prompts may hang while you sleep. Run claude-manager sleep off, then sleep on again`);
+    write(settingsOf(), {});
+    expect((await check())?.label).toContain("sleep hook missing or edited");
+  });
+
+  test("unknown Claude Code version is a warn", async () => {
+    const s = await setup();
+    const warn = (await sleepRun(s, 8, null)).find((c) => c.label.includes("could not read the Claude Code version"));
+    expect(warn?.ok).toBe("warn");
+  });
+
+  test("denyInsteadOfPrompting left on with no sleep: fails with sleep evidence, warns without, ok when absent or the owner's", async () => {
+    const s = await setup();
+    const stray = (rec: PolicyRecord, config: Config = s.config) => checkSleep(config, { rec });
+    const hit = (cs: { ok: unknown; label: string }[]) => cs.find((c) => c.label.includes("denyInsteadOfPrompting"));
+    const hooks = { PreToolUse: [s.rec.hook!.group] };
+    const permissions = { ask: ["Bash(git push *)"], denyInsteadOfPrompting: true };
+    // OK: key absent
+    expect(hit(await stray(s.rec))).toBeUndefined();
+    // warn: key on, no trace of sleep mode
+    write(settingsOf(), { permissions, hooks });
+    const warned = hit(await stray(s.rec));
+    expect(warned?.ok).toBe("warn");
+    expect(warned?.label).toBe(
+      `permissions.denyInsteadOfPrompting is on in ${settingsOf()}: every prompt on this machine is denied instead of asked. Remove it if you did not set it.`,
+    );
+    // FAIL: a lastSleep in config
+    const ended = { ...s.config, policy: { enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true, lastSleep: { since: untilOf(-9), until: untilOf(-1), projectDir: ctx.home, maxContinues: 10, endedAt: untilOf(-1), how: "off" } } } as Config;
+    const failed = hit(await stray(s.rec, ended));
+    expect(failed?.ok).toBe(false);
+    expect(failed?.label).toBe(
+      `permissions.denyInsteadOfPrompting is still on in ${settingsOf()} but sleep mode is off: every prompt on this machine is denied. Remove the key from ${settingsOf()} (or run claude-manager sleep on then sleep off)`,
+    );
+    // FAIL: a hook sleep group still in the settings file
+    const sleepGroup = { hooks: [{ type: "command", command: s.bin, args: ["hook", "sleep"], timeout: 5 }] };
+    write(settingsOf(), { permissions, hooks: { ...hooks, Stop: [sleepGroup] } });
+    expect(hit(await stray(s.rec))?.ok).toBe(false);
+    // the owner's own key is never flagged
+    const owned = { ...s.rec, keys: { "permissions.denyInsteadOfPrompting": { prev: true, written: true } } };
+    expect(hit(await stray(owned, ended))).toBeUndefined();
+  });
 });

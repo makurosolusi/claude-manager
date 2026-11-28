@@ -1,11 +1,26 @@
 import { dirname } from "node:path";
 import { rm } from "node:fs/promises";
 import { CliError } from "../cli.error.ts";
+import { configPath, loadConfig, saveConfig } from "../config/config.store.ts";
+import { clearSleep } from "../policy/policy.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { loadManifest, saveManifest } from "./install.manifest.ts";
 import { pruneEmptySections, revertKey } from "./settings.merge.ts";
 import { revertPolicySettings } from "./settings.lists.ts";
 import { type FileOp, parseSettings, readText, type Target } from "./install.target.ts";
+
+/**
+ * The policy footprint is gone, so a set sleep (active or expired) ends too: `sleep` → `lastSleep`, how "off".
+ * No lock here: the uninstall command holds the config lock around the whole write phase.
+ */
+async function endSleep(): Promise<void> {
+  try {
+    const config = await loadConfig();
+    if (config.policy?.sleep) await saveConfig(clearSleep(config, "off", new Date()));
+  } catch (err) {
+    throw new Error(`uninstall: end sleep mode in ${configPath()}: ${(err as Error).message}`, { cause: err });
+  }
+}
 
 /**
  * Reverts exactly what install wrote; files/keys the user changed since are left alone.
@@ -29,6 +44,7 @@ export async function uninstall(target: Target, opts: { dryRun?: boolean } = {})
       await rm(policy.compiledPath, { force: true });
       delete manifest.policy;
       await saveManifest(manifest);
+      await endSleep();
       raw = await readText(target.settingsPath);
     }
   }

@@ -4,6 +4,38 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-11-28
+
+### Added
+
+- Owner sleep mode. Start it with `claude-manager sleep on [--until 07:00] [--max-continues N]`, or with the panel on
+  the Policy page. End it with `sleep off`. `sleep status` and `sleep report` show the state and the night report.
+  - The manager decides on its own while you are away. `AskUserQuestion` is denied with "decide yourself".
+  - Owner-only actions (push, publish, deploy, recursive delete) are queued for you, not run. The manager lists them
+    in its report.
+  - Every Claude Code session on the machine denies instead of waiting on a permission prompt
+    (`permissions.denyInsteadOfPrompting`; needs Claude Code 2.1.319 or later). `sleep off` restores
+    `settings.json` byte for byte.
+  - A Stop hook keeps the manager working for up to N extra turns per session (default 10).
+  - A private night report is stored under `~/.claude-manager/sleep/` (last 5 nights). It never goes to the database
+    or the audit log.
+  - A "While you slept" summary banner on Overview, Agents and Policy, with decisions, escalations and queued actions.
+  - The dashboard ends sleep automatically at the wake time. Without a dashboard, run `sleep off`.
+  - `doctor` checks: a leftover `permissions.denyInsteadOfPrompting` when sleep mode is off (sleep ended but prompts
+    still denied), Claude Code older than 2.1.319, missing or edited sleep hooks, and a note while sleep is on.
+- API: `PUT` and `DELETE /api/policy/sleep`, and `GET /api/policy/sleep/report`.
+
+### Changed
+
+- Re-applying a preset keeps an active sleep.
+- Changes that would break sleep (Autonomous, project scope, escalate off) are refused with "run claude-manager sleep
+  off first".
+- Disabling the policy ends sleep.
+
+### Fixed
+
+- Overview now shows policy banners on a fresh install with no data.
+
 ## [0.4.2] - 2026-11-28
 
 ### Added

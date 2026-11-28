@@ -15,7 +15,7 @@ const row = (name: string, kind: PolicyRow["kind"], cells: Partial<Record<Capabi
 });
 const coder = row("coder", "preset", { read: "allow", edit: "allow", test: "allow", git: "ask", shell: "ask", web: "ask" });
 const policy = (status: PolicyResponse["status"], reasons: string[] = []): PolicyResponse =>
-  ({ status, reasons, config: null, rows: [], settings_path: null, hook_command: null, hook_source: "binary", can_apply: true, installed_scopes: [], warnings: [], audit_summary: [], etag: "e1" });
+  ({ status, reasons, config: null, rows: [], settings_path: null, hook_command: null, hook_source: "binary", can_apply: true, installed_scopes: [], warnings: [], audit_summary: [], sleep: null, etag: "e1" });
 
 test("staging: edits dirty, reverting clears, discard resets", () => {
   let s = newStaging([coder]);

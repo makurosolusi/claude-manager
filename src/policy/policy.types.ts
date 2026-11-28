@@ -19,6 +19,18 @@ export interface PolicyConfig {
   testCommands?: string[];
   /** Worker `ask` outcomes become `deny` with "report to the manager" (v0.4.1); absent = false. */
   escalate?: boolean;
+  /** Owner sleep mode (v0.5.0); absent = awake. */
+  sleep?: SleepConfig;
+  /** The last sleep that ended, for the morning summary. */
+  lastSleep?: SleepConfig & { endedAt: string; how: "off" | "auto" };
+}
+
+/** One owner sleep window (v0.5.0): ISO times, the absolute git root it covers, the Stop-hook continuation cap. */
+export interface SleepConfig {
+  since: string;
+  until: string;
+  projectDir: string;
+  maxContinues: number;
 }
 
 export type PolicyMatrix = Record<string, Record<Capability, Decision>>;
@@ -42,6 +54,8 @@ export interface PolicySnapshot {
   projectDir?: string;
   /** Copied from `PolicyConfig.escalate`; `parseSnapshot` reads a missing field as false. */
   escalate: boolean;
+  /** Active sleep window plus the main row to use while asleep; `parseSnapshot` reads a missing field as undefined. */
+  sleep?: SleepConfig & { mainRow: Record<Capability, Decision> };
 }
 
 /** PreToolUse stdin fields the policy reads (§3); everything else is ignored. All untrusted. */
