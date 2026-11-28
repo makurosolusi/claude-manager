@@ -1,0 +1,137 @@
+import { parseArgs } from "node:util";
+import { evaluateBudget } from "../budget/budget.eval.ts";
+import { applyConfig } from "../config/config.apply.ts";
+import { BUDGET_USD_RANGE, nextBudgetOverride, smartSettings, type SmartSettings } from "../config/config.smart.ts";
+import { loadConfig, type Config } from "../config/config.store.ts";
+import { CliError } from "../cli.error.ts";
+import { openDb } from "../db/db.schema.ts";
+import { hostCall, HostDownError } from "../host/host.client.ts";
+import { loadState } from "../host/host.state.ts";
+import type { BudgetState, HostCall } from "../host/host.types.ts";
+import type { Command } from "./command.types.ts";
+import { budgetSpend } from "./dashboard.budget.tick.ts";
+
+const USAGE = `Usage: claude-manager budget [--json]
+       claude-manager budget set [--daily <usd>] [--weekly <usd>] [--manager <id> ...] [--off|--on]
+       claude-manager budget add
+
+Show today and this week against the spend limits, or change them.
+  set    --daily/--weekly set the global limits (or each --manager's own); --off/--on toggle enforcement (global only)
+  add    owner override: +$5 on today's limit (stacks until midnight), pushed to the host when it is running`;
+
+/** Seams for tests. */
+export interface BudgetDeps {
+  call?: (req: HostCall) => Promise<unknown>;
+  now?: () => Date;
+  out?: (text: string) => void;
+}
+
+const usd = (n: number) => `$${n.toFixed(2)}`;
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function limitOf(n: number | undefined): string {
+  return n === undefined || !(n > 0) ? "no limit" : usd(n);
+}
+
+/** Resolved settings plus the evaluated state, from the DB and config (works with the host down). */
+async function view(now: Date) {
+  const { settings } = smartSettings(await loadConfig(), now);
+  const ids = [...new Set([...loadState().managers.map((m) => m.id), ...Object.keys(settings.budget.perManager)])];
+  const db = openDb();
+  try {
+    const spend = budgetSpend(db, ids, now);
+    return { settings, spend, state: evaluateBudget(spend, settings, now) };
+  } finally {
+    db.close();
+  }
+}
+
+async function show(json: boolean, now: Date, out: (t: string) => void): Promise<number> {
+  const { settings: s, spend, state } = await view(now);
+  const on = s.budget.enabled;
+  const extra = state.limitTodayUsd - s.budget.dailyUsd;
+  const managers = Object.entries(state.perManager).map(([id, m]) => ({ id, level: m.level, todayUsd: m.spentTodayUsd, limitTodayUsd: m.limitTodayUsd ?? null, weekUsd: spend.perManager[id]?.week ?? 0 }));
+  if (json) {
+    out(JSON.stringify({ enabled: on, routing: s.routing, level: state.level, overrideUsd: extra,
+      today: { spentUsd: spend.totalToday, limitUsd: state.limitTodayUsd }, week: { spentUsd: spend.totalWeek, limitUsd: s.budget.weeklyUsd ?? null }, managers }));
+    return 0;
+  }
+  out(`budget ${on ? "on" : "off"}  level ${state.level}  routing ${s.routing}`);
+  out(`today  ${usd(spend.totalToday)} / ${limitOf(state.limitTodayUsd)}${extra > 0 ? ` (includes +${usd(extra)} override)` : ""}`);
+  out(`week   ${usd(spend.totalWeek)} / ${limitOf(s.budget.weeklyUsd)}`);
+  for (const m of managers) out(`manager ${m.id}  today ${usd(m.todayUsd)} / ${limitOf(m.limitTodayUsd ?? undefined)}  week ${usd(m.weekUsd)}  ${m.level}`);
+  return 0;
+}
+
+function limit(flag: string, v: string | undefined): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  const [min, max] = BUDGET_USD_RANGE;
+  if (!Number.isFinite(n) || n < min || n > max) throw new CliError(`invalid --${flag} "${v}": use a number from ${min} to ${max}`);
+  return n;
+}
+
+async function set(values: { daily?: string; weekly?: string; manager?: string[]; on?: boolean; off?: boolean }, now: Date, out: (t: string) => void): Promise<number> {
+  const [daily, weekly] = [limit("daily", values.daily), limit("weekly", values.weekly)];
+  const ids = values.manager ?? [];
+  if (values.on && values.off) throw new CliError("budget set: --on and --off conflict");
+  if ((values.on || values.off) && ids.length) throw new CliError("budget set: --on/--off apply to the global budget, not to --manager");
+  if (ids.length && daily === undefined && weekly === undefined) throw new CliError("budget set: --manager needs --daily or --weekly");
+  if (daily === undefined && weekly === undefined && !values.on && !values.off) throw new CliError(`budget set: nothing to change\n${USAGE}`);
+  await applyConfig((config: Config) => {
+    const raw = isObj(config.smart) ? (config.smart as Record<string, unknown>) : {};
+    const budget: Record<string, unknown> = { ...(isObj(raw.budget) ? raw.budget : {}) };
+    const patch = { ...(daily === undefined ? {} : { dailyUsd: daily }), ...(weekly === undefined ? {} : { weeklyUsd: weekly }) };
+    if (ids.length) {
+      const per: Record<string, unknown> = { ...(isObj(budget.perManager) ? budget.perManager : {}) };
+      for (const id of ids) per[id] = { ...(isObj(per[id]) ? per[id] : {}), ...patch };
+      budget.perManager = per;
+    } else Object.assign(budget, patch, values.on || values.off ? { enabled: !values.off } : {});
+    return { ...config, smart: { ...raw, budget } } as unknown as Config; // raw config.smart is validated by smartSettings on read
+  });
+  out("budget updated");
+  return show(false, now, out);
+}
+
+/** Owner "+$5 today": writes the override, then pushes the new state; a down host picks it up on the next sync. */
+async function add(now: Date, call: (req: HostCall) => Promise<unknown>, out: (t: string) => void): Promise<number> {
+  let settings!: SmartSettings;
+  await applyConfig((config: Config) => {
+    settings = smartSettings(config, now).settings;
+    return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: nextBudgetOverride(settings.budgetOverride, now) } } as Config;
+  });
+  const { settings: next, state } = await view(now);
+  const sent: BudgetState = next.budget.enabled ? state : { ...state, limitTodayUsd: 0 };
+  try {
+    await call({ verb: "budget.state", args: { state: sent } });
+    out(`budget override +${usd(next.budgetOverride.extraUsd)} today; host updated`);
+  } catch (e) {
+    if (!(e instanceof HostDownError)) throw e;
+    out(`budget override +${usd(next.budgetOverride.extraUsd)} today; host not running (it applies on the next sync)`);
+  }
+  return 0;
+}
+
+/** Runs `claude-manager budget ...`; returns the exit code. */
+export async function runBudget(args: string[], deps: BudgetDeps = {}): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args,
+    options: { json: { type: "boolean", default: false }, daily: { type: "string" }, weekly: { type: "string" }, manager: { type: "string", multiple: true }, on: { type: "boolean" }, off: { type: "boolean" } },
+    allowPositionals: true,
+  });
+  const [action, ...rest] = positionals;
+  const [now, out] = [(deps.now ?? (() => new Date()))(), deps.out ?? ((t: string) => void console.log(t))];
+  if (rest.length || (action !== undefined && action !== "set" && action !== "add")) throw new CliError(USAGE);
+  const flagged = values.daily ?? values.weekly ?? values.manager ?? values.on ?? values.off;
+  if (action !== "set" && flagged !== undefined) throw new CliError(`only "budget set" takes limit flags\n${USAGE}`);
+  if (action === "set") return set(values, now, out);
+  if (action === "add") return add(now, deps.call ?? ((req) => hostCall(req)), out);
+  return show(values.json, now, out);
+}
+
+export const budgetCommand: Command = {
+  name: "budget",
+  summary: "Show or change the daily and weekly spend budget",
+  usage: USAGE,
+  run: (args) => runBudget(args),
+};

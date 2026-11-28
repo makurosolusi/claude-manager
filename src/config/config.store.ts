@@ -5,25 +5,10 @@ import { appDir } from "../app.paths.ts";
 import { pickManagers, type ManagersSettings } from "./config.managers.ts";
 import { sanitizeHidden } from "../projects/projects.hidden.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
-import { TIER_ALIAS_MAP } from "../roles/model.ids.ts";
 import { writeJson } from "../storage/json.file.ts";
+import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
 
-export type Tier = "think" | "work" | "basic";
-export const TIERS: Tier[] = ["think", "work", "basic"];
-
-export const TIER_ALIAS: Record<Tier, "opus" | "sonnet" | "haiku"> = TIER_ALIAS_MAP;
-
-export const TIER_ENV: Record<Tier, string> = {
-  think: "ANTHROPIC_DEFAULT_OPUS_MODEL",
-  work: "ANTHROPIC_DEFAULT_SONNET_MODEL",
-  basic: "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-};
-
-export const DEFAULT_TIER_MODELS: Record<Tier, string> = {
-  think: "claude-opus-5-5",
-  work: "claude-sonnet-5-5",
-  basic: "claude-haiku-5-5",
-};
+export { DEFAULT_TIER_MODELS, isTier, TIER_ALIAS, TIER_ENV, TIERS, type Tier } from "./config.tiers.ts";
 
 export interface CustomRole {
   tier: Tier;
@@ -97,4 +82,3 @@ export function loadConfigSync(): Config {
 
 export const saveConfig = (config: Config) => writeJson(configPath(), config);
 
-export const isTier = (value: string): value is Tier => (TIERS as string[]).includes(value);

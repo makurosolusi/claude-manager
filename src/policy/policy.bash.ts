@@ -122,6 +122,7 @@ const MANAGER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const GLOBAL_READ_ONLY = ["help", "-h", "--help", "-v", "--version"];
 const HELP_FLAGS = ["-h", "--help"];
 const sub = (...subs: string[]) => (args: string[]) => subs.includes(args[0] ?? "");
+const onlyJson = (args: string[]) => args.every((w) => w === "--json");
 /**
  * Allowlist (B1): the only `claude-manager` calls that read without changing the host, policy, config or workers.
  * Every other subcommand (and any future one) is host control. `stats`/`sync` only refresh the derived analytics DB
@@ -135,6 +136,8 @@ const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   ["roles", (a) => a.length === 0],
   ["tier", (a) => a.length === 0],
   ["workers", (a) => a.every((w) => w === "--json" || MANAGER_ID_RE.test(w)) && a.filter((w) => w !== "--json").length <= 1],
+  ["budget", onlyJson], // `set` and `add` change limits: an agent must not raise its own budget
+  ["triage", onlyJson], // `mode` is owner-only
   ["policy", sub("show", "audit")],
   ["sleep", sub("status", "report")],
   ["host", sub("status")],

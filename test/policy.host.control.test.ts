@@ -28,6 +28,8 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
     owner: [`stop ${MID} t1`, `pause ${MID} t1`, `resume ${MID} t1`, `stop ${MID} t1 --force`, `stop ${MID} --all --yes`,
       `stop abc --all --force --yes`, `kill ${MID}`, `${MID} t1`, `${MID} --all`, "--force", `${MID} ${MID}`],
   },
+  budget: { read: ["", "--json", "--help", "set --help"], owner: ["set --daily 30", "set --off", "add", "--json add", "add --json", "set --manager x --daily 5", "bogus"] },
+  triage: { read: ["", "--json", "--help"], owner: ["mode auto --yes", "mode off", "mode shadow", "--json mode off", "bogus"] },
   doctor: { read: ["", "--help"], owner: [] },
   update: { read: ["--help"], owner: ["", "--check"] },
   attach: { read: ["--help", "-h"], owner: ["", MID, `${MID} --read-only`] },

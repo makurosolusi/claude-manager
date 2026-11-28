@@ -61,7 +61,7 @@ describe("agents catalog kinds", () => {
     expect(get("reviewer").status).toBe("disabled");
     expect(get("Explore")).toMatchObject({ kind: "external", source: "builtin", tier: null });
     expect(get("Explore").description).toContain("read-only agent for searching");
-    expect(get("Explore")).toMatchObject({ alias: "opus", model_id: config.tiers.think });
+    expect(get("Explore")).toMatchObject({ alias: null, model_id: null }); // inherits the session's model
     expect(get("claude-code-guide")).toMatchObject({ alias: "haiku", model_id: config.tiers.basic });
     expect(get("Plan")).toMatchObject({ alias: null, model_id: null });
     expect(get("acme:linter").source).toBe("plugin");
