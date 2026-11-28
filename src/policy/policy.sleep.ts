@@ -5,22 +5,36 @@ import { CAPABILITIES, isDecision, MAIN_ROW } from "./policy.presets.ts";
 import { absDir } from "./policy.shadow.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot, SleepConfig } from "./policy.types.ts";
 
-// Owner sleep mode (v0.5.0). Hook fast path: light imports only (no config store, no sqlite).
-export const SLEEP_DEFAULT_HOURS = 8;
-export const SLEEP_MAX_HOURS = 24;
-export const SLEEP_MIN_MINUTES = 10;
-export const SLEEP_DEFAULT_CONTINUES = 10;
-export const SLEEP_MAX_CONTINUES = 50;
-export const SLEEP_DONE_MARKER = "SLEEP-REPORT: DONE";
+import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES } from "./policy.sleep.constants.ts";
 
-const MINUTE_MS = 60_000, HOUR_MS = 60 * MINUTE_MS;
+// Owner sleep mode (v0.5.0). Hook fast path: light imports only (no config store, no sqlite).
+export {
+  SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES,
+} from "./policy.sleep.constants.ts";
+
+const MINUTE_MS = 60_000;
 const ASK_USER_TOOL = "AskUserQuestion", PLAN_MODE = "plan";
 
-/** Main row while asleep; `ask` here means "queued for the owner" (applySleep turns it into deny). */
-export const SLEEP_MAIN_ROW: Record<"strict" | "balanced", Record<Capability, Decision>> = {
-  strict: { read: "allow", edit: "allow", test: "allow", git: "ask", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask" },
-  balanced: { read: "allow", edit: "allow", test: "allow", git: "allow", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask" },
+/**
+ * Main row while asleep; `ask` here means "queued for the owner" (applySleep turns it into deny). `test` is left out on
+ * purpose: an edited build or test script or git hook could run an owner-only command indirectly, so tests keep the
+ * owner's awake cell.
+ */
+export const SLEEP_MAIN_ROW: Record<"strict" | "balanced", Partial<Record<Capability, Decision>>> = {
+  strict: { read: "allow", edit: "allow", git: "ask", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask" },
+  balanced: { read: "allow", edit: "allow", git: "allow", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask" },
 };
+
+/**
+ * The compiled sleep main row: the awake main row (`base`, overrides applied), with SLEEP_MAIN_ROW cells only where
+ * the owner set no main override. Sleep never loosens a cell the owner chose.
+ */
+export function sleepMainRow(
+  preset: keyof typeof SLEEP_MAIN_ROW, base: Record<Capability, Decision>, ownerMain: Partial<Record<Capability, Decision>> = {},
+): Record<Capability, Decision> {
+  const row = SLEEP_MAIN_ROW[preset];
+  return Object.fromEntries(CAPABILITIES.map((c) => [c, Object.hasOwn(ownerMain, c) ? base[c] : row[c] ?? base[c]])) as Record<Capability, Decision>;
+}
 
 /** Sentence-start noun per capability for the queued reason. */
 const CAP_NOUN: Record<Capability, string> = {
@@ -114,9 +128,15 @@ export const asleepAt = (snap: PolicySnapshot, now: Date, roots: string[]): bool
 /** What `applySleep` needs from `decide`: asleep or not, the window end, and the raw tool name. */
 export interface SleepCtx { asleep: boolean; until: string; tool: unknown }
 
-/** Realpath'd cwd and CLAUDE_PROJECT_DIR; the roots `asleepAt` checks. */
-export const sleepRoots = (input: HookInput, env: PolicyEnv, fs: PolicyFs): string[] =>
-  [absDir(input.cwd), absDir(env.CLAUDE_PROJECT_DIR)].map((d) => (d ? fs.realpath(d) : null)).filter((d): d is string => !!d);
+/**
+ * The realpath'd root `asleepAt` checks: CLAUDE_PROJECT_DIR when set, else the hook cwd (spec PLAN/09 §2.2 rule 5).
+ * A set project dir wins even when the cwd is elsewhere, so a `cd` into the sleep project can't start sleep rules.
+ */
+export function sleepRoots(input: HookInput, env: PolicyEnv, fs: PolicyFs): string[] {
+  const dir = env.CLAUDE_PROJECT_DIR ? absDir(env.CLAUDE_PROJECT_DIR) : absDir(input.cwd);
+  const real = dir ? fs.realpath(dir) : null;
+  return real ? [real] : [];
+}
 
 /** `decide`'s sleep view: while asleep, the snapshot's main row is the sleep main row. No I/O without a sleep window. */
 export function sleepView(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, now: Date) {

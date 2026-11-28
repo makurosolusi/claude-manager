@@ -16,9 +16,9 @@ import {
 } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
+import { SLEEP_KEEP, SLEEP_SESSION_RE } from "./policy.sleep.constants.ts";
 
-/** Newest sleeps kept by `pruneSleeps`. */
-export const SLEEP_KEEP = 5;
+export { SLEEP_KEEP, SLEEP_SESSION_RE } from "./policy.sleep.constants.ts";
 /** One appended message is cut at this many bytes. */
 export const REPORT_MESSAGE_MAX = 64 * 1024;
 /** A session report stops growing at this size (a short cap marker may overshoot it). */
@@ -27,8 +27,6 @@ export const REPORT_SESSION_MAX = 1024 * 1024;
 export const REPORT_READ_MAX = 256 * 1024;
 
 const [FILE_MODE, DIR_MODE] = [0o600, 0o700];
-/** Shape of a session id accepted as a report file name. */
-export const SLEEP_SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const STAMP_RE = /^[A-Za-z0-9_-]+$/;
 const MSG_MARKER = "\n[message truncated]\n";
 const CAP_MARKER = "\n[session report cap reached; further messages dropped]\n";
@@ -133,7 +131,7 @@ export function writeState(sinceIso: string, sessionId: string, state: SleepStat
   }
 }
 
-/** Session reports of one sleep with their sizes; empty when the sleep has none. */
+/** Session reports of one sleep with their sizes, newest first (mtime, then id); empty when the sleep has none. */
 export function listReports(sinceIso: string): { sessionId: string; bytes: number }[] {
   const dir = dirOf(sinceIso);
   let names: string[];
@@ -145,8 +143,9 @@ export function listReports(sinceIso: string): { sessionId: string; bytes: numbe
   }
   return names
     .filter((n) => n.endsWith(".md") && SLEEP_SESSION_RE.test(n.slice(0, -3)))
-    .sort()
-    .map((n) => ({ sessionId: n.slice(0, -3), bytes: statSync(join(dir, n)).size }));
+    .map((n) => ({ sessionId: n.slice(0, -3), st: statSync(join(dir, n)) }))
+    .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs || (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0))
+    .map(({ sessionId, st }) => ({ sessionId, bytes: st.size }));
 }
 
 /** Reads at most `maxBytes` (never above REPORT_READ_MAX) of a session report; "" when missing. */

@@ -19,7 +19,8 @@ import { policySnapshotPath } from "./policy.paths.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
-import { assertPolicy, clearSleep, conflict, setSleep } from "./policy.service.ts";
+import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, setSleep } from "./policy.service.ts";
+import { pruneSleeps } from "./sleep.store.ts";
 import type { PolicyRow, PolicySnapshot } from "./policy.types.ts";
 
 /** One planned settings change in one file (§5 `SettingsChange`). */
@@ -148,7 +149,7 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
 
 /** What `applyPolicy` would write for `next`; writes nothing. */
 export async function previewPolicy(next: Config, opts: PolicyWriteOpts = {}): Promise<PolicyPlan> {
-  return (await planChange(next, await loadManifest(), await readText(configPath()), opts)).plan;
+  return (await planChange(finalizeExpiredSleep(next, new Date()), await loadManifest(), await readText(configPath()), opts)).plan;
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -180,14 +181,15 @@ async function rollback(err: unknown, before: Map<string, string | undefined>): 
  * (it covers the target settings file, so it needs the plan), then write snapshot → settings → config → manifest.
  * Any failure restores the snapshot, settings and config bytes; the manifest is written last, atomically.
  */
-export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expectedEtag?: string } = {}): Promise<PolicyApplyResult> {
+export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expectedEtag?: string; now?: Date } = {}): Promise<PolicyApplyResult> {
   return withConfigLock(async () => {
     const cfgPath = configPath();
     const configText = await readText(cfgPath);
     const config = await loadConfig();
     const manifest = await loadManifest();
     const stateEtag = await currentEtag(config, manifest, configText);
-    const next = await build(config, structuredClone(manifest));
+    // Every write ends an expired sleep first, so it is never compiled back into a footprint (denyInsteadOfPrompting).
+    const next = finalizeExpiredSleep(await build(config, structuredClone(manifest)), opts.now ?? new Date());
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;
@@ -240,13 +242,22 @@ function gitRootOf(dir: string): string {
 export interface SleepOnInput { until?: string; maxContinues?: number; projectDir: string }
 type SleepWriteOpts = PolicyWriteOpts & { expectedEtag?: string; now?: Date; /** test-only override */ managed?: string[] };
 
-/** Starts sleep mode through `applyPolicy` (lock, etag, rollback): preconditions 409, bad input 400. */
-export function sleepOn(input: SleepOnInput, opts: SleepWriteOpts = {}): Promise<PolicyApplyResult> {
+/**
+ * Starts sleep mode through `applyPolicy` (lock, etag, rollback): preconditions 409, bad input 400. Then prunes old
+ * sleep reports to SLEEP_KEEP; a prune failure is a stderr warning, never a failed sleep.
+ */
+export async function sleepOn(input: SleepOnInput, opts: SleepWriteOpts = {}): Promise<PolicyApplyResult> {
   const now = opts.now ?? new Date();
-  return applyPolicy(async (config, manifest) => {
+  const result = await applyPolicy(async (config, manifest) => {
     if (config.policy?.enabled) await assertEnforced(config, manifest, opts.managed ?? managedSettingsPaths());
     return setSleep(config, { ...input, projectDir: gitRootOf(input.projectDir) }, now);
-  }, opts);
+  }, { ...opts, now });
+  try {
+    pruneSleeps();
+  } catch (err) {
+    process.stderr.write(`claude-manager: warning: sleep is on, but pruning old sleep reports failed: ${message(err)}\n`);
+  }
+  return result;
 }
 
 /** Ends sleep mode (also after `until`) through `applyPolicy`; 409 when no sleep is set. */
@@ -255,5 +266,5 @@ export function sleepOff(opts: SleepWriteOpts = {}): Promise<PolicyApplyResult> 
   return applyPolicy((config) => {
     if (!config.policy?.sleep) conflict('sleep mode is not on. Start it with "claude-manager sleep on"');
     return clearSleep(config, "off", now);
-  }, opts);
+  }, { ...opts, now });
 }

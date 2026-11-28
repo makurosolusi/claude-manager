@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   REPORT_MESSAGE_MAX,
@@ -83,11 +83,21 @@ describe("sleep.store", () => {
     appendReport(SINCE, "a", "aa");
     writeState(SINCE, "a", { count: 1, lastHash: null });
     const list = listReports(SINCE);
-    expect(list.map((r) => r.sessionId)).toEqual(["a", "b"]);
+    expect(list.map((r) => r.sessionId).sort()).toEqual(["a", "b"]);
     expect(list[0]!.bytes).toBe(statSync(join(sleepDir(SINCE), "a.md")).size);
     expect(readReport(SINCE, "a", 5)).toHaveLength(5);
     for (let i = 0; i < 6; i++) appendReport(SINCE, "long", "z".repeat(REPORT_MESSAGE_MAX));
     expect(Buffer.byteLength(readReport(SINCE, "long", 10 * REPORT_READ_MAX))).toBe(REPORT_READ_MAX);
+  });
+
+  test("listReports is newest first by mtime, then by id", () => {
+    for (const id of ["old", "b", "a", "new"]) appendReport(SINCE, id, id);
+    const at = (id: string, sec: number) => utimesSync(join(sleepDir(SINCE), `${id}.md`), sec, sec);
+    at("old", 1_000);
+    at("a", 2_000);
+    at("b", 2_000);
+    at("new", 3_000);
+    expect(listReports(SINCE).map((r) => r.sessionId)).toEqual(["new", "a", "b", "old"]);
   });
 
   test("reading a missing session or sleep returns empty", () => {

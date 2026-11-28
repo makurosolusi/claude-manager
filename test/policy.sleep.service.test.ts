@@ -246,7 +246,7 @@ describe("sleepOn / sleepOff", () => {
     const snap = json(policySnapshotPath());
     expect(snap.sleep).toMatchObject({ projectDir: dir, maxContinues: 3, mainRow: SLEEP_MAIN_ROW.balanced });
     await applyPolicy(strict); // preset change keeps the sleep
-    expect(json(policySnapshotPath()).sleep.mainRow).toEqual(SLEEP_MAIN_ROW.strict);
+    expect(json(policySnapshotPath()).sleep.mainRow).toEqual({ ...SLEEP_MAIN_ROW.strict, test: "default" });
     await sleepOff(NO_MANAGED);
     expect(json(policySnapshotPath()).sleep).toBeUndefined();
   });

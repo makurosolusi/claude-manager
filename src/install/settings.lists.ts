@@ -10,9 +10,6 @@ import {
 } from "./settings.hooks.ts";
 import { type FileOp, parseSettings, readText, resolveTarget } from "./install.target.ts";
 
-// Re-exported for policy.apply.ts, policy.hook.ts and policy.api.ts until they import from settings.hooks.ts.
-export type { HookGroup };
-
 /** What the policy wants in the settings file. */
 export interface PolicyDesired {
   entries: PolicyEntry[];
