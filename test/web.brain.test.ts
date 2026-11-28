@@ -171,7 +171,7 @@ describe("session rail and header", () => {
   const header = (over: Record<string, unknown> = {}) =>
     renderToStaticMarkup(createElement(SessionHeader, {
       manager: { id: "m1", cwd: "/a/b", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null, createdAt: "t", lastEventAt: null, pid: 1, exit: null, restarts: [] },
-      costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onCheckpoint: noop, ...over,
+      costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onCheckpoint: noop, onMode: noop, ...over,
     }));
 
   test("Checkpoint now is enabled; it is disabled only while a checkpoint is in flight", () => {

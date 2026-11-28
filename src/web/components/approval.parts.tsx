@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Check, Lock } from "lucide-react";
+import { Check, Lock, SquareTerminal } from "lucide-react";
+import type { Approval } from "../../host/approvals.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
+import { whoAnswered } from "@/lib/approval.summary.ts";
+import { cn } from "@/lib/cn.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import { ManagersApiError } from "@/lib/managers.client.ts";
 import { fmtDuration } from "@/lib/format.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
@@ -18,6 +25,46 @@ export function ReadOnlyHint() {
       <Lock aria-hidden className="size-3.5 shrink-0" />
       Read-only: answer from the terminal with <code className="font-mono">{RUN_HINT}</code>.
     </p>
+  );
+}
+
+/** Mirrors BY_TERMINAL in host/approvals.ts (a server module, kept out of the browser bundle). */
+const BY_TERMINAL = "terminal";
+
+/** "Allowed from Laptop", or "Answered in the terminal" for a prompt the TUI answered (its outcome is unknown). */
+export const settledText = (a: Pick<Approval, "status" | "by">, names: Record<string, string>): string =>
+  a.by === BY_TERMINAL ? "Answered in the terminal" : `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, names)}`;
+
+/** DOM id of a chat message row (manager.chat.list.tsx), the target of the plan link. */
+export const messageAnchor = (id: string): string => `msg-${id}`;
+
+/** "Plan ready — review the plan above in the chat", with the middle part scrolling to the message that holds the plan. */
+export function PlanLink({ planId }: { planId: string }) {
+  const go = () => document.getElementById(messageAnchor(planId))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  return (
+    <p className="text-sm">
+      Plan ready —{" "}
+      <button type="button" onClick={go} className="min-h-11 rounded-sm font-medium underline underline-offset-4 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-0">
+        review the plan above
+      </button>{" "}
+      in the chat
+    </p>
+  );
+}
+
+/** A prompt waiting in a terminal manager's TUI: answered only there, so the card opens the terminal instead of Allow/Deny. */
+export function TerminalWaitCard({ approval, compact }: { approval: Approval; compact: boolean }) {
+  return (
+    <article aria-label={`${approval.tool} waiting in terminal`} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
+      <header className="flex flex-wrap items-center gap-2">
+        <ToneBadge tone="warning" icon={SquareTerminal}>{approval.tool}</ToneBadge>
+        <span className="text-sm font-medium text-foreground">Waiting in terminal</span>
+        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} /></span>
+      </header>
+      <a href={hashHref(`/managers/${encodeURIComponent(approval.managerId)}`)} className={cn(buttonVariants({ size: "sm" }), "min-h-11 sm:min-h-8 sm:self-start")}>
+        Open terminal
+      </a>
+    </article>
   );
 }
 

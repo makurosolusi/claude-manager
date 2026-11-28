@@ -4,6 +4,7 @@ import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
 import { continueAs, type ContinueMode } from "@/lib/health.action.ts";
 import { fetchTranscript, interrupt, ManagersApiError, pin, recover, sendMessage, stop } from "@/lib/managers.client.ts";
+import { setMode, type Mode } from "@/lib/managers.term.ts";
 
 /** A message sent from this tab, shown with "sending…" until the host replays it (same uuid) to every client. */
 export interface PendingSend {
@@ -32,6 +33,8 @@ export interface SessionActions {
   loadEarlier: () => void;
   /** "Checkpoint now": asks the host to update the project brain from this session. */
   checkpoint: () => void;
+  /** Restarts the manager in chat or terminal mode; the status frame then switches the view. */
+  mode: (mode: Mode) => void;
 }
 
 /** How long the "Queued" note stays up, in ms. */
@@ -108,6 +111,7 @@ export function useSessionActions(id: string) {
         setNote(checkpointNote(r as CheckpointResult));
         setTimeout(() => setNote(null), NOTE_MS);
       }),
+    mode: (mode) => void run("mode", () => setMode(id, mode)),
   };
   return { pending, busy, error, note, clearError: () => setError(null), earlier, actions };
 }

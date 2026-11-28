@@ -1,6 +1,5 @@
 import { CircleAlert, Info, TriangleAlert } from "lucide-react";
 import type { HealthItem } from "../../server/managers.types.ts";
-import { NEXT_RELEASE_NOTE } from "@/components/manager.session.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
@@ -12,7 +11,10 @@ const SEVERITY = {
   error: { tone: "danger", icon: CircleAlert },
 } as const;
 
-/** The one control a warning gets: a host call, a dashboard link, a CLI hint, or a disabled button for later work. */
+/** Verbs `runHealthAction` runs; any other warning without a link shows its message only. */
+const HOST_VERBS = ["recover", "continue", "checkpoint"];
+
+/** The one control a warning gets: a host call, a dashboard link, or a CLI hint. */
 function PrimaryAction({ item, readOnly, busy, handlers }: { item: HealthItem; readOnly: boolean; busy: boolean; handlers: HealthHandlers }) {
   const a = item.primaryAction;
   if (item.link && "cli" in item.link) {
@@ -25,11 +27,8 @@ function PrimaryAction({ item, readOnly, busy, handlers }: { item: HealthItem; r
       </a>
     );
   }
-  if (readOnly) return null;
-  if (a.verb === "recover" || a.verb === "continue") {
-    return <Button size="sm" variant="outline" disabled={busy} onClick={() => runHealthAction(a, handlers)} className="max-sm:min-h-11">{a.label}</Button>;
-  }
-  return <Button size="sm" variant="outline" disabled title={NEXT_RELEASE_NOTE} className="max-sm:min-h-11">{a.label} · {NEXT_RELEASE_NOTE}</Button>;
+  if (readOnly || !HOST_VERBS.includes(a.verb)) return null;
+  return <Button size="sm" variant="outline" disabled={busy} onClick={() => runHealthAction(a, handlers)} className="max-sm:min-h-11">{a.label}</Button>;
 }
 
 interface Props {

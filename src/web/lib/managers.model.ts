@@ -1,7 +1,5 @@
-import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
-import type { Approval } from "../../host/approvals.ts";
 import type { ToolUse, UiEvent } from "../../host/chat.events.ts";
-import type { PolicyRequest } from "../../policy/policy.types.ts";
+import { applyLifecycle, applyTurnEnd } from "./managers.turn.ts";
 
 /** Most chat messages (and their tool calls) kept client-side; older ones are dropped, the transcript API has them. */
 export const HISTORY_MAX = 500;
@@ -122,14 +120,6 @@ function applySystem(s: ChatState, ev: WireEvent): ChatState {
   return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system" }] });
 }
 
-/** `queued`/`started` opens an owner turn; any other state (`completed`, `cancelled`) closes it. The turn flag is left to `turn_end`. */
-function applyLifecycle(s: ChatState, ev: Extract<UiEvent, { type: "lifecycle" }>): ChatState {
-  const open = ev.state === "queued" || ev.state === "started";
-  const has = s.pending.includes(ev.commandUuid);
-  if (open === has || !ev.commandUuid) return s;
-  return { ...s, pending: open ? [...s.pending, ev.commandUuid] : s.pending.filter((u) => u !== ev.commandUuid) };
-}
-
 /** Applies one event to the chat view; returns the same object for a duplicate or an event the view ignores. */
 export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
   if (isDuplicate(state, ev)) return state;
@@ -144,11 +134,7 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `Blocked by policy: ${ev.tool}`, toolIds: [] }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max } };
     case "lifecycle": return applyLifecycle(s, ev);
-    case "turn_end": {
-      const pending = s.pending.filter((u) => u !== ev.userMessageUuid);
-      const turn = pending.length ? "running" : "idle";
-      return cap(mark({ ...s, turn, pending, retry: null, costUsd: ev.costUsd, contextPct: ev.contextPct ?? s.contextPct, streaming: {} }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
-    }
+    case "turn_end": return cap(mark(applyTurnEnd(s, ev), ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
     default: return applySystem(s, ev); // system rows; meta, worker are ignored
   }
 }
@@ -163,59 +149,5 @@ const isUiEvent = (v: unknown): v is WireEvent => typeof v === "object" && v !==
 export const applyEvents = (state: ChatState, events: readonly unknown[]): ChatState =>
   events.reduce<ChatState>((s, ev) => (isUiEvent(ev) ? applyEvent(s, ev) : s), state);
 
-export type Tone = "ok" | "info" | "warn" | "bad" | "muted";
-export interface Badge {
-  label: string;
-  tone: Tone;
-  /** Why it ended, for crashed and crash-loop. */
-  reason?: string;
-}
-
-const CRASH: Partial<Record<ExitReason, string>> = { crash: "crashed", "crash-loop": "crash-loop", "crash-unsafe": "crashed", "startup-failed": "crashed" };
-
-/** Status label and tone for a manager row: working, needs_you, idle, suspended, exited, crashed or crash-loop. */
-export function managerBadge(m: Pick<ManagerRecord, "status" | "exit">): Badge {
-  switch (m.status) {
-    case "working": return { label: "working", tone: "info" };
-    case "starting": return { label: "starting", tone: "info" };
-    case "needs_you": return { label: "needs_you", tone: "warn" };
-    case "waiting": return { label: "idle", tone: "ok" };
-    case "stuck": return { label: "stuck", tone: "warn" };
-    case "suspended": return { label: "suspended", tone: "muted" };
-    case "exited": {
-      const crash = m.exit ? CRASH[m.exit.reason] : undefined;
-      if (!crash) return { label: "exited", tone: "muted" };
-      return { label: crash, tone: "bad", reason: m.exit?.detail ?? m.exit?.reason };
-    }
-  }
-}
-
-export interface InboxItem {
-  kind: "approval" | "policy" | "manager";
-  id: string;
-  managerId: string | null;
-  title: string;
-  createdAt: string;
-  /** The one button the card shows. */
-  action: { verb: "review" | "open"; label: string };
-}
-
-/** Everything waiting for the owner, oldest first: pending approvals, pending policy requests, and needs_you managers with neither. */
-export function needsYou(approvals: readonly Approval[], policyRequests: readonly PolicyRequest[], managers: readonly ManagerRecord[]): InboxItem[] {
-  const withApproval = new Set<string>();
-  const items: InboxItem[] = [];
-  for (const a of approvals) {
-    if (a.status !== "pending") continue;
-    withApproval.add(a.managerId);
-    items.push({ kind: "approval", id: a.id, managerId: a.managerId, title: `${a.tool} wants approval`, createdAt: a.createdAt, action: { verb: "review", label: "Review" } });
-  }
-  for (const r of policyRequests) {
-    if (r.status !== "pending") continue;
-    items.push({ kind: "policy", id: r.id, managerId: r.managerId ?? null, title: r.reasons.at(-1) ?? "Policy change requested", createdAt: r.createdAt, action: { verb: "review", label: "Review" } });
-  }
-  for (const m of managers) {
-    if (m.status !== "needs_you" || withApproval.has(m.id)) continue;
-    items.push({ kind: "manager", id: m.id, managerId: m.id, title: "Needs your attention", createdAt: m.lastEventAt ?? m.createdAt, action: { verb: "open", label: "Open" } });
-  }
-  return items.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-}
+// Badges and the inbox live in managers.inbox.ts; re-exported so existing imports keep working.
+export { managerBadge, needsYou, type Badge, type InboxItem, type Tone } from "./managers.inbox.ts";
