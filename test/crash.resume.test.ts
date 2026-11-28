@@ -6,17 +6,18 @@ import { Approvals } from "../src/host/approvals.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import { CrashResumer } from "../src/host/crash.resume.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
-import { ManagerRegistry } from "../src/host/manager.registry.ts";
+import { ManagerRegistry, NOTE_MAX_CHARS } from "../src/host/manager.registry.ts";
 import { useTempHome } from "./test.home.ts";
 
 // The automatic crash resume (PLAN/10 §7.3) over a real registry and fake claude, with timers fired by hand.
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
-const home = useTempHome();
 const regs: ManagerRegistry[] = [];
+// Before useTempHome: afterEach hooks run in registration order, so children stop while this test's HOME exists.
 afterEach(async () => {
   await Promise.all(regs.splice(0).map((r) => r.stopAll()));
 });
+const home = useTempHome();
 
 interface Timer { fn: () => void; ms: number; live: boolean }
 
@@ -161,6 +162,65 @@ describe("automatic crash resume", () => {
     await s.exits(1);
     expect(s.rec(m.id).exit?.reason).toBe("crash");
     expect(s.timers).toEqual([]);
+  }, 20_000);
+});
+
+/** A fixture that inits and starts the turn, then keeps it open until the child is killed. */
+function openTurnFixture(): string {
+  const head = readFileSync(join(import.meta.dir, "fixtures", "stream-json", "crash.jsonl"), "utf8").split("\n").slice(0, 4);
+  const path = join(home.home, "open-turn.jsonl");
+  writeFileSync(path, head.join("\n"));
+  return path;
+}
+
+describe("pending notes", () => {
+  test("a crash note is appended to a queued owner note; the resume's turn carries both", async () => {
+    const s = setup({ fixture: openTurnFixture() });
+    const m = await s.reg.start({ cwd: project(), prompt: "delegate" });
+    await s.until(() => s.children[0]?.ring.snapshot().some((e) => e.type === "meta"), "init"); // a kill before init is startup-failed
+    const owner = "[claude-manager] The owner stopped worker coder (a1). Don't restart it.";
+    await s.reg.workerControl(m.id)!.note(owner);
+    expect(s.rec(m.id).note).toBe(owner); // queued: the turn is still running
+    process.kill(s.children[0]!.pid, "SIGKILL");
+    await s.exits(1);
+    const note = s.rec(m.id).note!;
+    expect(note).toStartWith(`${owner}\n\n[claude-manager] You were restarted after a crash at `);
+    s.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
+    s.fire();
+    await s.until(() => s.sent.length === 2, "the note's turn");
+    expect(s.sent[1]).toBe(note);
+  }, 20_000);
+
+  test("notes are capped at NOTE_MAX_CHARS, keeping the newest", async () => {
+    const s = setup({ fixture: "multi-turn" });
+    const m = await s.reg.start({ cwd: project() });
+    const exit = s.rec(m.id).exit;
+    s.reg.recordExit(m.id, { exit, note: "x".repeat(NOTE_MAX_CHARS) });
+    const rec = s.reg.recordExit(m.id, { exit, note: "newest" });
+    expect(rec.note!.length).toBe(NOTE_MAX_CHARS);
+    expect(rec.note).toEndWith("x\n\nnewest");
+  }, 20_000);
+});
+
+describe("after dispose", () => {
+  test("a late fire sends nothing and a later exit is neither classified nor pushed", async () => {
+    const s = setup();
+    const cwd = project();
+    const m = await s.reg.start({ cwd, prompt: "write a long essay" });
+    await s.exits(1);
+    const [t] = s.live();
+    s.resumer.dispose();
+    expect(s.live()).toEqual([]);
+    t!.fn(); // a timer callback that slipped past clear
+    await Bun.sleep(50);
+    expect(s.sent).toHaveLength(1);
+    expect(s.children).toHaveLength(1);
+    const b = await s.reg.start({ cwd, separate: true, prompt: "write a long essay" });
+    await s.until(() => s.rec(b.id).exit, "second exit");
+    await Bun.sleep(50);
+    expect(s.pushed).toHaveLength(1);
+    expect(s.rec(b.id).restarts).toEqual([]);
+    expect(s.rec(m.id).restarts).toHaveLength(1);
   }, 20_000);
 });
 

@@ -1,7 +1,31 @@
-// Helpers of the chat child: stdout line splitting, exit classification, group signals and timeouts.
+import type { Subprocess } from "bun";
+
+// Helpers of the chat child: spawning, subscriber fan-out, stdout line splitting, exit classification, group signals
+// and timeouts.
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
+
+/** Starts the child with piped stdio in its own process group; a spawn failure throws with the binary and cwd. */
+export function spawnChild(cmd: string[], cwd: string, env: Record<string, string | undefined>): Subprocess<"pipe", "pipe", "pipe"> {
+  try {
+    // detached: its own process group, so a stop reaches the tools it started, and the host's terminal signals don't.
+    return Bun.spawn(cmd, { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: true });
+  } catch (err) {
+    throw new Error(`chat: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}`);
+  }
+}
+
+/** Calls every subscriber; one that throws is logged and the rest still run. */
+export function emit<A extends unknown[]>(cbs: Set<(...a: A) => void>, ...args: A): void {
+  for (const cb of cbs) {
+    try {
+      cb(...args);
+    } catch (err) {
+      console.error(`chat: a subscriber threw: ${msg(err)}`);
+    }
+  }
+}
 
 /**
  * Sends `sig` to the process group `pid` leads (chat children spawn detached, so their tool subprocesses share it),
@@ -39,6 +63,14 @@ export const MISSING_TRANSCRIPT_MARKER = "No conversation found with session ID:
 export const BG_SESSION_MARKER = "running in the background (";
 
 export type ExitReason = "ok" | "missing-transcript" | "bg-session" | "crash" | "stopped" | "interrupted";
+
+/** How a chat child ended. `code` is null when a signal ended it. */
+export interface Exit {
+  code: number | null;
+  signal: string | null;
+  reason: ExitReason;
+  stderrTail: string;
+}
 
 /** Classifies an exit. Stderr markers win over our own stop, which wins over an interrupt signal. Pure. */
 export function classifyExit(code: number | null, stderrTail: string, f: { stopping: boolean; interruptSignalled: boolean }): ExitReason {

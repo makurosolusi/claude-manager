@@ -46,6 +46,8 @@ export class CrashResumer {
   private readonly pending = new Map<string, unknown>();
   private readonly now: () => number;
   private readonly timers: ResumeTimers;
+  /** Set by `dispose`: the children stopping at host shutdown are neither classified nor resumed. */
+  private disposed = false;
 
   constructor(private readonly d: ResumerDeps) {
     this.now = d.now ?? Date.now;
@@ -54,8 +56,9 @@ export class CrashResumer {
     d.registry.onResumeCancel((id) => this.cancel(id));
   }
 
-  /** Clears every pending timer (host shutdown). */
+  /** Clears every pending timer and ignores later exits and fires (host shutdown). */
   dispose(): void {
+    this.disposed = true;
     for (const h of this.pending.values()) this.timers.clear(h);
     this.pending.clear();
   }
@@ -63,7 +66,7 @@ export class CrashResumer {
   private onExit(m: ManagerRecord, exit: Exit, info: ExitInfo): void {
     const reg = this.d.registry;
     const base = m.exit;
-    if (!base || base.reason === "owner" || base.reason === "reaped") return;
+    if (this.disposed || !base || base.reason === "owner" || base.reason === "reaped") return;
     const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent };
     let reason = classify(exit, { ...facts, ...ringFacts(info.ring.snapshot()) });
     if (reason === "owner") return void reg.recordExit(m.id, { exit: { ...base, reason }, status: "suspended" });
@@ -97,7 +100,7 @@ export class CrashResumer {
     this.pending.delete(id);
     const reg = this.d.registry;
     const rec = reg.list().find((m) => m.id === id);
-    if (!rec || !rec.pinned || rec.pid !== null || rec.exit?.at !== exitAt) return;
+    if (this.disposed || !rec || !rec.pinned || rec.pid !== null || rec.exit?.at !== exitAt) return;
     this.d.log(`manager ${id}: resuming automatically after a crash (${rec.restarts.length}/${this.d.settings.crashMaxResumes})`);
     void reg.sendNote(id, crypto.randomUUID())
       .catch((err: unknown) => this.d.log(`manager ${id}: automatic resume failed: ${msg(err)}`))

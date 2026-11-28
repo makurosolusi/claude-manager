@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import * as store from "../src/brain/brain.store.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import type { Approval } from "../src/host/approvals.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
+import { ChatProcess } from "../src/host/chat.process.ts";
 import { HOST_RESTART_NOTE } from "../src/host/crash.recovery.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
 import { hostCall, hostSubscribe, pingHost } from "../src/host/host.client.ts";
@@ -12,13 +14,13 @@ import { writeOwned } from "../src/host/host.owned.ts";
 import { hostSockPath, hostStatePath } from "../src/host/host.paths.ts";
 import { flushState, loadState, saveState } from "../src/host/host.state.ts";
 import type { HostEvent, HostResult, ManagerRecord } from "../src/host/host.types.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
 import { vaultDir } from "../src/host/vault.ts";
 import { useTempHome } from "./test.home.ts";
 
 // End to end: the real daemon, socket and registry, with test/fixtures/fake-claude.ts as `claude`.
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
-const home = useTempHome();
 let daemon: DaemonHandle | undefined;
 const unsubs: (() => void)[] = [];
 const savedFixture = process.env.FAKE_CLAUDE_FIXTURE;
@@ -27,6 +29,8 @@ beforeEach(() => {
   // No manifest and no config here on purpose: a fresh install must not add host-wide warnings to every manager.
   process.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
 });
+// Registered before useTempHome: bun runs afterEach hooks in registration order, so the daemon stops (its exit
+// records, state flush, vault copies) while HOME still points at this test's dir, not after it was deleted.
 afterEach(async () => {
   for (const u of unsubs.splice(0)) u();
   await daemon?.shutdown("test");
@@ -34,6 +38,7 @@ afterEach(async () => {
   if (savedFixture === undefined) delete process.env.FAKE_CLAUDE_FIXTURE;
   else process.env.FAKE_CLAUDE_FIXTURE = savedFixture;
 });
+const home = useTempHome();
 
 const boot = async () =>
   (daemon = await startManagerHost({
@@ -42,7 +47,8 @@ const boot = async () =>
     registry: { claudeBin: ["bun", FAKE], timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, interruptAckMs: 500 } },
   }));
 
-async function until<T>(get: () => T | undefined | false, what: string, ms = 5000): Promise<T> {
+/** Polls `get` until it holds. The deadline only names what never came; the 20 s test timeout is the real bound. */
+async function until<T>(get: () => T | undefined | false, what: string, ms = 15_000): Promise<T> {
   for (const deadline = Date.now() + ms; ; await Bun.sleep(10)) {
     const v = get();
     if (v !== undefined && v !== false) return v;
@@ -197,5 +203,56 @@ describe("host end to end", () => {
     expect(loadState().managers[0]).toMatchObject({ id: m.id, status: "suspended", pid: null, exit: { reason: "owner" } });
     expect(existsSync(hostSockPath())).toBe(false);
     expect(() => process.kill(pid, 0)).toThrow();
+  }, 20_000);
+});
+
+describe("host boot and shutdown ordering", () => {
+  /** test-only: the daemon with a spawn tap recording every turn written to a child. */
+  const bootWith = (o: Parameters<typeof startManagerHost>[0] = {}) => {
+    const sent: string[] = [];
+    const spawn = (cmd: string[], opts: Parameters<typeof ChatProcess.spawn>[1]) => {
+      const child = ChatProcess.spawn(cmd, opts);
+      const write = child.send.bind(child);
+      child.send = (text, uuid) => (sent.push(text), write(text, uuid));
+      return child;
+    };
+    return startManagerHost({
+      settings: { ...MANAGERS_DEFAULTS, approvalTimeoutMin: 0 },
+      claudeVersion: async () => MIN_CLAUDE,
+      registry: { claudeBin: ["bun", FAKE], timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, interruptAckMs: 500 }, spawn },
+      ...o,
+    }).then((d) => ((daemon = d), sent));
+  };
+
+  test("the first start after boot sees the install manifest: hooks inject, the summary is not prepended too", async () => {
+    const cwd = project();
+    const key = projectKeyOf(cwd);
+    const empty = store.readBrain(key);
+    store.writeBrain(key, { seq: 1, sections: { ...empty.sections, goal: [{ id: "b1", text: "Ship v0.6.1", src: "owner", at: new Date().toISOString() }] } }, empty.etag);
+    const installs = [{ scope: "user", hooks: [{ event: "SessionStart", group: {} }], settingsPath: join(home.claude, "settings.json") }] as never;
+    // A slow manifest read: before the fix the socket opened first, so this start saw no hooks and prepended the summary.
+    const sent = await bootWith({ loadInstalls: async () => (await Bun.sleep(200), installs) });
+    const m = await hostCall<ManagerRecord>({ verb: "start", args: { cwd, prompt: "hello" } });
+    expect(m.brainKey).toBe(key);
+    await until(() => sent.length > 0, "first turn");
+    expect(sent[0]).toBe("hello");
+  }, 20_000);
+
+  test("children stopped at shutdown start no exit checkpoint", async () => {
+    let summarized = 0;
+    const summarize = async () => (summarized++, { ops: [], costUsd: 0, model: "haiku" });
+    await bootWith({ brain: { summarize, queueFile: join(home.home, "q.jsonl") } });
+    const m = await start();
+    const transcript = join(home.claude, "projects", m.projectKey, `${m.id}.jsonl`);
+    mkdirSync(join(transcript, ".."), { recursive: true });
+    writeFileSync(transcript, `${JSON.stringify({ type: "user", uuid: "t1", message: { content: "hello" } })}\n`);
+    const sub = await subscribe(m.id);
+    await send(m.id, "u-1");
+    await sub.turnEnd("u-1");
+    for (const end = Date.now() + 15_000; !(await list())[0]!.transcriptPath; await Bun.sleep(20)) if (Date.now() > end) throw new Error("no transcript path");
+    await daemon!.shutdown("test");
+    daemon = undefined;
+    await Bun.sleep(100);
+    expect(summarized).toBe(0);
   }, 20_000);
 });

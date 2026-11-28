@@ -1,8 +1,11 @@
 import type { Subprocess } from "bun";
+import { ControlChannel } from "./chat.control.ts";
 import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
-import { classifyExit, createLineSplitter, signalGroup, within, type ExitReason } from "./chat.lines.ts";
+import { classifyExit, createLineSplitter, emit, signalGroup, spawnChild, within, type Exit } from "./chat.lines.ts";
 import { parsePermissionRequest, permissionResponse, type PermissionRequest, type PermissionResult } from "./chat.permission.ts";
 import { OpenCalls, Ring } from "./chat.ring.ts";
+
+export type { Exit } from "./chat.lines.ts";
 
 /** Stop sequence (spec §5.3): close stdin, then SIGINT, SIGTERM and SIGKILL to the child's group, each after its wait. */
 export const STOP_SIGINT_AFTER_MS = 10_000;
@@ -18,14 +21,6 @@ export const STOP_TASK_ACK_MS = 5_000;
 export const STDERR_TAIL_MAX = 8192;
 /** Max user message (spec §5.3). */
 export const USER_MESSAGE_MAX_BYTES = 32 * 1024;
-
-/** How a chat child ended. `code` is null when a signal ended it. */
-export interface Exit {
-  code: number | null;
-  signal: string | null;
-  reason: ExitReason;
-  stderrTail: string;
-}
 
 export interface ChatTimeouts {
   sigintAfterMs: number;
@@ -44,25 +39,6 @@ export interface ChatSpawnOptions {
 type Json = Record<string, any>;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-function spawnChild(cmd: string[], opts: ChatSpawnOptions): Subprocess<"pipe", "pipe", "pipe"> {
-  try {
-    // detached: its own process group, so a stop reaches the tools it started, and the host's terminal signals don't.
-    return Bun.spawn(cmd, { cwd: opts.cwd, env: opts.env, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: true });
-  } catch (err) {
-    throw new Error(`chat: failed to start ${cmd[0]} in ${opts.cwd}: ${msg(err)}`);
-  }
-}
-
-function emit<A extends unknown[]>(cbs: Set<(...a: A) => void>, ...args: A): void {
-  for (const cb of cbs) {
-    try {
-      cb(...args);
-    } catch (err) {
-      console.error(`chat: a subscriber threw: ${msg(err)}`);
-    }
-  }
-}
-
 /** One `claude -p` stream-json child (spec §5): NDJSON in, UI events out, stdio approvals, interrupt and stop. */
 export class ChatProcess {
   readonly ring = new Ring();
@@ -76,7 +52,7 @@ export class ChatProcess {
   private readonly exitCbs = new Set<(exit: Exit, openCalls: ToolUse[]) => void>();
   private readonly permCbs = new Set<(req: PermissionRequest) => void>();
   private readonly pending = new Map<string, PermissionRequest>();
-  private readonly acks = new Map<string, (response: Json) => void>();
+  private readonly control = new ControlChannel((m) => this.write(m), (p, ms) => this.race(p, ms));
   private capabilities: string[] | null = null;
   private sessionId = "";
   private stdinOpen = true;
@@ -84,7 +60,6 @@ export class ChatProcess {
   private interruptSignalled = false;
   private stopPromise: Promise<Exit> | null = null;
   private stderrTail = "";
-  private seq = 0;
   private result: { exit: Exit; openCalls: ToolUse[] } | null = null;
 
   static spawn(cmd: string[], opts: ChatSpawnOptions): ChatProcess {
@@ -96,7 +71,7 @@ export class ChatProcess {
       sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
       interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, ...opts.timeouts,
     };
-    const proc = (this.proc = spawnChild(cmd, opts));
+    const proc = (this.proc = spawnChild(cmd, opts.cwd, opts.env));
     const drained = Promise.all([this.readStdout(), this.readStderr()]);
     this.exited = (async () => {
       await proc.exited;
@@ -171,13 +146,9 @@ export class ChatProcess {
   async interrupt(): Promise<"ack" | "signal" | "exited"> {
     if (this.result || !this.stdinOpen) return "exited";
     if (!this.capabilities || this.capabilities.includes("interrupt_receipt_v1")) {
-      const id = `cm-interrupt-${++this.seq}`;
-      const acked = new Promise<"ack">((r) => this.acks.set(id, () => r("ack"))); // any reply ends the wait, as before
-      this.write({ type: "control_request", request_id: id, request: { subtype: "interrupt" } });
-      const got = await this.race(acked, this.t.interruptAckMs);
-      this.acks.delete(id);
-      if (got === "ack") return "ack";
+      const got = await this.control.request("interrupt", { subtype: "interrupt" }, this.t.interruptAckMs);
       if (got === "exited") return "exited";
+      if (got !== "timeout") return "ack"; // any reply ends the wait, an error ack too
     }
     this.interruptSignalled = true;
     this.proc.kill("SIGINT");
@@ -191,11 +162,7 @@ export class ChatProcess {
   async stopTask(taskId: string): Promise<"ack"> {
     const fail = (cause: string) => new Error(`chat: stop_task ${taskId} for session ${this.sessionId || "?"} (pid ${this.pid}) failed: ${cause}`);
     if (this.result || !this.stdinOpen) throw fail("the child exited");
-    const id = `cm-stop-task-${++this.seq}`;
-    const acked = new Promise<Json>((r) => this.acks.set(id, r));
-    this.write({ type: "control_request", request_id: id, request: { subtype: "stop_task", task_id: taskId } });
-    const got = await this.race(acked, this.t.stopTaskAckMs);
-    this.acks.delete(id);
+    const got = await this.control.request("stop-task", { subtype: "stop_task", task_id: taskId }, this.t.stopTaskAckMs);
     if (got === "exited") throw fail("the child exited");
     if (got === "timeout") throw fail(`no ack within ${this.t.stopTaskAckMs} ms`);
     if (got.subtype === "error") throw fail(String(got.error ?? "error ack"));
@@ -249,13 +216,7 @@ export class ChatProcess {
       emit(this.permCbs, req);
       return;
     }
-    if (m.type === "control_request" && this.stdinOpen) {
-      // Unhandled control requests get an error so the CLI never waits on us.
-      const error = `claude-manager does not handle control request ${String(m.request?.subtype)}`;
-      this.write({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error } });
-      return;
-    }
-    if (m.type === "control_response") this.acks.get(String(m.response?.request_id))?.(m.response ?? {});
+    if (this.control.handle(m, this.stdinOpen)) return;
     const ev = mapLine(m, this.mapState);
     if (!ev) return;
     if (ev.type === "meta") {
