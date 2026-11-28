@@ -2,21 +2,23 @@ import type { Server, WebSocketHandler } from "bun";
 import { CliError } from "../cli.error.ts";
 import { boundUrls, checkAccess, isLoopbackBind, type Access } from "./access.guard.ts";
 import { deviceOf } from "./devices.store.ts";
+import type { WsData } from "./managers.ws.ts";
 
-type Fetch = (req: Request, server: Server<unknown>) => Response | Promise<Response>;
+/** A fetch handler; `undefined` only after a WebSocket upgrade. */
+type Fetch<R = Response | Promise<Response>> = (req: Request, server: Server<unknown>) => R;
 
 export interface ServeOpts {
   hostname: string;
   port: number;
-  fetch: Fetch;
+  fetch: Fetch<Response | undefined | Promise<Response>>;
   routes?: Record<string, Bun.HTMLBundle | Response>;
-  websocket?: WebSocketHandler<unknown>;
+  websocket: WebSocketHandler<WsData>;
 }
 
 /** Bun.serve with the dashboard's fixed options; a busy port becomes a CliError. */
 export function serveDashboard(opts: ServeOpts) {
   try {
-    return Bun.serve({
+    return Bun.serve<WsData>({
       hostname: opts.hostname,
       port: opts.port,
       // Bun defaults to dev mode unless NODE_ENV=production, which injects the HMR client and error overlay.
@@ -26,7 +28,7 @@ export function serveDashboard(opts: ServeOpts) {
       reusePort: false,
       routes: opts.routes ?? {},
       fetch: opts.fetch,
-      ...(opts.websocket ? { websocket: opts.websocket } : {}),
+      websocket: opts.websocket,
     });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") throw new CliError(`port ${opts.port} is in use; try --port <n>`);
@@ -35,7 +37,7 @@ export function serveDashboard(opts: ServeOpts) {
 }
 
 /** Puts the access gate (Host allowlist, paired device) in front of `inner`. Static `routes` (the SPA shell) bypass it by design. */
-export function gatedFetch(inner: Fetch, access: Access): Fetch {
+export function gatedFetch<R>(inner: Fetch<R>, access: Access): Fetch<R | Response> {
   return (req, server) => {
     const ip = server.requestIP(req)?.address ?? "";
     return checkAccess(req, ip, access, (r) => deviceOf(r) !== null) ?? inner(req, server);

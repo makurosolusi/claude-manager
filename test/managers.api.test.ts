@@ -1,0 +1,254 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import type { Server } from "bun";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import { openDb } from "../src/db/db.schema.ts";
+import { writeOwned } from "../src/host/host.owned.ts";
+import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { allowlists } from "../src/server/access.guard.ts";
+import { handleRequest } from "../src/server/dashboard.api.ts";
+import { gatedFetch } from "../src/server/dashboard.serve.ts";
+import { resetAgentsCache } from "../src/server/managers.service.ts";
+import type { WriteSession } from "../src/server/write.guard.ts";
+import { useTempHome } from "./test.home.ts";
+
+const home = useTempHome();
+// test-only values
+const PORT = 5757;
+const HOST = `127.0.0.1:${PORT}`;
+const TOKEN = "t".repeat(64);
+const ID = "4b0cf840-1111-4222-8333-444455556666";
+const OTHER = "5c1df951-2222-4333-8444-555566667777";
+const UUID = "6d2e0a62-3333-4444-8555-666677778888";
+const LOOP: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, "127.0.0.1", PORT) };
+const LAN = "192.168.1.20";
+const LAN_SESSION: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, LAN, PORT) };
+
+const record = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
+  id: ID, cwd: "/tmp/p", projectKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
+  createdAt: "2026-11-28T10:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], ...over,
+});
+
+let db: Database;
+let host: { stop(): void } | null = null;
+const calls: { verb: string; args: Record<string, unknown> }[] = [];
+const rec = <R>(verb: string, result: R | ((args: Record<string, unknown>) => R)) => (args: Record<string, unknown>) => {
+  calls.push({ verb, args });
+  return typeof result === "function" ? (result as (a: Record<string, unknown>) => R)(args) : result;
+};
+const HANDLERS: HostHandlers = {
+  ping: () => ({ pid: process.pid, startedAt: "", uptimeMs: 1, managers: 1, version: "test" }),
+  list: rec("list", { managers: [record()] }),
+  start: rec("start", (a) => record({ cwd: a.cwd as string })),
+  status: rec("status", (a) => {
+    if (a.managerId !== ID) throw new CliError(`unknown manager ${a.managerId}`, 1, "not_found");
+    return { manager: record(), events: [], openCalls: [], approvals: [] } as never;
+  }),
+  send: rec("send", { accepted: true as const }),
+  interrupt: rec("interrupt", { accepted: true as const }),
+  stop: rec("stop", record({ status: "suspended" })),
+  checkpoint: rec("checkpoint", record()),
+  pin: rec("pin", (a) => record({ pinned: a.pinned as boolean })),
+  recover: rec("recover", record()),
+  forget: rec("forget", { forgotten: true as const }),
+  approvals: rec("approvals", { items: [] }),
+  "approval.answer": rec("approval.answer", (a) => {
+    if (a.approvalId === "gone") throw new CliError("already answered by loopback", 1, "conflict");
+    return { id: a.approvalId } as never;
+  }),
+};
+
+beforeEach(() => {
+  db = openDb();
+  calls.length = 0;
+  resetAgentsCache();
+  process.env.CLAUDE_MANAGER_CLAUDE_BIN = join(home.home, "no-claude"); // test-only: `claude agents` unavailable
+  host = serveHost({ handlers: HANDLERS, log: () => {} });
+});
+afterEach(() => {
+  host?.stop();
+  host = null;
+  db.close();
+  delete process.env.CLAUDE_MANAGER_CLAUDE_BIN;
+});
+
+const server = (ip: string) => ({ requestIP: () => ({ address: ip }) }) as unknown as Server<unknown>;
+const WRITE_HEADERS = { origin: `http://${HOST}`, "x-cm-token": TOKEN, "content-type": "application/json", "sec-fetch-site": "same-origin" };
+
+function req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+  const base = method === "GET" ? {} : WRITE_HEADERS;
+  return new Request(`http://${HOST}${path}`, { method, headers: { host: HOST, ...base, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+async function call(r: Request, session = LOOP, ip = "127.0.0.1") {
+  const inner = (x: Request) => handleRequest(x, db, PORT, undefined, session) ?? new Response("Not Found", { status: 404 });
+  const res = await gatedFetch(inner, session.access!)(r, server(ip));
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+const lastCall = () => calls.at(-1)!;
+
+describe("managers REST, happy path", () => {
+  test("GET /api/managers: host list, outside sessions, cap", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const r = await call(req("GET", "/api/managers"));
+    warn.mockRestore();
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ managers: [record()], others: [], max: 4 });
+  });
+
+  test("GET /api/managers/outside: `claude agents --json` rows not owned by the host; cached for 5 s", async () => {
+    const bin = join(home.home, "fake-claude.sh");
+    writeFileSync(bin, `#!/bin/sh\necho '[{"id":"ab12","sessionId":"${OTHER}","status":"busy","cwd":"/w"},{"sessionId":"${ID}"}]'\n`);
+    chmodSync(bin, 0o755);
+    process.env.CLAUDE_MANAGER_CLAUDE_BIN = bin;
+    writeOwned({ [ID]: process.pid });
+    const r = await call(req("GET", "/api/managers/outside"));
+    expect(r.status).toBe(200);
+    const items = r.body.items as { sessionId: string; status: string; continueOptions: string[] }[];
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ sessionId: OTHER, status: "busy", agentId: "ab12", continueOptions: ["fork"] });
+    writeFileSync(bin, "#!/bin/sh\necho '[]'\n");
+    expect(((await call(req("GET", "/api/managers/outside"))).body.items as unknown[]).length).toBe(1); // cached
+  });
+
+  test("POST /api/managers → 201 start; cwd defaults to the dashboard's git root", async () => {
+    const r = await call(req("POST", "/api/managers", { prompt: "hi", agent: "manager" }));
+    expect(r.status).toBe(201);
+    expect(lastCall()).toEqual({ verb: "start", args: { cwd: join(import.meta.dir, ".."), agent: "manager", prompt: "hi" } });
+    await call(req("POST", "/api/managers", { cwd: "/tmp/x", separate: true }));
+    expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true });
+  });
+
+  test("GET /api/managers/:id → status view with health; unknown id keeps the host's 404", async () => {
+    const r = await call(req("GET", `/api/managers/${ID}`));
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ manager: record(), events: [], openCalls: [], approvals: [], health: [] });
+    expect((await call(req("GET", `/api/managers/${OTHER}`))).status).toBe(404);
+    expect((await call(req("GET", "/api/managers/not-an-id"))).status).toBe(404);
+  });
+
+  test("actions: messages 202, interrupt 202, stop 200, pin 200, recover 201, checkpoint 200, DELETE 200", async () => {
+    const base = `/api/managers/${ID}`;
+    expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID }))).status).toBe(202);
+    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "hello", uuid: UUID } });
+    expect((await call(req("POST", `${base}/interrupt`, {}))).status).toBe(202);
+    expect(lastCall().verb).toBe("interrupt");
+    const stopped = await call(req("POST", `${base}/stop`, {}));
+    expect([stopped.status, stopped.body.status]).toEqual([200, "suspended"]);
+    const pinned = await call(req("POST", `${base}/pin`, { on: true }));
+    expect([pinned.status, pinned.body.pinned]).toEqual([200, true]);
+    expect(lastCall().args).toEqual({ managerId: ID, pinned: true });
+    expect((await call(req("POST", `${base}/recover`, { how: "vault" }))).status).toBe(201);
+    expect(lastCall().args).toEqual({ managerId: ID, how: "vault" });
+    expect((await call(req("POST", `${base}/checkpoint`, {}))).status).toBe(200);
+    const gone = await call(req("DELETE", base));
+    expect([gone.status, gone.body]).toEqual([200, { forgotten: true }]);
+    expect(lastCall()).toEqual({ verb: "forget", args: { managerId: ID } });
+  });
+
+  test("GET /:id/transcript pages the transcript without the host; 404 when there is none", async () => {
+    host?.stop();
+    host = null;
+    const dir = join(home.claude, "projects", "-tmp-p");
+    mkdirSync(dir, { recursive: true });
+    const line = (n: number) => JSON.stringify({ type: "user", uuid: `u${n}`, timestamp: "2026-11-28T10:00:00Z", message: { role: "user", content: `q${n}` } });
+    writeFileSync(join(dir, `${ID}.jsonl`), [1, 2, 3].map((n) => `${line(n)}\n`).join(""));
+    const r = await call(req("GET", `/api/managers/${ID}/transcript?limit=2`));
+    expect(r.status).toBe(200);
+    expect((r.body.items as { id: string }[]).map((i) => i.id)).toEqual(["u2", "u3"]);
+    const older = await call(req("GET", `/api/managers/${ID}/messages?before=${r.body.before}`));
+    expect((older.body.items as { id: string }[]).map((i) => i.id)).toEqual(["u1"]);
+    expect((await call(req("GET", `/api/managers/${ID}/transcript?limit=0`))).status).toBe(400);
+    expect((await call(req("GET", `/api/managers/${ID}/transcript?before=-1`))).status).toBe(400);
+    expect((await call(req("GET", `/api/managers/${OTHER}/transcript`))).status).toBe(404);
+  });
+
+  test("approvals: GET pending and history; POST answers with `by`", async () => {
+    expect(await call(req("GET", "/api/approvals"))).toEqual({ status: 200, body: { items: [] } });
+    expect(lastCall().args).toEqual({});
+    await call(req("GET", "/api/approvals/history"));
+    expect(lastCall().args).toEqual({ history: true });
+    const r = await call(req("POST", "/api/approvals/ap1", { decision: "allow", payload: { message: "ok" } }));
+    expect(r).toEqual({ status: 200, body: { id: "ap1" } });
+    expect(lastCall().args).toEqual({ approvalId: "ap1", decision: "allow", message: "ok", by: "loopback" });
+  });
+
+  test("POST /api/managers/host: ensures the host (already running → started false)", async () => {
+    const r = await call(req("POST", "/api/managers/host", {}));
+    expect(r).toEqual({ status: 200, body: { started: false, pid: process.pid } });
+  });
+});
+
+describe("managers REST, errors", () => {
+  test("host down → 503 with the cause and action start-host", async () => {
+    host?.stop();
+    host = null;
+    for (const r of [req("GET", "/api/managers"), req("GET", `/api/managers/${ID}`), req("POST", `/api/managers/${ID}/stop`, {}), req("GET", "/api/approvals")]) {
+      const res = await call(r);
+      expect(res.status).toBe(503);
+      expect(res.body.action).toBe("start-host");
+      expect(String(res.body.error)).toContain("claude-manager host");
+    }
+  });
+
+  test("a host error status comes through: 404 unknown manager, 409 already answered", async () => {
+    const unknown = await call(req("GET", `/api/managers/${OTHER}`));
+    expect([unknown.status, unknown.body.error]).toEqual([404, `unknown manager ${OTHER}`]);
+    const r = await call(req("POST", "/api/approvals/gone", { decision: "deny" }));
+    expect(r).toEqual({ status: 409, body: { error: "already answered by loopback" } });
+  });
+
+  test("bad input → 400 and the host is not called", async () => {
+    const base = `/api/managers/${ID}`;
+    const bad: [string, unknown][] = [
+      [`${base}/messages`, { text: "", uuid: UUID }],
+      [`${base}/messages`, { text: "x", uuid: "nope" }],
+      [`${base}/pin`, {}],
+      [`${base}/recover`, { how: "magic" }],
+      ["/api/managers", { cwd: "relative/dir" }],
+      ["/api/managers", { separate: "yes" }],
+      ["/api/managers", []],
+      ["/api/approvals/ap1", { decision: "maybe" }],
+      ["/api/approvals/ap1", { decision: "allow", extra: 1 }],
+    ];
+    for (const [path, body] of bad) {
+      calls.length = 0;
+      const r = await call(req("POST", path, body));
+      expect([path, r.status]).toEqual([path, 400]);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("405 for a method no route serves", async () => {
+    expect((await call(req("PUT", `/api/managers/${ID}`, {}))).status).toBe(405);
+    expect((await call(req("POST", `/api/managers/${ID}/explode`, {}))).status).toBe(405);
+  });
+});
+
+describe("managers REST, guards", () => {
+  const post = (headers: Record<string, string>) => req("POST", `/api/managers/${ID}/stop`, {}, headers);
+
+  test("write guard: CSRF origin, missing token, read-only → 403; host untouched", async () => {
+    calls.length = 0;
+    expect((await call(post({ origin: "http://evil.example" }))).status).toBe(403);
+    expect((await call(post({ "x-cm-token": "nope" }))).status).toBe(403);
+    expect((await call(post({ "sec-fetch-site": "cross-site" }))).status).toBe(403);
+    expect((await call(req("POST", "/api/approvals/ap1", { decision: "allow" }, { origin: "http://evil.example" }))).status).toBe(403);
+    expect((await call(post({}), { readOnly: true, token: null, access: LOOP.access })).status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  test("Host allowlist: a foreign Host → 403", async () => {
+    expect((await call(req("GET", "/api/managers", undefined, { host: "evil.example:5757" }))).status).toBe(403);
+  });
+
+  test("non-loopback without a device cookie → 401", async () => {
+    const lanHost = `${LAN}:${PORT}`;
+    const r = new Request(`http://${lanHost}/api/managers`, { headers: { host: lanHost } });
+    expect((await call(r, LAN_SESSION, "192.168.1.30")).status).toBe(401);
+    const a = new Request(`http://${lanHost}/api/approvals`, { headers: { host: lanHost } });
+    expect((await call(a, LAN_SESSION, "192.168.1.30")).status).toBe(401);
+  });
+});
