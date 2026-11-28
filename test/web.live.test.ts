@@ -12,7 +12,7 @@ const live = (id: string, used: number, min: number, model = "claude-opus-4-7"):
   id, title: id, project_cwd: "/w/acme/web", model, last_ts: ago(min), context_used: used, context_window: 200, context_left_pct: 100 - used / 2, cost_usd: used,
 });
 const proj = (project: string, cost: number, min: number, over: Partial<ProjectRow> = {}): ProjectRow => ({
-  project, path_display: project, name: project.split("/").pop()!, parent: project.slice(0, project.lastIndexOf("/")), kind: "project", repo: null, sessions: 2, last_ts: ago(min), requests: 10, input: 10, output: 5, cache_read: 80, cache_write: 10, cost_usd: cost, unpriced: 0, ...over,
+  project, hidden: false, path_display: project, name: project.split("/").pop()!, parent: project.slice(0, project.lastIndexOf("/")), kind: "project", repo: null, sessions: 2, last_ts: ago(min), requests: 10, input: 10, output: 5, cache_read: 80, cache_write: 10, cost_usd: cost, unpriced: 0, ...over,
 });
 
 test("usedPct rounds and survives a zero window", () => {

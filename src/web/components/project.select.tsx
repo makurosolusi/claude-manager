@@ -1,0 +1,65 @@
+import { useEffect, useRef, type MouseEvent } from "react";
+import { Eye, EyeOff } from "lucide-react";
+import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { fmtInt } from "@/lib/format.ts";
+
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+/** Row checkbox with an indeterminate state; `onPick(shift)` reports whether Shift was held (range select). `roving` = inside the treegrid, where the row holds focus and Space selects. */
+export function SelectBox({ state, label, onPick, roving }: { state: "all" | "some" | "none"; label: string; onPick: (shift: boolean) => void; roving?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = state === "some"; }, [state]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      tabIndex={roving ? -1 : undefined}
+      checked={state === "all"}
+      aria-checked={state === "some" ? "mixed" : state === "all"}
+      aria-label={label}
+      // onClick, not onChange: only the click event carries shiftKey. React re-renders `checked` from state.
+      onClick={(e: MouseEvent<HTMLInputElement>) => { e.stopPropagation(); onPick(e.shiftKey); }}
+      readOnly
+      className={cn("size-4 cursor-pointer accent-primary max-sm:size-5", FOCUS)}
+    />
+  );
+}
+
+/** Per-row quick Hide / Unhide: shown on row hover or focus, always on touch screens. */
+export function RowHideAction({ unhide, name, onClick, roving }: { unhide: boolean; name: string; onClick: () => void; roving?: boolean }) {
+  const Icon = unhide ? Eye : EyeOff;
+  const label = `${unhide ? "Unhide" : "Hide"} ${name}`;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size={unhide ? "xs" : "icon-xs"}
+      tabIndex={roving ? -1 : undefined}
+      aria-label={label}
+      title={label}
+      onClick={(e) => { e.stopPropagation(); onClick(); }}
+      className={cn("shrink-0 max-sm:min-h-11 max-sm:min-w-9", !unhide && "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100 [tr:focus-within_&]:opacity-100 [tr:hover_&]:opacity-100")}
+    >
+      <Icon aria-hidden />
+      {unhide && "Unhide"}
+    </Button>
+  );
+}
+
+/** Sticky bar shown while rows are selected: count, the bulk Hide (or Unhide) and Clear. */
+export function BulkBar({ count, unhide, onApply, onClear }: { count: number; unhide: boolean; onApply: () => void; onClear: () => void }) {
+  if (count === 0) return null;
+  const Icon = unhide ? Eye : EyeOff;
+  return (
+    <div role="region" aria-label="Selection" className="sticky top-12 z-20 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm shadow-sm">
+      <span className="font-medium tabular-nums">{fmtInt(count)} selected</span>
+      <span aria-hidden className="text-muted-foreground">·</span>
+      <Button type="button" size="sm" variant="outline" onClick={onApply} className={cn("max-sm:h-11", FOCUS)}>
+        <Icon aria-hidden />
+        {unhide ? "Unhide" : "Hide"}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onClear} className={cn("max-sm:h-11", FOCUS)}>Clear</Button>
+    </div>
+  );
+}

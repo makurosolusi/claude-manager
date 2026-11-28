@@ -35,8 +35,8 @@ export function PathText({ path }: { path: string }) {
   );
 }
 
-/** Primary cell: name (plus a badge for non-project kinds, unless `hideKind`) over the full path. */
-export function ProjectCell({ r, hideKind = false }: { r: ProjectRow; hideKind?: boolean }) {
+/** Primary cell: name (plus a badge for non-project kinds, unless `hideKind`) over the full path; `via` = "Hidden via …" note in the Hidden view. */
+export function ProjectCell({ r, hideKind = false, via }: { r: ProjectRow; hideKind?: boolean; via?: string | null }) {
   return (
     <span className="flex min-w-0 flex-col py-0.5">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2">
@@ -44,6 +44,7 @@ export function ProjectCell({ r, hideKind = false }: { r: ProjectRow; hideKind?:
         {r.kind !== "project" && !hideKind && <KindBadge kind={r.kind} repo={r.repo} />}
       </span>
       <PathText path={r.path_display} />
+      {via && <span className="truncate text-[11px] text-muted-foreground">{via}</span>}
     </span>
   );
 }
