@@ -12,12 +12,14 @@ import { DEFAULT_DASHBOARD_PORT, handleRequest, SYNC_INTERVAL_MS, type MetaProvi
 import { liveMeta } from "../server/dashboard.meta.ts";
 import type { SyncMeta } from "../server/dashboard.types.ts";
 import { createSessionToken, type WriteSession } from "../server/write.guard.ts";
+import { managersSettings } from "../config/config.managers.ts";
+import { allowlists, type Access } from "../server/access.guard.ts";
+import { gatedFetch, serveDashboard, startupLines } from "../server/dashboard.serve.ts";
 import index from "../web/index.html";
 import type { Command } from "./command.types.ts";
 import { finalizeTemporaryTick } from "./dashboard.policy.tick.ts";
 import { formatSync } from "./sync.command.ts";
 
-const HOSTNAME = "127.0.0.1";
 const MAX_PORT = 65535;
 
 function parsePort(raw: string): number {
@@ -26,23 +28,9 @@ function parsePort(raw: string): number {
   return n;
 }
 
-function serve(db: Database, port: number, meta: MetaProvider, session: WriteSession) {
-  try {
-    return Bun.serve({
-      hostname: HOSTNAME,
-      port,
-      // Bun defaults to dev mode unless NODE_ENV=production, which injects the HMR client and error overlay.
-      development: false,
-      // Bun 1.4.2: with development:false a second server silently shares a busy port despite the documented
-      // reusePort default of false; set it explicitly so EADDRINUSE still surfaces as "port in use".
-      reusePort: false,
-      routes: { "/": index },
-      fetch: (req) => handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 }),
-    });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EADDRINUSE") throw new CliError(`port ${port} is in use; try --port <n>`);
-    throw new Error(`start dashboard on ${HOSTNAME}:${port}: ${(err as Error).message}`, { cause: err });
-  }
+function serve(db: Database, port: number, meta: MetaProvider, session: WriteSession & { access: Access }) {
+  const inner = (req: Request) => handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 });
+  return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access) });
 }
 
 /** Records a sync outcome in `state` for /api/meta. */
@@ -102,25 +90,29 @@ function startSyncLoop(db: Database, state: SyncMeta, readOnly: boolean) {
 export const dashboardCommand: Command = {
   name: "dashboard",
   summary: "Open a local web dashboard of usage and estimated cost",
-  usage: `Usage: claude-manager dashboard [--port <n>] [--read-only]
+  usage: `Usage: claude-manager dashboard [--port <n>] [--host <addr>] [--read-only]
 
-Syncs transcripts, then serves a local dashboard at http://${HOSTNAME}:<port>
+Syncs transcripts, then serves a dashboard at http://127.0.0.1:<port>
 (default port ${DEFAULT_DASHBOARD_PORT}, or config "dashboardPort"). New transcript data is
 picked up every ${SYNC_INTERVAL_MS / 1000}s. Costs are estimates at API list prices, not your bill.
 Agents can be edited from the page; pass --read-only to disable all writes.
 Stop with Ctrl+C.
 
 Options:
-  --port <n>   Port to listen on (127.0.0.1 only)
-  --read-only  Disable every write (create, edit, delete, enable, disable)`,
+  --port <n>     Port to listen on
+  --host <addr>  Address to bind (default 127.0.0.1, or config "dashboardHost"); 0.0.0.0 or ::
+                 for every interface. Other devices must pair: claude-manager devices pair
+  --read-only    Disable every write (create, edit, delete, enable, disable, pairing)`,
   async run(args) {
-    const { values } = parseArgs({ args, options: { port: { type: "string" }, "read-only": { type: "boolean" } } });
+    const { values } = parseArgs({ args, options: { port: { type: "string" }, host: { type: "string" }, "read-only": { type: "boolean" } } });
     const config = await loadConfig();
     const port = values.port ? parsePort(values.port) : (config.dashboardPort ?? DEFAULT_DASHBOARD_PORT);
+    const { settings } = managersSettings(config);
+    const bind = values.host?.trim() || settings.dashboardHost;
     const state: SyncMeta = { synced_at: null, changed_at: null, error: null, warnings: [], interval_ms: SYNC_INTERVAL_MS };
     const meta = liveMeta(state);
     const readOnly = values["read-only"] ?? false;
-    const session: WriteSession = { readOnly, token: readOnly ? null : createSessionToken() };
+    const session = { readOnly, token: readOnly ? null : createSessionToken(), access: allowlists(settings, bind, port) };
 
     const db = openDb();
     const server = await sync(db)
@@ -134,7 +126,7 @@ Options:
         throw err;
       });
     const timer = startSyncLoop(db, state, readOnly);
-    console.log(`dashboard: http://${HOSTNAME}:${server.port}`);
+    for (const line of startupLines(bind, server.port ?? port)) console.log(line);
     await new Promise<void>((resolve) =>
       process.once("SIGINT", () => {
         clearInterval(timer);

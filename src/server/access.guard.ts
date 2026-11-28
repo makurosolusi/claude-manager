@@ -1,0 +1,94 @@
+import { networkInterfaces } from "node:os";
+import type { ManagersSettings } from "../config/config.managers.ts";
+import { LOCAL_HOSTS } from "./write.guard.ts";
+
+// Phone access (PLAN/10 §10): Host/Origin allowlists for the bind address, and the per-request device gate.
+
+/** Allowlists for one bind; `proxyHosts` are the configured `allowedHosts` (the only hosts that may get a `Secure` cookie). */
+export interface Access { bind: string; port: number; hosts: string[]; origins: string[]; proxyHosts: string[] }
+
+/** Paths a non-loopback request may reach without a paired device (the pair page and its POST). */
+export const PAIR_PAGE = "/pair";
+export const PAIR_API = "/api/devices/pair";
+const UNPAIRED_OK = [PAIR_PAGE, PAIR_API];
+const LOOPBACK_IPS = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+const WILDCARD_BINDS = ["0.0.0.0", "::"];
+const HTTP = { found: 302, unauthorized: 401, forbidden: 403 } as const;
+
+const isIPv6 = (a: string) => a.split(":").length > 2 && !a.startsWith("[");
+/** `a` as it appears in a Host header (IPv6 bracketed). */
+const hostForm = (a: string) => (isIPv6(a) ? `[${a}]` : a);
+const hasPort = (h: string) => /^\[.*\]:\d+$|^[^:[\]]+:\d+$/.test(h);
+
+export const isLoopbackBind = (bind: string) => bind === "localhost" || bind === "::1" || bind.startsWith("127.");
+
+/** Every address the bind answers on: all interface addresses for 0.0.0.0 / ::, else the bind itself. */
+export function bindAddresses(bind: string): string[] {
+  if (!WILDCARD_BINDS.includes(bind)) return [bind];
+  const all = Object.values(networkInterfaces()).flat().filter((n) => n !== undefined);
+  return all.filter((n) => bind === "::" || n.family === "IPv4").map((n) => n.address);
+}
+
+/** `http://…:port` per non-loopback bind address, loopback first when the bind covers it. */
+export function boundUrls(bind: string, port: number): string[] {
+  const addrs = bindAddresses(bind);
+  const lan = addrs.filter((a) => !isLoopbackBind(a)).map((a) => `http://${hostForm(a)}:${port}`);
+  return isLoopbackBind(bind) || WILDCARD_BINDS.includes(bind) ? [`http://127.0.0.1:${port}`, ...lan] : lan;
+}
+
+/** Host and Origin allowlists: loopback names always; a non-loopback bind adds its addresses plus config `allowedHosts`/`allowedOrigins`. */
+export function allowlists(cfg: Pick<ManagersSettings, "allowedHosts" | "allowedOrigins">, bind: string, port: number): Access {
+  const hosts = new Set(LOCAL_HOSTS.map((h) => `${h}:${port}`));
+  const proxyHosts: string[] = [];
+  const extraOrigins: string[] = [];
+  if (!isLoopbackBind(bind)) {
+    for (const a of bindAddresses(bind)) hosts.add(`${hostForm(a)}:${port}`);
+    // A proxy usually sends its own name without a port (https default), so a bare name matches both ways.
+    for (const h of cfg.allowedHosts) proxyHosts.push(...(hasPort(h) ? [h] : [hostForm(h), `${hostForm(h)}:${port}`]));
+    proxyHosts.forEach((h) => hosts.add(h));
+    extraOrigins.push(...cfg.allowedOrigins);
+  }
+  const origins = [...hosts].flatMap((h) => [`http://${h}`, `https://${h}`]);
+  return { bind, port, hosts: [...hosts], origins: [...new Set([...origins, ...extraOrigins])], proxyHosts };
+}
+
+/** The Host header (Bun builds req.url from it, so url.host is the fallback when absent). */
+export const hostOf = (req: Request) => req.headers.get("host") ?? new URL(req.url).host;
+
+/** Set the cookie `Secure` only behind an https proxy: an https Origin and a configured allowedHosts Host. X-Forwarded-Proto is never trusted. */
+export function cookieSecure(req: Request, access: Access): boolean {
+  return (req.headers.get("origin") ?? "").startsWith("https://") && access.proxyHosts.includes(hostOf(req));
+}
+
+/** Loopback peer, loopback Host and no proxy headers: a local proxy forwarding a phone is not loopback. */
+export function isLoopbackRequest(req: Request, ip: string, port: number): boolean {
+  if (!LOOPBACK_IPS.includes(ip) && !ip.startsWith("127.")) return false;
+  if (req.headers.has("x-forwarded-for") || req.headers.has("forwarded")) return false;
+  return LOCAL_HOSTS.some((h) => hostOf(req) === `${h}:${port}`);
+}
+
+/** What the access gate learned about a request, for handlers further in (pair-code is loopback only, pair is rate-limited by IP). */
+export interface RequestInfo { ip: string; loopback: boolean }
+const INFO = new WeakMap<Request, RequestInfo>();
+/** Handlers called without the gate (unit tests on a loopback bind) see a loopback request. */
+export const requestInfo = (req: Request): RequestInfo => INFO.get(req) ?? { ip: "unknown", loopback: true };
+
+const fail = (status: number, error: string) => Response.json({ error }, { status });
+
+/**
+ * The gate in front of every fetch-handled request. A loopback bind changes nothing. Otherwise: unknown Host → 403;
+ * loopback requests and the pair page/POST pass; else a paired device is required (401 on /api, redirect to /pair for HTML).
+ */
+export function checkAccess(req: Request, ip: string, access: Access, hasDevice: (req: Request) => boolean): Response | undefined {
+  const loopbackBind = isLoopbackBind(access.bind);
+  const loopback = loopbackBind || isLoopbackRequest(req, ip, access.port);
+  INFO.set(req, { ip, loopback });
+  if (loopbackBind) return undefined;
+  if (!access.hosts.includes(hostOf(req))) return fail(HTTP.forbidden, "forbidden host");
+  const path = new URL(req.url).pathname.replace(/\/+$/, "") || "/";
+  if (loopback || UNPAIRED_OK.includes(path) || hasDevice(req)) return undefined;
+  if (!path.startsWith("/api") && (req.headers.get("accept") ?? "").includes("text/html")) {
+    return new Response(null, { status: HTTP.found, headers: { location: PAIR_PAGE } });
+  }
+  return fail(HTTP.unauthorized, "pair this device first");
+}

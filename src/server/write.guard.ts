@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import type { Access } from "./access.guard.ts";
 
 export const MAX_BODY_BYTES = 64 * 1024;
 export const TOKEN_HEADER = "x-cm-token";
@@ -13,10 +14,11 @@ const WRITE_METHODS = ["POST", "PATCH", "PUT", "DELETE"];
 const BODY_METHODS = ["POST", "PATCH", "PUT"];
 const STATUS = { badRequest: 400, forbidden: 403, notAllowed: 405, tooLarge: 413, unsupported: 415 } as const;
 
-/** Per-process write settings; `token` is null in read-only mode. */
-export type WriteSession = { token: string | null; readOnly: boolean };
+/** Per-process write settings; `token` is null in read-only mode. `access` holds the bind's allowlists (absent = loopback only). */
+export type WriteSession = { token: string | null; readOnly: boolean; access?: Access };
 
-export type WriteOpts = WriteSession & { port: number; isWriteRoute: boolean };
+/** `tokenless`: the route's own credential replaces the token (only POST /api/devices/pair, whose one-time code is the credential). */
+export type WriteOpts = WriteSession & { port: number; isWriteRoute: boolean; tokenless?: boolean };
 export type WriteCheck = { ok: true; body: unknown } | { ok: false; res: Response };
 
 /** 32 random bytes as 64 hex chars; the caller must never log it. */
@@ -57,10 +59,11 @@ export async function checkWrite(req: Request, opts: WriteOpts): Promise<WriteCh
   if (!opts.isWriteRoute || !WRITE_METHODS.includes(req.method)) return deny(STATUS.notAllowed, "method not allowed");
   if (opts.readOnly || opts.token === null) return deny(STATUS.forbidden, "dashboard is read-only (started with --read-only)");
   const origin = req.headers.get(ORIGIN_HEADER);
-  if (!origin || !LOCAL_HOSTS.some((h) => origin === `http://${h}:${opts.port}`)) return deny(STATUS.forbidden, "forbidden origin");
+  const sameOrigin = (o: string) => LOCAL_HOSTS.some((h) => o === `http://${h}:${opts.port}`) || (opts.access?.origins.includes(o) ?? false);
+  if (!origin || !sameOrigin(origin)) return deny(STATUS.forbidden, "forbidden origin");
   const site = req.headers.get(FETCH_SITE_HEADER);
   if (site !== null && site !== SAME_ORIGIN) return deny(STATUS.forbidden, "forbidden origin");
-  if (!tokenMatches(req.headers.get(TOKEN_HEADER), opts.token)) return deny(STATUS.forbidden, "missing or invalid token");
+  if (!opts.tokenless && !tokenMatches(req.headers.get(TOKEN_HEADER), opts.token)) return deny(STATUS.forbidden, "missing or invalid token");
   if (!BODY_METHODS.includes(req.method)) return { ok: true, body: undefined };
 
   const type = (req.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();

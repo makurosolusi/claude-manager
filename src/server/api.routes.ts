@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { isAgentsPath, routeAgents } from "./agents.api.ts";
 import { isAgentsWriteRoute, routeAgentsWrite } from "./agents.write.api.ts";
+import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { isMachinePath, routeMachineRead, routeMachineWrite } from "./machine.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
@@ -24,6 +25,7 @@ export const API_MODULES: readonly ApiModule[] = [
   { matches: isProjectsPath, isWrite: isProjectsWriteRoute, read: routeProjectsRead, write: routeProjectsWrite },
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
   { matches: isMachinePath, isWrite: () => false, read: (db, url) => routeMachineRead(db, url), write: routeMachineWrite },
+  { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
 ];
 
 /** True when method + path is any module's write route. */
