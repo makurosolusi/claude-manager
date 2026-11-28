@@ -29,7 +29,7 @@ const LAN = "192.168.1.20";
 const LAN_SESSION: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, LAN, PORT) };
 
 const record = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
-  id: ID, cwd: "/tmp/p", projectKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
+  id: ID, cwd: "/tmp/p", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
   createdAt: "2026-11-28T10:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], ...over,
 });
 
@@ -51,7 +51,7 @@ const HANDLERS: HostHandlers = {
   send: rec("send", { accepted: true as const }),
   interrupt: rec("interrupt", { accepted: true as const }),
   stop: rec("stop", record({ status: "suspended" })),
-  checkpoint: rec("checkpoint", record()),
+  checkpoint: rec("checkpoint", { queued: true }),
   pin: rec("pin", (a) => record({ pinned: a.pinned as boolean })),
   recover: rec("recover", record()),
   forget: rec("forget", { forgotten: true as const }),
@@ -134,7 +134,7 @@ describe("managers REST, happy path", () => {
     expect((await call(req("GET", "/api/managers/not-an-id"))).status).toBe(404);
   });
 
-  test("actions: messages 202, interrupt 202, stop 200, pin 200, recover 201, DELETE 200; checkpoint is not served", async () => {
+  test("actions: messages 202, interrupt 202, stop 200, pin 200, recover 201, checkpoint 200 (brain module), DELETE 200", async () => {
     const base = `/api/managers/${ID}`;
     expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID }))).status).toBe(202);
     expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "hello", uuid: UUID } });
@@ -148,8 +148,9 @@ describe("managers REST, happy path", () => {
     expect((await call(req("POST", `${base}/recover`, { how: "vault" }))).status).toBe(201);
     expect(lastCall().args).toEqual({ managerId: ID, how: "vault" });
     calls.length = 0;
-    expect((await call(req("POST", `${base}/checkpoint`, {}))).status).toBe(405);
-    expect(calls).toEqual([]);
+    const cp = await call(req("POST", `${base}/checkpoint`, {}));
+    expect([cp.status, cp.body]).toEqual([200, { queued: true }]);
+    expect(calls).toEqual([{ verb: "checkpoint", args: { managerId: ID } }]);
     const gone = await call(req("DELETE", base));
     expect([gone.status, gone.body]).toEqual([200, { forgotten: true }]);
     expect(lastCall()).toEqual({ verb: "forget", args: { managerId: ID } });

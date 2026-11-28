@@ -1,0 +1,95 @@
+import { BRAIN_HISTORY_DEFAULT_LIMIT, listBrains, readBrain, readHistory } from "../brain/brain.store.ts";
+import { hostCall } from "../host/host.client.ts";
+import type { HostCall } from "../host/host.types.ts";
+import { isSafeSessionId } from "../managers/transcript.read.ts";
+import type { ApiModule } from "./api.routes.ts";
+import { hostErrorResponse, isObject } from "./managers.service.ts";
+import { checkWrite } from "./write.guard.ts";
+
+// Project brains (v0.6.1): reads go straight to the files (work read-only and while the host is down); writes go
+// through the write guard to the host, the only brain writer. POST /api/managers/:id/checkpoint lives here because
+// managers.api.ts is at its line limit; this module sits before the managers module in API_MODULES.
+
+const BRAIN = "/api/brain";
+const KEY = "([A-Za-z0-9-]{1,240})"; // same alphabet and cap as BRAIN_KEY_RE
+const KEY_ROUTE = new RegExp(`^${BRAIN}/${KEY}$`);
+const HISTORY_ROUTE = new RegExp(`^${BRAIN}/${KEY}/history$`);
+const ITEM_ROUTE = new RegExp(`^${BRAIN}/${KEY}/items/([A-Za-z0-9_-]{1,32})$`);
+const UNDO_ROUTE = new RegExp(`^${BRAIN}/${KEY}/undo$`);
+const CHECKPOINT_ROUTE = /^\/api\/managers\/([^/]+)\/checkpoint$/;
+const HISTORY_MAX = 200;
+const HTTP = { badRequest: 400, notFound: 404 } as const;
+
+/** Sends one verb to the host; injectable so tests need no socket. */
+export type BrainHostCaller = (req: { verb: string; args: unknown }) => Promise<unknown>;
+export const defaultBrainCall: BrainHostCaller = (req) => hostCall(req as HostCall);
+
+const clean = (p: string) => p.replace(/\/+$/, "") || "/";
+const fail = (status: number, error: string) => Response.json({ error }, { status });
+const notFound = (what: string) => fail(HTTP.notFound, `no such ${what}`);
+const isCheckpoint = (p: string) => {
+  const m = CHECKPOINT_ROUTE.exec(clean(p));
+  return !!m && isSafeSessionId(m[1]);
+};
+const isWritePath = (p: string) => [KEY_ROUTE, ITEM_ROUTE, UNDO_ROUTE].some((re) => re.test(clean(p))) || isCheckpoint(p);
+
+/**
+ * GET /api/brain, /:key, /:key/history?limit=. A key that is not a valid brain key is a 404, never a file path; a
+ * valid key with no brain yet is an empty view (`updatedAt` null) whose etag lets the first PUT create it.
+ */
+function readRoute(url: URL): Response {
+  const path = clean(url.pathname);
+  if (path === BRAIN) return Response.json({ items: listBrains() });
+  const view = KEY_ROUTE.exec(path);
+  if (view) return Response.json(readBrain(view[1]!));
+  const hist = HISTORY_ROUTE.exec(path);
+  if (!hist) return notFound("route");
+  const raw = url.searchParams.get("limit");
+  const limit = raw === null ? BRAIN_HISTORY_DEFAULT_LIMIT : Number(raw);
+  if (!(Number.isInteger(limit) && limit >= 1 && limit <= HISTORY_MAX)) return fail(HTTP.badRequest, `invalid limit "${raw}": use 1-${HISTORY_MAX}`);
+  return Response.json({ items: readHistory(hist[1]!, limit) });
+}
+
+/** The host verb for a validated write, or a 400/404 Response. */
+function plan(pathname: string, body: unknown): { verb: string; args: Record<string, unknown> } | Response {
+  const path = clean(pathname);
+  const checkpoint = CHECKPOINT_ROUTE.exec(path);
+  if (checkpoint) return { verb: "checkpoint", args: { managerId: checkpoint[1]! } };
+  const b = isObject(body) ? body : {};
+  const put = KEY_ROUTE.exec(path);
+  if (put) {
+    if (!isObject(b.sections)) return fail(HTTP.badRequest, "sections: expected an object");
+    if (typeof b.etag !== "string" || !b.etag) return fail(HTTP.badRequest, "etag: expected a non-empty string");
+    return { verb: "brain.put", args: { key: put[1]!, sections: b.sections, etag: b.etag } };
+  }
+  const item = ITEM_ROUTE.exec(path);
+  if (item) {
+    if (b.action !== "pin" && b.action !== "unpin") return fail(HTTP.badRequest, 'action: expected "pin" or "unpin"');
+    return { verb: "brain.item", args: { key: item[1]!, id: item[2]!, action: b.action } };
+  }
+  const undo = UNDO_ROUTE.exec(path)!;
+  if (typeof b.ts !== "string" || !b.ts) return fail(HTTP.badRequest, "ts: expected the history entry timestamp");
+  return { verb: "brain.item", args: { key: undo[1]!, action: "undo", ts: b.ts } };
+}
+
+/** The module, with the host caller injectable for tests. */
+export function makeBrainModule(call: BrainHostCaller): ApiModule {
+  return {
+    matches: (p) => clean(p) === BRAIN || clean(p).startsWith(`${BRAIN}/`) || isCheckpoint(p),
+    isWrite: (method, p) => (method === "PUT" ? KEY_ROUTE.test(clean(p)) : method === "POST" && isWritePath(p) && !KEY_ROUTE.test(clean(p))),
+    read: (_db, url) => (isCheckpoint(url.pathname) ? notFound("route") : readRoute(url)),
+    async write(req, _db, pathname, session, port) {
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWritePath(pathname) });
+      if (!checked.ok) return checked.res;
+      const planned = plan(pathname, checked.body);
+      if (planned instanceof Response) return planned;
+      try {
+        return Response.json(await call(planned));
+      } catch (err) {
+        return hostErrorResponse(err, `brain ${planned.verb}`);
+      }
+    },
+  };
+}
+
+export const brainModule: ApiModule = makeBrainModule(defaultBrainCall);
