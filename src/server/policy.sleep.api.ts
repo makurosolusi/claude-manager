@@ -1,0 +1,82 @@
+import type { Database } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
+import { gitRoot } from "../commands/policy.command.apply.ts";
+import { sleepCounts } from "../db/policy.sleep.repository.ts";
+import { type PolicyApplyResult, sleepOff, sleepOn } from "../policy/policy.apply.ts";
+import { listReports, readReport, REPORT_READ_MAX, SLEEP_SESSION_RE } from "../policy/sleep.store.ts";
+import type { PolicyConfig } from "../policy/policy.types.ts";
+import { bad, HTTP, HttpError } from "./filter.params.ts";
+import type { SleepReport, SleepView } from "./policy.types.ts";
+
+/** PUT/DELETE target and the read-only report endpoint. */
+export const SLEEP_PATH = "/api/policy/sleep";
+export const SLEEP_REPORT_PATH = "/api/policy/sleep/report";
+/** An ended sleep stays in GET /api/policy for this long (spec PLAN/09 §2.2 SLEEP_SUMMARY_HOURS). */
+export const SLEEP_SUMMARY_HOURS = 24;
+const HOUR_MS = 3_600_000;
+const INPUT_KEYS = new Set(["until", "maxContinues", "confirm"]);
+
+/** The current sleep (asleep/expired), else a `lastSleep` ended under SLEEP_SUMMARY_HOURS ago, else null. */
+export function sleepView(db: Database, policy: PolicyConfig | undefined, now: Date = new Date()): SleepView | null {
+  const t = now.getTime();
+  const last = policy?.lastSleep;
+  const recent = !!last && t - Date.parse(last.endedAt) < SLEEP_SUMMARY_HOURS * HOUR_MS;
+  const win = policy?.sleep ?? (recent ? last : undefined);
+  if (!win) return null;
+  const endedAt = policy?.sleep ? undefined : last!.endedAt;
+  const state = endedAt ? "ended" : t >= Date.parse(win.until) ? "expired" : "asleep";
+  return {
+    state, since: win.since, until: win.until, ...(endedAt ? { endedAt } : {}), projectDir: win.projectDir, maxContinues: win.maxContinues,
+    counts: sleepCounts(db, win.since, endedAt ?? null),
+    sessions: listReports(win.since).map((r) => r.sessionId),
+  };
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Validates a PUT body (400s): only until/maxContinues/confirm, confirm exactly true. Ranges are the service's 400s. */
+function sleepInput(body: unknown): { until?: string; maxContinues?: number } {
+  if (!isObject(body)) throw new CliError("body must be a JSON object");
+  const unknown = Object.keys(body).find((k) => !INPUT_KEYS.has(k));
+  if (unknown) throw new CliError(`unknown field "${unknown}"`);
+  if (body.confirm !== true) throw new CliError(`PUT ${SLEEP_PATH} needs "confirm": true`);
+  if (body.until !== undefined && typeof body.until !== "string") throw new CliError("until: expected HH:MM or an ISO time");
+  if (body.maxContinues !== undefined && !Number.isInteger(body.maxContinues)) throw new CliError("maxContinues: expected an integer");
+  return { until: body.until as string | undefined, maxContinues: body.maxContinues as number | undefined };
+}
+
+/** PUT → `sleepOn` in the dashboard's git root; DELETE → `sleepOff` (also ends an expired sleep). Guards ran already. */
+export function sleepWrite(method: string, body: unknown, expectedEtag: string): Promise<PolicyApplyResult> {
+  if (method === "DELETE") return sleepOff({ expectedEtag });
+  return sleepOn({ ...sleepInput(body), projectDir: gitRoot() }, { expectedEtag });
+}
+
+/** `since` param as a canonical ISO time (400), else the current or last sleep's start (404 when there is none). */
+function reportSince(url: URL, policy: PolicyConfig | undefined): string {
+  const raw = url.searchParams.get("since");
+  if (raw !== null) {
+    if (Number.isNaN(Date.parse(raw))) throw bad(`invalid since "${raw.slice(0, 40)}": use an ISO time`);
+    return new Date(raw).toISOString();
+  }
+  const since = (policy?.sleep ?? policy?.lastSleep)?.since;
+  if (!since) throw new HttpError(HTTP.notFound, "no sleep to report");
+  return since;
+}
+
+/** GET report: each session's text (shared REPORT_READ_MAX budget, in session id order); `session` filters to one. */
+export function sleepReport(url: URL, policy: PolicyConfig | undefined): SleepReport {
+  const since = reportSince(url, policy);
+  const session = url.searchParams.get("session");
+  if (session !== null && !SESSION_RE.test(session)) throw bad("invalid session: expected 1-128 letters, digits, '-' or '_'");
+  const list = listReports(since).filter((r) => session === null || r.sessionId === session);
+  if (session !== null && !list.length) throw new HttpError(HTTP.notFound, `no report for session ${session}`);
+  let room = REPORT_READ_MAX;
+  return {
+    sessions: list.map(({ sessionId, bytes }) => {
+      const text = readReport(since, sessionId, room);
+      // ponytail: a cut inside a UTF-8 char decodes to U+FFFD, so the total may overshoot by a few bytes.
+      room = Math.max(0, room - Buffer.byteLength(text));
+      return { id: sessionId, text, bytes };
+    }),
+  };
+}

@@ -1,5 +1,6 @@
 /** /api/policy contract (spec PLAN/08 §5). Shared by the server routes and the web client; pure types. */
 import type { AuditFacets, AuditRow as DbAuditRow, AuditSummaryRow } from "../db/policy.repository.ts";
+import type { SleepCounts } from "../db/policy.sleep.repository.ts";
 import type { SettingsChange } from "../policy/policy.apply.ts";
 import type { Capability, Decision, PolicyConfig, PolicyRow, PresetName } from "../policy/policy.types.ts";
 
@@ -31,8 +32,30 @@ export interface PolicyResponse {
   warnings: string[];
   /** Decision counts per role over the last 30 days (not in §5; feeds the banner and agent surfaces). */
   audit_summary: AuditSummaryRow[];
+  /** The current sleep, or the last one when it ended under 24 h ago; null otherwise. */
+  sleep: SleepView | null;
   etag: string;
 }
+
+/** Owner sleep mode as the API reports it (spec PLAN/09 §5). Counts are as of the last sync. */
+export interface SleepView {
+  /** asleep: before `until` · expired: past `until`, not finalized yet · ended: moved to `lastSleep`. */
+  state: "asleep" | "expired" | "ended";
+  since: string;
+  until: string;
+  endedAt?: string;
+  projectDir: string;
+  maxContinues: number;
+  counts: SleepCounts;
+  /** Session ids that wrote a report this sleep. */
+  sessions: string[];
+}
+
+/** PUT /api/policy/sleep body; the project is the dashboard's git root. */
+export interface SleepInput { until?: string; maxContinues?: number; confirm: true }
+
+/** GET /api/policy/sleep/report?since&session. `text` totals at most 256 KiB; `bytes` is the full report file size. */
+export interface SleepReport { sessions: { id: string; text: string; bytes: number }[] }
 
 /** Body of POST /api/policy/preview and PUT /api/policy (PUT adds `confirm: true`). Project scope uses the dashboard's git root. */
 export interface PolicyInput {

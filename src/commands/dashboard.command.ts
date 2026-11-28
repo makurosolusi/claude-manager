@@ -4,6 +4,10 @@ import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { openDb } from "../db/db.schema.ts";
 import { sync, type SyncResult } from "../ingest/ingest.service.ts";
+import { applyPolicy } from "../policy/policy.apply.ts";
+import { canApplyHook } from "../policy/policy.hook.ts";
+import { finalizeExpiredSleep } from "../policy/policy.service.ts";
+import { clockOf } from "../policy/policy.sleep.ts";
 import { DEFAULT_DASHBOARD_PORT, handleRequest, SYNC_INTERVAL_MS, type MetaProvider } from "../server/dashboard.api.ts";
 import { liveMeta } from "../server/dashboard.meta.ts";
 import type { SyncMeta } from "../server/dashboard.types.ts";
@@ -49,13 +53,33 @@ export function recordSync(state: SyncMeta, r: SyncResult) {
   state.warnings = r.warnings;
 }
 
-function startSyncLoop(db: Database, state: SyncMeta) {
+/**
+ * Ends a sleep whose `until` has passed (`how: "auto"`) through `applyPolicy`, which reverts the sleep footprint.
+ * Skipped read-only (no writes) and on a source run without the dev opt-in (re-apply needs the hook). Never throws:
+ * a failure comes back as a sync warning and the banner stays "expired".
+ */
+export async function finalizeSleepTick(readOnly: boolean, now: Date = new Date()): Promise<string | null> {
+  if (readOnly || !canApplyHook()) return null;
+  try {
+    const sleep = (await loadConfig()).policy?.sleep;
+    if (!sleep || Date.parse(sleep.until) > now.getTime()) return null;
+    await applyPolicy((c) => finalizeExpiredSleep(c, now));
+    console.log(`dashboard: sleep mode ended at ${clockOf(sleep.until)}; prompts restored`);
+    return null;
+  } catch (err) {
+    return `finish sleep mode: ${(err as Error).message}`;
+  }
+}
+
+function startSyncLoop(db: Database, state: SyncMeta, readOnly: boolean) {
   let running = false;
   return setInterval(async () => {
     if (running) return;
     running = true;
     try {
       recordSync(state, await sync(db));
+      const warning = await finalizeSleepTick(readOnly);
+      if (warning) state.warnings = [...state.warnings, warning];
     } catch (err) {
       // Keep serving the last good data; the next tick retries.
       state.error = (err as Error).message;
@@ -100,7 +124,7 @@ Options:
         db.close();
         throw err;
       });
-    const timer = startSyncLoop(db, state);
+    const timer = startSyncLoop(db, state, readOnly);
     console.log(`dashboard: http://${HOSTNAME}:${server.port}`);
     await new Promise<void>((resolve) =>
       process.once("SIGINT", () => {
