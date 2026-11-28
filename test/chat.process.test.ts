@@ -145,22 +145,23 @@ describe("ChatProcess with fake-claude", () => {
     expect(await t.cp.interrupt()).toBe("exited");
   });
 
-  test("stopTask: ack, then an error ack throws with context, then no ack times out", async () => {
+  test("stopTask (real capture): the stop is confirmed by task events, a repeat still acks, no ack times out", async () => {
+    const task = "a2768f008f6627d26"; // test-only: the capture's agentId
     const t = start("worker-tasks", "new", {}, { stopTaskAckMs: 300 });
-    t.cp.send("check the repo in the background", "u-1");
+    t.cp.send("launch a background sleeper", "u-1");
     await t.turnEnd("u-1");
-    const worker = t.events.find((e) => e.type === "worker" && e.toolUses);
-    expect(worker).toMatchObject({ toolUses: [{ input: { command: "git status" } }] }); // subscribers get inputs
-    expect(t.cp.ring.snapshot().find((e) => e.type === "worker" && e.toolUses)).toMatchObject({ toolUses: [{ id: "toolu_w1", name: "Bash" }] });
-    expect(JSON.stringify(t.cp.ring.snapshot())).not.toContain(`"command":"git status"`); // the ring replays to clients
-    expect(await t.cp.stopTask("agent1")).toBe("ack");
-    expect(await t.until(() => t.events.find((e) => e.type === "task" && e.phase === "notification"), "task_notification")).toMatchObject({ status: "stopped" });
-    const err = await t.cp.stopTask("agent1").catch((e: Error) => e);
-    expect(err).toBeInstanceOf(Error);
-    expect((err as Error).message).toMatch(new RegExp(`stop_task agent1 for session ${SID} .*No task found with ID: agent1`));
-    await expect(t.cp.stopTask("agent1")).rejects.toThrow(`stop_task agent1 for session ${SID} (pid ${t.cp.pid}) failed: no ack within 300 ms`);
+    const worker = await t.until(() => t.events.find((e) => e.type === "worker" && e.toolUses), "worker tool use");
+    expect(worker).toMatchObject({ toolUses: [{ input: { command: "sleep 45" } }] }); // subscribers get inputs
+    expect(t.cp.ring.snapshot().find((e) => e.type === "worker" && e.toolUses)).toMatchObject({ toolUses: [{ id: "toolu_01GBeViu3s1qZVSLdRzYUC2E", name: "Bash" }] });
+    expect(JSON.stringify(t.cp.ring.snapshot())).not.toContain(`"command":"sleep 45"`); // the ring replays to clients
+    expect(await t.cp.stopTask(task)).toBe("ack");
+    const stopped = (phase: string) => t.until(() => t.events.find((e) => e.type === "task" && e.phase === phase), `task ${phase}`);
+    expect(await stopped("updated")).toMatchObject({ taskId: task, status: "stopped" }); // patch.status "killed"
+    expect(await stopped("notification")).toMatchObject({ taskId: task, status: "stopped" });
+    expect(await t.cp.stopTask(task)).toBe("ack"); // 2.1.332 acks success for an already stopped task too (PLAN/13 W-F2)
+    await expect(t.cp.stopTask(task)).rejects.toThrow(`stop_task ${task} for session ${SID} (pid ${t.cp.pid}) failed: no ack within 300 ms`);
     await t.cp.stop();
-    await expect(t.cp.stopTask("agent1")).rejects.toThrow("the child exited");
+    await expect(t.cp.stopTask(task)).rejects.toThrow("the child exited");
   });
 
   test("onExit registered after the exit still fires", async () => {

@@ -34,6 +34,11 @@ export interface ChatState {
   streaming: Record<string, Streaming>;
   tools: Record<string, ToolCall>;
   turn: "idle" | "running";
+  /**
+   * Owner turns the CLI queued or started (`lifecycle` command uuids) and that have not ended yet. A result without a
+   * `user_message_uuid` (a turn a task notification triggered, PLAN/13 §2.2) leaves the chat running while one is open.
+   */
+  pending: string[];
   /** Cost the last `turn_end` reported, in USD. */
   costUsd: number;
   /** Context window used, in percent, as the last `turn_end` reported it; null until the host sends one (older hosts never do). */
@@ -46,7 +51,7 @@ export interface ChatState {
 /** A host event as the server relays it; `id` and `offset` are optional extras used for duplicate detection. */
 export type WireEvent = UiEvent & { id?: string; offset?: number };
 
-export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", costUsd: 0, contextPct: null, retry: null, seen: [] });
+export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", pending: [], costUsd: 0, contextPct: null, retry: null, seen: [] });
 
 /** Host `system` kinds that carry no text of their own get this one (`brain` always arrives with its change count). */
 const SYSTEM_FALLBACK: Record<string, string> = { compact: "Context compacted" };
@@ -110,7 +115,19 @@ function applySystem(s: ChatState, ev: WireEvent): ChatState {
   const sys = ev as unknown as { type: string; kind?: string; text?: string };
   const text = sys.text || SYSTEM_FALLBACK[sys.kind ?? ""];
   if (sys.type !== "system" || !text) return s;
+  // `/compact` sends the boundary and then the summary line, both `compact`: one row.
+  if (sys.kind === "compact" && s.messages.at(-1)?.system === "compact") return s;
+  // A restore or restart means the child that owned the open turns is gone.
+  if (sys.kind === "restored" || sys.kind === "restarted" || sys.kind === "host-restart") s = { ...s, pending: [] };
   return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system" }] });
+}
+
+/** `queued`/`started` opens an owner turn; any other state (`completed`, `cancelled`) closes it. The turn flag is left to `turn_end`. */
+function applyLifecycle(s: ChatState, ev: Extract<UiEvent, { type: "lifecycle" }>): ChatState {
+  const open = ev.state === "queued" || ev.state === "started";
+  const has = s.pending.includes(ev.commandUuid);
+  if (open === has || !ev.commandUuid) return s;
+  return { ...s, pending: open ? [...s.pending, ev.commandUuid] : s.pending.filter((u) => u !== ev.commandUuid) };
 }
 
 /** Applies one event to the chat view; returns the same object for a duplicate or an event the view ignores. */
@@ -126,8 +143,13 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [] }] });
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `Blocked by policy: ${ev.tool}`, toolIds: [] }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max } };
-    case "turn_end": return cap(mark({ ...s, turn: "idle", retry: null, costUsd: ev.costUsd, contextPct: ev.contextPct ?? s.contextPct, streaming: {} }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
-    default: return applySystem(s, ev); // system rows; meta, lifecycle, worker are ignored
+    case "lifecycle": return applyLifecycle(s, ev);
+    case "turn_end": {
+      const pending = s.pending.filter((u) => u !== ev.userMessageUuid);
+      const turn = pending.length ? "running" : "idle";
+      return cap(mark({ ...s, turn, pending, retry: null, costUsd: ev.costUsd, contextPct: ev.contextPct ?? s.contextPct, streaming: {} }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
+    }
+    default: return applySystem(s, ev); // system rows; meta, worker are ignored
   }
 }
 

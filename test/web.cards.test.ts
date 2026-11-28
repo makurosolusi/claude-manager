@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import { ApprovalCard } from "../src/web/components/approval.card.tsx";
 import { PolicyRequestCard } from "../src/web/components/policy.request.card.tsx";
-import { planOf, questionsOf, riskOf, summarizeInput, SUMMARY_MAX, whoAnswered, worstRisk } from "../src/web/lib/approval.summary.ts";
+import { PLAN_IN_CHAT, planMessageId, planOf, questionsOf, riskOf, summarizeInput, SUMMARY_MAX, whoAnswered, worstRisk } from "../src/web/lib/approval.summary.ts";
 import type { RequestView } from "../src/server/policy.requests.api.ts";
 import { revokeTemporary } from "../src/web/lib/managers.client.ts";
 
@@ -46,6 +46,13 @@ test("plan card shows the plan in a pre with Approve plan and Keep planning", ()
   expect(html).toMatch(/<pre[^>]*>1\. do &lt;b&gt;it&lt;\/b&gt;<\/pre>/);
   expect(html).toContain(">Approve plan<");
   expect(html).toContain(">Keep planning<");
+});
+
+test("plan card for the real ExitPlanMode input {} points at the chat instead of an empty plan", () => {
+  const html = card(approval({ tool: "ExitPlanMode", kind: "plan", input: {} }));
+  expect(html).toContain("Plan ready — review the plan above in the chat");
+  expect(html).not.toContain("(empty plan)");
+  expect(html).toContain(">Approve plan<");
 });
 
 test("an answered approval collapses to who answered", () => {
@@ -129,7 +136,9 @@ test("summary helpers", () => {
   expect(summarizeInput({ command: "x".repeat(SUMMARY_MAX + 50) })).toHaveLength(SUMMARY_MAX + 1);
   expect(summarizeInput({ other: 1 })).toBe("");
   expect(questionsOf({ input: { questions: [{ question: "q", options: [{ label: "a" }, { nope: 1 }] }, 7] } })).toEqual([{ question: "q", multiSelect: false, options: [{ label: "a" }] }]);
-  expect(planOf({ input: { plan: 5 } })).toBe("");
+  expect(planOf({ input: { plan: 5 } })).toBe(PLAN_IN_CHAT);
+  expect(planMessageId([{ id: "u", role: "user" }, { id: "m1", role: "assistant" }, { id: "m2", role: "assistant" }, { id: "n", role: "notice" }])).toBe("m2");
+  expect(planMessageId([{ id: "u", role: "user" }])).toBeNull();
   expect(whoAnswered("d1", names)).toBe("Laptop");
   expect(whoAnswered("zz", names)).toBe("zz");
   expect(whoAnswered(undefined, names)).toBe("another device");

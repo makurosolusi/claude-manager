@@ -27,8 +27,15 @@ export function questionsOf(a: Pick<Approval, "input">): AskQuestion[] {
   });
 }
 
-/** Plan text of an `ExitPlanMode` approval. */
-export const planOf = (a: Pick<Approval, "input">): string => (typeof a.input.plan === "string" ? a.input.plan : "");
+/** Shown for an `ExitPlanMode` approval without plan text: in plan mode the CLI sends `input:{}` (PLAN/13 F7). */
+export const PLAN_IN_CHAT = "Plan ready — review the plan above in the chat";
+
+/** Plan text of an `ExitPlanMode` approval, or `PLAN_IN_CHAT` when the input carries none. */
+export const planOf = (a: Pick<Approval, "input">): string => (typeof a.input.plan === "string" && a.input.plan.trim() ? a.input.plan : PLAN_IN_CHAT);
+
+/** Id of the last assistant message, where a plan without input text was written; null when there is none. */
+export const planMessageId = (messages: readonly { id: string; role: string }[]): string | null =>
+  messages.findLast((m) => m.role === "assistant")?.id ?? null;
 
 /** Who answered, as a person would say it: a device name, "this computer" for the dashboard itself, or the raw id. */
 export function whoAnswered(by: string | undefined, names: Record<string, string>): string {
