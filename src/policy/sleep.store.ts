@@ -27,7 +27,8 @@ export const REPORT_SESSION_MAX = 1024 * 1024;
 export const REPORT_READ_MAX = 256 * 1024;
 
 const [FILE_MODE, DIR_MODE] = [0o600, 0o700];
-const SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/;
+/** Shape of a session id accepted as a report file name. */
+export const SLEEP_SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const STAMP_RE = /^[A-Za-z0-9_-]+$/;
 const MSG_MARKER = "\n[message truncated]\n";
 const CAP_MARKER = "\n[session report cap reached; further messages dropped]\n";
@@ -49,7 +50,7 @@ export function sinceStamp(sinceIso: string): string {
 }
 
 function checkSession(sessionId: string): string {
-  if (typeof sessionId !== "string" || !SESSION_RE.test(sessionId)) {
+  if (typeof sessionId !== "string" || !SLEEP_SESSION_RE.test(sessionId)) {
     throw new Error("invalid session id: expected 1-128 characters of letters, digits, '-' or '_'");
   }
   return sessionId;
@@ -143,7 +144,7 @@ export function listReports(sinceIso: string): { sessionId: string; bytes: numbe
     throw new Error(`list reports ${dir}: ${(err as Error).message}`, { cause: err });
   }
   return names
-    .filter((n) => n.endsWith(".md") && SESSION_RE.test(n.slice(0, -3)))
+    .filter((n) => n.endsWith(".md") && SLEEP_SESSION_RE.test(n.slice(0, -3)))
     .sort()
     .map((n) => ({ sessionId: n.slice(0, -3), bytes: statSync(join(dir, n)).size }));
 }

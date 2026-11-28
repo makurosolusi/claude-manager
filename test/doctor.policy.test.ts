@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkPolicy } from "../src/commands/doctor.policy.ts";
+import { checkSleep } from "../src/commands/doctor.sleep.ts";
 import { type Config, loadConfig } from "../src/config/config.store.ts";
 import { clockOf } from "../src/policy/policy.sleep.ts";
 import type { PolicyRecord } from "../src/install/install.manifest.ts";
@@ -242,6 +243,19 @@ describe("sleep mode checks", () => {
     const warn = (await sleepRun(s, 8, "2.1.318")).find((c) => c.label.includes("needs Claude Code 2.1.319+"));
     expect(warn?.ok).toBe("warn");
     expect(warn?.label).toContain("older versions may hang on prompts while you sleep");
+  });
+
+  test("a sleep hook group missing or edited while asleep fails; intact passes", async () => {
+    const s = await setup();
+    const stop = { hooks: [{ type: "command", command: s.bin, args: ["hook", "sleep"], timeout: 5 }] };
+    const rec: PolicyRecord = { ...s.rec, extraHooks: [{ event: "Stop", group: stop }] };
+    const check = async () => (await checkSleep(withSleep(s, 8), { now: NOW, claudeVersion: async () => "2.2.0", rec })).find((c) => c.ok === false);
+    write(settingsOf(), { hooks: { Stop: [stop] } });
+    expect(await check()).toBeUndefined();
+    write(settingsOf(), { hooks: { Stop: [{ hooks: [{ ...stop.hooks[0], timeout: 9 }] }] } });
+    expect(labels([(await check())!])).toBe(`sleep hook missing or edited in ${settingsOf()}: prompts may hang while you sleep. Run claude-manager sleep off, then sleep on again`);
+    write(settingsOf(), {});
+    expect((await check())?.label).toContain("sleep hook missing or edited");
   });
 
   test("unknown Claude Code version is an info line only", async () => {

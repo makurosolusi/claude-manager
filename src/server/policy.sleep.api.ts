@@ -67,7 +67,7 @@ function reportSince(url: URL, policy: PolicyConfig | undefined): string {
 export function sleepReport(url: URL, policy: PolicyConfig | undefined): SleepReport {
   const since = reportSince(url, policy);
   const session = url.searchParams.get("session");
-  if (session !== null && !SESSION_RE.test(session)) throw bad("invalid session: expected 1-128 letters, digits, '-' or '_'");
+  if (session !== null && !SLEEP_SESSION_RE.test(session)) throw bad("invalid session: expected 1-128 letters, digits, '-' or '_'");
   const list = listReports(since).filter((r) => session === null || r.sessionId === session);
   if (session !== null && !list.length) throw new HttpError(HTTP.notFound, `no report for session ${session}`);
   let room = REPORT_READ_MAX;

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
 import { asleepAt, clockOf, sleepContext, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
-import { appendReport, readState, writeState } from "../policy/sleep.store.ts";
+import { appendReport, readState, SLEEP_SESSION_RE, writeState } from "../policy/sleep.store.ts";
 import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
 import { appendAudit, type AuditLine, readStdin, safe } from "./hook.command.ts";
 
@@ -17,7 +17,6 @@ interface SleepHookInput extends HookInput {
 
 /** Docs: `additionalContext` is capped at 10,000 characters; longer output is replaced by a file path and preview. */
 const CONTEXT_MAX_CHARS = 10_000;
-const SESSION_RE = /^[A-Za-z0-9_-]{1,128}$/; // same shape sleep.store accepts for a file name
 const ASK_USER_TOOL = "AskUserQuestion";
 
 type Stage = "stdin" | "parse" | "snapshot" | "run";
@@ -50,7 +49,7 @@ function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome |
   const sleep = snap.sleep;
   if (!sleep || (input.agent_id !== undefined && input.agent_id !== null)) return null; // main session only
   if (!asleepAt(snap, now, roots(input))) return null;
-  const sessionId = typeof input.session_id === "string" && SESSION_RE.test(input.session_id) ? input.session_id : null;
+  const sessionId = typeof input.session_id === "string" && SLEEP_SESSION_RE.test(input.session_id) ? input.session_id : null;
   if (!sessionId) return null;
   const message = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";
   appendReport(sleep.since, sessionId, message);

@@ -164,6 +164,7 @@ describe("GET /api/policy sleep view", () => {
     const rules = ["escalated:owner-only:push", "asleep:queued:owner-only:push", "asleep:queued:role:main.web", "sleep:continue", "asleep:ask-user", "asleep:role:main.edit"];
     rules.forEach((r, i) => seed(at(i * 1000), r, i));
     seed(at(-1000), "escalated:owner-only:push", 99); // before since: not counted
+    seed(at(7000), "role:coder.edit", 98); // an ordinary allow is not a manager decision
     appendReport(since.toISOString(), "sess-1", "hello");
 
     const counts = { decisions: 2, escalations: 1, queued: 2, continues: 1 };
