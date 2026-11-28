@@ -7,9 +7,13 @@ export interface Page<T> { items: T[]; page: number; pageSize: number; total: nu
 /** `prev` covers the same-length window right before `since`; null for all-time. */
 export interface Overview { since: string; total: Totals; prev: Totals | null; byDay: UsageRow[]; byDayModel: DayModelRow[]; byModel: UsageRow[]; byRole: UsageRow[] }
 /** Usage per project cwd, as the SQL returns it. */
-export interface ProjectUsageRow extends Usage { project: string; sessions: number; last_ts: string | null }
+export interface ProjectUsageRow extends Usage { project: string; hidden: boolean; sessions: number; last_ts: string | null }
 /** `project` is the full cwd; the rest classify it for display (see project.path.ts). */
 export interface ProjectRow extends ProjectUsageRow, ProjectPath {}
+/** /api/projects body; `hidden_count` = hidden projects in the filter window, whatever the `hidden` mode. */
+export type ProjectsResponse = Page<ProjectRow> & { hidden_count: number };
+/** GET and PUT /api/projects/hidden body: the stored list and the config etag to send back as If-Match. */
+export interface HiddenProjectsResponse { hidden: string[]; etag: string }
 /** `model` = most-used main-agent model (else most-used overall); `models` = distinct models used; `rerouted` = requests served by another model than requested. */
 export interface SessionRow extends Usage { id: string; title: string | null; project_cwd: string | null; git_branch: string | null; main_agent: string | null; first_ts: string | null; last_ts: string | null; agents: number; model: string | null; models: number; rerouted: number }
 /** Sort keys accepted by /api/sessions?sort=. */
@@ -28,7 +32,19 @@ export const MAX_GROUPS = 100;
 export type SessionGroupBy = (typeof SESSION_GROUPS)[number];
 export interface FacetCount { value: string; count: number }
 export interface SessionFacets { project: FacetCount[]; family: FacetCount[]; role: FacetCount[]; status: FacetCount[] }
-export type SessionsResponse = Page<SessionRow> & { facets?: SessionFacets };
+/** Which sessions /api/sessions returns by archive state (`?archived=`, default exclude). */
+export const ARCHIVED_MODES = ["exclude", "only", "include"] as const;
+export type ArchivedMode = (typeof ARCHIVED_MODES)[number];
+/** Why a session counts as archived: archived by hand, or empty (0 requests) while `archiveEmptySessions` is on. */
+export type ArchivedReason = "manual" | "empty";
+/** A /api/sessions row: SessionRow plus its archive state. */
+export interface SessionListRow extends SessionRow { archived: boolean; archived_reason: ArchivedReason | null }
+/** `archived_count`: archived sessions in the range and filters, whatever the `archived` mode. */
+export type SessionsResponse = Page<SessionListRow> & { facets?: SessionFacets; archived_count: number };
+/** PUT /api/sessions/archive body. */
+export interface ArchiveResult { archived: number; unarchived: number }
+/** GET and PATCH /api/sessions/settings body; send `etag` back as If-Match. */
+export interface SessionSettingsResponse { archiveEmptySessions: boolean; etag: string }
 export interface GroupRow extends Usage { key: string; count: number; last_ts: string | null }
 export interface SessionGroups { by: SessionGroupBy; groups: GroupRow[]; total_groups: number }
 export interface AgentNode extends Usage { id: string; parent_agent_id: string | null; agent_type: string | null; description: string | null; spawn_depth: number | null; first_ts: string | null; models: string[] }
