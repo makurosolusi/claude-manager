@@ -84,7 +84,8 @@ function userText(e: Json): string | null {
   return null;
 }
 
-function toMessage(e: Json, offset: number, showUserText: boolean): UiMessage | null {
+/** Parses one transcript entry into a UI message, or null when it is not a user or assistant turn. */
+export function toMessage(e: Json, offset: number, showUserText: boolean): UiMessage | null {
   if (e.isSidechain) return null;
   const id = str(e.uuid) ?? `offset:${offset}`;
   const ts = str(e.timestamp);
