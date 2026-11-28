@@ -84,12 +84,14 @@ export function saveState(state: HostState, path = hostStatePath()): void {
   writeAtomic(path, `${JSON.stringify(state, null, 2)}\n`);
 }
 
-let pending: HostState | null = null;
+// The target path is fixed when the change is scheduled, not when the timer fires: a write resolved at flush time lands in
+// whatever HOME is current then (in tests, the next test's temp home, overwriting its state.json).
+let pending: { state: HostState; path: string } | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Schedules a write of the latest state within STATE_DEBOUNCE_MS of the first unsaved change. A failed write is logged and retried on the next change. */
 export function saveStateDebounced(state: HostState, delayMs = STATE_DEBOUNCE_MS): void {
-  pending = state;
+  pending = { state, path: hostStatePath() };
   timer ??= setTimeout(() => {
     try {
       flushState();
@@ -105,7 +107,7 @@ export function flushState(): void {
   timer = undefined;
   const s = pending;
   pending = null;
-  if (s) saveState(s);
+  if (s) saveState(s.state, s.path);
 }
 
 /** Pid recorded in host.pid; null when missing or unreadable (an unreadable file is stale). */
