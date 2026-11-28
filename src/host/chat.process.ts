@@ -1,5 +1,5 @@
 import type { Subprocess } from "bun";
-import { mapLine, newMapState, type ToolUse, type UiEvent } from "./chat.events.ts";
+import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { classifyExit, createLineSplitter, signalGroup, within, type ExitReason } from "./chat.lines.ts";
 import { parsePermissionRequest, permissionResponse, type PermissionRequest, type PermissionResult } from "./chat.permission.ts";
 import { OpenCalls, Ring } from "./chat.ring.ts";
@@ -12,6 +12,8 @@ export const STOP_SIGKILL_AFTER_MS = 3_000;
 export const DRAIN_AFTER_EXIT_MS = 2_000;
 /** How long `interrupt()` waits for the control_response ack before falling back to SIGINT. */
 export const INTERRUPT_ACK_MS = 3_000;
+/** How long `stopTask()` waits for the control_response ack before it throws. */
+export const STOP_TASK_ACK_MS = 5_000;
 /** Characters of stderr kept for the exit report. */
 export const STDERR_TAIL_MAX = 8192;
 /** Max user message (spec §5.3). */
@@ -30,6 +32,7 @@ export interface ChatTimeouts {
   sigtermAfterMs: number;
   sigkillAfterMs: number;
   interruptAckMs: number;
+  stopTaskAckMs: number;
 }
 
 export interface ChatSpawnOptions {
@@ -73,8 +76,9 @@ export class ChatProcess {
   private readonly exitCbs = new Set<(exit: Exit, openCalls: ToolUse[]) => void>();
   private readonly permCbs = new Set<(req: PermissionRequest) => void>();
   private readonly pending = new Map<string, PermissionRequest>();
-  private readonly acks = new Map<string, () => void>();
+  private readonly acks = new Map<string, (response: Json) => void>();
   private capabilities: string[] | null = null;
+  private sessionId = "";
   private stdinOpen = true;
   private stopping = false;
   private interruptSignalled = false;
@@ -90,7 +94,7 @@ export class ChatProcess {
   private constructor(cmd: string[], opts: ChatSpawnOptions) {
     this.t = {
       sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
-      interruptAckMs: INTERRUPT_ACK_MS, ...opts.timeouts,
+      interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, ...opts.timeouts,
     };
     const proc = (this.proc = spawnChild(cmd, opts));
     const drained = Promise.all([this.readStdout(), this.readStderr()]);
@@ -168,7 +172,7 @@ export class ChatProcess {
     if (this.result || !this.stdinOpen) return "exited";
     if (!this.capabilities || this.capabilities.includes("interrupt_receipt_v1")) {
       const id = `cm-interrupt-${++this.seq}`;
-      const acked = new Promise<"ack">((r) => this.acks.set(id, () => r("ack")));
+      const acked = new Promise<"ack">((r) => this.acks.set(id, () => r("ack"))); // any reply ends the wait, as before
       this.write({ type: "control_request", request_id: id, request: { subtype: "interrupt" } });
       const got = await this.race(acked, this.t.interruptAckMs);
       this.acks.delete(id);
@@ -178,6 +182,24 @@ export class ChatProcess {
     this.interruptSignalled = true;
     this.proc.kill("SIGINT");
     return "signal";
+  }
+
+  /**
+   * Asks the CLI to stop one background task (`stop_task`, wire shape unverified). Throws with the session, the task and
+   * the cause on an error ack, a timeout or a gone child; the host then falls back to its own stop.
+   */
+  async stopTask(taskId: string): Promise<"ack"> {
+    const fail = (cause: string) => new Error(`chat: stop_task ${taskId} for session ${this.sessionId || "?"} (pid ${this.pid}) failed: ${cause}`);
+    if (this.result || !this.stdinOpen) throw fail("the child exited");
+    const id = `cm-stop-task-${++this.seq}`;
+    const acked = new Promise<Json>((r) => this.acks.set(id, r));
+    this.write({ type: "control_request", request_id: id, request: { subtype: "stop_task", task_id: taskId } });
+    const got = await this.race(acked, this.t.stopTaskAckMs);
+    this.acks.delete(id);
+    if (got === "exited") throw fail("the child exited");
+    if (got === "timeout") throw fail(`no ack within ${this.t.stopTaskAckMs} ms`);
+    if (got.subtype === "error") throw fail(String(got.error ?? "error ack"));
+    return "ack";
   }
 
   /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait. Idempotent; always settles. */
@@ -233,11 +255,14 @@ export class ChatProcess {
       this.write({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error } });
       return;
     }
-    if (m.type === "control_response") this.acks.get(String(m.response?.request_id))?.();
+    if (m.type === "control_response") this.acks.get(String(m.response?.request_id))?.(m.response ?? {});
     const ev = mapLine(m, this.mapState);
     if (!ev) return;
-    if (ev.type === "meta") this.capabilities = ev.capabilities;
-    this.ring.push(ev);
+    if (ev.type === "meta") {
+      this.capabilities = ev.capabilities;
+      this.sessionId = ev.sessionId;
+    }
+    this.ring.push(publicEvent(ev)); // the ring replays to clients; subscribers get the full event (host-only inputs)
     this.calls.track(ev);
     emit(this.eventCbs, ev);
   }

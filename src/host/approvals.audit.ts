@@ -12,14 +12,19 @@ export const AUDIT_LINE_MAX_BYTES = 512;
 export const AUDIT_ROTATE_BYTES = 5 * 1024 * 1024;
 const SAFE_RE = /^[A-Za-z0-9_.:=-]+$/;
 
-export type AuditDecision = "allow" | "deny" | "timeout" | "away" | "host-error" | "approve" | "temporary";
+export type AuditDecision =
+  | "allow" | "deny" | "timeout" | "away" | "host-error" | "approve" | "temporary"
+  /** `kind: "worker"` lines: the outcome of an owner's worker control. */
+  | "stopped" | "paused" | "resumed" | "refused";
 
 export interface ApprovalAuditLine {
   ts: string;
+  /** For `kind: "worker"`, the worker's task id. */
   approval_id: string;
   manager_id: string;
+  /** For `kind: "worker"`, the action: stop, pause or resume. */
   tool: string;
-  kind: "tool" | "question" | "plan" | "policy";
+  kind: "tool" | "question" | "plan" | "policy" | "worker";
   decision: AuditDecision;
   /** "loopback", a device id, "timeout", "away" or "watcher". */
   by: string;

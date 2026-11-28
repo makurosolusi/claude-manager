@@ -6,6 +6,8 @@ import type { Ring } from "./chat.ring.ts";
 import type { Warning } from "./health.ts";
 import type { ChatProcess, ChatSpawnOptions, ChatTimeouts, Exit } from "./chat.process.ts";
 import type { ExitReason, HostEvent, HostState, ManagerRecord } from "./host.types.ts";
+import type { WorkerRegistry } from "./workers.registry.ts";
+import type { WorkerView } from "./workers.types.ts";
 
 /** What `ManagerRegistry` is built from; everything with a side effect is injectable for tests. */
 export interface RegistryDeps {
@@ -59,6 +61,8 @@ export interface ManagerStatusView {
   approvals: Approval[];
   /** `crashMaxResumes`, the M of "Restarted after crash · N/M". */
   crashMax: number;
+  /** Background workers of the live child, or of the last one (marked stopped once it exited). */
+  workers: WorkerView[];
   /** Added by the host's `status` verb; the registry itself doesn't compute it. */
   health?: Warning[];
   /** Added by the host's `status` verb: checkpoints of `manager.brainKey`. */
@@ -76,6 +80,8 @@ export interface LiveChild {
   stopReason: ExitReason | null;
   /** A user turn was written to this child (no `init` before the first one is normal). */
   sent: boolean;
+  /** This child's workers, fed by every chat event; disposed when the child exits. */
+  workers: WorkerRegistry;
 }
 
 /** What the child looked like when it ended (crash recovery classifies from it). */

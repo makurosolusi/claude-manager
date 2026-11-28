@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { Approval } from "./approvals.ts";
-import type { ToolUse, UiEvent } from "./chat.events.ts";
+import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { reapOrphans } from "./crash.recovery.ts";
 import { writeOwned } from "./host.owned.ts";
@@ -11,6 +11,7 @@ import { bridgePermission } from "./manager.permission.ts";
 import { applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
 import type { ChildExitHook, LiveChild as Live, RegistryDeps } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
+import { WorkerRegistry, writeUnsafeFile } from "./workers.registry.ts";
 
 /** Deny text for approvals still pending when the child exits. */
 export const STOPPED_MESSAGE = "manager stopped";
@@ -31,6 +32,8 @@ export abstract class RegistryCore {
   protected readonly live = new Map<string, Live>();
   protected readonly exitHooks = new Set<ChildExitHook>();
   protected readonly cancelHooks = new Set<(id: string) => void>();
+  /** Workers of each manager's latest child; kept after it exits (all stopped then) so they still list. */
+  protected readonly lastWorkers = new Map<string, WorkerRegistry>();
   protected readonly now: () => Date;
   protected readonly log: (line: string) => void;
   /** Set by `stopAll`: no new child may start. */
@@ -49,6 +52,8 @@ export abstract class RegistryCore {
       m.brainKey ??= m.projectKey; // records saved before v0.6.1
       // ponytail: a resume timer dies with the host; the crash keeps its Resume button. Re-arm at boot if that matters.
       delete m.resumeAt;
+      // The previous run's children are gone: a leftover unsafe-workers file would block stops for nothing.
+      this.guard(m.id, "clearing the unsafe workers file", () => writeUnsafeFile(m.id, null));
     }
     reconcilePins(this.state);
     this.syncOwned();
@@ -93,8 +98,10 @@ export abstract class RegistryCore {
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
-    const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false };
+    const workers = new WorkerRegistry({ managerId: rec.id, now: () => this.now().getTime(), ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
+    const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false, workers };
     this.live.set(rec.id, live);
+    this.lastWorkers.set(rec.id, workers);
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
@@ -132,18 +139,30 @@ export abstract class RegistryCore {
     (this.d.save ?? saveStateDebounced)({ version: 1, managers: this.state.managers, pins: this.state.pins });
   }
 
+  /** Runs a side job whose failure must not stop event fan-out or exit handling; logs it with the manager id. */
+  protected guard(id: string, what: string, fn: () => unknown): void {
+    try {
+      fn();
+    } catch (err) {
+      this.log(`manager ${id}: ${what} failed: ${msg(err)}`);
+    }
+  }
+
   private refresh(rec: ManagerRecord, live: Live, force = false): void {
     this.setStatus(rec, this.pendingFor(rec.id).length ? "needs_you" : live.turnOpen ? "working" : "waiting", force);
   }
 
   private onChildEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
     if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
-    this.d.onEvent({ type: "ev", managerId: rec.id, ev: e });
+    this.guard(rec.id, "worker tracking", () => live.workers.onEvent(e));
+    this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
     this.refresh(rec, live);
   }
 
   private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
     if (this.live.get(rec.id) === live) this.live.delete(rec.id);
+    // The CLI that ran them is gone; a host shutdown ends them as a host restart.
+    this.guard(rec.id, "ending workers", () => (live.workers.markAllStopped(this.closing ? "host-restart" : "child exit"), live.workers.dispose()));
     const pending = this.pendingFor(rec.id);
     for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery

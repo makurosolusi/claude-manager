@@ -3,6 +3,7 @@ import type { PolicyRequest } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
+import type { WorkerView } from "./workers.types.ts";
 
 /** Manager lifecycle status (PLAN/10 §4.2). */
 export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "suspended" | "stuck" | "exited";
@@ -146,8 +147,24 @@ export interface HostVerbs {
   continue: { args: { sessionId: string; mode: "resume" | "fork"; cwd?: string }; result: ManagerRecord };
   /** Drops one host-level warning from `ping`; `dismissed: false` when none had that code. */
   "health.dismiss": { args: { code: string }; result: { dismissed: boolean } };
+  /** The manager's background workers (Agent/Task calls), newest last. 404 unknown manager. */
+  "workers.list": { args: ById; result: { workers: WorkerView[] } };
+  /**
+   * The owner stops, pauses or resumes one worker (`taskId`) or every running one (`all`). 400 neither or both, 404
+   * unknown manager or task, 409 unsafe without `force` or the wrong state, 501 no live host child (terminal mode).
+   */
+  "workers.control": { args: ById & { taskId?: string; all?: true; action: WorkerAction; force?: boolean; by: string }; result: { results: WorkerControlResult[] } };
   /** Graceful stop: the daemon replies, then runs `onShutdown` and exits. Mutating verbs get 409 from then on. */
   shutdown: { args: Empty; result: { stopping: true } };
+}
+
+/** What the owner can do to a worker. */
+export type WorkerAction = "stop" | "pause" | "resume";
+/** One worker's outcome of `workers.control`; `reason` says why it was refused, or "via manager" for the fallback. */
+export interface WorkerControlResult {
+  taskId: string;
+  outcome: "stopped" | "paused" | "resumed" | "refused";
+  reason?: string;
 }
 
 export type HostVerb = keyof HostVerbs;
@@ -156,11 +173,12 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
-  "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss", "shutdown",
+  "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
+  "workers.list", "shutdown",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

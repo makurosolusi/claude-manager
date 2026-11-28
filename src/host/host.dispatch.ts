@@ -7,6 +7,8 @@ import { continueCwd, type ContinueDeps } from "./manager.continue.ts";
 import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import type { BrainStatus } from "./manager.types.ts";
+import type { ApprovalAuditLine } from "./approvals.audit.ts";
+import { workersHandlers } from "./workers.control.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -49,6 +51,8 @@ export interface DispatchDeps extends ContinueDeps {
   crashNote: (id: string) => string | null;
   /** Project brain: checkpoint state for `status`, and the takeover turn of `recover { how: "brain" }`. */
   brain?: { status: (rec: ManagerRecord) => BrainStatus; takeover: (old: ManagerRecord, newId: string) => string };
+  /** Worker-control audit; defaults to `appendApprovalAudit`. */
+  workerAudit?: (line: ApprovalAuditLine) => string | null;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -101,6 +105,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
   };
 
   return {
+    ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     list: () => ({ managers: reg.list() }),
     start: (args) => {
       const a = args as Record<string, unknown>;

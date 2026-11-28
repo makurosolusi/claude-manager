@@ -6,6 +6,9 @@ import { RegistryCore } from "./manager.lifecycle.ts";
 import { checkCwd, checkMessage, DEFAULT_AGENT, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
 import type { ChildExitHook, LiveChild as Live, ManagerStatusView } from "./manager.types.ts";
 import { pinnedFor, projectKeyOf, reconcilePins, setPin } from "./pins.ts";
+import { publicEvent } from "./chat.events.ts";
+import type { LiveWorkers } from "./workers.control.ts";
+import type { WorkerView } from "./workers.types.ts";
 
 export type { ChildExitHook, ExitInfo, ManagerStatusView, RegistryDeps } from "./manager.types.ts";
 export { mcpConfigPath } from "./manager.spawn.ts";
@@ -136,8 +139,32 @@ export class ManagerRegistry extends RegistryCore {
     const rec = this.get(id);
     const child = this.live.get(id)?.child;
     return {
-      manager: { ...rec }, events: child?.ring.snapshot() ?? [], openCalls: child?.openToolCalls() ?? [], approvals: this.pendingFor(id),
-      crashMax: this.d.settings.crashMaxResumes,
+      manager: { ...rec }, events: child?.ring.snapshot().map(publicEvent) ?? [], openCalls: child?.openToolCalls() ?? [], approvals: this.pendingFor(id),
+      crashMax: this.d.settings.crashMaxResumes, workers: this.workerList(id),
+    };
+  }
+
+  /** Workers of the live child, or of the last one; 404 unknown manager. */
+  workerList(id: string): WorkerView[] {
+    this.get(id);
+    return this.lastWorkers.get(id)?.list() ?? [];
+  }
+
+  /** What `workers.control` drives on a live child; null without one (terminal mode or suspended). 404 unknown manager. */
+  workerControl(id: string): LiveWorkers | null {
+    const rec = this.get(id);
+    const live = this.live.get(id);
+    if (!live) return null;
+    return {
+      workers: live.workers,
+      stopTask: (taskId) => live.child.stopTask(taskId),
+      send: (text) => this.send(id, text, crypto.randomUUID()),
+      // A running turn isn't cut: the note rides ahead of the next send (`deliver`).
+      note: async (text) => {
+        if (!live.turnOpen) return this.send(id, text, crypto.randomUUID());
+        rec.note = rec.note ? `${rec.note}\n\n${text}` : text;
+        this.persist();
+      },
     };
   }
 
@@ -234,6 +261,7 @@ export class ManagerRegistry extends RegistryCore {
   private drop(id: string): Promise<void> {
     return this.locks.withWriter(id, async () => {
       this.state.managers = this.state.managers.filter((m) => m.id !== id);
+      this.lastWorkers.delete(id);
       reconcilePins(this.state);
       this.syncOwned();
       rmSync(mcpConfigPath(id), { force: true });

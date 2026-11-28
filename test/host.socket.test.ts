@@ -117,6 +117,19 @@ describe("serveHost", () => {
     expect(c.lines[0]).toMatchObject({ type: "reply", ok: false, status: 413 });
   });
 
+  test("a CliError with exit code 501 or 412 keeps that status; other conflicts map to 409", async () => {
+    const c = await raw(serve({
+      ping,
+      "workers.control": () => { throw new CliError("no live child", 501, "conflict"); },
+      "workers.list": () => { throw new CliError("stale", 412, "conflict"); },
+      list: () => { throw new CliError("busy", 1, "conflict"); },
+    }));
+    c.sock.write('{"id":"1","verb":"workers.control","args":{}}\n{"id":"2","verb":"workers.list","args":{}}\n{"id":"3","verb":"list"}\n');
+    expect(await c.until(() => c.lines.length >= 3)).toBe(true);
+    expect(c.lines).toMatchObject([{ id: "1", ok: false, status: 501 }, { id: "2", ok: false, status: 412 }, { id: "3", ok: false, status: 409 }]);
+    c.sock.end();
+  });
+
   test("a leftover socket file is replaced", () => {
     const dir = mkdtempSync(join(root, "stale-"));
     const path = join(dir, "h.sock");

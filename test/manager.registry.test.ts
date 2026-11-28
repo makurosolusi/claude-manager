@@ -98,6 +98,7 @@ describe("start and send", () => {
     expect(s.cmds).toHaveLength(1);
     expect(s.evs().some((e) => e.type === "message" && e.text === "PELICAN")).toBe(true);
     expect(one(s.reg, m.id).status).toBe("waiting");
+    expect(s.reg.status(m.id).workers).toEqual([]); // no Agent call, no workers
     const statuses = s.events.flatMap((e) => (e.type === "status" ? [e.status] : []));
     expect(statuses).toContain("working");
   });

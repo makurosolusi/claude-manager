@@ -12,7 +12,16 @@ export interface ToolUse {
   input: unknown;
 }
 
-/** One event the host fans out to clients. */
+/** A subagent's tool call. `input` is host-only (see `publicEvent`). */
+export interface WorkerToolUse {
+  id: string;
+  name: string;
+  input?: unknown;
+}
+
+export type TaskPhase = "started" | "progress" | "updated" | "notification";
+
+/** One event the host fans out to clients (through `publicEvent`). */
 export type UiEvent =
   /** `memoryDir` = init's `memory_paths.auto`, the project's auto memory dir, when Claude Code reports it. */
   | { type: "meta"; sessionId: string; model: string; toolsCount: number; capabilities: string[]; cwd: string; unknown: number; memoryDir?: string }
@@ -22,7 +31,13 @@ export type UiEvent =
   | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string }
   | { type: "user"; uuid: string; text: string }
   | { type: "notice"; text: string }
-  | { type: "worker"; parentToolUseId: string; kind: string }
+  /**
+   * A subagent line (it carries `parent_tool_use_id`). `toolUses` keep their inputs for the host worker registry only:
+   * the host never fans inputs out to clients, and `publicEvent` drops them. `toolResults` = ids of the calls it answered.
+   */
+  | { type: "worker"; parentToolUseId: string; kind: string; agentId?: string; toolUses?: WorkerToolUse[]; toolResults?: string[] }
+  /** `system/task_*` (synthetic, unverified): a background task the CLI tracks, such as a background Agent. */
+  | { type: "task"; phase: TaskPhase; taskId: string; toolUseId?: string; agentId?: string; status?: string; summary?: string }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string }
   | { type: "denied"; tool: string }
   /**
@@ -68,6 +83,8 @@ export function contextPctOf(result: Json, model = ""): number | null {
 
 /** Max tool_result preview, in characters. */
 export const TOOL_RESULT_PREVIEW_MAX = 2048;
+/** Max `task` event summary, in characters. */
+export const TASK_SUMMARY_MAX = 500;
 
 type Json = Record<string, any>;
 
@@ -84,7 +101,46 @@ function textOf(content: unknown): string {
     .join("");
 }
 
-const preview = (s: string) => (s.length > TOOL_RESULT_PREVIEW_MAX ? s.slice(0, TOOL_RESULT_PREVIEW_MAX) + "…" : s);
+const cap = (s: string, max: number) => (s.length > max ? s.slice(0, max) + "…" : s);
+const preview = (s: string) => cap(s, TOOL_RESULT_PREVIEW_MAX);
+
+const toolUsesOf = (content: Json[]): ToolUse[] =>
+  content.filter((b) => b?.type === "tool_use").map((b) => ({ id: str(b.id), name: str(b.name), input: b.input ?? null }));
+
+/** The event as clients may see it: a worker's tool inputs are dropped. Pure. */
+export function publicEvent(ev: UiEvent): UiEvent {
+  if (ev.type !== "worker" || !ev.toolUses) return ev;
+  return { ...ev, toolUses: ev.toolUses.map(({ id, name }) => ({ id, name })) };
+}
+
+function mapWorker(j: Json): UiEvent {
+  const ev: Extract<UiEvent, { type: "worker" }> = { type: "worker", parentToolUseId: j.parent_tool_use_id, kind: str(j.type) };
+  if (str(j.agent_id)) ev.agentId = j.agent_id;
+  const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
+  const uses = j.type === "assistant" ? toolUsesOf(content) : [];
+  if (uses.length) ev.toolUses = uses;
+  const answered = j.type === "user" ? content.filter((b) => b?.type === "tool_result").map((b) => str(b.tool_use_id)) : [];
+  if (answered.length) ev.toolResults = answered;
+  return ev;
+}
+
+const TASK_PHASES: Record<string, TaskPhase> = {
+  task_started: "started", task_progress: "progress", task_updated: "updated", task_notification: "notification",
+};
+
+/** `system/task_*`. The agent id equals the task id on `task_started` when the line carries no `agent_id`. */
+function mapTask(m: Json, phase: TaskPhase): UiEvent | null {
+  const taskId = str(m.task_id);
+  if (!taskId) return null;
+  const agentId = str(m.agent_id) || (phase === "started" ? taskId : "");
+  return {
+    type: "task", phase, taskId,
+    ...(str(m.tool_use_id) ? { toolUseId: m.tool_use_id } : {}),
+    ...(agentId ? { agentId } : {}),
+    ...(str(m.status) ? { status: m.status } : {}),
+    ...(str(m.summary) ? { summary: cap(m.summary, TASK_SUMMARY_MAX) } : {}),
+  };
+}
 
 /** Known lines that carry nothing for the UI (control traffic is handled by the process, not here). */
 function isKnownSilent(m: Json): boolean {
@@ -158,9 +214,13 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
     return null;
   }
   const j = m as Json;
-  if (typeof j.parent_tool_use_id === "string" && j.parent_tool_use_id) {
-    return { type: "worker", parentToolUseId: j.parent_tool_use_id, kind: str(j.type) };
+  const phase = j.type === "system" ? TASK_PHASES[str(j.subtype)] : undefined;
+  if (phase) {
+    const e = mapTask(j, phase);
+    if (!e) st.unknown++;
+    return e;
   }
+  if (typeof j.parent_tool_use_id === "string" && j.parent_tool_use_id) return mapWorker(j);
   if (isKnownSilent(j)) return null;
   switch (j.type) {
     case "system": {
@@ -174,10 +234,7 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
       return mapStream(j, st);
     case "assistant": {
       const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
-      const toolUses = content
-        .filter((b) => b?.type === "tool_use")
-        .map((b) => ({ id: str(b.id), name: str(b.name), input: b.input ?? null }));
-      const e: UiEvent = { type: "message", msgId: str(j.message?.id), text: textOf(content), toolUses };
+      const e: UiEvent = { type: "message", msgId: str(j.message?.id), text: textOf(content), toolUses: toolUsesOf(content) };
       if (typeof j.error === "string") e.error = j.error;
       return e;
     }
