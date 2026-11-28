@@ -10,6 +10,7 @@ import { parseSnapshot } from "../policy/policy.eval.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
 import { DEV_POLICY_ENV, devHookAllowed, HOOK_MATCHER } from "../policy/policy.hook.ts";
 import type { Capability, PolicyConfig, PolicyMatrix } from "../policy/policy.types.ts";
+import { checkSleep } from "./doctor.sleep.ts";
 import type { RoutingCheck } from "./doctor.routing.ts";
 
 type Settings = Record<string, unknown>;
@@ -153,7 +154,7 @@ async function checkLocalIgnored(settingsPath: string): Promise<RoutingCheck[]> 
 export async function checkPolicy(
   config: Config,
   rec: PolicyRecord | undefined,
-  opts: { cwd?: string; managed?: string[]; execPath?: string } = {},
+  opts: { cwd?: string; managed?: string[]; execPath?: string; now?: Date; claudeVersion?: () => Promise<string | null> } = {},
 ): Promise<RoutingCheck[]> {
   if (!rec) return [{ ok: "warn", label: `no permission policy: workers will prompt you for every tool. ${APPLY_FIX}` }];
   const cwd = opts.cwd ?? process.cwd();
@@ -167,5 +168,6 @@ export async function checkPolicy(
   out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []));
   out.push(...(await checkLocalIgnored(rec.settingsPath)));
   out.push(...(await checkManaged(opts.managed ?? managedSettingsPaths())));
+  out.push(...(await checkSleep(config, opts)));
   return out;
 }

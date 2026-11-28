@@ -1,8 +1,9 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkPolicy } from "../src/commands/doctor.policy.ts";
-import { loadConfig } from "../src/config/config.store.ts";
+import { type Config, loadConfig } from "../src/config/config.store.ts";
+import { clockOf } from "../src/policy/policy.sleep.ts";
 import type { PolicyRecord } from "../src/install/install.manifest.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
 import { DEV_POLICY_ENV, HOOK_MATCHER } from "../src/policy/policy.hook.ts";
@@ -200,4 +201,52 @@ test("project scope: settings.local.json not gitignored warns, ignored is ok, ou
   expect(await gitCheck()).toEqual({ ok: "warn", label: expect.stringContaining("is not gitignored") });
   writeFileSync(join(repo, ".gitignore"), ".claude/settings.local.json\n");
   expect(await gitCheck()).toEqual({ ok: true, label: `${local} is gitignored` });
+});
+
+describe("sleep mode checks", () => {
+  const NOW = new Date("2026-11-28T22:00:00.000Z");
+  const untilOf = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000).toISOString();
+  const withSleep = (s: Awaited<ReturnType<typeof setup>>, hours: number): Config => ({
+    ...s.config,
+    policy: {
+      enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true,
+      sleep: { since: untilOf(-1), until: untilOf(hours), projectDir: ctx.home, maxContinues: 10 },
+    },
+  } as Config);
+  const sleepRun = (s: Awaited<ReturnType<typeof setup>>, hours: number, version: string | null) =>
+    checkPolicy(withSleep(s, hours), s.rec, { cwd: ctx.home, managed: [], execPath: s.bin, now: NOW, claudeVersion: async () => version });
+
+  test("not asleep: no sleep lines at all", async () => {
+    const s = await setup();
+    expect(labels(await run(s))).not.toContain("sleep");
+  });
+
+  test("asleep: warns until HH:MM, and a new enough Claude Code is ok", async () => {
+    const s = await setup();
+    const cs = await sleepRun(s, 8, "2.1.319 (Claude Code)");
+    expect(cs.find((c) => c.label.startsWith("sleep mode on until"))).toEqual({ ok: "warn", label: expect.stringContaining(clockOf(untilOf(8))) });
+    expect(cs.find((c) => c.label.includes("supports denyInsteadOfPrompting"))?.ok).toBe(true);
+  });
+
+  test("expired but not finalized: warns with the fix command", async () => {
+    const s = await setup();
+    const cs = await sleepRun(s, -0.5, "2.2.0");
+    const warn = cs.find((c) => c.label.includes("prompts are still denied"));
+    expect(warn?.ok).toBe("warn");
+    expect(warn?.label).toContain('Run "claude-manager sleep off"');
+    expect(labels(cs)).not.toContain("sleep mode on until");
+  });
+
+  test("Claude Code older than 2.1.319 warns", async () => {
+    const s = await setup();
+    const warn = (await sleepRun(s, 8, "2.1.318")).find((c) => c.label.includes("needs Claude Code 2.1.319+"));
+    expect(warn?.ok).toBe("warn");
+    expect(warn?.label).toContain("older versions may hang on prompts while you sleep");
+  });
+
+  test("unknown Claude Code version is an info line only", async () => {
+    const s = await setup();
+    const info = (await sleepRun(s, 8, null)).find((c) => c.label.includes("could not read the Claude Code version"));
+    expect(info?.ok).toBe(true);
+  });
 });
