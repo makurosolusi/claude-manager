@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { USER_MESSAGE_MAX_BYTES } from "../src/host/chat.process.ts";
-import { WORKER_PROMPT_MAX_BYTES, WorkerRegistry, workersUnsafePath } from "../src/host/workers.registry.ts";
+import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, WorkerRegistry, workersUnsafePath } from "../src/host/workers.registry.ts";
 
 const MID = "11111111-2222-4333-8444-555555555555"; // test-only
 const T0 = Date.parse("2026-11-28T10:00:00.000Z"); // test-only
@@ -72,14 +72,14 @@ describe("WorkerRegistry", () => {
     expect(writes).toEqual([]); // no change, no write
     r.onEvent(bash("toolu_a1", "w2", "git commit -m x"));
     expect(r.find("agent1")).toMatchObject({ unsafe: true, lastTool: "Bash" });
-    expect(r.unsafeIds()).toEqual(["agent1"]);
+    expect(r.unsafeIds()).toEqual(["agent1", "toolu_a1"]); // every id TaskStop could name
     r.onEvent({ type: "worker", parentToolUseId: "toolu_a1", kind: "assistant", toolUses: [{ id: "w3", name: "Read", input: {} }] });
     expect(r.find("agent1")).toMatchObject({ unsafe: true, lastTool: "Read" }); // the open Bash is still unanswered
     r.onEvent(answered("toolu_a1", "w1")); // an older call: no change
-    expect(r.unsafeIds()).toEqual(["agent1"]);
+    expect(r.unsafeIds()).toEqual(["agent1", "toolu_a1"]);
     r.onEvent(answered("toolu_a1", "w2"));
     expect(r.find("agent1")?.unsafe).toBe(false);
-    expect(writes).toEqual([["agent1"], []]);
+    expect(writes).toEqual([["agent1", "toolu_a1"], []]);
     r.dispose();
     expect(writes.at(-1)).toBeNull();
   });
@@ -97,7 +97,7 @@ describe("WorkerRegistry", () => {
     r.onEvent({ type: "task", phase: "notification", taskId: "agent1", status: "completed" });
     expect(r.find("agent1")?.status).toBe("stopped");
     expect(r.markControlled("nope", "stopped", "owner")).toBe(false);
-    expect(writes).toEqual([["agent1"], []]);
+    expect(writes).toEqual([["agent1", "toolu_a1"], []]);
   });
 
   test("markAllStopped stops every unfinished worker and leaves finished ones", () => {
@@ -109,8 +109,80 @@ describe("WorkerRegistry", () => {
     r.onEvent(bash("a", "w1", "git status"));
     r.markControlled("b", "paused", "owner");
     expect(r.markAllStopped("host restart")).toBe(2);
-    expect(r.list().map((w) => w.status)).toEqual(["stopped", "stopped", "completed"]);
+    expect(r.list().map((w) => [w.status, w.by])).toEqual([["stopped", "host"], ["stopped", "host"], ["completed", null]]);
     expect(writes).toEqual([["a"], []]);
+  });
+
+  test("carryFrom keeps the newest WORKERS_CARRY_MAX resumable workers, not resumed, completed or CLI-stopped ones", () => {
+    const { r: prev } = reg();
+    const n = WORKERS_CARRY_MAX + 5;
+    for (let i = 0; i < n; i++) prev.onEvent(agentCall(`w${i}`, BG));
+    prev.onEvent(agentCall("done", BG));
+    prev.onEvent({ type: "task", phase: "notification", taskId: "done", toolUseId: "done", status: "completed" });
+    prev.onEvent(agentCall("cli", BG));
+    prev.onEvent({ type: "task", phase: "notification", taskId: "cli", toolUseId: "cli", status: "stopped" });
+    prev.markControlled(`w${n - 1}`, "paused", "owner");
+    prev.markControlled(`w${n - 1}`, "running", "owner"); // resumed: a later host stop must not offer it again
+    prev.markAllStopped("reaped");
+    const { r } = reg();
+    r.carryFrom(prev);
+    const ids = Array.from({ length: n - 1 }, (_, i) => `w${i}`).slice(-WORKERS_CARRY_MAX);
+    expect(r.list().map((w) => w.taskId)).toEqual(ids);
+    expect(r.list().every((w) => w.status === "stopped" && w.by === "host")).toBe(true);
+    expect(r.brief(ids[0]!)).toMatchObject({ type: "Explore", prompt: "Run git status." });
+  });
+
+  test("the unsafe file lists the task, agent and tool_use id of an unsafe worker", () => {
+    const { r, writes } = reg();
+    r.onEvent(agentCall("toolu_a1", BG));
+    r.onEvent({ type: "task", phase: "started", taskId: "task-9", toolUseId: "toolu_a1", agentId: "agent1" });
+    r.onEvent(bash("toolu_a1", "w1", "git push"));
+    expect(writes).toEqual([["task-9", "agent1", "toolu_a1"]]);
+  });
+
+  test("stopping keeps unsafe tracking until a TaskStop result confirms it; a failed TaskStop leaves it stopping", () => {
+    const { r, writes } = reg();
+    r.onEvent(agentCall("toolu_a1", BG));
+    r.onEvent(result("toolu_a1", "async_launched agentId: agent1"));
+    r.onEvent(bash("toolu_a1", "w1", "git push"));
+    r.markControlled("agent1", "stopping", "owner", "paused");
+    expect(r.find("agent1")).toMatchObject({ status: "stopping", by: "owner", unsafe: true });
+    const taskStop = (id: string): UiEvent => ({ type: "message", msgId: "m", text: "", toolUses: [{ id, name: "TaskStop", input: { task_id: "agent1" } }] });
+    r.onEvent(taskStop("ts1"));
+    r.onEvent(result("ts1", "denied", true));
+    expect(r.find("agent1")?.status).toBe("stopping");
+    r.onEvent(taskStop("ts2"));
+    r.onEvent(result("ts2", "stopped"));
+    expect(r.find("agent1")).toMatchObject({ status: "paused", unsafe: false });
+    expect(writes).toEqual([["agent1", "toolu_a1"], []]);
+  });
+
+  test("stopping becomes stopped on a CLI stopped task event", () => {
+    const { r } = reg();
+    r.onEvent(agentCall("toolu_a1", BG));
+    r.onEvent({ type: "task", phase: "started", taskId: "task-9", toolUseId: "toolu_a1" });
+    r.markControlled("task-9", "stopping", "owner");
+    r.onEvent({ type: "task", phase: "progress", taskId: "task-9", summary: "still going" });
+    expect(r.find("task-9")?.status).toBe("stopping");
+    r.onEvent({ type: "task", phase: "notification", taskId: "task-9", status: "stopped" });
+    expect(r.find("task-9")).toMatchObject({ status: "stopped", by: "owner" });
+  });
+
+  test("busy: only a confirmed running worker, and only within maxMs of its last task or worker event", () => {
+    let now = T0;
+    const r = new WorkerRegistry({ managerId: MID, now: () => now, writeUnsafe: () => undefined, transcriptOf: () => null });
+    r.onEvent(agentCall("toolu_a1", BG));
+    r.onEvent(result("toolu_a1", "async_launched agentId: agent1"));
+    expect(r.busy(now, 1000)).toBe(false); // async_launched alone proves nothing
+    r.onEvent(bash("toolu_a1", "w1", "sleep 600"));
+    now += 999;
+    expect(r.busy(now, 1000)).toBe(true);
+    now += 1;
+    expect(r.busy(now, 1000)).toBe(false);
+    r.onEvent({ type: "task", phase: "progress", taskId: "agent1", agentId: "agent1" });
+    expect(r.busy(now, 1000)).toBe(true);
+    r.markAllStopped("test");
+    expect(r.busy(now, 1000)).toBe(false);
   });
 
   test("brief returns type, description and a prompt capped below the user message limit", () => {

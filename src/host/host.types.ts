@@ -151,7 +151,8 @@ export interface HostVerbs {
   "workers.list": { args: ById; result: { workers: WorkerView[] } };
   /**
    * The owner stops, pauses or resumes one worker (`taskId`) or every running one (`all`). 400 neither or both, 404
-   * unknown manager or task, 409 unsafe without `force` or the wrong state, 501 no live host child (terminal mode).
+   * unknown manager or task, 409 unsafe without `force`, the wrong state or the cap, 501 the manager runs in a terminal (not host-owned).
+   * Resume on a suspended manager resumes it first, then sends the brief turn.
    */
   "workers.control": { args: ById & { taskId?: string; all?: true; action: WorkerAction; force?: boolean; by: string }; result: { results: WorkerControlResult[] } };
   /** Graceful stop: the daemon replies, then runs `onShutdown` and exits. Mutating verbs get 409 from then on. */
@@ -160,10 +161,13 @@ export interface HostVerbs {
 
 /** What the owner can do to a worker. */
 export type WorkerAction = "stop" | "pause" | "resume";
-/** One worker's outcome of `workers.control`; `reason` says why it was refused, or "via manager" for the fallback. */
+/**
+ * One worker's outcome of `workers.control`; `reason` says why it was refused, "via manager" for the fallback (the
+ * worker is `stopping` until confirmed), or the error name for `error` (all mode only; a single control throws).
+ */
 export interface WorkerControlResult {
   taskId: string;
-  outcome: "stopped" | "paused" | "resumed" | "refused";
+  outcome: "stopped" | "paused" | "resumed" | "refused" | "error";
   reason?: string;
 }
 

@@ -1,7 +1,10 @@
 // Worker (subagent) shapes shared by the host and the web. Types only, no node imports, so the web can import it.
 
-/** Where a manager's worker is. `paused`/`stopped` can come from the host's own control (`by`). */
-export type WorkerStatus = "running" | "paused" | "stopped" | "completed" | "failed";
+/**
+ * Where a manager's worker is. `paused`/`stopped` can come from the host's own control (`by`). `stopping` = the manager
+ * was asked to TaskStop it and no task event or TaskStop result has confirmed it yet.
+ */
+export type WorkerStatus = "running" | "stopping" | "paused" | "stopped" | "completed" | "failed";
 
 /** One worker of a manager, as the host lists it. `taskId` = the CLI task id, else the agent id, else the Agent tool_use id. */
 export interface WorkerView {
@@ -10,8 +13,8 @@ export interface WorkerView {
   type: string;
   description: string;
   status: WorkerStatus;
-  /** Who paused or stopped it through the host; null when the CLI reported the status. */
-  by: "manager" | "owner" | null;
+  /** Who paused or stopped it through the host (`host` = reap, crash or host restart); null when the CLI reported the status. */
+  by: "manager" | "owner" | "host" | null;
   startedAt: string;
   lastTool: string | null;
   /** Its latest unanswered Bash call touches git, is owner-only or controls the host. */

@@ -174,10 +174,10 @@ describe("workers.control", () => {
     expect(await fails(s.control({ taskId: "nope", action: "stop" }))).toMatchObject({ reason: "not_found" });
   });
 
-  test("a manager without a live child is a 501; its workers still list, stopped", async () => {
+  test("a suspended manager is no 501: a stop of its stopped worker is a 409 and its workers still list, stopped", async () => {
     const s = await setup(fixture());
     await s.reg.stop(s.m.id);
-    expect(await fails(s.control({ taskId: "a1", action: "stop" }))).toMatchObject({ exitCode: 501 });
+    expect(await fails(s.control({ taskId: "a1", action: "stop" }))).toMatchObject({ reason: "conflict", message: "worker a1: worker is stopped, not running" });
     expect((await s.list()).workers[0]).toMatchObject({ taskId: "a1", status: "stopped" });
   });
 

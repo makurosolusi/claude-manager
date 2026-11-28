@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
+import { STOP_TASK_ACK_MS } from "../src/host/chat.process.ts";
 import { HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS, HostCallError, HostDownError, hostCall, hostSubscribe } from "../src/host/host.client.ts";
 import { lineReader, MAX_LINE_BYTES, serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { HostEvent, HostWireMessage, ManagerRecord } from "../src/host/host.types.ts";
@@ -176,7 +177,11 @@ describe("hostCall", () => {
 
 describe("hostCall timeouts", () => {
   test("slow verbs get longer defaults than the plain call; an explicit timeoutMs wins", () => {
-    expect(HOST_VERB_TIMEOUT_MS).toEqual({ stop: 20_000, forget: 20_000, continue: 10_000, start: 10_000, recover: 10_000, send: 15_000 });
+    expect(HOST_VERB_TIMEOUT_MS).toEqual({
+      stop: 20_000, forget: 20_000, continue: 10_000, start: 10_000, recover: 10_000, send: 15_000, "workers.control": 25_000,
+    });
+    // A worker stop waits for the stop_task ack, then the fallback TaskStop turn (a send): never reported as "host down" first.
+    expect(HOST_VERB_TIMEOUT_MS["workers.control"]!).toBeGreaterThan(STOP_TASK_ACK_MS + HOST_VERB_TIMEOUT_MS.send!);
     expect(HOST_VERB_TIMEOUT_MS.ping).toBeUndefined();
     expect(Math.min(...Object.values(HOST_VERB_TIMEOUT_MS) as number[])).toBeGreaterThan(HOST_CALL_TIMEOUT_MS);
   });

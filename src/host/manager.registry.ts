@@ -1,11 +1,10 @@
-import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
-import { RegistryCore } from "./manager.lifecycle.ts";
-import { checkCwd, checkMessage, DEFAULT_AGENT, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
-import type { ChildExitHook, LiveChild as Live, ManagerStatusView } from "./manager.types.ts";
-import { pinnedFor, projectKeyOf, reconcilePins, setPin } from "./pins.ts";
+import { appendNote, RegistryDelivery } from "./manager.delivery.ts";
+import { checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
+import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
+import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
 import type { LiveWorkers } from "./workers.control.ts";
 import type { WorkerView } from "./workers.types.ts";
@@ -13,6 +12,7 @@ import type { WorkerView } from "./workers.types.ts";
 export type { ChildExitHook, ExitInfo, ManagerStatusView, RegistryDeps } from "./manager.types.ts";
 export { mcpConfigPath } from "./manager.spawn.ts";
 export { SHUTTING_DOWN_MESSAGE, STOPPED_MESSAGE } from "./manager.lifecycle.ts";
+export { NOTE_MAX_CHARS } from "./manager.delivery.ts";
 
 const MINUTE_MS = 60_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -21,7 +21,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * Owns every manager child of the host (PLAN/10 §4, §5): start, send/resume, stop, pins, approvals, reaping. Every
  * spawn, send, stop and drop of one manager runs under its writer lock, so a record never loses a live child.
  */
-export class ManagerRegistry extends RegistryCore {
+export class ManagerRegistry extends RegistryDelivery {
   /** Starts a manager, or continues the project's pinned one unless `separate`. */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean }): Promise<ManagerRecord> {
     checkCwd(o.cwd);
@@ -78,11 +78,14 @@ export class ManagerRegistry extends RegistryCore {
     return { ...rec };
   }
 
-  /** Crash recovery's verdict on an ended (or, at boot, interrupted) manager: its exit, restarts, status and note. */
+  /**
+   * Crash recovery's verdict on an ended (or, at boot, interrupted) manager: its exit, restarts, status and note. The
+   * note is appended to a pending one, so an owner note queued for the next turn survives the crash.
+   */
   recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; status?: ManagerStatus; note?: string; resumeAt?: string }): ManagerRecord {
     const rec = this.get(id);
     const { restarts, note, resumeAt } = patch;
-    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note } : {}), ...(resumeAt ? { resumeAt } : {}) });
+    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note: appendNote(rec.note, note) } : {}), ...(resumeAt ? { resumeAt } : {}) });
     this.setStatus(rec, patch.status ?? rec.status, true);
     return { ...rec };
   }
@@ -150,19 +153,33 @@ export class ManagerRegistry extends RegistryCore {
     return this.lastWorkers.get(id)?.list() ?? [];
   }
 
-  /** What `workers.control` drives on a live child; null without one (terminal mode or suspended). 404 unknown manager. */
+  /**
+   * What `workers.control` drives: the current child's workers, or the last one's while suspended. `send` resumes a
+   * suspended manager first (`deliver` → `ensureLive`), and `workers` follows to the new child's registry. Null for a
+   * terminal-mode manager (not host-owned). 404 unknown manager.
+   */
   workerControl(id: string): LiveWorkers | null {
     const rec = this.get(id);
-    const live = this.live.get(id);
-    if (!live) return null;
+    if (rec.mode === "terminal") return null;
+    const workers = () => this.lastWorkers.get(id) ?? this.newWorkers(id);
     return {
-      workers: live.workers,
-      stopTask: (taskId) => live.child.stopTask(taskId),
+      workers: {
+        find: (taskId) => workers().find(taskId),
+        list: () => workers().list(),
+        brief: (taskId) => workers().brief(taskId),
+        markControlled: (taskId, status, by, stopTo) => void workers().markControlled(taskId, status, by, stopTo),
+      },
+      stopTask: async (taskId) => {
+        const live = this.live.get(id);
+        if (!live) throw new CliError(`manager ${id} is suspended; it has no worker to stop`, 1, "conflict");
+        return live.child.stopTask(taskId);
+      },
       send: (text) => this.send(id, text, crypto.randomUUID()),
-      // A running turn isn't cut: the note rides ahead of the next send (`deliver`).
+      // A running turn isn't cut, nor is a suspended manager woken: the note rides ahead of the next send (`deliver`).
       note: async (text) => {
-        if (!live.turnOpen) return this.send(id, text, crypto.randomUUID());
-        rec.note = rec.note ? `${rec.note}\n\n${text}` : text;
+        const live = this.live.get(id);
+        if (live && !live.turnOpen) return this.send(id, text, crypto.randomUUID());
+        rec.note = appendNote(rec.note, text);
         this.persist();
       },
     };
@@ -188,85 +205,5 @@ export class ManagerRegistry extends RegistryCore {
         return id;
       })));
     return reaped.filter((id): id is string => id !== null);
-  }
-
-  /**
-   * One turn: a pending note (crash or host restart) goes once, ahead of `text`, then is cleared. `recover { note }`
-   * sends the note itself as `text`, so it is not doubled. `text: null` = the note alone, or nothing.
-   */
-  private async deliver(id: string, uuid: string, text: string | null): Promise<void> {
-    this.cancelResume(id);
-    await this.locks.withWriter(id, async () => {
-      const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
-      const note = rec.note && rec.note !== text ? rec.note : null;
-      const body = [note, text].filter((s): s is string => !!s).join("\n\n");
-      if (!body) return;
-      const live = await this.ensureLive(rec);
-      delete rec.note;
-      this.sendLive(rec, live, body, uuid); // persists through the status change
-    });
-  }
-
-  /** Drops a pending automatic resume (persisted `resumeAt`) and tells the resumer. */
-  private cancelResume(id: string): void {
-    const rec = this.state.managers.find((m) => m.id === id);
-    if (!rec?.resumeAt) return;
-    delete rec.resumeAt;
-    this.persist();
-    for (const cb of this.cancelHooks) cb(id);
-  }
-
-  /** Call under the writer lock. The new child's chat gets a system note for a vault restore, a crash or a host restart. */
-  private async ensureLive(rec: ManagerRecord, restored = false): Promise<Live> {
-    const live = this.live.get(rec.id);
-    if (live) return live;
-    const release = this.reserve();
-    try {
-      restored = (await this.d.restore?.(rec.id)) === true || restored;
-      const was = rec.exit?.reason;
-      const next = this.spawn(rec, "resume");
-      for (const ev of resumeNotes({ restored, was, crashes: rec.restarts.length, crashMax: this.d.settings.crashMaxResumes })) {
-        next.child.ring.push(ev); // late subscribers see it in the snapshot until the next turn starts
-        this.d.onEvent({ type: "ev", managerId: rec.id, ev });
-      }
-      return next;
-    } finally {
-      release();
-    }
-  }
-
-  /** Adds a record (pinned when its project has no pin) and spawns it; on failure the record is dropped and any child stopped. */
-  private async launch(o: Parameters<typeof newRecord>[0], mode: LaunchMode, prompt?: string): Promise<ManagerRecord> {
-    if (prompt) checkMessage(prompt, "prompt");
-    const release = this.reserve();
-    const rec = newRecord(o, this.now());
-    try {
-      if (!pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);
-      this.state.managers.push(rec);
-      this.syncOwned();
-      await this.locks.withWriter(rec.id, () => {
-        const live = this.spawn(rec, mode);
-        if (prompt) this.sendLive(rec, live, prompt, crypto.randomUUID());
-      });
-    } catch (err) {
-      await this.drop(rec.id);
-      throw err instanceof CliError ? err : new Error(`start manager in ${o.cwd}: ${msg(err)}`, { cause: err });
-    } finally {
-      release();
-    }
-    return rec;
-  }
-
-  /** Under the lock: removes the record, its pin, owned.json entry and MCP config, then stops any child it had. */
-  private drop(id: string): Promise<void> {
-    return this.locks.withWriter(id, async () => {
-      this.state.managers = this.state.managers.filter((m) => m.id !== id);
-      this.lastWorkers.delete(id);
-      reconcilePins(this.state);
-      this.syncOwned();
-      rmSync(mcpConfigPath(id), { force: true });
-      this.persist();
-      await this.stopLocked(id, "owner");
-    });
   }
 }

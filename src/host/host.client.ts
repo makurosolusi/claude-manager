@@ -1,4 +1,5 @@
 import type { Socket } from "bun";
+import { STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { lineReader, socketWriter } from "./host.socket.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
@@ -8,6 +9,9 @@ export const HOST_CALL_TIMEOUT_MS = 5000;
 const STOP_TIMEOUT_MS = 20_000; // stop and forget wait for the child to exit (SIGINT, then SIGTERM)
 const SPAWN_TIMEOUT_MS = 10_000; // start, recover and continue spawn a child and probe it
 const SEND_TIMEOUT_MS = 15_000; // a send to a suspended manager restores the vault copy and spawns first
+const WORKERS_CONTROL_MARGIN_MS = 5_000;
+/** `workers.control`: the stop_task ack wait (parallel in all mode), then the fallback TaskStop turn (a send), plus a margin. */
+const WORKERS_CONTROL_TIMEOUT_MS = STOP_TASK_ACK_MS + SEND_TIMEOUT_MS + WORKERS_CONTROL_MARGIN_MS;
 
 /** Per-verb default for `hostCall`, for the verbs that outlast `HOST_CALL_TIMEOUT_MS`; `opts.timeoutMs` still wins. */
 export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
@@ -17,6 +21,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   start: SPAWN_TIMEOUT_MS,
   recover: SPAWN_TIMEOUT_MS,
   send: SEND_TIMEOUT_MS,
+  "workers.control": WORKERS_CONTROL_TIMEOUT_MS,
 };
 
 /** The host can't be reached: no socket (ENOENT), nobody listening (ECONNREFUSED), timeout, or a start that failed. `cause` holds the original error. */

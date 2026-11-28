@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Approval } from "./approvals.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
@@ -19,6 +20,16 @@ export const SHUTTING_DOWN_MESSAGE = "host is shutting down";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
+ * How many idle windows (`hostIdleSuspendMin`) a confirmed background worker may stay silent and still keep its manager
+ * awake. A silent worker is usually in one long Bash call (a build, a test suite) that can outlast one idle window; 3x
+ * covers that with room, while a worker silent that long is most likely wedged and shouldn't pin a child forever.
+ */
+export const WORKER_BUSY_IDLE_WINDOWS = 3;
+const MINUTE_MS = 60_000;
+/** `WORKER_BUSY_MAX_MS`: after this long without a task or worker event, a running worker no longer counts as busy. */
+export const workerBusyMaxMs = (s: ManagersSettings) => WORKER_BUSY_IDLE_WINDOWS * s.hostIdleSuspendMin * MINUTE_MS;
+
+/**
  * The registry's child lifecycle (PLAN/10 §4, §5): boot, the cap, spawning a child, its events and exit, status and
  * persistence. `ManagerRegistry` adds the verbs on top; every spawn and stop of one manager runs under its writer lock.
  */
@@ -32,7 +43,10 @@ export abstract class RegistryCore {
   protected readonly live = new Map<string, Live>();
   protected readonly exitHooks = new Set<ChildExitHook>();
   protected readonly cancelHooks = new Set<(id: string) => void>();
-  /** Workers of each manager's latest child; kept after it exits (all stopped then) so they still list. */
+  /**
+   * Workers of each manager's latest child; kept after it exits (all stopped then) so they still list. A new child's
+   * registry carries over the resumable ones (`carryFrom`).
+   */
   protected readonly lastWorkers = new Map<string, WorkerRegistry>();
   protected readonly now: () => Date;
   protected readonly log: (line: string) => void;
@@ -70,9 +84,13 @@ export abstract class RegistryCore {
     return this.d.approvals.pending().filter((a) => a.managerId === id);
   }
 
-  /** No turn running, no pending approval, no open tool call and no open Agent call. */
+  /**
+   * No turn running, no pending approval, no open tool call, no open Agent call and no busy background worker (its Agent
+   * call returns `async_launched` at once, so only the worker registry knows it still runs).
+   */
   protected isQuiet(id: string, l: Live): boolean {
-    return !l.turnOpen && l.agents.size === 0 && this.pendingFor(id).length === 0 && l.child.openToolCalls().length === 0;
+    return !l.turnOpen && l.agents.size === 0 && this.pendingFor(id).length === 0 && l.child.openToolCalls().length === 0 &&
+      !l.workers.busy(this.now().getTime(), workerBusyMaxMs(this.d.settings));
   }
 
   /** Takes a cap slot now (409 over `hostMaxManagers`, naming the oldest idle one); release it once the spawn is live or failed. */
@@ -98,7 +116,9 @@ export abstract class RegistryCore {
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
-    const workers = new WorkerRegistry({ managerId: rec.id, now: () => this.now().getTime(), ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
+    const workers = this.newWorkers(rec.id);
+    const prev = this.lastWorkers.get(rec.id);
+    if (prev) this.guard(rec.id, "carrying over stopped workers", () => workers.carryFrom(prev));
     const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false, workers };
     this.live.set(rec.id, live);
     this.lastWorkers.set(rec.id, workers);
@@ -109,6 +129,11 @@ export abstract class RegistryCore {
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     return live;
+  }
+
+  /** An empty worker registry for manager `id`. */
+  protected newWorkers(id: string): WorkerRegistry {
+    return new WorkerRegistry({ managerId: id, now: () => this.now().getTime(), ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
   }
 
   /** Writes one user turn; the first one to a new child goes through `firstTurn` (brain injection). */
@@ -161,8 +186,10 @@ export abstract class RegistryCore {
 
   private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
     if (this.live.get(rec.id) === live) this.live.delete(rec.id);
-    // The CLI that ran them is gone; a host shutdown ends them as a host restart.
-    this.guard(rec.id, "ending workers", () => (live.workers.markAllStopped(this.closing ? "host-restart" : "child exit"), live.workers.dispose()));
+    // The CLI that ran them is gone; a host shutdown ends them as a host restart. Two guards: a failed mark must never
+    // leave the unsafe file behind (it would block the next child's TaskStop calls).
+    this.guard(rec.id, "ending workers", () => live.workers.markAllStopped(this.closing ? "host-restart" : "child exit"));
+    this.guard(rec.id, "removing the unsafe workers file", () => live.workers.dispose());
     const pending = this.pendingFor(rec.id);
     for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery
