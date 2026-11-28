@@ -66,6 +66,29 @@ describe("validateRequest refusals", () => {
   });
 });
 
+describe("validateRequest delegation redirect", () => {
+  const withDelegation = (delegation: Record<string, unknown>): Config => {
+    const c = balanced();
+    return { ...c, policy: { ...c.policy!, delegation } };
+  };
+  const scoped = withDelegation({ enabled: true, caps: ["shell"] });
+  const ask = (c: Config, ch: unknown, opts = {}) => validateRequest(c, [ch], { managerId: "mgr-1", ...opts });
+  test("an in-scope cap is redirected to grant_worker and not filed", () => {
+    const r = ask(scoped, change("coder", "shell", "allow"));
+    expect(r).toMatchObject({ ok: false });
+    expect((r as { toolError: string }).toolError).toContain("grant_worker agentType=coder caps=[shell] ttlMin=<n>");
+  });
+  test("an out-of-scope cap is filed", () => {
+    expect(ask(scoped, change("writer", "web", "allow"))).toMatchObject({ ok: true, changes: [{ row: "writer", capability: "web" }] });
+  });
+  test("permanent: true files an in-scope cap", () => {
+    expect(ask(scoped, change("coder", "shell", "allow"), { permanent: true })).toMatchObject({ ok: true, changes: [{ row: "coder", capability: "shell" }] });
+  });
+  test("delegation disabled files as before", () => {
+    expect(ask(withDelegation({ enabled: false }), change("coder", "shell", "allow"))).toMatchObject({ ok: true });
+  });
+});
+
 describe("validateRequest accepted", () => {
   test("returns the changes with the current cell as before", () => {
     expect(validateRequest(balanced(), [change("coder", "shell", "allow"), change("writer", "web", "allow")])).toEqual({
@@ -149,6 +172,10 @@ describe("watcher", () => {
   });
   test("main, push and unknown capabilities are skipped", () => {
     expect(watcherCandidates([...counts(9, "main"), ...counts(9, "coder", "push"), ...counts(9, "coder", "bogus")], [], NOW)).toEqual([]);
+  });
+  test("delegated caps are skipped", () => {
+    expect(watcherCandidates(counts(5), [], NOW, ["shell"])).toEqual([]);
+    expect(watcherCandidates(counts(5, "coder", "edit"), [], NOW, ["shell"])).toHaveLength(1);
   });
   test("quiet while a request is pending or was denied in the last 24 h", () => {
     const at = (ms: number) => new Date(NOW.getTime() - ms).toISOString();

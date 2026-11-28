@@ -174,6 +174,16 @@ describe("hook pre-tool-use: host-owned guard (double writer)", () => {
     expect(JSON.parse(e.auditLines()[0]!).rule).toBe("role:coder.edit");
   });
 
+  test("the host env reaches decide: the main row may use mcp__cm__ tools, a worker row may not", async () => {
+    e = hookEnv();
+    const cm = (agent?: string) =>
+      JSON.stringify({ session_id: SID, ...(agent ? { agent_id: agent, agent_type: "coder" } : {}), tool_name: "mcp__cm__grant_worker", tool_input: {}, cwd: e.project });
+    const env = { ...e.env, CLAUDE_MANAGER_HOST_SESSION: SID };
+    expect(decision((await runHookProc(CLI, env, cm())).stdout)).toBe("allow");
+    expect(decision((await runHookProc(CLI, env, cm("a-1"))).stdout)).toBe("deny");
+    expect(e.auditLines().map((l) => JSON.parse(l).rule)).toEqual(["main:cm-tools", "worker:cm-tools"]);
+  });
+
   test("another session is unaffected, and without owned.json nothing changes", async () => {
     e = hookEnv();
     expect(decision((await call(edit(SID))).stdout)).toBe("allow");

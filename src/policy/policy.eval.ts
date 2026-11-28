@@ -1,8 +1,9 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { agentBlock } from "./policy.agents.ts";
-import { bashCap, isHostControl, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
+import { agentBlock, CM_TOOLS_REASON, CM_TOOLS_RULE, cmToolsDecision, MAIN_CM_TOOLS_RULE } from "./policy.agents.ts";
+import { bashCap, isHostControl, isOwnerOnly, isSimple, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
+import { BYPASS_MODE, findGrant, grantScope, parseDelegate } from "./policy.grants.ts";
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
 import { absDir, isShadowed } from "./policy.shadow.ts";
 import { applySleep, parseSleep, sleepView } from "./policy.sleep.ts";
@@ -25,7 +26,7 @@ export function parseSnapshot(text: string): PolicySnapshot {
   if (!isRecord(s.owned) || !Object.values(s.owned).every((v) => typeof v === "string")) throw new Error("policy snapshot: bad owned");
   if (s.projectDir !== undefined && typeof s.projectDir !== "string") throw new Error("policy snapshot: bad projectDir");
   if (s.escalate !== undefined && typeof s.escalate !== "boolean") throw new Error("policy snapshot: bad escalate");
-  return { ...s, escalate: s.escalate === true, sleep: parseSleep(s.sleep), temporary: parseTemporary(s.temporary) } as unknown as PolicySnapshot;
+  return { ...s, escalate: s.escalate === true, sleep: parseSleep(s.sleep), temporary: parseTemporary(s.temporary), delegate: parseDelegate(s.delegate) } as unknown as PolicySnapshot;
 }
 
 const isTemporary = (t: unknown) => isRecord(t) && typeof t.until === "string" && !Number.isNaN(Date.parse(t.until)) && isDecision(t.fallback);
@@ -135,22 +136,40 @@ const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the ow
 const SECRET_REASON = "claude-manager policy: secrets (.env, keys, credentials) stay with the owner.";
 const OWNER_REASON = "claude-manager policy: push, publish, deploy, release and rm -r are owner-only; the owner decides.";
 const HOST_CONTROL_REASON = "claude-manager policy: this command controls the claude-manager host/policy; only the owner may run it.";
+const BYPASS_MAIN_REASON = "claude-manager policy: the owner runs in bypassPermissions mode, so owner-only actions are the session's call.";
+const DELEGATED_PUSH_REASON = "claude-manager policy: bypassPermissions mode, and the manager granted this owner-only action.";
+const UNCERTAIN_REASON = (row: string, cap: Capability) =>
+  `claude-manager policy: ${row} must ask the owner for ${cap}: ${UNCERTAIN_CAUSE}, so it is never auto-allowed.`;
+
+/** The hook's agent_type when it is a valid name, else the row: what a grant and the grant hint name. */
+const agentTypeOf = (input: HookInput, row: string): string =>
+  typeof input.agent_type === "string" && AGENT_NAME_RE.test(input.agent_type) ? input.agent_type : row;
 
 /**
  * PreToolUse decision for one hook input (§3), first match wins, then worker escalation (v0.4.1). No I/O except through
  * `fs`. `default` = no hook output. `reason` names row and capability only; it never echoes the input.
+ * v0.7.0 bypass: with `permission_mode` bypassPermissions the owner handed responsibility to the manager, so on main an
+ * owner-only action is allowed (a simple, certain command; else no hook decision) and for workers it is grantable.
  */
 export function decide(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): PolicyResult {
   // v0.6.0: expired temporary cells first; v0.5.0: sleep main row, then the asleep step.
   const { snap, ctx } = sleepView(input, temporaryView(snapshot, now), fs, env, now);
-  return applySleep(escalate(decideCell(input, snap, fs, env), snap), ctx);
+  const bypass = input.permission_mode === BYPASS_MODE;
+  const result = decideCell(input, snap, fs, env, now, bypass);
+  const scope = grantScope(snap.delegate, input.session_id, bypass);
+  return applySleep(escalate(result, snap, { bypass, scope, agentType: agentTypeOf(input, result.row) }), ctx);
 }
 
-function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv): PolicyResult {
+function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, now: Date, bypass: boolean): PolicyResult {
   const cwd = absDir(input.cwd);
   const { row, shadowed } = selectRow(input, snapshot, fs, env, cwd);
   const out = (decision: Decision, cap: Capability | null, rule: string, reason = ""): PolicyResult =>
     ({ decision, row, cap, rule, reason: decision === "default" ? "" : reason });
+  // A manager grant for `cap`; never for a shadowed agent, never for main/manager (findGrant), read only on this path.
+  const grantFor = (cap: Capability) => shadowed ? null : findGrant(fs, {
+    managerId: input.session_id, row, agentType: agentTypeOf(input, row), agentId: input.agent_id, cap,
+    scope: grantScope(snapshot.delegate, input.session_id, bypass), now,
+  });
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
   const cmd = tool === "Bash" && typeof ti.command === "string" ? ti.command : null;
@@ -168,12 +187,26 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   // Host control rides the same rule, so sleep queues it and workers escalate it exactly like a push.
   const hostControl = cmd !== null && isHostControl(cmd);
   if (cmd !== null && (hostControl || isOwnerOnly(cmd, tokens))) {
-    return out(cellOf(snapshot, row, "push") === "deny" ? "deny" : "ask", "push", "owner-only:push", hostControl ? HOST_CONTROL_REASON : OWNER_REASON);
+    const denied = cellOf(snapshot, row, "push") === "deny";
+    // Bypass: host control and the owner's push deny stay; only a simple command the floor can read literally is lifted.
+    if (bypass && !hostControl && !denied) {
+      const certain = isSimple(cmd) && !isUncertain(cmd, tokens);
+      if (row === MAIN_ROW) return out(certain ? "allow" : "default", "push", "owner-only:bypass", BYPASS_MAIN_REASON);
+      const g = grantFor("push");
+      if (g) return certain ? out("allow", "push", `delegated:${g.id}`, DELEGATED_PUSH_REASON) : out("ask", "push", "owner-check-uncertain", UNCERTAIN_REASON(row, "push"));
+    }
+    return out(denied ? "deny" : "ask", "push", "owner-only:push", hostControl ? HOST_CONTROL_REASON : OWNER_REASON);
   }
 
   // 2b. Agent-control floor: workers never TaskStop/SendMessage; main never stops a worker mid git command.
   const blocked = agentBlock(row, tool, ti, input, fs);
   if (blocked) return out("deny", "agents", blocked.rule, blocked.reason);
+  // 2c. claude-manager's own tools: workers never; main only in the host's manager child (unless main.mcp is deny).
+  const cm = cmToolsDecision(row, tool, input, env.CLAUDE_MANAGER_HOST_SESSION);
+  if (cm === "deny") return out("deny", "mcp", CM_TOOLS_RULE, CM_TOOLS_REASON);
+  if (cm === "allow" && cellOf(snapshot, row, "mcp") !== "deny") {
+    return out("allow", "mcp", MAIN_CM_TOOLS_RULE, "claude-manager policy: the manager session may use claude-manager's own tools.");
+  }
 
   // 3-4. Capability; Bash compound commands fall to `shell`.
   let cap: Capability | undefined = Object.hasOwn(TOOL_CAP, tool) ? TOOL_CAP[tool] : tool.startsWith(MCP_PREFIX) ? "mcp" : undefined;
@@ -184,6 +217,12 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   // 5. Cell value.
   let decision = cellOf(snapshot, row, cap);
   let rule = shadowed ? "shadowed" : compound ? "compound-shell" : `role:${row}.${cap}`;
+  // 5b. Manager grant (v0.7.0): only where escalation would apply (ask, or a default that isn't a read). The owner's
+  // deny is never lifted; the checks below (project scope, scratchpad, uncertain shell) still run on the lifted allow.
+  if (decision === "ask" || (decision === "default" && cap !== "read")) {
+    const g = grantFor(cap);
+    if (g) [decision, rule] = ["allow", `delegated:${g.id}`];
+  }
   // Grep/Glob without a path search cwd.
   const target = resolved[0] ?? (cap === "read" && !paths.length && cwd ? canonical(cwd, fs) : null);
   // §3 step 3 says "treat the cell as default" outside the project. Safer reading: drop only `allow`, keep ask/deny,
@@ -202,7 +241,7 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   }
   // Text the owner-only and secret floors can't read literally (`git pu$(true)sh`, `cat .en?`) never reaches allow.
   if (cmd !== null && decision === "allow" && isUncertain(cmd, tokens)) {
-    return out("ask", cap, "owner-check-uncertain", `claude-manager policy: ${row} must ask the owner for ${cap}: ${UNCERTAIN_CAUSE}, so it is never auto-allowed.`);
+    return out("ask", cap, "owner-check-uncertain", UNCERTAIN_REASON(row, cap));
   }
   return out(decision, cap, rule, `claude-manager policy: ${row} ${VERB[decision]} ${cap} (${rule}). Change it: claude-manager policy set ${row} ${cap} <allow|ask|deny|default>`);
 }
