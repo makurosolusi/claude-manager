@@ -28,6 +28,7 @@ export function bridgePermission(o: {
     d.onEvent({ type: "approval", managerId: rec.id, approval: a });
     o.changed();
   }
+  if (!away) d.approvals.onPending(a, rec.cwd);
   void d.approvals.wait(a.id).then((done) => {
     try {
       o.child.answerPermission(done.requestId, toCliResult(done));

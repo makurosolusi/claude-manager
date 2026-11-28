@@ -207,6 +207,12 @@ describe("chatArgv", () => {
     expect(() => chatArgv({ id: SID, mode: "new", agent: "--dangerously-skip-permissions" })).toThrow("invalid agent");
     expect(chatArgv({ id: SID, mode: "new", agent: "my.agent_1:v2", model: "claude-opus-4-1" })).toContain("claude-opus-4-1");
   });
+
+  test("--plugin-dir only when pluginDir is given, and only an absolute path", () => {
+    expect(chatArgv({ id: SID, mode: "new" })).not.toContain("--plugin-dir");
+    expect(chatArgv({ id: SID, mode: "new", pluginDir: "/h/.claude-manager/mod/claude-manager" }).slice(-2)).toEqual(["--plugin-dir", "/h/.claude-manager/mod/claude-manager"]);
+    for (const bad of ["--dangerously-skip-permissions", "rel/dir", "/a\0b"]) expect(() => chatArgv({ id: SID, mode: "new", pluginDir: bad })).toThrow(/invalid plugin dir/);
+  });
 });
 
 describe("permission adapter", () => {

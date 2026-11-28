@@ -17,7 +17,9 @@ export type AuditDecision =
   /** Answered at the TUI of a terminal manager; the outcome is not known to the host. */
   | "terminal"
   /** `kind: "worker"` lines: the outcome of an owner's worker control. */
-  | "stopped" | "stopping" | "paused" | "resumed" | "refused" | "error";
+  | "stopped" | "stopping" | "paused" | "resumed" | "refused" | "error"
+  /** A triage line (`by: "triage"`): what the model said, or why it was not asked; never an answer. */
+  | "triage";
 
 export interface ApprovalAuditLine {
   ts: string;
@@ -33,7 +35,16 @@ export interface ApprovalAuditLine {
   latency_ms: number;
   /** Policy requests only, e.g. "coder.shell=allow". */
   change?: string;
+  /** Triage lines only: `triage:allow`, `triage:ask`, `triage:ineligible:<why>`, `triage:cap` or `triage:error`. */
+  rule?: string;
+  verdict?: "allow" | "ask";
+  /** Triage flags, each cleaned, at most `AUDIT_FLAGS_MAX`. */
+  flags?: string[];
+  model?: string;
 }
+
+/** Triage flags kept per audit line, so the line stays under `AUDIT_LINE_MAX_BYTES`. */
+export const AUDIT_FLAGS_MAX = 3;
 
 /** Short identifier-like value, else "-": untrusted text never reaches the audit as-is. MCP tool names are cut to `mcp__<server>`. */
 export function clean(v: unknown): string {
@@ -51,6 +62,10 @@ export function renderAuditLine(line: ApprovalAuditLine): string {
     ...line,
     approval_id: clean(line.approval_id), manager_id: clean(line.manager_id), tool: clean(line.tool), by: clean(line.by),
     ...(line.change === undefined ? {} : { change: clean(line.change) }),
+    ...(line.rule === undefined ? {} : { rule: clean(line.rule) }),
+    ...(line.verdict === undefined ? {} : { verdict: line.verdict === "allow" ? "allow" : "ask" }),
+    ...(line.flags === undefined ? {} : { flags: line.flags.slice(0, AUDIT_FLAGS_MAX).map(clean) }),
+    ...(line.model === undefined ? {} : { model: clean(line.model) }),
   });
   if (Buffer.byteLength(out) >= AUDIT_LINE_MAX_BYTES) throw new Error(`approval audit line is ${Buffer.byteLength(out)} bytes; limit ${AUDIT_LINE_MAX_BYTES}`);
   return `${out}\n`;

@@ -1,0 +1,2 @@
+{"__cue":"wait_control_request","subtype":"set_model"}
+{"type":"control_response","response":{"subtype":"error","request_id":"{{REQUEST_ID}}","error":"unknown model"}}

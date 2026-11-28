@@ -27,6 +27,13 @@ export interface ChatArgvOptions {
   settingsJson?: string;
   mcpConfig?: string;
   addDirs?: string[];
+  /** The claude-manager mod dir (`modSpawnExtras`), passed as `--plugin-dir`; absolute. */
+  pluginDir?: string;
+}
+
+/** An absolute plugin dir, so the value can never be read as a flag. */
+export function checkPluginDir(v: string): void {
+  if (!v.startsWith("/") || v.includes("\0")) throw new CliError(`invalid plugin dir ${JSON.stringify(v)}: expected an absolute path`, 1, "invalid");
 }
 
 /** Agent and model names: no leading dash, so a value can never be read as a flag. */
@@ -43,6 +50,7 @@ function checkName(what: "agent" | "model", v: string): void {
 export function chatArgv(o: ChatArgvOptions): string[] {
   if (o.agent) checkName("agent", o.agent);
   if (o.model) checkName("model", o.model);
+  if (o.pluginDir) checkPluginDir(o.pluginDir);
   const out: string[] = [...CHAT_BASE_ARGV];
   if (o.mode === "new") out.push("--session-id", o.id);
   else out.push("--resume", o.id);
@@ -53,5 +61,6 @@ export function chatArgv(o: ChatArgvOptions): string[] {
   out.push(...PERMISSION_ARGV);
   if (o.settingsJson) out.push("--settings", o.settingsJson);
   for (const d of o.addDirs ?? []) out.push("--add-dir", d);
+  if (o.pluginDir) out.push("--plugin-dir", o.pluginDir);
   return out;
 }

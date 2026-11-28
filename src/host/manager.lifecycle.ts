@@ -10,7 +10,7 @@ import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host
 import { WriterLocks } from "./host.writer.ts";
 import { bridgePermission } from "./manager.permission.ts";
 import { applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
-import type { ChildExitHook, ExitInfo, LiveChild as Live, RegistryDeps, TermLive } from "./manager.types.ts";
+import type { ChildExitHook, ExitInfo, LiveChild as Live, ModLaunch, RegistryDeps, TermLive } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { loadCarried, saveCarried } from "./workers.carry.ts";
 import { WorkerRegistry, writeUnsafeFile } from "./workers.registry.ts";
@@ -119,12 +119,23 @@ export abstract class RegistryCore {
     };
   }
 
-  /** Call under the writer lock. 409 once the host is shutting down. */
-  protected spawn(rec: ManagerRecord, mode: LaunchMode): Live {
+  /** The mod for the next spawn of `id` (`RegistryDeps.mod`); a failure is logged and the child starts without it. */
+  protected async modFor(id: string): Promise<ModLaunch | null> {
+    try {
+      return (await this.d.mod?.()) ?? null;
+    } catch (err) {
+      this.log(`manager ${id}: starting without the claude-manager mod: ${msg(err)}`);
+      return null;
+    }
+  }
+
+  /** Call under the writer lock with the resolved `mod` (`modFor`). 409 once the host is shutting down. */
+  protected spawn(rec: ManagerRecord, mode: LaunchMode, mod: ModLaunch | null): Live {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const { cmd, env } = childLaunch({
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
+      model: rec.model, mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
     const workers = this.newWorkers(rec.id);

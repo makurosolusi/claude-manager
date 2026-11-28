@@ -39,6 +39,7 @@ export abstract class TerminalLedger extends RegistryCore {
     const away = awayDecision(a, this.d.loadSnapshot(), rec.cwd, now);
     if (away) this.d.approvals.resolve(a.id, away, now);
     else this.d.onEvent({ type: "approval", managerId, approval: a });
+    if (!away) this.d.approvals.onPending(a, rec.cwd);
     const wait = this.settled(rec, a).then(toCliResult);
     this.termRefresh(rec);
     return { approval: a, wait };

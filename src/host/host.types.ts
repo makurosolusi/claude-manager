@@ -12,7 +12,30 @@ export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "
  * Restore from the vault).
  */
 export type ExitReason =
-  | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript";
+  | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript"
+  /** Interrupted by the budget guard: spend reached the runaway ratio (PLAN/15). */
+  | "budget";
+
+/** Budget level (PLAN/15): `warn` at BUDGET_WARN_RATIO (routing forced to saver), `paused` at PAUSE, `runaway` at RUNAWAY. */
+export type BudgetLevel = "ok" | "warn" | "paused" | "runaway";
+/** Spend vs limits, computed by the dashboard and pushed to the host (`budget.state`); limits already include today's override. */
+export interface BudgetState {
+  level: BudgetLevel;
+  spentTodayUsd: number;
+  limitTodayUsd: number;
+  /** Keyed by manager id; `limitTodayUsd` unset = no per-manager limit (the global one still applies). */
+  perManager: Record<string, { level: BudgetLevel; spentTodayUsd: number; limitTodayUsd?: number }>;
+  /** ISO time it was computed. */
+  at: string;
+}
+
+/** The triage verdict on one approval (PLAN/15 §5); "allow" only acts when the approval was eligible and triage mode is "auto". */
+export interface ApprovalTriage {
+  verdict: "allow" | "ask";
+  reason: string;
+  at: string;
+  flags?: string[];
+}
 
 /** One manager session the host owns (PLAN/10 §4.2). */
 export interface ManagerRecord {
@@ -43,6 +66,8 @@ export interface ManagerRecord {
   forkedFrom?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
   note?: string;
+  /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
+  model?: string;
 }
 
 /** `host/state.json` (PLAN/10 §4.2). */
@@ -89,8 +114,8 @@ type ById = { managerId: string };
 export interface HostVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
-  /** Continues the project's pinned manager unless `separate`. 400 bad cwd, 409 cap. */
-  start: { args: { cwd: string; prompt?: string; agent?: string; separate?: boolean }; result: ManagerRecord };
+  /** Continues the project's pinned manager unless `separate`; `model` is stored on a new record only. 400 bad cwd or model, 409 cap. */
+  start: { args: { cwd: string; prompt?: string; agent?: string; separate?: boolean; model?: string }; result: ManagerRecord };
   /** Restores and resumes a manager without a child first. 404, 409 cap. */
   send: { args: ById & { text: string; uuid: string }; result: { accepted: true } };
   interrupt: { args: ById; result: { accepted: true } };
@@ -170,6 +195,20 @@ export interface HostVerbs {
   "term.resize": { args: ById & { cols: number; rows: number; by: string }; result: { ok: boolean } };
   /** `take: true` makes `by` the keyboard holder (taking it over); `false` releases it when `by` holds it. */
   "term.keyboard": { args: ById & { by: string; take: boolean }; result: { holder: string | null } };
+  /** The dashboard pushes the current budget state; the host enforces it (pause at turn end, interrupt on runaway) and broadcasts a `budget` event. */
+  "budget.state": { args: { state: BudgetState }; result: { accepted: true } };
+  /** Sets the manager's model (applies from its next turn); `null` clears it back to the role default. 400 bad model, 404. */
+  model: { args: ById & { model: string | null; by: string }; result: ManagerRecord };
+  /** Shadow triage verdicts the owner answered since the host started, and the share that matched (`triageStats`). */
+  "triage.stats": { args: Empty; result: TriageStatsResult };
+}
+
+/** Result of `triage.stats`; `agreement` is 0..1, 0 with no decisions. */
+export interface TriageStatsResult {
+  decisions: number;
+  agreement: number;
+  /** ISO time of the first counted decision; null before any. */
+  since: string | null;
 }
 
 /** What the owner can do to a worker. */
@@ -191,12 +230,12 @@ export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "triage.stats",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
-  "workers.list", "shutdown", "term.subscribe",
+  "workers.list", "shutdown", "term.subscribe", "triage.stats",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */
@@ -227,7 +266,9 @@ export type HostEvent =
   /** The terminal child ended (`ExitReason`), from `terminal(id).onExit`; never sent through `RegistryDeps.onEvent`. */
   | { type: "pty.exit"; managerId: string; reason: string }
   /** The keyboard holder changed; the registry sends it through `RegistryDeps.onEvent` (the manager's subscribers). */
-  | { type: "pty.keyboard"; managerId: string; holder: string | null };
+  | { type: "pty.keyboard"; managerId: string; holder: string | null }
+  /** Broadcast to every subscriber after each `budget.state`. */
+  | { type: "budget"; state: BudgetState };
 
 /** Any line the host writes. */
 export type HostWireMessage = HostResponse | { type: "event"; event: HostEvent };

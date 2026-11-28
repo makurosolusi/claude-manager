@@ -145,6 +145,18 @@ describe("automatic crash resume", () => {
     expect(s.timers).toEqual([]);
   }, 20_000);
 
+  test("a budget stop keeps its reason and is never resumed, even mid-turn on a pinned manager", async () => {
+    const s = setup({ fixture: openTurnFixture() });
+    const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
+    expect(m.pinned).toBe(true);
+    await s.until(() => s.rec(m.id).status === "working", "an open turn");
+    await s.reg.stop(m.id, "budget");
+    await s.exits(1);
+    expect(s.rec(m.id)).toMatchObject({ status: "suspended", exit: { reason: "budget" } });
+    expect(s.timers).toEqual([]);
+    expect(s.rec(m.id).note).toBeUndefined();
+  }, 20_000);
+
   test("an open git push or an owner-only call is unsafe and not resumed", async () => {
     for (const command of ["git push origin main", "npm publish"]) {
       const s = setup({ fixture: openBashFixture(command) });

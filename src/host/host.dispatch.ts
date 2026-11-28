@@ -10,6 +10,8 @@ import type { BrainStatus } from "./manager.types.ts";
 import type { ApprovalAuditLine } from "./approvals.audit.ts";
 import { termHandlers } from "./host.term.verbs.ts";
 import { workersHandlers } from "./workers.control.ts";
+import type { HostBudget } from "./host.budget.ts";
+import { modelHandlers } from "./host.model.verbs.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -34,7 +36,7 @@ export class Subscribers {
   }
 
   emit(e: HostEvent): void {
-    const all = e.type === "inbox" || (e.type === "resolved" && e.kind === "policy");
+    const all = e.type === "inbox" || e.type === "budget" || (e.type === "resolved" && e.kind === "policy");
     const targets = all ? new Set([...this.by.values()].flatMap((s) => [...s])) : (this.by.get(e.managerId) ?? []);
     for (const push of targets) push(e);
   }
@@ -56,6 +58,8 @@ export interface DispatchDeps extends ContinueDeps {
   workerAudit?: (line: ApprovalAuditLine) => string | null;
   /** `term.subscribe` viewers (they get `pty.keyboard`); defaults to a fresh set. */
   termSubscribers?: Subscribers;
+  /** Budget gate (409 while paused) for `send`, `start`, `recover` and `continue`, and the `budget.state` verb. */
+  budget?: Pick<HostBudget, "gate" | "handlers">;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -84,6 +88,7 @@ const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", 
 /** Handlers for every manager verb. `ping`, `shutdown` are the daemon's; policy verbs come from `policyHandlers`. */
 export function buildHandlers(d: DispatchDeps): HostHandlers {
   const { registry: reg } = d;
+  const gate = (id: string | null, action: "send" | "start") => d.budget?.gate(id, action);
   /** Live subscriptions per connection, so `unsubscribe` can end one without closing the connection. */
   const held = new WeakMap<object, Map<string, () => void>>();
 
@@ -92,6 +97,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     const how = HOW[args.how as RecoverHow];
     if (!how) throw new CliError(`how must be one of: ${Object.keys(HOW).join(", ")}`);
     const old = reg.status(id).manager; // 404 first
+    gate(id, "start");
     if (how === "new" || how === "brain") {
       const fresh = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
       if (how === "new" || !d.brain) return old.pinned ? reg.pin(fresh.id, true) : fresh;
@@ -110,12 +116,21 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
   return {
     ...termHandlers(reg, d.termSubscribers ?? new Subscribers()),
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
+    ...d.budget?.handlers(),
+    ...modelHandlers(reg),
     list: () => ({ managers: reg.list() }),
     start: (args) => {
       const a = args as Record<string, unknown>;
-      return reg.start({ cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true });
+      const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model") };
+      gate(null, "start");
+      return reg.start(o);
     },
-    send: async (args) => (await reg.send(str(args, "managerId"), str(args, "text"), str(args, "uuid")), { accepted: true }),
+    send: async (args) => {
+      const [id, text, uuid] = [str(args, "managerId"), str(args, "text"), str(args, "uuid")];
+      gate(id, "send");
+      await reg.send(id, text, uuid);
+      return { accepted: true };
+    },
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
     stop: (args) => reg.stop(str(args, "managerId")),
     forget: async (args) => (await reg.forget(str(args, "managerId")), { forgotten: true }),
@@ -151,6 +166,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const sessionId = str(a, "sessionId");
       const mode = a.mode;
       if (mode !== "resume" && mode !== "fork") throw new CliError('mode must be "resume" or "fork"');
+      gate(sessionId, "start");
       const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d);
       return reg.adopt({ sessionId, mode, cwd });
     },

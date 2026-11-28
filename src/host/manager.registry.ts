@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import { chatArgv } from "./chat.argv.ts";
 import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
 import { appendNote, RegistryDelivery } from "./manager.delivery.ts";
@@ -28,14 +29,15 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  */
 export class ManagerRegistry extends RegistryDelivery {
   /** Starts a manager, or continues the project's pinned one unless `separate`. */
-  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean }): Promise<ManagerRecord> {
+  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string }): Promise<ManagerRecord> {
     checkCwd(o.cwd);
+    if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
     const pinned = pinnedFor(this.state, projectKeyOf(o.cwd));
     if (pinned && !o.separate) {
       if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID());
       return { ...pinned };
     }
-    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT }, "new", o.prompt)) };
+    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}) }, "new", o.prompt)) };
   }
 
   /**
@@ -113,15 +115,34 @@ export class ManagerRegistry extends RegistryDelivery {
       }
       const release = this.reserve();
       try {
-        const launch = this.hasTranscript(r) ? "resume" : "new";
-        if (mode === "terminal") this.spawnTerminal(r, launch);
-        else this.spawn(r, launch);
+        const [launch, mod] = [this.hasTranscript(r) ? "resume" : "new", await this.modFor(id)] as const;
+        if (mode === "terminal") this.spawnTerminal(r, launch, mod);
+        else this.spawn(r, launch, mod);
       } finally {
         release();
       }
       return r;
     });
     return { ...rec };
+  }
+
+  /**
+   * Sets (null clears) the owner's model under the lock. A live chat child switches now (`set_model`; null sends
+   * `roleModel`) and the record changes only once the ack came. A live terminal child or a suspended manager only
+   * persists: the next spawn passes `--model`, flagged `appliesOnRestart` for a live terminal. 404; 409 shutdown.
+   */
+  async setModel(id: string, model: string | null, roleModel: string, by: string): Promise<ManagerRecord & { appliesOnRestart?: true }> {
+    this.get(id);
+    return this.locks.withWriter(id, async () => {
+      const r = this.get(id);
+      const chat = this.live.get(id);
+      if (chat) await chat.child.setModel(model ?? roleModel);
+      if (model) r.model = model;
+      else delete r.model;
+      this.setStatus(r, r.status, true); // persists and pushes the record
+      this.log(`manager ${id}: model ${model ?? "default"} (by ${by})`);
+      return { ...r, ...(this.terms.has(id) ? { appliesOnRestart: true as const } : {}) };
+    });
   }
 
   /**
