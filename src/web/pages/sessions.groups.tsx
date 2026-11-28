@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { GroupRow, Page, SessionRow } from "../../server/dashboard.types.ts";
 import { CostCell } from "@/components/cost.cell.tsx";
 import type { GroupSpec } from "@/components/group.rows.tsx";
@@ -8,10 +9,26 @@ import { FAMILY_ICON, STATUS_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { FAMILY_LABEL, type ModelFamily } from "@/lib/model.tier.ts";
 import { STATUS_TONE, type SessionStatus } from "@/lib/status.level.ts";
 import type { Range } from "@/lib/range.ts";
+import type { DayGroup } from "@/lib/sessions.day.ts";
 import { sessionsApiPath, type GroupRef } from "@/lib/sessions.query.ts";
 import { GROUP_PREVIEW_ROWS, type TableState } from "@/lib/table.query.ts";
 
 const NO_PROJECT = "No project";
+
+/** GroupSpecs for the Day grouping: one expanded-by-default group per local day of the page's rows; counts and cost cover this page only. `action` renders the day's select box in its header. */
+export function daySpecs(days: DayGroup<SessionRow>[], c: { collapsed: readonly string[]; toggle: (key: string) => void; partial: boolean; action?: (d: DayGroup<SessionRow>) => ReactNode }): GroupSpec<SessionRow>[] {
+  return days.map((d) => ({
+    action: c.action?.(d),
+    key: d.key,
+    // Below sm the short label, without "on this page", so the narrow title column never clips the day itself.
+    label: <><span className="max-sm:hidden">{d.label}</span><span className="sm:hidden">{d.short}</span>{c.partial && <span className="ml-1.5 text-xs font-normal text-muted-foreground max-sm:hidden">on this page</span>}</>,
+    count: d.rows.length,
+    totals: { cost: <CostCell usd={d.cost} unpriced={d.unpriced} /> },
+    open: !c.collapsed.includes(d.key),
+    onToggle: () => c.toggle(d.key),
+    rows: d.rows,
+  }));
+}
 
 /** Header label for a group: family/status badge or project name with a folder icon. */
 export function GroupLabel({ by, value }: { by: string; value: string }) {

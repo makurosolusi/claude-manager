@@ -1,15 +1,14 @@
 import { expect, test } from "bun:test";
 import { identityOf, withQuery } from "../src/web/lib/api.client.ts";
 import { parseHash } from "../src/web/lib/hash.route.ts";
-import { SESSIONS_SPEC, sessionsApi, sessionsApiPath, sessionsCountLabel, sessionsHref } from "../src/web/lib/sessions.query.ts";
-import { parseTableQuery, type TableState } from "../src/web/lib/table.query.ts";
+import { parseSessionsQuery, patchSessions, sessionsApi, sessionsApiPath, sessionsCountLabel, sessionsHref, type SessionsState } from "../src/web/lib/sessions.query.ts";
 
-const parse = (qs: string) => parseTableQuery(new URLSearchParams(qs), SESSIONS_SPEC);
+const parse = (qs: string) => parseSessionsQuery(new URLSearchParams(qs));
 const SINCE = "2026-01-01T00:00:00.000Z";
 const base = parse("");
 
-test("empty params parse to defaults", () => {
-  expect(base).toMatchObject({ q: "", sort: "last", dir: "desc", page: 1, size: 50, group: "none" });
+test("empty params parse to defaults: last active, newest first, grouped by day, archived hidden", () => {
+  expect(base).toMatchObject({ q: "", sort: "last", dir: "desc", page: 1, size: 50, group: "day", archived: false });
   expect(base.filters).toEqual({ project: [], family: [], role: [], status: [] });
 });
 
@@ -17,21 +16,58 @@ test("unknown facet values and groups are dropped", () => {
   const s = parse("family=opus&family=gpt&status=live&group=role&sort=bogus");
   expect(s.filters.family).toEqual(["opus"]);
   expect(s.filters.status).toEqual(["live"]);
-  expect(s.group).toBe("none");
+  expect(s.group).toBe("day");
   expect(s.sort).toBe("last");
+});
+
+test("group=none stays explicit; archived=only switches to the archived view", () => {
+  expect(parse("group=none").group).toBe("none");
+  expect(parse("archived=only").archived).toBe(true);
+  expect(parse("archived=include").archived).toBe(false);
+  expect(parse("empty=1").archived).toBe(false); // the old client-side toggle is gone
+  expect(sessionsHref(parse("group=none&archived=only"), "30d")).toBe("#/sessions?group=none&archived=only");
+});
+
+test("the archived view reaches the server as archived=only on the list, the groups and a group's rows", () => {
+  const view = { ...base, archived: true };
+  const get = (o: Parameters<typeof sessionsApiPath>[2]) => new URL(sessionsApiPath(SINCE, view, o), "http://x").searchParams.get("archived");
+  expect([get({}), get({ groups: true }), get({ only: { by: "project", key: "/a" } })]).toEqual(["only", "only", "only"]);
+  expect(new URL(sessionsApiPath(SINCE, base, {}), "http://x").searchParams.has("archived")).toBe(false); // default = exclude
+});
+
+test("switching the archived view returns to page 1 and keeps the rest", () => {
+  const s = patchSessions({ ...base, page: 3, q: "x" }, { archived: true });
+  expect([s.archived, s.page, s.q]).toEqual([true, 1, "x"]);
+  expect(patchSessions(s, { q: "y" }).archived).toBe(true);
+});
+
+test("grouping by day forces the last-active sort; another sort switches grouping off", () => {
+  expect(parse("sort=cost").sort).toBe("last"); // default group is day
+  expect(parse("group=none&sort=cost").sort).toBe("cost");
+  const off = patchSessions(base, { sort: "cost", dir: "desc" });
+  expect([off.group, off.sort]).toEqual(["none", "cost"]);
+  expect(patchSessions(base, { sort: "last", dir: "asc" })).toMatchObject({ group: "day", sort: "last", dir: "asc" });
+  expect(patchSessions(off, { group: "day" })).toMatchObject({ group: "day", sort: "last" });
+  expect(patchSessions({ ...base, group: "project" }, { sort: "cost" })).toMatchObject({ group: "project", sort: "cost" });
 });
 
 test("defaults and the default range are dropped from the href", () => {
   expect(sessionsHref(base, "30d")).toBe("#/sessions");
 });
 
+test("the day group is client-side: it never reaches the server", () => {
+  const qs = new URL(sessionsApiPath(SINCE, base, { facets: true }), "http://x").searchParams;
+  expect(qs.has("by") || qs.has("group")).toBe(false);
+  expect(new URL(sessionsApiPath(SINCE, base, { facets: true }), "http://x").pathname).toBe("/api/sessions");
+});
+
 test("state and range round-trip through the href with repeated facet keys", () => {
-  const state: TableState = { ...base, q: "api", sort: "cost", dir: "asc", page: 2, size: 25, group: "project", filters: { ...base.filters, family: ["opus", "haiku"], project: ["/w/acme/web"] } };
+  const state: SessionsState = { ...base, q: "api", sort: "cost", dir: "asc", page: 2, size: 25, group: "project", archived: true, filters: { ...base.filters, family: ["opus", "haiku"], project: ["/w/acme/web"] } };
   const { path, params } = parseHash(sessionsHref(state, "7d"));
   expect(path).toBe("/sessions");
   expect(params.get("range")).toBe("7d");
   expect(params.getAll("family")).toEqual(["opus", "haiku"]);
-  expect(parseTableQuery(params, SESSIONS_SPEC)).toEqual(state);
+  expect(parseSessionsQuery(params)).toEqual(state);
 });
 
 test("list path carries filters, sort, paging and facets=1", () => {
