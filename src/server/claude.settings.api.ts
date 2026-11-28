@@ -1,0 +1,123 @@
+import type { Database } from "bun:sqlite";
+import { CliError } from "../cli.error.ts";
+import { writablePath } from "../claude/claude.paths.ts";
+import { knownProjects, projectParam } from "../claude/claude.projects.ts";
+import { listHooks, ownedGroups, removeHook } from "../claude/hooks.read.ts";
+import { assertWritableKey, ownedKeys, validateKeyValue } from "../claude/settings.keys.ts";
+import { managedKeysOf, type ReadOpts, readSettingsView, readSources } from "../claude/settings.read.ts";
+import { patchSettingsFile } from "../claude/settings.write.ts";
+import { loadManifest } from "../install/install.manifest.ts";
+import type { ApiModule } from "./api.routes.ts";
+import type { ClaudeProject, HookRow, WritableScope } from "./claude.types.ts";
+import { HttpError } from "./filter.params.ts";
+import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
+import { checkWrite, MAX_BODY_BYTES } from "./write.guard.ts";
+
+// /api/claude/{projects,settings,hooks} (PLAN/17 §4). Reads work read-only and with the host down; writes need the guard.
+
+export const CLAUDE_API = "/api/claude";
+const PROJECTS_PATH = `${CLAUDE_API}/projects`;
+const SETTINGS_PATH = `${CLAUDE_API}/settings`;
+const HOOKS_PATH = `${CLAUDE_API}/hooks`;
+const PATHS = [PROJECTS_PATH, SETTINGS_PATH, HOOKS_PATH];
+const WRITABLE: readonly WritableScope[] = ["user", "project", "local"];
+const EVENT_RE = /^\w{1,64}$/;
+const HTTP_TOO_LARGE = 413;
+
+/** GET/DELETE /hooks answer: the rows plus the etag of each writable file (the If-Match a DELETE sends). */
+export interface HooksView { hooks: HookRow[]; etags: Partial<Record<WritableScope, string>> }
+
+const bad = (message: string) => new CliError(message);
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Body `scope`: managed is a 409 refusal, anything else unknown is 400; project/local need a chosen project. */
+function scopePath(scope: unknown, project: ClaudeProject | null): { scope: WritableScope; path: string } {
+  if (scope === "managed") throw new CliError("managed settings are read-only", 1, "conflict");
+  if (!WRITABLE.includes(scope as WritableScope)) throw bad(`scope: expected one of ${WRITABLE.join(", ")}`);
+  const path = writablePath(scope as WritableScope, project?.root ?? null);
+  if (!path) throw bad(`scope "${scope}" needs ?project=`);
+  return { scope: scope as WritableScope, path };
+}
+
+async function hooksView(project: ClaudeProject | null, opts: ReadOpts): Promise<HooksView> {
+  const [sources, manifest] = await Promise.all([readSources(project?.cwd ?? null, opts), loadManifest()]);
+  const etags: HooksView["etags"] = {};
+  for (const s of sources) if (s.file.scope !== "managed" && !s.file.legacy) etags[s.file.scope] = s.source.etag;
+  return { hooks: listHooks(sources, manifest), etags };
+}
+
+async function patchSettings(body: unknown, ifMatch: string, project: ClaudeProject | null, opts: ReadOpts): Promise<Response> {
+  if (!isObj(body)) throw bad("body must be a JSON object");
+  const { scope, path } = scopePath(body.scope, project);
+  validateKeyValue(body.key, body.value);
+  const key = body.key;
+  if (body.value === undefined) throw bad("value: expected a value, or null to delete the key");
+  const [sources, manifest] = await Promise.all([readSources(project?.cwd ?? null, opts), loadManifest()]);
+  assertWritableKey(scope, key, managedKeysOf(sources), ownedKeys(manifest, path));
+  await patchSettingsFile(path, ifMatch, (obj) => {
+    if (body.value === null) delete obj[key];
+    else obj[key] = body.value;
+  }, { scope });
+  return Response.json(await readSettingsView(project, opts));
+}
+
+/** The write guard doesn't read a DELETE body, so it is read here, capped like every other body. */
+async function deleteBody(req: Request): Promise<unknown> {
+  const text = await req.text();
+  if (text.length > MAX_BODY_BYTES) throw new HttpError(HTTP_TOO_LARGE, `body exceeds ${MAX_BODY_BYTES} bytes`);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw bad("invalid JSON body"); // the parse error says nothing more useful than this
+  }
+}
+
+async function deleteHook(req: Request, ifMatch: string, project: ClaudeProject | null, opts: ReadOpts): Promise<Response> {
+  const body = await deleteBody(req);
+  if (!isObj(body)) throw bad("body must be a JSON object");
+  if (body.confirm !== true) throw bad('DELETE /api/claude/hooks needs { "confirm": true }');
+  const { scope, path } = scopePath(body.scope, project);
+  const { event, group, index } = body;
+  if (typeof event !== "string" || !EVENT_RE.test(event)) throw bad("event: expected a hook event name");
+  if (!Number.isInteger(group) || !Number.isInteger(index) || (group as number) < 0 || (index as number) < 0) throw bad("group, index: expected whole numbers");
+  const owned = ownedGroups(await loadManifest(), path);
+  await patchSettingsFile(path, ifMatch, (obj) => removeHook(obj, event, group as number, index as number, owned), { scope });
+  return Response.json(await hooksView(project, opts));
+}
+
+async function read(db: Database, url: URL, opts: ReadOpts): Promise<Response> {
+  const path = trim(url.pathname);
+  try {
+    if (path === PROJECTS_PATH) return Response.json(knownProjects(db));
+    const project = projectParam(db, url);
+    if (path === SETTINGS_PATH) return Response.json(await readSettingsView(project, opts));
+    return Response.json(await hooksView(project, opts));
+  } catch (err) {
+    return errorResponse(err, `GET ${path}`);
+  }
+}
+
+/** The module, with the managed-settings paths injectable for tests. */
+export function makeClaudeSettingsModule(opts: ReadOpts = {}): ApiModule {
+  const isWrite = (m: string, p: string) => (m === "PATCH" && trim(p) === SETTINGS_PATH) || (m === "DELETE" && trim(p) === HOOKS_PATH);
+  return {
+    matches: (p) => PATHS.includes(trim(p)),
+    isWrite,
+    read: (db, url) => (PATHS.includes(trim(url.pathname)) ? read(db, url, opts) : undefined),
+    async write(req, db, pathname, session, port) {
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
+      if (!checked.ok) return checked.res;
+      const ifMatch = req.headers.get("if-match");
+      if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
+      try {
+        const project = projectParam(db, new URL(req.url));
+        if (req.method === "PATCH") return await patchSettings(checked.body, ifMatch, project, opts);
+        return await deleteHook(req, ifMatch, project, opts);
+      } catch (err) {
+        return errorResponse(err, `${req.method} ${trim(pathname)}`);
+      }
+    },
+  };
+}
+
+export const claudeSettingsModule: ApiModule = makeClaudeSettingsModule();
