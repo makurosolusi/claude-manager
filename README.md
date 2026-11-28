@@ -49,7 +49,8 @@ The manager can also pick a cheaper or stronger model for a single task through 
 ## Requirements
 
 - **OS:** macOS and Linux, on x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update.
-- **Claude Code:** the `claude` CLI on your `PATH`. No minimum version is enforced. `doctor` only checks that `claude --version` runs.
+- **Claude Code:** the `claude` CLI on your `PATH`. No minimum version is enforced for analytics, roles and policy. `doctor` only checks that `claude --version` runs.
+- Managers need Claude Code 2.1.332 or newer (the version they were tested with); `claude-manager doctor` warns on older versions.
 - **Install script:** `curl`, and either `sha256sum` or `shasum` for checksum verification.
 - **Dashboard:** a modern web browser.
 - **Development:** Bun 1.4.2 (the `packageManager` field in `package.json`; the release workflow uses the same version).
@@ -179,6 +180,9 @@ Phone access:
 3. Revoke with `claude-manager devices revoke <id>` (or `--all`). The device's live sockets close within a second.
 
 Loopback needs no pairing. If you reach the dashboard through a VPN or proxy name, add it to `allowedHosts` and `allowedOrigins`. TLS is not built in, so use your VPN or a reverse proxy.
+
+- If you put the dashboard behind a reverse proxy on the same machine, don't let the proxy rewrite the Host header to 127.0.0.1. Requests with proxy headers are never treated as loopback.
+- The manager chat always shows your own messages, read from Claude Code's transcript. `storePromptText` only controls what the analytics database keeps.
 
 Settings in `config.json`:
 
@@ -350,12 +354,12 @@ Environment variables:
 | A worker says it was blocked and must report to the manager | Escalate is on, so the worker's ask was turned into a deny. | Expected. The manager asks you once. To get worker prompts instead, run `claude-manager policy escalate off`. |
 | A built-in agent (general-purpose, Explore) is blocked and reports to the manager | Expected with escalate on: its Ask or Default cell was sent to the manager. | Give the role the right in the matrix or the unknown row, or run `claude-manager policy escalate off`. |
 | `another claude-manager process is changing config (pid N); try again` | Another claude-manager command or dashboard write holds `~/.claude-manager/config.lock`. | Wait and retry. If no such process is running, check `pid N`. A lock from a dead process is cleared automatically. See the config lock limits below. |
-
-Config lock limits: the lock checks the holder's pid, which only works on the same machine. On network filesystems, or in containers that share `~/.claude-manager`, it falls back to an age check, and a lock older than 2 minutes is treated as abandoned.
 | A project disappeared from the Projects page | It is hidden. Hiding works by path prefix, so a hidden parent folder also hides projects under it. | Open Hidden (N) on the Projects page, which shows "Hidden via" for each entry, or run `claude-manager projects list --hidden`. Unhide it there, or with `claude-manager projects unhide <path>`. |
 | Delete permanently is refused (409) | The session is not archived, or it is an empty session that was active in the last 15 minutes, so it may still be starting. | Archive it first. For a live empty session, archive it by hand, or wait until it has been idle for 15 minutes. |
 | The Leftover processes card lists my second dashboard | Expected. Any other `claude-manager dashboard` process is shown. | If its terminal is still open, it is listed under "Other dashboards", not counted as a leftover. Stop it from that terminal. |
 | `Permission denied` when running a manually downloaded binary | The file is not executable. The shell prints this message, not claude-manager. | Run `chmod +x` on the binary, for example `chmod +x ~/.local/bin/claude-manager`. |
+
+Config lock limits: the lock checks the holder's pid, which only works on the same machine. On network filesystems, or in containers that share `~/.claude-manager`, it falls back to an age check, and a lock older than 2 minutes is treated as abandoned.
 
 ## Development
 

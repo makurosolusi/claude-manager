@@ -25,23 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cover VPN and proxy names. TLS is not built in, so use your VPN or a reverse proxy.
 - `claude-manager run [prompt]`, a terminal client for managers. Ctrl-C interrupts, and pressing it twice detaches while
   the manager keeps running. Approvals are prompted y/N on a TTY. `--attach <id>` reattaches.
-- Sessions are not lost. A private transcript vault is restored before a resume if Claude Code's retention removed the
-  file. Crashes are classified and recovered with a one-tap **Resume**.
+- A private transcript vault keeps a copy of each host session and restores it before a resume if Claude Code's
+  retention removed it. Crashes are classified and recovered with a one-tap **Resume**.
 - Double-writer guard. The policy hook denies a terminal `claude --resume` into a session the host owns.
 - `notifyCommand`: an exec-form command run on approvals, requests, crashes and turn end when no client is watching.
 - `doctor` Host section: socket modes, stale pid, vault size, guard off and a pairing hint.
 - Requires Claude Code 2.1.332 or newer (the tested version). Login works as usual.
 - Known limits. Brain (project memory), auto mid-turn resume, Take over, "Allow for 24 hours" on approval cards, and QR
   and terminal pairing modes are not in this release. They are planned for v0.6.1 and v0.6.2.
+- Transcript paths, health facts and per-connection unsubscribe are now recorded correctly by the host.
+- Commands that control the claude-manager host or policy (`claude-manager host|run|devices|policy|sleep`, or anything touching `host.sock`) are owner-only for agents.
 
 ### Changed
 
 - Managers takes the Live slot in the nav. Live sessions is now a switch inside Managers, and `#/live` still works.
 - The escalation deny reason now mentions `request_policy_change`.
-
-### Fixed
-
-- Transcript paths, health facts and per-connection unsubscribe are now recorded correctly by the host.
 
 ## [0.5.0] - 2026-11-28
 
