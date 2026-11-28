@@ -75,12 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Workers could call the manager's claude-manager MCP tools. They are now hard-denied.
 - The mod registers no permission hooks, because Claude Code's plugin security guard is not active on personal accounts.
-- Workers can never edit claude-manager's own files (config, policy, grants, mod state), even with a grant or in
-  bypass. Managers are always asked.
+- Workers can never edit or read claude-manager's own files (transcript vault, audit, grants, config, policy, mod
+  state), even with a grant or in bypass. Managers are always asked.
 - Shell commands that touch `~/.claude-manager`, or launch `claude` with `--resume`, `--continue`,
   `--dangerously-skip-permissions`, `--permission-mode`, `--mcp-config`, `--plugin-dir` or `--settings`, count as host
-  control. Workers are denied; managers are asked.
-- In bypass, edits outside the project and to protected files are asked, never silently allowed.
+  control. Launches through `pnpm dlx`, `yarn dlx` or `npm exec`, and a leading `CLAUDE_CONFIG_DIR=` assignment, count
+  too. Workers are denied; managers are asked.
+- In bypass, edits outside the project and to protected files are asked, never silently allowed. Reads keep Claude
+  Code's normal behaviour.
 - Triage never pre-screens worker prompts, and never screens over-long or masked input.
 - Triage auto mode re-checks its proof itself, so editing the config cannot switch it on.
 
@@ -88,7 +90,9 @@ Known limits. Spend figures are list-price estimates from transcripts. Triage sp
 $0.05/day at the cap). Triage auto mode needs proof first (50+ decisions, 95%+ agreement). SendMessage across a process
 restart is not used. Mods need Claude Code 2.1.332 or newer. Budgets are enforced only while the dashboard runs. Shadow
 triage stats and the grant rate-limit window reset when the host restarts. A terminal manager's pause may wait for the
-next 5-second budget push.
+next 5-second budget push. A `/clear` in a terminal-mode manager starts a new Claude session that claude-manager does
+not track, so its spend drops out of the budget. After a host restart, triage `auto` acts as shadow until 50 new
+answered decisions rebuild its proof; the host log notes this once a day.
 
 ## [0.6.2] - 2026-11-29
 
