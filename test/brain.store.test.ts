@@ -1,0 +1,179 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import { applyOps } from "../src/brain/brain.ops.ts";
+import { brainDir, brainFile, brainQueueFile, brainRoot, checkBrainKey } from "../src/brain/brain.paths.ts";
+import { appendHistory, listBrains, readBrain, readHistory, readMeta, undo, weekStartOf, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
+import { BRAIN_CAPS, emptyBrain, type Brain, type BrainOp, type BrainSectionId } from "../src/brain/brain.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+const NOW = "2026-11-28T10:00:00.000Z";
+const KEY = "-Users-bip-proj";
+const model = { source: "model" as const, now: NOW };
+const owner = { source: "owner" as const, now: NOW };
+const add = (section: BrainSectionId, text: string): BrainOp => ({ op: "add", section, text });
+const fill = (b: Brain, section: BrainSectionId, n: number) => applyOps(b, Array.from({ length: n }, (_, i) => add(section, `${section} ${i}`)), owner).brain;
+
+describe("applyOps rules", () => {
+  test("pinned items are immutable for models, not for the owner", () => {
+    let b = applyOps(emptyBrain(), [add("state", "on step 2")], model).brain;
+    b = applyOps(b, [{ op: "pin", id: "b1", pinned: true }], owner).brain;
+    const r = applyOps(b, [{ op: "update", id: "b1", text: "x" }, { op: "remove", id: "b1" }], model);
+    expect(r.rejected.map((x) => x.reason)).toEqual(["item is pinned", "item is pinned"]);
+    expect(r.brain).toEqual(b);
+    expect(applyOps(b, [{ op: "update", id: "b1", text: "on step 3" }], owner).brain.sections.state[0]!.text).toBe("on step 3");
+    expect(applyOps(b, [{ op: "pin", id: "b1", pinned: false }], model).rejected[0]!.reason).toBe("pin is owner-only");
+  });
+
+  test("decisions are add-only for models", () => {
+    const b = applyOps(emptyBrain(), [{ op: "add", section: "decisions", text: "use bun", why: "fast" }], model).brain;
+    expect(b.sections.decisions[0]!.text).toBe("use bun: why fast");
+    const r = applyOps(b, [{ op: "update", id: "b1", text: "use node" }, { op: "remove", id: "b1" }], model);
+    expect(r.rejected.map((x) => x.reason)).toEqual(["decisions are append-only", "decisions are append-only"]);
+    expect(applyOps(b, [{ op: "remove", id: "b1" }], owner).brain.sections.decisions).toEqual([]);
+  });
+
+  test("models get at most 20 ops per call", () => {
+    const ops = Array.from({ length: 22 }, (_, i) => add("tasks", `t${i}`));
+    const r = applyOps(emptyBrain(), ops, model);
+    expect(r.applied.length).toBe(BRAIN_CAPS.opsPerCall);
+    expect(r.rejected.length).toBe(2);
+    expect(applyOps(emptyBrain(), ops, owner).applied.length).toBe(22);
+  });
+
+  test("section caps: tasks 30, others 15", () => {
+    const t = applyOps(fill(emptyBrain(), "tasks", 30), [add("tasks", "one more")], owner);
+    expect(t.rejected[0]!.reason).toBe("Open tasks is full (30 items)");
+    const r = applyOps(fill(emptyBrain(), "risks", 15), [add("risks", "one more")], model);
+    expect(r.rejected[0]!.reason).toBe("Risks is full (15 items)");
+  });
+
+  test("decisions cap 50 rolls the oldest unpinned one out", () => {
+    let b = fill(emptyBrain(), "decisions", 50);
+    b = applyOps(b, [{ op: "pin", id: "b1", pinned: true }], owner).brain;
+    const r = applyOps(b, [add("decisions", "newest")], model);
+    expect(r.rolled.map((i) => i.id)).toEqual(["b2"]);
+    expect(r.brain.sections.decisions.length).toBe(50);
+    expect(r.brain.sections.decisions[0]!.id).toBe("b1");
+    expect(r.brain.sections.decisions.at(-1)!.text).toBe("newest");
+    expect(applyOps(r.brain, r.inverse, owner).brain.sections).toEqual(b.sections);
+  });
+
+  test("16 KiB file cap", () => {
+    let b = emptyBrain();
+    const long = (i: number) => `${i} ${"y".repeat(BRAIN_CAPS.itemChars - 4)}`;
+    b = applyOps(b, Array.from({ length: 50 }, (_, i) => add("decisions", long(i))), owner).brain;
+    const r = applyOps(b, [add("risks", long(99))], owner);
+    expect(r.rejected[0]!.reason).toBe(`brain would exceed ${BRAIN_CAPS.fileBytes} bytes`);
+  });
+
+  test("done applies to tasks only", () => {
+    const b = applyOps(emptyBrain(), [add("tasks", "t"), add("state", "s")], model).brain;
+    expect(applyOps(b, [{ op: "done", id: "b2" }], model).rejected[0]!.reason).toBe("done applies to tasks only");
+    expect(applyOps(b, [{ op: "done", id: "b1" }], model).brain.sections.tasks).toEqual([]);
+  });
+
+  test("the inverse undoes a mixed batch", () => {
+    let b = applyOps(emptyBrain(), [add("goal", "g"), add("tasks", "t1"), add("tasks", "t2")], owner).brain;
+    const r = applyOps(b, [{ op: "update", id: "b1", text: "g2" }, { op: "done", id: "b2" }, add("risks", "r"), { op: "remove", id: "b3" }], model);
+    expect(r.applied.length).toBe(4);
+    const back = applyOps(r.brain, r.inverse, owner);
+    expect(back.rejected).toEqual([]);
+    expect(back.brain.sections).toEqual(b.sections);
+    expect(back.brain.seq).toBe(4); // ids are never reused after undo
+  });
+});
+
+describe("store", () => {
+  const home = useTempHome();
+
+  test("keys are validated against traversal", () => {
+    expect(() => checkBrainKey("../etc")).toThrow(CliError);
+    expect(() => brainDir("a/b")).toThrow(CliError);
+    expect(brainDir(KEY)).toBe(join(home.app, "brain", KEY));
+    expect(brainQueueFile()).toBe(join(home.app, "brain", "queue.jsonl"));
+  });
+
+  test("missing brain reads empty with default meta", () => {
+    const v = readBrain(KEY);
+    expect(v.sections.goal).toEqual([]);
+    expect(v.updatedAt).toBeNull();
+    expect(v.meta).toEqual({ version: 1, offsets: {}, costWeek: { weekStart: weekStartOf(new Date()), usd: 0 } });
+    expect(existsSync(brainRoot())).toBe(false);
+    expect(weekStartOf(new Date("2026-11-28T10:00:00Z"))).toBe("2026-11-23");
+  });
+
+  test("write is atomic, private and etag-checked", () => {
+    const v = readBrain(KEY);
+    const next = applyOps(v, [add("goal", "ship it")], owner).brain;
+    const w = writeBrain(KEY, next, v.etag);
+    expect(w.sections.goal[0]!.text).toBe("ship it");
+    expect(w.etag).not.toBe(v.etag);
+    expect(statSync(brainRoot()).mode & 0o777).toBe(0o700);
+    expect(statSync(brainDir(KEY)).mode & 0o777).toBe(0o700);
+    expect(statSync(brainFile(KEY)).mode & 0o777).toBe(0o600);
+    expect(readdirSync(brainDir(KEY))).toEqual(["brain.md"]); // no tmp left behind
+    let err: unknown;
+    try {
+      writeBrain(KEY, next, v.etag);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).exitCode).toBe(412);
+    expect((err as CliError).reason).toBe("conflict");
+    writeFileSync(brainFile(KEY), `${readFileSync(brainFile(KEY), "utf8")}\n`); // hand edit changes the etag
+    expect(() => writeBrain(KEY, next, w.etag)).toThrow("changed since it was read");
+  });
+
+  test("write rejects a brain over its caps", () => {
+    const b = fill(emptyBrain(), "risks", 15);
+    b.sections.risks.push({ id: "b99", text: "16th", src: "owner", at: NOW });
+    expect(() => writeBrain(KEY, b, readBrain(KEY).etag)).toThrow("over its limits");
+  });
+
+  test("history is newest first, skips torn lines, honors limit", () => {
+    for (const ts of ["t1", "t2", "t3"]) appendHistory(KEY, { ts, source: "checkpoint", ops: [] });
+    writeFileSync(join(brainDir(KEY), "history.jsonl"), `${readFileSync(join(brainDir(KEY), "history.jsonl"), "utf8")}{"ts":"tor`);
+    expect(readHistory(KEY).map((l) => l.ts)).toEqual(["t3", "t2", "t1"]);
+    expect(readHistory(KEY, 2).map((l) => l.ts)).toEqual(["t3", "t2"]);
+    expect(statSync(join(brainDir(KEY), "history.jsonl")).mode & 0o777).toBe(0o600);
+  });
+
+  test("undo applies the inverse as owner and can itself be undone", () => {
+    const v0 = readBrain(KEY);
+    const base = applyOps(v0, [add("tasks", "keep me")], owner);
+    const v1 = writeBrain(KEY, base.brain, v0.etag);
+    const r = applyOps(v1, [{ op: "done", id: "b1" }, add("state", "new state")], model);
+    writeBrain(KEY, r.brain, v1.etag);
+    appendHistory(KEY, { ts: "T1", source: "checkpoint", ops: r.applied, inverse: r.inverse });
+    const undone = undo(KEY, "T1");
+    expect(undone.sections).toEqual(v1.sections);
+    const restore = readHistory(KEY, 1)[0]!;
+    expect(restore.source).toBe("restore");
+    expect(restore.undoes).toBe("T1");
+    expect(undo(KEY, restore.ts, new Date("2030-01-01T00:00:00Z")).sections.state[0]!.text).toBe("new state");
+    expect(() => undo(KEY, "nope")).toThrow("no brain history entry");
+  });
+
+  test("meta round trips; listBrains reports cwd and counts", () => {
+    writeMeta(KEY, { version: 1, cwd: "/Users/bip/proj", offsets: { s1: 12 }, costWeek: { weekStart: "2026-11-23", usd: 0.06 } });
+    expect(readMeta(KEY).offsets).toEqual({ s1: 12 });
+    expect(statSync(join(brainDir(KEY), "meta.json")).mode & 0o777).toBe(0o600);
+    expect(listBrains()).toEqual([]); // meta alone is not a brain
+    const v = readBrain(KEY);
+    writeBrain(KEY, applyOps(v, [add("goal", "g"), add("tasks", "t")], owner).brain, v.etag);
+    const [row] = listBrains();
+    expect(row!.key).toBe(KEY);
+    expect(row!.cwd).toBe("/Users/bip/proj");
+    expect(row!.counts.goal).toBe(1);
+    expect(row!.counts.tasks).toBe(1);
+  });
+
+  test("broken meta throws instead of resetting", () => {
+    writeMeta(KEY, readMeta(KEY));
+    writeFileSync(join(brainDir(KEY), "meta.json"), "{nope");
+    expect(() => readMeta(KEY)).toThrow("invalid brain meta JSON");
+  });
+});
