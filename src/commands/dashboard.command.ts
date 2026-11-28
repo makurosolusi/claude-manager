@@ -14,6 +14,7 @@ import type { SyncMeta } from "../server/dashboard.types.ts";
 import { createSessionToken, type WriteSession } from "../server/write.guard.ts";
 import index from "../web/index.html";
 import type { Command } from "./command.types.ts";
+import { finalizeTemporaryTick } from "./dashboard.policy.tick.ts";
 import { formatSync } from "./sync.command.ts";
 
 const HOSTNAME = "127.0.0.1";
@@ -71,7 +72,7 @@ export async function finalizeSleepTick(readOnly: boolean, now: Date = new Date(
   }
 }
 
-/** One background tick: sync, then finish an expired sleep. The second step runs even when the sync throws. `syncFn` is injectable for tests. */
+/** One background tick: sync, then finish an expired sleep and revert expired temporary cells. The later steps runs even when the sync throws. `syncFn` is injectable for tests. */
 export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean, syncFn: typeof sync = sync): Promise<void> {
   try {
     recordSync(state, await syncFn(db));
@@ -80,8 +81,9 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
     state.error = (err as Error).message;
     console.error(`dashboard: background sync failed: ${state.error}`);
   }
-  const warning = await finalizeSleepTick(readOnly);
-  if (warning) state.warnings = [...state.warnings, warning];
+  for (const warning of [await finalizeSleepTick(readOnly), await finalizeTemporaryTick(readOnly)]) {
+    if (warning) state.warnings = [...state.warnings, warning];
+  }
 }
 
 function startSyncLoop(db: Database, state: SyncMeta, readOnly: boolean) {

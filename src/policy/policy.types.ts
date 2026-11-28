@@ -23,6 +23,45 @@ export interface PolicyConfig {
   sleep?: SleepConfig;
   /** The last sleep that ended, for the morning summary. */
   lastSleep?: SleepConfig & { endedAt: string; how: "off" | "auto" };
+  /** Auto-reverting cells ("Allow for 24 h", v0.6.0 §8); absent = none. */
+  temporary?: TemporaryCell[];
+}
+
+/** One temporary cell: `decision` holds until `until` (ISO), then the cell goes back to `from` (its decision before). */
+export interface TemporaryCell {
+  row: string;
+  cap: Capability;
+  decision: Decision;
+  from: Decision;
+  until: string;
+}
+
+/** One requested cell change (v0.6.0 §8); `before` is the cell value when the request was filed (stale check). */
+export interface PolicyChange {
+  row: string;
+  capability: Capability;
+  decision: Decision;
+  before?: Decision;
+}
+
+export type PolicyRequestStatus = "pending" | "approved" | "denied" | "expired";
+
+/** A policy change request in `policy-requests.json`; the host is its only writer. */
+export interface PolicyRequest {
+  id: string;
+  createdAt: string;
+  source: "manager" | "watcher";
+  managerId?: string;
+  changes: PolicyChange[];
+  /** Filing reasons, newest last, at most REQUEST_REASONS_MAX. */
+  reasons: string[];
+  /** How many filings were coalesced into this request. */
+  count: number;
+  blocked?: { worker?: string; tool?: string };
+  status: PolicyRequestStatus;
+  answeredAt?: string;
+  answer?: "approve" | "temporary" | "deny";
+  message?: string;
 }
 
 /** One owner sleep window (v0.5.0): ISO times, the absolute git root it covers, the Stop-hook continuation cap. */
@@ -56,6 +95,8 @@ export interface PolicySnapshot {
   escalate: boolean;
   /** Active sleep window plus the main row to use while asleep; `parseSnapshot` reads a missing field as undefined. */
   sleep?: SleepConfig & { mainRow: Record<Capability, Decision> };
+  /** "row.cap" → the cell to use from `until` on, so a temporary cell reverts even when nothing else runs; missing = none. */
+  temporary?: Record<string, { until: string; fallback: Decision }>;
 }
 
 /** PreToolUse stdin fields the policy reads (§3); everything else is ignored. All untrusted. */

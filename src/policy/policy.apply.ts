@@ -19,7 +19,7 @@ import { policySnapshotPath } from "./policy.paths.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
-import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, setSleep } from "./policy.service.ts";
+import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, finalizeExpiredTemporary, setSleep } from "./policy.service.ts";
 import { pruneSleeps } from "./sleep.store.ts";
 import type { PolicyRow, PolicySnapshot } from "./policy.types.ts";
 
@@ -147,9 +147,12 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
   return { plan, write, revert: moved };
 }
 
+/** Ends an expired sleep and reverts expired temporary cells; preview and apply both plan from this. */
+const finalizeExpired = (config: Config, now: Date): Config => finalizeExpiredTemporary(finalizeExpiredSleep(config, now), now);
+
 /** What `applyPolicy` would write for `next`; writes nothing. */
 export async function previewPolicy(next: Config, opts: PolicyWriteOpts = {}): Promise<PolicyPlan> {
-  return (await planChange(finalizeExpiredSleep(next, new Date()), await loadManifest(), await readText(configPath()), opts)).plan;
+  return (await planChange(finalizeExpired(next, new Date()), await loadManifest(), await readText(configPath()), opts)).plan;
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -188,8 +191,9 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     const config = await loadConfig();
     const manifest = await loadManifest();
     const stateEtag = await currentEtag(config, manifest, configText);
-    // Every write ends an expired sleep first, so it is never compiled back into a footprint (denyInsteadOfPrompting).
-    const next = finalizeExpiredSleep(await build(config, structuredClone(manifest)), opts.now ?? new Date());
+    // Every write ends an expired sleep first, so it is never compiled back into a footprint (denyInsteadOfPrompting),
+    // and reverts expired temporary cells, so the config cell and the snapshot drop the temporary value.
+    const next = finalizeExpired(await build(config, structuredClone(manifest)), opts.now ?? new Date());
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;

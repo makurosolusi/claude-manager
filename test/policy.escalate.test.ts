@@ -15,7 +15,7 @@ import { useTempHome } from "./test.home.ts";
 
 const { ctx, call, bash } = useProject();
 const on = (preset: Parameters<typeof snapshotFor>[0], overrides = {}) => snapshotFor(preset, overrides, { escalate: true });
-const TAIL = "Stop and report to the manager what you need and why; the manager asks the owner.";
+const TAIL = "Stop and report to the manager what you need and why; the manager asks the owner (the manager can file `request_policy_change`).";
 const why = (cause: string) => `claude-manager policy: ${cause} ${TAIL}`;
 const reasonFor = (need: string, row = "coder") => why(`${row} needs the owner for ${need}.`);
 const UNCERTAIN = why(

@@ -10,7 +10,7 @@ const CAP_NEED: Record<Capability, string> = {
 /** Why `owner-check-uncertain` fired: a category of shell text, never the text itself. */
 export const UNCERTAIN_CAUSE =
   "the command contains `$`, a backtick, `eval`, a `{a,b}` list or a glob, which could hide a push or a secret read";
-const TAIL = "Stop and report to the manager what you need and why; the manager asks the owner.";
+const TAIL = "Stop and report to the manager what you need and why; the manager asks the owner (the manager can file `request_policy_change`).";
 
 /** The original rule's cause plus one concrete fix, from rule, row and capability only. */
 function cause({ rule, row, cap }: PolicyResult): string {
