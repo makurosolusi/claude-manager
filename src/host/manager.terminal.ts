@@ -9,7 +9,7 @@ import type { ManagerRecord } from "./host.types.ts";
 import { SHUTTING_DOWN_MESSAGE, STOPPED_MESSAGE, workerBusyMaxMs } from "./manager.lifecycle.ts";
 import { exitRecord, writeMcpConfig } from "./manager.spawn.ts";
 import { TERMINAL_LEDGER_POLL_MS, TerminalLedger } from "./manager.terminal.ledger.ts";
-import type { TerminalHandle, TermLive } from "./manager.types.ts";
+import type { ModLaunch, TerminalHandle, TermLive } from "./manager.types.ts";
 import { ptyArgv } from "./pty.argv.ts";
 import { PtyProcess } from "./pty.process.ts";
 import { termLedgerPath } from "./term.paths.ts";
@@ -68,14 +68,15 @@ export abstract class TerminalChildren extends TerminalLedger {
     };
   }
 
-  /** Call under the writer lock with a cap slot. 409 once the host is shutting down. */
-  protected spawnTerminal(rec: ManagerRecord, mode: "new" | "resume"): TermLive {
+  /** Call under the writer lock with a cap slot and the resolved `mod` (`modFor`). 409 once the host is shutting down. */
+  protected spawnTerminal(rec: ManagerRecord, mode: "new" | "resume", mod: ModLaunch | null): TermLive {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const settings = termSettings(process.execPath, rec.agent, { permissionRelay: true, approvalTimeoutMin: this.d.settings.approvalTimeoutMin });
-    const argv = ptyArgv({ id: rec.id, mode, agent: rec.agent, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings) });
+    // No --max-budget-usd here (print mode only): the mod's prompt.submit drop gates a terminal child.
+    const argv = ptyArgv({ id: rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir });
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
-    const env = { ...(this.d.env ?? process.env), [HOST_SESSION_ENV]: rec.id };
+    const env = { ...(this.d.env ?? process.env), ...mod?.env, [HOST_SESSION_ENV]: rec.id };
     const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...this.d.claudeBin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });
     const carried = this.lastWorkers.get(rec.id) ?? this.newWorkers(rec.id);
     const workers = new TerminalWorkers({ managerId: rec.id, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });

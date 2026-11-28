@@ -1,0 +1,4 @@
+{"__cue":"wait_control_request","subtype":"set_model"}
+{"type":"control_response","response":{"subtype":"success","request_id":"{{REQUEST_ID}}","response":{"model":"claude-haiku-5-5"}}}
+{"__cue":"wait_control_request","subtype":"set_model"}
+{"type":"control_response","response":{"subtype":"success","request_id":"{{REQUEST_ID}}","response":{"model":"claude-opus-5-5"}}}

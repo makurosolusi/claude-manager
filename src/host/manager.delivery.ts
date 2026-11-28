@@ -85,7 +85,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     try {
       restored = (await this.d.restore?.(rec.id)) === true || restored;
       const was = rec.exit?.reason;
-      const next = this.spawn(rec, "resume");
+      const next = this.spawn(rec, "resume", await this.modFor(rec.id));
       for (const ev of resumeNotes({ restored, was, crashes: rec.restarts.length, crashMax: this.d.settings.crashMaxResumes })) {
         next.child.ring.push(ev); // late subscribers see it in the snapshot until the next turn starts
         this.d.onEvent({ type: "ev", managerId: rec.id, ev });
@@ -103,7 +103,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     const release = this.reserve();
     try {
       await this.d.restore?.(rec.id);
-      return this.spawnTerminal(rec, this.hasTranscript(rec) ? "resume" : "new");
+      return this.spawnTerminal(rec, this.hasTranscript(rec) ? "resume" : "new", await this.modFor(rec.id));
     } finally {
       release();
     }
@@ -129,8 +129,8 @@ export abstract class RegistryDelivery extends TerminalChildren {
       if (!pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);
       this.state.managers.push(rec);
       this.syncOwned();
-      await this.locks.withWriter(rec.id, () => {
-        const live = this.spawn(rec, mode);
+      await this.locks.withWriter(rec.id, async () => {
+        const live = this.spawn(rec, mode, await this.modFor(rec.id));
         if (prompt) this.sendLive(rec, live, prompt, crypto.randomUUID());
       });
     } catch (err) {

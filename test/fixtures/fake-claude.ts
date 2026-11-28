@@ -9,6 +9,8 @@
 //                                                             wait for our control_response; exit 2 if behavior != expect
 //   {"__cue":"exit","code":1,"stderr":"..."}                  write stderr and exit
 // Placeholders {{SESSION_ID}} (from --session-id / --resume), {{USER_UUID}}, {{REQUEST_ID}}, {{TASK_ID}} (a stop_task's) are substituted.
+// A set_model control_request is acked at once with {model: <asked>}, like the real CLI, unless the fixture has a
+// {"__cue":"wait_control_request","subtype":"set_model"} cue: then the fixture answers it (or stays silent) itself.
 // Env: FAKE_CLAUDE_FIXTURE = fixture name or path (required); FAKE_CLAUDE_CRASH_AFTER = N exits 1 after N printed lines.
 // Stdin EOF while waiting for a user turn (idle) exits 0; EOF while waiting on anything else exits 1.
 import { existsSync, readFileSync } from "node:fs";
@@ -38,6 +40,9 @@ const vars: Record<string, string> = {
   REQUEST_ID: "",
 };
 const crashAfter = Number(process.env.FAKE_CLAUDE_CRASH_AFTER ?? "0");
+const fixtureLines = readFileSync(path, "utf8").split("\n").filter((raw) => raw.trim()).map((raw) => [raw, JSON.parse(raw) as Msg] as const);
+const autoAckSetModel = !fixtureLines.some(([, l]) => l.__cue === "wait_control_request" && l.subtype === "set_model");
+const isSetModel = (m: Msg) => m.type === "control_request" && m.request?.subtype === "set_model";
 
 // stdin: queue of parsed messages; unmatched messages stay queued (like a real queued turn).
 const queue: Msg[] = [];
@@ -53,11 +58,19 @@ let wake = null as (() => void) | null;
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
       if (!line) continue;
+      let m: Msg;
       try {
-        queue.push(JSON.parse(line));
+        m = JSON.parse(line);
       } catch {
         process.stderr.write(`fake-claude: ignoring non-JSON stdin line\n`);
+        continue;
       }
+      if (autoAckSetModel && isSetModel(m)) {
+        const response = { subtype: "success", request_id: m.request_id, response: { model: m.request.model } };
+        process.stdout.write(JSON.stringify({ type: "control_response", response }) + "\n");
+        continue;
+      }
+      queue.push(m);
       wake?.();
     }
   }
@@ -78,9 +91,7 @@ async function take(pred: (m: Msg) => boolean, idle: boolean): Promise<Msg> {
 const fill = (s: string) => s.replace(/\{\{(SESSION_ID|USER_UUID|REQUEST_ID|TASK_ID)\}\}/g, (_, k: string) => vars[k] ?? "");
 
 let printed = 0;
-for (const raw of readFileSync(path, "utf8").split("\n")) {
-  if (!raw.trim()) continue;
-  const line = JSON.parse(raw) as Msg;
+for (const [raw, line] of fixtureLines) {
   switch (line.__cue) {
     case undefined:
       process.stdout.write(fill(raw) + "\n");

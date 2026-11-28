@@ -192,14 +192,14 @@ describe("config and snapshot", () => {
 describe("installed snapshot", () => {
   useTempHome();
   test("compiled escalate flag and manager.md owned hash include the blocked-workers prompt", async () => {
-    expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain("Never ask workers to retry blocked actions.");
+    expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain("grant it yourself with `grant_worker`");
     await install(resolveTarget("user"), await loadConfig());
     await applyPolicy((c) => applyPreset(c, "balanced", "user"));
     const snap = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
     expect(snap.escalate).toBe(true);
     const file = Object.keys(snap.owned).find((f) => f.endsWith("/agents/manager.md"))!;
     const text = readFileSync(file, "utf8");
-    expect(text).toContain("report to the manager");
+    expect(text).toContain("grant_worker");
     expect(snap.owned[file]).toBe(sha256(text));
   });
 });

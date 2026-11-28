@@ -96,9 +96,8 @@ export function reduceTerm(s: TermState, f: TermInput): TermState {
   }
 }
 
-/** Prefix of a local tab's keyboard identity: the server gives each loopback socket `loopback#<tag>`. */
-const LOOPBACK_KEYBOARD = "loopback#";
-const isLocal = (id: string | null): id is string => !!id?.startsWith(LOOPBACK_KEYBOARD);
+/** The device part of a keyboard id: the server gives each socket `<loopback|deviceId>#<tag>`; "cli" and old bare ids have no tag. */
+const prefixOf = (id: string): string => id.split("#", 1)[0]!;
 
 /**
  * This tab may type: the holder is its own per-socket id (`ready.you`). `me` is only the optimistic `TAKING` state
@@ -106,8 +105,12 @@ const isLocal = (id: string | null): id is string => !!id?.startsWith(LOOPBACK_K
  */
 export const hasKeyboard = (s: TermState): boolean => s.me === TAKING || (s.holder !== null && s.holder === (s.you ?? s.me));
 
-/** Another local tab holds the keyboard: both ids are `loopback#…` and differ. */
-export const heldByOtherTab = (s: TermState): boolean => isLocal(s.holder) && isLocal(s.you) && s.holder !== s.you;
+/** Another tab of this same browser/device holds the keyboard: both ids share the prefix before `#` and differ. */
+export const heldByOtherTab = (s: TermState): boolean => !!s.holder && !!s.you && s.holder !== s.you && prefixOf(s.holder) === prefixOf(s.you);
 
-/** A holder id as `whoAnswered` reads it: every local tab is "loopback" (this computer). */
-export const holderBy = (holder: string): string => (isLocal(holder) ? "loopback" : holder);
+/** A holder id as `whoAnswered` reads it: the `#tag` stripped, so a device resolves by its id and every local tab is "loopback" (this computer). */
+export const holderBy = (holder: string): string => prefixOf(holder);
+
+/** The line for "another tab of this device/computer holds it", or null when `heldByOtherTab` is false. */
+export const otherTabText = (s: TermState): string | null =>
+  !heldByOtherTab(s) ? null : s.holder!.startsWith("loopback#") ? "Held by this computer (another tab)" : "Held by this device (another tab)";

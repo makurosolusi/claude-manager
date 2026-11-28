@@ -39,7 +39,7 @@ export function markHostRestarts(reg: ManagerRegistry, now = new Date()): void {
 }
 
 /**
- * Classifies every child exit and schedules the automatic resume of a pinned manager that crashed (`crash`, not unsafe
+ * Classifies every child exit (a `budget` stop excepted: never resumed) and schedules the automatic resume of a pinned manager that crashed (`crash`, not unsafe
  * and not a loop) while a turn was open. The registry cancels a pending resume on send, resume, stop, forget and unpin.
  */
 export class CrashResumer {
@@ -67,6 +67,8 @@ export class CrashResumer {
     const reg = this.d.registry;
     const base = m.exit;
     if (this.disposed || !base || base.reason === "owner" || base.reason === "reaped") return;
+    // A budget stop is never resumed, and keeps its reason (classify would read the clean stop as `owner`).
+    if (base.reason === "budget") return this.d.pushHealth(m);
     const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent };
     let reason = classify(exit, { ...facts, ...ringFacts(info.ring.snapshot()), ...(info.initSeen ? { initSeen: true } : {}) });
     if (reason === "owner") return void reg.recordExit(m.id, { exit: { ...base, reason }, status: "suspended" });

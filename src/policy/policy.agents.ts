@@ -15,7 +15,7 @@ const STOP_TOOLS = new Set(["TaskStop", "KillShell", "KillBash"]);
 const AGENT_TOOLS = new Set([...STOP_TOOLS, "SendMessage", "TeamDelete"]);
 /** The one row allowed to control agents besides main. */
 const MANAGER_ROW = "manager";
-const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const SESSION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 /** A worker-state file is a few ids; anything bigger is not ours, so the guard stays off. */
 const STATE_MAX_CHARS = 64 * 1024;
 
@@ -25,7 +25,27 @@ export const AGENT_CONTROL_REASON =
   "claude-manager policy: workers never stop, pause or message other agents or the manager; only the manager and the owner do. " +
   "Finish your task, or end it with a report saying what should be stopped and why.";
 
+export const CM_TOOLS_RULE = "worker:cm-tools";
+export const MAIN_CM_TOOLS_RULE = "main:cm-tools";
+/** claude-manager's own MCP tools (grant_worker, request_policy_change, …): the manager's, never a worker's. */
+const CM_TOOL_PREFIX = "mcp__cm__";
+export const CM_TOOLS_REASON =
+  "claude-manager policy: workers never call claude-manager's own tools (mcp__cm__*); only the manager does. " +
+  "Finish your task, or end it with a report saying what you need from the manager.";
+
 export interface AgentBlock { rule: string; reason: string }
+
+/**
+ * `mcp__cm__*` calls: hard deny for every worker row (never escalated, never grantable); for main, `allow` only in the
+ * host's own manager child (CLAUDE_MANAGER_HOST_SESSION equals the hook's session_id), else null (the cell decides).
+ * A `manager`-type subagent (it has an agent_id) is a worker here too: only the host's manager session holds these tools.
+ */
+export function cmToolsDecision(row: string, tool: string, input: HookInput, hostSession: string | undefined): "deny" | "allow" | null {
+  if (!tool.startsWith(CM_TOOL_PREFIX)) return null;
+  if (row !== MAIN_ROW) return "deny";
+  const sid = input.session_id;
+  return typeof sid === "string" && sid !== "" && hostSession === sid ? "allow" : null;
+}
 
 /** Target id of a TaskStop call, or null when the input names none. */
 function stopTarget(ti: Record<string, unknown>): string | null {

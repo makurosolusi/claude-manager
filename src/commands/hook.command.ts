@@ -98,6 +98,7 @@ export async function runPreToolUse(): Promise<number> {
       stage = "decide";
       result = text === null ? null : decide(input, parseSnapshot(text), nodePolicyFs, {
         CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME, CLAUDE_CODE_TMPDIR: process.env.CLAUDE_CODE_TMPDIR,
+        CLAUDE_MANAGER_HOST_SESSION: process.env.CLAUDE_MANAGER_HOST_SESSION,
       });
     }
     out = result ? render(result) : "";

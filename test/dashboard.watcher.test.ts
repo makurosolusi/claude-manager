@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { WATCHER_MANAGER_ID, WATCHER_MAX_PER_TICK, watcherTick } from "../src/commands/dashboard.watcher.tick.ts";
+import { WATCHER_MANAGER_ID, WATCHER_MAX_PER_TICK, watcherTick as tick } from "../src/commands/dashboard.watcher.tick.ts";
+import type { Config } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
+import { applyPreset } from "../src/policy/policy.service.ts";
+import { baseConfig } from "./policy.eval.fixture.ts";
 import { HostDownError } from "../src/host/host.client.ts";
 import { newRequest, WATCH_MIN_DENIES, WATCH_WINDOW_MS } from "../src/policy/policy.request.ts";
 import { writeRequests } from "../src/policy/policy.requests.store.ts";
@@ -11,6 +14,13 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 const NOW = new Date("2026-11-28T12:00:00.000Z"); // test-only
 const shell: PolicyChange = { row: "coder", capability: "shell", decision: "allow", before: "ask" };
+const withDelegation = (delegation: Record<string, unknown>): Config => {
+  const c = applyPreset(baseConfig(), "balanced", "user");
+  return { ...c, policy: { ...c.policy!, delegation } };
+};
+const OFF = withDelegation({ enabled: false });
+/** Delegation off unless a test passes its own config, so the cases below keep their pre-delegation meaning. */
+const watcherTick = (db: ReturnType<typeof openDb>, now: Date, call: HostCaller, cfg: Config = OFF) => tick(db, now, call, cfg);
 
 function denies(n: number, role = "coder", cap = "shell", ageMs = 60_000) {
   const db = openDb(); // the temp home's data.db
@@ -78,6 +88,18 @@ describe("watcherTick", () => {
     const r = await watcherTick(db, NOW, call);
     expect(r.filed).toBe(1);
     expect(r.warning).toContain("unknown row");
+  });
+  test("skips caps inside the delegation scope and files the ones outside it", async () => {
+    const db = denies(5, "coder", "shell");
+    add(db, 5, "coder", "edit");
+    const { sent, call } = host();
+    expect(await watcherTick(db, NOW, call, withDelegation({ enabled: true, caps: ["shell"] }))).toEqual({ filed: 1 });
+    expect(sent.map((s) => (s.args.changes as PolicyChange[])[0]!.capability)).toEqual(["edit"]);
+  });
+  test("delegation disabled files in-scope caps as before", async () => {
+    const { sent, call } = host();
+    expect(await watcherTick(denies(5), NOW, call, OFF)).toEqual({ filed: 1 });
+    expect(sent).toHaveLength(1);
   });
   test("files at most WATCHER_MAX_PER_TICK per tick, most blocked first", async () => {
     const db = denies(9, "coder", "shell");

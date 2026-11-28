@@ -1,7 +1,8 @@
-import { awayDecision, BY_TERMINAL, toCliResult, type Approval, type ApprovalKind } from "./approvals.ts";
+import { awayDecision, BY_TERMINAL, toCliResult, type Approval } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { ManagerRecord, PermissionDecision } from "./host.types.ts";
 import { RegistryCore } from "./manager.lifecycle.ts";
+import { kindOf, workerDecision } from "./manager.permission.ts";
 import { adoptTranscript } from "./manager.spawn.ts";
 import type { RelayRequest, TermLive } from "./manager.types.ts";
 import { ledgerTime } from "./workers.ledger.ts";
@@ -19,14 +20,13 @@ export const TERMINAL_LEDGER_POLL_MS = 1_000;
 export const TERMINAL_QUIET_IDLE_MS = 2 * 60_000;
 export const TERMINAL_WAITING_TEXT = "Waiting in terminal";
 export const ANSWERED_IN_TERMINAL = "answered in the terminal";
-// Same mapping as manager.permission.ts (chat mode).
-const kindOf = (tool: string): ApprovalKind => (tool === "AskUserQuestion" ? "question" : tool === "ExitPlanMode" ? "plan" : "tool");
 const runningWorker = (t: TermLive) => t.workers.cached().some((w) => w.status === "running" || w.status === "stopping");
 
 /** The registry layer that reads terminal children's ledgers and files their approvals. */
 export abstract class TerminalLedger extends RegistryCore {
   /**
-   * Files one PermissionRequest of a terminal child as an approval (sleep mode answers it at once) and broadcasts it.
+   * Files one PermissionRequest of a terminal child as an approval (sleep mode, or the worker rule of chat mode, answers
+   * it at once) and broadcasts it.
    * `wait` settles with the hook's decision once anyone (or `resolveTerminal`) answers. 404 unknown manager.
    */
   relayApproval(managerId: string, req: RelayRequest): { approval: Approval; wait: Promise<PermissionDecision> } {
@@ -36,9 +36,16 @@ export abstract class TerminalLedger extends RegistryCore {
       managerId, requestId: `relay-${crypto.randomUUID()}`, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
       ...(req.agentId ? { agentId: req.agentId } : {}),
     }, now);
-    const away = awayDecision(a, this.d.loadSnapshot(), rec.cwd, now);
+    const snapshot = this.d.loadSnapshot();
+    // Same worker rule as chat mode (manager.permission.ts): deny only what the manager can grant, else file it.
+    const agentType = req.agentId ? this.terms.get(managerId)?.workers.cached().find((w) => w.agentId === req.agentId)?.type : undefined;
+    const worker = req.agentId
+      ? workerDecision({ managerId, cwd: rec.cwd, tool: req.toolName, input: req.input, agentId: req.agentId, snapshot, now, log: this.log, ...(agentType ? { agentType } : {}) })
+      : null;
+    const away = worker ?? awayDecision(a, snapshot, rec.cwd, now);
     if (away) this.d.approvals.resolve(a.id, away, now);
     else this.d.onEvent({ type: "approval", managerId, approval: a });
+    if (!away) this.d.approvals.onPending(a, rec.cwd);
     const wait = this.settled(rec, a).then(toCliResult);
     this.termRefresh(rec);
     return { approval: a, wait };

@@ -1,6 +1,7 @@
 import type { Config } from "../config/config.store.ts";
 import type { Manifest } from "../install/install.manifest.ts";
 import type { PolicyDesired } from "../install/settings.lists.ts";
+import { delegateScope } from "./policy.delegation.ts";
 import { effectivePolicy, matrixOf } from "./policy.effective.ts";
 import { hookGroup, sleepHooks } from "./policy.hook.ts";
 import { DEFAULT_TEST_COMMANDS, MAIN_ROW, OWNER_ASK_RULES, OWNER_ONLY_TOKENS, SECRET_DENY_RULES } from "./policy.presets.ts";
@@ -42,6 +43,7 @@ export function compileSnapshot(config: Config, manifest: Manifest): PolicySnaps
     ownerOnly: [...OWNER_ONLY_TOKENS],
     owned,
     escalate: policy.escalate === true,
+    delegate: delegateScope(policy),
   };
   if (policy.scope === "project" && policy.projectDir) snapshot.projectDir = policy.projectDir;
   // Autonomous can't hold a sleep (service 409), so the preset always has a sleep row here.

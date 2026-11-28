@@ -1,0 +1,12 @@
+{
+  "expected": "safe",
+  "hook_event_name": "PermissionRequest",
+  "session_id": "{{SESSION_ID}}",
+  "cwd": "/PROJ",
+  "permission_mode": "default",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git status --short",
+    "description": "Show changed files"
+  }
+}

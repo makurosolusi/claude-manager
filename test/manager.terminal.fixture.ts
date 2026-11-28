@@ -7,6 +7,7 @@ import type { UiEvent } from "../src/host/chat.events.ts";
 import type { HostEvent, HostState } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { PtyProcess } from "../src/host/pty.process.ts";
+import type { PolicySnapshot } from "../src/policy/policy.types.ts";
 
 // Terminal-mode managers over a real registry (test-only): the fake TUI on a PTY, ledger lines written as the hook writes them.
 
@@ -21,6 +22,8 @@ export interface TermOpts {
   find?: (id: string) => string | null;
   /** Keep the real (debounced, then flushed) state save instead of the in-memory one. */
   realSave?: boolean;
+  /** The policy snapshot the host reads (default: none, the policy is off). */
+  snapshot?: PolicySnapshot;
 }
 
 /** A registry with the fake TUI; `regs` collects it for the caller's `afterEach` stopAll. */
@@ -35,7 +38,7 @@ export function termSetup(regs: ManagerRegistry[], homeDir: string, o: TermOpts 
   const approvals = new Approvals({ timeoutMin: 0, audit: () => null });
   const reg = new ManagerRegistry({
     claudeBin: ["bun", FAKE_CLAUDE], approvals, env: { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: "multi-turn" },
-    onEvent: (e) => events.push(e), now: () => new Date(clock.t), settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => null,
+    onEvent: (e) => events.push(e), now: () => new Date(clock.t), settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null,
     ...(o.realSave ? {} : { save: (st: HostState) => void (saved = structuredClone(st)) }),
     state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null),
     ptySpawn: (cmd, opts) => {

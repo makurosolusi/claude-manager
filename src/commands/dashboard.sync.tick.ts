@@ -7,6 +7,7 @@ import { finalizeExpiredSleep } from "../policy/policy.service.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import { SYNC_INTERVAL_MS } from "../server/dashboard.api.ts";
 import type { SyncMeta } from "../server/dashboard.types.ts";
+import { budgetTick } from "./dashboard.budget.tick.ts";
 import { managersTick } from "./dashboard.managers.tick.ts";
 import { finalizeTemporaryTick } from "./dashboard.policy.tick.ts";
 
@@ -38,8 +39,8 @@ export async function finalizeSleepTick(readOnly: boolean, now: Date = new Date(
 }
 
 /**
- * One background tick: sync, then finish an expired sleep, revert expired temporary cells, and keep the managers host up
- * when it is in use. The later steps run even when the sync throws. `syncFn` is injectable for tests.
+ * One background tick: sync, then finish an expired sleep, revert expired temporary cells, keep the managers host up
+ * when it is in use, and push the budget state to it. The later steps run even when the sync throws. `syncFn` is injectable for tests.
  */
 export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean, syncFn: typeof sync = sync): Promise<void> {
   try {
@@ -49,7 +50,8 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
     state.error = (err as Error).message;
     console.error(`dashboard: background sync failed: ${state.error}`);
   }
-  for (const warning of [await finalizeSleepTick(readOnly), await finalizeTemporaryTick(readOnly), await managersTick(db, readOnly)]) {
+  const steps = [await finalizeSleepTick(readOnly), await finalizeTemporaryTick(readOnly), await managersTick(db, readOnly), await budgetTick(db, readOnly)];
+  for (const warning of steps) {
     if (warning) state.warnings = [...state.warnings, warning];
   }
 }

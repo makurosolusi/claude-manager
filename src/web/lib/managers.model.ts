@@ -1,4 +1,4 @@
-import type { ToolUse, UiEvent } from "../../host/chat.events.ts";
+import type { RateLimitEvent, ToolUse, TurnModel, UiEvent } from "../../host/chat.events.ts";
 import { applyLifecycle, applyTurnEnd } from "./managers.turn.ts";
 
 /** Most chat messages (and their tool calls) kept client-side; older ones are dropped, the transcript API has them. */
@@ -42,6 +42,10 @@ export interface ChatState {
   /** Context window used, in percent, as the last `turn_end` reported it; null until the host sends one (older hosts never do). */
   contextPct: number | null;
   retry: { attempt: number; max: number } | null;
+  /** Per-model share of the last turn (`turn_end.models`); null when it reported none. */
+  lastModels: TurnModel[] | null;
+  /** The latest account rate-limit reading (`rate_limit`), whatever its window. */
+  rateLimit: RateLimitEvent | null;
   /** Keys of turn ends and event ids already applied. */
   seen: string[];
 }
@@ -49,7 +53,7 @@ export interface ChatState {
 /** A host event as the server relays it; `id` and `offset` are optional extras used for duplicate detection. */
 export type WireEvent = UiEvent & { id?: string; offset?: number };
 
-export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", pending: [], costUsd: 0, contextPct: null, retry: null, seen: [] });
+export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", pending: [], costUsd: 0, contextPct: null, retry: null, lastModels: null, rateLimit: null, seen: [] });
 
 /** Host `system` kinds that carry no text of their own get this one (`brain` always arrives with its change count). */
 const SYSTEM_FALLBACK: Record<string, string> = { compact: "Context compacted" };
@@ -134,7 +138,8 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `Blocked by policy: ${ev.tool}`, toolIds: [] }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max } };
     case "lifecycle": return applyLifecycle(s, ev);
-    case "turn_end": return cap(mark(applyTurnEnd(s, ev), ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
+    case "turn_end": return cap(mark({ ...applyTurnEnd(s, ev), lastModels: ev.models ?? null }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
+    case "rate_limit": return { ...s, rateLimit: ev };
     default: return applySystem(s, ev); // system rows; meta, worker are ignored
   }
 }

@@ -7,6 +7,7 @@ import type { Command } from "./command.types.ts";
 import { checkHost } from "./doctor.host.ts";
 import { checkPolicy } from "./doctor.policy.ts";
 import { checkRouting } from "./doctor.routing.ts";
+import { checkSmart } from "./doctor.smart.ts";
 
 type Check = { ok: boolean | "warn"; label: string };
 
@@ -71,6 +72,7 @@ export const doctorCommand: Command = {
       )),
       ...(await checkPolicy(config, manifest.policy)),
       ...(await checkHost(config, manifest.policy !== undefined)),
+      ...(await checkSmart(config)),
     ];
     for (const c of checks) console.log(`${c.ok === true ? "ok  " : c.ok === "warn" ? "warn" : "FAIL"}  ${c.label}`);
     return checks.some((c) => c.ok === false) ? 1 : 0;

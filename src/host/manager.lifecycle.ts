@@ -10,7 +10,7 @@ import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host
 import { WriterLocks } from "./host.writer.ts";
 import { bridgePermission } from "./manager.permission.ts";
 import { applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
-import type { ChildExitHook, ExitInfo, LiveChild as Live, RegistryDeps, TermLive } from "./manager.types.ts";
+import type { ChildExitHook, ExitInfo, LiveChild as Live, ModLaunch, RegistryDeps, TermLive } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { loadCarried, saveCarried } from "./workers.carry.ts";
 import { WorkerRegistry, writeUnsafeFile } from "./workers.registry.ts";
@@ -104,6 +104,29 @@ export abstract class RegistryCore {
       !l.workers.busy(this.now().getTime(), workerBusyMaxMs(this.d.settings));
   }
 
+  /**
+   * True when the manager has a live chat or terminal child and it is quiet (`isQuiet`; for a terminal: no turn, no
+   * pending approval, no busy ledger worker). False without a child.
+   */
+  quietChild(id: string): boolean {
+    const l = this.live.get(id);
+    if (l) return this.isQuiet(id, l);
+    const t = this.terms.get(id);
+    if (!t || t.working || this.pendingFor(id).length) return false;
+    const now = this.now().getTime();
+    const busyMs = workerBusyMaxMs(this.d.settings);
+    return !t.workers.cached().some((w) => (w.status === "running" || w.status === "stopping") && now - Date.parse(w.startedAt) < busyMs);
+  }
+
+  /** Stops the child with `reason` only if it is still quiet under the writer lock (a send that got the lock first wins). True when stopped. */
+  stopWhenQuiet(id: string, reason: ExitReason): Promise<boolean> {
+    return this.locks.withWriter(id, async () => {
+      if (!this.quietChild(id)) return false;
+      await this.stopLocked(id, reason);
+      return true;
+    });
+  }
+
   /** Takes a cap slot now (409 over `hostMaxManagers`, naming the oldest idle one); release it once the spawn is live or failed. */
   protected reserve(): () => void {
     const max = this.d.settings.hostMaxManagers;
@@ -119,12 +142,23 @@ export abstract class RegistryCore {
     };
   }
 
-  /** Call under the writer lock. 409 once the host is shutting down. */
-  protected spawn(rec: ManagerRecord, mode: LaunchMode): Live {
+  /** The mod for the next spawn of `id` (`RegistryDeps.mod`); a failure is logged and the child starts without it. */
+  protected async modFor(id: string): Promise<ModLaunch | null> {
+    try {
+      return (await this.d.mod?.()) ?? null;
+    } catch (err) {
+      this.log(`manager ${id}: starting without the claude-manager mod: ${msg(err)}`);
+      return null;
+    }
+  }
+
+  /** Call under the writer lock with the resolved `mod` (`modFor`). 409 once the host is shutting down. */
+  protected spawn(rec: ManagerRecord, mode: LaunchMode, mod: ModLaunch | null): Live {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const { cmd, env } = childLaunch({
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
+      model: rec.model, mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
     const workers = this.newWorkers(rec.id);
@@ -136,7 +170,8 @@ export abstract class RegistryCore {
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
-    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d }));
+    const agentType = (agentId: string) => workers.list().find((w) => w.agentId === agentId)?.type;
+    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d, agentType }));
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     this.persistNow(rec.id);

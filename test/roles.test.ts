@@ -42,10 +42,21 @@ describe("role rendering", () => {
     expect(manager).toContain("unsafe");
   });
 
+  test("manager prompt has one Authority section and drops the old ones", async () => {
+    const roles = resolveRoles(await loadConfig());
+    const manager = renderRole(roles.find((r) => r.name === "manager")!, roles);
+    expect(manager).toContain("## Authority");
+    expect(manager).toContain("grant_worker");
+    expect(manager).toContain("permanent: true");
+    expect(manager).not.toContain("## Blocked workers");
+    expect(manager).not.toContain("## Policy requests");
+  });
+
   test("coder inherits tools except Agent; description is YAML-safe", async () => {
     const roles = resolveRoles(await loadConfig());
     const coder = renderRole(roles.find((r) => r.name === "coder")!, roles);
-    expect(coder).toContain("disallowedTools: Agent");
+    expect(coder).toContain("disallowedTools: Agent, mcp__cm");
+    expect(roles.find((r) => r.name === "coder")!.disallowedTools).toContain("mcp__cm");
     expect(coder).not.toContain("\ntools:");
     expect(coder).toMatch(/^description: ".*"$/m);
   });

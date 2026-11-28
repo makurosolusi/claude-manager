@@ -3,6 +3,7 @@ import { isAgentsPath, routeAgents } from "./agents.api.ts";
 import { isAgentsWriteRoute, routeAgentsWrite } from "./agents.write.api.ts";
 import { isApprovalsPath, isApprovalsWriteRoute, routeApprovalsRead, routeApprovalsWrite } from "./approvals.api.ts";
 import { brainModule } from "./brain.api.ts";
+import { grantsModule } from "./grants.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { isMachinePath, routeMachineRead, routeMachineWrite } from "./machine.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
@@ -14,6 +15,7 @@ import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
 import { isProjectsPath, isProjectsWriteRoute, routeProjectsRead, routeProjectsWrite } from "./projects.api.ts";
 import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsWrite } from "./sessions.api.ts";
 import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from "./tiers.api.ts";
+import { smartModule } from "./smart.api.ts";
 import { workersModule } from "./workers.api.ts";
 import type { WriteSession } from "./write.guard.ts";
 
@@ -44,6 +46,7 @@ const HTTP_UNAVAILABLE = 503;
 export const API_MODULES: readonly ApiModule[] = ([
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
+  grantsModule, // /api/authority (no overlap with the prefixes below)
   policyRequestsModule, // before the policy module, whose /api/policy/* prefix would swallow /api/policy/requests
   policySuggestModule, // same: /api/policy/suggestions
   { matches: isPolicyPath, isWrite: isPolicyWriteRoute, read: routePolicyRead, write: routePolicyWrite },
@@ -51,6 +54,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
   { matches: isMachinePath, isWrite: () => false, read: (db, url) => routeMachineRead(db, url), write: routeMachineWrite },
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
+  smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart, /api/triage/stats)
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
   modeModule, // same: /api/managers/:id/mode

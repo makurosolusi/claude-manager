@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { ChevronLeft, Pin, PinOff, Radio, Square } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
+import { BudgetBar } from "@/components/budget.bar.tsx";
 import { SessionMenu } from "@/components/manager.session.menu.tsx";
+import { UsageChips } from "@/components/usage.chips.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -10,8 +12,9 @@ import { contextLevel } from "@/lib/context.level.ts";
 import { fmtProject, fmtUsd } from "@/lib/format.ts";
 import { LEVEL_TONE } from "@/lib/status.level.ts";
 import { TONE_KEY } from "@/lib/managers.list.ts";
-import { managerBadge } from "@/lib/managers.model.ts";
+import { managerBadge, type ChatState } from "@/lib/managers.model.ts";
 import type { Mode } from "@/lib/managers.term.ts";
+import type { SessionSmart } from "@/lib/smart.client.ts";
 
 export { closeMenu } from "@/components/manager.session.menu.tsx";
 
@@ -31,6 +34,10 @@ interface Props {
   onMode: (mode: Mode) => void;
   /** Context window used (percent) from the last turn end; the meter is hidden until the host reports one. */
   contextPct?: number | null;
+  /** Per-turn models and the latest rate-limit reading, for the chips. */
+  chat?: Pick<ChatState, "lastModels" | "rateLimit">;
+  /** Budget bar and model switch (v0.7.0 Smart); each part is hidden when absent. */
+  smart?: SessionSmart;
   /** Shown in every mode, before the owner buttons (the phone Workers button). */
   extra?: ReactNode;
 }
@@ -47,10 +54,11 @@ export function ContextPct({ pct }: { pct: number }) {
 }
 
 /** Back link, project, pin toggle, status, cost, Interrupt while working, and the Stop / Checkpoint / Switch menu. */
-export function SessionHeader({ manager: m, costUsd, contextPct, running, readOnly, busy, onInterrupt, onStop, onPin, onCheckpoint, onMode, extra }: Props) {
+export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, running, readOnly, busy, onInterrupt, onStop, onPin, onCheckpoint, onMode, extra }: Props) {
   const badge = managerBadge(m);
   const project = fmtProject(m.cwd);
   return (
+    <>
     <header className="flex min-w-0 items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur sm:px-4">
       <a
         href="#/managers"
@@ -90,9 +98,16 @@ export function SessionHeader({ manager: m, costUsd, contextPct, running, readOn
           >
             {m.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
           </Button>
-          <SessionMenu manager={m} busy={busy} onStop={onStop} onCheckpoint={onCheckpoint} onMode={onMode} />
+          <SessionMenu manager={m} busy={busy} onStop={onStop} onCheckpoint={onCheckpoint} onMode={onMode} onModel={smart?.onModel} modelBusy={smart?.modelBusy} />
         </div>
       )}
     </header>
+    {/* Own row: in the title column at 390px the chips truncated to "Ro…". */}
+    <div className="flex flex-wrap items-center gap-1.5 border-b bg-background/95 px-3 py-1.5 sm:px-4">
+      <UsageChips manager={m} chat={chat} />
+      {smart?.modelError && <span role="alert" className="min-w-0 text-xs break-words text-tone-danger-fg">Model not changed: {smart.modelError}</span>}
+    </div>
+    {smart?.budget && <BudgetBar budget={smart.budget} readOnly={readOnly} managerId={m.id} className="border-b bg-background/95 px-3 py-1.5 sm:px-4" />}
+    </>
   );
 }

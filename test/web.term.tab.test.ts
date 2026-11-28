@@ -7,7 +7,7 @@ import { SessionHeader } from "../src/web/components/manager.session.header.tsx"
 import { holderText, TerminalBar } from "../src/web/components/manager.terminal.view.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import {
-  emptyTerm, hasKeyboard, heldByOtherTab, INPUT_CHUNK_BYTES, inputChunks, MODE_SWITCH_BODY, reduceTerm, setMode, shouldResubscribe, type TermInput, type TermState,
+  emptyTerm, hasKeyboard, heldByOtherTab, holderBy, INPUT_CHUNK_BYTES, inputChunks, MODE_SWITCH_BODY, otherTabText, reduceTerm, setMode, shouldResubscribe, type TermInput, type TermState,
 } from "../src/web/lib/managers.term.ts";
 
 const run = (...frames: TermInput[]): TermState => frames.reduce(reduceTerm, emptyTerm());
@@ -51,6 +51,26 @@ describe("keyboard per tab", () => {
     expect(heldByOtherTab(lost)).toBe(true);
     expect(holderText(lost, {})).toBe("Held by this computer (another tab)");
     expect(hasKeyboard(reduceTerm(tabB, { type: "pty.keyboard", holder: B }))).toBe(true);
+  });
+});
+
+describe("other-tab display text", () => {
+  const P1 = "dev-phone#11110001";
+  const P2 = "dev-phone#22220002";
+  const as = (you: string, holder: string): TermState => run({ type: "you", you }, snapshot(holder));
+
+  test("same device: another tab; local: another tab of this computer; different device: its name without the tag", () => {
+    expect(heldByOtherTab(as(P1, P2))).toBe(true);
+    expect(otherTabText(as(P1, P2))).toBe("Held by this device (another tab)");
+    expect(holderText(as(P1, P2), { "dev-phone": "Pixel 9" })).toBe("Held by this device (another tab)");
+    expect(otherTabText(as(A, B))).toBe("Held by this computer (another tab)");
+    expect(heldByOtherTab(as(P1, "dev-tablet#33330003"))).toBe(false);
+    expect(otherTabText(as(P1, A))).toBeNull();
+    expect(holderText(as(P1, "dev-tablet#33330003"), { "dev-tablet": "iPad" })).toBe("Keyboard: iPad");
+    expect(holderText(as(A, P1), { "dev-phone": "Pixel 9" })).toBe("Keyboard: Pixel 9");
+    expect(holderBy(A)).toBe("loopback");
+    expect(hasKeyboard(as(P1, P1))).toBe(true);
+    expect(heldByOtherTab(as(P1, P1))).toBe(false);
   });
 });
 

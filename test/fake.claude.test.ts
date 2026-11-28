@@ -61,7 +61,7 @@ const isResult = (m: Msg) => m.type === "result";
 describe("fixtures", () => {
   test("every fixture line is JSON and contains no absolute user paths", async () => {
     const files = readdirSync(FIXTURES).filter((f) => f.endsWith(".jsonl"));
-    expect(files.sort()).toEqual(["ask-user", "compact", "crash", "interrupt", "multi-turn", "permission-allow", "permission-deny", "resume-missing", "worker-tasks"].map((n) => `${n}.jsonl`));
+    expect(files.sort()).toEqual(["ask-user", "compact", "crash", "interrupt", "max-budget", "multi-turn", "permission-allow", "permission-deny", "resume-missing", "set-model-error", "set-model-ok", "set-model-silent", "worker-tasks"].map((n) => `${n}.jsonl`));
     for (const f of files) {
       const text = await Bun.file(join(FIXTURES, f)).text();
       expect(text).not.toMatch(/\/Users\/|apiKeySource|email/);
@@ -201,6 +201,24 @@ describe("fake-claude", () => {
     await f.waitFor((m) => m.type === "control_request");
     f.proc.stdin.end();
     expect(await f.exit()).toBe(1);
+  });
+
+  test("set_model is acked by default; a fixture that waits for it answers (or stays silent) itself", async () => {
+    const f = spawnFake("multi-turn");
+    f.send({ type: "control_request", request_id: "sm1", request: { subtype: "set_model", model: "haiku" } });
+    const ack = await f.waitFor((m) => m.type === "control_response");
+    expect(ack.response).toEqual({ subtype: "success", request_id: "sm1", response: { model: "haiku" } });
+    f.user("hi", "u-1"); // the replay still runs after the ack
+    await f.waitFor(isResult);
+    f.proc.stdin.end();
+    expect(await f.exit()).toBe(0);
+
+    const quiet = spawnFake("set-model-silent");
+    quiet.send({ type: "control_request", request_id: "sm2", request: { subtype: "set_model", model: "haiku" } });
+    await Bun.sleep(300);
+    expect(quiet.lines.some((m) => m.type === "control_response")).toBe(false);
+    quiet.proc.stdin.end();
+    await quiet.exit();
   });
 
   test("a missing fixture fails loudly", async () => {

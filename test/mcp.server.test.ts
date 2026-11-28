@@ -8,7 +8,11 @@ import { baseConfig } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
-const config = applyPreset(baseConfig(), "balanced", "user");
+const balanced = applyPreset(baseConfig(), "balanced", "user");
+// Delegation off: a manager's requests are never redirected, so the filing tests below reach the host.
+const config = { ...balanced, policy: { ...balanced.policy!, delegation: { enabled: false } } };
+// Delegation on with `shell` in scope: shell is a grant_worker case, anything else is out of scope.
+const delegated = { ...balanced, policy: { ...balanced.policy!, delegation: { enabled: true, caps: ["shell" as const] } } };
 const GOOD = { changes: [{ row: "coder", capability: "shell", decision: "allow" }], reason: "tests need bun" };
 
 function tools(call: (r: HostCall) => Promise<unknown>, approve?: boolean): McpTool[] {
@@ -31,7 +35,7 @@ describe("protocol", () => {
   });
   test("tools/list names request_policy_change with its schema", async () => {
     const r = (await handleMessage(t, { jsonrpc: "2.0", id: 3, method: "tools/list" })) as { result: { tools: { name: string; inputSchema: any }[] } };
-    expect(r.result.tools.map((x) => x.name)).toEqual(["request_policy_change", "list_workers"]);
+    expect(r.result.tools.map((x) => x.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "revoke_grant", "list_grants"]);
     expect(r.result.tools[0]!.inputSchema.required).toEqual(["changes", "reason"]);
   });
   test("unknown method, unknown tool and junk are JSON-RPC errors", async () => {
@@ -122,16 +126,114 @@ describe("list_workers", () => {
   });
 });
 
+describe("request_policy_change permanent", () => {
+  test("permanent is passed through to the host", async () => {
+    const sent: HostCall[] = [];
+    await callTool(tools(async (req) => { sent.push(req); return { status: "filed", id: "r", message: "m" }; }), "request_policy_change", { ...GOOD, permanent: true });
+    expect((sent[0] as any).args.permanent).toBe(true);
+  });
+});
+
+describe("request_policy_change delegation redirect", () => {
+  const withDelegation = (call: (r: HostCall) => Promise<unknown>) => buildTools({ managerId: "m1", call, loadConfig: () => delegated });
+  const filed = async () => ({ status: "filed", id: "r", message: "m" });
+
+  test("an in-scope cap is redirected to grant_worker and never reaches the host", async () => {
+    const sent: HostCall[] = [];
+    const r = await callTool(withDelegation(async (req) => { sent.push(req); return filed(); }), "request_policy_change", GOOD);
+    expect(r.result.isError).toBe(true);
+    expect(textOf(r)).toContain("grant_worker");
+    expect(sent).toEqual([]);
+  });
+  test("permanent: true files the request even for an in-scope cap", async () => {
+    const sent: HostCall[] = [];
+    const r = await callTool(withDelegation(async (req) => { sent.push(req); return filed(); }), "request_policy_change", { ...GOOD, permanent: true });
+    expect(r.result.isError).toBeUndefined();
+    expect(sent).toHaveLength(1);
+    expect((sent[0] as any).args.permanent).toBe(true);
+  });
+  test("an out-of-scope cap is filed", async () => {
+    const sent: HostCall[] = [];
+    const r = await callTool(
+      withDelegation(async (req) => { sent.push(req); return filed(); }), "request_policy_change",
+      { ...GOOD, changes: [{ row: "coder", capability: "web", decision: "allow" }] },
+    );
+    expect(r.result.isError).toBeUndefined();
+    expect(sent).toHaveLength(1);
+    expect((sent[0] as any).args.changes[0]).toMatchObject({ row: "coder", capability: "web", decision: "allow" });
+  });
+});
+
+describe("grant_worker", () => {
+  const OK = { agentType: "coder", caps: ["shell"], ttlMin: 30, reason: "tests need bun" };
+  const until = new Date(2026, 0, 1, 9, 5).toISOString();
+  test("sends grants.set with the manager id and summarises the grant", async () => {
+    const sent: any[] = [];
+    const r = await callTool(tools(async (req) => { sent.push(req); return { grant: { id: "g1", agentType: "coder", caps: ["shell"], until } }; }), "grant_worker", { ...OK, agentId: "a1" });
+    expect(r.result.isError).toBeUndefined();
+    expect(sent).toEqual([{ verb: "grants.set", args: { managerId: "m1", agentType: "coder", agentId: "a1", caps: ["shell"], ttlMin: 30, reason: "tests need bun" } }]);
+    expect(textOf(r)).toContain("Granted shell to coder until 09:05");
+  });
+  test("invalid input never reaches the host", async () => {
+    let called = 0;
+    const t = tools(async () => { called++; return {}; });
+    for (const bad of [
+      { ...OK, caps: [] }, { ...OK, caps: ["shell", "edit", "web", "git", "read"] }, { ...OK, caps: ["root"] },
+      { ...OK, reason: " " }, { ...OK, reason: "x".repeat(301) }, { ...OK, ttlMin: 4 }, { ...OK, ttlMin: 1441 }, { ...OK, agentType: "" },
+    ]) expect((await callTool(t, "grant_worker", bad)).result.isError).toBe(true);
+    expect(called).toBe(0);
+  });
+  test("host 400 reads as outside your authority", async () => {
+    const r = await callTool(tools(async () => { throw new HostCallError("scope", 400); }), "grant_worker", OK);
+    expect(r.result.isError).toBe(true);
+    expect(textOf(r)).toBe("outside your authority: use request_policy_change (permanent: true) to ask the owner");
+  });
+  test("409 and 404 surface the host message", async () => {
+    const r = await callTool(tools(async () => { throw new HostCallError("rate limit", 409); }), "grant_worker", OK);
+    expect(r.result.isError).toBe(true);
+    expect(textOf(r)).toContain("rate limit");
+  });
+  test("host down: nothing was granted", async () => {
+    const r = await callTool(tools(async () => { throw new HostDownError("ENOENT"); }), "grant_worker", OK);
+    expect(r.result.isError).toBe(true);
+    expect(textOf(r)).toContain("Nothing was granted");
+  });
+  test("an unrecognisable answer is not read as granted", async () => {
+    expect((await callTool(tools(async () => "ok"), "grant_worker", OK)).result.isError).toBe(true);
+  });
+});
+
+describe("revoke_grant and list_grants", () => {
+  test("revoke_grant sends grants.revoke", async () => {
+    const sent: any[] = [];
+    const r = await callTool(tools(async (req) => { sent.push(req); return {}; }), "revoke_grant", { id: "g1" });
+    expect(sent).toEqual([{ verb: "grants.revoke", args: { managerId: "m1", id: "g1" } }]);
+    expect(textOf(r)).toContain("Revoked grant g1");
+    expect((await callTool(tools(async () => ({})), "revoke_grant", {})).result.isError).toBe(true);
+  });
+  test("revoke_grant host down is a tool error", async () => {
+    const r = await callTool(tools(async () => { throw new HostDownError("ENOENT"); }), "revoke_grant", { id: "g1" });
+    expect(r.result.isError).toBe(true);
+  });
+  test("list_grants returns the host list", async () => {
+    const sent: any[] = [];
+    const grants = [{ id: "g1", agentType: "coder", caps: ["shell"] }];
+    const r = await callTool(tools(async (req) => { sent.push(req); return { grants }; }), "list_grants", {});
+    expect(sent).toEqual([{ verb: "grants.list", args: { managerId: "m1" } }]);
+    expect(JSON.parse(textOf(r))).toEqual({ grants });
+  });
+});
+
 describe("dormant approve tool", () => {
   test("the flag is off and the tool is absent by default", () => {
     expect(APPROVE_TOOL_ENABLED).toBe(false);
-    expect(buildTools({ managerId: "m", call: async () => ({}), loadConfig: () => config }).map((t) => t.name)).toEqual(["request_policy_change", "list_workers"]);
+    expect(buildTools({ managerId: "m", call: async () => ({}), loadConfig: () => config }).map((t) => t.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "revoke_grant", "list_grants"]);
   });
   test("when on: relays allow/deny from the host and denies on host error", async () => {
     const args = { tool_name: "Bash", input: { command: "ls" }, tool_use_id: "tu1" };
     let sent: HostCall | undefined;
     const allow = tools(async (r) => { sent = r; return { behavior: "allow", updatedInput: { command: "ls" } }; }, true);
-    expect(allow.map((t) => t.name)).toEqual(["approve", "request_policy_change", "list_workers"]);
+    expect(allow.map((t) => t.name)).toEqual(["approve", "request_policy_change", "list_workers", "grant_worker", "revoke_grant", "list_grants"]);
     expect(JSON.parse(textOf(await callTool(allow, "approve", args)))).toEqual({ behavior: "allow", updatedInput: { command: "ls" } });
     expect(sent).toMatchObject({ verb: "approval.request", args: { sessionId: "m1", toolName: "Bash", input: { command: "ls" }, toolUseId: "tu1" } });
     const deny = tools(async () => ({ behavior: "deny", message: "no" }), true);

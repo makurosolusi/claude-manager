@@ -59,11 +59,21 @@ describe("host control is owner-only", () => {
     "~/.local/bin/claude-manager devices revoke '*'", "claude-manager --json sleep on", "bunx claude-manager policy set coder push allow", "socat - UNIX:HOST.SOCK",
     "echo x > /Users/u/.claude-manager/host/host.sock", "/usr/local/bin/claude-manager policy apply"];
 
-  test("socket and host/run/devices/policy/sleep subcommands → ask, owner-only:push, host reason", () => {
+  test("socket and host/run/devices/policy/sleep subcommands → workers deny (escalated even with escalation off), main asks", () => {
     for (const c of HOST) {
       const r = bash(loose, "coder", c);
-      expect([c, r.decision, r.rule, r.cap]).toEqual([c, "ask", "owner-only:push", "push"]);
+      expect([c, r.decision, r.rule, r.cap]).toEqual([c, "deny", "escalated:owner-only:push", "push"]);
       expect(r.reason).toContain("controls the claude-manager host/policy; only the owner may run it");
+      const m = decide({ tool_name: "Bash", tool_input: { command: c }, cwd: ctx.project }, loose, nodePolicyFs, {});
+      expect([c, m.decision, m.rule]).toEqual([c, "ask", "owner-only:push"]);
+    }
+  });
+  test("worker shell into the app dir and a session-taking claude launch are denied; main asks", () => {
+    for (const c of ["cat x > ~/.claude-manager/host/grants/a.json", "claude --resume 1234"]) {
+      expect([c, bash(loose, "coder", c).decision]).toEqual([c, "deny"]);
+      expect([c, bash(loose, "general-purpose", c).decision]).toEqual([c, "deny"]);
+      const m = decide({ tool_name: "Bash", tool_input: { command: c }, cwd: ctx.project, permission_mode: "bypassPermissions" }, loose, nodePolicyFs, {});
+      expect([c, m.decision]).toEqual([c, "ask"]);
     }
   });
   test("other claude-manager subcommands are not affected", () => {

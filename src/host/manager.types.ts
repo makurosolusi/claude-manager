@@ -47,6 +47,20 @@ export interface RegistryDeps {
   addDirs?: (rec: ManagerRecord) => string[];
   /** Spawns a terminal-mode child; defaults to `PtyProcess.spawn`. */
   ptySpawn?: (cmd: string[], opts: PtySpawnOptions) => PtyProcess;
+  /** Budget gate input (PLAN/15): money left for a manager today. null = no limit; 0 or less = a chat spawn is a 409. */
+  budget?: { remainingUsd(id: string): number | null };
+  /**
+   * The mod inputs for the next child (`modSpawnExtras`), awaited right before each spawn so a fresh install is picked
+   * up; null, unset or a rejection = none (a broken mod never stops a manager from starting).
+   */
+  mod?: () => Promise<ModLaunch | null>;
+}
+
+/** Extra child inputs of the mod (from `modSpawnExtras`): the plugin dir (unset = mod off) and env. */
+export interface ModLaunch {
+  /** Passed once, as `chatArgv`/`ptyArgv` `pluginDir`. */
+  pluginDir?: string;
+  env: Record<string, string>;
 }
 
 /** What `terminal(id)` hands the `term.*` verbs for one live terminal child. */

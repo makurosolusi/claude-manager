@@ -1,0 +1,81 @@
+/** Line mappers for `chat.events.ts`: subagent, stream and user lines, and the context fill of a result. Pure. */
+import { contextWindow } from "../server/context.window.ts";
+import { mapCommandUser } from "./chat.events.tasks.ts";
+import type { MapState, ToolUse, UiEvent } from "./chat.events.ts";
+
+/** Max tool_result preview, in characters. */
+export const TOOL_RESULT_PREVIEW_MAX = 2048;
+
+export type Json = Record<string, any>;
+
+export const str = (v: unknown, d = ""): string => (typeof v === "string" ? v : d);
+export const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Joins the text of a string or a content-block array. */
+export function textOf(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((b) => b?.type === "text" && typeof b.text === "string")
+    .map((b) => b.text)
+    .join("");
+}
+
+const cap = (s: string, max: number) => (s.length > max ? s.slice(0, max) + "…" : s);
+const preview = (s: string) => cap(s, TOOL_RESULT_PREVIEW_MAX);
+
+export const toolUsesOf = (content: Json[]): ToolUse[] =>
+  content.filter((b) => b?.type === "tool_use").map((b) => ({ id: str(b.id), name: str(b.name), input: b.input ?? null }));
+
+/**
+ * Context fill of the last request: (input + cache read + cache write) ÷ the window, in percent. The window is
+ * `modelUsage[*].contextWindow` (present on every 2.1.332 result, PLAN/13 F11), else estimated from the model id.
+ * An all-zero usage (the `/compact` result) counts as `fallbackUsed` when given, else as no usage. Null without usage.
+ */
+export function contextPctOf(result: Json, model = "", fallbackUsed?: number): number | null {
+  const iters = result.usage?.iterations;
+  const u = Array.isArray(iters) && iters.length ? iters[iters.length - 1] : result.usage;
+  if (!u || typeof u !== "object") return null;
+  const used = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens) || fallbackUsed || 0;
+  if (!used && result.local_command) return null; // a local command made no request: 0 would be wrong
+  const windows = Object.values(result.modelUsage ?? {}).map((m) => num((m as Json)?.contextWindow)).filter((w) => w > 0);
+  const window = windows[0] ?? contextWindow(model || Object.keys(result.modelUsage ?? {})[0] || "", used);
+  return Math.min(100, Math.round((used / window) * 1000) / 10);
+}
+
+export function mapWorker(j: Json): UiEvent {
+  const ev: Extract<UiEvent, { type: "worker" }> = { type: "worker", parentToolUseId: j.parent_tool_use_id, kind: str(j.type) };
+  if (str(j.agent_id)) ev.agentId = j.agent_id;
+  const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
+  const uses = j.type === "assistant" ? toolUsesOf(content) : [];
+  if (uses.length) ev.toolUses = uses;
+  const answered = j.type === "user" ? content.filter((b) => b?.type === "tool_result").map((b) => str(b.tool_use_id)) : [];
+  if (answered.length) ev.toolResults = answered;
+  return ev;
+}
+
+export function mapStream(m: Json, st: MapState): UiEvent | null {
+  const ev = m.event ?? {};
+  if (ev.type === "message_start") {
+    st.msgId = str(ev.message?.id);
+    return null;
+  }
+  if (ev.type !== "content_block_delta") return null; // block start/stop and message stop add nothing
+  const d = ev.delta ?? {};
+  if (d.type === "text_delta") return { type: "delta", msgId: st.msgId, kind: "text", text: str(d.text) };
+  if (d.type === "thinking_delta") return { type: "delta", msgId: st.msgId, kind: "thinking", text: str(d.thinking) };
+  return null; // input_json_delta etc.: the full tool_use arrives in the `assistant` line
+}
+
+export function mapUser(m: Json, st: MapState): UiEvent | null {
+  const content = m.message?.content;
+  const command = mapCommandUser(m, textOf(content), st);
+  if (command !== undefined) return command;
+  if (m.isReplay) return { type: "user", uuid: str(m.uuid), text: textOf(content) };
+  const tr = Array.isArray(content) ? content.find((b) => b?.type === "tool_result") : undefined;
+  if (tr) {
+    return { type: "tool_result", toolUseId: str(tr.tool_use_id), isError: tr.is_error === true, preview: preview(textOf(tr.content)) };
+  }
+  const text = textOf(content);
+  return text ? { type: "notice", text } : null; // e.g. "[Request interrupted by user]"
+}

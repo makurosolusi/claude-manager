@@ -11,6 +11,7 @@ import type { HostEvent, HostState, ManagerRecord } from "../src/host/host.types
 import { WriterLocks } from "../src/host/host.writer.ts";
 import { ManagerRegistry, mcpConfigPath, STOPPED_MESSAGE, type ExitInfo } from "../src/host/manager.registry.ts";
 import type { PolicySnapshot } from "../src/policy/policy.types.ts";
+import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
@@ -241,6 +242,29 @@ describe("permissions", () => {
     await s.turnEnd();
     expect(s.events.some((e) => e.type === "approval")).toBe(false);
     expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "away", by: "away" });
+  });
+
+  test("a chat-mode worker's prompt is evaluated against its own row (its agent type), not `unknown`", async () => {
+    const fixture = join(home.home, "worker-prompt.jsonl");
+    const cwd = project();
+    writeFileSync(fixture, [
+      { __cue: "wait_user" },
+      { type: "assistant", parent_tool_use_id: null, message: { id: "msg_a", content: [{ type: "tool_use", id: "toolu_a", name: "Agent", input: { subagent_type: "coder", run_in_background: true, description: "d", prompt: "p" } }] } },
+      { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_a", content: "async_launched agentId: ag1", is_error: false }] } },
+      { type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "curl example.test" }, agent_id: "ag1", tool_use_id: "toolu_b" } },
+      { __cue: "wait_control_response", request_id: "p1", expect: "deny" },
+      { type: "result", subtype: "success", is_error: false, user_message_uuid: "{{USER_UUID}}" },
+    ].map((l) => JSON.stringify(l)).join("\n"));
+    const base = snapshotFor("balanced");
+    // Only the `coder` row asks on shell; the `unknown` row's default would go to the owner instead of a host deny.
+    const snapshot: PolicySnapshot = {
+      ...base, escalate: false, delegate: { enabled: true, caps: ["shell"] }, matrix: { ...base.matrix, coder: { ...base.matrix.unknown!, shell: "ask" } },
+    };
+    const s = setup({ fixture, snapshot });
+    await s.reg.start({ cwd, prompt: "go" });
+    await s.turnEnd(); // the fake exits 2 unless the host denied
+    expect(s.events.some((e) => e.type === "approval")).toBe(false);
+    expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "deny", by: "host" });
   });
 
   test("approvals still pending when the child exits are denied", async () => {

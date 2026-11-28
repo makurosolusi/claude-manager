@@ -10,6 +10,8 @@ export interface PtyArgvOptions {
   mcpConfig?: string;
   addDirs?: string[];
   settingsJson?: string;
+  /** The claude-manager mod dir, passed as `--plugin-dir`; absolute. */
+  pluginDir?: string;
 }
 
 /** A non-UUID `--resume` opens the interactive picker and never exits (spike S7), so the id must be a UUID. */
@@ -22,7 +24,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function ptyArgv(o: PtyArgvOptions): string[] {
   if (!UUID_RE.test(o.id)) throw new CliError(`invalid session id ${JSON.stringify(o.id)}: expected a UUID`, 1, "invalid");
   // chatArgv is pure and validates agent and model with the same rules; its output is discarded.
-  chatArgv({ id: o.id, mode: "new", agent: o.agent, model: o.model });
+  chatArgv({ id: o.id, mode: "new", agent: o.agent, model: o.model, pluginDir: o.pluginDir });
   const out = o.mode === "new" ? ["--session-id", o.id] : ["--resume", o.id];
   // The TUI now starts in auto mode, which skips prompts, so no PermissionRequest would reach the relay (spike §3.1.8).
   out.push("--agent", o.agent, "--permission-mode", "default");
@@ -30,5 +32,6 @@ export function ptyArgv(o: PtyArgvOptions): string[] {
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
   if (o.settingsJson) out.push("--settings", o.settingsJson);
   for (const d of o.addDirs ?? []) out.push("--add-dir", d);
+  if (o.pluginDir) out.push("--plugin-dir", o.pluginDir);
   return out;
 }

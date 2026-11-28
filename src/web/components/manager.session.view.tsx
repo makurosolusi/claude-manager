@@ -18,6 +18,7 @@ import { SwitchAnyway } from "@/components/manager.session.switch.tsx";
 import { WorkersRail, WorkersSheet } from "@/components/manager.session.workers.tsx";
 import { ManagerTerminalView } from "@/components/manager.terminal.view.tsx";
 import { planMessageId } from "@/lib/approval.summary.ts";
+import type { SessionSmart } from "@/lib/smart.client.ts";
 
 /**
  * Full screen below 1024px (dvh, so the phone keyboard and browser bars are accounted for). Above, a panel sized so shell header (3rem),
@@ -66,6 +67,8 @@ export interface SessionViewProps {
   /** Short result line, e.g. "Queued" after Checkpoint now. */
   note?: string | null;
   actions: SessionActions;
+  /** Budget bar and model switch; the page owns the data, tests omit it. */
+  smart?: SessionSmart;
 }
 
 /** The session view (spec §13.2): header, health, chat with inline cards, pinned pending cards, composer, workers rail. */
@@ -90,6 +93,8 @@ export function ManagerSessionView(p: SessionViewProps) {
         manager={m}
         costUsd={view.chat.costUsd}
         contextPct={view.chat.contextPct}
+        chat={view.chat}
+        smart={p.smart}
         running={running}
         readOnly={p.readOnly}
         busy={p.busy}

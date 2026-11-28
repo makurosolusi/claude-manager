@@ -25,6 +25,39 @@ export interface PolicyConfig {
   lastSleep?: SleepConfig & { endedAt: string; how: "off" | "auto" };
   /** Auto-reverting cells ("Allow for 24 h", v0.6.0 §8); absent = none. */
   temporary?: TemporaryCell[];
+  /** What managers may grant their workers (v0.7.0); absent or a missing field = DEFAULT_DELEGATION's value. */
+  delegation?: Partial<DelegationConfig>;
+}
+
+/** `policy.delegation`: the capabilities a manager may grant its workers, and the longest grant it may give. */
+export interface DelegationConfig {
+  enabled: boolean;
+  /** Never `push`: owner-only actions are grantable only in bypassPermissions mode, implicitly (policy.grants.ts). */
+  caps: Capability[];
+  maxTtlMin: number;
+  /** Manager (session) id → its caps; narrows `caps` (intersection), never widens it. */
+  managers?: Record<string, Capability[]>;
+}
+
+/** One manager grant in `host/grants/<managerId>.json` (host-written). `until`/`at` are ISO times. */
+export interface Grant {
+  id: string;
+  agentType: string;
+  agentId?: string;
+  caps: Capability[];
+  until: string;
+  reason: string;
+  by: string;
+  at: string;
+}
+
+/** The snapshot's delegation scope, compiled from `policy.delegation`. */
+export interface DelegateScope {
+  enabled: boolean;
+  caps: Capability[];
+  managers?: Record<string, Capability[]>;
+  /** `policy.delegation.maxTtlMin`: the hook ignores a grant longer than this; missing = GRANT_TTL_MAX_MIN. */
+  maxTtlMin?: number;
 }
 
 /** One temporary cell: `decision` holds until `until` (ISO), then the cell goes back to `from` (its decision before). */
@@ -99,6 +132,8 @@ export interface PolicySnapshot {
   sleep?: SleepConfig & { mainRow: Record<Capability, Decision> };
   /** "row.cap" → the cell to use from `until` on, so a temporary cell reverts even when nothing else runs; missing = none. */
   temporary?: Record<string, { until: string; fallback: Decision }>;
+  /** What managers may grant (v0.7.0); `parseSnapshot` reads a missing field as undefined = no grant ever applies. */
+  delegate?: DelegateScope;
 }
 
 /** PreToolUse stdin fields the policy reads (§3); everything else is ignored. All untrusted. */
@@ -132,6 +167,8 @@ export interface PolicyEnv {
   HOME?: string;
   /** Claude Code's temp root override; the scratchpad lives under it when set. */
   CLAUDE_CODE_TMPDIR?: string;
+  /** Set by the host on its manager child to that child's session id; gates the main row's `mcp__cm__*` tools. */
+  CLAUDE_MANAGER_HOST_SESSION?: string;
 }
 
 /** Outcome of `decide`; `rule` is a fixed audit id (§2.7), `reason` never echoes the input. */

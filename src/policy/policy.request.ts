@@ -2,6 +2,7 @@ import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import type { EscalateDenyCount } from "../db/policy.repository.ts";
 import { previewPolicy, type SettingsChange } from "./policy.apply.ts";
+import { delegatedCaps } from "./policy.delegation.ts";
 import { effectivePolicy, matrixOf } from "./policy.effective.ts";
 import { CAPABILITIES, DECISIONS, isCapability, isCellAllowed, isDecision, MAIN_ROW, OWNER_ONLY_CAPS } from "./policy.presets.ts";
 import { cellValue, setCell } from "./policy.service.ts";
@@ -24,6 +25,17 @@ export const PUSH_REQUEST_ERROR = "push is owner-only; it can't be requested. As
 export const MAIN_REQUEST_ERROR = "row main can't be requested: the owner's own seat isn't changed by requests. Ask the owner in your report.";
 export const NO_POLICY_ERROR = "no permission policy is active, so there is no cell to change. The owner has to set one up first; say so in your report.";
 
+/** Tool error for a manager asking the owner for a cap it can grant itself. */
+export const inScopeRedirect = (row: string, cap: string) =>
+  `This is within your authority: grant it yourself with grant_worker agentType=${row} caps=[${cap}] ttlMin=<n>. request_policy_change is only for permanent matrix changes or caps outside your authority.`;
+
+export interface ValidateOpts {
+  /** The filing manager; when set, caps inside its delegation scope are redirected to grant_worker. */
+  managerId?: string;
+  /** The manager explicitly asks the owner for a baseline change: skips the redirect. */
+  permanent?: boolean;
+}
+
 export type ValidateResult =
   | { ok: true; changes: PolicyChange[] }
   | { ok: true; alreadySet: true; message: string }
@@ -37,12 +49,13 @@ const fail = (toolError: string) => ({ ok: false as const, toolError });
  * still needed, each with its current cell as `before`; `alreadySet` when every cell already holds the value; else a
  * tool error for the manager model naming what was refused and what to do instead. `setupPolicy` = no enabled policy.
  */
-export function validateRequest(config: Config, changes: unknown): ValidateResult {
+export function validateRequest(config: Config, changes: unknown, opts: ValidateOpts = {}): ValidateResult {
   if (!config.policy?.enabled) return { ok: false, setupPolicy: true, toolError: NO_POLICY_ERROR };
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > REQUEST_CHANGES_MAX) {
     return fail(`changes must be a list of 1 to ${REQUEST_CHANGES_MAX} { row, capability, decision } items. Split bigger requests.`);
   }
   const rows = effectivePolicy(config).map((r) => r.row).filter((r) => r !== MAIN_ROW);
+  const scope = opts.managerId && !opts.permanent ? delegatedCaps(config, opts.managerId) : [];
   const out: PolicyChange[] = [];
   const already: string[] = [];
   const seen = new Set<string>();
@@ -55,6 +68,7 @@ export function validateRequest(config: Config, changes: unknown): ValidateResul
     if (!isCapability(cap)) return fail(`unknown capability "${String(cap)}". Use one of: ${CAPABILITIES.join(", ")}.`);
     if (!isDecision(decision)) return fail(`unknown decision "${String(decision)}". Use one of: ${DECISIONS.join(", ")}.`);
     if (!isCellAllowed(cap, decision)) return fail(PUSH_REQUEST_ERROR);
+    if (scope.includes(cap)) return fail(inScopeRedirect(row, cap));
     if (seen.has(`${row}.${cap}`)) return fail(`${row}.${cap} is listed twice; send each cell once.`);
     seen.add(`${row}.${cap}`);
     const before = cellValue(config, row, cap)!;
@@ -158,16 +172,16 @@ export interface WatcherCandidate { change: PolicyChange; count: number; reason:
 /**
  * Watcher (§8, no model): `counts` (escalateDenyCounts over the last WATCH_WINDOW_MS) with at least WATCH_MIN_DENIES on
  * a worker row.cap, and no pending request or one denied within WATCH_DENIED_QUIET_MS for that cell, each become an
- * allow request to file. Owner-only capabilities are skipped (they can't be requested).
+ * allow request to file. Owner-only capabilities and `delegated` ones (the manager's own job to grant) are skipped.
  */
-export function watcherCandidates(counts: EscalateDenyCount[], requests: PolicyRequest[], now: Date): WatcherCandidate[] {
+export function watcherCandidates(counts: EscalateDenyCount[], requests: PolicyRequest[], now: Date, delegated: readonly string[] = []): WatcherCandidate[] {
   const quietFrom = now.getTime() - WATCH_DENIED_QUIET_MS;
   const covered = (row: string, cap: string) =>
     requests.some((r) => r.changes.some((c) => c.row === row && c.capability === cap) &&
       (r.status === "pending" || (r.status === "denied" && Date.parse(r.answeredAt ?? r.createdAt) >= quietFrom)));
   const minutes = Math.round(WATCH_WINDOW_MS / 60_000);
   return counts
-    .filter((c) => c.count >= WATCH_MIN_DENIES && c.role !== MAIN_ROW && isCapability(c.cap) && !OWNER_ONLY_CAPS.includes(c.cap))
+    .filter((c) => c.count >= WATCH_MIN_DENIES && c.role !== MAIN_ROW && isCapability(c.cap) && !OWNER_ONLY_CAPS.includes(c.cap) && !delegated.includes(c.cap))
     .filter((c) => !covered(c.role, c.cap))
     .map((c) => ({
       change: { row: c.role, capability: c.cap as Capability, decision: "allow" as const },

@@ -1,6 +1,7 @@
 import { isAbsolute } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
+import { assertDelegation, delegationOf } from "./policy.delegation.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import {
   assertCells, assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision,
@@ -11,6 +12,7 @@ import type { Capability, Decision, PolicyConfig, PresetName, TemporaryCell } fr
 
 const POLICY_KEYS = new Set([
   "enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "escalate", "sleep", "lastSleep", "temporary",
+  "delegation",
 ]);
 const SLEEP_ENDS = new Set(["off", "auto"]);
 const SLEEP_NEEDS_POLICY = 'sleep mode needs the permission policy on. Run "claude-manager policy apply balanced"';
@@ -53,6 +55,7 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
     if (!SLEEP_ENDS.has(last.how as string)) throw new CliError('policy.lastSleep.how: expected "off" or "auto"');
   }
   if (p.temporary !== undefined) assertTemporary(p.temporary);
+  if (p.delegation !== undefined) assertDelegation(p.delegation);
 }
 
 /** Throws a 400 CliError unless `v` is a list of valid temporary cells, at most one per row and capability. */
@@ -148,6 +151,8 @@ export function applyPreset(
   // Sleep state survives a preset change; withPolicy refuses a change that breaks an active sleep.
   if (prev?.sleep) policy.sleep = structuredClone(prev.sleep);
   if (prev?.lastSleep) policy.lastSleep = structuredClone(prev.lastSleep);
+  // Delegation is the owner's trust in managers, not part of a preset, so a preset change keeps it.
+  if (prev?.delegation) policy.delegation = structuredClone(prev.delegation);
   return withPolicy(config, policy);
 }
 
@@ -227,6 +232,21 @@ export function setTestCommands(config: Config, testCommands: unknown): Config {
 
 /** Turns worker escalation on or off (worker `ask` → deny + "report to the manager"). */
 export const setEscalate = (config: Config, on: boolean): Config => withPolicy(config, { ...requirePolicy(config), escalate: on });
+
+/**
+ * Merges `patch` (any of enabled, caps, maxTtlMin, managers; `managers: null` drops it) onto the current delegation and
+ * stores the full value. 400 on a bad field.
+ */
+export function setDelegation(config: Config, patch: unknown): Config {
+  const policy = requirePolicy(config);
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) throw new CliError("policy.delegation: expected an object");
+  const { managers, ...rest } = patch as Record<string, unknown>;
+  const next: Record<string, unknown> = { ...delegationOf(policy), ...rest };
+  if (managers === null) delete next.managers;
+  else if (managers !== undefined) next.managers = managers;
+  assertDelegation(next);
+  return withPolicy(config, { ...policy, delegation: structuredClone(next) });
+}
 
 /** Turns the stored policy back on (writes settings + snapshot again on apply). */
 export const enablePolicy = (config: Config): Config => withPolicy(config, { ...requirePolicy(config), enabled: true });

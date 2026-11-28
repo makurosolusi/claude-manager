@@ -1,0 +1,6 @@
+{"__cue":"wait_user"}
+{"type":"command_lifecycle","command_uuid":"{{USER_UUID}}","state":"started","uuid":"00000000-0000-4000-8000-000000002001","session_id":"{{SESSION_ID}}"}
+{"type":"system","subtype":"init","cwd":"/PROJ","session_id":"{{SESSION_ID}}","tools":["Bash"],"mcp_servers":[],"model":"claude-haiku-5-5","permissionMode":"default","claude_code_version":"2.1.332","capabilities":[],"uuid":"00000000-0000-4000-8000-000000002002"}
+{"type":"assistant","message":{"id":"msg_mb1","model":"claude-haiku-5-5","role":"assistant","type":"message","content":[{"type":"text","text":"Working on it."}],"stop_reason":"end_turn"},"parent_tool_use_id":null,"session_id":"{{SESSION_ID}}","uuid":"00000000-0000-4000-8000-000000002003","user_message_uuid":"{{USER_UUID}}"}
+{"type":"result","subtype":"error_max_budget_usd","is_error":true,"duration_ms":1200,"duration_api_ms":1100,"num_turns":1,"stop_reason":"end_turn","session_id":"{{SESSION_ID}}","total_cost_usd":0.052,"usage":{"input_tokens":12,"output_tokens":5,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"modelUsage":{},"permission_denials":[],"terminal_reason":"budget_exhausted","uuid":"00000000-0000-4000-8000-000000002004","user_message_uuid":"{{USER_UUID}}","user_message_uuids":["{{USER_UUID}}"]}
+{"__cue":"wait_user"}

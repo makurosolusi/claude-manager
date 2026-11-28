@@ -149,4 +149,10 @@ describe("ptyArgv", () => {
     expect(() => ptyArgv({ id: SID, mode: "new", agent: "--evil" })).toThrow(/invalid agent/);
     expect(() => ptyArgv({ id: SID, mode: "new", agent: "mgr", model: "a b" })).toThrow(/invalid model/);
   });
+
+  test("--plugin-dir only when pluginDir is given", () => {
+    expect(ptyArgv({ id: SID, mode: "new", agent: "mgr" })).not.toContain("--plugin-dir");
+    expect(ptyArgv({ id: SID, mode: "resume", agent: "mgr", pluginDir: "/m/claude-manager" }).slice(-2)).toEqual(["--plugin-dir", "/m/claude-manager"]);
+    expect(() => ptyArgv({ id: SID, mode: "new", agent: "mgr", pluginDir: "-x" })).toThrow(/invalid plugin dir/);
+  });
 });

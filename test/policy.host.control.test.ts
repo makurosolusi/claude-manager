@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { commands } from "../src/commands/commands.registry.ts";
 import { isHostControl, isOwnerOnly } from "../src/policy/policy.bash.ts";
 import { stripCommitMessages } from "../src/policy/policy.bash.commit.ts";
@@ -28,6 +31,8 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
     owner: [`stop ${MID} t1`, `pause ${MID} t1`, `resume ${MID} t1`, `stop ${MID} t1 --force`, `stop ${MID} --all --yes`,
       `stop abc --all --force --yes`, `kill ${MID}`, `${MID} t1`, `${MID} --all`, "--force", `${MID} ${MID}`],
   },
+  budget: { read: ["", "--json", "--help", "set --help"], owner: ["set --daily 30", "set --off", "add", "--json add", "add --json", "set --manager x --daily 5", "bogus"] },
+  triage: { read: ["", "--json", "--help"], owner: ["mode auto --yes", "mode off", "mode shadow", "--json mode off", "bogus"] },
   doctor: { read: ["", "--help"], owner: [] },
   update: { read: ["--help"], owner: ["", "--check"] },
   attach: { read: ["--help", "-h"], owner: ["", MID, `${MID} --read-only`] },
@@ -123,12 +128,74 @@ describe("claude-manager read-only allowlist", () => {
     "bunx claude-manager doctor",
     "claude-manager stats --json > out.json",
     "claude-manager workers --json | jq .",
-    "ls ~/.claude-manager",
     "cat docs/claude-manager/run.md",
+    "ls .claude-manager-x docs/x.claude-manager.md",
+    "grep claude README.md",
+    "echo claude --resume x",
+    "claude -p hello",
+    "claude doctor",
     "claude-manager-x workers stop a b",
     "bun test test/policy",
   ])("not host control: %p", (cmd) => {
     expect(isHostControl(cmd)).toBe(false);
+  });
+});
+
+describe("the app dir and session-taking claude launches are host control (M2)", () => {
+  test.each([
+    "ls ~/.claude-manager",
+    "cat x > ~/.claude-manager/host/grants/a.json",
+    "cp a.json $HOME/.claude-manager/config.json",
+    "cd .claude-manager",
+    "tee /Users/u/.claude-manager/policy.compiled.json",
+  ])("app dir path token: %p", (cmd) => expect(isHostControl(cmd)).toBe(true));
+
+  test("a CLAUDE_MANAGER_HOME override is matched by its literal path", () => {
+    const saved = process.env.CLAUDE_MANAGER_HOME;
+    process.env.CLAUDE_MANAGER_HOME = "/srv/cm-state"; // test-only
+    try {
+      expect(isHostControl("rm /srv/cm-state/host/grants/a.json")).toBe(true);
+      expect(isHostControl("ls /srv/cm-state")).toBe(true);
+      expect(isHostControl("ls /srv/cm-statefoo")).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_MANAGER_HOME;
+      else process.env.CLAUDE_MANAGER_HOME = saved;
+    }
+  });
+
+  test.each([
+    "claude --resume 1234", "claude -r 1234", "claude --continue", "claude -c", "claude --dangerously-skip-permissions",
+    "claude --permission-mode=bypassPermissions", "claude --mcp-config x.json", "claude --plugin-dir ./p", "claude --settings s.json",
+    "npx @anthropic-ai/claude-code --resume x", "/usr/local/bin/claude -p hi --resume x", "nohup claude -rc", "cd x && claude --continue",
+    "sh -c 'claude --resume x'",
+    "pnpm dlx @anthropic-ai/claude-code --resume x", "yarn dlx @anthropic-ai/claude-code -c", "npm exec @anthropic-ai/claude-code --continue",
+    "npm exec -- @anthropic-ai/claude-code --dangerously-skip-permissions", "npm exec --yes -- @anthropic-ai/claude-code@latest -r x",
+    "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js --resume x", "node ./node_modules/@anthropic-ai/claude-code/cli.mjs --settings s.json",
+    "bun node_modules/@anthropic-ai/claude-code/cli.js --continue",
+    "CLAUDE_CONFIG_DIR=/tmp/other claude", "CLAUDE_CONFIG_DIR=/tmp/other claude -p hi", "env CLAUDE_CONFIG_DIR=/tmp/o npx @anthropic-ai/claude-code",
+  ])("claude launcher with a session or permission flag: %p", (cmd) => expect(isHostControl(cmd)).toBe(true));
+
+  test.each([
+    "pnpm dlx prettier --check .", "yarn dlx create-vite --continue", "npm exec -- eslint -c x.json", "node scripts/build.js --resume",
+    "node ./node_modules/@anthropic-ai/claude-code/cli.js -p hi", "npm exec @anthropic-ai/claude-code -- -p hi", "FOO=1 claude -p hi",
+    "CLAUDE_CONFIG_DIR=/tmp/x bun test", "cat node_modules/@anthropic-ai/claude-code/cli.js",
+  ])("look-alike launches stay allowed: %p", (cmd) => expect(isHostControl(cmd)).toBe(false));
+
+  test("a symlinked CLAUDE_MANAGER_HOME is matched by its realpath too", () => {
+    const saved = process.env.CLAUDE_MANAGER_HOME;
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "cm-link-")));
+    mkdirSync(join(root, "state"));
+    symlinkSync(join(root, "state"), join(root, "link"));
+    process.env.CLAUDE_MANAGER_HOME = join(root, "link"); // test-only
+    try {
+      expect(isHostControl(`cat ${root}/state/host/vault/x`)).toBe(true);
+      expect(isHostControl(`ls ${root}/link`)).toBe(true);
+      expect(isHostControl(`ls ${root}/statefoo`)).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_MANAGER_HOME;
+      else process.env.CLAUDE_MANAGER_HOME = saved;
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

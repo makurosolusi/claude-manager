@@ -1,9 +1,12 @@
 import type { BrainHistoryLine, BrainView } from "../brain/brain.types.ts";
-import type { PolicyRequest } from "../policy/policy.types.ts";
+import type { Capability, Grant, PolicyRequest } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
+import type { BudgetState, TriageStatsResult } from "./host.smart.types.ts";
+
+export type { ApprovalTriage, BudgetLevel, BudgetState, TriageStatsResult } from "./host.smart.types.ts";
 
 /** Manager lifecycle status (PLAN/10 §4.2). */
 export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "suspended" | "stuck" | "exited";
@@ -12,7 +15,9 @@ export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "
  * Restore from the vault).
  */
 export type ExitReason =
-  | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript";
+  | "owner" | "reaped" | "crash" | "crash-loop" | "crash-unsafe" | "startup-failed" | "bg-session" | "host-restart" | "missing-transcript"
+  /** Interrupted by the budget guard: spend reached the runaway ratio (PLAN/15). */
+  | "budget";
 
 /** One manager session the host owns (PLAN/10 §4.2). */
 export interface ManagerRecord {
@@ -43,6 +48,8 @@ export interface ManagerRecord {
   forkedFrom?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
   note?: string;
+  /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
+  model?: string;
 }
 
 /** `host/state.json` (PLAN/10 §4.2). */
@@ -89,8 +96,8 @@ type ById = { managerId: string };
 export interface HostVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
-  /** Continues the project's pinned manager unless `separate`. 400 bad cwd, 409 cap. */
-  start: { args: { cwd: string; prompt?: string; agent?: string; separate?: boolean }; result: ManagerRecord };
+  /** Continues the project's pinned manager unless `separate`; `model` is stored on a new record only. 400 bad cwd or model, 409 cap. */
+  start: { args: { cwd: string; prompt?: string; agent?: string; separate?: boolean; model?: string }; result: ManagerRecord };
   /** Restores and resumes a manager without a child first. 404, 409 cap. */
   send: { args: ById & { text: string; uuid: string }; result: { accepted: true } };
   interrupt: { args: ById; result: { accepted: true } };
@@ -170,6 +177,18 @@ export interface HostVerbs {
   "term.resize": { args: ById & { cols: number; rows: number; by: string }; result: { ok: boolean } };
   /** `take: true` makes `by` the keyboard holder (taking it over); `false` releases it when `by` holds it. */
   "term.keyboard": { args: ById & { by: string; take: boolean }; result: { holder: string | null } };
+  /** The dashboard pushes the current budget state; the host enforces it (pause at turn end, interrupt on runaway) and broadcasts a `budget` event. */
+  "budget.state": { args: { state: BudgetState }; result: { accepted: true } };
+  /** Sets the manager's model (applies from its next turn); `null` clears it back to the role default. 400 bad model, 404. */
+  model: { args: ById & { model: string | null; by: string }; result: ManagerRecord };
+  /** Shadow triage verdicts the owner answered since the host started, and the share that matched (`triageStats`). */
+  "triage.stats": { args: Empty; result: TriageStatsResult };
+  /** A manager grants a worker type caps for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off, rate limit, max active or file full. */
+  "grants.set": { args: ById & { agentType: string; agentId?: string; caps: Capability[]; ttlMin?: number; reason: string; by?: string }; result: { grant: Grant } };
+  /** Active grants of one manager, or of every manager when `managerId` is omitted. */
+  "grants.list": { args: { managerId?: string }; result: { grants: (Grant & { managerId: string })[] } };
+  /** Revokes one grant (`id`, 404 unknown) or every one (`all`). */
+  "grants.revoke": { args: ById & { id?: string; all?: true; by?: string }; result: { revoked: number } };
 }
 
 /** What the owner can do to a worker. */
@@ -191,12 +210,13 @@ export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "triage.stats",
+  "grants.set", "grants.list", "grants.revoke",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
-  "workers.list", "shutdown", "term.subscribe",
+  "workers.list", "shutdown", "term.subscribe", "triage.stats", "grants.list",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */
@@ -227,7 +247,11 @@ export type HostEvent =
   /** The terminal child ended (`ExitReason`), from `terminal(id).onExit`; never sent through `RegistryDeps.onEvent`. */
   | { type: "pty.exit"; managerId: string; reason: string }
   /** The keyboard holder changed; the registry sends it through `RegistryDeps.onEvent` (the manager's subscribers). */
-  | { type: "pty.keyboard"; managerId: string; holder: string | null };
+  | { type: "pty.keyboard"; managerId: string; holder: string | null }
+  /** Broadcast to every subscriber after each `budget.state`. */
+  | { type: "budget"; state: BudgetState }
+  /** Broadcast to every subscriber: a manager's grants changed (set, revoke, forget). Expiry sends none: an expired grant just stops applying. */
+  | { type: "grants"; managerId: string };
 
 /** Any line the host writes. */
 export type HostWireMessage = HostResponse | { type: "event"; event: HostEvent };

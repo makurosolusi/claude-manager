@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Ellipsis } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { ManagerModelPicker } from "@/components/manager.model.picker.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { MODE_SWITCH_BODY, otherMode, switchLabel, type Mode } from "@/lib/managers.term.ts";
@@ -22,10 +23,13 @@ interface Props {
   onCheckpoint: () => void;
   /** Restarts the manager in the other mode (after the confirm dialog). */
   onMode: (mode: Mode) => void;
+  /** Sets the manager's model (`null` = role default); without it the menu has no model picker. */
+  onModel?: (model: string | null) => void;
+  modelBusy?: boolean;
 }
 
-/** The "More actions" menu (Stop, Checkpoint now, Switch mode) and the mode-switch confirm dialog. */
-export function SessionMenu({ manager: m, busy, onStop, onCheckpoint, onMode }: Props) {
+/** The "More actions" menu (Stop, Checkpoint now, Switch mode, Model) and the mode-switch confirm dialog. */
+export function SessionMenu({ manager: m, busy, onStop, onCheckpoint, onMode, onModel, modelBusy = false }: Props) {
   const [confirmMode, setConfirmMode] = useState(false);
   return (
     <>
@@ -48,6 +52,7 @@ export function SessionMenu({ manager: m, busy, onStop, onCheckpoint, onMode }: 
           <button type="button" className={MENU_ITEM} disabled={busy === "mode"} onClick={(e) => closeMenu(e, () => setConfirmMode(true))}>
             {switchLabel(m.mode)}
           </button>
+          {onModel && <ManagerModelPicker manager={m} busy={modelBusy} itemClass={MENU_ITEM} onPick={(model, e) => closeMenu(e, () => onModel(model))} />}
         </div>
       </Popover>
       {/* Outside the popover: a modal inside a hidden popover would never show. */}

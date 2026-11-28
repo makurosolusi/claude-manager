@@ -27,7 +27,7 @@ afterEach(() => {
 type Call = { verb: string; args: Record<string, unknown> };
 /** A host on the temp socket: term.subscribe pushes a snapshot then one chunk; input verbs are recorded. */
 function fakeHost(over: Partial<HostHandlers> = {}) {
-  const st = { termSubs: 0, closes: 0, term: [] as HandlerContext[], chat: [] as HandlerContext[], calls: [] as Call[] };
+  const st = { holder: null as unknown, termSubs: 0, closes: 0, term: [] as HandlerContext[], chat: [] as HandlerContext[], calls: [] as Call[] };
   const keyboard = (ev: HostEvent) => [...st.term, ...st.chat].forEach((c) => c.push(ev));
   const handlers: HostHandlers = {
     subscribe: (args, ctx) => {
@@ -49,6 +49,7 @@ function fakeHost(over: Partial<HostHandlers> = {}) {
     "term.keyboard": (args) => {
       st.calls.push({ verb: "term.keyboard", args });
       const holder = args.take ? args.by : null;
+      st.holder = holder;
       keyboard({ type: "pty.keyboard", managerId: args.managerId, holder });
       return { holder };
     },
@@ -200,7 +201,44 @@ describe("terminal frames on /api/managers/ws", () => {
     await saveConfig({ terminalInput: "paired" } as never);
     c.send({ type: "tin", id: ID, data: b64("x") });
     await until(() => host.st.calls.length === 1);
-    expect(host.st.calls[0]).toEqual({ verb: "term.input", args: { managerId: ID, data: b64("x"), by: dev.id } });
+    expect(c.you).toMatch(new RegExp(`^${dev.id}#[0-9a-f]{8}$`));
+    expect(host.st.calls[0]).toEqual({ verb: "term.input", args: { managerId: ID, data: b64("x"), by: c.you } });
+  });
+
+  test("two tabs of one paired device: B takes the keyboard, A loses it and is refused, closing B frees it", async () => {
+    let host!: ReturnType<typeof fakeHost>;
+    host = fakeHost({
+      "term.input": (args) => {
+        host.st.calls.push({ verb: "term.input", args });
+        return { accepted: args.by === host.st.holder };
+      },
+    });
+    cleanups.push(host.stop);
+    await saveConfig({ terminalInput: "paired" } as never);
+    const port = start({ lan: true });
+    const dev = await phone(port);
+    const a = await client(port, { cookie: dev.cookie });
+    const b = await client(port, { cookie: dev.cookie });
+    expect(a.you).not.toBe(b.you);
+    expect(a.you.split("#")[0]).toBe(dev.id);
+    expect(b.you.split("#")[0]).toBe(dev.id);
+    for (const c of [a, b]) c.send({ type: "tsub", id: ID });
+    await a.wait("pty.snapshot");
+    await b.wait("pty.snapshot");
+
+    a.send({ type: "tkey", id: ID, take: true });
+    await a.wait("pty.keyboard");
+    b.send({ type: "tkey", id: ID, take: true });
+    await until(() => host.st.holder === b.you);
+    expect((await a.wait("pty.keyboard", 2))[1]).toMatchObject({ holder: b.you });
+
+    a.send({ type: "tin", id: ID, data: b64("x") });
+    expect((await a.wait("terror"))[0]).toMatchObject({ id: ID, status: 409 });
+    expect(host.st.calls.at(-1)).toMatchObject({ verb: "term.input", args: { by: a.you } });
+
+    b.ws.close();
+    await until(() => host.st.holder === null);
+    expect(host.st.calls.at(-1)).toEqual({ verb: "term.keyboard", args: { managerId: ID, take: false, by: b.you } });
   });
 
   test("a read-only dashboard is view-only, even on loopback", async () => {
@@ -304,7 +342,7 @@ describe("terminal frames on /api/managers/ws", () => {
     expect(releases()).toHaveLength(1);
   });
 
-  test("the last phone socket of the holder closing releases the keyboard as its device id", async () => {
+  test("a phone socket holding the keyboard closing releases it as its own <deviceId>#<tag>", async () => {
     const host = fakeHost();
     cleanups.push(host.stop);
     const port = start({ lan: true });
@@ -316,7 +354,7 @@ describe("terminal frames on /api/managers/ws", () => {
     c.send({ type: "tkey", id: ID, take: true });
     await c.wait("pty.keyboard");
     c.ws.close();
-    await until(() => host.st.calls.some((x) => x.verb === "term.keyboard" && x.args.take === false && x.args.by === dev.id));
+    await until(() => host.st.calls.some((x) => x.verb === "term.keyboard" && x.args.take === false && x.args.by === c.you));
   });
 
   test("bounds: tin over 64 KiB decoded and out-of-range resizes are 400; the limits themselves pass", async () => {

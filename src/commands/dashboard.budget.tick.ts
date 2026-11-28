@@ -1,0 +1,70 @@
+import type { Database } from "bun:sqlite";
+import { dayStart, evaluateBudget, weekWindowStart, type BudgetSpend } from "../budget/budget.eval.ts";
+import { smartSettings, type SmartSettings } from "../config/config.smart.ts";
+import { loadConfig, type Config } from "../config/config.store.ts";
+import { spendBySessions } from "../db/budget.repository.ts";
+import { hostCall, HostDownError } from "../host/host.client.ts";
+import { loadState } from "../host/host.state.ts";
+import type { BudgetState, HostCall } from "../host/host.types.ts";
+
+export interface BudgetTickDeps {
+  /** Never starts the host (`hostCall` only connects). */
+  call: (req: HostCall) => Promise<unknown>;
+  /** Manager ids in host/state.json; a record id is its claude session id (forks have their own). */
+  managerIds: () => string[];
+  loadConfig: () => Promise<Partial<Config>>;
+}
+
+const DEFAULTS: BudgetTickDeps = {
+  call: (req) => hostCall(req),
+  managerIds: () => loadState().managers.map((m) => m.id),
+  loadConfig,
+};
+
+const sum = (m: Record<string, number>) => Object.values(m).reduce((a, b) => a + b, 0);
+
+/**
+ * Today's and this week's (rolling 7 local days) spend of the manager sessions `ids` (subagents are keyed to their parent
+ * session, so they are included): per manager, and summed as the global total. Sessions outside `ids` (the owner's own
+ * interactive claude) never count.
+ */
+export function budgetSpend(db: Database, ids: string[], now: Date): BudgetSpend {
+  const unique = [...new Set(ids)];
+  const [today, weekly] = [spendBySessions(db, unique, dayStart(now)), spendBySessions(db, unique, weekWindowStart(now))];
+  return {
+    totalToday: sum(today), totalWeek: sum(weekly),
+    perManager: Object.fromEntries(unique.map((id) => [id, { today: today[id] ?? 0, week: weekly[id] ?? 0 }])),
+  };
+}
+
+/** Manager ids from host/state.json (works with the host down), plus any id with its own limit. */
+export const budgetManagerIds = (settings: SmartSettings): string[] =>
+  [...new Set([...loadState().managers.map((m) => m.id), ...Object.keys(settings.budget.perManager)])];
+
+/** The evaluated state for `settings` (what the UI and CLI show); `ids` defaults to `budgetManagerIds`. */
+export const budgetStateOf = (db: Database, settings: SmartSettings, now: Date, ids = budgetManagerIds(settings)): BudgetState =>
+  evaluateBudget(budgetSpend(db, ids, now), settings, now);
+
+/** What the host receives: the evaluated state, with `limitTodayUsd` 0 ("no limit") when the budget is off. */
+export const hostBudgetState = (state: BudgetState, settings: SmartSettings): BudgetState =>
+  settings.budget.enabled ? state : { ...state, limitTodayUsd: 0 };
+
+/**
+ * Sync-loop step (after sync): computes spend, evaluates the budget and pushes it to the host (`budget.state`). Skipped
+ * read-only. A down host is skipped silently (it keeps its last state); anything else comes back as one sync warning.
+ * With the budget off, `limitTodayUsd` is sent as 0, which the host reads as "no limit".
+ */
+export async function budgetTick(db: Database, readOnly: boolean, now = new Date(), deps: Partial<BudgetTickDeps> = {}): Promise<string | null> {
+  if (readOnly) return null;
+  const d = { ...DEFAULTS, ...deps };
+  try {
+    const { settings } = smartSettings(await d.loadConfig(), now);
+    const ids = [...new Set([...d.managerIds(), ...Object.keys(settings.budget.perManager)])];
+    const state = hostBudgetState(budgetStateOf(db, settings, now, ids), settings);
+    await d.call({ verb: "budget.state", args: { state } });
+    return null;
+  } catch (err) {
+    if (err instanceof HostDownError) return null;
+    return `budget: ${(err as Error).message}`;
+  }
+}

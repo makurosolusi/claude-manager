@@ -17,6 +17,8 @@ export const DRAIN_AFTER_EXIT_MS = 2_000;
 export const INTERRUPT_ACK_MS = 3_000;
 /** How long `stopTask()` waits for the control_response ack before it throws. */
 export const STOP_TASK_ACK_MS = 5_000;
+/** How long `setModel()` waits for the control_response ack before it throws. */
+export const SET_MODEL_ACK_MS = 5_000;
 /** Characters of stderr kept for the exit report. */
 export const STDERR_TAIL_MAX = 8192;
 /** Max user message (spec §5.3). */
@@ -28,6 +30,7 @@ export interface ChatTimeouts {
   sigkillAfterMs: number;
   interruptAckMs: number;
   stopTaskAckMs: number;
+  setModelAckMs: number;
 }
 
 export interface ChatSpawnOptions {
@@ -69,7 +72,7 @@ export class ChatProcess {
   private constructor(cmd: string[], opts: ChatSpawnOptions) {
     this.t = {
       sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
-      interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, ...opts.timeouts,
+      interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, setModelAckMs: SET_MODEL_ACK_MS, ...opts.timeouts,
     };
     const proc = (this.proc = spawnChild(cmd, opts.cwd, opts.env));
     const drained = Promise.all([this.readStdout(), this.readStderr()]);
@@ -170,6 +173,22 @@ export class ChatProcess {
     if (got === "timeout") throw fail(`no ack within ${this.t.stopTaskAckMs} ms`);
     if (got.subtype === "error") throw fail(String(got.error ?? "error ack"));
     return "ack";
+  }
+
+  /**
+   * Switches the live child's model (`set_model {model}`, PLAN/14 §2.4); the next turn runs on it. Resolves with the
+   * resolved model id from the ack. Throws with the session, the model and the cause on an error ack, a timeout or a gone child.
+   */
+  async setModel(model: string): Promise<string> {
+    const fail = (cause: string) => new Error(`chat: set_model ${model} for session ${this.sessionId || "?"} (pid ${this.pid}) failed: ${cause}`);
+    if (this.result || !this.stdinOpen) throw fail("the child exited");
+    const got = await this.control.request("set-model", { subtype: "set_model", model }, this.t.setModelAckMs);
+    if (got === "exited") throw fail("the child exited");
+    if (got === "timeout") throw fail(`no ack within ${this.t.setModelAckMs} ms`);
+    if (got.subtype === "error") throw fail(String(got.error ?? "error ack"));
+    const resolved = got.response?.model;
+    if (typeof resolved !== "string" || !resolved) throw fail("the ack carried no model id");
+    return resolved;
   }
 
   /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait. Idempotent; always settles. */

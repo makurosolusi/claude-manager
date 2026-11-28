@@ -1,0 +1,106 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { OneshotError, STREAM_GRACE_MS, oneshot, type OneshotRun } from "../src/claude/claude.oneshot.ts";
+
+let dir: string;
+let bin: string;
+let log: string;
+
+// Fake claude: records argv, env markers, cwd and stdin to FAKE_LOG, then prints FAKE_STDOUT (or sleeps) and exits FAKE_EXIT.
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "cm-oneshot-test-"));
+  bin = join(dir, "fake-claude.ts");
+  log = join(dir, "log.json");
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env bun
+import { writeFileSync } from "node:fs";
+const stdin = await new Response(Bun.stdin.stream()).text();
+writeFileSync(process.env.FAKE_LOG!, JSON.stringify({ argv: process.argv.slice(2), oneshot: process.env.CLAUDE_MANAGER_ONESHOT, brainRun: process.env.CLAUDE_MANAGER_BRAIN_RUN, cwd: process.cwd(), stdin }));
+if (process.env.FAKE_GRANDCHILD) Bun.spawn(["sleep", "30"], { stdin: "ignore", stdout: "ignore", stderr: "inherit" });
+if (process.env.FAKE_SLEEP) await Bun.sleep(Number(process.env.FAKE_SLEEP));
+process.stdout.write(process.env.FAKE_STDOUT ?? "");
+process.exit(Number(process.env.FAKE_EXIT ?? 0));
+`,
+  );
+  chmodSync(bin, 0o755);
+});
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  for (const k of ["FAKE_STDOUT", "FAKE_EXIT", "FAKE_SLEEP", "FAKE_GRANDCHILD"]) delete process.env[k];
+});
+
+function fake(stdout: unknown, exit = 0) {
+  process.env.FAKE_LOG = log;
+  process.env.FAKE_STDOUT = typeof stdout === "string" ? stdout : JSON.stringify(stdout);
+  process.env.FAKE_EXIT = String(exit);
+}
+const base = { prompt: "hello", systemPrompt: "SYS", schema: { type: "object" }, model: "m1", budgetUsd: 0.05, claudeBin: "" };
+const go = (extra = {}) => oneshot({ ...base, claudeBin: bin, ...extra });
+const injected = (stdout: object): OneshotRun => async () => ({ code: 0, stdout: JSON.stringify(stdout), stderr: "" });
+
+describe("oneshot", () => {
+  test("uses structured_output, reports cost and model, sets argv, stdin, cwd and both env markers", async () => {
+    fake({ is_error: false, structured_output: { a: 1 }, total_cost_usd: 0.002 });
+    expect(await go()).toEqual({ value: { a: 1 }, costUsd: 0.002, model: "m1" });
+    const seen = JSON.parse(readFileSync(log, "utf8"));
+    expect(seen.oneshot).toBe("1");
+    expect(seen.brainRun).toBe("1");
+    expect(seen.stdin).toBe("hello");
+    expect(seen.cwd).not.toBe(process.cwd());
+    const a: string[] = seen.argv;
+    expect(a[a.indexOf("--tools") + 1]).toBe("");
+    expect(a[a.indexOf("--setting-sources") + 1]).toBe("");
+    expect(a[a.indexOf("--output-format") + 1]).toBe("json");
+    expect(a[a.indexOf("--json-schema") + 1]).toBe('{"type":"object"}');
+    expect(a[a.indexOf("--system-prompt") + 1]).toBe("SYS");
+    expect(a[a.indexOf("--max-budget-usd") + 1]).toBe("0.05");
+    expect(a[a.indexOf("--model") + 1]).toBe("m1");
+    expect(a[a.indexOf("--permission-prompts") + 1]).toBe("none");
+    for (const f of ["-p", "--strict-mcp-config", "--no-session-persistence"]) expect(a).toContain(f);
+    expect(a).not.toContain("--mcp-config");
+  });
+
+  test("falls back to the first JSON in the result text", async () => {
+    fake({ is_error: false, result: 'Here:\n```json\n{"b":2}\n```' });
+    expect((await go()).value).toEqual({ b: 2 });
+    fake({ is_error: false, result: 'x [1,2] y' });
+    expect((await go()).value).toEqual([1, 2]);
+  });
+
+  test("is_error carries the reported cost, capped text, and unusable output throws", async () => {
+    const run: OneshotRun = async () => ({ code: 1, stdout: JSON.stringify({ is_error: true, result: "e".repeat(5000), total_cost_usd: 0.04 }), stderr: "" });
+    const err = await oneshot({ ...base, run }).catch((x) => x);
+    expect(err).toBeInstanceOf(OneshotError);
+    expect(err.costUsd).toBe(0.04);
+    expect(err.cause.length).toBeLessThanOrEqual(300);
+    const noJson = await oneshot({ ...base, run: injected({ is_error: false, result: "nothing", total_cost_usd: 0.01 }) }).catch((x) => x);
+    expect(noJson).toBeInstanceOf(OneshotError);
+    expect(noJson.costUsd).toBe(0.01);
+  });
+
+  test("a timeout kills a grandchild holding stderr and returns within the grace period", async () => {
+    fake({ is_error: false, structured_output: {} });
+    process.env.FAKE_SLEEP = "20000";
+    process.env.FAKE_GRANDCHILD = "1";
+    const t0 = Date.now();
+    const err = await go({ timeoutMs: 300 }).catch((x) => x);
+    expect(err).toBeInstanceOf(OneshotError);
+    expect(err.cause).toContain("timed out");
+    expect(Date.now() - t0).toBeLessThan(300 + STREAM_GRACE_MS + 1000);
+  });
+
+  test("--bare appears only when the injected env has ANTHROPIC_API_KEY", async () => {
+    const seen: string[][] = [];
+    const run: OneshotRun = async (argv) => {
+      seen.push(argv);
+      return { code: 0, stdout: JSON.stringify({ structured_output: {} }), stderr: "" };
+    };
+    await oneshot({ ...base, run, env: {} });
+    await oneshot({ ...base, run, env: { ANTHROPIC_API_KEY: "present" } });
+    expect(seen[0]).not.toContain("--bare");
+    expect(seen[1]).toContain("--bare");
+  });
+});

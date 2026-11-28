@@ -2,6 +2,7 @@ import { CliError } from "../cli.error.ts";
 import { asleepAt, clockOf } from "../policy/policy.sleep.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
 import { appendApprovalAudit, type ApprovalAuditLine, type AuditDecision } from "./approvals.audit.ts";
+import type { ApprovalTriage } from "./host.types.ts";
 
 // Approval model (PLAN/10 §6.2): create, first answer wins, timeout, away. Transport (stdio can_use_tool) is the chat layer's.
 
@@ -32,6 +33,8 @@ export interface Approval {
   answeredAt?: string;
   /** Question answers, kept for `toCliResult`. */
   answers?: Record<string, string>;
+  /** The triage verdict (PLAN/15 §5.1), shown on the card; set by approvals.triage.ts only. */
+  triage?: ApprovalTriage;
 }
 
 export interface ApprovalDecision {
@@ -91,6 +94,8 @@ export class Approvals {
   private audit: NonNullable<ApprovalDeps["audit"]>;
   /** Called after each audit failure; the host logs it. */
   onAuditError: (msg: string) => void = () => undefined;
+  /** Called once per approval that waits for the owner (not answered by sleep mode), with the manager's cwd; triage hooks in here. */
+  onPending: (a: Approval, cwd: string) => void = () => undefined;
 
   constructor(deps: ApprovalDeps) {
     this.timeoutMin = deps.timeoutMin;

@@ -1,4 +1,5 @@
 import { attachCommand } from "./attach.command.ts";
+import { budgetCommand } from "./budget.command.ts";
 import type { Command } from "./command.types.ts";
 import { dashboardCommand } from "./dashboard.command.ts";
 import { devicesCommand } from "./devices.command.ts";
@@ -14,6 +15,7 @@ import { sleepCommand } from "./sleep.command.ts";
 import { statsCommand } from "./stats.command.ts";
 import { syncCommand } from "./sync.command.ts";
 import { tierCommand } from "./tier.command.ts";
+import { triageCommand } from "./triage.command.ts";
 import { uninstallCommand } from "./uninstall.command.ts";
 import { updateCommand } from "./update.command.ts";
 import { workersCommand } from "./workers.command.ts";
@@ -35,6 +37,8 @@ export const commands: Command[] = [
   runCommand,
   attachCommand,
   workersCommand,
+  budgetCommand,
+  triageCommand,
   doctorCommand,
   updateCommand,
 ];
