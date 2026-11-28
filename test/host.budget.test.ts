@@ -9,29 +9,39 @@ import { withHealthLinks } from "../src/server/managers.service.ts";
 
 const TIERS = { basic: "b", work: "w", think: "t" }; // test-only
 
-function setup(records: Partial<ManagerRecord>[]) {
+const AT = "2026-11-29T10:00:00.000Z"; // test-only: when every pushed state was computed
+const NOW = new Date("2026-11-29T10:01:00.000Z"); // test-only
+
+/** `busy` = managers that are not quiet (an open turn, a running worker, a pending approval): the registry's `quietChild`. */
+function setup(records: Partial<ManagerRecord>[], now = () => NOW) {
   const recs = records.map((r) => ({ pid: 123, status: "waiting", model: undefined, ...r }) as ManagerRecord);
   const calls: string[] = [];
   const events: HostEvent[] = [];
   const mods: ModState[] = [];
+  const busy = new Set<string>();
+  const stop = async (id: string, reason?: string) => {
+    calls.push(`stop ${id} ${reason}`);
+    recs.find((r) => r.id === id)!.pid = null;
+    return {} as ManagerRecord;
+  };
+  const quietChild = (id: string) => !busy.has(id) && recs.some((r) => r.id === id && r.pid !== null);
   const reg = {
     list: () => recs.map((r) => ({ ...r })),
     interrupt: async (id: string) => void calls.push(`interrupt ${id}`),
-    stop: async (id: string, reason?: string) => {
-      calls.push(`stop ${id} ${reason}`);
-      recs.find((r) => r.id === id)!.pid = null;
-      return {} as ManagerRecord;
-    },
+    stop, quietChild,
+    stopWhenQuiet: async (id: string, reason: string) => quietChild(id) && (await stop(id, reason), true),
   };
   const budget = new HostBudget({
     reg, log: () => undefined, onEvent: (e) => void events.push(e), writeModState: (s) => void mods.push(s),
-    modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS, triage: "shadow" }),
+    modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS, triage: "shadow" }), now,
   });
-  return { recs, calls, events, mods, budget };
+  return { recs, calls, events, mods, budget, busy };
 }
 
+const NO_REG = { list: () => [], stop: async () => ({}) as ManagerRecord, interrupt: async () => undefined, quietChild: () => false, stopWhenQuiet: async () => false };
+
 const state = (level: BudgetLevel, perManager: BudgetState["perManager"] = {}, spent = 10, limit = 20): BudgetState =>
-  ({ level, spentTodayUsd: spent, limitTodayUsd: limit, perManager, at: "2026-11-29T10:00:00.000Z" });
+  ({ level, spentTodayUsd: spent, limitTodayUsd: limit, perManager, at: AT });
 const entry = (level: BudgetLevel, spentTodayUsd = 1, limitTodayUsd?: number) => ({ level, spentTodayUsd, ...(limitTodayUsd ? { limitTodayUsd } : {}) });
 const settle = () => Bun.sleep(5);
 
@@ -56,30 +66,91 @@ describe("HostBudget.apply", () => {
     expect(s.mods.at(-1)!.perManager.a).toMatchObject({ saver: true, dropPrompts: true });
   });
 
-  test("paused while working: stopped on its next turn_end, not before", async () => {
+  test("paused while working: stopped once quiet, not before", async () => {
     const s = setup([{ id: "a", status: "working" }]);
+    s.busy.add("a");
     s.budget.apply(state("paused", { a: entry("paused") }));
     s.budget.apply(state("paused", { a: entry("paused") })); // a repeated state changes nothing
+    s.budget.onEvent({ type: "ev", managerId: "a", ev: { type: "message" } });
     await settle();
     expect(s.calls).toEqual([]);
+    s.busy.delete("a");
     s.budget.onEvent({ type: "ev", managerId: "a", ev: { type: "turn_end" } });
     s.budget.onEvent({ type: "status", managerId: "a", status: "waiting", manager: s.recs[0]! });
     await settle();
     expect(s.calls).toEqual(["stop a budget"]);
   });
 
-  test("a terminal manager going waiting counts as its turn end; an override back to ok cancels the pending stop", async () => {
-    const s = setup([{ id: "a", status: "working", mode: "terminal" }, { id: "b", status: "working" }]);
+  test("a background worker still running after turn_end: no stop until it finishes (event or next push)", async () => {
+    const s = setup([{ id: "a", status: "working" }, { id: "b", status: "working" }]);
+    s.busy.add("a").add("b");
     s.budget.apply(state("paused", { a: entry("paused"), b: entry("paused") }));
-    s.budget.onEvent({ type: "status", managerId: "a", status: "waiting", manager: s.recs[0]! });
-    s.budget.apply(state("warn", { a: entry("warn"), b: entry("warn") }));
+    s.budget.onEvent({ type: "ev", managerId: "a", ev: { type: "turn_end", subtype: "success" } }); // worker still busy
+    await settle();
+    expect(s.calls).toEqual([]);
+    s.busy.delete("a"); // the worker's task ended
+    s.budget.onEvent({ type: "ev", managerId: "a", ev: { type: "task", phase: "notification" } });
+    s.busy.delete("b"); // b's worker ended silently: the next push catches it
+    await settle();
+    expect(s.calls).toEqual(["stop a budget"]);
+    s.budget.apply(state("paused", { a: entry("paused"), b: entry("paused") }));
+    await settle();
+    expect(s.calls).toEqual(["stop a budget", "stop b budget"]);
+  });
+
+  test("an override back to ok cancels the pending stop", async () => {
+    const s = setup([{ id: "b", status: "working" }]);
+    s.busy.add("b");
+    s.budget.apply(state("paused", { b: entry("paused") }));
+    s.budget.apply(state("warn", { b: entry("warn") }));
+    s.busy.delete("b");
     s.budget.onEvent({ type: "ev", managerId: "b", ev: { type: "turn_end" } });
+    await settle();
+    expect(s.calls).toEqual([]);
+  });
+
+  test("an owner policy answer to a paused manager runs its one turn, then the manager stops again", async () => {
+    // The answer skips the gate; the respawned child is busy with that turn (deliver holds the lock from spawn to send).
+    const s = setup([{ id: "a", pid: null, status: "suspended" }]);
+    s.budget.apply(state("paused", { a: entry("paused") }));
+    s.recs[0]!.pid = 7;
+    s.busy.add("a");
+    s.budget.onEvent({ type: "status", managerId: "a", status: "working", manager: s.recs[0]! });
+    await settle();
+    expect(s.calls).toEqual([]);
+    s.busy.delete("a");
+    s.budget.onEvent({ type: "ev", managerId: "a", ev: { type: "turn_end", subtype: "success" } });
     await settle();
     expect(s.calls).toEqual(["stop a budget"]);
   });
 
+  test("a turn ended by the --max-budget-usd cap stops the child at once, whatever the level", async () => {
+    const s = setup([{ id: "a", status: "working" }]);
+    s.busy.add("a");
+    s.budget.apply(state("ok", { a: entry("ok") }));
+    s.budget.onEvent({ type: "ev", managerId: "a", ev: { type: "turn_end", subtype: "success" } });
+    s.budget.onEvent({ type: "ev", managerId: "a", ev: { type: "turn_end", subtype: "error_max_budget_usd" } });
+    await settle();
+    expect(s.calls).toEqual(["stop a budget"]);
+  });
+
+  test("a state pushed before today's local midnight is stale: ok, no gate, no limit (dashboard down overnight)", async () => {
+    const day = new Date(2026, 10, 30, 9, 0); // local 09:00 the next day
+    const s = setup([{ id: "a" }], () => day);
+    s.budget.apply({ ...state("paused", { a: entry("paused", 6, 5) }, 25, 20), at: new Date(2026, 10, 29, 23, 0).toISOString() });
+    await settle();
+    expect(s.budget.level("a")).toBe("ok");
+    expect(() => s.budget.gate("a", "send")).not.toThrow();
+    expect(s.budget.remainingUsd("a")).toBeNull();
+    expect(s.calls).toEqual([]);
+    expect(s.mods.at(-1)!.perManager.a).toMatchObject({ saver: false, dropPrompts: false });
+    s.budget.apply({ ...state("paused", { a: entry("paused", 6, 5) }, 25, 20), at: new Date(2026, 10, 30, 0, 5).toISOString() });
+    expect(s.budget.level("a")).toBe("paused");
+  });
+
   test("runaway: interrupts at once, then stops with reason budget; a suspended manager is left alone", async () => {
     const s = setup([{ id: "a", status: "working" }, { id: "z", pid: null, status: "suspended" }]);
+    s.busy.add("a"); // runaway doesn't wait for quiet
     s.budget.apply(state("runaway", { a: entry("runaway"), z: entry("runaway") }));
     s.budget.apply(state("runaway", { a: entry("runaway"), z: entry("runaway") }));
     await settle();
@@ -98,7 +169,7 @@ describe("HostBudget.apply", () => {
     s.budget.writeMod();
     expect(s.mods.at(-1)!.perManager).toMatchObject({ a: { model: "haiku" }, b: { model: TIERS.think } });
     const custom = new HostBudget({
-      reg: { list: () => [{ id: "c", agent: "helper" } as ManagerRecord], stop: async () => ({}) as ManagerRecord, interrupt: async () => undefined },
+      reg: { ...NO_REG, list: () => [{ id: "c", agent: "helper" } as ManagerRecord] },
       log: () => undefined, onEvent: () => undefined, writeModState: (m) => void s.mods.push(m),
       modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS }), defaultModel: (rec, tiers) => `${rec.agent}:${tiers.work}`,
     });
@@ -125,7 +196,7 @@ describe("HostBudget.apply", () => {
   test("a failing mod state write is logged, not thrown", () => {
     const lines: string[] = [];
     const b = new HostBudget({
-      reg: { list: () => [], stop: async () => ({}) as ManagerRecord, interrupt: async () => undefined }, log: (l) => void lines.push(l),
+      reg: NO_REG, log: (l) => void lines.push(l),
       onEvent: () => undefined, writeModState: () => { throw new Error("disk full"); }, modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS }),
     });
     b.apply(state("ok"));

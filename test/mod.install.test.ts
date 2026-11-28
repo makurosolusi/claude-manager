@@ -98,9 +98,9 @@ describe("embedded in a compiled binary", () => {
 });
 
 describe("modSpawnExtras", () => {
-  test("claude >= 2.1.332: the plugin dir (not repeated in args), the state env and the auto-mode model", async () => {
+  test("claude >= 2.1.332: the plugin dir, the state env and the auto-mode model, nothing else", async () => {
     const x = await modSpawnExtras({ planGuard: true }, TIERS, { runVersion: version("2.1.332"), log: () => {} });
-    expect(x.args).toEqual([]);
+    expect(Object.keys(x).sort()).toEqual(["env", "pluginDir"]);
     expect(x.pluginDir).toBe(modPluginDir());
     expect(x.env).toEqual({ CLAUDE_CODE_AUTO_MODE_MODEL: TIERS.basic, CLAUDE_MANAGER_MOD_STATE: modStatePath() });
     expect(checkMod()).toBeNull();
@@ -116,7 +116,6 @@ describe("modSpawnExtras", () => {
     for (const run of [version("2.1.331"), async () => null]) {
       const logs: string[] = [];
       const x = await modSpawnExtras({ planGuard: true }, TIERS, { runVersion: run, log: (l) => logs.push(l) });
-      expect(x.args).toEqual([]);
       expect(x.pluginDir).toBeUndefined();
       expect(x.env).toEqual({ CLAUDE_CODE_AUTO_MODE_MODEL: TIERS.basic });
       expect(logs[0]).toContain("without the claude-manager mod");
@@ -128,7 +127,7 @@ describe("modSpawnExtras", () => {
     writeFileSync(modRootDir(), "blocked");
     const logs: string[] = [];
     const x = await modSpawnExtras({ planGuard: true }, TIERS, { runVersion: version("2.1.332"), log: (l) => logs.push(l) });
-    expect(x.args).toEqual([]);
+    expect(x.pluginDir).toBeUndefined();
     expect(logs.at(-1)).toContain("without the claude-manager mod");
   });
 });

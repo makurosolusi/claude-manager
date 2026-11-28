@@ -84,8 +84,6 @@ export interface ModSpawnDeps {
 }
 
 export interface ModSpawnExtras {
-  /** Extra spawn args beyond the plugin dir; none today. `--plugin-dir` never goes here (it would be passed twice). */
-  args: string[];
   /** The plugin dir for `chatArgv`/`ptyArgv` `pluginDir` (the one `--plugin-dir`); undefined when the mod is off. */
   pluginDir?: string;
   env: Record<string, string>;
@@ -108,16 +106,16 @@ export async function modSpawnExtras(
     const v = await claudeVersionAtLeast(MOD_MIN_CLAUDE_VERSION, deps.runVersion);
     if (v.ok !== true) {
       log(`mod: claude ${v.version ?? "(version unknown)"} is older than ${MOD_MIN_CLAUDE_VERSION} or unknown; starting without the claude-manager mod`);
-      return { args: [], env };
+      return { env };
     }
     if (!deps.runVersion) versionOk = true;
   }
   const verified = verifyMod(log);
   if (!verified.ok) {
     log(`mod: ${verified.reason}; starting without the claude-manager mod`);
-    return { args: [], env };
+    return { env };
   }
   const dir = modPluginDir();
   env[MOD_STATE_ENV] = modStatePath();
-  return { args: [], pluginDir: dir, env };
+  return { pluginDir: dir, env };
 }

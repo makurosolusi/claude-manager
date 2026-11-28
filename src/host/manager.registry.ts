@@ -129,9 +129,9 @@ export class ManagerRegistry extends RegistryDelivery {
   /**
    * Sets (null clears) the owner's model under the lock. A live chat child switches now (`set_model`; null sends
    * `roleModel`) and the record changes only once the ack came. A live terminal child or a suspended manager only
-   * persists: the next spawn passes `--model`, flagged `appliesOnRestart` for a live terminal. 404; 409 shutdown.
+   * persists: the next spawn passes `--model` (a live terminal's mod, when loaded, pins it on each step). 404; 409 shutdown.
    */
-  async setModel(id: string, model: string | null, roleModel: string, by: string): Promise<ManagerRecord & { appliesOnRestart?: true }> {
+  async setModel(id: string, model: string | null, roleModel: string, by: string): Promise<ManagerRecord> {
     this.get(id);
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
@@ -141,7 +141,7 @@ export class ManagerRegistry extends RegistryDelivery {
       else delete r.model;
       this.setStatus(r, r.status, true); // persists and pushes the record
       this.log(`manager ${id}: model ${model ?? "default"} (by ${by})`);
-      return { ...r, ...(this.terms.has(id) ? { appliesOnRestart: true as const } : {}) };
+      return { ...r };
     });
   }
 

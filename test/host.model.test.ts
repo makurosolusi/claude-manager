@@ -6,7 +6,8 @@ import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { Approvals } from "../src/host/approvals.ts";
 import { chatArgv } from "../src/host/chat.argv.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
-import { modelHandlers, type ModelRegistry } from "../src/host/host.model.verbs.ts";
+import { parseConfig } from "../src/config/config.store.ts";
+import { modelHandlers, roleDefaultModel, type ModelRegistry } from "../src/host/host.model.verbs.ts";
 import type { HostHandlers } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
@@ -18,7 +19,7 @@ import { useTempHome } from "./test.home.ts";
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
 const FAKE_TUI = join(import.meta.dir, "fixtures", "fake-tui.ts");
 const SID = "11111111-2222-4333-8444-555555555555"; // test-only
-const MOD: ModLaunch = { pluginDir: "/mods/cm", args: ["--setting-sources", "user"], env: { CM_MOD: "1" } }; // test-only
+const MOD: ModLaunch = { pluginDir: "/mods/cm", env: { CM_MOD: "1" } }; // test-only
 
 const launch = (extra: Partial<Parameters<typeof childLaunch>[0]> = {}) =>
   childLaunch({ claudeBin: ["claude"], id: SID, agent: "manager", mode: "new", mcpConfig: "/m.json", env: { A: "1" }, ...extra });
@@ -33,15 +34,14 @@ describe("childLaunch", () => {
     expect(launch({ model: "haiku", mode: { fork: "x" } }).cmd).toContain("--model");
   });
 
-  test("mod args, --plugin-dir and env ride along only when the mod is given", () => {
+  test("--plugin-dir and env ride along only when the mod is given", () => {
     expect(launch().cmd).not.toContain("--plugin-dir");
     const r = launch({ mod: MOD });
     expect(after(r.cmd, "--plugin-dir")).toBe("/mods/cm");
-    expect(r.cmd).toContain("--setting-sources");
     expect(r.env).toMatchObject({ A: "1", CM_MOD: "1" });
     expect(launch({ mod: null }).cmd).not.toContain("--plugin-dir");
     // A mod that is off (older claude, failed verify) still brings its env but no plugin dir.
-    const off = launch({ mod: { args: [], env: { CM_MOD: "1" } } });
+    const off = launch({ mod: { env: { CM_MOD: "1" } } });
     expect(off.cmd).not.toContain("--plugin-dir");
     expect(off.env.CM_MOD).toBe("1");
   });
@@ -94,7 +94,7 @@ describe("model verb", () => {
       },
       setModel: async (...a: unknown[]) => (calls.push(a), { id: "m1" }),
     } as unknown as ModelRegistry;
-    const h = modelHandlers(reg) as Required<Pick<HostHandlers, "model">>;
+    const h = modelHandlers(reg, () => "opus") as Required<Pick<HostHandlers, "model">>;
     const ctx = {} as never;
     await expect(h.model({ managerId: "m1", model: "--evil", by: "d" }, ctx)).rejects.toThrow("invalid model");
     await expect(h.model({ managerId: "m1", model: "", by: "d" }, ctx)).rejects.toThrow("non-empty");
@@ -105,6 +105,26 @@ describe("model verb", () => {
     await h.model({ managerId: "m1", model: "haiku", by: "d" }, ctx);
     await h.model({ managerId: "m1", model: null, by: "d" }, ctx);
     expect(calls).toEqual([["m1", "haiku", "opus", "d"], ["m1", null, "opus", "d"]]);
+  });
+});
+
+describe("roleDefaultModel", () => {
+  const config = (o: object = {}) => parseConfig(JSON.stringify({ tiers: { basic: "B", work: "W", think: "T" }, ...o }), "test"); // test-only
+  const of = (agent: string, o?: object) => roleDefaultModel(config(o), { agent });
+
+  test("the role's tier as a full id: a coder manager runs on work, the manager preset on think", () => {
+    expect(of("coder")).toBe("W");
+    expect(of("researcher")).toBe("B");
+    expect(of("manager")).toBe("T");
+  });
+
+  test("roleModels win (tier or pinned id); a custom role uses its tier; no role falls back to the manager preset", () => {
+    expect(of("coder", { roleModels: { coder: "think" } })).toBe("T");
+    expect(of("coder", { roleModels: { coder: "claude-x-1" } })).toBe("claude-x-1");
+    expect(of("helper", { customRoles: { helper: { tier: "basic", description: "d" } } })).toBe("B");
+    expect(of("my-agent-file")).toBe("T");
+    expect(of("my-agent-file", { roleModels: { "my-agent-file": "work" } })).toBe("W");
+    expect(of("my-agent-file", { roleModels: { manager: "basic" } })).toBe("B");
   });
 });
 
@@ -135,7 +155,7 @@ describe("model verb on the real registry", () => {
     });
     regs.push(reg);
     const h = modelHandlers(reg) as Required<Pick<HostHandlers, "model">>;
-    const call = (model: string | null) => h.model({ managerId: rec.id, model, by: "d1" }, {} as never) as Promise<ManagerRecord & { appliesOnRestart?: true }>;
+    const call = (model: string | null) => h.model({ managerId: rec.id, model, by: "d1" }, {} as never) as Promise<ManagerRecord>;
     return { reg, rec, call, cmds, saved };
   }
 
@@ -143,7 +163,6 @@ describe("model verb on the real registry", () => {
     const s = setup("chat");
     const r = await s.call("sonnet");
     expect(r.model).toBe("sonnet");
-    expect(r.appliesOnRestart).toBeUndefined();
     expect(s.cmds).toHaveLength(0);
     expect(s.saved.at(-1)).toBe('"sonnet"');
     await s.reg.resume(s.rec.id);
@@ -160,14 +179,27 @@ describe("model verb on the real registry", () => {
     expect((await s.call(null)).model).toBeUndefined(); // second ack of the fixture: sent the role model
   });
 
-  test("a failed switch leaves the record unchanged", async () => {
+  test("a cleared pick sends the role default: a coder manager goes back to the work tier", async () => {
+    const sent: string[] = [];
+    const s = setup("chat", { model: "opus" });
+    s.rec.agent = "coder";
+    await s.reg.resume(s.rec.id);
+    const reg = { status: (id: string) => s.reg.status(id), setModel: (...a: Parameters<ManagerRegistry["setModel"]>) => (sent.push(a[2]), s.reg.setModel(...a)) };
+    const h = modelHandlers(reg) as Required<Pick<HostHandlers, "model">>; // the default resolver reads the (temp home) config
+    expect(await h.model({ managerId: s.rec.id, model: null, by: "d1" }, {} as never)).toMatchObject({ id: s.rec.id });
+    expect(sent).toEqual([roleDefaultModel(parseConfig("{}", "test"), { agent: "coder" })]);
+    expect(sent[0]).toBe(parseConfig("{}", "test").tiers.work);
+  });
+
+  test("a failed switch is a 409 naming the manager and leaves the record unchanged", async () => {
     const s = setup("chat", { fixture: "set-model-error", model: "opus" });
     await s.reg.resume(s.rec.id);
-    await expect(s.call("nope")).rejects.toThrow("set_model nope");
+    await expect(s.call("nope")).rejects.toThrow(`switching manager ${s.rec.id} to nope failed: chat: set_model nope`);
+    await expect(s.call("nope2")).rejects.toMatchObject({ reason: "conflict" });
     expect(s.reg.list()[0]!.model).toBe("opus");
   });
 
-  test("a live terminal child persists only and says it applies on restart; its argv has the model, mod and no budget", async () => {
+  test("a live terminal child persists only (no restart); its argv has the model, mod and no budget", async () => {
     const mod = async () => MOD;
     const s = setup("terminal", { model: "opus", deps: { mod, budget: { remainingUsd: () => 2 } } });
     await s.reg.resume(s.rec.id);
@@ -176,7 +208,7 @@ describe("model verb on the real registry", () => {
     expect(s.cmds[0]!.filter((a) => a === "--plugin-dir")).toHaveLength(1);
     expect(s.cmds[0]).not.toContain("--max-budget-usd");
     const r = await s.call("haiku");
-    expect(r).toMatchObject({ model: "haiku", appliesOnRestart: true });
+    expect(r.model).toBe("haiku");
     expect(s.cmds).toHaveLength(1);
   });
 

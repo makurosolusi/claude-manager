@@ -93,9 +93,6 @@ export function exitRecord(exit: Exit, stopReason: ExitReason | null, at: Date):
 /** How a child starts: a new session, a resume of its own, or a fork of session `from` under the manager's id. */
 export type LaunchMode = "new" | "resume" | { fork: string };
 
-/** The mod's extra spawn args (chat and terminal children alike). `--plugin-dir` is not one: it goes through `chatArgv`/`ptyArgv` `pluginDir`. */
-export const modArgv = (mod: ModLaunch | null | undefined): string[] => mod?.args ?? [];
-
 /**
  * The full child command and env for a new, resumed or forked manager session (PLAN/10 §5.1). `model` wins over the
  * agent's frontmatter (PLAN/14 S5). `maxBudgetUsd` is the chat-only print-mode cap; 0 or less is a 409 (the budget gate
@@ -110,7 +107,6 @@ export function childLaunch(
   if (o.maxBudgetUsd != null && o.maxBudgetUsd <= 0) throw new CliError(`manager ${o.id} has no budget left today`, 1, "conflict");
   const base = { agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir };
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.id, mode: o.mode });
-  argv.push(...modArgv(o.mod));
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
   return { cmd: [...o.claudeBin, ...argv], env: { ...o.env, ...o.mod?.env, [HOST_SESSION_ENV]: o.id } };
 }

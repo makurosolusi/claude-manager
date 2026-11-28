@@ -30,6 +30,9 @@ const notFound = (what: string) => new CliError(`${what} not found`, 1, "not_fou
 const conflict = (what: string) => new CliError(what, 1, "conflict");
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** Characters `s` takes inside the grants file's JSON (without its quotes). */
+const escapedLength = (s: string) => JSON.stringify(s).length - 2;
+export const POLICY_OFF = "the policy is off, so grants have no effect; ask the owner to turn the policy on";
 
 export interface HostGrantsDeps {
   loadConfig: () => Config | Promise<Config>;
@@ -87,15 +90,19 @@ export class HostGrants {
     const agentId = a.agentId === undefined ? undefined : name(a.agentId, "agentId");
     const caps = capsOf(a.caps);
     const reason = typeof a.reason === "string" ? a.reason.trim() : "";
-    if (!reason || reason.length > GRANT_REASON_MAX) throw new CliError(`reason must be 1 to ${GRANT_REASON_MAX} characters`);
+    // Measured as stored (JSON-escaped), so GRANTS_ACTIVE_MAX grants with the longest reasons always fit GRANTS_MAX_CHARS.
+    if (!reason || escapedLength(reason) > GRANT_REASON_MAX) {
+      throw new CliError(`reason must be 1 to ${GRANT_REASON_MAX} characters (quotes, backslashes and control characters count double or more)`);
+    }
     const by = byOf(a.by, managerId);
     const config = await this.d.loadConfig();
+    if (!config.policy?.enabled) throw conflict(POLICY_OFF);
     const delegation = delegationOf(config.policy);
     // The host does not see the manager's permission mode, so `push` is accepted whenever delegation is on; the hook
     // honours it only when the session really runs in bypassPermissions (`findGrant` checks the cap against its scope).
     const scope = grantScope(delegateScope(config.policy), managerId, true);
     const outside = caps.filter((c) => !scope.includes(c));
-    if (outside.length) throw new CliError(`outside the delegated scope: ${outside.join(", ")}`);
+    if (outside.length) throw new CliError(`outside the delegated scope: ${outside.join(", ")}; ask the owner with request_policy_change (permanent: true)`);
     const ttlCap = Math.min(delegation.maxTtlMin, GRANT_TTL_MAX_MIN);
     const ttlMin = a.ttlMin === undefined ? Math.min(DEFAULT_GRANT_TTL_MIN, ttlCap) : a.ttlMin;
     if (typeof ttlMin !== "number" || !Number.isFinite(ttlMin) || ttlMin <= 0) throw new CliError("ttlMin must be a positive number of minutes");

@@ -182,6 +182,19 @@ describe("turn.step plan guard", () => {
   });
 });
 
+describe("turn.step and the picker (terminal managers too)", () => {
+  test("a picker change reaches a running session within 5 s, and the picker wins over the TUI's own /model", async () => {
+    setSystemTime(new Date("2026-11-29T10:00:00Z"));
+    const m = await loadMod(baseState({ perManager: { [SID]: { model: TIERS.think } } }));
+    await start(m);
+    expect(await step(m, { model: TIERS.basic })).toBe(TIERS.think); // the TUI switched to haiku: pinned back
+    m.files[STATE_PATH] = JSON.stringify(baseState({ perManager: { [SID]: { model: "sonnet" } } })); // the host wrote the pick
+    setSystemTime(new Date("2026-11-29T10:00:05Z"));
+    expect(await step(m, { model: TIERS.think })).toBe("sonnet");
+    expect(await step(m, { model: TIERS.work })).toBe(TIERS.work); // already on the pick: untouched
+  });
+});
+
 describe("prompt.submit budget gate", () => {
   test("drops when dropPrompts is set, lets /cm and other sessions through", async () => {
     const m = await loadMod(baseState({ perManager: { [SID]: { dropPrompts: true } } }));

@@ -7,7 +7,7 @@ import { Ring } from "./chat.ring.ts";
 import { HOST_SESSION_ENV } from "./host.owned.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { SHUTTING_DOWN_MESSAGE, STOPPED_MESSAGE, workerBusyMaxMs } from "./manager.lifecycle.ts";
-import { exitRecord, modArgv, writeMcpConfig } from "./manager.spawn.ts";
+import { exitRecord, writeMcpConfig } from "./manager.spawn.ts";
 import { TERMINAL_LEDGER_POLL_MS, TerminalLedger } from "./manager.terminal.ledger.ts";
 import type { ModLaunch, TerminalHandle, TermLive } from "./manager.types.ts";
 import { ptyArgv } from "./pty.argv.ts";
@@ -74,10 +74,7 @@ export abstract class TerminalChildren extends TerminalLedger {
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const settings = termSettings(process.execPath, rec.agent, { permissionRelay: true, approvalTimeoutMin: this.d.settings.approvalTimeoutMin });
     // No --max-budget-usd here (print mode only): the mod's prompt.submit drop gates a terminal child.
-    const argv = [
-      ...ptyArgv({ id: rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir }),
-      ...modArgv(mod),
-    ];
+    const argv = ptyArgv({ id: rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir });
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
     const env = { ...(this.d.env ?? process.env), ...mod?.env, [HOST_SESSION_ENV]: rec.id };
     const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...this.d.claudeBin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });

@@ -56,11 +56,10 @@ export interface RegistryDeps {
   mod?: () => Promise<ModLaunch | null>;
 }
 
-/** Extra child inputs of the mod (from `modSpawnExtras`): the plugin dir (unset = mod off), extra args and env. */
+/** Extra child inputs of the mod (from `modSpawnExtras`): the plugin dir (unset = mod off) and env. */
 export interface ModLaunch {
   /** Passed once, as `chatArgv`/`ptyArgv` `pluginDir`. */
   pluginDir?: string;
-  args: string[];
   env: Record<string, string>;
 }
 

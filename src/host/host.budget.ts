@@ -1,4 +1,4 @@
-import { levelOf } from "../budget/budget.eval.ts";
+import { dayStart, levelOf } from "../budget/budget.eval.ts";
 import { CliError } from "../cli.error.ts";
 import { BUDGET_RUNAWAY_RATIO } from "../config/config.smart.ts";
 import type { ModState } from "../mod/mod.state.ts";
@@ -9,7 +9,11 @@ import type { BudgetLevel, BudgetState, HostEvent, ManagerRecord } from "./host.
 import type { ManagerRegistry } from "./manager.registry.ts";
 
 // Budget enforcement in the host (PLAN/15 §4.3). The dashboard computes spend and pushes a `BudgetState`; the host keeps
-// the last one (a down dashboard never drops it to ok), gates new turns, pauses at turn end and interrupts on runaway.
+// the last one (a down dashboard never drops it to ok, until local midnight makes it stale), gates new turns, pauses
+// once a manager is quiet and interrupts on runaway.
+
+/** The `result` subtype of a chat turn stopped by `--max-budget-usd` (PLAN/13 §2: `is_error`, `terminal_reason: budget_exhausted`). */
+export const MAX_BUDGET_SUBTYPE = "error_max_budget_usd";
 
 const RANK: Record<BudgetLevel, number> = { ok: 0, warn: 1, paused: 2, runaway: 3 };
 const at = (l: BudgetLevel, min: BudgetLevel) => RANK[l] >= RANK[min];
@@ -18,7 +22,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const thinkTier = (_rec: ManagerRecord, tiers: ModState["tiers"]) => tiers.think;
 
 export interface HostBudgetDeps {
-  reg: Pick<ManagerRegistry, "list" | "stop" | "interrupt">;
+  reg: Pick<ManagerRegistry, "list" | "stop" | "interrupt" | "quietChild" | "stopWhenQuiet">;
   log: (line: string) => void;
   /** Broadcasts the `budget` event. */
   onEvent: (e: HostEvent) => void;
@@ -31,6 +35,8 @@ export interface HostBudgetDeps {
    * steps to `perManager[id].model`, so it must never be missing (PLAN/14 S4). Defaults to the think tier.
    */
   defaultModel?: (rec: ManagerRecord, tiers: ModState["tiers"]) => string;
+  /** test-only: the clock that dates a pushed state (stale before today's local midnight). */
+  now?: () => Date;
 }
 
 /** Health action for a manager the budget stopped; the dashboard maps it to its budget page (not a host verb). */
@@ -38,10 +44,10 @@ export const BUDGET_PAGE_VERB = "budget.page";
 
 export class HostBudget {
   private state: BudgetState | null = null;
-  /** Paused while working: stopped on their next turn end. */
-  private readonly atTurnEnd = new Set<string>();
-  /** Stops in flight, so a repeated state doesn't stop twice. */
+  /** Runaway and max-budget stops in flight, so a repeated state doesn't stop twice. */
   private readonly halting = new Set<string>();
+  /** Quiet-pause stops in flight (`stopWhenQuiet`). */
+  private readonly pausing = new Set<string>();
   /** `rec.model` per manager as last written to the mod state, to rewrite it when one changes. */
   private readonly models = new Map<string, string | undefined>();
 
@@ -52,9 +58,16 @@ export class HostBudget {
     return this.state;
   }
 
+  /** The last state if it was computed today (local); a pause from yesterday never blocks today while the dashboard is down. */
+  private fresh(): BudgetState | null {
+    const s = this.state;
+    const now = (this.d.now ?? (() => new Date()))();
+    return s && !(Date.parse(s.at) < Date.parse(dayStart(now))) ? s : null;
+  }
+
   /** Level governing one manager: its own entry, else the global daily level; `null` (a new manager) = global. */
   level(managerId: string | null): BudgetLevel {
-    const s = this.state;
+    const s = this.fresh();
     if (!s) return "ok";
     // ponytail: global fallback is daily only; a manager missing from perManager misses the global weekly level until the next tick lists it.
     return (managerId !== null && s.perManager[managerId]?.level) || levelOf(s.spentTodayUsd, s.limitTodayUsd);
@@ -65,7 +78,7 @@ export class HostBudget {
    * (no state yet, or the budget is off: the dashboard sends `limitTodayUsd: 0` then).
    */
   remainingUsd(managerId: string): number | null {
-    const s = this.state;
+    const s = this.fresh();
     if (!s || !(s.limitTodayUsd > 0)) return null;
     let left = s.limitTodayUsd * BUDGET_RUNAWAY_RATIO - s.spentTodayUsd;
     const own = s.perManager[managerId];
@@ -86,15 +99,13 @@ export class HostBudget {
     throw new CliError(`budget paused for today: ${usd(spent)} of ${usd(limit)}. Add +$5 in the dashboard or run claude-manager budget add`, 1, "conflict");
   }
 
-  /** Enforces a new state: warn = saver routing, paused = stop at turn end (now when idle), runaway = interrupt and stop. */
+  /** Enforces a new state: warn = saver routing, paused = stop once quiet, runaway = interrupt and stop now. */
   apply(state: BudgetState): void {
     this.state = state;
     for (const m of this.d.reg.list()) {
       const level = this.level(m.id);
       if (level === "runaway") this.halt(m.id, true);
-      else if (level !== "paused") this.atTurnEnd.delete(m.id);
-      else if (m.pid !== null && (m.status === "working" || m.status === "needs_you")) this.atTurnEnd.add(m.id);
-      else this.halt(m.id, false);
+      else if (level === "paused") this.pauseWhenQuiet(m.id);
     }
     this.writeMod();
     this.d.onEvent({ type: "budget", state });
@@ -106,7 +117,7 @@ export class HostBudget {
    */
   writeMod(): void {
     try {
-      const s = this.state;
+      const s = this.fresh();
       const base = this.d.modBase();
       const perManager: ModState["perManager"] = {};
       this.models.clear();
@@ -127,21 +138,37 @@ export class HostBudget {
   }
 
   /**
-   * Feed every host event: a paused manager stops once its turn ends (chat `turn_end`, or a terminal going `waiting`),
-   * and a status carrying a new or changed model rewrites the mod state.
+   * Feed every host event. Any event of a paused (or runaway) manager re-checks whether it is quiet and stops it then;
+   * this also ends an owner policy answer delivered past the gate once that one turn is done. A chat turn the
+   * `--max-budget-usd` cap ended stops its child, so the next send respawns with a fresh cap (or is gated). A status
+   * carrying a new or changed model rewrites the mod state.
    */
   onEvent(e: HostEvent): void {
     if (e.type === "status" && (!this.models.has(e.managerId) || this.models.get(e.managerId) !== e.manager.model)) this.writeMod();
-    const ended = (e.type === "ev" && (e.ev as UiEvent).type === "turn_end") || (e.type === "status" && e.status === "waiting");
-    if (ended && this.atTurnEnd.delete(e.managerId)) this.halt(e.managerId, false);
+    if (!("managerId" in e) || !e.managerId) return;
+    const ev = e.type === "ev" ? (e.ev as UiEvent) : null;
+    if (ev?.type === "turn_end" && ev.subtype === MAX_BUDGET_SUBTYPE) this.halt(e.managerId, false, "the --max-budget-usd cap ended the turn");
+    else if (at(this.level(e.managerId), "paused")) this.pauseWhenQuiet(e.managerId);
   }
 
-  private halt(id: string, interrupt: boolean): void {
-    this.atTurnEnd.delete(id);
+  /**
+   * Stops a paused manager once it is quiet: no open turn, Agent or tool call, no busy worker, no pending approval.
+   * The cheap check runs on every call; the registry re-checks under the writer lock, so a send that got in first wins.
+   */
+  private pauseWhenQuiet(id: string): void {
+    if (this.pausing.has(id) || this.halting.has(id) || !this.d.reg.quietChild(id)) return;
+    this.pausing.add(id);
+    void this.d.reg.stopWhenQuiet(id, "budget")
+      .then((stopped) => stopped && this.d.log(`budget: stopped manager ${id} once quiet (${this.level(id)})`))
+      .catch((err: unknown) => this.d.log(`budget: stopping manager ${id} failed: ${msg(err)}`))
+      .finally(() => this.pausing.delete(id));
+  }
+
+  private halt(id: string, interrupt: boolean, why: string = this.level(id)): void {
     const rec = this.d.reg.list().find((m) => m.id === id);
     if (!rec || rec.pid === null || this.halting.has(id)) return;
     this.halting.add(id);
-    this.d.log(`budget: ${interrupt ? "interrupting and stopping" : "stopping"} manager ${id} (${this.level(id)})`);
+    this.d.log(`budget: ${interrupt ? "interrupting and stopping" : "stopping"} manager ${id} (${why})`);
     void (async () => {
       if (interrupt) await this.d.reg.interrupt(id);
       await this.d.reg.stop(id, "budget");

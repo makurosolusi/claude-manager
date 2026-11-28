@@ -68,7 +68,9 @@ function spawnModel(s, m, e) {
 /**
  * The model a main-loop step is pinned to, or undefined. Plan mode makes the main loop ask for Sonnet although the
  * session runs on another model (PLAN/14 §3); pinning every main step to the session's chosen model closes that leak.
- * Subagent steps (`e.agentId`) are left to `agent.spawn`.
+ * Subagent steps (`e.agentId`) are left to `agent.spawn`. The pin applies to every main step, chat and terminal alike, so
+ * a picker change reaches a running TUI within REFRESH_MS. `turn.step` carries no permission mode (PLAN/14 §2), so
+ * plan-mode steps can't be told apart: the picker wins over the TUI's own `/model` while the plan guard is on.
  */
 function stepModel(s, m, e) {
   if (!s || s.planGuard !== true || e.agentId || !m || typeof m.model !== 'string' || !m.model) return undefined

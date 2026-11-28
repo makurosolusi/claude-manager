@@ -5,11 +5,11 @@ import { CliError } from "../src/cli.error.ts";
 import type { Config } from "../src/config/config.store.ts";
 import { renderAuditLine, type ApprovalAuditLine } from "../src/host/approvals.audit.ts";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
-import { GRANTS_ACTIVE_MAX, GRANTS_PER_HOUR, HostGrants } from "../src/host/host.grants.ts";
+import { GRANT_REASON_MAX, GRANTS_ACTIVE_MAX, GRANTS_PER_HOUR, HostGrants, POLICY_OFF } from "../src/host/host.grants.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
-import { grantsPath, GRANTS_VERSION } from "../src/policy/policy.grants.ts";
+import { GRANTS_MAX_CHARS, grantsPath, GRANTS_VERSION } from "../src/policy/policy.grants.ts";
 import type { DelegationConfig } from "../src/policy/policy.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -19,13 +19,13 @@ const M1 = "m1-session"; // test-only
 const M2 = "m2-session"; // test-only
 const START = new Date("2026-11-29T10:00:00.000Z");
 
-function setup(o: { delegation?: Partial<DelegationConfig>; managers?: string[] } = {}) {
+function setup(o: { delegation?: Partial<DelegationConfig>; managers?: string[]; policyOff?: boolean } = {}) {
   const events: HostEvent[] = [];
   const audits: ApprovalAuditLine[] = [];
   const logs: string[] = [];
   const clock = { now: START };
   const grants = new HostGrants({
-    loadConfig: () => ({ policy: o.delegation ? { delegation: o.delegation } : undefined } as unknown as Config),
+    loadConfig: () => ({ policy: { enabled: !o.policyOff, ...(o.delegation ? { delegation: o.delegation } : {}) } } as unknown as Config),
     managers: () => o.managers ?? [M1, M2],
     emit: (e) => void events.push(e),
     log: (l) => void logs.push(l),
@@ -67,9 +67,21 @@ describe("grants.set", () => {
     expect(await status(s.set({ by: `manager:${M2}` }))).toBe("invalid");
   });
 
+  test("the policy off is a 409 telling the manager grants have no effect; nothing is written", async () => {
+    const s = setup({ policyOff: true });
+    const err = await s.set().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).reason).toBe("conflict");
+    expect((err as CliError).message).toBe(POLICY_OFF);
+    expect(POLICY_OFF).toBe("the policy is off, so grants have no effect; ask the owner to turn the policy on");
+    expect(existsSync(grantsPath(M1))).toBe(false);
+    expect(s.audits).toEqual([]);
+  });
+
   test("a capability outside the delegated scope is a 400", async () => {
     const s = setup({ delegation: { caps: ["read", "edit"] } });
     expect(await status(s.set({ caps: ["shell"] }))).toBe("invalid");
+    expect(await s.set({ caps: ["shell"] }).catch((e: Error) => e.message)).toBe("outside the delegated scope: shell; ask the owner with request_policy_change (permanent: true)");
     expect(await status(setup({ delegation: { enabled: false } }).set({ caps: ["read"] }))).toBe("invalid");
     const narrowed = setup({ delegation: { managers: { [M1]: ["read"] } } });
     expect(await status(narrowed.set({ caps: ["edit"] }))).toBe("invalid");
@@ -124,6 +136,21 @@ describe("grants.set", () => {
     s.clock.now = new Date(START.getTime() + minutes(11));
     await s.set();
     expect(s.grants.list({ managerId: M1 }).grants).toHaveLength(1);
+  });
+
+  test(`${GRANTS_ACTIVE_MAX} grants with the longest names and escape-heavy reasons always fit the file cap`, async () => {
+    const s = setup();
+    // One escaped quote costs 2 characters, a control character 6: the reason limit counts them as stored.
+    expect(await status(s.set({ reason: '"'.repeat(GRANT_REASON_MAX / 2 + 1) }))).toBe("invalid");
+    expect(await status(s.set({ reason: `${"\u0001".repeat(51)}` }))).toBe("invalid");
+    const caps = ["read", "edit", "test", "shell", "web", "mcp", "git", "agents", "push"];
+    const reasons = ['"'.repeat(GRANT_REASON_MAX / 2), "\u0001".repeat(GRANT_REASON_MAX / 6), "r".repeat(GRANT_REASON_MAX)];
+    for (let i = 0; i < GRANTS_ACTIVE_MAX; i++) {
+      await s.set({ agentType: "t".repeat(40), agentId: `${i}`.padEnd(40, "a"), caps, by: `owner:${"d".repeat(64)}`, reason: reasons[i % 3] });
+    }
+    const text = readFileSync(grantsPath(M1), "utf8");
+    expect(text.length).toBeLessThanOrEqual(GRANTS_MAX_CHARS);
+    expect(s.grants.list({ managerId: M1 }).grants).toHaveLength(GRANTS_ACTIVE_MAX);
   });
 
   test("unknown manager is a 404", async () => {

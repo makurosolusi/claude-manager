@@ -1,5 +1,5 @@
 import { oneshot, OneshotError, type OneshotInput } from "../claude/claude.oneshot.ts";
-import { localDate, type TriageMode } from "../config/config.smart.ts";
+import { localDate, triageAutoEligible, type TriageMode } from "../config/config.smart.ts";
 import { auditFlag, eligible, parseVerdict, TRIAGE_SCHEMA, TRIAGE_SYSTEM, triageKey, triagePrompt, type TriageVerdict } from "../policy/policy.triage.ts";
 import type { PolicyEnv, PolicyFs, PolicySnapshot } from "../policy/policy.types.ts";
 import { TIER_ALIAS_MAP } from "../roles/model.ids.ts";
@@ -39,6 +39,8 @@ export interface TriageDeps {
   now?: () => Date;
   policyEnv?: PolicyEnv;
   fs?: PolicyFs;
+  /** The shadow record auto must still earn; defaults to this process's `triageStats` (tests pass their own). */
+  stats?: () => { decisions: number; agreement: number };
 }
 
 // ponytail: process-wide and in memory, so agreement restarts with the host; persist it if the offer must survive restarts.
@@ -55,6 +57,7 @@ export class ApprovalTriager {
   private queue: (() => void)[] = [];
   private cache = new Map<string, { v: TriageVerdict; at: number }>();
   private day = "";
+  private warnedDay = "";
   private calls = 0;
   private spentUsd = 0;
   private now: () => Date;
@@ -83,7 +86,8 @@ export class ApprovalTriager {
     if (this.d.settings().mode === "off" || a.kind === "terminal") return;
     const e = eligible(a, this.d.loadSnapshot(), this.env(cwd));
     if (!e.ok) return this.write(a, `triage:ineligible:${e.why}`);
-    const key = triageKey(a.tool, a.input);
+    // Per project too: the same command can be fine in one repo and not in another.
+    const key = `${cwd}\n${triageKey(a.tool, a.input)}`;
     let v = this.cached(key);
     if (!v) {
       await this.slot();
@@ -109,12 +113,28 @@ export class ApprovalTriager {
     this.write(a, `triage:${v.verdict}`, v);
     this.d.onEvent({ type: "approval", managerId: a.managerId, approval: a });
     // Auto: eligible again right now (the owner may have changed a cell or gone to sleep during the call), allow, no flags.
-    const auto = this.d.settings().mode === "auto" && v.verdict === "allow" && v.flags.length === 0;
+    const auto = this.autoAllowed() && v.verdict === "allow" && v.flags.length === 0;
     if (auto && eligible(a, this.d.loadSnapshot(), this.env(cwd)).ok) {
       this.d.approvals.resolve(a.id, { decision: "allow", by: BY_TRIAGE }, this.now());
       return;
     }
     void this.d.approvals.wait(a.id).then((done) => this.agree(v, done));
+  }
+
+  /**
+   * Auto is set and this host's own shadow record still earns it (`triageAutoEligible`), so a config edit alone can't
+   * switch auto on. Otherwise it acts as shadow, with one warning per local day.
+   */
+  private autoAllowed(): boolean {
+    if (this.d.settings().mode !== "auto") return false;
+    const s = (this.d.stats ?? triageStats)();
+    if (triageAutoEligible(s.decisions, s.agreement)) return true;
+    const day = localDate(this.now());
+    if (this.warnedDay !== day) {
+      this.warnedDay = day;
+      this.log("warn: triage auto is set but not eligible; acting as shadow");
+    }
+    return false;
   }
 
   private agree(v: TriageVerdict, done: Approval): void {

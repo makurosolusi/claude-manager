@@ -183,7 +183,7 @@ export interface HostVerbs {
   model: { args: ById & { model: string | null; by: string }; result: ManagerRecord };
   /** Shadow triage verdicts the owner answered since the host started, and the share that matched (`triageStats`). */
   "triage.stats": { args: Empty; result: TriageStatsResult };
-  /** A manager grants a worker type caps for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 rate limit or max active. */
+  /** A manager grants a worker type caps for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off, rate limit, max active or file full. */
   "grants.set": { args: ById & { agentType: string; agentId?: string; caps: Capability[]; ttlMin?: number; reason: string; by?: string }; result: { grant: Grant } };
   /** Active grants of one manager, or of every manager when `managerId` is omitted. */
   "grants.list": { args: { managerId?: string }; result: { grants: (Grant & { managerId: string })[] } };
@@ -250,7 +250,7 @@ export type HostEvent =
   | { type: "pty.keyboard"; managerId: string; holder: string | null }
   /** Broadcast to every subscriber after each `budget.state`. */
   | { type: "budget"; state: BudgetState }
-  /** Broadcast to every subscriber: a manager's grants changed (set, revoke, expiry pruned, forget). */
+  /** Broadcast to every subscriber: a manager's grants changed (set, revoke, forget). Expiry sends none: an expired grant just stops applying. */
   | { type: "grants"; managerId: string };
 
 /** Any line the host writes. */

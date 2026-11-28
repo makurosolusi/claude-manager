@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { MANAGERS_DEFAULTS, managersSettings, type ManagersSettings } from "../config/config.managers.ts";
 import { smartSettings } from "../config/config.smart.ts";
-import { loadConfig, loadConfigSync, type Tier } from "../config/config.store.ts";
+import { loadConfig, loadConfigSync } from "../config/config.store.ts";
 import { modSpawnExtras } from "../mod/mod.install.ts";
 import { writeModState, type ModState } from "../mod/mod.state.ts";
 import { loadManifest, type InstallRecord } from "../install/install.manifest.ts";
@@ -18,6 +18,7 @@ import { health, orphansWarning, stateCorruptWarning, type Warning } from "./hea
 import { healthContext, readClaudeVersion, readPolicyInstalled, type HostFacts } from "./health.context.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { budgetHealth, HostBudget } from "./host.budget.ts";
+import { roleDefaultModel } from "./host.model.verbs.ts";
 import type { DaemonOptions } from "./host.daemon.ts";
 import { buildHandlers, Subscribers } from "./host.dispatch.ts";
 import { HostGrants } from "./host.grants.ts";
@@ -59,19 +60,17 @@ export interface ManagerHostOptions {
   triage?: Partial<TriageDeps>;
 }
 
-/** The config part of the mod state; read fresh on every write. */
+/** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
+let loggedWarnings = "";
+
+/** The config part of the mod state; read fresh on every write. Its config warnings are logged only when they change. */
 function modBase(): Pick<ModState, "routing" | "planGuard" | "tiers" | "triage"> {
   const config = loadConfigSync();
   const { settings, warnings } = smartSettings(config);
-  for (const w of warnings) hostLog(`config: ${w}`);
+  const key = warnings.join("\n");
+  if (key !== loggedWarnings) for (const w of warnings) hostLog(`config: ${w}`);
+  loggedWarnings = key;
   return { routing: settings.routing, planGuard: settings.planGuard, tiers: config.tiers, triage: settings.triage.mode };
-}
-
-/** A manager's model without an owner pick: its role's `roleModels` entry (a tier name or a pinned id), else the think tier. */
-function roleDefaultModel(rec: ManagerRecord, tiers: ModState["tiers"]): string {
-  const pick = loadConfigSync().roleModels[rec.agent];
-  if (!pick) return tiers.think;
-  return pick in tiers ? tiers[pick as Tier] : pick;
 }
 
 function loadSettings(): ManagersSettings {
@@ -167,7 +166,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
-  budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase, defaultModel: roleDefaultModel });
+  budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase,
+    defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec),
+  });
   budget.writeMod();
   // Triage (PLAN/15 §5.1) hooks `approvals.onPending`; settings are re-read per step, so `off` stops it at once.
   // Its verdict events go to subscribers only: the approval itself already notified the owner.
@@ -195,6 +196,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       void refreshInstalls();
     }, VAULT_COPY_INTERVAL_MS),
   ];
+  // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
+  // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({

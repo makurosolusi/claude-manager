@@ -8,6 +8,7 @@ import { CrashResumer } from "../src/host/crash.resume.ts";
 import { policyHandlers } from "../src/host/host.policy.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import { SWITCHING_MODE_MESSAGE, type ManagerRegistry } from "../src/host/manager.registry.ts";
+import { BY_HOST, WORKER_ASK_DENY, WORKER_QUESTION_DENY } from "../src/host/manager.permission.ts";
 import { bracketedPaste } from "../src/host/manager.terminal.ts";
 import { canResume, workersHandlers } from "../src/host/workers.control.ts";
 import { workersUnsafePath } from "../src/host/workers.registry.ts";
@@ -16,6 +17,7 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { applyPreset } from "../src/policy/policy.service.ts";
 import { MIN, T0, termSetup, type TermOpts } from "./manager.terminal.fixture.ts";
+import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Terminal-mode managers over a real registry: the fake TUI on a PTY, ledger lines written as the hook writes them.
@@ -134,14 +136,38 @@ describe("ledger", () => {
   test("a relay approval pending suppresses the notify one; resolveTerminal settles it as answered in the terminal", async () => {
     const s = setup();
     const m = await s.terminal();
-    const { approval, wait } = s.reg.relayApproval(m.id, { toolName: "AskUserQuestion", input: {}, agentId: "ag1" });
-    expect(s.events.find((e) => e.type === "approval")).toMatchObject({ managerId: m.id, approval: { id: approval.id, kind: "question", agentId: "ag1" } });
+    const { approval, wait } = s.reg.relayApproval(m.id, { toolName: "AskUserQuestion", input: {} });
+    expect(s.events.find((e) => e.type === "approval")).toMatchObject({ managerId: m.id, approval: { id: approval.id, kind: "question" } });
     s.ledger(m.id, { ev: "notify", kind: "permission_prompt" });
     expect(s.pending().map((a: Approval) => a.id)).toEqual([approval.id]);
     s.reg.resolveTerminal(approval.id);
     expect((await wait).behavior).toBe("deny");
     expect(s.events.at(-2)).toMatchObject({ type: "resolved", approvalId: approval.id, decision: "terminal", by: "terminal" });
     expect(s.rec(m.id).status).toBe("waiting");
+  });
+
+  test("relayed worker prompts get the chat-mode rule: denied when the manager can grant, else filed for the owner", async () => {
+    const snapshot = { ...snapshotFor("balanced"), escalate: true, delegate: { enabled: true, caps: ["shell" as const] } };
+    const s = setup({ snapshot });
+    const m = await s.terminal();
+    s.ledger(m.id, { ev: "subagent_start", agent_id: "ag1", agent_type: "coder" });
+    const shell = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" }, agentId: "ag1" });
+    expect(await shell.wait).toEqual({ behavior: "deny", message: WORKER_ASK_DENY });
+    expect(shell.approval).toMatchObject({ status: "denied", by: BY_HOST });
+    const question = s.reg.relayApproval(m.id, { toolName: "AskUserQuestion", input: {}, agentId: "ag1" });
+    expect(await question.wait).toEqual({ behavior: "deny", message: WORKER_QUESTION_DENY });
+    // web is outside the delegated scope: no grant clears it, so the owner sees it instead of the worker looping
+    const web = s.reg.relayApproval(m.id, { toolName: "WebFetch", input: { url: "https://example.test" }, agentId: "ag1" });
+    expect(s.pending().map((a: Approval) => a.id)).toEqual([web.approval.id]);
+    expect(s.rec(m.id).status).toBe("needs_you");
+  });
+
+  test("policy off: a relayed worker tool prompt passes through to the owner", async () => {
+    const s = setup();
+    const m = await s.terminal();
+    const { approval } = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" }, agentId: "ag1" });
+    expect(s.pending().map((a: Approval) => a.id)).toEqual([approval.id]);
+    expect(s.events.find((e) => e.type === "approval")).toMatchObject({ approval: { id: approval.id, agentId: "ag1" } });
   });
 });
 

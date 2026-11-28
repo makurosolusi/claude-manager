@@ -104,6 +104,29 @@ export abstract class RegistryCore {
       !l.workers.busy(this.now().getTime(), workerBusyMaxMs(this.d.settings));
   }
 
+  /**
+   * True when the manager has a live chat or terminal child and it is quiet (`isQuiet`; for a terminal: no turn, no
+   * pending approval, no busy ledger worker). False without a child.
+   */
+  quietChild(id: string): boolean {
+    const l = this.live.get(id);
+    if (l) return this.isQuiet(id, l);
+    const t = this.terms.get(id);
+    if (!t || t.working || this.pendingFor(id).length) return false;
+    const now = this.now().getTime();
+    const busyMs = workerBusyMaxMs(this.d.settings);
+    return !t.workers.cached().some((w) => (w.status === "running" || w.status === "stopping") && now - Date.parse(w.startedAt) < busyMs);
+  }
+
+  /** Stops the child with `reason` only if it is still quiet under the writer lock (a send that got the lock first wins). True when stopped. */
+  stopWhenQuiet(id: string, reason: ExitReason): Promise<boolean> {
+    return this.locks.withWriter(id, async () => {
+      if (!this.quietChild(id)) return false;
+      await this.stopLocked(id, reason);
+      return true;
+    });
+  }
+
   /** Takes a cap slot now (409 over `hostMaxManagers`, naming the oldest idle one); release it once the spawn is live or failed. */
   protected reserve(): () => void {
     const max = this.d.settings.hostMaxManagers;
@@ -147,7 +170,8 @@ export abstract class RegistryCore {
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
-    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d }));
+    const agentType = (agentId: string) => workers.list().find((w) => w.agentId === agentId)?.type;
+    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d, agentType }));
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
     this.persistNow(rec.id);

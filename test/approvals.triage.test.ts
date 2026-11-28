@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { OneshotError, type OneshotInput } from "../src/claude/claude.oneshot.ts";
-import type { TriageMode } from "../src/config/config.smart.ts";
+import { TRIAGE_AUTO_MIN_AGREEMENT, TRIAGE_AUTO_MIN_DECISIONS, type TriageMode } from "../src/config/config.smart.ts";
 import { renderAuditLine, type ApprovalAuditLine } from "../src/host/approvals.audit.ts";
 import { Approvals, type Approval } from "../src/host/approvals.ts";
 import { ApprovalTriager, TRIAGE_CACHE_MS, TRIAGE_MODEL, TRIAGE_TIMEOUT_MS, triageStats } from "../src/host/approvals.triage.ts";
@@ -17,7 +17,11 @@ const MARK = "ZQX-input-marker";
 type Reply = (inp: OneshotInput) => Promise<{ value: unknown; costUsd: number; model: string }> | { value: unknown; costUsd: number; model: string };
 const reply = (value: unknown, costUsd = 0.0003): Reply => () => ({ value, costUsd, model: TRIAGE_MODEL });
 
-function setup(mode: TriageMode, answer: Reply = reply(ALLOW), o: { cap?: number; snap?: PolicySnapshot } = {}) {
+// test-only: a shadow record that earns auto
+const EARNED = { decisions: TRIAGE_AUTO_MIN_DECISIONS, agreement: 1 };
+
+function setup(mode: TriageMode, answer: Reply = reply(ALLOW), o: { cap?: number; snap?: PolicySnapshot; stats?: typeof EARNED } = {}) {
+  const logs: string[] = [];
   const lines: ApprovalAuditLine[] = [];
   const events: HostEvent[] = [];
   const calls: OneshotInput[] = [];
@@ -29,13 +33,13 @@ function setup(mode: TriageMode, answer: Reply = reply(ALLOW), o: { cap?: number
   const triager = new ApprovalTriager({
     approvals, settings: () => settings, loadSnapshot: () => o.snap ?? snapshotFor("balanced"), onEvent: (e) => events.push(e),
     claudeBin: "claude", audit, now: () => new Date(clock.t), policyEnv: { HOME: ctx.home }, onSpend: (usd) => spent.push(usd),
-    call: async (inp) => (calls.push(inp), answer(inp)),
+    call: async (inp) => (calls.push(inp), answer(inp)), stats: () => o.stats ?? EARNED, log: (l) => void logs.push(l),
   });
   const file = (input: Record<string, unknown> = { command: "ls -la src", description: MARK }, toolName = "Bash", kind: Approval["kind"] = "tool") =>
     approvals.createApproval({ managerId: "m1", requestId: crypto.randomUUID(), tool: toolName, input, kind }, new Date(clock.t));
   const run = (a: Approval) => triager.run(a, ctx.project);
   const triageLines = () => lines.filter((l) => l.decision === "triage");
-  return { approvals, triager, settings, clock, lines, triageLines, events, calls, spent, file, run };
+  return { approvals, triager, settings, clock, lines, triageLines, events, calls, spent, file, run, logs };
 }
 
 /** A call the test finishes by hand. */
@@ -66,6 +70,25 @@ describe("modes", () => {
     expect(a.status).toBe("allowed");
     expect(a.by).toBe("triage");
     expect(() => s.approvals.answer(a.id, "loopback", "deny")).toThrow("already answered by triage");
+  });
+
+  test("auto without an earned shadow record acts as shadow and warns once per day", async () => {
+    const s = setup("auto", reply(ALLOW), { stats: { decisions: TRIAGE_AUTO_MIN_DECISIONS - 1, agreement: 1 } });
+    const a = s.file({ command: "ls a" });
+    const b = s.file({ command: "ls b" });
+    await s.run(a);
+    await s.run(b);
+    expect([a.status, b.status]).toEqual(["pending", "pending"]);
+    expect(a.triage?.verdict).toBe("allow"); // the verdict is still recorded, as in shadow
+    const warn = "warn: triage auto is set but not eligible; acting as shadow";
+    expect(s.logs).toEqual([warn]);
+    s.clock.t += 24 * 60 * 60_000;
+    await s.run(s.file({ command: "ls c" }));
+    expect(s.logs).toEqual([warn, warn]);
+    const low = setup("auto", reply(ALLOW), { stats: { decisions: TRIAGE_AUTO_MIN_DECISIONS, agreement: TRIAGE_AUTO_MIN_AGREEMENT - 0.01 } });
+    const c = low.file();
+    await low.run(c);
+    expect(c.status).toBe("pending");
   });
 
   test("auto leaves flags, ask and ineligible approvals to the human", async () => {
@@ -170,6 +193,13 @@ describe("runtime limits", () => {
     expect(s.calls.length).toBe(1);
     s.clock.t += TRIAGE_CACHE_MS;
     await s.run(s.file({ command: "ls", description: "a" }));
+    expect(s.calls.length).toBe(2);
+  });
+
+  test("the cache is per project: the same input in another cwd is asked again", async () => {
+    const s = setup("shadow");
+    await s.run(s.file({ command: "ls" }));
+    await s.triager.run(s.file({ command: "ls" }), ctx.outside);
     expect(s.calls.length).toBe(2);
   });
 
