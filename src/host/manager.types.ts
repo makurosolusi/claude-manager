@@ -89,11 +89,15 @@ export interface TermLive {
   queue: Uint8Array[];
   queued: number;
   holder: string | null;
-  /** A ledger `prompt` without its `stop` yet. */
+  /** When the holder took the keyboard or last typed (ms, the registry clock). */
+  holderAt: number;
+  /** A ledger `prompt` without its `stop` (or `idle_prompt`, or a quiet PTY) yet. */
   working: boolean;
   sent: boolean;
-  /** Ledger lines applied. */
-  ledgerAt: number;
+  /** A turn was kept in `rec.note` because the keyboard was held or an approval pending; sent on release or the next stop. */
+  held: boolean;
+  /** The pending note pasted into the hold queue; `rec.note` is cleared once that queue reaches the PTY. */
+  queuedNote: string | null;
   /** Last PTY output, accepted input or ledger line (ms, the registry clock). */
   activeAt: number;
   stopReason: ExitReason | null;
@@ -151,6 +155,8 @@ export interface ExitInfo {
   pendingApprovals: number;
   /** A user turn was written to the child. */
   sent: boolean;
+  /** Set for a terminal child: it has no init event, so a missing one says nothing about its startup. */
+  initSeen?: boolean;
 }
 
 /** Runs after a child exit, with the updated record. */

@@ -25,24 +25,47 @@ export abstract class RegistryDelivery extends TerminalChildren {
   /**
    * One turn: a pending note (crash, host restart or owner) goes once, ahead of `text`, then is cleared. `recover { note }`
    * sends the note itself as `text`, so it is not doubled. `text: null` = the note alone, or nothing. A terminal-mode
-   * manager gets it as a bracketed paste plus Enter.
+   * manager gets it as a bracketed paste plus Enter (`deliverTerminal`).
    */
   protected async deliver(id: string, uuid: string, text: string | null): Promise<void> {
     this.cancelResume(id);
     await this.locks.withWriter(id, async () => {
       const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
+      if (rec.mode === "terminal") return this.deliverTerminal(rec, text);
       const note = rec.note && rec.note !== text ? rec.note : null;
       const body = [note, text].filter((s): s is string => !!s).join("\n\n");
       if (!body) return;
-      if (rec.mode === "terminal") {
-        this.paste(rec, await this.ensureTerminal(rec), body);
-        delete rec.note;
-        return this.persist();
-      }
       const live = await this.ensureLive(rec);
       delete rec.note;
       this.sendLive(rec, live, body, uuid); // persists through the status change
     });
+  }
+
+  /**
+   * Under the lock. While a device holds the keyboard or an approval is open, the turn would be typed into someone's
+   * input or the dialog, so it is kept in `rec.note` (like a note) and sent on release or the next ledger `stop`. The
+   * note is cleared only once its paste reached the PTY (`noteFlushed`); a note already in the hold queue isn't repeated.
+   */
+  private async deliverTerminal(rec: ManagerRecord, text: string | null): Promise<void> {
+    if (!rec.note && !text) return;
+    const t = await this.ensureTerminal(rec);
+    if (this.typingBlocked(rec.id, t)) {
+      if (text && text !== rec.note) rec.note = appendNote(rec.note, text);
+      t.held = true;
+      return this.persist();
+    }
+    const note = rec.note && rec.note !== text && rec.note !== t.queuedNote ? rec.note : null;
+    const body = [note, text].filter((s): s is string => !!s).join("\n\n");
+    t.held = false;
+    if (!body) return;
+    this.paste(rec, t, body);
+    if (!note) return;
+    t.queuedNote = note;
+    if (t.ready) this.noteFlushed(rec, t);
+  }
+
+  protected flushHeld(id: string): void {
+    void this.deliver(id, crypto.randomUUID(), null).catch((err: unknown) => this.log(`manager ${id}: sending the held turn failed: ${msg(err)}`));
   }
 
   /** Drops a pending automatic resume (persisted `resumeAt`) and tells the resumer. */
@@ -86,7 +109,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     }
   }
 
-  /** One turn into the TUI as a bracketed paste plus Enter. 409 when the hold queue is full. */
+  /** One turn into the TUI as a sanitised bracketed paste plus Enter. 409 when the hold queue is full. */
   protected paste(rec: ManagerRecord, t: TermLive, text: string): void {
     if (!this.input(t, bracketedPaste(text))) throw new CliError(`manager ${rec.id}: its terminal isn't taking input yet; try again`, 1, "conflict");
     t.sent = true;

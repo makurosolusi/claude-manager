@@ -5,7 +5,7 @@ import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { reapOrphans } from "./crash.recovery.ts";
 import { writeOwned } from "./host.owned.ts";
-import { hostLog, loadState, saveStateDebounced } from "./host.state.ts";
+import { flushState, hostLog, loadState, saveStateDebounced } from "./host.state.ts";
 import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { WriterLocks } from "./host.writer.ts";
 import { bridgePermission } from "./manager.permission.ts";
@@ -139,6 +139,7 @@ export abstract class RegistryCore {
     child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d }));
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
+    this.persistNow(rec.id);
     return live;
   }
 
@@ -197,6 +198,12 @@ export abstract class RegistryCore {
 
   protected persist(): void {
     (this.d.save ?? saveStateDebounced)({ version: 1, managers: this.state.managers, pins: this.state.pins });
+  }
+
+  /** `persist`, then writes now: a new child's pid must be on disk before a host crash, so boot can reap the orphan. */
+  protected persistNow(id: string): void {
+    this.persist();
+    if (!this.d.save) this.guard(id, "saving state", flushState); // the debounced save retries on the next change
   }
 
   /** Runs a side job whose failure must not stop event fan-out or exit handling; logs it with the manager id. */

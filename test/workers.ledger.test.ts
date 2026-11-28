@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HandlerContext } from "../src/host/host.socket.ts";
-import { workersHandlers } from "../src/host/workers.control.ts";
-import { TerminalWorkers, termLedgerPath, type LedgerLine } from "../src/host/workers.ledger.ts";
+import { termLedgerPath } from "../src/host/term.paths.ts";
+import { STOP_NOT_CONFIRMED, STOPPING_TIMEOUT_MS, workersHandlers } from "../src/host/workers.control.ts";
+import { TerminalWorkers, type LedgerLine } from "../src/host/workers.ledger.ts";
 import { workersUnsafePath, type WorkersFile } from "../src/host/workers.unsafe.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -115,6 +116,45 @@ describe("TerminalWorkers", () => {
     expect(sent).toEqual([]);
     s.add(stop("ag1"));
     expect(s.w.find("ag1")).toMatchObject({ status: "stopped", by: "owner" });
+  });
+
+  test("reads from a byte offset: poll hands each line out once, list's reads included; cached() never reads", () => {
+    const s = setup();
+    s.add(start("ag1"), { ts: TS, ev: "prompt" });
+    expect(s.w.list().map((w) => w.taskId)).toEqual(["ag1"]); // read here, handed to the next poll
+    const stopLine = JSON.stringify({ ts: TS, ev: "stop" });
+    appendFileSync(s.ledger, stopLine.slice(0, 5));
+    expect(s.w.poll().map((l) => l.ev)).toEqual(["subagent_start", "prompt"]);
+    expect(s.w.poll()).toEqual([]); // a line still being written waits
+    appendFileSync(s.ledger, `${stopLine.slice(5)}\n`);
+    expect(s.w.poll().map((l) => l.ev)).toEqual(["stop"]);
+    // The bytes already read are never read again: blank them out (same size) and only the new line is seen.
+    writeFileSync(s.ledger, " ".repeat(readFileSync(s.ledger).byteLength));
+    s.add(start("ag2"));
+    expect(s.w.poll()).toEqual([start("ag2")]);
+    s.add(start("ag3"));
+    expect(s.w.cached().map((w) => w.taskId)).toEqual(["ag1", "ag2"]);
+    expect(s.w.list().map((w) => w.taskId)).toEqual(["ag1", "ag2", "ag3"]);
+  });
+
+  test("an unconfirmed stop retries once (rewrites the drain file), then goes back to running with a note", () => {
+    const s = setup();
+    const timers: (() => void)[] = [];
+    const delays: number[] = [];
+    const w = new TerminalWorkers({
+      managerId: MID, ledgerPath: s.ledger, transcriptOf: () => null, writeFile: (_id, f) => void s.files.push(f),
+      setTimer: (fn, ms) => (timers.push(fn), delays.push(ms)), clearTimer: () => undefined,
+    });
+    s.add(start("ag1"));
+    w.markControlled("ag1", "stopping", "owner");
+    const writes = s.files.length;
+    timers.shift()!(); // first expiry: retry
+    expect(s.files.slice(writes)).toEqual([null, { unsafe: [], drain: [{ id: "ag1", why: "stop" }] }]);
+    expect(w.find("ag1")?.status).toBe("stopping");
+    timers.shift()!(); // second: give up
+    expect(w.find("ag1")).toMatchObject({ status: "running", lastNote: STOP_NOT_CONFIRMED });
+    expect(s.files.at(-1)).toEqual({ unsafe: [] });
+    expect(delays).toEqual([STOPPING_TIMEOUT_MS, STOPPING_TIMEOUT_MS]);
   });
 
   test("rejects a manager id that is not a plain id", () => {

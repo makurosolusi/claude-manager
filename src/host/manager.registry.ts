@@ -17,6 +17,9 @@ export { NOTE_MAX_CHARS } from "./manager.delivery.ts";
 const MINUTE_MS = 60_000;
 /** Deny text for approvals pending when the owner switches a manager's mode. */
 export const SWITCHING_MODE_MESSAGE = "switching mode, ask again";
+/** `setMode` refusal while a turn or a worker runs, and the note a forced switch leaves. */
+export const MID_TURN_MESSAGE = "manager is working; switch anyway?";
+export const MODE_SWITCH_NOTE = "Switched mode mid-turn; check the last step.";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -84,15 +87,20 @@ export class ManagerRegistry extends RegistryDelivery {
   /**
    * Switches chat ↔ terminal under the lock: pending approvals are denied, a live child stops as `owner` (its stopped
    * workers carry on) and the new mode's child starts on the same session (`--resume` once a transcript exists). A
-   * suspended manager only flips. `by` is logged. 400 bad mode, 404, 409 cap or shutdown.
+   * suspended manager only flips. `by` is logged. Mid-turn (a turn or a worker running) it is 409 unless `force`, which
+   * leaves the manager a note to check its last step. 400 bad mode, 404, 409 mid-turn, cap or shutdown.
    */
-  async setMode(id: string, mode: ManagerRecord["mode"], by: string): Promise<ManagerRecord> {
+  async setMode(id: string, mode: ManagerRecord["mode"], by: string, force = false): Promise<ManagerRecord> {
     if (mode !== "chat" && mode !== "terminal") throw new CliError('mode must be "chat" or "terminal"');
     this.get(id);
     this.cancelResume(id);
     const rec = await this.locks.withWriter(id, async () => {
       const r = this.get(id);
       if (r.mode === mode) return r;
+      const midTurn = this.live.get(id)?.turnOpen || this.terms.get(id)?.working ||
+        this.workerList(id).some((w) => w.status === "running" || w.status === "stopping");
+      if (midTurn && !force) throw new CliError(MID_TURN_MESSAGE, 1, "conflict");
+      if (midTurn) r.note = appendNote(r.note, MODE_SWITCH_NOTE);
       for (const a of this.pendingFor(id)) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: SWITCHING_MODE_MESSAGE });
       const wasLive = this.live.has(id) || this.terms.has(id);
       await this.stopLocked(id, "owner");

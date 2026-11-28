@@ -1,96 +1,33 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendTermLine, type TermLine } from "../src/commands/hook.term.ts";
-import { MANAGERS_DEFAULTS, type ManagersSettings } from "../src/config/config.managers.ts";
+import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { loadConfig, type Config } from "../src/config/config.store.ts";
-import { Approvals, type Approval } from "../src/host/approvals.ts";
-import type { UiEvent } from "../src/host/chat.events.ts";
+import type { Approval } from "../src/host/approvals.ts";
 import { CrashResumer } from "../src/host/crash.resume.ts";
 import { policyHandlers } from "../src/host/host.policy.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
-import type { HostEvent, HostState } from "../src/host/host.types.ts";
-import { ManagerRegistry, SWITCHING_MODE_MESSAGE } from "../src/host/manager.registry.ts";
+import { SWITCHING_MODE_MESSAGE, type ManagerRegistry } from "../src/host/manager.registry.ts";
 import { bracketedPaste } from "../src/host/manager.terminal.ts";
-import { PtyProcess } from "../src/host/pty.process.ts";
 import { canResume, workersHandlers } from "../src/host/workers.control.ts";
 import { workersUnsafePath } from "../src/host/workers.registry.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { applyPreset } from "../src/policy/policy.service.ts";
+import { MIN, T0, termSetup, type TermOpts } from "./manager.terminal.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Terminal-mode managers over a real registry: the fake TUI on a PTY, ledger lines written as the hook writes them.
 
 const FAKE_CLAUDE = join(import.meta.dir, "fixtures", "fake-claude.ts");
-const FAKE_TUI = join(import.meta.dir, "fixtures", "fake-tui.ts");
-const T0 = Date.parse("2026-11-28T10:00:00Z"); // test-only
-const MIN = 60_000;
 const ctx = { conn: {}, push: () => undefined, onClose: () => undefined } as HandlerContext;
 const regs: ManagerRegistry[] = [];
 afterEach(async () => {
   await Promise.all(regs.splice(0).map((r) => r.stopAll()));
 });
 const home = useTempHome();
-
-interface Opts { settings?: Partial<ManagersSettings>; state?: HostState; find?: (id: string) => string | null }
-
-function setup(o: Opts = {}) {
-  const events: HostEvent[] = [];
-  const ptyCmds: string[][] = [];
-  const ptys: PtyProcess[] = [];
-  const clock = { t: T0 };
-  let out = "";
-  let writesBeforeOutput = 0;
-  let saved: HostState | null = null;
-  const approvals = new Approvals({ timeoutMin: 0, audit: () => null });
-  const reg = new ManagerRegistry({
-    claudeBin: ["bun", FAKE_CLAUDE], approvals, env: { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: "multi-turn" },
-    onEvent: (e) => events.push(e), now: () => new Date(clock.t), settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => null,
-    save: (st) => void (saved = structuredClone(st)), state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null),
-    ptySpawn: (cmd, opts) => {
-      ptyCmds.push(cmd);
-      const p = PtyProcess.spawn(["bun", FAKE_TUI], opts);
-      let seen = false;
-      p.onData((d) => ((seen = true), (out += new TextDecoder().decode(d))));
-      const write = p.write.bind(p);
-      p.write = (b) => ((writesBeforeOutput += seen ? 0 : 1), write(b));
-      ptys.push(p);
-      return p;
-    },
-  });
-  regs.push(reg);
-  const until = async <T>(get: () => T | undefined | false, what: string, ms = 5000): Promise<T> => {
-    for (const deadline = Date.now() + ms; ; await Bun.sleep(10)) {
-      const v = get();
-      if (v !== undefined && v !== false) return v;
-      if (Date.now() > deadline) throw new Error(`no ${what} within ${ms} ms; output ${JSON.stringify(out.slice(-300))}`);
-    }
-  };
-  /** Everything the fake TUI received, decoded from its `IN <hex>` echoes. */
-  const typed = () => Buffer.from([...out.matchAll(/IN ([0-9a-f]+)/g)].map((m) => m[1]).join(""), "hex").toString();
-  const dir = join(home.home, "proj");
-  mkdirSync(dir, { recursive: true });
-  /** A chat manager switched to terminal, its TUI painted. */
-  const terminal = async () => {
-    const m = await reg.start({ cwd: realpathSync(dir) });
-    await reg.setMode(m.id, "terminal", "dev1");
-    await until(() => out.includes("SIZE"), "first frame");
-    return m;
-  };
-  const ledger = (id: string, ...lines: Omit<TermLine, "ts">[]) => {
-    for (const l of lines) appendTermLine(id, { ts: new Date(clock.t).toISOString(), ...l });
-    reg.ledgerTick();
-  };
-  const rec = (id: string) => reg.list().find((m) => m.id === id)!;
-  const pending = () => approvals.pending();
-  const evs = () => events.flatMap((e) => (e.type === "ev" ? [e.ev as UiEvent] : []));
-  return {
-    reg, events, ptyCmds, ptys, clock, approvals, until, typed, terminal, ledger, rec, pending, evs, dir,
-    saved: () => saved, writesBeforeOutput: () => writesBeforeOutput,
-  };
-}
+const setup = (o: TermOpts = {}) => termSetup(regs, home.home, o);
 
 describe("terminal children", () => {
   test("spawn: interactive argv with --permission-mode default and the relay, host session env; input held until the first frame", async () => {
@@ -268,8 +205,8 @@ describe("reap and crash", () => {
     const s = setup();
     const m = await s.terminal();
     const t = s.reg.terminal(m.id)!;
-    t.take("dev1", true);
     s.clock.t = T0 + (MANAGERS_DEFAULTS.hostIdleSuspendMin + 1) * MIN;
+    t.take("dev1", true); // a fresh holder keeps a quiet child up
     expect(await s.reg.reapTick()).toEqual([]);
     t.take("dev1", false);
     s.ledger(m.id, { ev: "prompt" });

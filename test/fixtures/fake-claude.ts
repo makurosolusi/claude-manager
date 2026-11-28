@@ -8,7 +8,7 @@
 //   {"__cue":"wait_control_response","request_id":"p1","expect":"allow"}
 //                                                             wait for our control_response; exit 2 if behavior != expect
 //   {"__cue":"exit","code":1,"stderr":"..."}                  write stderr and exit
-// Placeholders {{SESSION_ID}} (from --session-id / --resume), {{USER_UUID}}, {{REQUEST_ID}} are substituted.
+// Placeholders {{SESSION_ID}} (from --session-id / --resume), {{USER_UUID}}, {{REQUEST_ID}}, {{TASK_ID}} (a stop_task's) are substituted.
 // Env: FAKE_CLAUDE_FIXTURE = fixture name or path (required); FAKE_CLAUDE_CRASH_AFTER = N exits 1 after N printed lines.
 // Stdin EOF while waiting for a user turn (idle) exits 0; EOF while waiting on anything else exits 1.
 import { existsSync, readFileSync } from "node:fs";
@@ -75,7 +75,7 @@ async function take(pred: (m: Msg) => boolean, idle: boolean): Promise<Msg> {
   }
 }
 
-const fill = (s: string) => s.replace(/\{\{(SESSION_ID|USER_UUID|REQUEST_ID)\}\}/g, (_, k: string) => vars[k] ?? "");
+const fill = (s: string) => s.replace(/\{\{(SESSION_ID|USER_UUID|REQUEST_ID|TASK_ID)\}\}/g, (_, k: string) => vars[k] ?? "");
 
 let printed = 0;
 for (const raw of readFileSync(path, "utf8").split("\n")) {
@@ -97,6 +97,7 @@ for (const raw of readFileSync(path, "utf8").split("\n")) {
     case "wait_control_request": {
       const m = await take((m) => m.type === "control_request" && (!line.subtype || m.request?.subtype === line.subtype), false);
       vars.REQUEST_ID = String(m.request_id ?? "");
+      vars.TASK_ID = String(m.request?.task_id ?? ""); // stop_task: lets the fixture confirm with a task event
       break;
     }
     case "wait_control_response": {

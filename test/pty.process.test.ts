@@ -2,15 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { ptyArgv } from "../src/host/pty.argv.ts";
-import { PTY_SCROLLBACK_BYTES, PtyProcess, stripAnsi, type PtyStopTimeouts } from "../src/host/pty.process.ts";
+import { markerText, PTY_SCROLLBACK_BYTES, PtyProcess, stripAnsi, type PtyStopTimeouts } from "../src/host/pty.process.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-tui.ts");
 const SID = "11111111-2222-4333-8444-555555555555"; // test-only
 const dec = new TextDecoder();
 
 /** Spawns `cmd` (default: the fake TUI) on a PTY and collects its output as text. */
-function start(env: Record<string, string> = {}, cmd = ["bun", FAKE], stopTimeouts?: Partial<PtyStopTimeouts>) {
-  const p = PtyProcess.spawn(cmd, { cwd: import.meta.dir, env: { PATH: process.env.PATH ?? "", ...env }, cols: 100, rows: 30, stopTimeouts });
+function start(env: Record<string, string> = {}, cmd = ["bun", FAKE], stopTimeouts?: Partial<PtyStopTimeouts>, markerWindowMs?: number) {
+  const p = PtyProcess.spawn(cmd, { cwd: import.meta.dir, env: { PATH: process.env.PATH ?? "", ...env }, cols: 100, rows: 30, stopTimeouts, markerWindowMs });
   let text = "";
   p.onData((d) => (text += dec.decode(d, { stream: true })));
   const until = async (re: RegExp, ms = 5000): Promise<RegExpMatchArray> => {
@@ -32,16 +32,6 @@ describe.skipIf(process.platform === "win32")("PtyProcess", () => {
     p.resize(120, 40);
     await until(/SIZE 120 40/);
     expect(p.snapshot()).toMatchObject({ cols: 120, rows: 40 });
-    await p.stop();
-  });
-
-  test("forceRedraw produces a fresh SIZE line at the same size", async () => {
-    const { p, until, text } = start();
-    await until(/SIZE 100 30/);
-    const before = text().length;
-    p.forceRedraw();
-    await until(/SIZE 99 30[\s\S]*SIZE 100 30/);
-    expect(text().slice(before)).toContain("SIZE 100 30");
     await p.stop();
   });
 
@@ -106,6 +96,16 @@ describe.skipIf(process.platform === "win32")("PtyProcess", () => {
     expect(exit.stderrTail).toContain("No conversation found with session ID: x");
   });
 
+  test("a marker in later screen text is the conversation (exit code decides); as the last line it still counts", async () => {
+    const late = (after: string) => `console.log("frame"); setTimeout(() => { console.log("No conversation found with session ID: q"); ${after} process.exit(1); }, 200)`;
+    const quoted = start({}, ["bun", "-e", late('console.log("more");')], undefined, 50);
+    expect(await quoted.p.exited).toMatchObject({ code: 1, reason: "crash" });
+    const last = start({}, ["bun", "-e", late("")], undefined, 50);
+    expect((await last.p.exited).reason).toBe("missing-transcript");
+    const early = start({}, ["bun", "-e", late('console.log("more");')]); // inside the default window
+    expect((await early.p.exited).reason).toBe("missing-transcript");
+  });
+
   test("1 MiB of input arrives without loss through the drain queue", async () => {
     const n = 1024 * 1024;
     const buf = new Uint8Array(n);
@@ -117,7 +117,6 @@ describe.skipIf(process.platform === "win32")("PtyProcess", () => {
     const m = await until(/GOT (\d+) (\d+)/, 15_000);
     expect(Number(m[1])).toBe(n);
     expect(Number(m[2])).toBe(sum);
-    expect(p.lastOutputAt).toBeGreaterThan(0);
     process.kill(p.pid, "SIGKILL");
     await p.exited;
   }, 20_000);
@@ -126,6 +125,11 @@ describe.skipIf(process.platform === "win32")("PtyProcess", () => {
 describe("stripAnsi", () => {
   test("removes CSI, OSC and control bytes", () => {
     expect(stripAnsi("\x1b]0;title\x07\x1b[1mHi\x1b[0m\x07!")).toBe(" Hi !");
+  });
+
+  test("markerText = the early output plus the last non-blank line", () => {
+    expect(markerText("boot", "a\nb  \n\n  \n")).toBe("boot\nb");
+    expect(markerText("", "")).toBe("\n");
   });
 });
 

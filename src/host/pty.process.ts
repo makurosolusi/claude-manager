@@ -13,8 +13,11 @@ export const PTY_WRITE_CHUNK_BYTES = 64 * 1024;
 export const PTY_EXIT_TAIL_CHARS = 8192;
 /** How long the exit report waits for PTY EOF once the child is gone (a grandchild may hold the PTY open). */
 export const PTY_DRAIN_AFTER_EXIT_MS = 1_000;
-/** Pause between the two resizes of `forceRedraw`, so the child sees two SIGWINCHes instead of one coalesced one. */
-export const FORCE_REDRAW_GAP_MS = 50;
+/**
+ * The resume-refusal markers (missing transcript, background session) count only in the first output chunk, in output
+ * within this long of the spawn, or as the last non-blank line: later screen text is the conversation, which may quote them.
+ */
+export const RESUME_MARKER_WINDOW_MS = 5_000;
 /** Stop sequence (spike S4): Ctrl-C, pause, Ctrl-C (TUI exits 0 in about 1.3 s), then SIGTERM, then SIGKILL the group. */
 export const STOP_CTRL_C_GAP_MS = 200;
 export const STOP_SIGTERM_AFTER_MS = 3_000;
@@ -35,7 +38,12 @@ export interface PtySpawnOptions {
   rows: number;
   /** Test hook: shorter stop waits. */
   stopTimeouts?: Partial<PtyStopTimeouts>;
+  /** Test hook: replaces `RESUME_MARKER_WINDOW_MS`. */
+  markerWindowMs?: number;
 }
+
+/** The text the exit markers are looked for in: the early output plus the last non-blank line of the tail. Pure. */
+export const markerText = (early: string, tail: string) => `${early}\n${tail.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? ""}`;
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -81,9 +89,12 @@ class ByteRing {
 export class PtyProcess {
   /** Resolves once the child exited and the PTY reached EOF (or `PTY_DRAIN_AFTER_EXIT_MS` passed). */
   readonly exited: Promise<Exit>;
-  /** `Date.now()` of the last output byte, or of the spawn. */
-  lastOutputAt = Date.now();
   private readonly proc: Subprocess;
+  private readonly spawnedAt = Date.now();
+  private readonly markerWindowMs: number;
+  private readonly earlyDec = new TextDecoder();
+  private early = ""; // output of the marker window, capped
+  private chunks = 0;
   private readonly term: Terminal;
   private readonly t: PtyStopTimeouts;
   private readonly ring = new ByteRing(PTY_SCROLLBACK_BYTES);
@@ -102,6 +113,7 @@ export class PtyProcess {
   private constructor(cmd: string[], opts: PtySpawnOptions) {
     this.cols = opts.cols;
     this.rows = opts.rows;
+    this.markerWindowMs = opts.markerWindowMs ?? RESUME_MARKER_WINDOW_MS;
     this.t = { ctrlCGapMs: STOP_CTRL_C_GAP_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS, ...opts.stopTimeouts };
     let eof!: () => void;
     const ptyEof = new Promise<void>((r) => (eof = r));
@@ -131,7 +143,7 @@ export class PtyProcess {
       const exit: Exit = {
         code: proc.exitCode,
         signal: sig == null ? null : String(sig),
-        reason: classifyExit(proc.exitCode, tail, { stopping: this.stopping, interruptSignalled: false }),
+        reason: classifyExit(proc.exitCode, markerText(stripAnsi(this.early), tail), { stopping: this.stopping, interruptSignalled: false }),
         stderrTail: tail,
       };
       this.result = exit;
@@ -177,13 +189,6 @@ export class PtyProcess {
     if (!this.term.closed) this.term.resize(cols, rows);
   }
 
-  /** Makes the TUI repaint: a same-size resize emits nothing (spike S2), so shrink by one column and restore. */
-  forceRedraw(): void {
-    if (this.term.closed) return;
-    this.term.resize(this.cols > 1 ? this.cols - 1 : this.cols + 1, this.rows);
-    setTimeout(() => this.term.closed || this.term.resize(this.cols, this.rows), FORCE_REDRAW_GAP_MS);
-  }
-
   /** Raw scrollback (newest `PTY_SCROLLBACK_BYTES`) and the current size, for a late viewer. */
   snapshot(): { data: Uint8Array; cols: number; rows: number } {
     return { data: this.ring.concat(), cols: this.cols, rows: this.rows };
@@ -216,7 +221,9 @@ export class PtyProcess {
   }
 
   private onOutput(d: Uint8Array): void {
-    this.lastOutputAt = Date.now();
+    if ((this.chunks++ === 0 || Date.now() - this.spawnedAt < this.markerWindowMs) && this.early.length < PTY_EXIT_TAIL_CHARS) {
+      this.early = (this.early + this.earlyDec.decode(d, { stream: true })).slice(0, PTY_EXIT_TAIL_CHARS);
+    }
     this.ring.push(d);
     emit(this.dataCbs, d);
   }

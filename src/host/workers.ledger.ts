@@ -1,14 +1,16 @@
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { findTranscript } from "../managers/transcript.read.ts";
-import { hostDir } from "./host.paths.ts";
+import { termLedgerPath } from "./term.paths.ts";
 import { WORKER_PROMPT_MAX_BYTES, capBytes } from "./workers.carry.ts";
+import { STOP_NOT_CONFIRMED, StopTimeouts } from "./workers.control.ts";
 import type { WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WorkersFileSync, writeUnsafeFile, type WorkersFile } from "./workers.unsafe.ts";
 
 // The workers of a terminal-mode manager, from the hook ledger `hostDir()/term/<managerId>.jsonl` (written by
 // `src/commands/hook*.ts`). Same surface as the chat `WorkerRegistry`. The host can't reach a TUI's control channel, so
-// a stop or pause lists the worker in the drain file and the hook stops it; it stays `stopping` until its SubagentStop.
+// a stop or pause lists the worker in the drain file and the hook stops it; it stays `stopping` until its SubagentStop
+// (or, unconfirmed, until the same timeout as chat mode puts it back to running).
 
 /** One ledger line. */
 export interface LedgerLine {
@@ -20,7 +22,8 @@ export interface LedgerLine {
   kind?: string;
 }
 
-export const termLedgerPath = (managerId: string) => join(hostDir(), "term", `${managerId}.jsonl`);
+/** A ledger line's time in ms (0 when unparseable). */
+export const ledgerTime = (l: LedgerLine) => (typeof l.ts === "number" ? l.ts : Date.parse(l.ts) || 0);
 
 const SAFE_ID = /^[\w-]+$/;
 const LIVE = new Set<WorkerStatus>(["running", "stopping"]);
@@ -68,7 +71,7 @@ export function firstUserText(path: string): string | null {
 
 interface Rec {
   agentId: string; type: string; startedAt: string; status: WorkerStatus; by: WorkerView["by"];
-  stopTo: "stopped" | "paused" | null; transcript: string | null;
+  stopTo: "stopped" | "paused" | null; transcript: string | null; lastNote: string | null;
 }
 
 export interface TerminalWorkersOptions {
@@ -81,25 +84,46 @@ export interface TerminalWorkersOptions {
   writeFile?: (managerId: string, file: WorkersFile | null) => void;
   /** Where a malformed ledger line is logged; default silent. */
   log?: (line: string) => void;
+  /** The `stopping` timeout's timers (tests; default `setTimeout`/`clearTimeout`). */
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
 }
 
-/** One per terminal-mode manager. Reads the ledger on each call. */
+/** One per terminal-mode manager. Each read takes only the ledger bytes after the last complete line it applied. */
 export class TerminalWorkers {
   private readonly recs = new Map<string, Rec>(); // by agent id, oldest first
   private readonly o: Required<TerminalWorkersOptions>;
   private readonly transcriptOf: (agentId: string) => string | null;
   private readonly file: WorkersFileSync;
-  private applied = 0; // ledger lines applied
+  private readonly timeouts: StopTimeouts;
+  private offset = 0; // ledger bytes applied (always at a line end)
+  private unseen: LedgerLine[] = []; // lines read but not yet handed to `poll`
 
   constructor(o: TerminalWorkersOptions) {
     if (!SAFE_ID.test(o.managerId)) throw new Error(`terminal workers: invalid manager id ${JSON.stringify(o.managerId)}`);
-    this.o = { ledgerPath: termLedgerPath(o.managerId), transcriptOf: findTranscript, writeFile: writeUnsafeFile, log: () => {}, ...o };
+    this.o = {
+      ledgerPath: termLedgerPath(o.managerId), transcriptOf: findTranscript, writeFile: writeUnsafeFile, log: () => {},
+      setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), ...o,
+    };
     this.transcriptOf = subagentTranscripts(this.o.transcriptOf, o.managerId);
     this.file = new WorkersFileSync(o.managerId, this.o.writeFile);
+    // A retry rewrites the drain file (the hook's only channel), in case it was lost.
+    this.timeouts = new StopTimeouts({ ...this.o, retryStop: async () => (this.file.remove(), this.sync()) });
+  }
+
+  /** One ledger read: applies the worker lines and returns every line new since the last `poll` (the registry's tick). */
+  poll(): LedgerLine[] {
+    this.refresh();
+    return this.unseen.splice(0);
   }
 
   list(): WorkerView[] {
     this.refresh();
+    return this.cached();
+  }
+
+  /** The workers as of the last read, without reading the ledger. */
+  cached(): WorkerView[] {
     return [...this.recs.values()].map((r) => this.view(r));
   }
 
@@ -121,38 +145,61 @@ export class TerminalWorkers {
   markControlled(id: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner", stopTo: "stopped" | "paused" = "stopped"): boolean {
     const r = (this.refresh(), this.recs.get(id));
     if (!r) return false;
-    Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null });
+    Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, lastNote: null });
+    this.timeouts.disarm(id);
+    const giveUp = () => {
+      Object.assign(r, { status: "running", stopTo: null, lastNote: STOP_NOT_CONFIRMED });
+      this.sync();
+    };
+    if (status === "stopping") this.timeouts.arm(id, () => id, () => r.status === "stopping", giveUp);
     this.sync();
     return true;
   }
 
-  /** Removes the drain file. */
+  /** Clears the `stopping` timers and removes the drain file. */
   dispose(): void {
+    this.timeouts.clear();
     this.file.remove();
   }
 
-  // ponytail: re-reads the whole ledger per call; read from a byte offset if ledgers grow large.
   private refresh(): void {
-    let text: string;
-    try {
-      text = readFileSync(this.o.ledgerPath, "utf8");
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw new Error(`read terminal ledger ${this.o.ledgerPath}: ${msg(err)}`, { cause: err });
-    }
-    const lines = text.split("\n").slice(0, -1); // the last piece is empty or a line still being written
-    for (; this.applied < lines.length; this.applied++) {
-      const line = lines[this.applied]!;
+    for (const line of this.readNew()) {
       let l: LedgerLine;
       try {
         l = JSON.parse(line) as LedgerLine;
       } catch (err) {
-        this.o.log(`terminal ledger ${this.o.ledgerPath} line ${this.applied + 1} skipped: ${msg(err)}`);
+        this.o.log(`terminal ledger ${this.o.ledgerPath} line skipped: ${msg(err)}`);
         continue;
       }
       this.apply(l);
+      this.unseen.push(l);
     }
     this.sync();
+  }
+
+  /** The complete lines after `offset`; a line still being written waits for the next read. */
+  private readNew(): string[] {
+    let fd: number;
+    try {
+      fd = openSync(this.o.ledgerPath, "r");
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw new Error(`read terminal ledger ${this.o.ledgerPath}: ${msg(err)}`, { cause: err });
+    }
+    try {
+      const size = fstatSync(fd).size;
+      if (size <= this.offset) return [];
+      const buf = Buffer.alloc(size - this.offset);
+      const n = readSync(fd, buf, 0, buf.length, this.offset);
+      const end = buf.subarray(0, n).lastIndexOf(0x0a);
+      if (end < 0) return [];
+      this.offset += end + 1;
+      return buf.subarray(0, end).toString("utf8").split("\n");
+    } catch (err) {
+      throw new Error(`read terminal ledger ${this.o.ledgerPath}: ${msg(err)}`, { cause: err });
+    } finally {
+      closeSync(fd);
+    }
   }
 
   private apply(l: LedgerLine): void {
@@ -161,15 +208,16 @@ export class TerminalWorkers {
     const r = this.recs.get(id);
     if (l.ev === "subagent_start") {
       // A start of a known, ended worker is its revival (SendMessage): running again.
-      if (r && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null });
+      if (r && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null });
       if (!r) {
-        const startedAt = new Date(typeof l.ts === "number" ? l.ts : Date.parse(l.ts) || 0).toISOString();
-        this.recs.set(id, { agentId: id, type: l.agent_type || "general-purpose", startedAt, status: "running", by: null, stopTo: null, transcript: null });
+        const startedAt = new Date(ledgerTime(l)).toISOString();
+        this.recs.set(id, { agentId: id, type: l.agent_type || "general-purpose", startedAt, status: "running", by: null, stopTo: null, transcript: null, lastNote: null });
       }
     } else if (l.ev === "subagent_stop") {
       // An internal agent's stop has an empty agent_type and no start (spike S6): ignored.
       if (!r || l.agent_type === "") return;
       if (typeof l.transcript === "string" && l.transcript) r.transcript = l.transcript;
+      this.timeouts.disarm(id);
       if (r.status === "stopping") Object.assign(r, { status: r.stopTo ?? "stopped", stopTo: null });
       else if (r.status === "running") r.status = "completed";
     }
@@ -179,7 +227,7 @@ export class TerminalWorkers {
     const transcriptPath = r.transcript && existsSync(r.transcript) ? r.transcript : this.transcriptOf(r.agentId);
     return {
       taskId: r.agentId, agentId: r.agentId, type: r.type, description: "", status: r.status, by: r.by, startedAt: r.startedAt,
-      lastTool: null, unsafe: false, transcriptPath,
+      lastTool: null, unsafe: false, transcriptPath, ...(r.lastNote ? { lastNote: r.lastNote } : {}),
     };
   }
 

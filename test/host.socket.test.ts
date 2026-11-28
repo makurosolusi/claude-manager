@@ -120,16 +120,19 @@ describe("serveHost", () => {
     expect(c.lines[0]).toMatchObject({ type: "reply", ok: false, status: 413 });
   });
 
-  test("a CliError with exit code 501 or 412 keeps that status; other conflicts map to 409", async () => {
+  test("a CliError with exit code 501, 412 or 429 keeps that status; other conflicts map to 409", async () => {
     const c = await raw(serve({
       ping,
       "workers.control": () => { throw new CliError("no live child", 501, "conflict"); },
       "workers.list": () => { throw new CliError("stale", 412, "conflict"); },
       list: () => { throw new CliError("busy", 1, "conflict"); },
+      status: () => { throw new CliError("too many", 429, "conflict"); },
     }));
-    c.sock.write('{"id":"1","verb":"workers.control","args":{}}\n{"id":"2","verb":"workers.list","args":{}}\n{"id":"3","verb":"list"}\n');
-    expect(await c.until(() => c.lines.length >= 3)).toBe(true);
-    expect(c.lines).toMatchObject([{ id: "1", ok: false, status: 501 }, { id: "2", ok: false, status: 412 }, { id: "3", ok: false, status: 409 }]);
+    c.sock.write('{"id":"1","verb":"workers.control","args":{}}\n{"id":"2","verb":"workers.list","args":{}}\n{"id":"3","verb":"list"}\n{"id":"4","verb":"status"}\n');
+    expect(await c.until(() => c.lines.length >= 4)).toBe(true);
+    expect(c.lines).toMatchObject([
+      { id: "1", ok: false, status: 501 }, { id: "2", ok: false, status: 412 }, { id: "3", ok: false, status: 409 }, { id: "4", ok: false, status: 429 },
+    ]);
     c.sock.end();
   });
 
@@ -182,7 +185,9 @@ describe("hostCall timeouts", () => {
     expect(HOST_VERB_TIMEOUT_MS).toEqual({
       stop: 20_000, forget: 20_000, continue: 10_000, start: 10_000, recover: 10_000, send: 15_000, "workers.control": 25_000,
       "approval.request": (MANAGERS_RANGES.approvalTimeoutMin[1] + 1) * 60_000,
+      mode: 30_000, "term.keyboard": 10_000, // mode = stop the old child + spawn the new one
     });
+    expect(HOST_VERB_TIMEOUT_MS.mode!).toBeGreaterThanOrEqual(HOST_VERB_TIMEOUT_MS.stop! + HOST_VERB_TIMEOUT_MS.start!);
     // The PTY hook passes its own timeout; any other caller must outlast the host's longest approval timeout.
     expect(HOST_VERB_TIMEOUT_MS["approval.request"]!).toBeGreaterThanOrEqual(relayTimeoutMs(MANAGERS_RANGES.approvalTimeoutMin[1]));
     // A worker stop waits for the stop_task ack, then the fallback TaskStop turn (a send): never reported as "host down" first.
