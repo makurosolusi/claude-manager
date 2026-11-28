@@ -3,21 +3,25 @@ import type { Server, WebSocketHandler } from "bun";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { hostOf, requestInfo } from "./access.guard.ts";
 import { deviceOf, listDevices, onRevoke } from "./devices.store.ts";
-import { createFeeds, type FeedOptions, type Ws, type WsData } from "./managers.hub.ts";
-import { WS_CLOSE, type ClientFrame } from "./managers.types.ts";
+import { hostSubscribe } from "../host/host.client.ts";
+import { createFeeds, type FeedOptions } from "./managers.hub.ts";
+import { createTerms, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
+import { TERM_FRAMES, WS_CLOSE, type ClientFrame, type TermFrame } from "./managers.types.ts";
 import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 
-export { MAX_BUFFERED_BYTES, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS, type WsData } from "./managers.hub.ts";
+export { MAX_BUFFERED_BYTES, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS } from "./managers.hub.ts";
+export type { WsData } from "./managers.term.ts";
 
-// GET /api/managers/ws (PLAN/10 §12): hello → sub/unsub; the per-manager host feeds live in managers.hub.ts.
-// Closes: 4401 no valid hello in time, 4403 device revoked, 4408 send buffer over the cap.
+// GET /api/managers/ws (PLAN/10 §12): hello → sub/unsub; the per-manager host feeds live in managers.hub.ts, the
+// terminal ones (tsub/tunsub/tin/tresize/tkey) in managers.term.ts.
+// Closes: 4401 no valid hello in time, 4403 device revoked, 4408 send buffer over the cap (pty frames count too).
 
 export const HELLO_TIMEOUT_MS = 5000;
 /** How often devices.json is re-read so a CLI revoke (another process) closes sockets within ~1 s. */
 export const REVOKE_CHECK_MS = 1000;
 const HTTP = { badRequest: 400, unauthorized: 401, forbidden: 403 } as const;
 
-export interface HubOptions extends FeedOptions {
+export interface HubOptions extends FeedOptions, Omit<TermOptions, "resubscribeMs" | "resubscribeMaxMs"> {
   helloTimeoutMs?: number;
   revokeCheckMs?: number;
 }
@@ -43,9 +47,12 @@ function parse(raw: string | Buffer): ClientFrame | null {
 /** The WebSocket hub: `upgrade` for the fetch handler, `websocket` for Bun.serve, `clients()` for the connected socket count. */
 export function createManagersHub(session: WriteSession, port: number, opts: HubOptions = {}) {
   const helloTimeoutMs = opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS;
-  const feeds = createFeeds(opts);
-  const { send } = feeds;
   const sockets = new Set<Ws>();
+  const subscribe = opts.subscribe ?? hostSubscribe;
+  // The registry sends `pty.keyboard` on the chat stream too; both streams go through terms.keyboard, once per socket.
+  const feeds = createFeeds({ ...opts, subscribe: (id, onEvent, o) => subscribe(id, (ev) => (ev.type === "pty.keyboard" ? terms.keyboard(ev) : onEvent(ev)), o) });
+  const { send } = feeds;
+  const terms = createTerms(send, session.readOnly || session.token === null, sockets, opts);
 
   const offRevoke = onRevoke((deviceId) => {
     for (const ws of sockets) {
@@ -73,8 +80,10 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     const origin = req.headers.get("origin");
     if (!origin || !origins.has(origin)) return fail(HTTP.forbidden, "forbidden origin");
     const device = deviceOf(req);
-    if (!requestInfo(req).loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
-    const data: WsData = { deviceId: device?.id ?? null, hello: false, subs: new Set(), helloTimer: null };
+    const { loopback } = requestInfo(req);
+    if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
+    const by = loopback ? "loopback" : device!.id;
+    const data: WsData = { deviceId: device?.id ?? null, by, hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 
@@ -89,11 +98,12 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         if (frame?.type !== "hello" || !tokenOk(frame.token, session.token)) return ws.close(WS_CLOSE.badHello, "invalid hello");
         ws.data.hello = true;
         clearTimeout(ws.data.helloTimer!);
-        return send(ws, { type: "ready" });
+        return send(ws, { type: "ready", you: ws.data.by });
       }
       if (!frame) return send(ws, { type: "error", error: "frames must be JSON objects with a type" });
       if (frame.type === "ping") return send(ws, { type: "pong" });
       if (frame.type === "hello") return;
+      if ((TERM_FRAMES as readonly string[]).includes(frame.type)) return void terms.handle(ws, frame as TermFrame);
       if (!isSafeSessionId(frame.id)) return send(ws, { type: "error", error: `${frame.type}: id must be a manager id` });
       if (frame.type === "sub" || frame.type === "subscribe") return ws.data.subs.has(frame.id) ? undefined : feeds.join(frame.id, ws);
       if (frame.type === "unsub" || frame.type === "unsubscribe") return feeds.leave(frame.id, ws);
@@ -103,6 +113,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       sockets.delete(ws);
       if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer);
       for (const id of [...ws.data.subs]) feeds.leave(id, ws);
+      terms.leaveAll(ws);
     },
   };
 
@@ -114,6 +125,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       offRevoke();
       clearInterval(revokeTimer);
       feeds.stop();
+      terms.stop();
     },
   };
 }

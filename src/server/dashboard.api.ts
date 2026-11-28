@@ -7,6 +7,7 @@ import { filter, HTTP, HttpError, pageQuery } from "./dashboard.params.ts";
 import type { ApiError, DashboardMeta, LiveSession, Overview } from "./dashboard.types.ts";
 import { sessionGroupsResponse, sessionsResponse } from "./sessions.api.ts";
 import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
+import { XTERM_PATH, xtermResponse } from "./assets.xterm.ts";
 import { API_MODULES, isWriteRoute } from "./api.routes.ts";
 import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 import { routeSessionDetail } from "./session.detail.api.ts";
@@ -99,7 +100,8 @@ function guard(req: Request, url: URL, port: number, hosts?: readonly string[]):
 export function handleApi(req: Request, db: Database, port = DEFAULT_DASHBOARD_PORT, meta: MetaProvider = NO_META, hosts?: readonly string[]): Response | undefined {
   const url = new URL(req.url);
   if (FAVICON_PATHS.includes(url.pathname)) return faviconResponse();
-  if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return undefined;
+  if (url.pathname === XTERM_PATH) return guard(req, url, port, hosts) ?? xtermResponse(); // a library file: no device gate, Host check only
+  if (url.pathname !== "/api" &&!url.pathname.startsWith("/api/")) return undefined;
   const denied = guard(req, url, port, hosts);
   if (denied) return denied;
   try {

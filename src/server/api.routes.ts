@@ -6,6 +6,7 @@ import { brainModule } from "./brain.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { isMachinePath, routeMachineRead, routeMachineWrite } from "./machine.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
+import { modeModule } from "./managers.mode.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { policyRequestsModule } from "./policy.requests.api.ts";
 import { policySuggestModule } from "./policy.suggest.api.ts";
@@ -52,6 +53,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
+  modeModule, // same: /api/managers/:id/mode
   { matches: isManagersPath, isWrite: isManagersWriteRoute, read: routeManagersRead, write: routeManagersWrite },
   { matches: isApprovalsPath, isWrite: isApprovalsWriteRoute, read: routeApprovalsRead, write: routeApprovalsWrite },
 ] satisfies ApiModule[]).map(hostDownOk);
