@@ -1,0 +1,163 @@
+import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { claudeDir } from "../app.paths.ts";
+import { loadConfigSync } from "../config/config.store.ts";
+
+/** Bytes read per backwards step; a page never needs the whole file in memory. */
+export const CHUNK_BYTES = 64 * 1024;
+export const MAX_PAGE_LIMIT = 50;
+export const DEFAULT_PAGE_LIMIT = 30;
+/** Longest text kept per message; the rest is cut so one huge tool dump cannot bloat a page. */
+export const MAX_TEXT_CHARS = 20_000;
+
+const NEWLINE = 0x0a;
+// Session ids are UUIDs; anything else never reaches the filesystem.
+const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export interface UiMessage {
+  /** Entry uuid, or `offset:<n>` when the entry has none. */
+  id: string;
+  role: "user" | "assistant";
+  ts: string | null;
+  text: string;
+  /** Names of the tools the assistant called in this entry. */
+  tools: string[];
+}
+
+export interface TranscriptPage {
+  /** Oldest first. */
+  items: UiMessage[];
+  /** Byte offset to pass as `before` for the previous page; null when the start of the file was reached. */
+  before: number | null;
+  /** Lines in this page's range that produced no message (unknown types, meta, tool results, bad JSON). */
+  skipped: number;
+}
+
+export interface PageOptions {
+  /** Cursor from a previous page; omit for the newest page. */
+  before?: number | null;
+  limit?: number;
+  /** Show user text; defaults to the dashboard's `storePromptText` setting. */
+  showUserText?: boolean;
+}
+
+export const isSafeSessionId = (id: unknown): id is string => typeof id === "string" && SESSION_ID.test(id);
+
+/** Finds `<claudeDir>/projects/<project>/<id>.jsonl` by listing, never by building a path from a project key; newest copy wins. */
+export function findTranscript(sessionId: string): string | null {
+  if (!isSafeSessionId(sessionId)) return null;
+  const root = join(claudeDir(), "projects");
+  let dirs: string[];
+  try {
+    dirs = readdirSync(root);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw new Error(`list ${root}: ${(err as Error).message}`);
+  }
+  let best: { path: string; mtime: number } | null = null;
+  for (const dir of dirs) {
+    const path = join(root, dir, `${sessionId}.jsonl`);
+    try {
+      const st = statSync(path);
+      if (st.isFile() && (!best || st.mtimeMs > best.mtime)) best = { path, mtime: st.mtimeMs };
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT" && (err as NodeJS.ErrnoException).code !== "ENOTDIR") {
+        throw new Error(`stat ${path}: ${(err as Error).message}`);
+      }
+    }
+  }
+  return best?.path ?? null;
+}
+
+type Json = Record<string, any>; // transcript entries are untyped, internal to Claude Code and change between versions
+const cut = (s: string) => (s.length > MAX_TEXT_CHARS ? `${s.slice(0, MAX_TEXT_CHARS)}...` : s);
+const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+
+/** Same user-prompt rule as the ingest parser: skip meta, tool results and entries without a uuid. */
+function userText(e: Json): string | null {
+  if (e.isMeta || e.toolUseResult !== undefined || !str(e.uuid)) return null;
+  const c = e.message?.content;
+  if (typeof c === "string") return c;
+  if (Array.isArray(c) && !c.some((b: Json) => b?.type === "tool_result")) {
+    return c.filter((b: Json) => b?.type === "text").map((b: Json) => String(b.text ?? "")).join("\n");
+  }
+  return null;
+}
+
+function toMessage(e: Json, offset: number, showUserText: boolean): UiMessage | null {
+  if (e.isSidechain) return null;
+  const id = str(e.uuid) ?? `offset:${offset}`;
+  const ts = str(e.timestamp);
+  if (e.type === "user") {
+    const text = userText(e);
+    return text === null ? null : { id, role: "user", ts, text: showUserText ? cut(text) : "", tools: [] };
+  }
+  if (e.type !== "assistant" || e.message?.model === "<synthetic>") return null;
+  const blocks: Json[] = Array.isArray(e.message?.content) ? e.message.content : [];
+  const text = blocks.filter((b) => b?.type === "text").map((b) => String(b.text ?? "")).join("\n");
+  const tools = blocks.filter((b) => b?.type === "tool_use" && str(b.name)).map((b) => b.name as string);
+  return text || tools.length ? { id, role: "assistant", ts, text: cut(text), tools } : null;
+}
+
+function readAt(fd: number, start: number, length: number): Buffer {
+  const buf = Buffer.alloc(length);
+  const n = readSync(fd, buf, 0, length, start);
+  return n === length ? buf : buf.subarray(0, n);
+}
+
+/**
+ * Newest-first paging over a transcript: `limit` messages ending before byte offset `before` (default: the last complete line).
+ * Offsets of earlier bytes never change when the file is appended, so a cursor stays valid.
+ */
+export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
+  const limit = Math.min(Math.max(1, Math.trunc(opts.limit ?? DEFAULT_PAGE_LIMIT)), MAX_PAGE_LIMIT);
+  const showUserText = opts.showUserText ?? loadConfigSync().storePromptText ?? true;
+  const fd = openSync(path, "r");
+  try {
+    const size = statSync(path).size;
+    let end = Math.min(opts.before ?? size, size);
+    // A line still being written has no newline yet; leave it for the next fetch.
+    if (opts.before == null && end > 0 && readAt(fd, end - 1, 1)[0] !== NEWLINE) {
+      let p = end;
+      while (p > 0 && readAt(fd, p - 1, 1)[0] !== NEWLINE) p--;
+      end = p;
+    }
+    const found: UiMessage[] = [];
+    let skipped = 0;
+    let cursor: number | null = end;
+    let carry = Buffer.alloc(0); // bytes of a line whose start is further back
+    let pos = end;
+    const take = (line: Buffer, offset: number): boolean => {
+      if (!line.length) return false;
+      let msg: UiMessage | null = null;
+      try {
+        msg = toMessage(JSON.parse(line.toString("utf8")), offset, showUserText);
+      } catch {
+        msg = null; // a bad line is counted in `skipped`, not fatal
+      }
+      if (msg) found.push(msg);
+      else skipped++;
+      cursor = offset;
+      return found.length >= limit;
+    };
+    let full = false;
+    while (pos > 0 && !full) {
+      const start = Math.max(0, pos - CHUNK_BYTES);
+      const data = Buffer.concat([readAt(fd, start, pos - start), carry]);
+      // Offsets of every line start inside `data` (data[0] sits at file offset `start`).
+      const starts = [0];
+      for (let i = 0; i < data.length; i++) if (data[i] === NEWLINE) starts.push(i + 1);
+      const first = start === 0 ? 0 : 1; // without a newline before it, the first piece may be cut off
+      for (let k = starts.length - 1; k >= first && !full; k--) {
+        const from = starts[k]!;
+        const to = k + 1 < starts.length ? starts[k + 1]! - 1 : data.length;
+        full = take(data.subarray(from, to), start + from);
+      }
+      carry = first === 1 ? data.subarray(0, (starts[1] ?? data.length + 1) - 1) : Buffer.alloc(0);
+      pos = start;
+    }
+    return { items: found.reverse(), before: full && cursor ? cursor : null, skipped };
+  } finally {
+    closeSync(fd);
+  }
+}
