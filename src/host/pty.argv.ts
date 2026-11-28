@@ -24,7 +24,8 @@ export function ptyArgv(o: PtyArgvOptions): string[] {
   // chatArgv is pure and validates agent and model with the same rules; its output is discarded.
   chatArgv({ id: o.id, mode: "new", agent: o.agent, model: o.model });
   const out = o.mode === "new" ? ["--session-id", o.id] : ["--resume", o.id];
-  out.push("--agent", o.agent);
+  // The TUI now starts in auto mode, which skips prompts, so no PermissionRequest would reach the relay (spike §3.1.8).
+  out.push("--agent", o.agent, "--permission-mode", "default");
   if (o.model) out.push("--model", o.model);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
   if (o.settingsJson) out.push("--settings", o.settingsJson);

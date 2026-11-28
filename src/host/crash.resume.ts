@@ -79,7 +79,8 @@ export class CrashResumer {
       const h = crashHistory(m.restarts, now, this.d.settings);
       restarts = h.restarts;
       if (h.loop) reason = "crash-loop";
-      else if (reason === "crash" && m.pinned && info.turnOpen) delayMs = h.delayMs;
+      // A terminal child has no open calls to inspect, so it gets no automatic resume: the owner taps Resume.
+      else if (reason === "crash" && m.pinned && info.turnOpen && m.mode !== "terminal") delayMs = h.delayMs;
       note = crashNote(info.ring, info.openCalls, new Date(now));
     }
     const idle = reason === "crash" && !info.turnOpen;

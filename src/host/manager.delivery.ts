@@ -1,10 +1,12 @@
 import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import type { ManagerRecord } from "./host.types.ts";
-import { RegistryCore } from "./manager.lifecycle.ts";
 import { checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
-import type { LiveChild as Live } from "./manager.types.ts";
+import { findTranscript } from "../managers/transcript.read.ts";
+import { bracketedPaste, TerminalChildren } from "./manager.terminal.ts";
+import type { LiveChild as Live, TermLive } from "./manager.types.ts";
 import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
+import { saveCarried } from "./workers.carry.ts";
 
 /** Characters a pending note keeps; older text is cut first, so the newest note always survives. */
 export const NOTE_MAX_CHARS = 8 * 1024;
@@ -19,10 +21,11 @@ export function appendNote(pending: string | undefined, note: string): string {
  * The registry's internals between the child lifecycle and the verbs: launching a record, bringing a child back,
  * delivering a turn with its pending note, cancelling a pending resume and dropping a record.
  */
-export abstract class RegistryDelivery extends RegistryCore {
+export abstract class RegistryDelivery extends TerminalChildren {
   /**
    * One turn: a pending note (crash, host restart or owner) goes once, ahead of `text`, then is cleared. `recover { note }`
-   * sends the note itself as `text`, so it is not doubled. `text: null` = the note alone, or nothing.
+   * sends the note itself as `text`, so it is not doubled. `text: null` = the note alone, or nothing. A terminal-mode
+   * manager gets it as a bracketed paste plus Enter.
    */
   protected async deliver(id: string, uuid: string, text: string | null): Promise<void> {
     this.cancelResume(id);
@@ -31,6 +34,11 @@ export abstract class RegistryDelivery extends RegistryCore {
       const note = rec.note && rec.note !== text ? rec.note : null;
       const body = [note, text].filter((s): s is string => !!s).join("\n\n");
       if (!body) return;
+      if (rec.mode === "terminal") {
+        this.paste(rec, await this.ensureTerminal(rec), body);
+        delete rec.note;
+        return this.persist();
+      }
       const live = await this.ensureLive(rec);
       delete rec.note;
       this.sendLive(rec, live, body, uuid); // persists through the status change
@@ -65,6 +73,30 @@ export abstract class RegistryDelivery extends RegistryCore {
     }
   }
 
+  /** Call under the writer lock: the live terminal child, or a new one (vault restore first) on the same session. */
+  protected async ensureTerminal(rec: ManagerRecord): Promise<TermLive> {
+    const t = this.terms.get(rec.id);
+    if (t) return t;
+    const release = this.reserve();
+    try {
+      await this.d.restore?.(rec.id);
+      return this.spawnTerminal(rec, this.hasTranscript(rec) ? "resume" : "new");
+    } finally {
+      release();
+    }
+  }
+
+  /** One turn into the TUI as a bracketed paste plus Enter. 409 when the hold queue is full. */
+  protected paste(rec: ManagerRecord, t: TermLive, text: string): void {
+    if (!this.input(t, bracketedPaste(text))) throw new CliError(`manager ${rec.id}: its terminal isn't taking input yet; try again`, 1, "conflict");
+    t.sent = true;
+  }
+
+  /** Claude Code has written the session: a new child resumes it (`--resume`) instead of starting it (`--session-id`). */
+  protected hasTranscript(rec: ManagerRecord): boolean {
+    return rec.transcriptPath !== null || (this.d.findTranscript ?? findTranscript)(rec.id) !== null;
+  }
+
   /** Adds a record (pinned when its project has no pin) and spawns it; on failure the record is dropped and any child stopped. */
   protected async launch(o: Parameters<typeof newRecord>[0], mode: LaunchMode, prompt?: string): Promise<ManagerRecord> {
     if (prompt) checkMessage(prompt, "prompt");
@@ -95,6 +127,7 @@ export abstract class RegistryDelivery extends RegistryCore {
       reconcilePins(this.state);
       this.syncOwned();
       rmSync(mcpConfigPath(id), { force: true });
+      saveCarried(id, []); // removes the carried workers file
       this.persist();
       await this.stopLocked(id, "owner");
     });

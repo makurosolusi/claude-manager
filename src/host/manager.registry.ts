@@ -15,6 +15,8 @@ export { SHUTTING_DOWN_MESSAGE, STOPPED_MESSAGE } from "./manager.lifecycle.ts";
 export { NOTE_MAX_CHARS } from "./manager.delivery.ts";
 
 const MINUTE_MS = 60_000;
+/** Deny text for approvals pending when the owner switches a manager's mode. */
+export const SWITCHING_MODE_MESSAGE = "switching mode, ask again";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -72,7 +74,43 @@ export class ManagerRegistry extends RegistryDelivery {
     this.cancelResume(id);
     const rec = await this.locks.withWriter(id, async () => {
       const r = this.get(id);
-      await this.ensureLive(r, o.restored);
+      if (r.mode === "terminal") await this.ensureTerminal(r);
+      else await this.ensureLive(r, o.restored);
+      return r;
+    });
+    return { ...rec };
+  }
+
+  /**
+   * Switches chat ↔ terminal under the lock: pending approvals are denied, a live child stops as `owner` (its stopped
+   * workers carry on) and the new mode's child starts on the same session (`--resume` once a transcript exists). A
+   * suspended manager only flips. `by` is logged. 400 bad mode, 404, 409 cap or shutdown.
+   */
+  async setMode(id: string, mode: ManagerRecord["mode"], by: string): Promise<ManagerRecord> {
+    if (mode !== "chat" && mode !== "terminal") throw new CliError('mode must be "chat" or "terminal"');
+    this.get(id);
+    this.cancelResume(id);
+    const rec = await this.locks.withWriter(id, async () => {
+      const r = this.get(id);
+      if (r.mode === mode) return r;
+      for (const a of this.pendingFor(id)) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: SWITCHING_MODE_MESSAGE });
+      const wasLive = this.live.has(id) || this.terms.has(id);
+      await this.stopLocked(id, "owner");
+      r.mode = mode;
+      this.persist();
+      this.log(`manager ${id}: mode ${mode} (by ${by})`);
+      if (!wasLive) {
+        this.setStatus(r, r.status, true); // sends the record with its new mode
+        return r;
+      }
+      const release = this.reserve();
+      try {
+        const launch = this.hasTranscript(r) ? "resume" : "new";
+        if (mode === "terminal") this.spawnTerminal(r, launch);
+        else this.spawn(r, launch);
+      } finally {
+        release();
+      }
       return r;
     });
     return { ...rec };
@@ -110,6 +148,7 @@ export class ManagerRegistry extends RegistryDelivery {
     const ids = this.state.managers.map((m) => m.id); // every record: a spawn in flight holds its lock, so its stop waits
     const done = await Promise.allSettled(ids.map((id) => this.locks.withWriter(id, () => this.stopLocked(id, "owner"))));
     done.forEach((r, i) => r.status === "rejected" && this.log(`stopping manager ${ids[i]} at shutdown failed: ${msg(r.reason)}`));
+    for (const id of ids) this.saveWorkers(id);
   }
 
   /** Stops the child if any, then removes the record, its pin, its owned.json entry and its MCP config. */
@@ -149,39 +188,58 @@ export class ManagerRegistry extends RegistryDelivery {
 
   /** Workers of the live child, or of the last one; 404 unknown manager. */
   workerList(id: string): WorkerView[] {
-    this.get(id);
-    return this.lastWorkers.get(id)?.list() ?? [];
+    return this.workerControl(id).workers.list();
   }
 
   /**
    * What `workers.control` drives: the current child's workers, or the last one's while suspended. `send` resumes a
-   * suspended manager first (`deliver` → `ensureLive`), and `workers` follows to the new child's registry. Null for a
-   * terminal-mode manager (not host-owned). 404 unknown manager.
+   * suspended manager first (`deliver`), and `workers` follows to the new child. A terminal manager's are its ledger
+   * workers (a stop drains through the hook) after the carried ones. Every record is host-owned: never null. 404.
    */
-  workerControl(id: string): LiveWorkers | null {
+  workerControl(id: string): LiveWorkers {
     const rec = this.get(id);
-    if (rec.mode === "terminal") return null;
-    const workers = () => this.lastWorkers.get(id) ?? this.newWorkers(id);
+    const chat = () => this.lastWorkers.get(id) ?? this.newWorkers(id);
+    const term = () => this.terms.get(id);
+    const t = this.terminalWorkers(id);
+    const terminal = () => rec.mode === "terminal";
     return {
       workers: {
-        find: (taskId) => workers().find(taskId),
-        list: () => workers().list(),
-        brief: (taskId) => workers().brief(taskId),
-        markControlled: (taskId, status, by, stopTo) => void workers().markControlled(taskId, status, by, stopTo),
+        find: (taskId) => (terminal() ? t.find(taskId) : chat().find(taskId)),
+        list: () => (terminal() ? t.list() : chat().list()),
+        brief: (taskId) => (terminal() ? t.brief(taskId) : chat().brief(taskId)),
+        markControlled: (taskId, status, by, stopTo) => void (terminal() ? t.markControlled(taskId, status, by, stopTo) : chat().markControlled(taskId, status, by, stopTo)),
       },
       stopTask: async (taskId) => {
         const live = this.live.get(id);
+        if (term()) return "draining"; // the drain file lists it (markControlled); the hook stops it
         if (!live) throw new CliError(`manager ${id} is suspended; it has no worker to stop`, 1, "conflict");
         return live.child.stopTask(taskId);
       },
       send: (text) => this.send(id, text, crypto.randomUUID()),
       // A running turn isn't cut, nor is a suspended manager woken: the note rides ahead of the next send (`deliver`).
       note: async (text) => {
-        const live = this.live.get(id);
-        if (live && !live.turnOpen) return this.send(id, text, crypto.randomUUID());
+        const idle = this.live.get(id)?.turnOpen === false || term()?.working === false;
+        if (idle) return this.send(id, text, crypto.randomUUID());
         rec.note = appendNote(rec.note, text);
         this.persist();
       },
+      pid: () => this.live.get(id)?.child.pid ?? term()?.pty.pid ?? null,
+    };
+  }
+
+  /** A terminal manager's workers: the live child's ledger ones after the carried ones (first match wins). */
+  private terminalWorkers(id: string): LiveWorkers["workers"] {
+    const t = () => this.terms.get(id)?.workers;
+    const carried = () => this.lastWorkers.get(id) ?? this.newWorkers(id);
+    return {
+      find: (taskId) => t()?.find(taskId) ?? carried().find(taskId),
+      list: () => {
+        const live = t()?.list() ?? [];
+        const ids = new Set(live.map((w) => w.taskId));
+        return [...carried().list().filter((w) => !ids.has(w.taskId)), ...live];
+      },
+      brief: (taskId) => t()?.brief(taskId) ?? carried().brief(taskId),
+      markControlled: (taskId, status, by, stopTo) => void (t()?.markControlled(taskId, status, by, stopTo) || carried().markControlled(taskId, status, by, stopTo)),
     };
   }
 
@@ -196,9 +254,9 @@ export class ManagerRegistry extends RegistryDelivery {
     const limit = this.d.settings.hostIdleSuspendMin * MINUTE_MS;
     const idle = (id: string) => {
       const l = this.live.get(id);
-      return !!l && this.isQuiet(id, l) && now.getTime() - l.activeAt >= limit;
+      return l ? this.isQuiet(id, l) && now.getTime() - l.activeAt >= limit : this.terminalIdle(id, now.getTime());
     };
-    const reaped = await Promise.all([...this.live.keys()].filter(idle).map((id) =>
+    const reaped = await Promise.all([...this.live.keys(), ...this.terms.keys()].filter(idle).map((id) =>
       this.locks.withWriter(id, async () => {
         if (!idle(id)) return null; // a send got the lock first and started a turn
         await this.stopLocked(id, "reaped");

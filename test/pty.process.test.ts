@@ -132,12 +132,12 @@ describe("stripAnsi", () => {
 describe("ptyArgv", () => {
   test("new session: interactive flags only", () => {
     const argv = ptyArgv({ id: SID, mode: "new", agent: "mgr", model: "haiku", mcpConfig: "{}", settingsJson: "{\"a\":1}", addDirs: ["/a", "/b"] });
-    expect(argv).toEqual(["--session-id", SID, "--agent", "mgr", "--model", "haiku", "--mcp-config", "{}", "--settings", "{\"a\":1}", "--add-dir", "/a", "--add-dir", "/b"]);
+    expect(argv).toEqual(["--session-id", SID, "--agent", "mgr", "--permission-mode", "default", "--model", "haiku", "--mcp-config", "{}", "--settings", "{\"a\":1}", "--add-dir", "/a", "--add-dir", "/b"]);
     for (const f of ["-p", "--permission-prompt-tool", "--input-format", "--output-format"]) expect(argv).not.toContain(f);
   });
 
   test("resume uses --resume and omits unset options", () => {
-    expect(ptyArgv({ id: SID, mode: "resume", agent: "mgr" })).toEqual(["--resume", SID, "--agent", "mgr"]);
+    expect(ptyArgv({ id: SID, mode: "resume", agent: "mgr" })).toEqual(["--resume", SID, "--agent", "mgr", "--permission-mode", "default"]);
   });
 
   test("rejects a non-UUID id and flag-like agent or model", () => {

@@ -108,7 +108,7 @@ describe("TerminalWorkers", () => {
     const s = setup();
     s.add(start("ag1"));
     const sent: string[] = [];
-    const live = { workers: s.w, stopTask: async () => "draining", send: async (t: string) => void sent.push(t), note: async (t: string) => void sent.push(t) };
+    const live = { workers: s.w, stopTask: async () => "draining", send: async (t: string) => void sent.push(t), note: async (t: string) => void sent.push(t), pid: () => 1 };
     const h = workersHandlers({ live: () => live, list: () => s.w.list(), audit: () => null, log: () => undefined });
     const { results } = await h["workers.control"]({ managerId: MID, by: "loopback", taskId: "ag1", action: "stop" }, {} as HandlerContext);
     expect(results).toEqual([{ taskId: "ag1", outcome: "stopping", reason: "via hook" }]);

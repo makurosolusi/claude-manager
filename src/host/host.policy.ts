@@ -20,6 +20,8 @@ const NOTE_MAX = 500;
 export const TEMPORARY_MS = 24 * 3_600_000;
 /** Filings by one manager closer together than this are one burst: one notification (the dashboard groups them the same way). */
 export const NOTIFY_BURST_MS = 2 * 60_000;
+/** Filers that are not a manager session (the owner's own requests, the watcher's escalations): no answer turn. */
+const NOT_A_MANAGER = new Set(["owner", "watcher"]);
 
 export interface PolicyDeps {
   loadConfig: () => Promise<Config>;
@@ -130,7 +132,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
       });
       if (failure) log(`policy request ${id}: ${failure}`);
       d.onEvent({ type: "resolved", managerId: req.managerId ?? "", approvalId: id, decision, by, kind: "policy" });
-      if (req.managerId) {
+      if (req.managerId && !NOT_A_MANAGER.has(req.managerId)) {
         await d.send(req.managerId, answerMessage(decision, req.changes, note, until)).catch((err: unknown) =>
           log(`policy request ${id}: telling manager ${req.managerId} the answer failed: ${(err as Error).message}`));
       }

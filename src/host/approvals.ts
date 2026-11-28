@@ -5,8 +5,12 @@ import { appendApprovalAudit, type ApprovalAuditLine, type AuditDecision } from 
 
 // Approval model (PLAN/10 §6.2): create, first answer wins, timeout, away. Transport (stdio can_use_tool) is the chat layer's.
 
-export type ApprovalKind = "tool" | "question" | "plan";
-export type Resolution = "allow" | "deny" | "timeout" | "away";
+/** `terminal` = a prompt waiting in a terminal manager's TUI ("Waiting in terminal"): no timeout, answered only there. */
+export type ApprovalKind = "tool" | "question" | "plan" | "terminal";
+/** `terminal` = answered at the TUI (by "terminal"); its outcome is unknown, so it is not audited. */
+export type Resolution = "allow" | "deny" | "timeout" | "away" | "terminal";
+/** `by` of an approval the TUI answered (`resolveTerminal`, or input/stop/exit clearing a terminal one). */
+export const BY_TERMINAL = "terminal";
 
 export interface Approval {
   id: string;
@@ -100,7 +104,7 @@ export class Approvals {
     a: { managerId: string; requestId: string; tool: string; input: Record<string, unknown>; agentId?: string; kind: ApprovalKind },
     now: Date,
   ): Approval {
-    const ms = this.timeoutMin * MINUTE_MS;
+    const ms = a.kind === "terminal" ? 0 : this.timeoutMin * MINUTE_MS;
     const approval: Approval = {
       id: crypto.randomUUID(), managerId: a.managerId, requestId: a.requestId, tool: a.tool, kind: a.kind, input: a.input,
       createdAt: now.toISOString(), expiresAt: ms > 0 ? new Date(now.getTime() + ms).toISOString() : null, status: "pending",
@@ -131,17 +135,18 @@ export class Approvals {
     return done.sort((a, b) => b.answeredAt!.localeCompare(a.answeredAt!));
   }
 
-  /** First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. */
+  /** First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. A `terminal` one: 409. */
   answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string> } = {}, now = new Date()): Approval {
+    if (this.items.get(id)?.kind === "terminal") throw new CliError("this prompt is waiting in the terminal; answer it there", 1, "conflict");
+    return this.resolve(id, { decision, by, ...payload }, now);
+  }
+
+  /** Applies an `awayDecision` (or any host-made decision, a `terminal` approval's too) through the same CAS. */
+  resolve(id: string, d: ApprovalDecision, now = new Date()): Approval {
     const a = this.items.get(id);
     if (!a) throw new CliError(`approval ${id} not found`, 1, "not_found");
     if (a.status !== "pending") throw new CliError(`already answered by ${a.by}`, 1, "conflict");
-    return this.settle(id, { decision, by, ...payload }, now);
-  }
-
-  /** Applies an `awayDecision` (or any host-made decision) through the same CAS. */
-  resolve(id: string, d: ApprovalDecision, now = new Date()): Approval {
-    return this.answer(id, d.by, d.decision, { ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}) }, now);
+    return this.settle(id, { decision: d.decision, by: d.by, ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}) }, now);
   }
 
   /** Resolves once the approval is answered (immediately if it already is). */
@@ -164,16 +169,20 @@ export class Approvals {
     const t = this.timers.get(id);
     if (t !== undefined) this.clearTimer(t);
     this.timers.delete(id);
-    const resolution: Resolution = d.by === "timeout" ? "timeout" : d.by === "away" ? "away" : d.decision;
+    const resolution: Resolution = d.by === "timeout" ? "timeout" : d.by === "away" ? "away" : d.by === BY_TERMINAL ? "terminal" : d.decision;
     Object.assign(a, {
       status: d.decision === "allow" ? "allowed" : "denied", resolution, by: d.by, answeredAt: now.toISOString(),
       ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}),
     });
-    const failure = this.audit({
-      ts: a.answeredAt!, approval_id: a.id, manager_id: a.managerId, tool: a.tool, kind: a.kind,
-      decision: resolution satisfies AuditDecision, by: d.by, latency_ms: Math.max(0, now.getTime() - Date.parse(a.createdAt)),
-    });
-    if (failure) this.onAuditError(failure);
+    // A terminal prompt or a TUI answer has no owner decision the host saw: nothing to audit.
+    const kind = a.kind;
+    if (kind !== "terminal" && resolution !== "terminal") {
+      const failure = this.audit({
+        ts: a.answeredAt!, approval_id: a.id, manager_id: a.managerId, tool: a.tool, kind,
+        decision: resolution satisfies AuditDecision, by: d.by, latency_ms: Math.max(0, now.getTime() - Date.parse(a.createdAt)),
+      });
+      if (failure) this.onAuditError(failure);
+    }
     for (const w of this.waiters.get(id) ?? []) w(a);
     this.waiters.delete(id);
     this.prune();
