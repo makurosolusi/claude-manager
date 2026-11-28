@@ -1,0 +1,201 @@
+import { readdir, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { claudeDir } from "../app.paths.ts";
+import { sha256 } from "../storage/json.file.ts";
+import type { MdEntry } from "../server/claude.types.ts";
+import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
+import { maskText } from "./secret.mask.ts";
+import { countLines, FileTooLargeError, readTextCapped } from "./text.file.ts";
+
+// CLAUDE.md files, rules, imports and auto memory Claude Code loads, in load order (PLAN/17 §2, §5, §8). Paths are
+// derived here from the cwd and HOME only, never from browser input.
+
+/** A listed file and where it lives; `path` never leaves the server. */
+export interface MemoryFile { path: string; entry: MdEntry }
+
+/** Markdown view cap (256 KiB); a bigger file is listed with the `too-large` flag and not followed for imports. */
+export const MAX_MD_VIEW_BYTES = 256 * 1024;
+export const MAX_MEMORY_ENTRIES = 500;
+export const MAX_IMPORT_HOPS = 4;
+export const MAX_IMPORT_FILES = 50;
+const RULES_DEPTH = 3;
+const ID_CHARS = 16;
+const DESCRIPTION_CHARS = 120;
+const MANAGED_MAC = "/Library/Application Support/ClaudeCode/CLAUDE.md";
+const MANAGED_LINUX = "/etc/claude-code/CLAUDE.md";
+/** `@path` outside code; the path must look like one (a `/` or a `.`), so `@mentions` are skipped. */
+const IMPORT_RE = /(?<![\w@/.-])@([~/.\w][^\s]*)/g;
+const FENCE_RE = /^\s*(?:```|~~~)/;
+const home = () => process.env.HOME || homedir();
+
+const idOf = (path: string) => sha256(path).slice(0, ID_CHARS);
+const display = (p: string) => (p === home() || p.startsWith(`${home()}/`) ? `~${p.slice(home().length)}` : p);
+const isFile = (p: string) => stat(p).then((s) => s.isFile(), () => false);
+const isDir = (p: string) => stat(p).then((s) => s.isDirectory(), () => false);
+const kids = (dir: string) => readdir(dir).then((n) => n.sort(), () => [] as string[]);
+
+/** The four files PUT /memory may write: user CLAUDE.md, and the project's CLAUDE.md, .claude/CLAUDE.md and CLAUDE.local.md. */
+export function canonicalMemoryPaths(cwd: string | null): string[] {
+  const user = join(claudeDir(), "CLAUDE.md");
+  return cwd === null ? [user] : [user, join(cwd, "CLAUDE.md"), join(cwd, ".claude", "CLAUDE.md"), join(cwd, "CLAUDE.local.md")];
+}
+
+/** `@path` references in a markdown text, skipping fenced blocks and inline code spans. */
+export function importsOf(text: string): string[] {
+  const out: string[] = [];
+  let fenced = false;
+  for (const line of text.split("\n")) {
+    if (FENCE_RE.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced) continue;
+    for (const m of line.replace(/`[^`]*`/g, "").matchAll(IMPORT_RE)) {
+      const ref = m[1]!.replace(/[.,;:!?)\]]+$/, "");
+      if (/[/.]/.test(ref)) out.push(ref);
+    }
+  }
+  return out;
+}
+
+/** The text, or undefined when the file is missing or over the view cap; any other read failure propagates. */
+async function textOf(path: string): Promise<string | undefined> {
+  try {
+    return await readTextCapped(path, MAX_MD_VIEW_BYTES);
+  } catch (err) {
+    if (err instanceof FileTooLargeError) return undefined;
+    throw err;
+  }
+}
+
+function resolveRef(ref: string, from: string): string {
+  if (ref === "~" || ref.startsWith("~/")) return resolve(home(), ref.slice(2));
+  return resolve(dirname(from), ref);
+}
+
+/** Imports reachable from `roots`, breadth first: at most MAX_IMPORT_HOPS hops, MAX_IMPORT_FILES files, each file once (the cycle stop). */
+async function followImports(roots: string[], visited: Set<string>): Promise<{ path: string; depth: number }[]> {
+  const out: { path: string; depth: number }[] = [];
+  let frontier = roots;
+  for (let depth = 1; depth <= MAX_IMPORT_HOPS && frontier.length > 0; depth++) {
+    const next: string[] = [];
+    for (const from of frontier) {
+      const text = await textOf(from);
+      if (text === undefined) continue;
+      for (const ref of importsOf(text)) {
+        const path = resolveRef(ref, from);
+        if (visited.has(path) || out.length >= MAX_IMPORT_FILES || !(await isFile(path))) continue;
+        visited.add(path);
+        out.push({ path, depth });
+        next.push(path);
+      }
+    }
+    frontier = next;
+  }
+  return out;
+}
+
+/** `.md` files under `dir`, at most RULES_DEPTH directories deep, as paths relative to `dir`. */
+async function walkMd(dir: string, depth = 0, prefix = ""): Promise<string[]> {
+  const out: string[] = [];
+  for (const n of await kids(dir)) {
+    const p = join(dir, n);
+    if (n.endsWith(".md") && (await isFile(p))) out.push(prefix + n);
+    else if (depth < RULES_DEPTH && !n.startsWith(".") && (await isDir(p))) out.push(...(await walkMd(p, depth + 1, `${prefix}${n}/`)));
+  }
+  return out;
+}
+
+type Spec = Pick<MdEntry, "kind" | "name" | "scope"> & { depth?: number };
+
+class Lister {
+  readonly files: MemoryFile[] = [];
+  readonly seen = new Set<string>();
+  private readonly canonical: Set<string>;
+  constructor(cwd: string | null) {
+    this.canonical = new Set(canonicalMemoryPaths(cwd));
+  }
+
+  full() {
+    return this.files.length >= MAX_MEMORY_ENTRIES;
+  }
+
+  /** Adds one file once; a missing file is listed only when it is canonical (so the page can offer to create it). */
+  async add(path: string, spec: Spec): Promise<boolean> {
+    if (this.seen.has(path) || this.full()) return false;
+    const text = await textOf(path);
+    const exists = await isFile(path);
+    if (!exists && !this.canonical.has(path)) return false;
+    this.seen.add(path);
+    const masked = text !== undefined && maskText(text, { prose: true }).masked;
+    const flags = [...(exists ? [] : ["missing"]), ...(exists && text === undefined ? ["too-large"] : []), ...(masked ? ["secret"] : [])];
+    const first = text?.split("\n").map((l) => l.replace(/^[#\s]+/, "").trim()).find(Boolean);
+    this.files.push({
+      path,
+      entry: {
+        id: idOf(path), ...spec, path_display: display(path), bytes: exists ? Bun.file(path).size : 0, lines: countLines(text), flags,
+        description: first ? maskText(first.slice(0, DESCRIPTION_CHARS), { prose: true }).text : null,
+        editable: this.canonical.has(path) && !masked && !flags.includes("too-large"),
+      },
+    });
+    return true;
+  }
+
+  async rules(dir: string, scope: "user" | "project") {
+    for (const rel of await walkMd(dir)) await this.add(join(dir, rel), { kind: "rule", name: rel, scope });
+  }
+
+  /** CLAUDE.md and .claude/CLAUDE.md of one directory; AGENTS.md only when neither exists. */
+  async dir(dir: string, scope: "project" | "ancestor") {
+    const a = join(dir, "CLAUDE.md");
+    const b = join(dir, ".claude", "CLAUDE.md");
+    await this.add(a, { kind: "claude-md", name: "CLAUDE.md", scope });
+    await this.add(b, { kind: "claude-md", name: ".claude/CLAUDE.md", scope });
+    if (!(await isFile(a)) && !(await isFile(b))) await this.add(join(dir, "AGENTS.md"), { kind: "claude-md", name: "AGENTS.md", scope });
+  }
+}
+
+/** Ancestor directories of `cwd` (including it), root first, at most MAX_ANCESTOR_LEVELS. */
+function ancestors(cwd: string): string[] {
+  const out: string[] = [];
+  let dir = cwd;
+  for (let i = 0; i < MAX_ANCESTOR_LEVELS; i++) {
+    out.push(dir);
+    const up = dirname(dir);
+    if (up === dir) break;
+    dir = up;
+  }
+  return out.reverse();
+}
+
+/**
+ * Every memory file in load order: managed, user (CLAUDE.md, rules), ancestors root to cwd, local, project rules, imports,
+ * then auto memory. `cwd` null lists the user and managed files only.
+ */
+export async function listMemoryFiles(cwd: string | null): Promise<MemoryFile[]> {
+  const l = new Lister(cwd);
+  await l.add(process.platform === "darwin" ? MANAGED_MAC : MANAGED_LINUX, { kind: "claude-md", name: "CLAUDE.md", scope: "managed" });
+  await l.add(join(claudeDir(), "CLAUDE.md"), { kind: "claude-md", name: "CLAUDE.md", scope: "user" });
+  await l.rules(join(claudeDir(), "rules"), "user");
+  if (cwd !== null) {
+    for (const dir of ancestors(cwd)) await l.dir(dir, dir === cwd ? "project" : "ancestor");
+    await l.add(join(cwd, "CLAUDE.local.md"), { kind: "claude-md", name: "CLAUDE.local.md", scope: "local" });
+    await l.rules(join(cwd, ".claude", "rules"), "project");
+  }
+  const roots = l.files.filter((f) => !f.entry.flags.includes("missing")).map((f) => f.path);
+  for (const imp of await followImports(roots, new Set(l.seen))) {
+    await l.add(imp.path, { kind: "import", name: basename(imp.path), scope: "project", depth: imp.depth });
+  }
+  if (cwd !== null) {
+    // Observed behaviour, not documented: auto memory lives at <config dir>/projects/<cwd with "/" as "-">/memory/MEMORY.md.
+    const memory = join(claudeDir(), "projects", cwd.replaceAll("/", "-"), "memory", "MEMORY.md");
+    await l.add(memory, { kind: "memory", name: "MEMORY.md", scope: "user" });
+  }
+  return l.files;
+}
+
+/** The entries of `listMemoryFiles`, as GET /memory answers them. */
+export async function listMemory(cwd: string | null): Promise<MdEntry[]> {
+  return (await listMemoryFiles(cwd)).map((f) => f.entry);
+}
