@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../src/config/config.store.ts";
+import { loadManifest } from "../src/install/install.manifest.ts";
 import { install } from "../src/install/install.service.ts";
+import { sha256 } from "../src/storage/json.file.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { useTempHome } from "./test.home.ts";
@@ -27,6 +29,17 @@ describe("install / uninstall", () => {
     await uninstall(target);
     expect(readdirSync(agentsDir())).toEqual([]);
     expect(existsSync(settingsFile())).toBe(false);
+  });
+
+  test("manager.md carries the Owner asleep section and its sha matches the manifest", async () => {
+    const target = resolveTarget("user");
+    await install(target, await loadConfig());
+    const path = join(agentsDir(), "manager.md");
+    const body = readFileSync(path, "utf8");
+    expect(body).toContain("## Owner asleep");
+    expect(body).toContain("SLEEP-REPORT: DONE");
+    const rec = Object.values((await loadManifest()).installs)[0]!;
+    expect(rec.files[path]!.sha256).toBe(sha256(body));
   });
 
   test("uninstall restores pre-existing settings byte-for-byte", async () => {
