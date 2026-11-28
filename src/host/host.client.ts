@@ -1,4 +1,5 @@
 import type { Socket } from "bun";
+import { MANAGERS_RANGES } from "../config/config.managers.ts";
 import { STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { lineReader, socketWriter } from "./host.socket.ts";
@@ -12,6 +13,11 @@ const SEND_TIMEOUT_MS = 15_000; // a send to a suspended manager restores the va
 const WORKERS_CONTROL_MARGIN_MS = 5_000;
 /** `workers.control`: the stop_task ack wait (parallel in all mode), then the fallback TaskStop turn (a send), plus a margin. */
 const WORKERS_CONTROL_TIMEOUT_MS = STOP_TASK_ACK_MS + SEND_TIMEOUT_MS + WORKERS_CONTROL_MARGIN_MS;
+/**
+ * `approval.request` waits for the owner: the longest `approvalTimeoutMin` plus a margin. The PTY hook passes its own
+ * shorter timeout; this default only keeps other callers from giving up before the host's timeout deny.
+ */
+const APPROVAL_REQUEST_TIMEOUT_MS = (MANAGERS_RANGES.approvalTimeoutMin[1] + 1) * 60_000;
 
 /** Per-verb default for `hostCall`, for the verbs that outlast `HOST_CALL_TIMEOUT_MS`; `opts.timeoutMs` still wins. */
 export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
@@ -22,6 +28,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   recover: SPAWN_TIMEOUT_MS,
   send: SEND_TIMEOUT_MS,
   "workers.control": WORKERS_CONTROL_TIMEOUT_MS,
+  "approval.request": APPROVAL_REQUEST_TIMEOUT_MS,
 };
 
 /** The host can't be reached: no socket (ENOENT), nobody listening (ECONNREFUSED), timeout, or a start that failed. `cause` holds the original error. */
@@ -124,10 +131,23 @@ export interface SubscribeOptions {
   onClose?(): void;
 }
 
+export interface StreamOptions extends SubscribeOptions {
+  onEvent(event: HostEvent): void;
+}
+
 /** Subscribes to one manager's events on a dedicated connection; returns the unsubscribe function (closes it). */
 export function hostSubscribe(managerId: string, onEvent: (event: HostEvent) => void, opts: SubscribeOptions = {}): () => void {
+  return hostStream({ verb: "subscribe", args: { managerId } }, { onEvent, ...opts });
+}
+
+/**
+ * Sends one streaming verb (`subscribe`, `term.subscribe`) on a dedicated connection and feeds its pushed events to
+ * `onEvent`; an error reply goes to `onError`. Returns the close function.
+ */
+export function hostStream(req: HostCall, opts: StreamOptions): () => void {
   const path = opts.path ?? hostSockPath();
-  const onError = opts.onError ?? ((err: Error) => console.error(`host subscribe ${managerId}: ${err.message}`));
+  const { onEvent } = opts;
+  const onError = opts.onError ?? ((err: Error) => console.error(`host ${req.verb}: ${err.message}`));
   let sock: Socket<undefined> | undefined;
   let closed = false;
   const read = lineReader((line) => {
@@ -148,11 +168,11 @@ export function hostSubscribe(managerId: string, onEvent: (event: HostEvent) => 
         sock = s;
         if (closed) return void s.end();
         writer = socketWriter(s);
-        writer.send({ id: crypto.randomUUID(), verb: "subscribe", args: { managerId } });
+        writer.send({ id: crypto.randomUUID(), verb: req.verb, args: req.args });
       },
       data(s, chunk) {
         if (read(chunk)) return;
-        onError(new Error(`host event for ${managerId} is over the line limit`));
+        onError(new Error(`host event for "${req.verb}" is over the line limit`));
         s.end();
       },
       drain() {
