@@ -135,7 +135,7 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
     } catch (err) {
       // A stale brain etag carries 412 as its exit code (brain.store BRAIN_STALE_CODE) and a terminal-mode manager 501 (not
       // host-owned); every other CliError maps by reason.
-      const status = err instanceof CliError ? (err.exitCode === 412 || err.exitCode === 501 ? err.exitCode : STATUS[err.reason]) : 500;
+      const status = err instanceof CliError ? (err.exitCode === 412 || err.exitCode === 429 || err.exitCode === 501 ? err.exitCode : STATUS[err.reason]) : 500;
       if (status === 500) log(`host socket: ${verb} failed: ${(err as Error).message}`);
       fail(c, id, status, (err as Error)?.message ?? String(err));
     }

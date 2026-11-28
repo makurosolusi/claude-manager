@@ -7,6 +7,7 @@ import type { PolicyRequest } from "../policy/policy.types.ts";
 import { requestInfo } from "./access.guard.ts";
 import { deviceOf } from "./devices.store.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { hostDownResponse } from "./host.down.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // Policy change requests (PLAN/10 §8): the list reads the file directly (works read-only, no host); answers go through the host.
@@ -15,7 +16,7 @@ export const REQUESTS_PATH = "/api/policy/requests";
 export const ANSWER_NOTE_MAX = 500;
 const ID_RE = /^\/api\/policy\/requests\/([A-Za-z0-9-]{1,64})$/;
 const LOOPBACK = "loopback";
-const HTTP = { badRequest: 400, unavailable: 503 } as const;
+const HTTP = { badRequest: 400 } as const;
 
 /** Sends one verb to the host; injectable so tests and the watcher need no socket. */
 export type HostCaller = (req: { verb: string; args: unknown }) => Promise<unknown>;
@@ -51,7 +52,7 @@ function answerInput(body: unknown): { decision: "approve" | "temporary" | "deny
 
 /** Host errors as HTTP: the host's own 4xx pass through, host down → 503 + start-host. Anything else is a real bug and rethrows. */
 function hostFailure(err: unknown): Response {
-  if (err instanceof HostDownError) return fail(HTTP.unavailable, err.message, { action: "start-host" });
+  if (err instanceof HostDownError) return hostDownResponse(err.message);
   if (err instanceof HostCallError) return fail(err.status, err.message);
   throw err;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { HostCallError, HostDownError } from "../src/host/host.client.ts";
+import { hostDownOk } from "../src/server/api.routes.ts";
 import { makeWorkersModule, type WorkersHostCaller } from "../src/server/workers.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
@@ -51,11 +52,13 @@ describe("GET /api/managers/:id/workers", () => {
     expect((await get(mod, "/api/managers/..%2Fx/workers")).status).toBe(400);
     expect(sent).toEqual([]);
   });
-  test("host 404 passes through, host down is 503 with start-host", async () => {
+  test("host 404 passes through; host down is 200 + hostDown through the API wrapper, and a bare 503 without it", async () => {
     expect((await get(fakeHost(() => new HostCallError("no such manager", 404)).mod, W)).status).toBe(404);
-    const down = await get(fakeHost(() => new HostDownError("claude-manager host is not running")).mod, W);
-    expect(down.status).toBe(503);
-    expect(await down.json()).toMatchObject({ action: "start-host" });
+    const { mod } = fakeHost(() => new HostDownError("claude-manager host is not running"));
+    expect((await get(mod, W)).status).toBe(503);
+    const down = await get(hostDownOk(mod), W);
+    expect(down.status).toBe(200);
+    expect(await down.json()).toMatchObject({ hostDown: true, action: "start-host", error: "claude-manager host is not running" });
   });
 });
 

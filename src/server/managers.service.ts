@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { liveSessions } from "../db/dashboard.repository.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
-import { clearStoppedByOwner, isStoppedByOwner } from "../host/host.ensure.ts";
+import { clearStoppedByOwner } from "../host/host.ensure.ts";
 import { readOwned } from "../host/host.owned.ts";
 import { runAgents } from "../host/manager.continue.ts";
 import { DEFAULT_CLAUDE_BIN } from "../host/manager.spawn.ts";
@@ -12,19 +12,19 @@ import { LIVE_LIMIT, LIVE_WINDOW_MIN } from "./dashboard.api.ts";
 import { HttpError } from "./filter.params.ts";
 import type { Warning } from "../host/health.ts";
 import type { HostCall, PingResult } from "../host/host.types.ts";
-import type { HealthItem, HealthLink, HostDownBody } from "./managers.types.ts";
+import { hostDownResponse, stoppedFlag } from "./host.down.ts";
+import type { HealthItem, HealthLink } from "./managers.types.ts";
 
 // Shared by managers.api.ts and approvals.api.ts: host error mapping, body helpers, and the outside-sessions list.
 
-const HTTP = { badRequest: 400, unavailable: 503, internal: 500 } as const;
+const HTTP = { badRequest: 400, internal: 500 } as const;
 const CLI_STATUS: Record<CliError["reason"], number> = { invalid: 400, not_found: 404, conflict: 409, server: 500 };
 /** `claude agents --json` is cached this long; the list polls, the CLI is not free. */
 export const AGENTS_CACHE_MS = 5000;
 const MAX_TEXT = 100_000;
 const MINUTE_MS = 60_000;
 
-/** `{ hostStoppedByOwner: true }` while the owner's `host stop` marker exists, else nothing (spread into a body). */
-export const stoppedFlag = (): { hostStoppedByOwner?: true } => (isStoppedByOwner() ? { hostStoppedByOwner: true } : {});
+export { stoppedFlag };
 
 /** Host verbs an owner triggers from the page; they clear the "stopped by owner" marker (a background tick may then restart the host). */
 const OWNER_VERBS: readonly string[] = ["start", "continue", "send"];
@@ -37,7 +37,7 @@ export function hostCallAs<T>(req: HostCall): Promise<T> {
 
 /** Host down → 503 with `action: "start-host"` (and `hostStoppedByOwner` after `host stop`); a host error reply keeps its status; bad input → 400; anything else 500. */
 export function hostErrorResponse(err: unknown, what: string): Response {
-  if (err instanceof HostDownError) return Response.json({ error: err.message, action: "start-host", ...stoppedFlag() } satisfies HostDownBody, { status: HTTP.unavailable });
+  if (err instanceof HostDownError) return hostDownResponse(err.message);
   if (err instanceof HostCallError) return Response.json({ error: err.message }, { status: err.status });
   if (err instanceof HttpError) return Response.json({ error: err.message }, { status: err.status });
   if (err instanceof CliError) return Response.json({ error: err.message }, { status: CLI_STATUS[err.reason] });

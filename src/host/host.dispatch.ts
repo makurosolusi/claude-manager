@@ -8,6 +8,7 @@ import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 import type { BrainStatus } from "./manager.types.ts";
 import type { ApprovalAuditLine } from "./approvals.audit.ts";
+import { termHandlers } from "./host.term.verbs.ts";
 import { workersHandlers } from "./workers.control.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
@@ -53,6 +54,8 @@ export interface DispatchDeps extends ContinueDeps {
   brain?: { status: (rec: ManagerRecord) => BrainStatus; takeover: (old: ManagerRecord, newId: string) => string };
   /** Worker-control audit; defaults to `appendApprovalAudit`. */
   workerAudit?: (line: ApprovalAuditLine) => string | null;
+  /** `term.subscribe` viewers (they get `pty.keyboard`); defaults to a fresh set. */
+  termSubscribers?: Subscribers;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -105,6 +108,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
   };
 
   return {
+    ...termHandlers(reg, d.termSubscribers ?? new Subscribers()),
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     list: () => ({ managers: reg.list() }),
     start: (args) => {

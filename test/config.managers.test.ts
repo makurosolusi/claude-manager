@@ -18,7 +18,7 @@ test("valid values pass through", () => {
   const over = {
     hostMaxManagers: 8, hostIdleSuspendMin: 5, approvalTimeoutMin: 0, crashMaxResumes: 0, crashWindowMin: 30,
     brainCheckpointMinIntervalMin: 2, brainMirrorToAutoMemory: false, dashboardHost: "0.0.0.0",
-    allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"],
+    allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"], terminalInput: "paired" as const,
   };
   const { settings, warnings } = run(over);
   expect(settings).toEqual(over);
@@ -72,6 +72,15 @@ test("notifyCommand rejects strings, non-string arrays and empty arrays", () => 
     expect(r.warnings[0]).toContain("notifyCommand");
   }
   expect(run({ notifyCommand: null })).toEqual({ settings: MANAGERS_DEFAULTS, warnings: [] });
+});
+
+test("terminalInput defaults to loopback; a bad value warns and keeps loopback", () => {
+  expect(run({}).settings.terminalInput).toBe("loopback");
+  for (const v of ["everyone", true, null, ["paired"]]) {
+    const r = run({ terminalInput: v });
+    expect(r.settings.terminalInput).toBe("loopback");
+    expect(r.warnings).toEqual(['terminalInput: must be "loopback" or "paired"; using "loopback"']);
+  }
 });
 
 test("never throws on hostile input", () => {

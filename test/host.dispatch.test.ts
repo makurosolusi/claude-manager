@@ -66,6 +66,13 @@ describe("host dispatch", () => {
     await expect(h["workers.control"]!({ ...both, all: undefined }, {} as HandlerContext)).rejects.toMatchObject({ exitCode: 501 });
   });
 
+  test("terminal verbs and the approval relay are served; a chat-mode manager's term verbs are 409", async () => {
+    const reg = { ...registry, status: () => ({ manager: { id: "m1", mode: "chat" } }) } as unknown as ManagerRegistry;
+    const h = buildHandlers({ registry: reg, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
+    for (const v of ["mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "approval.request"] as const) expect(h[v]).toBeFunction();
+    expect(() => h["term.subscribe"]!({ managerId: "m1" }, {} as HandlerContext)).toThrow("not in terminal mode");
+  });
+
   test("unsubscribe without a managerId is a 400, and without a subscription it is a no-op", async () => {
     const { handlers, ctx } = setup();
     expect(() => handlers.unsubscribe!({} as never, ctx)).toThrow("managerId must be a non-empty string");

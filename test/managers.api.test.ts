@@ -202,14 +202,21 @@ describe("managers REST, happy path", () => {
 });
 
 describe("managers REST, errors", () => {
-  test("host down → 503 with the cause and action start-host", async () => {
+  test("host down → GETs answer 200 + hostDown, writes keep 503, both with the cause and action start-host", async () => {
     host?.stop();
     host = null;
-    const continued = req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork" });
-    for (const r of [req("GET", "/api/managers"), req("GET", `/api/managers/${ID}`), req("POST", `/api/managers/${ID}/stop`, {}), req("GET", "/api/approvals"), continued]) {
+    for (const r of [req("GET", "/api/managers"), req("GET", `/api/managers/${ID}`), req("GET", "/api/approvals")]) {
+      const res = await call(r);
+      expect(res.status).toBe(200);
+      expect(res.body.hostDown).toBe(true);
+      expect(res.body.action).toBe("start-host");
+      expect(String(res.body.error)).toContain("claude-manager host");
+    }
+    for (const r of [req("POST", `/api/managers/${ID}/stop`, {}), req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork" })]) {
       const res = await call(r);
       expect(res.status).toBe(503);
       expect(res.body.action).toBe("start-host");
+      expect(res.body.hostDown).toBeUndefined();
       expect(String(res.body.error)).toContain("claude-manager host");
     }
   });
@@ -223,7 +230,7 @@ describe("managers REST, errors", () => {
     host?.stop();
     host = null;
     const down = await call(req("GET", "/api/managers"));
-    expect([down.status, down.body.action, down.body.hostStoppedByOwner]).toEqual([503, "start-host", true]);
+    expect([down.status, down.body.hostDown, down.body.action, down.body.hostStoppedByOwner]).toEqual([200, true, "start-host", true]);
     clearStoppedByOwner();
     expect((await call(req("GET", "/api/managers"))).body.hostStoppedByOwner).toBeUndefined();
   });

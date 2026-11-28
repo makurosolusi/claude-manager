@@ -102,6 +102,27 @@ export function escalateDenyCounts(db: Database, since: string): EscalateDenyCou
     .all({ since });
 }
 
+export interface BlockCount { role: string; cap: string; denied: number; escalated: number; asked: number; recent: number; lastAt: string }
+
+/**
+ * Deny (plain and escalated) and ask decisions per role and capability since `since` (ISO), one grouped query. `recent`
+ * counts those at or after `recentSince` (defaults to `since`); feeds the Policy page suggestions. Rows without a capability are left out.
+ */
+export function blockCounts(db: Database, since: string, recentSince = since): BlockCount[] {
+  return db
+    .query<BlockCount, Params>(
+      `SELECT role, cap,
+         COALESCE(SUM(decision = 'deny' AND rule NOT LIKE 'escalated:%'), 0) AS denied,
+         COALESCE(SUM(decision = 'deny' AND rule LIKE 'escalated:%'), 0) AS escalated,
+         COALESCE(SUM(decision = 'ask'), 0) AS asked,
+         COALESCE(SUM(ts >= $recent), 0) AS recent,
+         MAX(ts) AS lastAt
+       FROM policy_decisions WHERE decision IN ('deny', 'ask') AND ts >= $since AND cap IS NOT NULL
+       GROUP BY role, cap ORDER BY role, cap LIMIT ${SUMMARY_LIMIT}`,
+    )
+    .all({ since, recent: recentSince });
+}
+
 /** Decision counts per role since `since` (ISO); feeds the Agents permission surfaces and the policy banner. */
 export function auditSummary(db: Database, since: string): AuditSummaryRow[] {
   return db

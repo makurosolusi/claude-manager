@@ -68,7 +68,7 @@ export class CrashResumer {
     const base = m.exit;
     if (this.disposed || !base || base.reason === "owner" || base.reason === "reaped") return;
     const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent };
-    let reason = classify(exit, { ...facts, ...ringFacts(info.ring.snapshot()) });
+    let reason = classify(exit, { ...facts, ...ringFacts(info.ring.snapshot()), ...(info.initSeen ? { initSeen: true } : {}) });
     if (reason === "owner") return void reg.recordExit(m.id, { exit: { ...base, reason }, status: "suspended" });
     if (reason === "bg-session") return this.d.pushHealth(m);
     const now = this.now();
@@ -79,7 +79,8 @@ export class CrashResumer {
       const h = crashHistory(m.restarts, now, this.d.settings);
       restarts = h.restarts;
       if (h.loop) reason = "crash-loop";
-      else if (reason === "crash" && m.pinned && info.turnOpen) delayMs = h.delayMs;
+      // A terminal child has no open calls to inspect, so it gets no automatic resume: the owner taps Resume.
+      else if (reason === "crash" && m.pinned && info.turnOpen && m.mode !== "terminal") delayMs = h.delayMs;
       note = crashNote(info.ring, info.openCalls, new Date(now));
     }
     const idle = reason === "crash" && !info.turnOpen;

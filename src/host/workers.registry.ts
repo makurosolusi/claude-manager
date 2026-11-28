@@ -1,117 +1,69 @@
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { findTranscript } from "../managers/transcript.read.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { isUnsafeCall } from "./crash.recovery.ts";
-import { hostDir } from "./host.paths.ts";
-import { canResume } from "./workers.control.ts";
-import type { WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
+import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, capBytes } from "./workers.carry.ts";
+import { STOP_NOT_CONFIRMED, StopTimeouts, canResume } from "./workers.control.ts";
+import { subagentTranscripts } from "./workers.ledger.ts";
+import type { CarriedWorker, WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
+import { WorkersFileSync, writeUnsafeFile, type WorkersFile } from "./workers.unsafe.ts";
 
-// The workers (subagents) of one manager, built from its chat events (task_* lines unverified, so tool_use/tool_result
-// alone also work), plus the unsafe-worker file the PreToolUse hook's unsafe-stop guard reads.
+// The workers (subagents) of one manager, built from its chat events (tool_use/tool_result alone also work), plus the
+// workers file the hooks read (`workers.unsafe.ts`): unsafe workers for the stop guard, `stopping` ones to drain.
+export { workersUnsafePath, writeUnsafeFile } from "./workers.unsafe.ts"; // for manager.lifecycle.ts
 
-/** Max brief prompt; below USER_MESSAGE_MAX_BYTES so a re-launch message with it still fits. */
-export const WORKER_PROMPT_MAX_BYTES = 16 * 1024;
 /** Finished workers kept per manager; older finished ones drop. */
 export const WORKERS_KEEP_FINISHED = 50;
-/** Resumable workers (stopped or paused by the owner or the host, not resumed yet) a new child takes over; newest kept. */
-export const WORKERS_CARRY_MAX = 20;
 
-/** A `stopping` worker not confirmed after this long gets one more stop_task; after another interval it goes back to `running`. */
-export const STOPPING_TIMEOUT_MS = 2 * 60 * 1000;
-export const STOP_NOT_CONFIRMED = "stop not confirmed by the manager";
-
-const AGENT_TOOLS =new Set(["Agent", "Task"]);
+const AGENT_TOOLS = new Set(["Agent", "Task"]);
 const AGENT_ID_TEXT = /agentId:\s*([\w-]+)/;
 const SAFE_ID = /^[\w-]+$/;
 const FINAL = new Set<WorkerStatus>(["stopped", "completed", "failed"]);
-/** Still running as far as the CLI knows (`stopping` = the manager was asked to TaskStop it, not confirmed yet). */
+/** Still running as far as the CLI knows (`stopping` = a stop was asked for, not confirmed yet). */
 const LIVE = new Set<WorkerStatus>(["running", "stopping"]);
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
-/** Target id of a TaskStop input (same keys as the hook guard reads), or null. */
-function stopTarget(input: unknown): string | null {
-  const i = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  const id = i.task_id ?? i.shell_id ?? i.id;
-  return typeof id === "string" && id ? id : null;
+/** Target id of a TaskStop input (same keys as the hook guard reads), or "". */
+function stopTarget(input: unknown): string {
+  const i = (input ?? {}) as Record<string, unknown>;
+  return [i.task_id, i.shell_id, i.id].find((id): id is string => typeof id === "string" && !!id) ?? "";
 }
-
-/** `hostDir()/workers/<managerId>.json` = `{ unsafe: string[] }`: every id (task, agent, Agent tool_use) of each worker with an unsafe open Bash call. */
-export const workersUnsafePath = (managerId: string) => join(hostDir(), "workers", `${managerId}.json`);
-
-/** Writes the unsafe file atomically (dir 0700, file 0600), or removes it when `ids` is null. */
-export function writeUnsafeFile(managerId: string, ids: string[] | null): void {
-  const path = workersUnsafePath(managerId);
-  const tmp = `${path}.${process.pid}.tmp`;
-  try {
-    if (ids === null) return rmSync(path, { force: true });
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    chmodSync(dirname(path), 0o700);
-    writeFileSync(tmp, `${JSON.stringify({ unsafe: ids })}\n`, { mode: 0o600 });
-    renameSync(tmp, path);
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    throw new Error(`${ids === null ? "remove" : "write"} unsafe workers file ${path}: ${msg(err)}`, { cause: err });
-  }
-}
-
-/** Cuts `s` to at most `max` UTF-8 bytes without splitting a character. */
-const capBytes = (s: string, max: number) => s.slice(0, new TextEncoder().encodeInto(s, new Uint8Array(max)).read);
 
 interface Rec {
-  toolUseId: string;
-  taskId: string | null;
-  agentId: string | null;
-  type: string;
-  description: string;
-  prompt: string;
-  background: boolean;
-  status: WorkerStatus;
-  by: WorkerView["by"];
-  startedAt: string;
-  lastTool: string | null;
-  /** Latest Bash call of the worker without a result. */
-  openBash: ToolUse | null;
-  /** A task event or a worker event proved it runs (an `async_launched` tool_result alone doesn't). */
-  confirmed: boolean;
-  /** Last task or worker event of it (ms). */
-  activeAt: number;
-  /** What a `stopping` worker becomes once its stop is confirmed. */
-  stopTo: "stopped" | "paused" | null;
-  /** The host sent its resume turn: a later stop of it is not offered again in the next child. */
-  resumed: boolean;
-  /** Why the host put it back to `running` (an unconfirmed stop); cleared by the next control or end. */
-  lastNote: string | null;
+  toolUseId: string; taskId: string | null; agentId: string | null; type: string; description: string; prompt: string;
+  background: boolean; status: WorkerStatus; by: WorkerView["by"]; startedAt: string; lastTool: string | null;
+  openBash: ToolUse | null; // latest Bash call of the worker without a result
+  confirmed: boolean; // a task or worker event proved it runs (an `async_launched` tool_result alone doesn't)
+  activeAt: number; // last task or worker event (ms)
+  stopTo: "stopped" | "paused" | null; // what a `stopping` worker becomes once a task event or TaskStop result confirms it
+  resumed: boolean; // the host resumed it: a later stop of it is not carried to the next child
+  lastNote: string | null; // why the host put it back to `running` (an unconfirmed stop)
+  runId: string | null; // a SendMessage revival keeps the task id and starts a new run (spike W-F6)
 }
 
 const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
+const fresh = (now: number) => ({ openBash: null, confirmed: false, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null });
 
 export interface WorkerRegistryOptions {
   managerId: string;
   now: () => number;
-  /** Replaces `writeUnsafeFile` (tests). */
-  writeUnsafe?: (managerId: string, ids: string[] | null) => void;
-  /** Replaces `findTranscript` for the manager's transcript (tests). */
+  /** Test seams for `writeUnsafeFile` and for `findTranscript` (the manager's transcript). */
+  writeUnsafe?: (managerId: string, file: WorkersFile | null) => void;
   transcriptOf?: (sessionId: string) => string | null;
-  /** Asks the manager's child to stop a task again (`ChatProcess.stopTask`); rejects when it can't. Default: no retry. */
+  /** Asks the manager's child to stop a task again (`ChatProcess.stopTask`). Default: no retry. */
   retryStop?: (taskId: string) => Promise<unknown>;
-  /** Timer functions for the `stopping` timeout (tests); default `setTimeout`/`clearTimeout`. */
+  /** The `stopping` timeout's timers (tests; default `setTimeout`/`clearTimeout`) and its log (default silent). */
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
-  /** Where a failed retry is logged; default silent. */
   log?: (line: string) => void;
 }
 
 /** One per manager. Feed it every chat event of that manager with `onEvent`. */
 export class WorkerRegistry {
   private readonly recs = new Map<string, Rec>(); // by Agent tool_use id, oldest first
-  /** The manager's TaskStop calls on `stopping` workers, by tool_use id. */
-  private readonly stopCalls = new Map<string, Rec>();
+  private readonly stopCalls = new Map<string, Rec>(); // the manager's TaskStop calls on `stopping` workers, by tool_use id
+  private readonly timeouts: StopTimeouts; // the pending `stopping` timeout of each worker, by tool_use id
   private readonly o: Required<WorkerRegistryOptions>;
-  /** The pending `stopping` timeout of each worker, by tool_use id. */
-  private readonly timers = new Map<string, unknown>();
-  private written = "";
-  private sessionDir: string | null = null;
+  private readonly transcriptOf: (agentId: string) => string | null;
+  private readonly file: WorkersFileSync;
 
   constructor(o: WorkerRegistryOptions) {
     if (!SAFE_ID.test(o.managerId)) throw new Error(`workers: invalid manager id ${JSON.stringify(o.managerId)}`);
@@ -119,13 +71,16 @@ export class WorkerRegistry {
       writeUnsafe: writeUnsafeFile, transcriptOf: findTranscript, retryStop: async () => { throw new Error("no child to retry the stop on"); },
       log: () => {}, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), ...o,
     };
+    this.timeouts = new StopTimeouts(this.o);
+    this.file = new WorkersFileSync(o.managerId, this.o.writeUnsafe);
+    this.transcriptOf = subagentTranscripts(this.o.transcriptOf, o.managerId);
   }
 
   onEvent(ev: UiEvent): void {
     if (ev.type === "message") {
       for (const t of ev.toolUses) {
         if (AGENT_TOOLS.has(t.name) && !this.recs.has(t.id)) this.add(t);
-        const target = t.name === "TaskStop" ? this.lookup(stopTarget(t.input) ?? "") : null;
+        const target = t.name === "TaskStop" ? this.lookup(stopTarget(t.input)) : null;
         if (target?.status === "stopping") this.stopCalls.set(t.id, target);
       }
     } else if (ev.type === "tool_result") {
@@ -145,7 +100,13 @@ export class WorkerRegistry {
       if (!r) return; // a task that is not an Agent call (a background shell)
       r.taskId ??= ev.taskId;
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
+      if (ev.runId && ev.runId !== r.runId) {
+        // A new run of an ended worker (SendMessage revived it): running again, and carried again once stopped.
+        if ((r.runId || ev.phase === "started") && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null, resumed: false });
+        r.runId = ev.runId;
+      }
       Object.assign(r, { confirmed: true, activeAt: this.o.now() });
+      // The stop_task ack confirms nothing (spike W-F2); this event, about 1 ms later, does.
       if (ev.status === "stopped" && r.status === "stopping") this.finish(r, r.stopTo ?? "stopped");
       else if (ev.status === "completed" || ev.status === "failed" || ev.status === "stopped") this.finish(r, ev.status);
     } else if (ev.type === "worker") {
@@ -178,30 +139,31 @@ export class WorkerRegistry {
   }
 
   /**
-   * Records a pause, stop or resume the host did. `stopping` (the manager was asked to TaskStop it) keeps the unsafe
-   * tracking and becomes `stopTo` once a task event or the TaskStop result confirms it. False when the worker is unknown.
+   * Records a pause, stop or resume the host did. `stopping` keeps the unsafe tracking, lists the worker in `drain` and
+   * becomes `stopTo` once a task event or the TaskStop result confirms it. False when the worker is unknown.
    */
   markControlled(taskId: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner", stopTo: "stopped" | "paused" = "stopped"): boolean {
     const r = this.lookup(taskId);
     if (!r) return false;
-    Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, resumed: r.resumed || status === "running", lastNote: null });
+    const resumed = r.resumed || (status === "running" && canResume(r));
+    Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, resumed, lastNote: null });
     if (status === "stopped") r.openBash = null;
-    this.disarm(r);
-    if (status === "stopping") this.arm(r, false);
+    this.timeouts.disarm(r.toolUseId);
+    const giveUp = () => {
+      Object.assign(r, { status: "running", stopTo: null, lastNote: STOP_NOT_CONFIRMED });
+      this.sync("an unconfirmed stop");
+    };
+    if (status === "stopping") this.timeouts.arm(r.toolUseId, () => idOf(r), () => r.status === "stopping", giveUp);
     this.sync(`marking ${taskId} ${status}`);
     return true;
   }
 
   /** Marks every unfinished worker stopped by the host (reap, crash or host restart: the CLI that ran them is gone). Returns how many. */
   markAllStopped(reason: string): number {
-    let n = 0;
-    for (const r of this.recs.values()) {
-      if (!this.finish(r, "stopped")) continue;
-      r.by = "host";
-      n++;
-    }
+    const ended = [...this.recs.values()].filter((r) => this.finish(r, "stopped"));
+    for (const r of ended) r.by = "host";
     this.sync(`stopping all workers (${reason})`);
-    return n;
+    return ended.length;
   }
 
   /** A worker confirmed running (task or worker event) was active within `maxMs`: its manager isn't idle. */
@@ -215,31 +177,40 @@ export class WorkerRegistry {
     return [...new Set(unsafe.flatMap((r) => [r.taskId, r.agentId, r.toolUseId].filter((id): id is string => !!id)))];
   }
 
-  /**
-   * Takes over `prev`'s (the manager's previous child) resumable workers nobody resumed yet, the newest
-   * `WORKERS_CARRY_MAX`, so they stay listed and resumable across child restarts until resumed or forgotten.
-   */
-  carryFrom(prev: WorkerRegistry): void {
-    const keep = [...prev.recs.values()].filter((r) => canResume(r) && !r.resumed).slice(-WORKERS_CARRY_MAX);
-    for (const r of keep) this.recs.set(r.toolUseId, { ...r, openBash: null });
+  /** The resumable workers nobody resumed yet (newest `WORKERS_CARRY_MAX`), for the next child or `saveCarried`. */
+  exportCarried(): CarriedWorker[] {
+    const keep = [...this.recs.values()].filter((r) => canResume(r) && !r.resumed).slice(-WORKERS_CARRY_MAX);
+    return keep.map((r) => ({ view: this.view(r), brief: this.brief(idOf(r))! }));
   }
 
-  /** Clears the `stopping` timers and removes the unsafe file. */
+  /** Lists `carried` workers (resumable ones not known yet), so they stay listed and resumable in this child. */
+  importCarried(carried: CarriedWorker[]): void {
+    for (const { view: v, brief: b } of carried.slice(-WORKERS_CARRY_MAX)) {
+      if (!canResume(v) || !SAFE_ID.test(v.taskId) || this.lookup(v.taskId)) continue;
+      this.recs.set(v.taskId, {
+        ...fresh(this.o.now()), toolUseId: v.taskId, taskId: v.taskId, agentId: v.agentId && SAFE_ID.test(v.agentId) ? v.agentId : null,
+        type: b.type || v.type, description: v.description, prompt: capBytes(b.prompt, WORKER_PROMPT_MAX_BYTES), background: true,
+        status: v.status, by: v.by, startedAt: v.startedAt, lastTool: v.lastTool,
+      });
+    }
+  }
+
+  /** Takes over `prev`'s (the manager's previous child) resumable workers nobody resumed yet. */
+  carryFrom(prev: WorkerRegistry): void { this.importCarried(prev.exportCarried()); }
+
+  /** Clears the `stopping` timers and removes the workers file. */
   dispose(): void {
-    for (const h of this.timers.values()) this.o.clearTimer(h);
-    this.timers.clear();
-    this.o.writeUnsafe(this.o.managerId, null);
-    this.written = "";
+    this.timeouts.clear();
+    this.file.remove();
   }
 
   private add(t: ToolUse): void {
     const input = (t.input && typeof t.input === "object" ? t.input : {}) as Record<string, unknown>;
     const s = (v: unknown, d: string) => (typeof v === "string" && v ? v : d);
     this.recs.set(t.id, {
-      toolUseId: t.id, taskId: null, agentId: null, type: s(input.subagent_type, "general-purpose"),
+      ...fresh(this.o.now()), toolUseId: t.id, taskId: null, agentId: null, type: s(input.subagent_type, "general-purpose"),
       description: s(input.description, ""), prompt: s(input.prompt, ""), background: input.run_in_background === true,
-      status: "running", by: null, startedAt: new Date(this.o.now()).toISOString(), lastTool: null, openBash: null,
-      confirmed: false, activeAt: this.o.now(), stopTo: null, resumed: false, lastNote: null,
+      status: "running", by: null, startedAt: new Date(this.o.now()).toISOString(), lastTool: null,
     });
     const finished = [...this.recs.values()].filter((r) => FINAL.has(r.status));
     for (const r of finished.slice(0, Math.max(0, finished.length - WORKERS_KEEP_FINISHED))) this.recs.delete(r.toolUseId);
@@ -249,33 +220,8 @@ export class WorkerRegistry {
   private finish(r: Rec, status: WorkerStatus): boolean {
     if (FINAL.has(r.status)) return false;
     Object.assign(r, { status, openBash: null, stopTo: null, lastNote: null });
-    this.disarm(r);
+    this.timeouts.disarm(r.toolUseId);
     return true;
-  }
-
-  private disarm(r: Rec): void {
-    const h = this.timers.get(r.toolUseId);
-    if (h !== undefined) this.o.clearTimer(h);
-    this.timers.delete(r.toolUseId);
-  }
-
-  /**
-   * Waits `STOPPING_TIMEOUT_MS` for a `stopping` worker's confirmation. First expiry: stop_task once more (an ack ends it as
-   * stopped). Second expiry: back to `running` with a note, so the owner can press Stop again.
-   */
-  private arm(r: Rec, retried: boolean): void {
-    this.timers.set(r.toolUseId, this.o.setTimer(() => {
-      this.timers.delete(r.toolUseId);
-      if (r.status !== "stopping") return;
-      if (retried) {
-        Object.assign(r, { status: "running", stopTo: null, lastNote: STOP_NOT_CONFIRMED });
-        return this.sync("an unconfirmed stop");
-      }
-      this.arm(r, true);
-      this.o.retryStop(idOf(r)).then(() => {
-        if (r.status === "stopping" && this.finish(r, r.stopTo ?? "stopped")) this.sync("a retried stop");
-      }, (err: unknown) => this.o.log(`worker ${idOf(r)}: stop retry failed, waiting for the next timeout: ${msg(err)}`));
-    }, STOPPING_TIMEOUT_MS));
   }
 
   private lookup(id: string): Rec | null {
@@ -285,35 +231,19 @@ export class WorkerRegistry {
 
   private view(r: Rec): WorkerView {
     return {
-      taskId: idOf(r), agentId: r.agentId, type: r.type, description: r.description,
-      status: r.status, by: r.by, startedAt: r.startedAt, lastTool: r.lastTool,
-      unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath: this.transcriptPath(r.agentId),
+      taskId: idOf(r), agentId: r.agentId, type: r.type, description: r.description, status: r.status, by: r.by, startedAt: r.startedAt,
+      lastTool: r.lastTool, unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath: r.agentId ? this.transcriptOf(r.agentId) : null,
       ...(r.lastNote ? { lastNote: r.lastNote } : {}),
     };
   }
 
-  /** `<project>/<sessionId>/subagents/agent-<id>.jsonl` next to the manager's transcript, when it exists. */
-  private transcriptPath(agentId: string | null): string | null {
-    if (!agentId) return null;
-    if (!this.sessionDir) {
-      const main = this.o.transcriptOf(this.o.managerId);
-      if (!main) return null;
-      this.sessionDir = join(dirname(main), this.o.managerId);
-    }
-    const path = join(this.sessionDir, "subagents", `agent-${agentId}.jsonl`);
-    return existsSync(path) ? path : null;
-  }
-
-  /** Writes the unsafe file when the set changed; `op` names what changed it, for the error. */
+  /** Writes the workers file (unsafe ids, `stopping` agent ids to drain) when it changed; `op` names the cause, for the error. */
   private sync(op: string): void {
-    const ids = this.unsafeIds();
-    const key = JSON.stringify(ids);
-    if (key === this.written || (!ids.length && !this.written)) return;
+    const stopping = [...this.recs.values()].filter((r) => r.status === "stopping" && (r.agentId ?? r.taskId));
     try {
-      this.o.writeUnsafe(this.o.managerId, ids);
+      this.file.sync(this.unsafeIds(), stopping.map((r) => ({ id: (r.agentId ?? r.taskId)!, stopTo: r.stopTo })));
     } catch (err) {
       throw new Error(`workers of manager ${this.o.managerId}: after ${op}: ${msg(err)}`, { cause: err });
     }
-    this.written = key;
   }
 }

@@ -88,7 +88,8 @@ describe("reap with background workers", () => {
     expect((await s.resume()).results).toEqual([{ taskId: "task-9", outcome: "resumed" }]);
     expect(s.reg.status(s.m.id).manager.pid).not.toBeNull();
     expect(s.turns).toHaveLength(2);
-    expect(s.turns[1]).toContain('Owner: resume worker coder (task-9). Start a new background Agent of type "coder"');
+    // The reap ended the CLI the worker ran in: SendMessage revival is only proven in one process, so a new Agent.
+    expect(s.turns[1]).toStartWith("[claude-manager] Owner: resume worker coder (task-9). Start a new background Agent");
     expect(s.reg.workerList(s.m.id)).toMatchObject([{ taskId: "task-9", status: "running", by: "owner" }]);
   });
 
@@ -110,12 +111,12 @@ describe("reap with background workers", () => {
     expect(s.reg.workerList(s.m.id)).toMatchObject([{ taskId: "task-9", status: "stopped", by: "host" }]);
   });
 
-  test("a terminal-mode manager is the only 501", async () => {
+  test("a suspended terminal-mode manager is no 501: its carried workers list and stay resumable", async () => {
     const s = await reaped();
-    expect(s.reg.workerControl(s.m.id)).not.toBeNull();
-    // No host verb makes a terminal-mode record; flip the internal one.
-    (s.reg as unknown as { state: { managers: { mode: string }[] } }).state.managers[0]!.mode = "terminal";
-    await expect(s.resume()).rejects.toMatchObject({ exitCode: 501, message: expect.stringContaining("runs in a terminal") });
+    await s.reg.setMode(s.m.id, "terminal", "loopback"); // suspended: only flips
+    expect(s.reg.status(s.m.id).manager).toMatchObject({ mode: "terminal", pid: null });
+    expect(s.reg.workerList(s.m.id)).toMatchObject([{ taskId: "task-9", status: "stopped", by: "host" }]);
+    expect(canResume(s.reg.workerControl(s.m.id).workers.find("task-9")!)).toBe(true);
   });
 
   test("a throwing markAllStopped still removes the unsafe workers file", async () => {

@@ -1,10 +1,10 @@
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
-import { isStoppedByOwner } from "../host/host.ensure.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { deviceOf } from "./devices.store.ts";
+import { hostDownResponse } from "./host.down.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // Manager-controlled workers (v0.6.1): list, and stop/pause/resume one or all, all through the host (it owns the
@@ -26,10 +26,9 @@ const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const fail = (error: string) => Response.json({ error }, { status: BAD_REQUEST });
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-// Not hostErrorResponse from managers.service: that module imports dashboard.api, which imports api.routes (a cycle).
 /** Host errors as HTTP: the host's own status passes through, host down is 503 + start-host. Anything else is a bug and rethrows. */
 function hostFailure(err: unknown): Response {
-  if (err instanceof HostDownError) return Response.json({ error: err.message, action: "start-host", ...(isStoppedByOwner() ? { hostStoppedByOwner: true } : {}) }, { status: 503 });
+  if (err instanceof HostDownError) return hostDownResponse(err.message);
   if (err instanceof HostCallError) return Response.json({ error: err.message }, { status: err.status });
   throw err;
 }

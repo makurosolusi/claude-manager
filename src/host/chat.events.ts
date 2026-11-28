@@ -1,9 +1,14 @@
 /**
  * Pure mapping from `claude` stream-json stdout lines to UI events (spec §5.2, plus `command_lifecycle` from the
- * spike). Shapes marked "synthetic" in PLAN/11 (deltas, api_retry, permission_denied) follow the Agent SDK protocol
- * and are unverified against a logged-in run.
+ * spike). Results, background tasks, `/compact` and permission prompts match real claude 2.1.332 captures (PLAN/13 §2).
+ * Deltas, api_retry and permission_denied still follow the Agent SDK protocol only (PLAN/11 "synthetic").
+ * The task and `/compact` parts live in `chat.events.tasks.ts`.
  */
 import { contextWindow } from "../server/context.window.ts";
+import { COMPACT_TEXT, mapCommandUser, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
+
+export { COMPACT_SUMMARY_MAX } from "./chat.events.tasks.ts";
+export { COMPACT_TEXT, TASK_SUMMARY_MAX };
 
 /** A tool call the assistant started. */
 export interface ToolUse {
@@ -20,6 +25,8 @@ export interface WorkerToolUse {
 }
 
 export type TaskPhase = "started" | "progress" | "updated" | "notification";
+/** A task's final status, normalized from the CLI's (`killed` → `stopped`); absent while it runs. */
+export type TaskStatus = "completed" | "failed" | "stopped";
 
 /** One event the host fans out to clients (through `publicEvent`). */
 export type UiEvent =
@@ -36,15 +43,19 @@ export type UiEvent =
    * the host never fans inputs out to clients, and `publicEvent` drops them. `toolResults` = ids of the calls it answered.
    */
   | { type: "worker"; parentToolUseId: string; kind: string; agentId?: string; toolUses?: WorkerToolUse[]; toolResults?: string[] }
-  /** `system/task_*` (synthetic, unverified): a background task the CLI tracks, such as a background Agent. */
-  | { type: "task"; phase: TaskPhase; taskId: string; toolUseId?: string; agentId?: string; status?: string; summary?: string }
+  /**
+   * `system/task_*` (real shape, PLAN/13 §2.3): a background task the CLI tracks, such as a background Agent.
+   * `taskId` is the agentId; `runId` changes when SendMessage revives a stopped task under the same `taskId`.
+   */
+  | { type: "task"; phase: TaskPhase; taskId: string; runId?: string; toolUseId?: string; agentId?: string; status?: TaskStatus; summary?: string }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string }
   | { type: "denied"; tool: string }
   /**
    * Chat notes. `restored`/`restarted`/`host-restart`/`brain` are made by the host (a vault restore, a crash, a host
-   * restart, a checkpoint that changed the brain: "Brain updated · N changes"); `compact` maps `system/compact_boundary`.
+   * restart, a checkpoint that changed the brain: "Brain updated · N changes"); `compact` maps `system/compact_boundary`
+   * and the synthetic summary line after it, which also carries a capped `summary` preview.
    */
-  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compact"; text: string }
+  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compact"; text: string; summary?: string }
   | {
       type: "turn_end";
       subtype: string;
@@ -57,25 +68,30 @@ export type UiEvent =
       contextPct?: number;
     };
 
-/** Per-child mapping state: the open stream message id, the count of dropped unknown lines and the init model. */
+/**
+ * Per-child mapping state: the open stream message id, the count of dropped unknown lines, the init model, and an
+ * open compaction (from `compact_boundary` to the next result) with its post-compact token count.
+ */
 export interface MapState {
   msgId: string;
   unknown: number;
   model?: string;
+  compact?: { postTokens?: number };
 }
 
 export const newMapState = (): MapState => ({ msgId: "", unknown: 0 });
-export const COMPACT_TEXT = "Context compacted";
 
 /**
  * Context fill of the last request: (input + cache read + cache write) ÷ the window, in percent. The window is
- * `modelUsage[*].contextWindow` when present (unverified, F11), else estimated from the model id. Null without usage.
+ * `modelUsage[*].contextWindow` (present on every 2.1.332 result, PLAN/13 F11), else estimated from the model id.
+ * An all-zero usage (the `/compact` result) counts as `fallbackUsed` when given, else as no usage. Null without usage.
  */
-export function contextPctOf(result: Json, model = ""): number | null {
+export function contextPctOf(result: Json, model = "", fallbackUsed?: number): number | null {
   const iters = result.usage?.iterations;
   const u = Array.isArray(iters) && iters.length ? iters[iters.length - 1] : result.usage;
   if (!u || typeof u !== "object") return null;
-  const used = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens);
+  const used = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens) || fallbackUsed || 0;
+  if (!used && result.local_command) return null; // a local command made no request: 0 would be wrong
   const windows = Object.values(result.modelUsage ?? {}).map((m) => num((m as Json)?.contextWindow)).filter((w) => w > 0);
   const window = windows[0] ?? contextWindow(model || Object.keys(result.modelUsage ?? {})[0] || "", used);
   return Math.min(100, Math.round((used / window) * 1000) / 10);
@@ -83,8 +99,6 @@ export function contextPctOf(result: Json, model = ""): number | null {
 
 /** Max tool_result preview, in characters. */
 export const TOOL_RESULT_PREVIEW_MAX = 2048;
-/** Max `task` event summary, in characters. */
-export const TASK_SUMMARY_MAX = 500;
 
 type Json = Record<string, any>;
 
@@ -124,24 +138,6 @@ function mapWorker(j: Json): UiEvent {
   return ev;
 }
 
-const TASK_PHASES: Record<string, TaskPhase> = {
-  task_started: "started", task_progress: "progress", task_updated: "updated", task_notification: "notification",
-};
-
-/** `system/task_*`. The agent id equals the task id on `task_started` when the line carries no `agent_id`. */
-function mapTask(m: Json, phase: TaskPhase): UiEvent | null {
-  const taskId = str(m.task_id);
-  if (!taskId) return null;
-  const agentId = str(m.agent_id) || (phase === "started" ? taskId : "");
-  return {
-    type: "task", phase, taskId,
-    ...(str(m.tool_use_id) ? { toolUseId: m.tool_use_id } : {}),
-    ...(agentId ? { agentId } : {}),
-    ...(str(m.status) ? { status: m.status } : {}),
-    ...(str(m.summary) ? { summary: cap(m.summary, TASK_SUMMARY_MAX) } : {}),
-  };
-}
-
 /** Known lines that carry nothing for the UI (control traffic is handled by the process, not here). */
 function isKnownSilent(m: Json): boolean {
   return m.type === "control_request" || m.type === "control_response" || (m.type === "system" && m.subtype === "status");
@@ -160,8 +156,10 @@ function mapStream(m: Json, st: MapState): UiEvent | null {
   return null; // input_json_delta etc.: the full tool_use arrives in the `assistant` line
 }
 
-function mapUser(m: Json): UiEvent | null {
+function mapUser(m: Json, st: MapState): UiEvent | null {
   const content = m.message?.content;
+  const command = mapCommandUser(m, textOf(content), st);
+  if (command !== undefined) return command;
   if (m.isReplay) return { type: "user", uuid: str(m.uuid), text: textOf(content) };
   const tr = Array.isArray(content) ? content.find((b) => b?.type === "tool_result") : undefined;
   if (tr) {
@@ -188,7 +186,7 @@ function mapSystem(m: Json, st: MapState): UiEvent | null {
       };
     }
     case "compact_boundary":
-      return { type: "system", kind: "compact", text: COMPACT_TEXT };
+      return mapCompactBoundary(m, st);
     case "api_retry":
       return {
         type: "retry",
@@ -239,9 +237,10 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
       return e;
     }
     case "user":
-      return mapUser(j);
+      return mapUser(j, st);
     case "result": {
-      const contextPct = contextPctOf(j, st.model);
+      const contextPct = contextPctOf(j, st.model, st.compact?.postTokens);
+      st.compact = undefined;
       return {
         type: "turn_end",
         subtype: str(j.subtype),

@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import { ChevronLeft, Ellipsis, Pin, PinOff, Radio, Square } from "lucide-react";
+import { ChevronLeft, Pin, PinOff, Radio, Square } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
+import { SessionMenu } from "@/components/manager.session.menu.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { contextLevel } from "@/lib/context.level.ts";
@@ -11,18 +11,9 @@ import { fmtProject, fmtUsd } from "@/lib/format.ts";
 import { LEVEL_TONE } from "@/lib/status.level.ts";
 import { TONE_KEY } from "@/lib/managers.list.ts";
 import { managerBadge } from "@/lib/managers.model.ts";
+import type { Mode } from "@/lib/managers.term.ts";
 
-/** Note on menu items that land in the next release. */
-export const NEXT_RELEASE_NOTE = "coming in v0.6.1";
-
-const MENU_ITEM =
-  "flex min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
-
-/** Runs a menu action and closes the "More actions" popover (it is a native `popover`, so light-dismiss alone leaves it open after an item click). */
-export function closeMenu(e: { currentTarget: Element }, action: () => void): void {
-  (e.currentTarget.closest("[popover]") as HTMLElement | null)?.hidePopover?.();
-  action();
-}
+export { closeMenu } from "@/components/manager.session.menu.tsx";
 
 interface Props {
   manager: ManagerRecord;
@@ -36,6 +27,8 @@ interface Props {
   onStop: () => void;
   onPin: (on: boolean) => void;
   onCheckpoint: () => void;
+  /** Restarts the manager in the other mode (after the confirm dialog). */
+  onMode: (mode: Mode) => void;
   /** Context window used (percent) from the last turn end; the meter is hidden until the host reports one. */
   contextPct?: number | null;
   /** Shown in every mode, before the owner buttons (the phone Workers button). */
@@ -54,7 +47,7 @@ export function ContextPct({ pct }: { pct: number }) {
 }
 
 /** Back link, project, pin toggle, status, cost, Interrupt while working, and the Stop / Checkpoint / Switch menu. */
-export function SessionHeader({ manager: m, costUsd, contextPct, running, readOnly, busy, onInterrupt, onStop, onPin, onCheckpoint, extra }: Props) {
+export function SessionHeader({ manager: m, costUsd, contextPct, running, readOnly, busy, onInterrupt, onStop, onPin, onCheckpoint, onMode, extra }: Props) {
   const badge = managerBadge(m);
   const project = fmtProject(m.cwd);
   return (
@@ -71,9 +64,9 @@ export function SessionHeader({ manager: m, costUsd, contextPct, running, readOn
           <span className="truncate" title={m.cwd}>{project}</span>
           {m.pinned && <Pin aria-label="Pinned" className="size-3.5 shrink-0 text-muted-foreground" />}
         </h1>
-        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <ToneBadge tone={TONE_KEY[badge.tone]} icon={Radio}>{badge.label}</ToneBadge>
-          <span className="tabular-nums">{fmtUsd(costUsd)}</span>
+          <span className="shrink-0 tabular-nums">{fmtUsd(costUsd)}</span>
           {contextPct !== null && contextPct !== undefined && <ContextPct pct={contextPct} />}
           <span className="truncate max-sm:hidden">{m.agent}</span>
         </div>
@@ -97,28 +90,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, running, readOn
           >
             {m.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
           </Button>
-          <Popover
-            label="Manager actions"
-            align="end"
-            trigger={(t) => (
-              <Button size="icon-sm" variant="ghost" aria-label="More actions" className="max-sm:size-11" {...t}>
-                <Ellipsis aria-hidden />
-              </Button>
-            )}
-          >
-            <div className="flex w-60 flex-col py-1">
-              <button type="button" className={MENU_ITEM} disabled={busy === "stop" || m.status === "suspended" || m.status === "exited"} onClick={(e) => closeMenu(e, onStop)}>
-                Stop
-              </button>
-              <button type="button" className={MENU_ITEM} disabled={busy === "checkpoint"} onClick={(e) => closeMenu(e, onCheckpoint)}>
-                Checkpoint now
-              </button>
-              <button type="button" className={MENU_ITEM} disabled>
-                Switch to terminal
-                <span className="text-xs text-muted-foreground">{NEXT_RELEASE_NOTE}</span>
-              </button>
-            </div>
-          </Popover>
+          <SessionMenu manager={m} busy={busy} onStop={onStop} onCheckpoint={onCheckpoint} onMode={onMode} />
         </div>
       )}
     </header>

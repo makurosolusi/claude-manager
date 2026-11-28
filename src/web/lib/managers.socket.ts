@@ -1,4 +1,4 @@
-import { WS_CLOSE, type ServerFrame } from "../../server/managers.types.ts";
+import { WS_CLOSE, type ServerFrame, type TermFrame } from "../../server/managers.types.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
 export const WS_PATH = "/api/managers/ws";
@@ -29,7 +29,9 @@ export interface SocketOptions {
 }
 
 /** Frame types plus `connection` (`{ up }`); `revoked` also fires when the socket closes with 4403. */
-export type SocketEvent = ServerFrame["type"] | "connection";
+export type SocketEvent = ServerFrame["type"] | "connection" | "terror";
+/** tin/tresize/tkey: sent only while connected, never queued (stale keystrokes must not land after a reconnect). */
+export type TermSend = Exclude<TermFrame, { type: "tsub" | "tunsub" }>;
 type Listener = (frame: any) => void;
 
 const defaultUrl = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${WS_PATH}`;
@@ -39,12 +41,16 @@ const defaultToken = async (fresh: boolean) => (fresh || !getSession() ? await l
 export class ManagersSocket {
   private ws: SocketLike | null = null;
   private ready = false;
+  /** This tab's keyboard-holder id from the last `ready` frame; null before it or from an older server. */
+  you: string | null = null;
   private closed = false;
   private attempt = 0;
   private tokenRetried = false;
   private revokedSeen = false;
   private timer: unknown = null;
   private readonly ids = new Set<string>();
+  /** Watched terminals and the size each was last asked for. */
+  private readonly terms = new Map<string, { cols: number; rows: number }>();
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly o: Required<SocketOptions>;
 
@@ -77,6 +83,23 @@ export class ManagersSocket {
     if (this.ids.delete(id)) this.sendFrame({ type: "unsub", id });
   }
 
+  /** Watches a manager's terminal at `cols`x`rows`; sent again after every reconnect, and again now when `fresh` (after a resume). */
+  termSubscribe(id: string, cols: number, rows: number, fresh = false): void {
+    const had = this.terms.has(id);
+    this.terms.set(id, { cols, rows });
+    if (!had || fresh) this.sendFrame({ type: "tsub", id, cols, rows });
+  }
+
+  termUnsubscribe(id: string): void {
+    if (this.terms.delete(id)) this.sendFrame({ type: "tunsub", id });
+  }
+
+  /** Keystrokes, a resize or a keyboard take; false when the socket is down and the frame was dropped. */
+  termSend(frame: TermSend): boolean {
+    if (frame.type === "tresize" && this.terms.has(frame.id)) this.terms.set(frame.id, { cols: frame.cols, rows: frame.rows });
+    return this.sendFrame(frame);
+  }
+
   /** Stops for good: no reconnect. */
   close(): void {
     this.closed = true;
@@ -88,8 +111,10 @@ export class ManagersSocket {
     for (const cb of this.listeners.get(event) ?? []) cb(frame);
   }
 
-  private sendFrame(frame: object): void {
-    if (this.ready && this.ws?.readyState === OPEN) this.ws.send(JSON.stringify(frame));
+  private sendFrame(frame: object): boolean {
+    if (!this.ready || this.ws?.readyState !== OPEN) return false;
+    this.ws.send(JSON.stringify(frame));
+    return true;
   }
 
   private async connect(freshToken: boolean): Promise<void> {
@@ -118,9 +143,11 @@ export class ManagersSocket {
     }
     if (frame.type === "ready") {
       this.ready = true;
+      this.you = frame.you ?? null; // `?? null`: an older host sends none
       this.attempt = 0;
       this.tokenRetried = false;
       for (const id of this.ids) this.sendFrame({ type: "sub", id });
+      for (const [id, size] of this.terms) this.sendFrame({ type: "tsub", id, ...size });
       this.emit("connection", { up: true });
     }
     if (frame.type === "revoked") this.revokedSeen = true; // the 4403 close that follows must not emit it again

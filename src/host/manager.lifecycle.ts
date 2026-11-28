@@ -5,13 +5,14 @@ import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { reapOrphans } from "./crash.recovery.ts";
 import { writeOwned } from "./host.owned.ts";
-import { hostLog, loadState, saveStateDebounced } from "./host.state.ts";
+import { flushState, hostLog, loadState, saveStateDebounced } from "./host.state.ts";
 import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { WriterLocks } from "./host.writer.ts";
 import { bridgePermission } from "./manager.permission.ts";
 import { applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
-import type { ChildExitHook, LiveChild as Live, RegistryDeps } from "./manager.types.ts";
+import type { ChildExitHook, ExitInfo, LiveChild as Live, RegistryDeps, TermLive } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
+import { loadCarried, saveCarried } from "./workers.carry.ts";
 import { WorkerRegistry, writeUnsafeFile } from "./workers.registry.ts";
 
 /** Deny text for approvals still pending when the child exits. */
@@ -41,6 +42,8 @@ export abstract class RegistryCore {
   readonly bootOrphans: string[];
   protected state: HostState;
   protected readonly live = new Map<string, Live>();
+  /** Terminal-mode (PTY) children; they count toward the cap with `live`. */
+  protected readonly terms = new Map<string, TermLive>();
   protected readonly exitHooks = new Set<ChildExitHook>();
   protected readonly cancelHooks = new Set<(id: string) => void>();
   /**
@@ -68,6 +71,14 @@ export abstract class RegistryCore {
       delete m.resumeAt;
       // The previous run's children are gone: a leftover unsafe-workers file would block stops for nothing.
       this.guard(m.id, "clearing the unsafe workers file", () => writeUnsafeFile(m.id, null));
+      // Resumable workers saved by the previous run stay listed and resumable (the next child carries them on).
+      this.guard(m.id, "loading carried workers", () => {
+        const carried = loadCarried(m.id);
+        if (!carried.length) return;
+        const w = this.newWorkers(m.id);
+        w.importCarried(carried);
+        this.lastWorkers.set(m.id, w);
+      });
     }
     reconcilePins(this.state);
     this.syncOwned();
@@ -96,7 +107,7 @@ export abstract class RegistryCore {
   /** Takes a cap slot now (409 over `hostMaxManagers`, naming the oldest idle one); release it once the spawn is live or failed. */
   protected reserve(): () => void {
     const max = this.d.settings.hostMaxManagers;
-    if (this.live.size + this.reserved >= max) {
+    if (this.live.size + this.terms.size + this.reserved >= max) {
       const idle = [...this.live].filter(([id, l]) => this.isQuiet(id, l)).sort((a, b) => a[1].activeAt - b[1].activeAt)[0]?.[0];
       throw new CliError(`manager cap reached (${max}). Stop or suspend one: ${idle ?? "none is idle"}`, 1, "conflict");
     }
@@ -128,6 +139,7 @@ export abstract class RegistryCore {
     child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d }));
     child.onExit((exit, open) => this.onExit(rec, live, exit, open));
     this.refresh(rec, live, true);
+    this.persistNow(rec.id);
     return live;
   }
 
@@ -148,10 +160,29 @@ export abstract class RegistryCore {
     this.refresh(rec, live);
   }
 
-  /** Call under the writer lock. */
+  /** Call under the writer lock. Stops the chat or terminal child, if any. */
   protected async stopLocked(id: string, reason: ExitReason): Promise<void> {
     const live = this.live.get(id);
     if (live) await Object.assign(live, { stopReason: reason }).child.stop();
+    const term = this.terms.get(id);
+    if (term) await Object.assign(term, { stopReason: reason }).pty.stop();
+  }
+
+  /** Saves the manager's resumable workers (`host/workers/<id>.carried.json`) for the next host run. */
+  protected saveWorkers(id: string): void {
+    const w = this.lastWorkers.get(id);
+    if (w) this.guard(id, "saving carried workers", () => saveCarried(id, w.exportCarried()));
+  }
+
+  /** The child-exit hooks (crash recovery, vault copy, brain), each one guarded. */
+  protected runExitHooks(rec: ManagerRecord, exit: Exit, info: ExitInfo): void {
+    for (const cb of this.exitHooks) {
+      try {
+        cb({ ...rec }, exit, info);
+      } catch (err) {
+        this.log(`manager ${rec.id}: exit hook failed: ${msg(err)}`);
+      }
+    }
   }
 
   protected setStatus(rec: ManagerRecord, status: ManagerStatus, force = false): void {
@@ -167,6 +198,12 @@ export abstract class RegistryCore {
 
   protected persist(): void {
     (this.d.save ?? saveStateDebounced)({ version: 1, managers: this.state.managers, pins: this.state.pins });
+  }
+
+  /** `persist`, then writes now: a new child's pid must be on disk before a host crash, so boot can reap the orphan. */
+  protected persistNow(id: string): void {
+    this.persist();
+    if (!this.d.save) this.guard(id, "saving state", flushState); // the debounced save retries on the next change
   }
 
   /** Runs a side job whose failure must not stop event fan-out or exit handling; logs it with the manager id. */
@@ -195,19 +232,13 @@ export abstract class RegistryCore {
     // leave the unsafe file behind (it would block the next child's TaskStop calls).
     this.guard(rec.id, "ending workers", () => live.workers.markAllStopped(this.closing ? "host-restart" : "child exit"));
     this.guard(rec.id, "removing the unsafe workers file", () => live.workers.dispose());
+    if (this.lastWorkers.get(rec.id) === live.workers) this.saveWorkers(rec.id);
     const pending = this.pendingFor(rec.id);
     for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery
     const { status, record } = exitRecord(exit, live.stopReason, this.now());
     Object.assign(rec, { exit: record, pid: null });
     this.setStatus(rec, status, true);
-    const info = { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent };
-    for (const cb of this.exitHooks) {
-      try {
-        cb({ ...rec }, exit, info);
-      } catch (err) {
-        this.log(`manager ${rec.id}: exit hook failed: ${msg(err)}`);
-      }
-    }
+    this.runExitHooks(rec, exit, { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent });
   }
 }

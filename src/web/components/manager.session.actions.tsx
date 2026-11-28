@@ -4,6 +4,7 @@ import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
 import { continueAs, type ContinueMode } from "@/lib/health.action.ts";
 import { fetchTranscript, interrupt, ManagersApiError, pin, recover, sendMessage, stop } from "@/lib/managers.client.ts";
+import { setMode, type Mode } from "@/lib/managers.term.ts";
 
 /** A message sent from this tab, shown with "sending…" until the host replays it (same uuid) to every client. */
 export interface PendingSend {
@@ -32,7 +33,17 @@ export interface SessionActions {
   loadEarlier: () => void;
   /** "Checkpoint now": asks the host to update the project brain from this session. */
   checkpoint: () => void;
+  /** Restarts the manager in chat or terminal mode; the status frame then switches the view. `force` = Switch anyway. */
+  mode: (mode: Mode, force?: boolean) => void;
 }
+
+/** A mode switch the host refused with 409 (the manager is working): the message to show and the mode to retry with `force`. */
+export interface SwitchBlock {
+  mode: Mode;
+  text: string;
+}
+
+const CONFLICT = 409;
 
 /** How long the "Queued" note stays up, in ms. */
 export const NOTE_MS = 5000;
@@ -52,6 +63,7 @@ export function useSessionActions(id: string) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [switchBlock, setSwitchBlock] = useState<SwitchBlock | null>(null);
   const [earlier, setEarlier] = useState<Earlier>({ items: [], before: undefined, loading: false, error: null });
 
   const patch = (key: string, p: Partial<PendingSend>) => setPending((list) => list.map((x) => (x.key === key ? { ...x, ...p } : x)));
@@ -108,6 +120,17 @@ export function useSessionActions(id: string) {
         setNote(checkpointNote(r as CheckpointResult));
         setTimeout(() => setNote(null), NOTE_MS);
       }),
+    mode: (mode, force) =>
+      void run("mode", async () => {
+        setSwitchBlock(null);
+        try {
+          return await setMode(id, mode, force);
+        } catch (e) {
+          // 409 = switching would stop live work: show the host's message with Switch anyway instead of a plain error.
+          if (!force && e instanceof ManagersApiError && e.status === CONFLICT) setSwitchBlock({ mode, text: e.serverMessage });
+          else throw e;
+        }
+      }),
   };
-  return { pending, busy, error, note, clearError: () => setError(null), earlier, actions };
+  return { pending, busy, error, note, switchBlock, clearError: () => setError(null), earlier, actions };
 }

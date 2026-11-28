@@ -3,6 +3,7 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { applyEvent, emptyChat, type ChatState, type WireEvent } from "@/lib/managers.model.ts";
+import { isSyntheticTurnEnd } from "@/lib/managers.turn.ts";
 
 // Session-view state on top of the shared chat reducer: turn footers and worker groups, which `ChatState` does not keep.
 
@@ -58,6 +59,8 @@ export function reduceView(v: ChatView, ev: WireEvent): ChatView {
   const chat = applyEvent(v.chat, ev);
   if (chat === v.chat) return v;
   if (ev.type !== "turn_end") return { ...v, chat };
+  // A terminal manager's synthetic turn end has no cost or duration: no footer, and the running total stays (applyTurnEnd).
+  if (isSyntheticTurnEnd(ev)) return { ...v, chat };
   // `total_cost_usd` is per process and grows each turn (fixture: 0.0011 then 0.0023), so a turn costs the difference.
   // ponytail: after a respawn the total restarts at 0 and the first turn shows its own total, which is right.
   const prev = v.chat.costUsd;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
@@ -11,6 +11,7 @@ import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { HostArgs, HostEvent } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { workersHandlers } from "../src/host/workers.control.ts";
+import { workersUnsafePath, type WorkerRegistry } from "../src/host/workers.registry.ts";
 import { useTempHome } from "./test.home.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
@@ -49,7 +50,16 @@ function fixture(o: { unsafe?: boolean; endTurn?: boolean; task?: boolean } = {}
   return path;
 }
 
-async function setup(fx: string, stopTask: (taskId: string) => Promise<unknown> = async () => "ack") {
+/** The real CLI (spike W-F2): the ack, then the task's stopped event, read in the same stdout chunk. */
+const ackThenStopped = (workers: () => WorkerRegistry) => async (taskId: string) => {
+  workers().onEvent({ type: "task", phase: "notification", taskId, agentId: taskId, status: "stopped" });
+  return "ack";
+};
+
+async function setup(fx: string, stop?: (taskId: string) => Promise<unknown>) {
+  let mid = "";
+  const workers = () => (reg as unknown as { lastWorkers: Map<string, WorkerRegistry> }).lastWorkers.get(mid)!;
+  const stopTask = stop ?? ackThenStopped(workers);
   const events: HostEvent[] = [];
   const audits: ApprovalAuditLine[] = [];
   const sent: string[] = [];
@@ -71,6 +81,7 @@ async function setup(fx: string, stopTask: (taskId: string) => Promise<unknown> 
   const dir = join(home.home, "proj");
   mkdirSync(dir, { recursive: true });
   const m = await reg.start({ cwd: realpathSync(dir), prompt: "delegate" });
+  mid = m.id;
   const evs = () => events.flatMap((e) => (e.type === "ev" ? [e.ev as UiEvent] : []));
   const until = async (ok: () => boolean, what: string) => {
     for (const end = Date.now() + 5000; !ok(); await Bun.sleep(10)) if (Date.now() > end) throw new Error(`no ${what}`);
@@ -101,14 +112,22 @@ describe("workers.list", () => {
 });
 
 describe("workers.control", () => {
-  test("stop: stop_task ack marks it stopped by the owner and tells the idle manager in a turn", async () => {
+  test("stop: the task's stopped event marks it stopped by the owner; the idle manager is told in a turn", async () => {
+    const s = await setup(fixture());
+    await turnEnded(s);
+    expect(await s.control({ taskId: "a1", action: "stop" })).toEqual({ results: [{ taskId: "a1", outcome: "stopped" }] });
+    expect((await s.list()).workers[0]).toMatchObject({ status: "stopped", by: "owner" });
+    expect(s.sent.at(-1)).toBe("[claude-manager] The owner stopped worker coder (a1). Don't restart it.");
+  });
+
+  test("stop: an ack alone confirms nothing; the worker stays stopping and is drained", async () => {
     const asked: string[] = [];
     const s = await setup(fixture(), async (id) => (asked.push(id), "ack"));
     await turnEnded(s);
-    expect(await s.control({ taskId: "a1", action: "stop" })).toEqual({ results: [{ taskId: "a1", outcome: "stopped" }] });
+    expect(await s.control({ taskId: "a1", action: "stop" })).toEqual({ results: [{ taskId: "a1", outcome: "stopping" }] });
     expect(asked).toEqual(["a1"]);
-    expect((await s.list()).workers[0]).toMatchObject({ status: "stopped", by: "owner" });
-    expect(s.sent.at(-1)).toBe("[claude-manager] The owner stopped worker coder (a1). Don't restart it.");
+    expect((await s.list()).workers[0]).toMatchObject({ status: "stopping", by: "owner" });
+    expect(JSON.parse(readFileSync(workersUnsafePath(s.m.id), "utf8"))).toEqual({ unsafe: [], drain: [{ id: "a1", why: "stop" }] });
   });
 
   test("stop during a running turn queues the note for the next send instead of cutting the turn", async () => {
@@ -136,15 +155,14 @@ describe("workers.control", () => {
     expect(await s.control({ taskId: "a2", action: "stop", force: true })).toMatchObject({ results: [{ taskId: "a2", outcome: "stopped" }] });
   });
 
-  test("pause then resume sends the brief turn and marks it running", async () => {
+  test("pause then resume sends a SendMessage turn to the agent with the brief and marks it running", async () => {
     const s = await setup(fixture());
     await turnEnded(s);
     expect((await s.control({ taskId: "a1", action: "pause" })).results[0]!.outcome).toBe("paused");
     expect((await s.list()).workers[0]).toMatchObject({ status: "paused", by: "owner" });
     expect(await s.control({ taskId: "a1", action: "resume" })).toEqual({ results: [{ taskId: "a1", outcome: "resumed" }] });
     const turn = s.sent.at(-1)!;
-    expect(turn).toContain('background Agent of type "coder"');
-    expect(turn).toContain("You are continuing a paused run;");
+    expect(turn).toStartWith("[claude-manager] Owner: SendMessage to a1 to continue: ");
     expect(turn).toContain("check files before redoing anything");
     expect(turn).toContain(SECRET);
     expect((await s.list()).workers[0]).toMatchObject({ status: "running", by: "owner" });

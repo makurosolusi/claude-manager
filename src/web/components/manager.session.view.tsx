@@ -7,14 +7,17 @@ import type { RequestView } from "../../server/policy.requests.api.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { Composer } from "@/components/manager.chat.composer.tsx";
 import { MessageList, SystemRow } from "@/components/manager.chat.list.tsx";
-import type { Earlier, PendingSend, SessionActions } from "@/components/manager.session.actions.tsx";
+import type { Earlier, PendingSend, SessionActions, SwitchBlock } from "@/components/manager.session.actions.tsx";
 import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.tsx";
 import { SessionHeader } from "@/components/manager.session.header.tsx";
 import { HealthStrip } from "@/components/manager.session.health.tsx";
 import { crashMaxOf, systemRows, type ChatView } from "@/components/manager.session.model.tsx";
 import { railProps } from "@/components/manager.session.rail.props.ts";
 import { ReconnectingBanner } from "@/components/manager.session.states.tsx";
+import { SwitchAnyway } from "@/components/manager.session.switch.tsx";
 import { WorkersRail, WorkersSheet } from "@/components/manager.session.workers.tsx";
+import { ManagerTerminalView } from "@/components/manager.terminal.view.tsx";
+import { planMessageId } from "@/lib/approval.summary.ts";
 
 /**
  * Full screen below 1024px (dvh, so the phone keyboard and browser bars are accounted for). Above, a panel sized so shell header (3rem),
@@ -58,6 +61,8 @@ export interface SessionViewProps {
   onWorkers?: (list: WorkerView[]) => void;
   busy: string | null;
   error: string | null;
+  /** A mode switch refused because the manager is working: shown with Switch anyway. */
+  switchBlock?: SwitchBlock | null;
   /** Short result line, e.g. "Queued" after Checkpoint now. */
   note?: string | null;
   actions: SessionActions;
@@ -77,6 +82,8 @@ export function ManagerSessionView(p: SessionViewProps) {
     </>
   );
   const workers = railProps(m, view, p, a);
+  const terminal = m.mode === "terminal";
+  const hasPending = p.approvals.some((x) => x.status === "pending") || p.requests.some((x) => x.status === "pending");
   return (
     <div className={SESSION_FRAME}>
       <SessionHeader
@@ -86,30 +93,39 @@ export function ManagerSessionView(p: SessionViewProps) {
         running={running}
         readOnly={p.readOnly}
         busy={p.busy}
-        onInterrupt={a.interrupt} onStop={a.stop} onPin={a.pin} onCheckpoint={a.checkpoint}
+        onInterrupt={a.interrupt} onStop={a.stop} onPin={a.pin} onCheckpoint={a.checkpoint} onMode={a.mode}
         extra={<WorkersSheet {...workers} />}
       />
-      {p.reconnecting && <ReconnectingBanner />}
-      {p.note && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{p.note}</p>}
-      <HealthStrip health={p.health} readOnly={p.readOnly} busy={p.busy === "recover"} handlers={a} />
-      {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
-            <div className={`${CHAT_COLUMN} py-4`}>
-              <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} />
+          {/* Strips live in this column, not above the rail: one arriving mid-click moved the rail tabs and lost the click (backlog d). */}
+          {p.reconnecting && <ReconnectingBanner />}
+          {p.note && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{p.note}</p>}
+          <HealthStrip health={p.health} readOnly={p.readOnly} busy={p.busy === "recover" || p.busy === "checkpoint"} handlers={a} />
+          {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
+          {p.switchBlock && !p.readOnly && <SwitchAnyway block={p.switchBlock} busy={p.busy === "mode"} onForce={(mode) => a.mode(mode, true)} />}
+          {terminal ? (
+            <ManagerTerminalView managerId={m.id} readOnly={p.readOnly} deviceNames={p.deviceNames} />
+          ) : (
+            <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+              <div className={`${CHAT_COLUMN} py-4`}>
+                <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} />
+              </div>
             </div>
-          </div>
-          <div className="border-t bg-background pb-[env(safe-area-inset-bottom)]">
-            <div className={`${CHAT_COLUMN} flex flex-col gap-2 py-2`}>
-              <PinnedCards {...cards} />
-              {p.readOnly ? (
-                <p className="py-1 text-sm text-muted-foreground">Read-only dashboard. Continue this manager from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
-              ) : (
-                <Composer onSend={a.send} sending={sending} />
-              )}
+          )}
+          {/* Terminal mode has no composer: the bar shows only for pending cards (relayed tool prompts can be answered here). */}
+          {(!terminal || hasPending) && (
+            <div className="border-t bg-background pb-[env(safe-area-inset-bottom)]">
+              <div className={`${CHAT_COLUMN} flex flex-col gap-2 py-2`}>
+                <PinnedCards {...cards} planId={planMessageId(view.chat.messages)} />
+                {terminal ? null : p.readOnly ? (
+                  <p className="py-1 text-sm text-muted-foreground">Read-only dashboard. Continue this manager from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
+                ) : (
+                  <Composer onSend={a.send} sending={sending} />
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
         <WorkersRail {...workers} />
       </div>

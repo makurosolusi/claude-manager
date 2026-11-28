@@ -1,3 +1,4 @@
+import { attachCommand } from "./attach.command.ts";
 import type { Command } from "./command.types.ts";
 import { dashboardCommand } from "./dashboard.command.ts";
 import { devicesCommand } from "./devices.command.ts";
@@ -32,6 +33,7 @@ export const commands: Command[] = [
   devicesCommand,
   hostCommand,
   runCommand,
+  attachCommand,
   workersCommand,
   doctorCommand,
   updateCommand,

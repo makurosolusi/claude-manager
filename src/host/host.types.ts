@@ -157,6 +157,19 @@ export interface HostVerbs {
   "workers.control": { args: ById & { taskId?: string; all?: true; action: WorkerAction; force?: boolean; by: string }; result: { results: WorkerControlResult[] } };
   /** Graceful stop: the daemon replies, then runs `onShutdown` and exits. Mutating verbs get 409 from then on. */
   shutdown: { args: Empty; result: { stopping: true } };
+  /**
+   * Switches a manager between chat and terminal (`ManagerRegistry.setMode`): pending approvals are denied, a live child
+   * restarts in the other mode on the same session; a suspended one only flips. 400 bad mode, 404, 409 cap, or 409
+   * "manager is working; switch anyway?" mid-turn unless `force`.
+   */
+  mode: { args: ById & { mode: ManagerRecord["mode"]; by: string; force?: boolean }; result: ManagerRecord };
+  /** The connection gets a `pty.snapshot`, then `pty` chunks until it closes. 409 no live terminal child. */
+  "term.subscribe": { args: ById; result: { subscribed: true; cols: number; rows: number } };
+  /** Raw keyboard bytes (base64). A refusal (another device holds the keyboard) is 409; `accepted: false` only on a full queue or a closed PTY. */
+  "term.input": { args: ById & { data: string; by: string }; result: { accepted: boolean } };
+  "term.resize": { args: ById & { cols: number; rows: number; by: string }; result: { ok: boolean } };
+  /** `take: true` makes `by` the keyboard holder (taking it over); `false` releases it when `by` holds it. */
+  "term.keyboard": { args: ById & { by: string; take: boolean }; result: { holder: string | null } };
 }
 
 /** What the owner can do to a worker. */
@@ -178,11 +191,12 @@ export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
-  "workers.list", "shutdown",
+  "workers.list", "shutdown", "term.subscribe",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */
@@ -205,7 +219,15 @@ export type HostEvent =
   | { type: "resolved"; managerId: string; approvalId: string; decision: string; by: string; kind?: "approval" | "policy" }
   /** Broadcast to every subscriber: pending policy requests. */
   | { type: "inbox"; count: number }
-  | { type: "health"; managerId: string; health: Warning[] };
+  | { type: "health"; managerId: string; health: Warning[] }
+  /** Terminal output (base64), from `terminal(id).onData`; never sent through `RegistryDeps.onEvent`. */
+  | { type: "pty"; managerId: string; data: string }
+  /** Scrollback (base64) for a new terminal viewer: `{ type, managerId, ...terminal(id).snapshot() }`. */
+  | { type: "pty.snapshot"; managerId: string; data: string; cols: number; rows: number; keyboard: string | null }
+  /** The terminal child ended (`ExitReason`), from `terminal(id).onExit`; never sent through `RegistryDeps.onEvent`. */
+  | { type: "pty.exit"; managerId: string; reason: string }
+  /** The keyboard holder changed; the registry sends it through `RegistryDeps.onEvent` (the manager's subscribers). */
+  | { type: "pty.keyboard"; managerId: string; holder: string | null };
 
 /** Any line the host writes. */
 export type HostWireMessage = HostResponse | { type: "event"; event: HostEvent };

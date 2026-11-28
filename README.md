@@ -136,6 +136,8 @@ claude-manager policy disable                     # revert the settings; `enable
 
 Presets are `strict`, `balanced` (recommended) and `autonomous`. Each decides, per role, what workers may do without asking across nine capabilities: read, edit, test, shell, web, agents, git, push and mcp. Owner floors apply in every preset: push, publish, deploy and recursive delete need your approval (detected from the command text, a heuristic, so unusual forms may not be caught), `push` can never be set to `allow`, and `.env*`, keys and credentials are always denied. With escalate on, workers hand these to the manager, and only the manager's session asks you. `apply` accepts `--yes` to skip the confirmation and `--accept-edits` to also start sessions in Accept edits mode; without that flag `defaultMode` is left alone. The hook (`claude-manager hook pre-tool-use`) fails open: if it fails, Claude Code's normal prompts apply. Your own existing rules are kept. With escalate on (the default for new setups; `apply --no-escalate` starts it off), a worker's action (any subagent, including built-in agents such as general-purpose, Explore and Plan) is sent back to the manager instead of prompting you whenever its cell is Ask or Default. The worker gets a deny that tells it to stop and report. Read stays Default, so in-project reads follow Claude Code, and tools the policy does not model are unaffected. Allow and Deny cells and the secret floors do not change. A 0.4.0 policy has escalate unset: re-applying a preset (CLI or dashboard) turns it on, and `--no-escalate` or the unticked dashboard box keeps it off; after that, re-applying keeps your choice. `policy audit` also takes `--role`, `--decision` and `--limit`. Escalated actions are recorded as deny with a rule starting `escalated:`, so `--decision ask` does not list them.
 
+The Policy page also suggests up to 5 cells that blocked work most in the last 7 days, each with the smallest safe step (deny to ask, ask to allow), with **Apply** (diff preview) or **File request**.
+
 Request cards offer **Allow for 24 hours** (with **Revoke now**). Requests from one manager within 2 minutes are grouped with Approve all / Deny all, and you get one notification per burst. `policy show` lists temporary cells with their expiry.
 
 Since 0.6.1: words like "push" inside a `git commit -m` message no longer count as owner-only, while a real `&& git push` or `$(…)` is still caught. Writes to the session's own Claude Code scratchpad are allowed (the secret floor still applies). Workers can never stop or message other agents (`worker:agent-control`), and a manager cannot stop a worker mid-git (`worker:unsafe-stop`).
@@ -205,6 +207,27 @@ Settings in `config.json`:
 | `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. |
 | `brainMirrorToAutoMemory` | `true` | Also write a short brain summary into Claude Code's auto memory for the project (`claude_manager_brain.md` plus one MEMORY.md index line). |
 | `brainCheckpointMinIntervalMin` | `10` | Minimum minutes between automatic brain checkpoints after turns. |
+| `terminalInput` | `loopback` | Who may type in a terminal-mode manager: `loopback` (local browser only) or `paired` (paired phones too). |
+
+#### Terminal mode
+
+A manager can run as the real interactive Claude Code TUI inside the host (a PTY) instead of the chat view.
+
+```bash
+claude-manager attach <id> [--switch] [--take]   # --switch changes the mode first; --take takes the keyboard
+```
+
+- Switch from the session menu (**Switch to terminal** / **Switch to chat**) or with `attach --switch`. Pending approvals are denied and the manager restarts in the other mode.
+- `attach` puts your terminal in raw mode and follows resizes. **Ctrl-]** detaches and the manager keeps running. `attach` is owner-only for agents.
+- The dashboard shows a live terminal (xterm.js, loaded only on that view). **Take keyboard** gives one holder at a time. Each local browser tab is its own holder; a paired phone is one holder for all its tabs.
+- Paired phones can watch but not type unless `terminalInput` is `paired`. The default is `loopback` because the TUI's `!` bash mode makes typing equal to a shell. Read-only dashboards are view-only.
+- Permission prompts in the TUI are relayed to **Needs you**, and the first answer wins (Needs you, the phone or the TUI). A prompt only waiting in the TUI shows "Waiting in terminal" with **Open terminal**.
+- Terminal-mode managers start in the `default` permission mode, so prompts are not skipped.
+- Messages while busy: chat messages sent to a terminal-mode manager are held while someone holds the keyboard or a prompt is waiting, then delivered once the keyboard is released or the turn ends. A holder that has not typed for one idle window (`hostIdleSuspendMin`) no longer holds messages back. A message starting with `!` is sent as text, not as a bash command.
+- Keyboard release: the keyboard is released automatically when the holder's device disconnects, or for a local browser, when the holding tab closes.
+- Mode switch while working: switching mode while the manager is working asks first. **Switch anyway** restarts it and adds a note to check the last step.
+- `terminalInput` and proxies: on a loopback bind behind a local proxy (for example `tailscale serve` or `ssh -L`), every request counts as loopback, so `terminalInput: "loopback"` does not stop a proxied phone from typing. Bind to a LAN or VPN address and pair devices if you want the setting to apply.
+- Limits: the PTY write path works around a Bun 1.4.2 drain issue, and a crash shows one-tap Resume (no automatic resume).
 
 #### Project brain
 
@@ -231,9 +254,13 @@ claude-manager workers stop|pause|resume <manager> <task> [--force]
 claude-manager workers stop <manager> --all --yes
 ```
 
-The Workers rail in the dashboard has the same actions: Pause, Resume, Stop, Force stop and Stop all (both confirm). The API is `/api/managers/:id/workers*`. Every action is audited. Claude Code has no real pause, so a pause is a stop that keeps the transcript, and resume continues it. A manager cannot stop a worker in the middle of a git or owner-only command (`worker:unsafe-stop`). Terminal-mode managers can only be stopped as a whole session for now.
+The Workers rail in the dashboard has the same actions: Pause, Resume, Stop, Force stop and Stop all (both confirm). The API is `/api/managers/:id/workers*`. Every action is audited. Claude Code has no real pause, so a pause is a stop that keeps the transcript, and resume continues it. A manager cannot stop a worker in the middle of a git or owner-only command (`worker:unsafe-stop`).
 
-Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; QR pairing and Take over are not in 0.6.1.
+Terminal-mode managers use the same controls. Subagent start and stop hooks keep a ledger, and stop and pause use a "drain": the stopped worker's next tool call is denied with "end now with a short report". Terminal-mode worker stops use the same timeout and retry as chat mode.
+
+In chat mode (verified against Claude Code 2.1.332), a stop is confirmed by the worker's own task event, not by the acknowledgement, which is always "success". A worker revived with SendMessage reopens. Resume continues the same worker with SendMessage when it is still in the same process, otherwise it starts a new one with the transcript (SendMessage across a restart is not used). Stopped workers survive host restarts.
+
+Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; QR pairing and Take over are not available.
 
 ### Analytics
 

@@ -6,8 +6,10 @@ import { brainModule } from "./brain.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { isMachinePath, routeMachineRead, routeMachineWrite } from "./machine.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
+import { modeModule } from "./managers.mode.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { policyRequestsModule } from "./policy.requests.api.ts";
+import { policySuggestModule } from "./policy.suggest.api.ts";
 import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
 import { isProjectsPath, isProjectsWriteRoute, routeProjectsRead, routeProjectsWrite } from "./projects.api.ts";
 import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsWrite } from "./sessions.api.ts";
@@ -23,10 +25,27 @@ export interface ApiModule {
   write(req: Request, db: Database, pathname: string, session: WriteSession, port: number): Promise<Response>;
 }
 
-export const API_MODULES: readonly ApiModule[] = [
+/** A GET that would answer 503 + `action: "start-host"` answers 200 `{ hostDown: true, ...body }` instead (a read of a stopped host is not a failed request). Writes keep 503. */
+export const hostDownOk = (m: ApiModule): ApiModule => ({
+  ...m,
+  read(db, url) {
+    const out = m.read(db, url);
+    if (!out) return out;
+    return Promise.resolve(out).then(async (res) => {
+      if (res.status !== HTTP_UNAVAILABLE) return res;
+      const body = (await res.clone().json().catch(() => null)) as { action?: string } | null;
+      return body?.action === "start-host" ? Response.json({ hostDown: true, ...body }) : res;
+    });
+  },
+});
+
+const HTTP_UNAVAILABLE = 503;
+
+export const API_MODULES: readonly ApiModule[] = ([
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
   policyRequestsModule, // before the policy module, whose /api/policy/* prefix would swallow /api/policy/requests
+  policySuggestModule, // same: /api/policy/suggestions
   { matches: isPolicyPath, isWrite: isPolicyWriteRoute, read: routePolicyRead, write: routePolicyWrite },
   { matches: isProjectsPath, isWrite: isProjectsWriteRoute, read: routeProjectsRead, write: routeProjectsWrite },
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
@@ -34,9 +53,10 @@ export const API_MODULES: readonly ApiModule[] = [
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
+  modeModule, // same: /api/managers/:id/mode
   { matches: isManagersPath, isWrite: isManagersWriteRoute, read: routeManagersRead, write: routeManagersWrite },
   { matches: isApprovalsPath, isWrite: isApprovalsWriteRoute, read: routeApprovalsRead, write: routeApprovalsWrite },
-];
+] satisfies ApiModule[]).map(hostDownOk);
 
 /** True when method + path is any module's write route. */
 export const isWriteRoute = (method: string, pathname: string) => API_MODULES.some((m) => m.isWrite(method, pathname));

@@ -47,16 +47,30 @@ export type ClientFrame =
   | { type: "hello"; token?: string | null }
   | { type: "sub" | "subscribe"; id: string }
   | { type: "unsub" | "unsubscribe"; id: string }
-  | { type: "ping" };
+  | { type: "ping" }
+  /** Terminal viewing (v0.6.2): the server answers `pty.snapshot`, then `pty` chunks. */
+  | { type: "tsub"; id: string; cols?: number; rows?: number }
+  | { type: "tunsub"; id: string }
+  /** Keyboard bytes, base64. tin/tresize/tkey need input rights (loopback, or `terminalInput: "paired"`) and a writable dashboard. */
+  | { type: "tin"; id: string; data: string }
+  | { type: "tresize"; id: string; cols: number; rows: number }
+  | { type: "tkey"; id: string; take: boolean };
+
+/** The terminal client frame types. */
+export const TERM_FRAMES = ["tsub", "tunsub", "tin", "tresize", "tkey"] as const;
+export type TermFrame = Extract<ClientFrame, { type: (typeof TERM_FRAMES)[number] }>;
 
 /** Server → client frames: every HostEvent as is, plus these. */
 export type ServerFrame =
   | HostEvent
   | { type: "health"; managerId: string; health: HealthItem[] }
-  | { type: "ready" }
+  /** `you`: the server-derived keyboard identity of this connection, `loopback#<tag>` (one per socket) or the device id. */
+  | { type: "ready"; you: string }
   | { type: "pong" }
   | { type: "revoked" }
-  | { type: "error"; managerId?: string; status?: number; error: string };
+  | { type: "error"; managerId?: string; status?: number; error: string }
+  /** A refused terminal action (`id` = the manager): 400 bad frame, 403 no input rights, else the host's status (503 host down). */
+  | { type: "terror"; id: string; error: string; status: number };
 
 /** WebSocket close codes (§12). */
 export const WS_CLOSE = { badHello: 4401, revoked: 4403, tooSlow: 4408 } as const;

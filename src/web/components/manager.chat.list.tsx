@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { UiMessage } from "../../managers/transcript.read.ts";
+import { messageAnchor } from "@/components/approval.parts.tsx";
 import { MessageText, StreamCaret } from "@/components/manager.chat.text.tsx";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
@@ -63,7 +64,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
       {older.map((m) => <li key={`t:${m.id}`}><TranscriptItem m={m} /></li>)}
       {footersAfter(null).map((f, i) => <li key={`f0:${i}`}>{f}</li>)}
       {chat.messages.map((m) => (
-        <li key={m.id} className="flex min-w-0 flex-col gap-2">
+        <li key={m.id} id={messageAnchor(m.id)} className="flex min-w-0 scroll-mt-4 flex-col gap-2">
           {m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
             <SystemRow text={m.text} />
           ) : m.role === "user" ? (

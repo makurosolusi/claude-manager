@@ -30,3 +30,9 @@ export interface WorkerBrief {
   description: string;
   prompt: string;
 }
+
+/** A resumable worker kept across children and host restarts (`workers.carry.ts`). Host-only (it holds the brief). */
+export interface CarriedWorker {
+  view: WorkerView;
+  brief: WorkerBrief;
+}

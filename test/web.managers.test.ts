@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { mapLine, newMapState } from "../src/host/chat.events.ts";
 import type { Approval } from "../src/host/approvals.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { PolicyRequest } from "../src/policy/policy.types.ts";
@@ -64,6 +66,51 @@ describe("chat reducer", () => {
     expect(s.messages[0]?.id).toBe("m5");
     expect(s.tools.t0).toBeUndefined();
     expect(s.tools.t5).toBeDefined();
+  });
+});
+
+/** A real fixture mapped to host events; each `wait_user` cue numbers the next turn's {{USER_UUID}} u-1, u-2, ... */
+async function hostEvents(name: string): Promise<WireEvent[]> {
+  let turn = 0;
+  const st = newMapState();
+  return (await Bun.file(join(import.meta.dir, "fixtures", "stream-json", `${name}.jsonl`)).text()).trim().split("\n").flatMap((l) => {
+    if (l.includes(`"__cue":"wait_user"`)) turn++;
+    const ev = l.includes(`"__cue"`) ? null : mapLine(JSON.parse(l.replaceAll("{{USER_UUID}}", `u-${turn}`)), st);
+    return ev ? [ev] : [];
+  });
+}
+
+describe("chat reducer on real captures (PLAN/13)", () => {
+  test("a result with no user message uuid idles the chat only when no owner turn is queued or running", async () => {
+    let s = emptyChat();
+    const after: string[] = [];
+    for (const ev of await hostEvents("worker-tasks")) {
+      s = applyEvent(s, ev);
+      if (ev.type === "turn_end") after.push(`${ev.userMessageUuid ?? "notification"}:${s.turn}`);
+    }
+    // u-2 and u-4 were queued while a task notification's turn ran; the last notification turn ran with nothing queued.
+    expect(after).toEqual(["u-1:idle", "notification:running", "u-2:idle", "u-3:idle", "notification:running", "u-4:idle", "notification:idle"]);
+    expect(s.pending).toEqual([]);
+  });
+
+  test("pending owner turns follow lifecycle and are dropped on a restart", () => {
+    let s = applyEvent(emptyChat(), { type: "lifecycle", commandUuid: "u1", state: "queued" });
+    s = applyEvent(s, { type: "lifecycle", commandUuid: "u1", state: "started" });
+    s = applyEvent(s, msg("m1"));
+    s = applyEvent(s, turnEnd({ userMessageUuid: null }));
+    expect(s).toMatchObject({ turn: "running", pending: ["u1"] });
+    s = applyEvent(s, { type: "system", kind: "restarted", text: "Restarted" });
+    expect(s.pending).toEqual([]);
+    expect(applyEvent(s, turnEnd({ userMessageUuid: null })).turn).toBe("idle");
+    const cancelled = applyEvent(applyEvent(emptyChat(), { type: "lifecycle", commandUuid: "u2", state: "queued" }), { type: "lifecycle", commandUuid: "u2", state: "cancelled" });
+    expect(cancelled.pending).toEqual([]);
+  });
+
+  test("/compact shows one Context compacted row and the context from post_tokens", async () => {
+    const s = applySnapshot(await hostEvents("compact"));
+    expect(s.messages.filter((m) => m.system === "compact").map((m) => m.text)).toEqual(["Context compacted"]);
+    expect(s.messages.map((m) => m.text)).toEqual(["Reply with only: ok", "ok", "Context compacted", "/compact"]);
+    expect(s).toMatchObject({ turn: "idle", contextPct: 0.1 });
   });
 });
 

@@ -31,7 +31,7 @@ const HEALTH: HealthItem[] = [
   { code: "claude-outdated", severity: "error", message: "Claude Code is old.", primaryAction: { label: "Update Claude Code", verb: "claude.update", args: {} }, link: { cli: "claude update" } },
 ];
 const noop = () => {};
-const actions: SessionActions = { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop };
+const actions: SessionActions = { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop, mode: noop };
 const props = (over: Partial<SessionViewProps> = {}): SessionViewProps => ({
   manager: rec(), view: mergeSnapshot(emptyView(), EVENTS), health: [], approvals: [], requests: [], deviceNames: {}, readOnly: false,
   reconnecting: false, pending: [], earlier: { items: [], before: undefined, loading: false, error: null }, busy: null, error: null, actions, ...over,
@@ -120,6 +120,20 @@ describe("session view render", () => {
     expect(html).toContain(">Resume</button>");
     expect(html).toContain('href="#/policy"');
     expect(html).toContain("claude update");
+  });
+
+  test("a checkpoint warning's button is live, with no leftover release note", () => {
+    const failing: HealthItem = { code: "brain-failing", severity: "warn", message: "Brain checkpoints are failing.", primaryAction: { label: "Retry", verb: "checkpoint", args: {} } };
+    const html = render({ health: [failing] });
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*>Retry<\/button>/);
+    expect(html).not.toContain("coming in");
+    expect(render({ health: [failing], busy: "checkpoint" })).toMatch(/<button[^>]*disabled=""[^>]*>Retry<\/button>/);
+  });
+
+  test("strips render inside the chat column, so the workers rail never moves (backlog d)", () => {
+    const html = render({ health: HEALTH, error: "boom", note: "Queued", reconnecting: true });
+    const row = html.indexOf('class="flex min-h-0 flex-1"');
+    for (const marker of ['aria-label="Health"', ">boom<", ">Queued<", "Reconnecting"]) expect(html.indexOf(marker)).toBeGreaterThan(row);
   });
 
   test("read-only: no composer and no owner buttons, a CLI hint instead", () => {

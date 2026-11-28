@@ -148,6 +148,16 @@ describe("toCliResult", () => {
 });
 
 describe("audit", () => {
+  test("an approval answered at the TUI is audited as \"terminal\"; a terminal-kind prompt is not", () => {
+    const { book, make, lines } = setup();
+    const a = make();
+    book.resolve(a.id, { decision: "deny", by: "terminal" });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ approval_id: a.id, decision: "terminal", by: "terminal", kind: "tool" });
+    const t = book.createApproval({ managerId: "m1", requestId: "r2", tool: "Bash", input: {}, kind: "terminal" }, NOW);
+    book.resolve(t.id, { decision: "deny", by: "terminal" });
+    expect(lines).toHaveLength(1);
+  });
   test("lines are under 512 bytes and never hold tool input or answer text", () => {
     const { book, make, lines } = setup();
     const a = make("question", { questions: SECRET, command: SECRET });

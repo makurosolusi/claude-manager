@@ -1,0 +1,34 @@
+import { CliError } from "../cli.error.ts";
+import { chatArgv } from "./chat.argv.ts";
+
+/** Inputs for an interactive (terminal) claude child. `id` is the new session id (`new`) or the one to resume. */
+export interface PtyArgvOptions {
+  id: string;
+  mode: "new" | "resume";
+  agent: string;
+  model?: string;
+  mcpConfig?: string;
+  addDirs?: string[];
+  settingsJson?: string;
+}
+
+/** A non-UUID `--resume` opens the interactive picker and never exits (spike S7), so the id must be a UUID. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Builds the interactive `claude` arguments (without the binary): no `-p`, no stream-json, no permission prompt tool.
+ * Pure. Throws a CliError on a bad id, agent or model.
+ */
+export function ptyArgv(o: PtyArgvOptions): string[] {
+  if (!UUID_RE.test(o.id)) throw new CliError(`invalid session id ${JSON.stringify(o.id)}: expected a UUID`, 1, "invalid");
+  // chatArgv is pure and validates agent and model with the same rules; its output is discarded.
+  chatArgv({ id: o.id, mode: "new", agent: o.agent, model: o.model });
+  const out = o.mode === "new" ? ["--session-id", o.id] : ["--resume", o.id];
+  // The TUI now starts in auto mode, which skips prompts, so no PermissionRequest would reach the relay (spike §3.1.8).
+  out.push("--agent", o.agent, "--permission-mode", "default");
+  if (o.model) out.push("--model", o.model);
+  if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
+  if (o.settingsJson) out.push("--settings", o.settingsJson);
+  for (const d of o.addDirs ?? []) out.push("--add-dir", d);
+  return out;
+}

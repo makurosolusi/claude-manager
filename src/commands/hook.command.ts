@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
-import { isHostOwnedElsewhereSafe } from "../host/host.owned.ts";
+import { HOST_SESSION_ENV, isHostOwnedElsewhereSafe } from "../host/host.owned.ts";
+import { drainResult } from "../policy/policy.drain.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
@@ -64,6 +65,16 @@ function hostOwnedResult(input: HookInput): PolicyResult | null {
   };
 }
 
+/** Snapshot text; null for a host child (PTY or stdio) with no policy set up, which is normal there, so no error line. */
+function readSnapshot(): string | null {
+  try {
+    return readFileSync(policySnapshotPath(), "utf8");
+  } catch (err) {
+    if (process.env[HOST_SESSION_ENV] && (err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+}
+
 /**
  * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0 (fail-open, spec §11.5):
  * any error yields empty output plus an `error` audit line, so Claude Code falls back to its normal permission flow.
@@ -80,17 +91,17 @@ export async function runPreToolUse(): Promise<number> {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     input = parsed as HookInput;
     stage = "owned";
-    let result = hostOwnedResult(input);
+    let result = hostOwnedResult(input) ?? drainResult(input, process.env);
     if (!result) {
       stage = "snapshot";
-      const snapshot = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
+      const text = readSnapshot();
       stage = "decide";
-      result = decide(input, snapshot, nodePolicyFs, {
+      result = text === null ? null : decide(input, parseSnapshot(text), nodePolicyFs, {
         CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME, CLAUDE_CODE_TMPDIR: process.env.CLAUDE_CODE_TMPDIR,
       });
     }
-    out = render(result);
-    if (result.decision !== "default") audit = auditLine(input, result);
+    out = result ? render(result) : "";
+    if (result && result.decision !== "default") audit = auditLine(input, result);
   } catch (err) {
     out = "";
     // Name and stage only: JSON.parse messages can quote the input.
@@ -104,13 +115,18 @@ export async function runPreToolUse(): Promise<number> {
 
 const LIFECYCLE_EVENTS = ["session-start", "pre-compact", "stop", "session-end"] as const;
 
-/** Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode) or a brain lifecycle event. */
+/**
+ * Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode), a brain lifecycle event, `term` (PTY
+ * ledger) or `permission-request` (PTY approval relay).
+ */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
+  if (args[0] === "term") return (await import("./hook.term.ts")).runTermHook();
+  if (args[0] === "permission-request") return (await import("./hook.permission.ts")).runPermissionHook(args.slice(1));
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (args[0] !== "pre-tool-use") {
-    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, ${LIFECYCLE_EVENTS.join(", ")}.`);
+    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, permission-request, ${LIFECYCLE_EVENTS.join(", ")}.`);
   }
   return runPreToolUse();
 }

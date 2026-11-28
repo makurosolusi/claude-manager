@@ -6,6 +6,8 @@ import type { Ring } from "./chat.ring.ts";
 import type { Warning } from "./health.ts";
 import type { ChatProcess, ChatSpawnOptions, ChatTimeouts, Exit } from "./chat.process.ts";
 import type { ExitReason, HostEvent, HostState, ManagerRecord } from "./host.types.ts";
+import type { PtyProcess, PtySpawnOptions } from "./pty.process.ts";
+import type { TerminalWorkers } from "./workers.ledger.ts";
 import type { WorkerRegistry } from "./workers.registry.ts";
 import type { WorkerView } from "./workers.types.ts";
 
@@ -43,6 +45,64 @@ export interface RegistryDeps {
   firstTurn?: (rec: ManagerRecord, text: string) => string;
   /** Extra `--add-dir` entries for a child (the project brain dir). */
   addDirs?: (rec: ManagerRecord) => string[];
+  /** Spawns a terminal-mode child; defaults to `PtyProcess.spawn`. */
+  ptySpawn?: (cmd: string[], opts: PtySpawnOptions) => PtyProcess;
+}
+
+/** What `terminal(id)` hands the `term.*` verbs for one live terminal child. */
+export interface TerminalHandle {
+  /** Base64 scrollback, size and keyboard holder: the body of a `pty.snapshot` event. */
+  snapshot(): { data: string; cols: number; rows: number; keyboard: string | null };
+  /** Each output chunk as base64 (a `pty` event); returns the unsubscribe. */
+  onData(cb: (b64: string) => void): () => void;
+  /** Once, with the exit reason (`ExitReason`) of the child (a `pty.exit` event); returns the unsubscribe. */
+  onExit(cb: (reason: string) => void): () => void;
+  /**
+   * Raw input from device `by`, held until the TUI's first output frame. False while another device holds the keyboard,
+   * the hold queue is full or the PTY closed. Accepted input clears a "Waiting in terminal" approval.
+   */
+  write(bytes: Uint8Array | string, by: string): boolean;
+  /** False while another device holds the keyboard. */
+  resize(cols: number, rows: number, by: string): boolean;
+  /** `on`: `by` takes the keyboard (over anyone); off: releases it when `by` holds it. Returns the holder; a change sends `pty.keyboard`. */
+  take(by: string, on: boolean): string | null;
+  keyboardHolder(): string | null;
+}
+
+/** `relayApproval` input: one PermissionRequest hook call of a terminal child. */
+export interface RelayRequest {
+  toolName: string;
+  input: Record<string, unknown>;
+  agentId?: string;
+}
+
+/** Registry-internal state of one running terminal (PTY) child. */
+export interface TermLive {
+  pty: PtyProcess;
+  /** Ledger-backed workers of this child. */
+  workers: TerminalWorkers;
+  /** Resumable workers carried in from earlier children (and boot); `lastWorkers` holds the same registry. */
+  carried: WorkerRegistry;
+  /** The TUI painted its first frame: raw mode is on, input may go through (spike S8). */
+  ready: boolean;
+  /** Input held until `ready`, and its size. */
+  queue: Uint8Array[];
+  queued: number;
+  holder: string | null;
+  /** When the holder took the keyboard or last typed (ms, the registry clock). */
+  holderAt: number;
+  /** A ledger `prompt` without its `stop` (or `idle_prompt`, or a quiet PTY) yet. */
+  working: boolean;
+  sent: boolean;
+  /** A turn was kept in `rec.note` because the keyboard was held or an approval pending; sent on release or the next stop. */
+  held: boolean;
+  /** The pending note pasted into the hold queue; `rec.note` is cleared once that queue reaches the PTY. */
+  queuedNote: string | null;
+  /** Last PTY output, accepted input or ledger line (ms, the registry clock). */
+  activeAt: number;
+  stopReason: ExitReason | null;
+  dataCbs: Set<(b64: string) => void>;
+  exitCbs: Set<(reason: string) => void>;
 }
 
 /** Brain checkpoint state of the manager's project (`Checkpointer.status`). */
@@ -95,6 +155,8 @@ export interface ExitInfo {
   pendingApprovals: number;
   /** A user turn was written to the child. */
   sent: boolean;
+  /** Set for a terminal child: it has no init event, so a missing one says nothing about its startup. */
+  initSeen?: boolean;
 }
 
 /** Runs after a child exit, with the updated record. */

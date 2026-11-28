@@ -1,13 +1,21 @@
-import { afterEach, beforeEach } from "bun:test";
+import { afterAll, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Points HOME / Claude / app dirs at a fresh temp dir per test; never the real HOME. */
+const ENV_KEYS = ["HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MANAGER_DEV_POLICY"];
+
+/**
+ * Points HOME / Claude / app dirs at a fresh temp dir per test; never the real HOME.
+ * Bun runs `afterEach` hooks in registration order, so cleanup hooks registered after this call (host or daemon shutdown)
+ * would write into the shared home if this helper removed the dir in its own `afterEach`. It therefore has none: the next
+ * `beforeEach` removes the previous temp dir, and `afterAll` removes the last one and restores the env.
+ */
 export function useTempHome() {
   const ctx = { home: "", claude: "", app: "" };
   const saved = { ...process.env };
   beforeEach(() => {
+    if (ctx.home) rmSync(ctx.home, { recursive: true, force: true });
     ctx.home = mkdtempSync(join(tmpdir(), "cm-home-"));
     ctx.claude = join(ctx.home, ".claude");
     ctx.app = join(ctx.home, ".claude-manager");
@@ -17,9 +25,9 @@ export function useTempHome() {
     // Source-run tests apply policies; product code allows a source hook only with this opt-in.
     process.env.CLAUDE_MANAGER_DEV_POLICY = "1";
   });
-  afterEach(() => {
-    rmSync(ctx.home, { recursive: true, force: true });
-    for (const k of ["HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MANAGER_DEV_POLICY"]) {
+  afterAll(() => {
+    if (ctx.home) rmSync(ctx.home, { recursive: true, force: true });
+    for (const k of ENV_KEYS) {
       if (saved[k] === undefined) delete process.env[k];
       else process.env[k] = saved[k];
     }

@@ -4,16 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { USER_MESSAGE_MAX_BYTES } from "../src/host/chat.process.ts";
-import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX, WorkerRegistry, workersUnsafePath } from "../src/host/workers.registry.ts";
+import { WORKER_PROMPT_MAX_BYTES, WORKERS_CARRY_MAX } from "../src/host/workers.carry.ts";
+import { WorkerRegistry, workersUnsafePath } from "../src/host/workers.registry.ts";
+import type { WorkersFile } from "../src/host/workers.unsafe.ts";
 
 const MID = "11111111-2222-4333-8444-555555555555"; // test-only
 const T0 = Date.parse("2026-11-28T10:00:00.000Z"); // test-only
 
-type Writes = (string[] | null)[];
+/** `writes` = the unsafe ids of each write (null = removed); `files` = each whole file. */
 function reg(o: { transcriptOf?: (id: string) => string | null } = {}) {
-  const writes: Writes = [];
-  const r = new WorkerRegistry({ managerId: MID, now: () => T0, writeUnsafe: (_id, ids) => writes.push(ids), transcriptOf: o.transcriptOf ?? (() => null) });
-  return { r, writes };
+  const files: (WorkersFile | null)[] = [];
+  const writes: (string[] | null)[] = [];
+  const writeUnsafe = (_id: string, f: WorkersFile | null) => void (files.push(f), writes.push(f?.unsafe ?? null));
+  const r = new WorkerRegistry({ managerId: MID, now: () => T0, writeUnsafe, transcriptOf: o.transcriptOf ?? (() => null) });
+  return { r, files, writes };
 }
 
 const agentCall = (id: string, input: Record<string, unknown>): UiEvent => ({ type: "message", msgId: "m", text: "", toolUses: [{ id, name: "Agent", input }] });
@@ -140,8 +144,9 @@ describe("WorkerRegistry", () => {
     expect(writes).toEqual([["task-9", "agent1", "toolu_a1"]]);
   });
 
-  test("stopping keeps unsafe tracking until a TaskStop result confirms it; a failed TaskStop leaves it stopping", () => {
-    const { r, writes } = reg();
+  test("stopping keeps unsafe tracking and drains until a TaskStop result confirms it; a failed TaskStop leaves it stopping", () => {
+    const s = reg();
+    const { r } = s;
     r.onEvent(agentCall("toolu_a1", BG));
     r.onEvent(result("toolu_a1", "async_launched agentId: agent1"));
     r.onEvent(bash("toolu_a1", "w1", "git push"));
@@ -154,7 +159,49 @@ describe("WorkerRegistry", () => {
     r.onEvent(taskStop("ts2"));
     r.onEvent(result("ts2", "stopped"));
     expect(r.find("agent1")).toMatchObject({ status: "paused", unsafe: false });
-    expect(writes).toEqual([["agent1", "toolu_a1"], []]);
+    expect(s.files).toEqual([
+      { unsafe: ["agent1", "toolu_a1"] }, { unsafe: ["agent1", "toolu_a1"], drain: [{ id: "agent1", why: "pause" }] }, { unsafe: [] },
+    ]);
+  });
+
+  test("a task event with a new runId reopens a stopped worker as running (SendMessage revival)", () => {
+    const { r } = reg();
+    r.onEvent(agentCall("toolu_a1", BG));
+    r.onEvent({ type: "task", phase: "started", taskId: "a1", toolUseId: "toolu_a1", agentId: "a1", runId: "run-1" });
+    r.markControlled("a1", "stopping", "owner");
+    r.onEvent({ type: "task", phase: "notification", taskId: "a1", runId: "run-1", status: "stopped" });
+    expect(r.find("a1")).toMatchObject({ status: "stopped", by: "owner" });
+    r.onEvent({ type: "task", phase: "progress", taskId: "a1", runId: "run-1" }); // same run: stays stopped
+    expect(r.find("a1")?.status).toBe("stopped");
+    r.markControlled("a1", "running", "owner"); // the resume turn
+    r.markAllStopped("crash"); // ...that never ran; a fresh run of it still reopens
+    r.onEvent({ type: "task", phase: "started", taskId: "a1", runId: "run-2" });
+    expect(r.find("a1")?.status).toBe("running");
+    r.onEvent({ type: "task", phase: "notification", taskId: "a1", runId: "run-2", status: "completed" });
+    expect(r.find("a1")?.status).toBe("completed");
+  });
+
+  test("a first runId on a late report doesn't reopen an ended worker", () => {
+    const { r } = reg();
+    r.onEvent(agentCall("toolu_a1", BG));
+    r.markControlled("toolu_a1", "stopped", "owner");
+    r.onEvent({ type: "task", phase: "notification", taskId: "a1", toolUseId: "toolu_a1", runId: "run-1", status: "completed" });
+    expect(r.find("a1")?.status).toBe("stopped");
+  });
+
+  test("exportCarried/importCarried keep resumable workers with their brief, capped, and skip known ones", () => {
+    const { r: prev } = reg();
+    for (let i = 0; i < WORKERS_CARRY_MAX + 2; i++) prev.onEvent(agentCall(`w${i}`, { ...BG, prompt: `brief ${i}` }));
+    prev.markAllStopped("reaped");
+    const carried = prev.exportCarried();
+    expect(carried).toHaveLength(WORKERS_CARRY_MAX);
+    expect(carried[0]).toMatchObject({ view: { taskId: "w2", status: "stopped", by: "host" }, brief: { type: "Explore", prompt: "brief 2" } });
+    const { r } = reg();
+    r.onEvent(agentCall("w2", BG));
+    r.importCarried([...carried, { ...carried[0]!, view: { ...carried[0]!.view, taskId: "cli", by: null } }]);
+    expect(r.list()).toHaveLength(WORKERS_CARRY_MAX); // w2 known already, the CLI-stopped one isn't resumable
+    expect(r.brief("w3")?.prompt).toBe("brief 3");
+    expect(r.find("w2")?.status).toBe("running");
   });
 
   test("stopping becomes stopped on a CLI stopped task event", () => {
@@ -204,9 +251,20 @@ describe("WorkerRegistry", () => {
       expect(t.pending.size).toBe(0);
     });
 
-    test("a retry the child acks ends the worker stopped", async () => {
+    test("an acked retry confirms nothing (the CLI acks unknown ids): retry, then revert", async () => {
       const t = timed(async () => "ack");
       await t.fire();
+      expect(t.calls).toEqual(["task-9"]);
+      expect(t.r.find("task-9")?.status).toBe("stopping");
+      await t.fire();
+      expect(t.r.find("task-9")).toMatchObject({ status: "running", lastNote: "stop not confirmed by the manager" });
+      expect(t.pending.size).toBe(0);
+    });
+
+    test("a stopped task event after the retry still confirms it", async () => {
+      const t = timed(async () => "ack");
+      await t.fire();
+      t.r.onEvent({ type: "task", phase: "notification", taskId: "task-9", status: "stopped" });
       expect(t.r.find("task-9")).toMatchObject({ status: "stopped", by: "owner" });
       expect(t.pending.size).toBe(0);
     });
@@ -320,5 +378,20 @@ describe("WorkerRegistry unsafe file on disk", () => {
     r.dispose();
     expect(existsSync(path)).toBe(false);
     r.dispose(); // idempotent
+  });
+
+  test("the drain schema: stopping workers by agent id with why, dropped once confirmed", () => {
+    const r = new WorkerRegistry({ managerId: MID, now: () => T0, transcriptOf: () => null });
+    const path = workersUnsafePath(MID);
+    r.onEvent(agentCall("toolu_1", BG));
+    r.onEvent(result("toolu_1", "async_launched agentId: ag1"));
+    r.onEvent(agentCall("toolu_2", BG));
+    r.onEvent({ type: "task", phase: "started", taskId: "ag2", toolUseId: "toolu_2", agentId: "ag2" });
+    r.markControlled("ag1", "stopping", "owner", "paused");
+    r.markControlled("ag2", "stopping", "owner");
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ unsafe: [], drain: [{ id: "ag1", why: "pause" }, { id: "ag2", why: "stop" }] });
+    r.onEvent({ type: "task", phase: "notification", taskId: "ag2", status: "stopped" });
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ unsafe: [], drain: [{ id: "ag1", why: "pause" }] });
+    r.dispose();
   });
 });

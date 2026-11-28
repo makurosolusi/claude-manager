@@ -39,6 +39,7 @@ function Session({ id }: { id: string }) {
       earlier={act.earlier}
       busy={act.busy}
       error={act.error}
+      switchBlock={act.switchBlock}
       note={act.note}
       actions={act.actions}
     />

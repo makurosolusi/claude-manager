@@ -10,6 +10,7 @@ import { EscalationState, EscalationSwitch } from "@/components/policy.escalate.
 import { PolicyActions } from "@/components/policy.header.tsx";
 import { SleepBannerBar } from "@/components/policy.banner.tsx";
 import { PolicyMatrix } from "@/components/policy.matrix.tsx";
+import { PolicySuggestions } from "@/components/policy.suggestions.tsx";
 import { PolicySleep } from "@/components/policy.sleep.tsx";
 import { DEFAULT_SETUP, formFromConfig, PolicySetup, PolicySummary, type SetupForm } from "@/components/policy.setup.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -78,6 +79,8 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
         onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} />}
       {data && status !== "not_set_up" && <PolicyMatrix policy={data} roles={roles} editable={write === true && status !== "blocked"}
         onSaved={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
+      {data && status === "enforced" && <PolicySuggestions policy={data} readOnly={write !== true} tick={dataVersion + retry}
+        onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
       <PolicyFloors escalate={!!stored?.escalate} />
       <ConfirmDialog open={flow.ask === "apply"} busy={flow.busy} title="Apply policy?" confirmLabel="Apply"
         body={flow.pending && `Apply ${PRESET_LABEL[flow.pending.input.preset]} to ${flow.pending.data.settings_path}? Running sessions pick it up within seconds.`}

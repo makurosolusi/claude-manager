@@ -143,7 +143,7 @@ const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   ["sessions", sub("list")],
 ]);
 /** Owner-only registered commands that still just print usage on `-h`/`--help` (cli.ts checks it before `run`; not `hook`/`mcp`). */
-const HELP_ONLY = ["install", "uninstall", "dashboard", "run", "update"];
+const HELP_ONLY = ["install", "uninstall", "dashboard", "run", "update", "attach"];
 
 /** True when one `claude-manager` call's argument text (lowercased, unquoted) is on the read-only allowlist. */
 function isReadOnlyCall(argText: string): boolean {

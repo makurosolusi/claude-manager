@@ -156,8 +156,11 @@ export class ChatProcess {
   }
 
   /**
-   * Asks the CLI to stop one background task (`stop_task`, wire shape unverified). Throws with the session, the task and
-   * the cause on an error ack, a timeout or a gone child; the host then falls back to its own stop.
+   * Asks the CLI to stop one background task (`stop_task {task_id}`, real shape in PLAN/13 §2.3). The CLI acks
+   * `success` with `response:{}` for any task id, even an unknown or already stopped one (W-F2), so "ack" confirms
+   * nothing: the stop is confirmed by the `task` event that follows (`task_updated`/`task_notification`, status
+   * `stopped`). Throws with the session, the task and the cause on an error ack (kept for safety; 2.1.332 never sent
+   * one), a timeout or a gone child; the host then falls back to its own stop.
    */
   async stopTask(taskId: string): Promise<"ack"> {
     const fail = (cause: string) => new Error(`chat: stop_task ${taskId} for session ${this.sessionId || "?"} (pid ${this.pid}) failed: ${cause}`);

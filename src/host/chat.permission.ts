@@ -2,7 +2,8 @@
  * Approval transport adapter: `--permission-prompt-tool stdio` (manager decision, v0.6.0 §6).
  * The CLI asks with a stdout `control_request` of subtype `can_use_tool`; the host answers on stdin with a
  * `control_response`. Everything that knows this wire shape lives here, so an MCP relay (§6.1) can replace it
- * if a logged-in F5 run disproves the stdio path. Shapes follow the Agent SDK protocol; not yet observed live (spike F5).
+ * if the stdio path ever stops working. The request and answer shapes match a logged-in claude 2.1.332 run (PLAN/13
+ * §2.1, F5/F7): allow with `updatedInput`, deny with `message`. Only `agent_id` on a subagent's request is unverified (F8).
  */
 
 /** CLI flags that route permission prompts to the host over stdio. */
