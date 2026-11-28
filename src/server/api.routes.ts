@@ -1,8 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { isAgentsPath, routeAgents } from "./agents.api.ts";
 import { isAgentsWriteRoute, routeAgentsWrite } from "./agents.write.api.ts";
+import { isMachinePath, routeMachineRead, routeMachineWrite } from "./machine.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
+import { isProjectsPath, isProjectsWriteRoute, routeProjectsRead, routeProjectsWrite } from "./projects.api.ts";
+import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsWrite } from "./sessions.api.ts";
 import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from "./tiers.api.ts";
 import type { WriteSession } from "./write.guard.ts";
 
@@ -18,6 +21,9 @@ export const API_MODULES: readonly ApiModule[] = [
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
   { matches: isPolicyPath, isWrite: isPolicyWriteRoute, read: routePolicyRead, write: routePolicyWrite },
+  { matches: isProjectsPath, isWrite: isProjectsWriteRoute, read: routeProjectsRead, write: routeProjectsWrite },
+  { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
+  { matches: isMachinePath, isWrite: () => false, read: (db, url) => routeMachineRead(db, url), write: routeMachineWrite },
 ];
 
 /** True when method + path is any module's write route. */

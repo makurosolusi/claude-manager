@@ -10,6 +10,7 @@ import { POLICY_AUDIT_DAYS } from "../ingest/policy.audit.ingest.ts";
 import { loadManifest, type Manifest } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { currentEtag } from "../policy/policy.apply.ts";
+import { canApplyHook, hookSource } from "../policy/policy.hook.ts";
 import { effectivePolicy } from "../policy/policy.effective.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
 import type { HookGroup } from "../install/settings.lists.ts";
@@ -74,6 +75,8 @@ export async function policyResponse(db: Database): Promise<PolicyResponse> {
     rows: effectivePolicy(config),
     settings_path: rec?.settingsPath ?? null,
     hook_command: hook ? [hook.command, ...(hook.args ?? [])].join(" ") : null,
+    hook_source: hookSource(),
+    can_apply: canApplyHook(),
     installed_scopes: [...new Set(Object.values(manifest.installs).map((i) => i.scope))],
     audit_summary: auditSummary(db, since30d()),
     etag: await currentEtag(config, manifest),

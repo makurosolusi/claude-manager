@@ -94,6 +94,17 @@ describe("GET /api/policy", () => {
     expect(after.reasons[0]).toContain("policy hook missing");
   });
 
+  test("from source: hook_source is source and can_apply follows the dev env var", async () => {
+    delete process.env.CLAUDE_MANAGER_DEV_POLICY; // useTempHome restores it after the test
+    const off = (await get()).body;
+    expect(off.hook_source).toBe("source");
+    expect(off.can_apply).toBe(false);
+    process.env.CLAUDE_MANAGER_DEV_POLICY = "1";
+    const on = (await get()).body;
+    expect(on.hook_source).toBe("source");
+    expect(on.can_apply).toBe(true);
+  });
+
   test("unknown sub-path is 404, unknown method is 405", async () => {
     expect((await get("/api/policy/nope")).res.status).toBe(404);
     expect((await send("POST", "/api/policy", BALANCED)).status).toBe(405);

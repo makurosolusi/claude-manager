@@ -42,7 +42,7 @@ export const DEV_HOOK_OPTION = { "dev-hook": { type: "boolean", default: false }
 
 /**
  * Preview, optionally confirm, then write through the shared `applyPolicy` path (same as the dashboard API).
- * `devHook` = `--dev-hook`: allow a source-run hook (see policy.service.ts `hookCommand`).
+ * `devHook` = `--dev-hook`: allow a source-run hook (see policy.hook.ts `hookCommand`).
  */
 export async function runPolicyChange(
   build: ConfigBuild,

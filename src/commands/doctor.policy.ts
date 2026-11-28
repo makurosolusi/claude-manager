@@ -8,7 +8,7 @@ import { getKey } from "../install/settings.merge.ts";
 import { effectivePolicy, matrixOf } from "../policy/policy.effective.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
-import { DEV_POLICY_ENV, devHookAllowed, HOOK_MATCHER } from "../policy/policy.service.ts";
+import { DEV_POLICY_ENV, devHookAllowed, HOOK_MATCHER } from "../policy/policy.hook.ts";
 import type { Capability, PolicyConfig, PolicyMatrix } from "../policy/policy.types.ts";
 import type { RoutingCheck } from "./doctor.routing.ts";
 

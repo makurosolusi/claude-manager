@@ -3,7 +3,9 @@ import { dashboardCommand } from "./dashboard.command.ts";
 import { doctorCommand } from "./doctor.command.ts";
 import { installCommand } from "./install.command.ts";
 import { policyCommand } from "./policy.command.ts";
+import { projectsCommand } from "./projects.command.ts";
 import { rolesCommand } from "./roles.command.ts";
+import { sessionsCommand } from "./sessions.command.ts";
 import { statsCommand } from "./stats.command.ts";
 import { syncCommand } from "./sync.command.ts";
 import { tierCommand } from "./tier.command.ts";
@@ -16,6 +18,8 @@ export const commands: Command[] = [
   rolesCommand,
   tierCommand,
   policyCommand,
+  projectsCommand,
+  sessionsCommand,
   syncCommand,
   statsCommand,
   dashboardCommand,

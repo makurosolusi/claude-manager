@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { appDir } from "../app.paths.ts";
+import { sanitizeHidden } from "../projects/projects.hidden.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
 import { TIER_ALIAS_MAP } from "../roles/model.ids.ts";
 import { writeJson } from "../storage/json.file.ts";
@@ -42,11 +43,19 @@ export interface Config {
   dashboardPort?: number;
   /** Permission policy (PLAN/08 §2.2); absent = never set up. Validated by policy.service on write. */
   policy?: PolicyConfig;
+  /** Normalized absolute project cwds hidden from the dashboard's Projects list (each hides everything under it); sorted, key omitted when empty. */
+  hiddenProjects?: string[];
+  /** Treat sessions with 0 requests as archived in the dashboard; absent = true (see `archivesEmpty`). */
+  archiveEmptySessions?: boolean;
 }
+
+/** The effective `archiveEmptySessions` (absent = true). */
+export const archivesEmpty = (config: Config): boolean => config.archiveEmptySessions ?? true;
 
 export const configPath = () => join(appDir(), "config.json");
 
 function withDefaults(saved: Partial<Config>): Config {
+  const { hidden } = sanitizeHidden(saved.hiddenProjects); // hand-edited entries that are unusable are dropped (GET /api/projects/hidden reports them)
   return {
     tiers: { ...DEFAULT_TIER_MODELS, ...saved.tiers },
     roleModels: saved.roleModels ?? {},
@@ -55,6 +64,8 @@ function withDefaults(saved: Partial<Config>): Config {
     storePromptText: saved.storePromptText ?? true,
     dashboardPort: saved.dashboardPort,
     ...(saved.policy ? { policy: saved.policy } : {}),
+    ...(hidden.length ? { hiddenProjects: hidden } : {}),
+    ...(typeof saved.archiveEmptySessions === "boolean" ? { archiveEmptySessions: saved.archiveEmptySessions } : {}),
   };
 }
 

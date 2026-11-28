@@ -157,6 +157,21 @@ claude-manager dashboard --read-only                      # disable all writes (
 - `--project` matches projects whose path contains the text.
 - `stats` syncs first, so a separate `sync` is optional.
 
+### Projects and sessions
+
+```bash
+claude-manager projects list                  # projects with usage, hidden ones left out
+claude-manager projects list --hidden         # the hidden list
+claude-manager projects hide ~/old-work /tmp  # hide a project and everything under it
+claude-manager projects unhide ~/old-work     # show it again (a path under a hidden parent stays hidden)
+claude-manager sessions list --archived       # archived sessions; drop --archived for the active ones
+claude-manager sessions archive <id...>       # hide sessions from the dashboard (reversible)
+claude-manager sessions unarchive <id...>
+claude-manager sessions forget <id...> --yes  # delete archived sessions from the database; transcripts are kept
+```
+
+Hiding and archiving change only what the dashboard lists. `sessions forget` is permanent and needs `--yes` when not on a terminal. See [Privacy](#usage-analytics-and-privacy).
+
 ### Maintenance
 
 ```bash
@@ -170,14 +185,17 @@ claude-manager help stats             # show the options for one command
 
 ## Dashboard
 
-Start it with `claude-manager dashboard`. It serves a single page app with these views. Analytics pages are read-only. The Agents page can change your agents and tier models unless you start with `--read-only`.
+Start it with `claude-manager dashboard`. It serves a single page app with these views. Analytics pages are for reading. The write actions are hiding projects, archiving or deleting sessions, and changing Agents or Policy settings; start with `--read-only` to turn all of these off.
 
-- **Overview** (`#/`): four KPI cards (estimated cost, requests, sessions, cache hit rate), each with its change against the previous window of the same length when there is one (not for `all`). It also shows daily cost stacked by model family, top projects, top sessions, and cost by tier.
-- **Sessions** (`#/sessions`): every session with status, model, role, agents, requests, tokens, cache hit rate, cost and last active. Facet filters cover project, model, role and status.
-- **Projects** (`#/projects`): usage per project, with the full working directory (`~`-relative) under each name and a copy button. Rows group by folder by default and carry a Kind (Project, Worktree, Temp dir, Home or Other). A row opens Sessions filtered to that project.
+- **Overview** (`#/`): four KPI cards (estimated cost, requests, sessions, cache hit rate), each with its change against the previous window of the same length when there is one (not for `all`). It also shows daily cost stacked by model family, top projects, top sessions, and cost by tier. A read-only "Leftover processes" card flags claude-manager dashboards whose parent process is gone, headless Chrome left over from automation, and orphaned bun processes. Each entry shows its memory use and a `kill <pid>` hint. Dashboards that still have a parent are listed separately under "Other dashboards".
+- **Sessions** (`#/sessions`): every session with status, model, role, agents, requests, tokens, cache hit rate, cost, started, duration and last active (with an absolute date underneath). Facet filters cover project, model, role and status. Sessions are grouped by day (Today, Yesterday, then dates, newest first), and phones get a compact layout.
+  - **Archive**: select sessions and archive them, with Undo. The Archived (N) view lists them, and new activity brings a session back. Sessions with 0 requests are archived automatically while `archiveEmptySessions` is on (the default; there is a checkbox for it). Unarchive does not apply to those "Empty" rows while it is on.
+  - **Delete permanently**: in the Archived view, this removes the selected sessions from claude-manager's database, and sync does not import them again. Claude Code transcripts are not touched, so `claude --resume` still works. It cannot be undone. Empty sessions that were active in the last 15 minutes are refused. See [Privacy](#usage-analytics-and-privacy).
+- **Projects** (`#/projects`): usage per project, with the full working directory (`~`-relative) under each name and a copy button. A Tree | List switch picks the view. Tree is the default: folder chains are compacted, each folder shows totals, arrow keys move between rows, and search opens the folders that contain a match. Temporary directories are hidden behind "Show temporary (N)". Rows carry a Kind (Project, Worktree, Temp dir, Home or Other), and a row opens Sessions filtered to that project.
+  - **Hide**: select one project, several, or a whole folder and hide them. They leave this page only, and their data is kept. An Undo notice follows, and the Hidden (N) view lets you unhide them and shows "Hidden via", the entry that hides each project. Hiding is by path prefix, so a folder entry also hides projects added under it later. The dialog lists any extra projects that a parent or `~` entry would hide. Hiding your home folder needs an explicit "I understand", and `/` is refused. Invalid hand-edited entries in `hiddenProjects` are ignored, and "Clean up" removes them.
 - **Roles** (`#/roles`): usage per role and model in one table. A switch picks By role, By model or By tier, and each role links to the Agents page.
 - **Agents** (`#/agents`): every agent (preset, custom and external), grouped by level, with its prompt, tools, install files and state, 30-day usage and warnings. A hierarchy panel shows You, the main agent and the Think, Work and Basic tier cards with model, price per MTok and 30-day cost. From here you can create, edit, delete, disable and enable managed agents, and change the model behind a tier. The tier picker shows prices and a 30-day cost estimate, and warns about the affected agents and cross-family changes. Writes need a per-process token and a same-origin request. Every save backs up `config.json` and rolls back if applying fails. Changes apply to new Claude Code sessions. Running sessions reload settings and may switch on their next request, so restart them to be sure.
-- **Permission policy** (`#/policy`, linked from Agents): pick a preset and scope, review the diff, then confirm. A per-role matrix editor changes single cells (edited cells are marked), and the owner floors are shown read-only. An Escalation switch sends worker asks to the manager. A "Set up policy" banner on Overview, Agents and agent detail stays until a policy is enforced. Agents also gets an "Effective permission" column on wide screens, and agent detail has a Permissions panel.
+- **Permission policy** (`#/policy`, linked from Agents): pick a preset and scope, review the diff, then confirm. A per-role matrix editor changes single cells (edited cells are marked), and the owner floors are shown read-only. An Escalation switch sends worker asks to the manager. When the dashboard runs from source, a banner explains that applying needs the installed binary and the apply controls are disabled; set `CLAUDE_MANAGER_DEV_POLICY=1` to enable them for development. A "Set up policy" banner on Overview, Agents and agent detail stays until a policy is enforced. Agents also gets an "Effective permission" column on wide screens, and agent detail has a Permissions panel.
 - **Policy audit** (`#/policy/audit`): every allow, ask and deny the hook decided, with filters.
 - **Live** (`#/live`): sessions active in the last 15 minutes, with a context bar and estimated context left (OK, warning or critical). It refreshes when new data is synced.
 - **Session detail** (`#/sessions/<id>`): one session with cost, requests, tokens and context. A summary row lists the models, tools used and cost by role. Tabs hold the Requests table (agent, model, tools, stop reason, context, tokens, cost, with Agent, Model, Stop and Tool filters), a searchable, paginated Agents table, and the Prompts timeline. With `storePromptText` set to `false`, no prompt text is stored.
@@ -218,7 +236,8 @@ The screenshots use generated demo data.
 - `sync` reads `~/.claude/projects/**/*.jsonl` (or `$CLAUDE_CONFIG_DIR/projects`) incrementally, reading only new bytes, into `~/.claude-manager/data.db`.
 - `sync`, `stats` and `dashboard` make no network requests. Only `install.sh`, `update` and `update --check` contact GitHub.
 - Prompt text is stored locally by default. Set `storePromptText` to `false` to keep metadata only.
-- The dashboard listens on 127.0.0.1 only. Its `/api` routes reject any request whose Host header is not `127.0.0.1:<port>` or `localhost:<port>`. Its only writes are agent and tier changes from the Agents page (`--read-only` turns them off). They need a per-process token, and they go to `config.json` and your Claude Code agent files and `settings.json`.
+- The dashboard listens on 127.0.0.1 only. Its `/api` routes reject any request whose Host header is not `127.0.0.1:<port>` or `localhost:<port>`. Its writes are agent, tier and policy changes, hiding projects, and archiving or deleting sessions (`--read-only` turns them all off). They need a per-process token, and they go to `config.json`, `data.db` (session archive and delete only) and your Claude Code agent files and `settings.json`.
+- Deleting a session (`sessions forget`, or Delete permanently in the dashboard) only removes it from `~/.claude-manager/data.db` and keeps sync from importing it again. Claude Code transcripts are never touched, and the policy audit log is kept.
 - The permission policy audit (`~/.claude-manager/policy-audit.jsonl`, then `data.db`) stores the time, session and agent ids, role, tool name, capability, decision and rule. It does not store tool inputs, paths or commands. Rows are kept 30 days or up to 200,000 rows, and the file rotates at 5 MiB.
 - Costs are estimates at public API list prices, priced by the model that served each request. They are not your bill, and subscription plans are not billed this way.
 - Prices come from built-in defaults, then Claude Code's local price cache, then `~/.claude-manager/pricing.json`. The last source wins for each model ID. Costs are recomputed when prices change.
@@ -241,6 +260,8 @@ Environment variables:
 |---|---|---|
 | `storePromptText` | `true` | Store prompt text in `data.db`. `false` keeps metadata only. |
 | `dashboardPort` | `5757` | Port for `dashboard`. `--port` overrides it. |
+| `hiddenProjects` | none | Absolute project paths hidden from the Projects page. Each entry also hides everything under it. Managed with `projects hide` and `unhide`. |
+| `archiveEmptySessions` | `true` | Treat sessions with 0 requests as archived. |
 
 `pricing.json` maps a model ID to rates in USD per million tokens, in the same shape as Claude Code's price cache:
 
@@ -274,6 +295,9 @@ Environment variables:
 | `another claude-manager process is changing config (pid N); try again` | Another claude-manager command or dashboard write holds `~/.claude-manager/config.lock`. | Wait and retry. If no such process is running, check `pid N`. A lock from a dead process is cleared automatically. See the config lock limits below. |
 
 Config lock limits: the lock checks the holder's pid, which only works on the same machine. On network filesystems, or in containers that share `~/.claude-manager`, it falls back to an age check, and a lock older than 2 minutes is treated as abandoned.
+| A project disappeared from the Projects page | It is hidden. Hiding works by path prefix, so a hidden parent folder also hides projects under it. | Open Hidden (N) on the Projects page, which shows "Hidden via" for each entry, or run `claude-manager projects list --hidden`. Unhide it there, or with `claude-manager projects unhide <path>`. |
+| Delete permanently is refused (409) | The session is not archived, or it is an empty session that was active in the last 15 minutes, so it may still be starting. | Archive it first. For a live empty session, archive it by hand, or wait until it has been idle for 15 minutes. |
+| The Leftover processes card lists my second dashboard | Expected. Any other `claude-manager dashboard` process is shown. | If its terminal is still open, it is listed under "Other dashboards", not counted as a leftover. Stop it from that terminal. |
 | `Permission denied` when running a manually downloaded binary | The file is not executable. The shell prints this message, not claude-manager. | Run `chmod +x` on the binary, for example `chmod +x ~/.local/bin/claude-manager`. |
 
 ## Development

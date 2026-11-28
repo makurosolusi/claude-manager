@@ -14,7 +14,9 @@ import {
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import { policySnapshotPath } from "./policy.paths.ts";
-import { assertPolicy, compileSnapshot, desiredSettings, HOOK_ARGS } from "./policy.service.ts";
+import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
+import { HOOK_ARGS } from "./policy.hook.ts";
+import { assertPolicy } from "./policy.service.ts";
 import type { PolicyRow, PolicySnapshot } from "./policy.types.ts";
 
 /** One planned settings change in one file (§5 `SettingsChange`). */
@@ -113,7 +115,7 @@ interface Planned {
   revert?: PolicyRecord;
 }
 
-/** `devHook`: the `--dev-hook` opt-in for a source-run hook (policy.service.ts `hookCommand`). */
+/** `devHook`: the `--dev-hook` opt-in for a source-run hook (policy.hook.ts `hookCommand`). */
 export interface PolicyWriteOpts { devHook?: boolean }
 
 async function planChange(next: Config, manifest: Manifest, configText: string | undefined, opts: PolicyWriteOpts): Promise<Planned> {

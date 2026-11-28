@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
-import { HOOK_MATCHER } from "../src/policy/policy.service.ts";
+import { HOOK_MATCHER } from "../src/policy/policy.hook.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
 // v0.4.0 security review findings (P1/P2): each test is the reviewer's repro plus close variants.

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOOK_STDIN_MAX_BYTES } from "../src/commands/hook.command.ts";
-import { hookCommand } from "../src/policy/policy.service.ts";
+import { hookCommand } from "../src/policy/policy.hook.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
 
 const CLI = ["bun", join(import.meta.dir, "../src/cli.ts")];

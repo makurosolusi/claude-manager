@@ -2,13 +2,32 @@ import { SHELL_META_RE, TEST_COMMAND_MAX_CHARS } from "./policy.presets.ts";
 import type { Capability } from "./policy.types.ts";
 
 // Bash command text heuristics for the hook (§3 steps 1, 2, 4, §10). Hook fast path: no imports beyond presets.
-// ponytail: text heuristics, not a sandbox; `.env` also hits `process.env` (false deny, never a false allow).
-export const SECRET_CMD_RE =
-  /\.env\b|\.envrc\b|id_(?:rsa|dsa|ecdsa|ed25519)|\.(?:pem|key|p12|pfx)\b|\.ssh\b|\.aws\b|credentials\.json|service-account\.json/;
+// ponytail: text heuristics, not a sandbox. Odd quoting is normalised by `unquote` first. A secret name counts after a
+// path/argument boundary (`@.env`, `HEAD:.env`, `=.env`) and before any word end (`.env-prod`, `.env~`, `.env.local`).
+// `x.env` counts as a whole segment only (`my.env.d.ts` passes); `process.env`, `import.meta.env`, `bun.env` and
+// `deno.env` are code, not files. Key/credential names keep any suffix (`server.key.bak`) unless it ends in a code
+// extension (`my.key.ts`); `json` is deliberately not one, so `x.key.json` (a JWK) stays denied.
+const SEG_START = String.raw`(?:^|[\s/\\=<>'"@:,{(\[\x60])`;
+const SEG_END = String.raw`(?=$|[\s'"/;&|()<>\x60~,}:\]#-])`;
+const SEG_END_DOT = String.raw`(?=$|[\s'"/;&|()<>\x60~,}:\]#.-])`;
+const WORD_END = String.raw`(?=$|[\s'"/;&|()<>\x60,}:\]#])`;
+const CODE_EXT = "(?:ts|tsx|js|mjs|cjs|jsx|py|rs|go|md)";
+const suffixed = (name: string) => String.raw`${name}(?![\w.~-]*\.${CODE_EXT}${WORD_END})(?:[.~-][\w.~-]*)?${SEG_END}`;
+export const SECRET_CMD_RE = new RegExp(
+  [
+    `${SEG_START}(?:\\.env(?:rc)?|\\.ssh|\\.aws)${SEG_END_DOT}`,
+    String.raw`${SEG_START}(?!(?:process|import\.meta|bun|deno)\.env)[\w.-]+\.env${SEG_END}`,
+    `${SEG_START}id_(?:rsa|dsa|ecdsa|ed25519)`,
+    suffixed(String.raw`\.(?:pem|key|p12|pfx)`),
+    suffixed(String.raw`(?:credentials|service-account)\.json`),
+  ].join("|"),
+);
 /** Names a glob in the command must not be able to expand to (secret files and owner-only words). */
 const GLOB_PROBES = [".env", ".env.local", ".envrc", "id_rsa", "id_ed25519", "credentials.json", "service-account.json"];
 const WORD_SPLIT_RE = /[\s;&|()<>$`{}=,:/]+/;
 const SHELL_WORD_RE = /[\s;&|()<>`/]+/;
+/** `eval` as a command word only (not `policy.eval.ts`, `my-eval.txt`, `evaluation`); `\b` would treat `.`/`-` as a boundary. */
+const EVAL_WORD_RE = /(?:^|[\s;&|(`])eval(?=\s|$)/i;
 const RECURSIVE_FLAG_RE = /^-[a-z]*r/;
 const GIT_LOCAL = ["add", "commit", "switch", "checkout", "restore", "stash", "branch"];
 /** `gh <x> <sub>` forms that change the remote like a push does (`gh pr merge`, `gh repo sync`). */
@@ -46,7 +65,7 @@ function globRe(glob: string): RegExp {
  */
 export function isUncertain(cmd: string, tokens: Set<string>): boolean {
   const flat = unquote(cmd);
-  if (/[$`]/.test(flat) || /\beval\b/i.test(flat) || /\{[^}]*,[^}]*\}/.test(flat)) return true;
+  if (/[$`]/.test(flat) || EVAL_WORD_RE.test(flat) || /\{[^}]*,[^}]*\}/.test(flat)) return true;
   const probes = [...GLOB_PROBES, ...tokens];
   return flat.split(SHELL_WORD_RE).filter((w) => /[*?[]/.test(w)).some((w) => {
     let re: RegExp;

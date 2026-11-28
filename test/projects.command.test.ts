@@ -1,0 +1,99 @@
+import type { Database } from "bun:sqlite";
+import { describe, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { projectsCommand } from "../src/commands/projects.command.ts";
+import { configPath } from "../src/config/config.store.ts";
+import { openDb } from "../src/db/db.schema.ts";
+import { handleRequest } from "../src/server/dashboard.api.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+const PORT = 5757;
+const BASE = `http://127.0.0.1:${PORT}`;
+const TOKEN = "t".repeat(64); // test-only token
+
+async function run(...args: string[]): Promise<string[]> {
+  const log = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    expect(await projectsCommand.run(args)).toBe(0);
+    return log.mock.calls.flatMap((c) => String(c[0]).split("\n"));
+  } finally {
+    log.mockRestore();
+  }
+}
+const config = () => readFileSync(configPath(), "utf8");
+
+describe("projects hide / unhide / list", () => {
+  test("hide prints the resulting sorted list; unhide removes and an empty list drops the key", async () => {
+    expect(await run("list", "--hidden")).toEqual(["(no hidden projects)"]);
+    expect(await run("hide", "/w/b", "/w/a/")).toEqual(["/w/a", "/w/b"]);
+    expect(await run("list", "--hidden")).toEqual(["/w/a", "/w/b"]);
+    expect(await run("unhide", "/w/a")).toEqual(["/w/b"]);
+    expect(await run("unhide", "/w/b")).toEqual(["(no hidden projects)"]);
+    expect(JSON.parse(config())).not.toHaveProperty("hiddenProjects");
+  });
+
+  test("~ and relative paths resolve to absolute entries", async () => {
+    mkdirSync(join(ctx.home, "rel"));
+    const dir = realpathSync(join(ctx.home, "rel")); // process.cwd() is the real path (macOS /var -> /private/var)
+    const cwd = process.cwd();
+    process.chdir(dir);
+    try {
+      expect(await run("hide", "~", "~/code/x", ".", "../up")).toEqual([ctx.home, join(ctx.home, "code/x"), dir, join(dir, "../up")].sort());
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
+  test("a no-op hide writes nothing; bad input is a CliError", async () => {
+    await run("hide", "/w/a");
+    const text = config();
+    await run("hide", "/w/a");
+    expect(config()).toBe(text);
+    await expect(projectsCommand.run(["hide", "/"])).rejects.toThrow(/"\/"/);
+    await expect(projectsCommand.run(["hide"])).rejects.toThrow(/usage/);
+    await expect(projectsCommand.run(["nope"])).rejects.toThrow(/unknown subcommand/);
+    await expect(projectsCommand.run(["hide", "--hidden", "/w/a"])).rejects.toThrow(/--hidden/);
+    expect(config()).toBe(text);
+  });
+
+  test("list leaves hidden projects out and reports the count", async () => {
+    const db: Database = openDb();
+    const ts = new Date().toISOString();
+    for (const [i, cwd] of ["/w/a", "/w/a/sub", "/w/c"].entries()) {
+      db.run("INSERT INTO sessions (id, project_cwd, first_ts, last_ts) VALUES (?, ?, ?, ?)", [`s${i}`, cwd, ts, ts]);
+      db.run(
+        `INSERT INTO requests (message_id, session_id, ts, model, input, cache_5m, cache_1h, cache_read, output, thinking, web_search, cost_usd, pricing_version, is_sidechain)
+         VALUES (?, ?, ?, 'm', 1, 0, 0, 0, 1, 0, 0, 1, 'test', 0)`,
+        [`m${i}`, `s${i}`, ts],
+      );
+    }
+    db.close();
+    await run("hide", "/w/a");
+    expect(await run("list")).toEqual(["/w/c", '(2 hidden; run "claude-manager projects list --hidden")']);
+  });
+});
+
+describe("CLI and API write the same config.json", () => {
+  test("byte-identical for the same hide and unhide steps", async () => {
+    const db = openDb();
+    const paths = ["/w/z/", "/w/a", "/w/a", "/w/m/x/../y"];
+    await run("hide", ...paths);
+    await run("unhide", "/w/z");
+    const viaCli = config();
+
+    rmSync(configPath());
+    const headers = async () => {
+      const etag = (await ((await handleRequest(new Request(`${BASE}/api/projects/hidden`), db, PORT))!).json()).etag as string;
+      return { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": etag };
+    };
+    for (const body of [{ add: paths }, { remove: ["/w/z"] }]) {
+      const res = await handleRequest(new Request(`${BASE}/api/projects/hidden`, { method: "PUT", headers: await headers(), body: JSON.stringify(body) }), db, PORT, undefined, { readOnly: false, token: TOKEN });
+      expect(res!.status).toBe(200);
+    }
+    db.close();
+    expect(existsSync(configPath())).toBe(true);
+    expect(config()).toBe(viaCli);
+  });
+});

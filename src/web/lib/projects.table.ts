@@ -79,6 +79,40 @@ export function projectTableOptions(now: number): ClientTableOptions<ProjectRow>
   };
 }
 
+/** Page layout read from the URL: `view=list` (default tree), `temp=1` shows temp dirs, `hidden=1` lists hidden projects. */
+export interface ProjectsMode { view: "tree" | "list"; temp: boolean; hidden: boolean }
+export const parseProjectsMode = (p: URLSearchParams): ProjectsMode => ({ view: p.get("view") === "list" ? "list" : "tree", temp: p.get("temp") === "1", hidden: p.get("hidden") === "1" });
+/** URL params for a mode change; defaults are left out. */
+export const projectsModeParams = (m: Partial<ProjectsMode>): Record<string, string | undefined> => {
+  const out: Record<string, string | undefined> = {};
+  if (m.view !== undefined) out.view = m.view === "list" ? "list" : undefined;
+  if (m.temp !== undefined) out.temp = m.temp ? "1" : undefined;
+  if (m.hidden !== undefined) out.hidden = m.hidden ? "1" : undefined;
+  return out;
+};
+
+/** What a key on a tree row does: move focus to a row index, expand/collapse the focused row, toggle its selection, or open it. */
+export type TreeKeyAction = { focus: number } | { expand: string } | { collapse: string } | { select: true } | { open: true } | null;
+
+/** Treegrid keys over visible rows (`level`, `open`, children count): ↑/↓/Home/End move, → expands or enters, ← collapses or goes up, Space selects, Enter opens. */
+export function treeKey(rows: readonly { level: number; open: boolean; node: { id: string; children: unknown[] } }[], i: number, key: string): TreeKeyAction {
+  const r = rows[i];
+  if (!r) return null;
+  if (key === "ArrowDown") return i + 1 < rows.length ? { focus: i + 1 } : null;
+  if (key === "ArrowUp") return i > 0 ? { focus: i - 1 } : null;
+  if (key === "Home") return { focus: 0 };
+  if (key === "End") return { focus: rows.length - 1 };
+  if (key === " ") return { select: true };
+  if (key === "Enter") return { open: true };
+  const kids = r.node.children.length > 0;
+  if (key === "ArrowRight") return !kids ? null : r.open ? { focus: i + 1 } : { expand: r.node.id };
+  if (key === "ArrowLeft") {
+    if (kids && r.open) return { collapse: r.node.id };
+    for (let j = i - 1; j >= 0; j--) if (rows[j]!.level < r.level) return { focus: j };
+  }
+  return null;
+}
+
 /** Subtotals of a set of projects (used for group headers). */
 export function projectTotals(rows: ProjectRow[]) {
   const sum = (f: (r: ProjectRow) => number) => rows.reduce((a, r) => a + f(r), 0);

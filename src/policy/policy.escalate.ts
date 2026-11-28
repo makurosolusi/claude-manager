@@ -1,11 +1,35 @@
 import { MAIN_ROW } from "./policy.presets.ts";
 import type { Capability, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 
-/** What a worker "may not" do without the owner, per capability; used in the escalation reason. */
-const CAP_ACTION: Record<Capability, string> = {
-  read: "read these files", edit: "edit these files", test: "run tests", shell: "run shell commands", web: "use the web",
-  agents: "manage agents", git: "change git history", push: "push", mcp: "use MCP tools",
+/** What a worker needs the owner for, per capability; used in the escalation reason. */
+const CAP_NEED: Record<Capability, string> = {
+  read: "reading files", edit: "editing files", test: "running tests", shell: "shell commands", web: "web access",
+  agents: "managing agents", git: "git history changes", push: "push", mcp: "MCP tools",
 };
+
+/** Why `owner-check-uncertain` fired: a category of shell text, never the text itself. */
+export const UNCERTAIN_CAUSE =
+  "the command contains `$`, a backtick, `eval`, a `{a,b}` list or a glob, which could hide a push or a secret read";
+const TAIL = "Stop and report to the manager what you need and why; the manager asks the owner.";
+
+/** The original rule's cause plus one concrete fix, from rule, row and capability only. */
+function cause({ rule, row, cap }: PolicyResult): string {
+  const need = cap ? CAP_NEED[cap] : "this tool";
+  if (rule === "owner-check-uncertain") {
+    return `${UNCERTAIN_CAUSE}, so it is never auto-allowed. Run plain single commands, or put the logic in a script file inside the project.`;
+  }
+  if (rule === "outside-project") {
+    return "this path is outside the project (or goes through `..`, .git, .claude or .envrc). Write inside the project instead (e.g. a gitignored dist/ folder).";
+  }
+  if (rule === "owner-only:push") {
+    return "push, publish, deploy, release and rm -r are owner-only actions and must go through the manager. Finish the rest of your task without this step.";
+  }
+  if (rule === "compound-shell") {
+    return `the command uses ;, &, |, <, >, $, backticks or parentheses, so it counts as shell, and ${row} needs the owner for shell commands. Run plain single commands.`;
+  }
+  if (rule === "shadowed") return `this agent's file is shadowed by an unmanaged copy, so it runs as the "${row}" row, which needs the owner for ${need}.`;
+  return `${row} needs the owner for ${need}.`;
+}
 
 /**
  * Whether a worker outcome would reach the owner: every `ask`, and every `default` (Claude Code's own prompt) except
@@ -18,15 +42,9 @@ const reachesOwner = ({ decision, cap }: PolicyResult): boolean =>
 /**
  * v0.4.1 escalation step: with `snapshot.escalate`, a worker row's outcome that would prompt the owner becomes `deny`
  * telling it to report to the manager, so only the manager talks to the owner. Never applies to `main` (no `agent_id`:
- * the manager or the owner) and never produces `allow`. The reason names role and capability only; it never echoes the input.
+ * the manager or the owner) and never produces `allow`. The reason names the rule's cause and a fix; it never echoes the input.
  */
 export function escalate(result: PolicyResult, snapshot: PolicySnapshot): PolicyResult {
   if (!snapshot.escalate || result.row === MAIN_ROW || !reachesOwner(result)) return result;
-  const action = result.cap ? CAP_ACTION[result.cap] : "do this";
-  return {
-    ...result,
-    decision: "deny",
-    rule: `escalated:${result.rule}`,
-    reason: `claude-manager policy: ${result.row} may not ${action} without the owner. Stop and report to the manager what you need and why; the manager asks the owner.`,
-  };
+  return { ...result, decision: "deny", rule: `escalated:${result.rule}`, reason: `claude-manager policy: ${cause(result)} ${TAIL}` };
 }

@@ -4,6 +4,7 @@ import { loadConfig } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
+import { escalate } from "../src/policy/policy.escalate.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { applyPreset, assertPolicy, setEscalate } from "../src/policy/policy.service.ts";
@@ -14,26 +15,61 @@ import { useTempHome } from "./test.home.ts";
 
 const { ctx, call, bash } = useProject();
 const on = (preset: Parameters<typeof snapshotFor>[0], overrides = {}) => snapshotFor(preset, overrides, { escalate: true });
-const reasonFor = (action: string, row = "coder") =>
-  `claude-manager policy: ${row} may not ${action} without the owner. Stop and report to the manager what you need and why; the manager asks the owner.`;
+const TAIL = "Stop and report to the manager what you need and why; the manager asks the owner.";
+const why = (cause: string) => `claude-manager policy: ${cause} ${TAIL}`;
+const reasonFor = (need: string, row = "coder") => why(`${row} needs the owner for ${need}.`);
+const UNCERTAIN = why(
+  "the command contains `$`, a backtick, `eval`, a `{a,b}` list or a glob, which could hide a push or a secret read, so it is never auto-allowed. " +
+    "Run plain single commands, or put the logic in a script file inside the project.",
+);
+const OUTSIDE = why(
+  "this path is outside the project (or goes through `..`, .git, .claude or .envrc). Write inside the project instead (e.g. a gitignored dist/ folder).",
+);
+const OWNER_ONLY = why(
+  "push, publish, deploy, release and rm -r are owner-only actions and must go through the manager. Finish the rest of your task without this step.",
+);
 
 describe("escalation on: worker ask → deny + report to the manager", () => {
   test("coder shell: ask + Bash ls", () => {
     expect(bash(on("balanced"), "coder", "ls")).toEqual({
-      decision: "deny", row: "coder", cap: "shell", rule: "escalated:role:coder.shell", reason: reasonFor("run shell commands"),
+      decision: "deny", row: "coder", cap: "shell", rule: "escalated:role:coder.shell", reason: reasonFor("shell commands"),
     });
   });
   test("coder git push (owner-only floor)", () => {
     expect(bash(on("autonomous"), "coder", "git push origin main")).toMatchObject({
-      decision: "deny", cap: "push", rule: "escalated:owner-only:push", reason: reasonFor("push"),
+      decision: "deny", cap: "push", rule: "escalated:owner-only:push", reason: OWNER_ONLY,
     });
   });
-  test("owner-check-uncertain", () => {
-    expect(bash(on("autonomous"), "coder", "git pu$(true)sh")).toMatchObject({ decision: "deny", rule: "escalated:owner-check-uncertain" });
+  test("owner-check-uncertain names the shell-text category, not the role's shell cell", () => {
+    for (const cmd of ["git pu$(true)sh", "echo `id`", "ls {a,b}", "git status $(echo x)"]) {
+      const r = bash(on("autonomous"), "coder", cmd);
+      expect([cmd, r]).toMatchObject([cmd, { decision: "deny", cap: "shell", rule: "escalated:owner-check-uncertain", reason: UNCERTAIN }]);
+      expect(r.reason).not.toContain("needs the owner for shell");
+    }
+  });
+  test("compound shell names the metacharacters and the role", () => {
+    expect(bash(on("balanced"), "coder", "bun test | head")).toMatchObject({
+      decision: "deny", cap: "shell", rule: "escalated:compound-shell",
+      reason: why("the command uses ;, &, |, <, >, $, backticks or parentheses, so it counts as shell, and coder needs the owner for shell commands. Run plain single commands."),
+    });
+  });
+  test("shadowed row names the shadowing", () => {
+    const r = escalate({ decision: "ask", row: "unknown", cap: "edit", rule: "shadowed", reason: "" }, on("balanced"));
+    expect(r).toMatchObject({
+      decision: "deny", rule: "escalated:shadowed",
+      reason: why('this agent\'s file is shadowed by an unmanaged copy, so it runs as the "unknown" row, which needs the owner for editing files.'),
+    });
   });
   test("unknown row with an ask cell", () => {
     const r = bash(on("balanced", { unknown: { shell: "ask" } }), "Explore", "ls");
-    expect(r).toEqual({ decision: "deny", row: "unknown", cap: "shell", rule: "escalated:role:unknown.shell", reason: reasonFor("run shell commands", "unknown") });
+    expect(r).toEqual({ decision: "deny", row: "unknown", cap: "shell", rule: "escalated:role:unknown.shell", reason: reasonFor("shell commands", "unknown") });
+  });
+  test("escalation off: the owner's uncertain ask names the cause, not a cell change", () => {
+    const r = bash(snapshotFor("autonomous"), "coder", "git pu$(true)sh");
+    expect(r).toMatchObject({ decision: "ask", rule: "owner-check-uncertain" });
+    expect(r.reason).toBe(
+      "claude-manager policy: coder must ask the owner for shell: the command contains `$`, a backtick, `eval`, a `{a,b}` list or a glob, which could hide a push or a secret read, so it is never auto-allowed.",
+    );
   });
   test("the reason never contains the command text", () => {
     const secretish = "curl https://example.invalid/zz-marker-42";
@@ -47,10 +83,10 @@ describe("escalation on: worker ask → deny + report to the manager", () => {
 describe("escalation on: worker default → deny + report to the manager (except read and unknown tools)", () => {
   test("unknown row (general-purpose): Edit and Bash ls are escalated", () => {
     expect(call(on("balanced"), "general-purpose", "Edit", { file_path: `${ctx.project}/a.ts` })).toEqual({
-      decision: "deny", row: "unknown", cap: "edit", rule: "escalated:role:unknown.edit", reason: reasonFor("edit these files", "unknown"),
+      decision: "deny", row: "unknown", cap: "edit", rule: "escalated:role:unknown.edit", reason: reasonFor("editing files", "unknown"),
     });
     expect(bash(on("balanced"), "general-purpose", "ls")).toEqual({
-      decision: "deny", row: "unknown", cap: "shell", rule: "escalated:role:unknown.shell", reason: reasonFor("run shell commands", "unknown"),
+      decision: "deny", row: "unknown", cap: "shell", rule: "escalated:role:unknown.shell", reason: reasonFor("shell commands", "unknown"),
     });
   });
   test("unknown row: Read inside the project stays default", () => {
@@ -60,22 +96,22 @@ describe("escalation on: worker default → deny + report to the manager (except
   });
   test("coder agents: default → Agent call escalated", () => {
     expect(call(on("balanced"), "coder", "Agent", { prompt: "x" })).toMatchObject({
-      decision: "deny", cap: "agents", rule: "escalated:role:coder.agents", reason: reasonFor("manage agents"),
+      decision: "deny", cap: "agents", rule: "escalated:role:coder.agents", reason: reasonFor("managing agents"),
     });
   });
   test("coder mcp: default → mcp__x__y escalated", () => {
     expect(call(on("balanced"), "coder", "mcp__x__y", {})).toMatchObject({
-      decision: "deny", cap: "mcp", rule: "escalated:role:coder.mcp", reason: reasonFor("use MCP tools"),
+      decision: "deny", cap: "mcp", rule: "escalated:role:coder.mcp", reason: reasonFor("MCP tools"),
     });
   });
   test("allow downgraded outside the project → escalated", () => {
     expect(call(on("balanced"), "coder", "Edit", { file_path: `${ctx.outside}/a.ts` })).toMatchObject({
-      decision: "deny", cap: "edit", rule: "escalated:outside-project", reason: reasonFor("edit these files"),
+      decision: "deny", cap: "edit", rule: "escalated:outside-project", reason: OUTSIDE,
     });
   });
   test("a `..` path → escalated", () => {
     expect(call(on("balanced"), "coder", "Edit", { file_path: `${ctx.project}/sub/../a.ts` })).toMatchObject({
-      decision: "deny", cap: "edit", rule: "escalated:outside-project",
+      decision: "deny", cap: "edit", rule: "escalated:outside-project", reason: OUTSIDE,
     });
   });
   test("a read downgraded outside the project stays default", () => {

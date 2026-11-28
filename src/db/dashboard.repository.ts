@@ -35,16 +35,29 @@ export function paged<T>(db: Database, p: PageQuery, itemsSql: string, countSql:
   return { items, page: p.page, pageSize: p.pageSize, total };
 }
 
-/** Usage per project in the filter window, most expensive first. */
-export function projectsPage(db: Database, f: StatsFilter, p: PageQuery): Page<ProjectUsageRow> {
-  return paged<ProjectUsageRow>(
+/** Which projects /api/projects returns: only visible ones, only hidden ones, or both. */
+export type HiddenMode = "exclude" | "only" | "include";
+
+// A project is hidden when it equals a hidden entry or lies under one. substr/length compare literally, so `%` and `_` in a path are never wildcards.
+const IS_HIDDEN = `EXISTS (SELECT 1 FROM json_each($hidden) h WHERE ${KEY.project} = h.value OR substr(${KEY.project}, 1, length(h.value) + 1) = h.value || '/')`;
+// The hidden test sits in HAVING over `GROUP BY project`, so it runs once per project, not once per request row.
+const MODE_CLAUSE: Record<HiddenMode, string> = { exclude: `HAVING NOT ${IS_HIDDEN}`, only: `HAVING ${IS_HIDDEN}`, include: "" };
+/** One row per project in the filter window that passes `having`; the base of the count queries. */
+const PROJECT_KEYS = (having: string) => `SELECT 1 ${FROM_REQUESTS} WHERE ${WHERE} GROUP BY ${KEY.project} ${having}`;
+
+/** Usage per project in the filter window, most expensive first; `hidden` lists the hidden cwds, `mode` filters items and total, `hidden_count` ignores the mode. */
+export function projectsPage(db: Database, f: StatsFilter, p: PageQuery, hidden: readonly string[] = [], mode: HiddenMode = "exclude"): Page<ProjectUsageRow> & { hidden_count: number } {
+  const params = { ...filterParams(f), hidden: JSON.stringify(hidden) };
+  const page = paged<Omit<ProjectUsageRow, "hidden"> & { hidden: number }>(
     db,
     p,
-    `SELECT ${KEY.project} AS project, COUNT(DISTINCT r.session_id) AS sessions, MAX(r.ts) AS last_ts, ${USAGE}
-      ${FROM_REQUESTS} WHERE ${WHERE} GROUP BY project ORDER BY cost_usd DESC, requests DESC LIMIT $limit OFFSET $offset`,
-    `SELECT COUNT(DISTINCT ${KEY.project}) AS n ${FROM_REQUESTS} WHERE ${WHERE}`,
-    filterParams(f),
+    `SELECT ${KEY.project} AS project, ${IS_HIDDEN} AS hidden, COUNT(DISTINCT r.session_id) AS sessions, MAX(r.ts) AS last_ts, ${USAGE}
+      ${FROM_REQUESTS} WHERE ${WHERE} GROUP BY project ${MODE_CLAUSE[mode]} ORDER BY cost_usd DESC, requests DESC, project LIMIT $limit OFFSET $offset`,
+    `SELECT COUNT(*) AS n FROM (${PROJECT_KEYS(MODE_CLAUSE[mode])})`,
+    params,
   );
+  const hiddenCount = db.query<{ n: number }, Params>(`SELECT COUNT(*) AS n FROM (${PROJECT_KEYS(MODE_CLAUSE.only)})`).get(params)!.n;
+  return { ...page, items: page.items.map((r) => ({ ...r, hidden: r.hidden === 1 })), hidden_count: hiddenCount };
 }
 
 /** One session with whole-session totals (main agent + subagents), or undefined. */

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import { NO_APPLY_TITLE } from "@/lib/policy.status.ts";
 import { PRESET_LABEL, PRESET_NAMES, RECOMMENDED_PRESET } from "../../policy/policy.presets.ts";
 import type { PolicyConfigView, PolicyInput, PresetName } from "../../server/policy.types.ts";
 
@@ -35,10 +36,10 @@ function Choice({ name, checked, onChange, title, text, badge }: { name: string;
   );
 }
 
-interface Props { form: SetupForm; onChange: (f: SetupForm) => void; onPreview: () => void; busy: boolean }
+interface Props { form: SetupForm; onChange: (f: SetupForm) => void; onPreview: () => void; busy: boolean; canApply?: boolean }
 
 /** Preset, scope and Accept-edits choice for a first setup or a preset change; Preview leads to the diff. */
-export function PolicySetup({ form, onChange, onPreview, busy }: Props) {
+export function PolicySetup({ form, onChange, onPreview, busy, canApply = true }: Props) {
   const set = (p: Partial<SetupForm>) => onChange({ ...form, ...p });
   return (
     <Panel title="Choose a preset">
@@ -72,7 +73,7 @@ export function PolicySetup({ form, onChange, onPreview, busy }: Props) {
           <span>I understand workers can run any shell command without asking. Push, publish and deploy are detected from the command text, so unusual forms may not be caught.</span>
         </label>
       )}
-      <div><Button className="min-h-11 w-full sm:min-h-0 sm:w-auto" disabled={busy || (form.preset === "autonomous" && !form.ack)} onClick={onPreview}>Preview changes</Button></div>
+      <div><Button className="min-h-11 w-full sm:min-h-0 sm:w-auto" disabled={busy || !canApply || (form.preset === "autonomous" && !form.ack)} title={canApply ? undefined : NO_APPLY_TITLE} onClick={onPreview}>Preview changes</Button></div>
     </Panel>
   );
 }

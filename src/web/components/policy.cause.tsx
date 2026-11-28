@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { CLI_HINT, driftCause, type DriftCause } from "@/lib/policy.status.ts";
+import { CLI_HINT, driftCause, NO_APPLY_TITLE, type DriftCause } from "@/lib/policy.status.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 
 const FIX: Record<DriftCause, string> = {
@@ -19,7 +19,7 @@ export function PolicyCause({ policy, readOnly, busy, onReapply }: { policy: Pol
       <p className="font-medium">{drift ? "Policy is set but not enforced" : "Blocked by your organization's managed settings"}</p>
       <ul className="mt-1 list-disc pl-4 text-xs">{policy.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
       {drift && <p className="mt-1 text-xs">{FIX[driftCause(policy.reasons)]}</p>}
-      {drift && (readOnly ? <p className="mt-1 font-mono text-xs">{CLI_HINT}</p> : <Button className="mt-2 min-h-11 sm:min-h-0" size="sm" variant="outline" disabled={busy} onClick={onReapply}>Re-apply</Button>)}
+      {drift && (readOnly ? <p className="mt-1 font-mono text-xs">{CLI_HINT}</p> : <Button className="mt-2 min-h-11 sm:min-h-0" size="sm" variant="outline" disabled={busy || !policy.can_apply} title={policy.can_apply ? undefined : NO_APPLY_TITLE} onClick={onReapply}>Re-apply</Button>)}
     </div>
   );
 }

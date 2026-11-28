@@ -1,8 +1,14 @@
 import { FolderTree, Hourglass, House, Folder } from "lucide-react";
 import type { ProjectRow } from "../../server/dashboard.types.ts";
+import { SESSION_STATUSES } from "../../server/dashboard.types.ts";
+import { PROJECT_KINDS } from "../../server/project.path.ts";
 import type { ClientGrouping } from "@/components/client.table.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
-import { KindBadge } from "@/components/project.cells.tsx";
+import type { FacetDef } from "@/components/facet.filter.tsx";
+import { KIND_META, KindBadge } from "@/components/project.cells.tsx";
+import { NAV_ICON, STATUS_ICON } from "@/lib/icon.map.ts";
+import { STATUS_TONE } from "@/lib/status.level.ts";
+import { facetOptions, type TableView } from "@/lib/use.table.view.ts";
 import { CacheText } from "@/components/projects.columns.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -15,6 +21,28 @@ export const PROJECT_GROUP_OPTIONS: { value: ProjectGroup; label: string }[] = [
   { value: "kind", label: "Kind" },
   { value: "none", label: "No grouping" },
 ];
+
+const STATUS_LABEL = { live: "Live", idle: "Idle", ended: "Ended" } as const;
+
+/** Status and Kind facets of the Projects toolbar (both layouts), with counts from the client table run. */
+export function projectFacets(view: TableView, counts: Record<string, Map<string, number>> | undefined): FacetDef[] {
+  const { filters } = view.state;
+  return [{
+    id: "status",
+    label: "Status",
+    icon: STATUS_ICON.live,
+    options: facetOptions(SESSION_STATUSES.map((v) => ({ value: v, label: STATUS_LABEL[v], icon: STATUS_ICON[v], tone: STATUS_TONE[v] })), counts?.status),
+    selected: filters.status ?? [],
+    onChange: (next: string[]) => view.go({ filters: { ...filters, status: next } }),
+  }, {
+    id: "kind",
+    label: "Kind",
+    icon: NAV_ICON.projects,
+    options: facetOptions(PROJECT_KINDS.map((v) => ({ value: v, label: KIND_META[v].label, icon: KIND_META[v].icon, tone: KIND_META[v].tone })), counts?.kind),
+    selected: filters.kind ?? [],
+    onChange: (next: string[]) => view.go({ filters: { ...filters, kind: next } }),
+  }];
+}
 
 /** Grouping rule of the Projects table for the resolved `mode`: by folder (worktrees beside their repo) or by kind. */
 export function projectGrouping(mode: ProjectGroup): ClientGrouping<ProjectRow> {

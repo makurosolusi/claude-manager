@@ -3,7 +3,9 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
 import { loadConfig } from "../config/config.store.ts";
+import { forgottenIds } from "../db/sessions.archive.repository.ts";
 import { readJson } from "../storage/json.file.ts";
+import { withWriteLock } from "./ingest.lock.ts";
 import { isCandidate, parseEntry, type ParseContext, type RequestRow } from "./ingest.parser.ts";
 import { listLogFiles, readLines, type LogFile } from "./ingest.scanner.ts";
 import { ingestPolicyAudit, type PolicyAuditResult } from "./policy.audit.ingest.ts";
@@ -92,6 +94,7 @@ function statOrSkip(path: string) {
   }
 }
 
+/** Ingests one transcript in one transaction; call it under withWriteLock. Rows of forgotten sessions are never inserted again. */
 async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: ParseContext): Promise<{ changed: boolean; bad: number }> {
   const st = statOrSkip(f.path);
   if (!st) return { changed: false, bad: 0 };
@@ -106,6 +109,9 @@ async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: Parse
   let bad = 0;
   db.run("BEGIN");
   try {
+    // Read inside this file's transaction, not once per sync: a forget committed since the last file (this process's
+    // dashboard, or `sessions forget` from another process) must be honoured here.
+    const forgotten = forgottenIds(db);
     const q = { request: db.query(SQL.request), tool: db.query(SQL.tool), prompt: db.query(SQL.prompt), compaction: db.query(SQL.compaction) };
     const offset = await readLines(f.path, start, st.size, (line) => {
       if (!isCandidate(line)) return;
@@ -117,6 +123,9 @@ async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: Parse
         return;
       }
       const p = parseEntry(entry, ctx);
+      // Every row of an entry carries the entry's sessionId, so one check covers request, tools, prompt, compaction and session.
+      const sid = p.session?.id ?? p.request?.session_id ?? p.prompt?.session_id ?? p.compaction?.session_id;
+      if (sid !== undefined && forgotten.has(sid)) return;
       if (p.request) q.request.run(priced(p.request, pricing));
       for (const t of p.tools ?? []) q.tool.run(t);
       if (p.prompt) q.prompt.run(p.prompt);
@@ -124,7 +133,7 @@ async function ingestFile(db: Database, f: LogFile, pricing: Pricing, ctx: Parse
       if (p.session) mergeSession(sessions, p.session);
     });
     for (const s of sessions.values()) db.query(SQL.session).run(s);
-    if (f.agentId) await saveAgent(db, f);
+    if (f.agentId && !forgotten.has(f.sessionId)) await saveAgent(db, f);
     db.query(SQL.saveFile).run({ path: f.path, size: st.size, mtime_ms: mtime, ino: st.ino, offset, bad, reset: reset ? 1 : 0 });
     db.run("COMMIT");
   } catch (err) {
@@ -182,7 +191,8 @@ const countRequests = (db: Database) => db.query<{ n: number }, []>("SELECT COUN
 /** Audit ingest for sync: a failure there becomes a warning, so it never fails transcript sync. */
 async function syncPolicyAudit(db: Database, warnings: string[]): Promise<PolicyAuditResult | null> {
   try {
-    const r = await ingestPolicyAudit(db);
+    // Also holds BEGIN across file reads, so session writes must queue behind it too.
+    const r = await withWriteLock(db, () => ingestPolicyAudit(db));
     if (r.badLines) warnings.push(`${r.badLines} unparseable policy audit lines skipped`);
     return r;
   } catch (err) {
@@ -201,7 +211,8 @@ export async function sync(db: Database): Promise<SyncResult> {
   let changed = 0;
   let badLines = 0;
   for (const f of files) {
-    const r = await ingestFile(db, f, pricing, { agentId: f.agentId, storePromptText: config.storePromptText });
+    // One lock turn per file, so a dashboard write waits for at most one file's commit, never the whole sync.
+    const r = await withWriteLock(db, () => ingestFile(db, f, pricing, { agentId: f.agentId, storePromptText: config.storePromptText }));
     if (r.changed) changed++;
     badLines += r.bad;
   }

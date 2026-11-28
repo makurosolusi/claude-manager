@@ -12,6 +12,7 @@ import { applyPatches } from "@/lib/policy.write.ts";
 import {
   countLine, diffToPatches, discardStaging, isDirty, newStaging, rowsForDisplay, stageCell, stagedRows, summarizeRow, type Staging,
 } from "@/lib/policy.matrix.ts";
+import { NO_APPLY_TITLE } from "@/lib/policy.status.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import { CAPABILITIES, PRESET_LABEL, presetRow } from "../../policy/policy.presets.ts";
 import type { Capability, PolicyResponse, PolicyRow } from "../../server/policy.types.ts";
@@ -26,6 +27,7 @@ export function PolicyMatrix({ policy, editable, roles, onSaved, onFailure }: Pr
   const [staging, setStaging] = useState<Staging>(() => newStaging(policy.rows));
   const [etag, thaw] = useFrozenEtag(policy.etag);
   const [busy, setBusy] = useState(false);
+  const lock = policy.can_apply || !editable ? undefined : NO_APPLY_TITLE;
   const dirty = isDirty(staging);
   const guard = useDirtyGuard(dirty);
   const moved = policy.etag !== etag;
@@ -64,7 +66,7 @@ export function PolicyMatrix({ policy, editable, roles, onSaved, onFailure }: Pr
                 </th>
                 {CAPABILITIES.map((c) => (
                   <td key={c} className="border-t px-1 py-1.5">
-                    <PolicyCell row={r} cap={c} escalated={isEscalated(r, policy.config?.escalate)} preset={presetOf(r, c)} editable={editable} staged={staging.edits[r.row]?.[c] !== undefined} onChange={(d) => setStaging(stageCell(staging, r.row, c, d))} />
+                    <PolicyCell row={r} cap={c} escalated={isEscalated(r, policy.config?.escalate)} preset={presetOf(r, c)} editable={editable && policy.can_apply} lockTitle={lock} staged={staging.edits[r.row]?.[c] !== undefined} onChange={(d) => setStaging(stageCell(staging, r.row, c, d))} />
                   </td>
                 ))}
               </tr>
@@ -84,7 +86,7 @@ export function PolicyMatrix({ policy, editable, roles, onSaved, onFailure }: Pr
               {CAPABILITIES.map((c) => (
                 <li key={c} className="flex items-center justify-between gap-2 px-3 py-1">
                   <span className={cn("text-sm", c === "mcp" ? "uppercase" : "capitalize")}>{c}</span>
-                  <PolicyCell row={r} cap={c} escalated={isEscalated(r, policy.config?.escalate)} preset={presetOf(r, c)} editable={editable} staged={staging.edits[r.row]?.[c] !== undefined} onChange={(d) => setStaging(stageCell(staging, r.row, c, d))} />
+                  <PolicyCell row={r} cap={c} escalated={isEscalated(r, policy.config?.escalate)} preset={presetOf(r, c)} editable={editable && policy.can_apply} lockTitle={lock} staged={staging.edits[r.row]?.[c] !== undefined} onChange={(d) => setStaging(stageCell(staging, r.row, c, d))} />
                 </li>
               ))}
             </ul>

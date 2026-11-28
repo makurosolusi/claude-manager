@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { dbPath } from "../src/app.paths.ts";
 import { auditPage, auditSummary } from "../src/db/policy.repository.ts";
-import { openDb } from "../src/db/db.schema.ts";
+import { openDb, SCHEMA_VERSION } from "../src/db/db.schema.ts";
 import { ingestPolicyAudit, policyAuditPath } from "../src/ingest/policy.audit.ingest.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -32,7 +32,7 @@ describe("migration 4", () => {
     db.close();
     for (let i = 0; i < 2; i++) {
       const again = openDb();
-      expect(again.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(4);
+      expect(again.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(SCHEMA_VERSION);
       expect(count(again)).toBe(0);
       again.close();
     }

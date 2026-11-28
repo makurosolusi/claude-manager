@@ -4,6 +4,71 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-11-28
+
+### Added
+
+- Projects as a directory tree (the default view, with a Tree | List switch). Folder chains are compacted and each
+  folder shows totals. Arrow-key navigation works, and search opens the folders that contain a match. Temporary
+  directories are hidden behind "Show temporary (N)".
+- Hide projects: one, several or a whole folder.
+  - Hidden projects disappear from the Projects page only. Their data is kept, and Undo is offered after hiding.
+  - A Hidden (N) view lists them so you can unhide them, and "Hidden via" shows which entry hides a project.
+  - Hiding works by path prefix, so a folder entry also hides projects added under it later. The dialog lists any
+    extra projects that a parent or `~` entry would hide.
+  - Hiding `$HOME` needs an explicit "I understand", and `/` is refused.
+  - Invalid hand-edited entries are ignored, and a "Clean up" action removes them.
+  - Config: `hiddenProjects`. CLI: `claude-manager projects list [--hidden] | hide <path...> | unhide <path...>`.
+- Sessions are grouped by day (Today, Yesterday, then dates, newest first). There are new Started and Duration
+  columns, and an absolute date under Last active. Phones get a compact layout.
+- Archive sessions.
+  - Archive one or many sessions by hand, with Undo.
+  - Empty sessions (0 requests) are archived automatically. This is on by default. Turn it off with the
+    `archiveEmptySessions` config field or the checkbox on the Sessions page.
+  - An Archived (N) view lists them. New activity in an archived session brings it back.
+  - Unarchive does not apply to "Empty" rows while auto-archive is on.
+- Delete archived sessions permanently.
+  - This removes them from claude-manager's database, and sync does not import them again. Claude Code
+    transcripts are not touched, so `claude --resume` still works. There is no undo.
+  - Empty sessions that are still live (active within 15 minutes) are refused.
+  - The policy audit log is kept on purpose.
+  - CLI: `claude-manager sessions list [--archived] | archive <id...> | unarchive <id...> | forget <id...> [--yes]`.
+- A "Leftover processes" card on Overview. It flags claude-manager dashboards whose parent process is gone,
+  headless Chrome left over from automation, and orphaned bun processes. Each entry shows its memory use and a
+  `kill <pid>` hint. Dashboards you started on purpose are listed separately under "Other dashboards". The card is
+  read-only. API: `GET /api/machine/processes`.
+
+### Changed
+
+- Policy page when the dashboard runs from source: it shows a banner and disables the apply controls up front,
+  instead of failing after you fill in the form. Set `CLAUDE_MANAGER_DEV_POLICY=1` to enable them for development.
+- Escalation and deny reasons now name the real cause and one fix. For example: a command containing `$`, a
+  backtick or a glob should be a plain command or a script file; a path outside the project should be written
+  inside it; an owner-only action goes through the manager. The reason never echoes the input.
+- API additions:
+  - `GET /api/projects?hidden=exclude|only|include`, which also returns `hidden_count`.
+  - `GET` and `PUT /api/projects/hidden` (`PUT` needs `If-Match`).
+  - `GET /api/sessions?archived=exclude|only|include`, which also returns `archived_count`.
+  - `PUT /api/sessions/archive`.
+  - `POST /api/sessions/forget` with `confirm: true`. A 409 response lists the refused ids.
+  - `GET` and `PATCH /api/sessions/settings`.
+
+### Fixed
+
+- The secret check no longer flags code files such as `project.env.ts` or `process.env`. It still catches `.env`,
+  `.env.*`, `*.env`, `.envrc*`, `*.key*` and `*.pem*` (except code extensions), `*credentials.json` and
+  `*service-account.json`, including forms such as `@.env` and `HOST:.env`.
+- `eval` inside a filename (for example `policy.eval.ts`) no longer counts as a shell `eval`.
+- Archive and forget requests that arrive during a background sync are no longer undone by it, and a forgotten
+  session cannot come back within the same sync.
+
+### Notes
+
+- Database migration v5 adds `sessions.archived_at` and the `forgotten_sessions` table.
+- Rollback to 0.4.1 or older: a v5 `data.db` cannot be opened by older binaries. Delete `~/.claude-manager/data.db`
+  (or the one under `$CLAUDE_MANAGER_HOME`) and let `sync` rebuild it. Archive marks and the forgotten list are
+  lost, so forgotten sessions are imported again.
+
 ## [0.4.1] - 2026-11-28
 
 ### Added
