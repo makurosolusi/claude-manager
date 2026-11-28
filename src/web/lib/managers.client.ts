@@ -1,9 +1,10 @@
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
+import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { TranscriptPage } from "../../managers/transcript.read.ts";
 import type { PolicyRequest } from "../../policy/policy.types.ts";
 import type { DeviceView } from "../../server/devices.store.ts";
-import type { ManagersList } from "../../server/managers.types.ts";
+import type { ManagerDetail, ManagersList } from "../../server/managers.types.ts";
 import { withQuery } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
@@ -25,6 +26,7 @@ async function once(method: Method, path: string, body: unknown): Promise<Respon
   try {
     return await fetch(path, {
       method,
+      ...(method === "GET" ? { cache: "no-store" as const } : {}),
       headers: { ...(token ? { "X-CM-Token": token } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
@@ -49,6 +51,13 @@ async function call<T>(method: Method, path: string, body?: unknown): Promise<T>
 const enc = encodeURIComponent;
 
 export const listManagers = () => call<ManagersList>("GET", BASE);
+/** One manager's status view: record, ring events, approvals, health. */
+export const getManager = (id: string) => call<ManagerDetail>("GET", `${BASE}/${enc(id)}`);
+/** Sessions running outside the host, with how each can be continued. */
+export const listOutside = () => call<{ items: OutsideSession[] }>("GET", `${BASE}/outside`);
+/** "Continue here" (`resume`) or "Fork here" (`fork`) for a session outside the host; the new manager's record. */
+export const continueSession = (sessionId: string, mode: "resume" | "fork", cwd?: string) =>
+  call<ManagerRecord>("POST", `${BASE}/continue`, { sessionId, mode, ...(cwd ? { cwd } : {}) });
 export const startManager = (input: { cwd?: string; agent?: string; prompt?: string; separate?: boolean } = {}) => call<ManagerRecord>("POST", BASE, input);
 /** Sends a chat message with a fresh uuid (the host dedupes retries by it); resolves with the uuid used. */
 export async function sendMessage(id: string, text: string): Promise<{ accepted: true; uuid: string }> {
@@ -66,6 +75,8 @@ export const fetchTranscript = (id: string, before?: number | null, limit?: numb
 export const startHost = () => call("POST", `${BASE}/host`, {});
 
 export const listApprovals = () => call<{ items: Approval[] }>("GET", "/api/approvals");
+/** Answered approvals, newest first. */
+export const listApprovalHistory = () => call<{ items: Approval[] }>("GET", "/api/approvals/history");
 export const answerApproval = (id: string, answer: { decision: "allow" | "deny"; message?: string; answers?: Record<string, string>; response?: string }) =>
   call<Approval>("POST", `/api/approvals/${enc(id)}`, answer);
 export const listPolicyRequests = () => call<{ requests: PolicyRequest[] }>("GET", "/api/policy/requests");

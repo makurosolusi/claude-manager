@@ -75,10 +75,19 @@ export const upsertApproval = (list: readonly Approval[], a: Approval): Approval
 export const resolveApproval = (list: readonly Approval[], r: { approvalId: string; decision: string; by: string }, at: string): Approval[] =>
   list.map((a) => (a.id === r.approvalId ? { ...a, status: r.decision === "allow" ? "allowed" : "denied", by: r.by, answeredAt: at } : a));
 
-/** Automatic actions the record shows: crash restarts and a host restart. */
-export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit">): { key: string; text: string }[] {
-  const rows = m.restarts.map((at, i) => ({ key: `restart:${at}`, text: `Restarted after crash · ${i + 1}` }));
-  if (m.exit?.reason === "host-restart") rows.push({ key: "host-restart", text: "Host restarted while this manager was working" });
+/** The crash cap (`crashMax`) the status view carries; undefined from an older host. */
+export const crashMaxOf = (m: object): number | undefined => {
+  const v = (m as { crashMax?: unknown }).crashMax;
+  return typeof v === "number" ? v : undefined;
+};
+
+/**
+ * Automatic actions the record shows: crash restarts ("Restarted after crash · 2/3" when `crashMax` is known) and a host restart.
+ * A kind the chat already holds as a `system` event (`seen`) is skipped, so the record is only the source when the events aren't.
+ */
+export function systemRows(m: Pick<ManagerRecord, "restarts" | "exit">, crashMax?: number, seen: readonly string[] = []): { key: string; text: string }[] {
+  const rows = seen.includes("restarted") ? [] : m.restarts.map((at, i) => ({ key: `restart:${at}`, text: `Restarted after crash · ${i + 1}${crashMax ? `/${crashMax}` : ""}` }));
+  if (m.exit?.reason === "host-restart" && !seen.includes("host-restart")) rows.push({ key: "host-restart", text: "Host restarted while this manager was working" });
   return rows;
 }
 

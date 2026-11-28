@@ -6,7 +6,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { planOf, questionsOf, summarizeInput, whoAnswered } from "@/lib/approval.summary.ts";
+import { alreadyAnswered, planOf, questionsOf, summarizeInput, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
@@ -30,7 +30,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
   const mode = useWriteMode();
   const ro = readOnly ?? mode === false;
   const [done, setDone] = useState<{ text: string; at?: string } | null>(null);
-  const { busy, error, send } = useAnswer((e) => (setDone({ text: `Already answered by ${whoAnswered(/answered by (.+)$/.exec(e.serverMessage)?.[1], deviceNames)}` }), true));
+  const { busy, error, send } = useAnswer((e) => (setDone({ text: alreadyAnswered(e.serverMessage, deviceNames) }), true));
   const settled = approval.status !== "pending" ? { text: `${approval.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(approval.by, deviceNames)}`, at: approval.answeredAt } : null;
   const shown = done ?? settled ?? (gone ? { text: GONE_TEXT } : null);
   if (shown) return <AnsweredLine {...shown} />;

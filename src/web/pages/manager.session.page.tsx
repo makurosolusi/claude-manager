@@ -19,7 +19,7 @@ function Session({ id }: { id: string }) {
   switch (s.load.state) {
     case "loading": return <SessionSkeleton />;
     case "not-found": return <NotFound />;
-    case "outside": return <OutsideSessionView id={id} readOnly={readOnly} onContinued={s.reload} />;
+    case "outside": return <OutsideSessionView id={id} readOnly={readOnly} />;
     case "host-down": return <HostDown cause={s.load.cause} canStart={!readOnly} onStarted={s.reload} />;
     case "error": return <LoadError message={s.load.message} onRetry={s.reload} />;
   }

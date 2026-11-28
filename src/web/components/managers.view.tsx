@@ -4,12 +4,14 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { ManagerCards, ManagersTable } from "@/components/managers.table.tsx";
 import { NeedsYouStrip } from "@/components/managers.needs.tsx";
+import type { Failure } from "@/components/managers.failure.tsx";
 import { OtherSessions } from "@/components/managers.others.tsx";
 import { EmptyManagers, HostDownPanel, ListSkeleton, ReadOnlyHint, ReconnectBanner } from "@/components/managers.states.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
 import { ManagersApiError } from "@/lib/managers.client.ts";
 import type { ManagersLive } from "@/lib/managers.live.ts";
@@ -26,11 +28,11 @@ export interface ManagersViewState {
   /** Why the last host start failed; shown instead of the list error. */
   startError?: string | null;
   busyId: string | null;
-  otherError: string | null;
+  otherFail: (Failure & { sessionId: string }) | null;
   onStartHost: () => void;
   onNew: () => void;
   onDevices: () => void;
-  onContinue: (o: OutsideSession, how: "resume" | "fork") => void;
+  onContinue: (o: OutsideSession, opts?: ContinueOpts) => void;
   onAnswered: () => void;
 }
 
@@ -70,7 +72,7 @@ export function ManagersView(p: ManagersViewState) {
         <>
           <NeedsYouStrip approvals={p.approvals} requests={p.requests} managers={rows} deviceNames={p.deviceNames} canWrite={canWrite} onAnswered={p.onAnswered} />
           {rows.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : <><ManagersTable {...view} /><ManagerCards {...view} /></>}
-          <OtherSessions others={live.data.others} canWrite={canWrite} busyId={p.busyId} error={p.otherError} onContinue={p.onContinue} />
+          <OtherSessions others={live.data.others} canWrite={canWrite} busyId={p.busyId} fail={p.otherFail} onContinue={p.onContinue} />
         </>
       )}
       {canWrite && (

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
-import type { ManagerDetail, HealthItem } from "../../server/managers.types.ts";
+import type { HealthItem } from "../../server/managers.types.ts";
 import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, upsertApproval, type ChatView } from "@/components/manager.session.model.tsx";
-import { ManagersApiError } from "@/lib/managers.client.ts";
+import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 
 /** What the page shows before (or instead of) the chat. `outside` = not host-owned: the transcript, read-only. */
@@ -15,28 +15,9 @@ export type Load =
   | { state: "host-down"; cause: string }
   | { state: "error"; message: string };
 
-/** GET /api/managers/:id; a 503 that asks for "Start host" is flagged like the shared client does. */
-async function getDetail(id: string): Promise<ManagerDetail> {
-  const path = `/api/managers/${encodeURIComponent(id)}`;
-  let res: Response;
-  try {
-    res = await fetch(path, { cache: "no-store" });
-  } catch (err) {
-    throw new Error(`GET ${path} failed: network error (${(err as Error).message})`, { cause: err });
-  }
-  if (res.ok) return (await res.json()) as ManagerDetail;
-  const body = (await res.json().catch(() => null)) as { error?: string; action?: string } | null;
-  throw new ManagersApiError("GET", path, res.status, body?.error ?? res.statusText, res.status === 503 && body?.action === "start-host");
-}
-
-async function hasTranscript(id: string): Promise<boolean> {
-  const res = await fetch(`/api/managers/${encodeURIComponent(id)}/transcript?limit=1`, { cache: "no-store" });
-  return res.ok;
-}
-
 async function classify(id: string, err: unknown): Promise<Load> {
   if (err instanceof ManagersApiError && err.startHost) return { state: "host-down", cause: err.serverMessage };
-  if (err instanceof ManagersApiError && err.status === 404) return (await hasTranscript(id).catch(() => false)) ? { state: "outside" } : { state: "not-found" };
+  if (err instanceof ManagersApiError && err.status === 404) return (await fetchTranscript(id, null, 1).then(() => true, () => false)) ? { state: "outside" } : { state: "not-found" };
   return { state: "error", message: (err as Error).message };
 }
 
@@ -66,7 +47,7 @@ export function useManagerSession(id: string): SessionData {
 
   useEffect(() => {
     let alive = true;
-    getDetail(id).then(
+    getManager(id).then(
       (d) => {
         if (!alive) return;
         setManager(d.manager);

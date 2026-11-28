@@ -3,7 +3,7 @@ import type { Approval } from "../../host/approvals.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { whoAnswered } from "@/lib/approval.summary.ts";
-import { getJson } from "@/lib/api.client.ts";
+import { listApprovalHistory } from "@/lib/managers.client.ts";
 
 export interface HistoryRow { id: string; text: string; at: string | undefined }
 
@@ -16,13 +16,13 @@ export function historyRows(approvals: readonly Approval[], requests: readonly R
   return rows.sort((a, b) => (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0)).slice(0, 100);
 }
 
-/** History disclosure: fetches the host's answered approvals when first opened; policy requests come from the page's own list. */
+/** History disclosure: fetches the host's resolved approvals when first opened (`listApprovalHistory`), merged with the page's policy requests. */
 export function NeedsHistory({ requests, names }: { requests: readonly RequestView[]; names: Record<string, string> }) {
   const [approvals, setApprovals] = useState<Approval[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = () => {
     if (approvals) return;
-    getJson<{ items: Approval[] }>("/api/approvals/history").then((r) => setApprovals(r.items), (e: unknown) => setError((e as Error).message));
+    listApprovalHistory().then((r) => setApprovals(r.items), (e: unknown) => setError((e as Error).message));
   };
   const rows = historyRows(approvals ?? [], requests, names);
   return (

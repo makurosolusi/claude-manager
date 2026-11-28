@@ -5,9 +5,11 @@ import type { UiMessage } from "../../managers/transcript.read.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { TranscriptItem } from "@/components/manager.chat.list.tsx";
 import { CHAT_COLUMN, SESSION_FRAME, useStickToEnd } from "@/components/manager.session.view.tsx";
+import { FailurePanel } from "@/components/managers.failure.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { useContinue } from "@/lib/continue.session.ts";
 import { fmtProject } from "@/lib/format.ts";
-import { fetchTranscript, recover, startManager } from "@/lib/managers.client.ts";
+import { fetchTranscript, listOutside } from "@/lib/managers.client.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 
 /** How often the transcript of a session outside the host is re-read. */
@@ -19,20 +21,13 @@ const mergeItems = (have: readonly UiMessage[], page: readonly UiMessage[]) => {
   return [...have, ...page.filter((m) => !ids.has(m.id))];
 };
 
-async function outsideInfo(id: string): Promise<OutsideSession | null> {
-  const res = await fetch("/api/managers/outside", { cache: "no-store" });
-  if (!res.ok) throw new Error(`GET /api/managers/outside failed (${res.status})`);
-  const { items } = (await res.json()) as { items: OutsideSession[] };
-  return items.find((o) => o.sessionId === id) ?? null;
-}
-
 /** A session the host doesn't own: its transcript, re-read every few seconds, and **Continue here** (a CLI hint when read-only). */
-export function OutsideSessionView({ id, readOnly, onContinued }: { id: string; readOnly: boolean; onContinued: () => void }) {
+export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boolean }) {
   const [items, setItems] = useState<UiMessage[]>([]);
   const [before, setBefore] = useState<number | null | undefined>(undefined);
   const [info, setInfo] = useState<OutsideSession | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cont = useContinue();
   const scroll = useStickToEnd();
 
   useEffect(() => {
@@ -43,7 +38,7 @@ export function OutsideSessionView({ id, readOnly, onContinued }: { id: string; 
         (e: unknown) => alive && setError((e as Error).message),
       );
     void poll();
-    outsideInfo(id).then((o) => alive && setInfo(o), (e: unknown) => console.warn(`outside session info: ${(e as Error).message}`));
+    listOutside().then(({ items: all }) => alive && setInfo(all.find((o) => o.sessionId === id) ?? null), (e: unknown) => console.warn(`outside session info: ${(e as Error).message}`));
     const t = setInterval(() => void poll(), OUTSIDE_POLL_MS);
     return () => { alive = false; clearInterval(t); };
   }, [id]);
@@ -59,24 +54,8 @@ export function OutsideSessionView({ id, readOnly, onContinued }: { id: string; 
     }
   };
 
-  const c = info ? continueOf(info) : { how: "resume" as const, label: "Continue here" };
-  const onContinue = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      if (c.how === "resume") {
-        await recover(id, "resume");
-        onContinued();
-      } else if (info?.cwd) {
-        const m = await startManager({ cwd: info.cwd, separate: true });
-        location.hash = `#/managers/${encodeURIComponent(m.id)}`;
-      } else throw new Error("This session has no known folder to continue in.");
-    } catch (e) {
-      setError(`Couldn't continue the session. ${(e as Error).message}`);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const target = info ?? { sessionId: id, cwd: null, continueOptions: ["resume" as const] };
+  const busy = cont.busyId !== null;
 
   return (
     <div className={SESSION_FRAME}>
@@ -96,12 +75,13 @@ export function OutsideSessionView({ id, readOnly, onContinued }: { id: string; 
         </ol>
       </div>
       <div className="border-t pb-[env(safe-area-inset-bottom)]">
-        <div className={`${CHAT_COLUMN} flex flex-col gap-1 py-3`}>
+        <div className={`${CHAT_COLUMN} flex flex-col gap-2 py-3`}>
           {error && <p role="alert" className="text-xs break-words text-tone-danger-fg">{error}</p>}
+          {cont.fail && <FailurePanel fail={cont.fail} busy={busy} onSuspend={(s) => void cont.run(target, { suspend: s })} onFork={() => void cont.run(target, { forceFork: true })} />}
           {readOnly ? (
             <p className="text-sm text-muted-foreground">Read-only dashboard. Continue from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
           ) : (
-            <Button disabled={busy} onClick={() => void onContinue()} className="max-sm:min-h-11 sm:w-fit">{busy ? "Working…" : c.label}</Button>
+            <Button disabled={busy} onClick={() => void cont.run(target)} className="max-sm:min-h-11 sm:w-fit">{busy ? "Working…" : continueOf(target).label}</Button>
           )}
         </div>
       </div>

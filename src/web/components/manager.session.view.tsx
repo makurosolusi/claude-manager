@@ -10,7 +10,7 @@ import type { Earlier, PendingSend, SessionActions } from "@/components/manager.
 import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.tsx";
 import { SessionHeader } from "@/components/manager.session.header.tsx";
 import { HealthStrip } from "@/components/manager.session.health.tsx";
-import { systemRows, type ChatView } from "@/components/manager.session.model.tsx";
+import { crashMaxOf, systemRows, type ChatView } from "@/components/manager.session.model.tsx";
 import { ReconnectingBanner } from "@/components/manager.session.states.tsx";
 import { WorkersRail, WorkersSheet } from "@/components/manager.session.workers.tsx";
 
@@ -66,7 +66,7 @@ export function ManagerSessionView(p: SessionViewProps) {
   const cards = { approvals: p.approvals, requests: p.requests, deviceNames: p.deviceNames, readOnly: p.readOnly };
   const after: ReactNode = (
     <>
-      {systemRows(m).map((r) => <SystemRow key={r.key} text={r.text} />)}
+      {systemRows(m, crashMaxOf(m), view.chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
       <AnsweredCards {...cards} />
     </>
   );

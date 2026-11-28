@@ -37,6 +37,10 @@ export function whoAnswered(by: string | undefined, names: Record<string, string
   return names[by] ?? by;
 }
 
+/** Collapsed text for a 409 `already answered by <id>`. */
+export const alreadyAnswered = (serverMessage: string, names: Record<string, string>): string =>
+  `Already answered by ${whoAnswered(/answered by (.+)$/.exec(serverMessage)?.[1], names)}`;
+
 export type Risk = "low" | "medium" | "high";
 // Mirrors riskOf in policy/policy.request.ts (server-only module): high = allow on shell, web, mcp or push; medium = other allow.
 const HIGH_CAPS = ["shell", "web", "mcp", "push"];

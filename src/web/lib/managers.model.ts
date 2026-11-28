@@ -14,6 +14,8 @@ export interface ChatMessage {
   text: string;
   error?: string;
   toolIds: string[];
+  /** Kind of a host `system` row (`restored`, `restarted`, `host-restart`); unset for other messages. */
+  system?: string;
 }
 export interface ToolCall {
   id: string;
@@ -95,6 +97,16 @@ function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }>
   return { ...s, tools: { ...s.tools, [t.id]: { ...t, status: ev.isError ? "error" : "done", preview: ev.preview } } };
 }
 
+/**
+ * A host `system` event (`restored`, `restarted`, `host-restart`) becomes a centered notice row tagged with its kind.
+ * ponytail: the host's UiEvent union has no `system` member yet, so it is read loosely; replays are only dropped when the event has an `id`.
+ */
+function applySystem(s: ChatState, ev: WireEvent): ChatState {
+  const sys = ev as unknown as { type: string; kind?: string; text?: string };
+  if (sys.type !== "system" || !sys.text) return s;
+  return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text: sys.text, toolIds: [], system: sys.kind ?? "system" }] });
+}
+
 /** Applies one event to the chat view; returns the same object for a duplicate or an event the view ignores. */
 export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
   if (isDuplicate(state, ev)) return state;
@@ -109,7 +121,7 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `Blocked by policy: ${ev.tool}`, toolIds: [] }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max } };
     case "turn_end": return cap(mark({ ...s, turn: "idle", retry: null, costUsd: ev.costUsd, streaming: {} }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
-    default: return s; // meta, lifecycle, worker
+    default: return applySystem(s, ev); // system rows; meta, lifecycle, worker are ignored
   }
 }
 

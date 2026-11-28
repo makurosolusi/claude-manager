@@ -27,7 +27,7 @@ const noop = () => {};
 const view = (over: Partial<ManagersViewState> = {}, data: ManagersList | undefined = list([])) =>
   renderToStaticMarkup(createElement(ManagersView, {
     live: { data, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: noop },
-    approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherError: null,
+    approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
     onStartHost: noop, onNew: noop, onDevices: noop, onContinue: noop, onAnswered: noop, ...over,
   }));
 
@@ -68,7 +68,7 @@ describe("continue options", () => {
   });
 
   test("other sessions render the right action, and none when read-only", () => {
-    const props = { others: [outside(), outside({ sessionId: "s2", alive: false, agentId: null, continueOptions: ["resume", "fork"] })], busyId: null, error: null, onContinue: noop };
+    const props = { others: [outside(), outside({ sessionId: "s2", alive: false, agentId: null, continueOptions: ["resume", "fork"] })], busyId: null, fail: null, onContinue: noop };
     const html = renderToStaticMarkup(createElement(OtherSessions, { ...props, canWrite: true }));
     expect(html).toContain("Fork here");
     expect(html).toContain("Continue here");

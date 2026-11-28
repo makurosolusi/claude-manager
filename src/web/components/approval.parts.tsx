@@ -33,24 +33,33 @@ export function AnsweredLine({ text, at }: { text: string; at?: string }) {
   );
 }
 
-/** Runs one answer call: tracks busy and the error text, refreshes the inbox on success, hands a 409 to `onConflict`. */
+/**
+ * One answer click: runs `call`, then `onOk`. A 409 the card recognises (already answered, policy changed) collapses it through
+ * `onConflict`; any other failure comes back as the text to show on the card. Always refreshes the inbox when nothing is left to show.
+ */
+export async function answerFlow<T>(call: () => Promise<T>, onOk: (v: T) => void, onConflict: (err: ManagersApiError) => boolean, refresh: () => void = refreshInbox): Promise<string | null> {
+  try {
+    onOk(await call());
+    refresh();
+    return null;
+  } catch (e) {
+    if (e instanceof ManagersApiError && e.status === 409 && onConflict(e)) {
+      refresh();
+      return null;
+    }
+    return e instanceof ManagersApiError ? e.serverMessage : (e as Error).message;
+  }
+}
+
+/** Runs one answer call: tracks busy and the error text (see `answerFlow`). */
 export function useAnswer(onConflict: (err: ManagersApiError) => boolean) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const send = async <T,>(call: () => Promise<T>, onOk: (v: T) => void) => {
     setBusy(true);
     setError(null);
-    try {
-      const v = await call();
-      onOk(v);
-      refreshInbox();
-    } catch (e) {
-      // A 409 the card recognises (already answered, policy changed) collapses it; any other failure stays on the card as text.
-      if (e instanceof ManagersApiError && e.status === 409 && onConflict(e)) refreshInbox();
-      else setError(e instanceof ManagersApiError ? e.serverMessage : (e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+    setError(await answerFlow(call, onOk, onConflict));
+    setBusy(false);
   };
   return { busy, error, send };
 }
