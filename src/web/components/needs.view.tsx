@@ -1,0 +1,37 @@
+import { ArrowRight } from "lucide-react";
+import { ApprovalCard } from "@/components/approval.card.tsx";
+import { PolicyRequestCard } from "@/components/policy.request.card.tsx";
+import { hashHref } from "@/lib/hash.route.ts";
+import { managerLabel, type NeedsGroup } from "@/lib/needs.group.ts";
+
+interface Props {
+  groups: NeedsGroup[];
+  /** Manager id → cwd, for the group titles. */
+  cwds: Record<string, string>;
+  deviceNames: Record<string, string>;
+  readOnly?: boolean;
+}
+
+/** Pending items grouped per manager, oldest first; each group links to its session. */
+export function NeedsView({ groups, cwds, deviceNames, readOnly }: Props) {
+  if (!groups.length) return <p className="rounded-lg border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Nothing is waiting for you.</p>;
+  return (
+    <div className="flex flex-col gap-6">
+      {groups.map((g) => (
+        <section key={g.managerId ?? "policy"} aria-label={g.managerId ? managerLabel(g.managerId, cwds[g.managerId]) : "Policy requests"} className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="min-w-0 truncate text-[13px] font-medium text-muted-foreground">{g.managerId ? managerLabel(g.managerId, cwds[g.managerId]) : "Policy requests"}</h2>
+            {g.managerId && (
+              <a href={hashHref(`/managers/${encodeURIComponent(g.managerId)}`)} className="inline-flex min-h-11 items-center gap-1 rounded-sm text-xs text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-6">
+                Open <ArrowRight aria-hidden className="size-3.5" />
+              </a>
+            )}
+          </div>
+          {g.items.map((it) => it.kind === "approval"
+            ? <ApprovalCard key={it.approval.id} approval={it.approval} deviceNames={deviceNames} readOnly={readOnly} gone={it.gone} />
+            : <PolicyRequestCard key={it.request.id} request={it.request} deviceNames={deviceNames} readOnly={readOnly} gone={it.gone} />)}
+        </section>
+      ))}
+    </div>
+  );
+}

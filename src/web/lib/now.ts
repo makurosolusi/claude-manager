@@ -45,5 +45,5 @@ function clockFor(tickMs: number): Clock {
 /** Current epoch ms, re-rendering every `tickMs` via one interval shared by all callers of that period. */
 export function useNow(tickMs: number = NOW_TICK_MS): number {
   const clock = clockFor(tickMs);
-  return useSyncExternalStore(clock.subscribe, () => clock.now);
+  return useSyncExternalStore(clock.subscribe, () => clock.now, () => clock.now); // server snapshot: lets components render with react-dom/server (tests)
 }

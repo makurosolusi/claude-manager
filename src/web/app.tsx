@@ -20,6 +20,11 @@ import { RolesPage } from "@/pages/roles.page.tsx";
 import { LivePage } from "@/pages/live.page.tsx";
 import { PolicyPage } from "@/pages/policy.page.tsx";
 import { PolicyAuditPage } from "@/pages/policy-audit.page.tsx";
+import { NeedsYouPage } from "@/pages/managers.needs.page.tsx";
+import { NeedsBadge } from "@/components/needs.badge.tsx";
+
+import { ManagersPage } from "@/pages/managers.page.tsx";
+import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 
 /** Shared by header, main and footer so their left/right edges line up exactly. */
 const CONTAINER = "mx-auto w-full max-w-[1280px] px-4 sm:px-6";
@@ -32,7 +37,7 @@ const NAV = [
   { path: "/sessions", label: "Sessions", icon: NAV_ICON.sessions, match: (p: string) => p.startsWith("/sessions") },
   { path: "/agents", label: "Agents", icon: NAV_ICON.agents, match: (p: string) => p.startsWith("/agents") || p.startsWith("/policy") },
   { path: "/roles", label: "Roles", icon: NAV_ICON.roles, match: (p: string) => p.startsWith("/roles") },
-  { path: "/live", label: "Live", icon: NAV_ICON.live, match: (p: string) => p.startsWith("/live") },
+  { path: "/managers", label: "Managers", icon: NAV_ICON.managers, match: (p: string) => p.startsWith("/managers") || p.startsWith("/live"), badge: true },
 ];
 
 /** URL value for a range; the default is omitted so clean URLs stay clean. */
@@ -54,7 +59,8 @@ export function App() {
   const { tiers, roles } = meta ?? {};
   const sessionId = path.match(/^\/sessions\/(.+)$/)?.[1];
   const agentName = path.match(/^\/agents\/(.+)$/)?.[1];
-  const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/agents") || path.startsWith("/policy");
+  const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
+  const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/managers") || path.startsWith("/agents") || path.startsWith("/policy");
 
   let page;
   if (sessionId) page = <SessionDetailPage id={decodeURIComponent(sessionId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
@@ -65,7 +71,10 @@ export function App() {
   else if (path === "/policy") page = <PolicyPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/policy/audit") page = <PolicyAuditPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/live") page = <LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/managers/needs-you") page = <NeedsYouPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (managerId) page = <ManagerSessionPage id={decodeURIComponent(managerId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/") page = <OverviewPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else page = <p className="text-sm text-muted-foreground">Page not found.</p>;
 
@@ -94,6 +103,7 @@ export function App() {
                 >
                   <n.icon aria-hidden className="size-4 lg:size-3.5" />
                   {n.label}
+                  {"badge" in n && <NeedsBadge />}
                 </a>
               );
             })}
