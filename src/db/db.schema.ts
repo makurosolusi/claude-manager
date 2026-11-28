@@ -73,6 +73,17 @@ const MIGRATIONS: Migration[] = [
   CREATE INDEX IF NOT EXISTS policy_decisions_role ON policy_decisions(role, decision, ts);
   CREATE INDEX IF NOT EXISTS policy_decisions_facets ON policy_decisions(decision, cap, tool);
   `,
+  (db) => {
+    // v0.4.2: unused sessions piled up in the dashboard. `archived_at` (NULL = active) hides one reversibly; it is set by
+    // the user only, so no backfill. `forgotten_sessions` remembers ids deleted from this DB so sync never re-imports
+    // them from the transcripts (which are never touched, so `claude --resume` still works).
+    // No index on archived_at: the sessions filter is driven by the last_ts index and archived rows are a minority.
+    // Rollback: binaries older than 0.4.2 refuse a schema v5 DB (guard below); delete data.db to downgrade (sync rebuilds
+    // it, but archive marks and forgotten ids are lost, so forgotten sessions come back).
+    const has = db.query("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'archived_at'").get();
+    if (!has) db.run("ALTER TABLE sessions ADD COLUMN archived_at TEXT");
+    db.run("CREATE TABLE IF NOT EXISTS forgotten_sessions (id TEXT PRIMARY KEY, forgotten_at TEXT NOT NULL)");
+  },
 ];
 /** Latest `user_version` after all migrations; tests use it instead of hardcoding a number. */
 export const SCHEMA_VERSION = MIGRATIONS.length;

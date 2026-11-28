@@ -3,7 +3,7 @@ import { parseSince } from "../commands/stats.command.ts";
 import type { PageQuery } from "../db/dashboard.repository.ts";
 import type { SessionFilter } from "../db/sessions.repository.ts";
 import type { StatsFilter } from "../db/stats.repository.ts";
-import { FAMILIES, SESSION_GROUPS, SESSION_SORTS, SESSION_STATUSES, type SessionGroupBy, type SessionQuery, type SessionSort } from "./dashboard.types.ts";
+import { ARCHIVED_MODES, FAMILIES, SESSION_GROUPS, SESSION_SORTS, SESSION_STATUSES, type SessionGroupBy, type SessionQuery, type SessionSort } from "./dashboard.types.ts";
 import { bad, enumParam, HTTP, HttpError, listParam } from "./filter.params.ts";
 
 const DEFAULT_SINCE = "30d";
@@ -52,12 +52,14 @@ export function sessionQuery(url: URL): SessionQuery {
   return { sort, dir, q: q || undefined };
 }
 
-/** Sessions filter: `filter()` plus repeatable `family` / `role` / `status`. */
-export const sessionFilter = (url: URL): SessionFilter => ({
+/** Sessions filter: `filter()` plus repeatable `family` / `role` / `status` and `archived` (default exclude); `archiveEmpty` is the caller's config. */
+export const sessionFilter = (url: URL, archiveEmpty = false): SessionFilter => ({
   ...filter(url),
   families: listParam(url, "family", FAMILIES),
   roles: listParam(url, "role"),
   statuses: listParam(url, "status", SESSION_STATUSES),
+  archived: enumParam(url, "archived", ARCHIVED_MODES, "exclude"),
+  archiveEmpty,
 });
 
 /** `by` param of /api/sessions/groups; required. */
