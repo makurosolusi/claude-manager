@@ -23,6 +23,7 @@ import { PolicyAuditPage } from "@/pages/policy-audit.page.tsx";
 import { NeedsYouPage } from "@/pages/managers.needs.page.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 
+import { BrainPage } from "@/pages/brain.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 
@@ -59,6 +60,7 @@ export function App() {
   const { tiers, roles } = meta ?? {};
   const sessionId = path.match(/^\/sessions\/(.+)$/)?.[1];
   const agentName = path.match(/^\/agents\/(.+)$/)?.[1];
+  const brainKey = path.match(/^\/managers\/brain\/(.+)$/)?.[1];
   const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
   const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/managers") || path.startsWith("/agents") || path.startsWith("/policy");
 
@@ -73,6 +75,7 @@ export function App() {
   else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers/needs-you") page = <NeedsYouPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (brainKey) page = <BrainPage key={brainKey} brainKey={decodeURIComponent(brainKey)} params={params} />;
   else if (managerId) page = <ManagerSessionPage id={decodeURIComponent(managerId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/") page = <OverviewPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;

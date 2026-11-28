@@ -10,7 +10,7 @@ import { ManagerSessionView, type SessionViewProps } from "../src/web/components
 
 // test-only fixtures
 const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
-  id: "11111111-1111-4111-8111-111111111111", cwd: "/Users/me/acme/web", projectKey: "k", agent: "manager", mode: "chat", pinned: true,
+  id: "11111111-1111-4111-8111-111111111111", cwd: "/Users/me/acme/web", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: true,
   status: "waiting", transcriptPath: null, createdAt: "2026-11-28T10:00:00Z", lastEventAt: null, pid: 1, exit: null, restarts: [], ...over,
 });
 const turnEnd = (uuid: string, costUsd: number, durationMs = 41_000) => ({ type: "turn_end", subtype: "success", isError: false, costUsd, durationMs, terminalReason: null, userMessageUuid: uuid });
@@ -31,7 +31,7 @@ const HEALTH: HealthItem[] = [
   { code: "claude-outdated", severity: "error", message: "Claude Code is old.", primaryAction: { label: "Update Claude Code", verb: "claude.update", args: {} }, link: { cli: "claude update" } },
 ];
 const noop = () => {};
-const actions: SessionActions = { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, recover: noop, continueFrom: noop, loadEarlier: noop };
+const actions: SessionActions = { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop };
 const props = (over: Partial<SessionViewProps> = {}): SessionViewProps => ({
   manager: rec(), view: mergeSnapshot(emptyView(), EVENTS), health: [], approvals: [], requests: [], deviceNames: {}, readOnly: false,
   reconnecting: false, pending: [], earlier: { items: [], before: undefined, loading: false, error: null }, busy: null, error: null, actions, ...over,

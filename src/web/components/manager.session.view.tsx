@@ -54,8 +54,16 @@ export interface SessionViewProps {
   earlier: Earlier;
   busy: string | null;
   error: string | null;
+  /** Short result line, e.g. "Queued" after Checkpoint now. */
+  note?: string | null;
   actions: SessionActions;
 }
+
+/** The project brain key the status view carries (`brainKey`); undefined from a host without brains. */
+export const brainKeyOf = (m: object): string | undefined => {
+  const v = (m as { brainKey?: unknown }).brainKey;
+  return typeof v === "string" && v ? v : undefined;
+};
 
 /** The session view (spec §13.2): header, health, chat with inline cards, pinned pending cards, composer, workers rail. */
 export function ManagerSessionView(p: SessionViewProps) {
@@ -70,21 +78,35 @@ export function ManagerSessionView(p: SessionViewProps) {
       <AnsweredCards {...cards} />
     </>
   );
-  const workers = { workers: view.workers, tools: view.chat.tools };
+  const workers = {
+    workers: view.workers,
+    tools: view.chat.tools,
+    brain: {
+      brainKey: brainKeyOf(m),
+      managerId: m.id,
+      readOnly: p.readOnly,
+      refresh: view.chat.messages.filter((x) => x.system === "brain").length,
+      checkpointBusy: p.busy === "checkpoint",
+      onCheckpoint: a.checkpoint,
+    },
+  };
   return (
     <div className={SESSION_FRAME}>
       <SessionHeader
         manager={m}
         costUsd={view.chat.costUsd}
+        contextPct={view.chat.contextPct}
         running={running}
         readOnly={p.readOnly}
         busy={p.busy}
         onInterrupt={a.interrupt}
         onStop={a.stop}
         onPin={a.pin}
+        onCheckpoint={a.checkpoint}
         extra={<WorkersSheet {...workers} />}
       />
       {p.reconnecting && <ReconnectingBanner />}
+      {p.note && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{p.note}</p>}
       <HealthStrip health={p.health} readOnly={p.readOnly} busy={p.busy === "recover"} handlers={a} />
       {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
       <div className="flex min-h-0 flex-1">

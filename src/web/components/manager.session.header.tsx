@@ -4,7 +4,11 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { contextLevel } from "@/lib/context.level.ts";
 import { fmtProject, fmtUsd } from "@/lib/format.ts";
+import { LEVEL_TONE } from "@/lib/status.level.ts";
 import { TONE_KEY } from "@/lib/managers.list.ts";
 import { managerBadge } from "@/lib/managers.model.ts";
 
@@ -31,12 +35,26 @@ interface Props {
   onInterrupt: () => void;
   onStop: () => void;
   onPin: (on: boolean) => void;
+  onCheckpoint: () => void;
+  /** Context window used (percent) from the last turn end; the meter is hidden until the host reports one. */
+  contextPct?: number | null;
   /** Shown in every mode, before the owner buttons (the phone Workers button). */
   extra?: ReactNode;
 }
 
+/** "62% context": a tone dot plus the number, so the level is never colour alone. */
+export function ContextPct({ pct }: { pct: number }) {
+  const rounded = Math.round(pct);
+  return (
+    <span role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(rounded, 100)} className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+      <span aria-hidden className={cn("size-2 rounded-full", TONE_CLASSES[LEVEL_TONE[contextLevel(rounded)]].dot)} />
+      {rounded}% context
+    </span>
+  );
+}
+
 /** Back link, project, pin toggle, status, cost, Interrupt while working, and the Stop / Checkpoint / Switch menu. */
-export function SessionHeader({ manager: m, costUsd, running, readOnly, busy, onInterrupt, onStop, onPin, extra }: Props) {
+export function SessionHeader({ manager: m, costUsd, contextPct, running, readOnly, busy, onInterrupt, onStop, onPin, onCheckpoint, extra }: Props) {
   const badge = managerBadge(m);
   const project = fmtProject(m.cwd);
   return (
@@ -56,6 +74,7 @@ export function SessionHeader({ manager: m, costUsd, running, readOnly, busy, on
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           <ToneBadge tone={TONE_KEY[badge.tone]} icon={Radio}>{badge.label}</ToneBadge>
           <span className="tabular-nums">{fmtUsd(costUsd)}</span>
+          {contextPct !== null && contextPct !== undefined && <ContextPct pct={contextPct} />}
           <span className="truncate max-sm:hidden">{m.agent}</span>
         </div>
       </div>
@@ -91,12 +110,13 @@ export function SessionHeader({ manager: m, costUsd, running, readOnly, busy, on
               <button type="button" className={MENU_ITEM} disabled={busy === "stop" || m.status === "suspended" || m.status === "exited"} onClick={(e) => closeMenu(e, onStop)}>
                 Stop
               </button>
-              {["Checkpoint now", "Switch to terminal"].map((label) => (
-                <button key={label} type="button" className={MENU_ITEM} disabled>
-                  {label}
-                  <span className="text-xs text-muted-foreground">{NEXT_RELEASE_NOTE}</span>
-                </button>
-              ))}
+              <button type="button" className={MENU_ITEM} disabled={busy === "checkpoint"} onClick={(e) => closeMenu(e, onCheckpoint)}>
+                Checkpoint now
+              </button>
+              <button type="button" className={MENU_ITEM} disabled>
+                Switch to terminal
+                <span className="text-xs text-muted-foreground">{NEXT_RELEASE_NOTE}</span>
+              </button>
             </div>
           </Popover>
         </div>

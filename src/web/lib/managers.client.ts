@@ -19,7 +19,7 @@ export class ManagersApiError extends Error {
   }
 }
 
-type Method = "GET" | "POST" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 interface ErrBody { error?: string; action?: string; hostStoppedByOwner?: boolean }
 
 async function once(method: Method, path: string, body: unknown): Promise<Response> {
@@ -37,7 +37,7 @@ async function once(method: Method, path: string, body: unknown): Promise<Respon
 }
 
 /** One call; a 403 about the token refetches the session and retries once. Non-2xx throws ManagersApiError. */
-async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
   let res = await once(method, path, body);
   let err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   if (res.status === 403 && /token/i.test(err?.error ?? "")) {

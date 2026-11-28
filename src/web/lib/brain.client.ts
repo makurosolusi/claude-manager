@@ -1,0 +1,34 @@
+import type { BrainHistoryLine, BrainListRow, BrainSections, BrainView } from "../../brain/brain.types.ts";
+import { withQuery } from "./api.client.ts";
+import { call } from "./managers.client.ts";
+
+const enc = encodeURIComponent;
+const BRAIN = "/api/brain";
+
+/** What POST /api/managers/:id/checkpoint answers: queued, or why nothing was queued. */
+export interface CheckpointResult {
+  queued: boolean;
+  reason?: string;
+}
+
+/** The brain calls the page and the session rail use; tests pass a fake in place of the real one. */
+export interface BrainApi {
+  get: (key: string) => Promise<BrainView>;
+  history: (key: string, limit?: number) => Promise<{ items: BrainHistoryLine[] }>;
+  put: (key: string, sections: BrainSections, etag: string) => Promise<BrainView>;
+  pin: (key: string, id: string, pinned: boolean) => Promise<unknown>;
+  undo: (key: string, ts: string) => Promise<unknown>;
+  checkpoint: (managerId: string) => Promise<CheckpointResult>;
+}
+
+export const listBrains = () => call<{ items: BrainListRow[] }>("GET", BRAIN);
+
+/** The real calls. `put` answers 412 (a `ManagersApiError`) when the etag is stale. */
+export const brainApi: BrainApi = {
+  get: (key) => call<BrainView>("GET", `${BRAIN}/${enc(key)}`),
+  history: (key, limit) => call("GET", withQuery(`${BRAIN}/${enc(key)}/history`, { limit })),
+  put: (key, sections, etag) => call<BrainView>("PUT", `${BRAIN}/${enc(key)}`, { sections, etag }),
+  pin: (key, id, pinned) => call("POST", `${BRAIN}/${enc(key)}/items/${enc(id)}`, { action: pinned ? "pin" : "unpin" }),
+  undo: (key, ts) => call("POST", `${BRAIN}/${enc(key)}/undo`, { ts }),
+  checkpoint: (managerId) => call<CheckpointResult>("POST", `/api/managers/${enc(managerId)}/checkpoint`, {}),
+};
