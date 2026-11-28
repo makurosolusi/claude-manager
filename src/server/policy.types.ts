@@ -23,6 +23,10 @@ export interface PolicyResponse {
   settings_path: string | null;
   /** Registered hook as one string (`<command> <args…>`); null when nothing is applied. */
   hook_command: string | null;
+  /** "source" = the dashboard runs under bun from the checkout. */
+  hook_source: "binary" | "source";
+  /** False when apply/preview would 409 (source run without CLAUDE_MANAGER_DEV_POLICY=1); turning the policy off still works. */
+  can_apply: boolean;
   installed_scopes: ("user" | "project")[];
   warnings: string[];
   /** Decision counts per role over the last 30 days (not in §5; feeds the banner and agent surfaces). */

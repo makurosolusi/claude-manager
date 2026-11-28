@@ -6,7 +6,7 @@ import { resetSession } from "../src/web/lib/api.write.ts";
 import {
   countLine, diffToPatches, discardStaging, effectiveLabel, isDirty, newStaging, rowsForDisplay, stageCell, stagedRows, summarizeRow,
 } from "../src/web/lib/policy.matrix.ts";
-import { driftCause, effectiveLine, needsAttention, policyBanner } from "../src/web/lib/policy.status.ts";
+import { DEV_HINT, driftCause, effectiveLine, SOURCE_NOTICE, needsAttention, policyBanner } from "../src/web/lib/policy.status.ts";
 import { applyPatches, applyPreset, disablePolicy, previewPolicy, setCell } from "../src/web/lib/policy.write.ts";
 
 const row = (name: string, kind: PolicyRow["kind"], cells: Partial<Record<Capability, Decision>> = {}, overrides: Capability[] = []): PolicyRow => ({
@@ -15,7 +15,7 @@ const row = (name: string, kind: PolicyRow["kind"], cells: Partial<Record<Capabi
 });
 const coder = row("coder", "preset", { read: "allow", edit: "allow", test: "allow", git: "ask", shell: "ask", web: "ask" });
 const policy = (status: PolicyResponse["status"], reasons: string[] = []): PolicyResponse =>
-  ({ status, reasons, config: null, rows: [], settings_path: null, hook_command: null, installed_scopes: [], warnings: [], audit_summary: [], etag: "e1" });
+  ({ status, reasons, config: null, rows: [], settings_path: null, hook_command: null, hook_source: "binary", can_apply: true, installed_scopes: [], warnings: [], audit_summary: [], etag: "e1" });
 
 test("staging: edits dirty, reverting clears, discard resets", () => {
   let s = newStaging([coder]);
@@ -75,6 +75,20 @@ test("policyBanner covers every state", () => {
   expect(ro.hint).toBe("Run: claude-manager policy apply balanced");
   expect(needsAttention(policy("drift"))).toBe(true);
   expect(needsAttention(policy("enforced"))).toBe(false);
+});
+
+test("policyBanner from source: Open policy plus the developer hint, nothing that would 409", () => {
+  const src = (status: PolicyResponse["status"]) => ({ ...policy(status), hook_source: "source" as const, can_apply: false });
+  for (const [status, action] of [["not_set_up", "setup"], ["disabled", "turn_on"], ["drift", "repair"]] as const) {
+    const b = policyBanner(src(status), false)!;
+    expect(b.cta).toEqual({ label: "Open policy", action });
+    expect(b.hint).toBe(DEV_HINT);
+  }
+  expect(policyBanner(src("blocked"), false)!.cta).toBeNull();
+  expect(policyBanner(src("disabled"), true)!.hint).toBe("Run: claude-manager policy apply balanced"); // read-only wins
+  expect(DEV_HINT).toBe("Developers: start the dashboard with CLAUDE_MANAGER_DEV_POLICY=1");
+  expect(SOURCE_NOTICE).toStartWith("This dashboard runs from source code, so it can't install the policy hook.");
+  expect(SOURCE_NOTICE).toContain("`claude-manager dashboard`");
 });
 
 test("driftCause", () => {

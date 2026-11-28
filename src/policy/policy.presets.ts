@@ -43,7 +43,8 @@ export const OWNER_ASK_RULES: readonly string[] = [
 export const SECRET_DENY_RULES: readonly string[] = [
   "Read(**/.env)", "Read(**/.env.*)", "Edit(**/.env)", "Edit(**/.env.*)", "Read(**/*.pem)", "Read(**/*.key)",
   "Read(**/*.p12)", "Read(**/*.pfx)", "Read(**/.envrc)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(**/credentials.json)",
-  "Read(**/service-account.json)",
+  "Read(**/service-account.json)", "Read(**/*.env)", "Edit(**/*.env)", "Read(**/.envrc.*)", "Read(**/*credentials.json)",
+  "Read(**/*service-account.json)",
 ];
 
 type Cells = Partial<Record<Capability, Decision>>;

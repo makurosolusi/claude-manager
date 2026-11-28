@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { bashCap, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
-import { escalate } from "./policy.escalate.ts";
+import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
 import { absDir, isShadowed } from "./policy.shadow.ts";
 import { isCellAllowed, isDecision, MAIN_ROW, OWNER_ONLY_TOKENS, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
@@ -163,8 +163,7 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   }
   // Text the owner-only and secret floors can't read literally (`git pu$(true)sh`, `cat .en?`) never reaches allow.
   if (cmd !== null && decision === "allow" && isUncertain(cmd, tokens)) {
-    decision = "ask";
-    rule = "owner-check-uncertain";
+    return out("ask", cap, "owner-check-uncertain", `claude-manager policy: ${row} must ask the owner for ${cap}: ${UNCERTAIN_CAUSE}, so it is never auto-allowed.`);
   }
   return out(decision, cap, rule, `claude-manager policy: ${row} ${VERB[decision]} ${cap} (${rule}). Change it: claude-manager policy set ${row} ${cap} <allow|ask|deny|default>`);
 }

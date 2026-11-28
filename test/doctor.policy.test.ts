@@ -5,7 +5,7 @@ import { checkPolicy } from "../src/commands/doctor.policy.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import type { PolicyRecord } from "../src/install/install.manifest.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
-import { DEV_POLICY_ENV, HOOK_MATCHER } from "../src/policy/policy.service.ts";
+import { DEV_POLICY_ENV, HOOK_MATCHER } from "../src/policy/policy.hook.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();

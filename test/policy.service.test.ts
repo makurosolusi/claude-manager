@@ -10,9 +10,9 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, previewPolicy } from "../src/policy/policy.apply.ts";
 import { OWNER_ASK_RULES, PUSH_ALLOW_ERROR, SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
+import { canApplyHook, DEV_POLICY_ENV, HOOK_MATCHER, hookCommand, hookSource, SOURCE_HOOK_ERROR } from "../src/policy/policy.hook.ts";
 import {
-  applyPreset, DEV_POLICY_ENV, disablePolicy, enablePolicy, HOOK_MATCHER, hookCommand, setCell, setEscalate, setOverrides, setTestCommands,
-  SOURCE_HOOK_ERROR,
+  applyPreset, disablePolicy, enablePolicy, setCell, setEscalate, setOverrides, setTestCommands,
 } from "../src/policy/policy.service.ts";
 import { policySnapshotPath as compiledPolicyPath } from "../src/policy/policy.paths.ts";
 import { sha256 } from "../src/storage/json.file.ts";
@@ -75,6 +75,22 @@ describe("pure transforms", () => {
     expect(applyPreset(balanced(base), "strict", "user", { escalate: false }).policy!.escalate).toBe(false);
     const { escalate: _e, ...v040 } = balanced(base).policy!; // v0.4.0 policy: field missing
     expect(applyPreset({ ...base, policy: v040 }, "strict", "user").policy!.escalate).toBe(true);
+  });
+
+  test("hookSource and canApplyHook agree with what hookCommand enforces", () => {
+    expect(hookSource("/opt/bin/claude-manager")).toBe("binary");
+    expect(hookSource("/usr/local/bin/bun")).toBe("source");
+    expect(hookSource("/usr/local/bin/bun.exe")).toBe("source");
+    const saved = process.env[DEV_POLICY_ENV];
+    try {
+      delete process.env[DEV_POLICY_ENV];
+      expect(canApplyHook()).toBe(false); // tests run under bun
+      process.env[DEV_POLICY_ENV] = "1";
+      expect(canApplyHook()).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env[DEV_POLICY_ENV];
+      else process.env[DEV_POLICY_ENV] = saved;
+    }
   });
 
   test("hook command: compiled binary vs running from source (refused without the dev opt-in, hardened with it)", async () => {

@@ -14,7 +14,7 @@ import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { CLI_HINT } from "@/lib/policy.status.ts";
+import { CLI_HINT, DEV_HINT, SOURCE_NOTICE } from "@/lib/policy.status.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { PRESET_LABEL } from "../../policy/policy.presets.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
@@ -26,6 +26,7 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
   const [retry, setRetry] = useState(0);
   const [form, setForm] = useState<SetupForm>(DEFAULT_SETUP);
   const [changing, setChanging] = useState(false);
+  const [hideSource, setHideSource] = useState(false);
   const write = useWriteMode();
   const { data, error, loading } = useApi<PolicyResponse>("/api/policy", {}, dataVersion + retry);
   const flow = usePolicyFlow(data, () => setRetry((n) => n + 1));
@@ -38,9 +39,15 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Permission policy" description={SUBTITLE} actions={data && (
-        <PolicyActions status={data.status} enabled={!!stored?.enabled} canSwitch={write === true && !!stored} readOnly={readOnly} busy={flow.busy}
+        <PolicyActions status={data.status} enabled={!!stored?.enabled} canSwitch={write === true && !!stored} readOnly={readOnly} busy={flow.busy} canApply={data.can_apply}
           onToggle={() => (stored?.enabled ? flow.setAsk("disable") : reapply())} />
       )} />
+      {data && !data.can_apply && !hideSource && (
+        <NoticeBar tone="warning" onClose={() => setHideSource(true)}>
+          {SOURCE_NOTICE}
+          <span className="mt-1 block font-mono text-xs">{DEV_HINT}</span>
+        </NoticeBar>
+      )}
       {flow.notice && <NoticeBar tone={flow.notice.tone} onClose={() => flow.setNotice(null)}>{flow.notice.text}</NoticeBar>}
       {flow.failure && (
         <NoticeBar tone="danger" onClose={() => flow.setFailure(null)}>
@@ -58,10 +65,10 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
       {stored && !showSetup && !flow.pending && (
         <PolicySummary config={stored} onChange={write === true && status !== "blocked" ? () => { setForm(formFromConfig(stored)); setChanging(true); } : undefined}
           extra={write === true && status !== "blocked"
-            ? <EscalationSwitch on={!!stored.escalate} busy={flow.busy} onToggle={() => (stored.escalate ? flow.setAsk("escalate_off") : flow.toggleEscalate(true))} />
+            ? <EscalationSwitch on={!!stored.escalate} busy={flow.busy} canApply={!data || data.can_apply} onToggle={() => (stored.escalate ? flow.setAsk("escalate_off") : flow.toggleEscalate(true))} />
             : <EscalationState on={!!stored.escalate} />} />
       )}
-      {showSetup && !flow.pending && <PolicySetup form={form} onChange={setForm} busy={flow.busy} onPreview={() => flow.fromForm(form)} />}
+      {showSetup && !flow.pending && <PolicySetup form={form} onChange={setForm} busy={flow.busy} canApply={data?.can_apply !== false} onPreview={() => flow.fromForm(form)} />}
       {flow.pending && <p className="text-xs text-muted-foreground">{flow.pending.input.escalate ? "Worker asks → manager (only the manager prompts you)." : "Worker asks → you (workers prompt you directly)."}</p>}
       {flow.pending && <PolicyDiff preview={flow.pending.data} title="Confirm & apply" busy={flow.busy} onApply={() => flow.setAsk("apply")} onCancel={() => flow.setPending(null)} />}
       {data && status !== "not_set_up" && <PolicyMatrix policy={data} roles={roles} editable={write === true && status !== "blocked"}

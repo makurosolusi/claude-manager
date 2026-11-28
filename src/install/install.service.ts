@@ -5,7 +5,7 @@ import { type Config, TIER_ENV, TIERS } from "../config/config.store.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { renderRole } from "../roles/roles.render.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
-import { compileSnapshot } from "../policy/policy.service.ts";
+import { compileSnapshot } from "../policy/policy.compile.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { backupPath, type InstallRecord, loadManifest, type Manifest, saveManifest } from "./install.manifest.ts";
 import { getKey, revertKey, setKey } from "./settings.merge.ts";

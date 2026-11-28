@@ -20,6 +20,10 @@ export interface Banner {
 export type DriftCause = "hook_missing" | "hook_edited" | "snapshot_stale" | "other";
 
 export const CLI_HINT = "Run: claude-manager policy apply balanced";
+/** Shown when the dashboard runs from source: a hook can't be registered, so every apply-type control is off. */
+export const SOURCE_NOTICE = "This dashboard runs from source code, so it can't install the policy hook. Run `claude-manager dashboard` (the installed binary) to set up or change the policy.";
+export const DEV_HINT = "Developers: start the dashboard with CLAUDE_MANAGER_DEV_POLICY=1";
+export const NO_APPLY_TITLE = "Unavailable: this dashboard runs from source and can't install the policy hook. Use the installed binary.";
 const trimDot = (s: string) => s.replace(/[.\s]+$/, "");
 
 /** Best-effort cause of a drift from its first reason. */
@@ -50,7 +54,9 @@ export function policyBanner(p: PolicyResponse | null, readOnly: boolean): Banne
         return { status: p.status, tone: "info" as const, cta: null, text: reason || "Policy can't be changed here: managed settings block it." };
     }
   })();
-  return readOnly && b.cta ? { ...b, cta: null, hint: CLI_HINT } : b;
+  if (readOnly && b.cta) return { ...b, cta: null, hint: CLI_HINT };
+  // Set up, Turn on and Repair all need the hook; from source the only honest action is to open the page that explains why.
+  return b.cta && !p.can_apply ? { ...b, cta: { label: "Open policy", action: b.cta.action }, hint: DEV_HINT } : b;
 }
 
 /** Warning dot on the Agents/Policy switch while the policy isn't enforced. */
