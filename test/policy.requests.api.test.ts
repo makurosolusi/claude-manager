@@ -84,7 +84,7 @@ describe("POST /api/policy/requests/:id", () => {
     ]);
   });
   test("a paired device answers under its id", async () => {
-    const { token, device } = pair(pairCode().code, "Pixel", "192.168.1.9") as { token: string; device: { id: string } };
+    const { token, device } = (await pair((await pairCode()).code, "Pixel", "192.168.1.9")) as { token: string; device: { id: string } };
     const access = allowlists({ allowedHosts: [], allowedOrigins: [] },"0.0.0.0", PORT);
     const headers = { cookie: `${DEVICE_COOKIE}=${token}`, origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" };
     const req = new Request(`${BASE}/api/policy/requests/abc-1`, { method: "POST", headers, body: JSON.stringify({ decision: "approve" }) });

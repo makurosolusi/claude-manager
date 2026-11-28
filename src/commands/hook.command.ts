@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
-import { isHostOwnedElsewhere } from "../host/host.owned.ts";
+import { isHostOwnedElsewhereSafe } from "../host/host.owned.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
@@ -40,9 +40,23 @@ function render(r: PolicyResult): string {
   });
 }
 
-/** Double-writer guard (PLAN/10 §6.3): a host-owned session resumed from a terminal gets every tool denied. */
+function note(line: AuditLine) {
+  const failure = appendAudit(line);
+  if (failure) process.stderr.write(`claude-manager hook: ${failure}\n`);
+}
+
+/**
+ * Double-writer guard (PLAN/10 §6.3): a host-owned session resumed from a terminal gets every tool denied.
+ * A corrupt owned.json skips only this guard (one `hook-error:owned` note); the policy itself still decides.
+ */
 function hostOwnedResult(input: HookInput): PolicyResult | null {
-  if (typeof input.session_id !== "string" || !isHostOwnedElsewhere(input.session_id, process.env)) return null;
+  if (typeof input.session_id !== "string") return null;
+  const owned = isHostOwnedElsewhereSafe(input.session_id, process.env);
+  if (owned.error) {
+    process.stderr.write(`claude-manager hook: host-owned guard skipped: ${owned.error}\n`);
+    note(auditLine(input, { decision: "error", row: "unknown", cap: null, rule: "hook-error:owned" }));
+  }
+  if (!owned.owned) return null;
   const id = safe(input.session_id) ?? "<id>";
   return {
     decision: "deny", row: "unknown", cap: null, rule: "host-owned",
@@ -81,10 +95,7 @@ export async function runPreToolUse(): Promise<number> {
     process.stderr.write(`claude-manager hook: ${stage} failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); using normal permissions\n`);
     audit = auditLine(input, { decision: "error", row: "unknown", cap: null, rule: `hook-error:${stage}` });
   }
-  if (audit) {
-    const failure = appendAudit(audit);
-    if (failure) process.stderr.write(`claude-manager hook: ${failure}\n`);
-  }
+  if (audit) note(audit);
   process.stdout.write(out);
   return 0;
 }

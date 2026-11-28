@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-import { bashCap, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
+import { bashCap, isHostControl, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
 import { absDir, isShadowed } from "./policy.shadow.ts";
 import { applySleep, parseSleep, sleepView } from "./policy.sleep.ts";
@@ -132,6 +132,7 @@ const cellOf = (snap: PolicySnapshot, row: string, cap: Capability): Decision =>
 const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the owner for", deny: "may not use", default: "" };
 const SECRET_REASON = "claude-manager policy: secrets (.env, keys, credentials) stay with the owner.";
 const OWNER_REASON = "claude-manager policy: push, publish, deploy, release and rm -r are owner-only; the owner decides.";
+const HOST_CONTROL_REASON = "claude-manager policy: this command controls the claude-manager host/policy; only the owner may run it.";
 
 /**
  * PreToolUse decision for one hook input (§3), first match wins, then worker escalation (v0.4.1). No I/O except through
@@ -162,8 +163,10 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
 
   // 2. Owner-only floor: ask, or deny when the row's push cell says deny. Never allow.
   const tokens = new Set([...OWNER_ONLY_TOKENS, ...snapshot.ownerOnly.map((t) => t.toLowerCase())]);
-  if (cmd !== null && isOwnerOnly(cmd, tokens)) {
-    return out(cellOf(snapshot, row, "push") === "deny" ? "deny" : "ask", "push", "owner-only:push", OWNER_REASON);
+  // Host control rides the same rule, so sleep queues it and workers escalate it exactly like a push.
+  const hostControl = cmd !== null && isHostControl(cmd);
+  if (cmd !== null && (hostControl || isOwnerOnly(cmd, tokens))) {
+    return out(cellOf(snapshot, row, "push") === "deny" ? "deny" : "ask", "push", "owner-only:push", hostControl ? HOST_CONTROL_REASON : OWNER_REASON);
   }
 
   // 3-4. Capability; Bash compound commands fall to `shell`.

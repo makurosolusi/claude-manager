@@ -181,11 +181,17 @@ describe("hook pre-tool-use: host-owned guard (double writer)", () => {
     expect(decision((await call(edit("s-other"))).stdout)).toBe("allow");
   });
 
-  test("a broken owned.json fails open like any hook error", async () => {
+  test("a broken owned.json skips only the guard: one error note, the snapshot still decides", async () => {
     e = hookEnv();
     mkdirSync(join(e.app, "host"), { recursive: true });
     writeFileSync(join(e.app, "host", "owned.json"), "{nope");
-    expect((await call(edit(SID))).stdout).toBe("");
-    expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ decision: "error", rule: "hook-error:owned" });
+    const secret = await call(worker("Read", { file_path: join(e.project, ".env") }));
+    expect(decision(secret.stdout)).toBe("deny");
+    expect(secret.stderr).toContain("host-owned guard skipped");
+    const owner = await call(JSON.stringify({ session_id: SID, tool_name: "Bash", tool_input: { command: "git -C . push" }, cwd: e.project }));
+    expect(decision(owner.stdout)).toBe("ask");
+    expect(e.auditLines().map((l) => JSON.parse(l)).map((l) => [l.decision, l.rule])).toEqual([
+      ["error", "hook-error:owned"], ["deny", "secret"], ["error", "hook-error:owned"], ["ask", "owner-only:push"],
+    ]);
   });
 });

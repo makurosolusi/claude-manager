@@ -51,6 +51,19 @@ export function isOwnerOnly(cmd: string, tokens: Set<string>): boolean {
   return ws.includes("rm") && ws.some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w));
 }
 
+/** `claude-manager` subcommands that change the host, the policy or sleep mode; `doctor`, `hook`, `sessions` etc. stay open. */
+const HOST_CONTROL_SUBCOMMANDS = ["host", "run", "devices", "policy", "sleep"];
+/** `host.sock` as a whole file name: `host.socket.test.ts` and `host.sock.bak` don't count. */
+const HOST_SOCK_RE = /host\.sock(?![\w.-])/;
+/** The CLI word (command start or after a `/`), then blanks, then optional flags, then a control subcommand; `claude-manager-x`, `docs/claude-manager/run.md` and `.claude-manager` don't match. */
+const HOST_CLI_RE = new RegExp(String.raw`(?:^|[\s;&|(/])claude-manager\s+(?:-\S*\s+)*(?:${HOST_CONTROL_SUBCOMMANDS.join("|")})(?![\w.-])`);
+
+/** Text that talks to the host socket, or a `claude-manager host|run|devices|policy|sleep` call: owner-only like a push. */
+export function isHostControl(cmd: string): boolean {
+  const flat = unquote(cmd).toLowerCase();
+  return HOST_SOCK_RE.test(flat) || HOST_CLI_RE.test(flat);
+}
+
 /** Shell glob (`*`, `?`, `[..]`) → regex; a leading wildcard doesn't match a dotfile, as in bash without dotglob. */
 function globRe(glob: string): RegExp {
   const body = glob.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".").replace(/\[!/g, "[^");

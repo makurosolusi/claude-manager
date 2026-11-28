@@ -10,11 +10,17 @@ const CAP_NEED: Record<Capability, string> = {
 /** Why `owner-check-uncertain` fired: a category of shell text, never the text itself. */
 export const UNCERTAIN_CAUSE =
   "the command contains `$`, a backtick, `eval`, a `{a,b}` list or a glob, which could hide a push or a secret read";
+const HOST_CONTROL_MARK = "controls the claude-manager host/policy";
+const REASON_PREFIX = "claude-manager policy: ";
 const TAIL = "Stop and report to the manager what you need and why; the manager asks the owner (the manager can file `request_policy_change`).";
 
 /** The original rule's cause plus one concrete fix, from rule, row and capability only. */
-function cause({ rule, row, cap }: PolicyResult): string {
+function cause({ rule, row, cap, reason }: PolicyResult): string {
   const need = cap ? CAP_NEED[cap] : "this tool";
+  // Host control rides owner-only:push; keep eval's own reason (minus its prefix) instead of the generic push text.
+  if (rule === "owner-only:push" && reason.includes(HOST_CONTROL_MARK)) {
+    return `${reason.replace(REASON_PREFIX, "")} Finish the rest of your task without this step.`;
+  }
   if (rule === "owner-check-uncertain") {
     return `${UNCERTAIN_CAUSE}, so it is never auto-allowed. Run plain single commands, or put the logic in a script file inside the project.`;
   }

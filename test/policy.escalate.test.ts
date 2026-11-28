@@ -40,6 +40,13 @@ describe("escalation on: worker ask → deny + report to the manager", () => {
       decision: "deny", cap: "push", rule: "escalated:owner-only:push", reason: OWNER_ONLY,
     });
   });
+  test("host control keeps its own reason, not the generic push text", () => {
+    const r = bash(on("autonomous"), "coder", "claude-manager host stop");
+    expect(r).toMatchObject({ decision: "deny", rule: "escalated:owner-only:push" });
+    expect(r.reason).toContain("this command controls the claude-manager host/policy; only the owner may run it.");
+    expect(r.reason).not.toContain("publish, deploy");
+    expect(r.reason.endsWith(TAIL)).toBe(true);
+  });
   test("owner-check-uncertain names the shell-text category, not the role's shell cell", () => {
     for (const cmd of ["git pu$(true)sh", "echo `id`", "ls {a,b}", "git status $(echo x)"]) {
       const r = bash(on("autonomous"), "coder", cmd);
