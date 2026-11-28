@@ -5,6 +5,7 @@ import { HostDown, LoadError, NotFound, SessionSkeleton } from "@/components/man
 import { ManagerSessionView } from "@/components/manager.session.view.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import type { PageProps } from "@/lib/page.props.ts";
+import { useSessionSmart } from "@/lib/smart.client.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
 function Session({ id }: { id: string }) {
@@ -15,6 +16,7 @@ function Session({ id }: { id: string }) {
   // Same rule as the shared cards: only a confirmed read-only dashboard hides the owner controls.
   const readOnly = useWriteMode() === false;
   const requests = inbox.requests.filter((r) => r.managerId === id);
+  const smart = useSessionSmart(id);
 
   switch (s.load.state) {
     case "loading": return <SessionSkeleton />;
@@ -42,6 +44,7 @@ function Session({ id }: { id: string }) {
       switchBlock={act.switchBlock}
       note={act.note}
       actions={act.actions}
+      smart={smart}
     />
   );
 }

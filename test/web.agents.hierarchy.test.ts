@@ -84,11 +84,26 @@ describe("affectedBy", () => {
       const got = affectedBy(tier, []).filter((i) => i.kind === "builtin").map((i) => i.label);
       expect(got).toEqual(want);
     }
-    expect(affectedBy("think", []).map((i) => i.label)).toContain("Explore");
+    expect(affectedBy("think", []).map((i) => i.label)).not.toContain("Explore");
     expect(affectedBy("work", []).map((i) => i.label)).not.toContain("general-purpose");
   });
+  test("inherit built-ins routed by cm-smart show as manager-session text under their routed tier only", () => {
+    const routed = (t: "think" | "work" | "basic") => affectedBy(t, []).filter((i) => i.kind === "text" && i.label.includes("in manager sessions")).map((i) => i.label.split(" ")[0]);
+    expect(routed("basic")).toEqual(["Explore"]);
+    expect(routed("work")).toEqual(["general-purpose"]);
+    expect(routed("think")).toEqual([]);
+  });
+  test("the routed tiers match the mod's ROUTED table", async () => {
+    const mod = await Bun.file(new URL("../src/mod/register.js", import.meta.url)).text();
+    const want = Object.fromEntries(Object.entries(BUILTIN_AGENT_INFO).filter(([, i]) => i.managerRoute).map(([n, i]) => [n, i.managerRoute]));
+    const literal = /const ROUTED = (\{[^}]*\})/.exec(mod)?.[1];
+    expect(literal).toBeDefined();
+    expect(new Function(`return ${literal}`)()).toEqual(want); // test-only: evaluates our own mod's object literal
+  });
   test("an external named like a built-in is not listed twice", () => {
-    const l = affectedBy("think", [ext("Explore", "opus")]).filter((i) => i.label === "Explore");
-    expect(l).toHaveLength(1);
+    const l = affectedBy("think", [ext("statusline-setup", "opus")]).filter((i) => i.label === "statusline-setup");
+    expect(l).toHaveLength(0);
+    const w = affectedBy("work", [ext("statusline-setup", "sonnet")]).filter((i) => i.label === "statusline-setup");
+    expect(w).toHaveLength(1);
   });
 });

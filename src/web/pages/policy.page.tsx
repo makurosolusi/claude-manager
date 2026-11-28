@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
+import { PolicyAuthority } from "@/components/policy.authority.tsx";
 import { PolicyCause } from "@/components/policy.cause.tsx";
 import { PolicyDiff } from "@/components/policy.diff.tsx";
 import { PolicyFloors } from "@/components/policy.floors.tsx";
@@ -80,6 +81,8 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
       {data && status !== "not_set_up" && <PolicyMatrix policy={data} roles={roles} editable={write === true && status !== "blocked"}
         onSaved={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
       {data && status === "enforced" && <PolicySuggestions policy={data} readOnly={write !== true} tick={dataVersion + retry}
+        onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
+      {data && <PolicyAuthority readOnly={write !== true} tick={dataVersion + retry}
         onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
       <PolicyFloors escalate={!!stored?.escalate} />
       <ConfirmDialog open={flow.ask === "apply"} busy={flow.busy} title="Apply policy?" confirmLabel="Apply"

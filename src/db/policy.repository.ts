@@ -123,6 +123,16 @@ export function blockCounts(db: Database, since: string, recentSince = since): B
     .all({ since, recent: recentSince });
 }
 
+/** Decisions a manager's grant allowed (rule `delegated:*`) since `since` (ISO), one grouped query per role. */
+export function delegatedUses(db: Database, since: string): Array<{ role: string; count: number }> {
+  return db
+    .query<{ role: string; count: number }, Params>(
+      `SELECT role, COUNT(*) AS count FROM policy_decisions WHERE rule LIKE 'delegated:%' AND ts >= $since
+       GROUP BY role ORDER BY role LIMIT ${SUMMARY_LIMIT}`,
+    )
+    .all({ since });
+}
+
 /** Decision counts per role since `since` (ISO); feeds the Agents permission surfaces and the policy banner. */
 export function auditSummary(db: Database, since: string): AuditSummaryRow[] {
   return db

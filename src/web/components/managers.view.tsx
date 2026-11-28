@@ -2,6 +2,7 @@ import { Bot, Plus, Smartphone } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
+import { BudgetBar } from "@/components/budget.bar.tsx";
 import { HostHealthStrip } from "@/components/managers.host.health.tsx";
 import { ManagerCards, ManagersTable } from "@/components/managers.table.tsx";
 import { NeedsYouStrip } from "@/components/managers.needs.tsx";
@@ -11,6 +12,7 @@ import { EmptyManagers, HostDownPanel, ListSkeleton, ReadOnlyHint, ReconnectBann
 import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
+import type { BudgetCtl } from "@/lib/budget.model.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
@@ -39,6 +41,8 @@ export interface ManagersViewState {
   onAnswered: () => void;
   /** Dismiss a host-level warning by code; without it the strip shows no button. */
   onDismiss?: (code: string) => void;
+  /** Today's spend against the daily limit; hidden while loading or when the budget is off. */
+  budget?: BudgetCtl;
 }
 
 const dotOf = (s: ManagersViewState["live"]) => (s.error ? { tone: "danger", label: "Host down" } as const : !s.connected ? { tone: "warning", label: "Reconnecting" } as const : { tone: "success", label: "Host running" } as const);
@@ -68,6 +72,8 @@ export function ManagersView(p: ManagersViewState) {
         }
       />
       {p.readOnly && <ReadOnlyHint />}
+      {/* Spend comes from the database, so the bar shows even while the host is down. */}
+      {p.budget && <BudgetBar budget={p.budget} readOnly={!canWrite} className="rounded-lg border bg-card px-3 py-2" />}
       {!live.connected && !live.error && <ReconnectBanner />}
       {hostDown && (!p.idle || byOwner) && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} stoppedByOwner={byOwner} />}
       {hostDown && p.idle && !byOwner && (
@@ -82,8 +88,7 @@ export function ManagersView(p: ManagersViewState) {
       {live.loading && <ListSkeleton />}
       {live.data && !hostDown && (
         <>
-          <HostHealthStrip warnings={live.data.hostHealth ?? []} canWrite={canWrite} onDismiss={p.onDismiss} />
-          <NeedsYouStrip approvals={p.approvals} requests={p.requests} managers={rows} deviceNames={p.deviceNames} canWrite={canWrite} onAnswered={p.onAnswered} />
+          <HostHealthStrip warnings={live.data.hostHealth ?? []} canWrite={canWrite} onDismiss={p.onDismiss} />          <NeedsYouStrip approvals={p.approvals} requests={p.requests} managers={rows} deviceNames={p.deviceNames} canWrite={canWrite} onAnswered={p.onAnswered} />
           {rows.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : <><ManagersTable {...view} /><ManagerCards {...view} /></>}
           <OtherSessions others={live.data.others} canWrite={canWrite} busyId={p.busyId} fail={p.otherFail} onContinue={p.onContinue} />
         </>

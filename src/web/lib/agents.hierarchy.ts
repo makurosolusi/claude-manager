@@ -53,6 +53,10 @@ export function affectedBy(tier: Tier, items: AgentRow[]): AffectedItem[] {
     if (managed(a) && a.status === "enabled" && laneTier(a) === tier) out.push({ kind: "agent", label: a.name });
   }
   for (const [name, info] of Object.entries(BUILTIN_AGENT_INFO)) if (info.model === alias) out.push({ kind: "builtin", label: name });
+  // "inherit" built-ins follow the session's model; only the cm-smart routing in manager sessions ties them to a tier.
+  for (const [name, info] of Object.entries(BUILTIN_AGENT_INFO)) {
+    if (info.managerRoute === tier) out.push({ kind: "text", label: `${name} in manager sessions (auto routing; otherwise it inherits the session's model)` });
+  }
   for (const a of items) {
     if (!managed(a) && a.alias === alias && !Object.hasOwn(BUILTIN_AGENT_INFO, a.name)) out.push({ kind: "external", label: a.name });
   }
