@@ -4,7 +4,8 @@ import { blockCounts } from "../db/policy.repository.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { isCapability, isDecision } from "../policy/policy.presets.ts";
 import { readRequests } from "../policy/policy.requests.store.ts";
-import { recentStart, suggest, suggestReason, windowStart } from "../policy/policy.suggest.ts";
+import { cellValue } from "../policy/policy.service.ts";
+import { nextStep, recentStart, SUGGEST_WINDOW_DAYS, suggest, suggestReason, windowStart } from "../policy/policy.suggest.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { defaultCall, type HostCaller } from "./policy.requests.api.ts";
@@ -56,7 +57,11 @@ export function makePolicySuggestModule(call: HostCaller, now: () => Date = () =
       const n = blockCounts(db, windowStart(at), recentStart(at))
         .filter((c) => c.role === row && c.cap === cap)
         .reduce((sum, c) => sum + c.denied + c.escalated + c.asked, 0);
-      if (!n) return fail(HTTP.conflict, `${row}.${cap} has no blocks in the last 7 days, so there is nothing to suggest`);
+      if (!n) return fail(HTTP.conflict, `${row}.${cap} has no blocks in the last ${SUGGEST_WINDOW_DAYS} days, so there is nothing to suggest`);
+      // Only the step the list offers for this cell (ask → allow, deny → ask), never a jump the dashboard did not suggest.
+      const from = cellValue(await loadConfig(), row, cap);
+      const step = from && nextStep(from);
+      if (decision !== step) return fail(HTTP.badRequest, `decision: ${row}.${cap} is ${from ?? "unset"}; the suggested next step is ${step ?? "none"}`);
       try {
         const args = { managerId: OWNER_ID, changes: [{ row, capability: cap, decision }], reason: suggestReason(n) };
         return Response.json(await call({ verb: "policy.request", args }));

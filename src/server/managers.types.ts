@@ -64,7 +64,7 @@ export type TermFrame = Extract<ClientFrame, { type: (typeof TERM_FRAMES)[number
 export type ServerFrame =
   | HostEvent
   | { type: "health"; managerId: string; health: HealthItem[] }
-  /** `you`: the server-derived `by` of this connection, "loopback" or the device id. */
+  /** `you`: the server-derived keyboard identity of this connection, `loopback#<tag>` (one per socket) or the device id. */
   | { type: "ready"; you: string }
   | { type: "pong" }
   | { type: "revoked" }

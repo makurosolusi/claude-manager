@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { XTERM_PATH, XTERM_URL } from "../src/server/assets.xterm.ts";
+import { XTERM_PATH, XTERM_URL, XTERM_VERSION } from "../src/server/assets.xterm.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 
 const PORT = 5757; // test-only
@@ -21,7 +21,9 @@ async function expectXterm(res: Response) {
 
 describe("GET /assets/xterm.mjs", () => {
   test("serves the module with an immutable cache; the version query is ignored", async () => {
-    expect(XTERM_URL).toBe(`${XTERM_PATH}?v=6.0.0`);
+    const installed = (JSON.parse(readFileSync(join(import.meta.dir, "..", "node_modules", "@xterm", "xterm", "package.json"), "utf8")) as { version: string }).version;
+    expect(XTERM_VERSION).toBe(installed);
+    expect(XTERM_URL).toBe(`${XTERM_PATH}?v=${installed}`);
     await expectXterm(get(XTERM_PATH));
     await expectXterm(get(XTERM_URL));
   });

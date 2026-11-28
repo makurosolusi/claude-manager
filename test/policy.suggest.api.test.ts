@@ -10,6 +10,7 @@ import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { newRequest } from "../src/policy/policy.request.ts";
 import { writeRequests } from "../src/policy/policy.requests.store.ts";
 import { applyPreset, setCell } from "../src/policy/policy.service.ts";
+import { SUGGEST_WINDOW_DAYS } from "../src/policy/policy.suggest.ts";
 import type { HostCaller } from "../src/server/policy.requests.api.ts";
 import { makePolicySuggestModule, OWNER_ID } from "../src/server/policy.suggest.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -139,5 +140,13 @@ describe("POST /api/policy/suggestions/file", () => {
     }
     expect((await file(mod, db, { row: "coder", cap: "web", decision: "ask" })).status).toBe(409);
     expect(sent).toEqual([]);
+  });
+  test("only the suggested next step is accepted: a jump or a no-op is 400, and the 409 text uses the window constant", async () => {
+    const db = await setup();
+    const { sent, mod } = fakeHost();
+    for (const decision of ["deny", "ask", "default"]) expect((await file(mod, db, { ...body, decision })).status).toBe(400); // coder.shell is ask → allow
+    expect(sent).toEqual([]);
+    const none = await file(mod, db, { row: "coder", cap: "web", decision: "ask" });
+    expect(((await none.json()) as { error: string }).error).toContain(`last ${SUGGEST_WINDOW_DAYS} days`);
   });
 });

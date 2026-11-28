@@ -106,7 +106,7 @@ describe("managers WebSocket", () => {
     const { port } = start();
     const a = connect(port);
     await hello(a);
-    expect(await a.next("ready")).toEqual({ type: "ready", you: "loopback" });
+    expect(await a.next("ready")).toEqual({ type: "ready", you: expect.stringMatching(/^loopback#[0-9a-f]{8}$/) });
     a.ws.send(JSON.stringify({ type: "subscribe", id: ID }));
     expect(await a.next("snapshot")).toEqual({ type: "snapshot", managerId: ID, events: [{ n: 0 }] });
     expect(await a.next("ev")).toEqual({ type: "ev", managerId: ID, ev: { n: 1 } });
@@ -215,7 +215,7 @@ describe("managers WebSocket", () => {
     cleanups.push(() => hub.stop());
     const closes: number[] = [];
     const fake = {
-      data: { deviceId: null, by: "loopback", hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null },
+      data: { deviceId: null, by: "loopback", keyboard: "loopback#test", hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null },
       readyState: 1,
       send: () => 0,
       getBufferedAmount: () => 2 * 1024 * 1024,

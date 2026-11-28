@@ -5,7 +5,7 @@ import { hostOf, requestInfo } from "./access.guard.ts";
 import { deviceOf, listDevices, onRevoke } from "./devices.store.ts";
 import { hostSubscribe } from "../host/host.client.ts";
 import { createFeeds, type FeedOptions } from "./managers.hub.ts";
-import { createTerms, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
+import { createTerms, keyboardIdOf, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
 import { TERM_FRAMES, WS_CLOSE, type ClientFrame, type TermFrame } from "./managers.types.ts";
 import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 
@@ -83,7 +83,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     const { loopback } = requestInfo(req);
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
     const by = loopback ? "loopback" : device!.id;
-    const data: WsData = { deviceId: device?.id ?? null, by, hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const data: WsData = { deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 
@@ -98,7 +98,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         if (frame?.type !== "hello" || !tokenOk(frame.token, session.token)) return ws.close(WS_CLOSE.badHello, "invalid hello");
         ws.data.hello = true;
         clearTimeout(ws.data.helloTimer!);
-        return send(ws, { type: "ready", you: ws.data.by });
+        return send(ws, { type: "ready", you: ws.data.keyboard });
       }
       if (!frame) return send(ws, { type: "error", error: "frames must be JSON objects with a type" });
       if (frame.type === "ping") return send(ws, { type: "pong" });

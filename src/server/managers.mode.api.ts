@@ -7,7 +7,7 @@ import { deviceOf } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { checkWrite } from "./write.guard.ts";
 
-// POST /api/managers/:id/mode { mode: "chat" | "terminal" } (v0.6.2): proxies the host verb `mode`. Sits before the
+// POST /api/managers/:id/mode { mode: "chat" | "terminal", force?: boolean } (v0.6.2): proxies the host verb `mode`. Sits before the
 // managers module, whose /api/managers/* prefix would swallow it (managers.api.ts is at its line limit).
 
 const ROUTE = /^\/api\/managers\/([^/]+)\/mode$/;
@@ -37,8 +37,11 @@ export function makeModeModule(call: ModeHostCaller): ApiModule {
       if (!isSafeSessionId(managerId)) return fail("invalid manager id");
       const mode = isObject(checked.body) ? checked.body.mode : undefined;
       if (typeof mode !== "string" || !MODES.includes(mode)) return fail(`mode: use one of ${MODES.join(", ")}`);
+      const force = (checked.body as Record<string, unknown>).force;
+      if (force !== undefined && typeof force !== "boolean") return fail("force: expected a boolean");
       try {
-        return Response.json(await call({ verb: "mode", args: { managerId, mode: mode as "chat" | "terminal", by: actedBy(req) } }));
+        // A host 409 (switching would lose live work) passes through below so the UI can offer "Switch anyway" (force: true).
+        return Response.json(await call({ verb: "mode", args: { managerId, mode: mode as "chat" | "terminal", by: actedBy(req), ...(force ? { force } : {}) } }));
       } catch (err) {
         if (err instanceof HostDownError) return hostDownResponse(err.message);
         if (err instanceof HostCallError) return Response.json({ error: err.message }, { status: err.status });

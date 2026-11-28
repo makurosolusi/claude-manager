@@ -9,17 +9,30 @@ import { RESUBSCRIBE_JITTER, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS, type WsData
 import type { ServerFrame, TermFrame } from "./managers.types.ts";
 
 // Terminal frames on /api/managers/ws (v0.6.2): one host `term.subscribe` per manager, fanned out to every viewer
-// (tsub/tunsub), and tin/tresize/tkey proxied to the host as `by` = "loopback" or the paired device id (never the client's).
+// (tsub/tunsub), and tin/tresize/tkey proxied to the host as `by` = the socket's keyboard identity (never the client's).
 
 const LOOPBACK = "loopback";
-const STATUS = { badRequest: 400, forbidden: 403, conflict: 409, internal: 500, unavailable: 503 } as const;
+const STATUS = { badRequest: 400, forbidden: 403, conflict: 409, tooMany: 429, internal: 500, unavailable: 503 } as const;
+/** Largest decoded `tin` payload (a big paste is still far below it). */
+export const MAX_TIN_BYTES = 64 * 1024;
+export const MAX_COLS = 500;
+export const MAX_ROWS = 200;
+/** Input frames one socket may have waiting for the host; more are dropped with a 429 instead of piling up. */
+export const MAX_INPUT_QUEUE = 64;
 
-/** Per-socket state; `by` is set at upgrade from the request, `holders` is the last `pty.keyboard` holder sent per manager. */
+/**
+ * Per-socket state, set at upgrade from the request: `by` ("loopback" or the device id) for audit and approvals,
+ * `keyboard` (`keyboardIdOf`) for the term.* verbs; `holders` is the last `pty.keyboard` holder sent per manager.
+ */
 export interface WsData extends HubWsData {
   by: string;
+  keyboard: string;
   tsubs: Set<string>;
   holders: Map<string, string | null>;
 }
+
+/** A paired device's keyboard identity is its id; each loopback socket gets `loopback#<tag>`, so each local tab holds the keyboard on its own. */
+export const keyboardIdOf = (by: string): string => (by === LOOPBACK ? `${LOOPBACK}#${crypto.randomUUID().slice(0, 8)}` : by);
 export type TermWs = ServerWebSocket<WsData>;
 type Send = (ws: TermWs, frame: ServerFrame) => void;
 type Keyboard = Extract<HostEvent, { type: "pty.keyboard" }>;
@@ -56,7 +69,7 @@ function configTerminalInput(): TerminalInput {
 
 const statusOf = (err: unknown) =>
   err instanceof HostCallError ? err.status : err instanceof HostDownError ? STATUS.unavailable : STATUS.internal;
-const isSize = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 1;
+const isSize = (v: unknown, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= max;
 
 /** Terminal feeds and actions. `sockets` = every connected socket (for `pty.keyboard`, which the chat stream carries too). */
 export function createTerms(send: Send, readOnly: boolean, sockets: Iterable<TermWs>, opts: TermOptions = {}) {
@@ -70,6 +83,7 @@ export function createTerms(send: Send, readOnly: boolean, sockets: Iterable<Ter
   const feeds = new Map<string, TermFeed>();
   /** Input frames of one socket run in order: each is its own host connection, and keystrokes must not overtake. */
   const queues = new WeakMap<TermWs, Promise<void>>();
+  const depths = new WeakMap<TermWs, number>();
   const refuse = (ws: TermWs, id: string, status: number, error: string) => send(ws, { type: "terror", id, error, status });
 
   /**
@@ -159,11 +173,23 @@ export function createTerms(send: Send, readOnly: boolean, sockets: Iterable<Ter
     if (feed.snap) snapshotTo(ws, id, feed.snap); // else the host's own snapshot is on its way to every viewer
   }
 
+  /** Frees the keyboard when `ws` was the last viewer with its keyboard identity on this manager and that identity holds it. */
+  function releaseKeyboard(id: string, ws: TermWs, holder: string | null | undefined) {
+    const by = ws.data.keyboard;
+    if (holder !== by) return;
+    for (const other of sockets) if (other !== ws && other.data.keyboard === by && other.data.tsubs.has(id)) return;
+    o.call({ verb: "term.keyboard", args: { managerId: id, take: false, by } }).catch((err: Error) =>
+      console.warn(`dashboard: release keyboard of ${id} after ${by} left: ${err.message}`),
+    );
+  }
+
   function leave(id: string, ws: TermWs) {
-    ws.data.tsubs.delete(id);
+    const wasSubscribed = ws.data.tsubs.delete(id);
     const feed = feeds.get(id);
+    const holder = feed?.snap ? feed.snap.keyboard : ws.data.holders.get(id);
     feed?.clients.delete(ws);
     if (feed && feed.clients.size === 0) drop(id);
+    if (wasSubscribed) releaseKeyboard(id, ws, holder);
   }
 
   /** Why this socket may not send input, or null. */
@@ -177,10 +203,14 @@ export function createTerms(send: Send, readOnly: boolean, sockets: Iterable<Ter
   function inputCall(frame: Exclude<TermFrame, { type: "tsub" | "tunsub" }>, by: string): HostCall | string {
     const managerId = frame.id;
     if (frame.type === "tin") {
-      return typeof frame.data === "string" && frame.data ? { verb: "term.input", args: { managerId, data: frame.data, by } } : "tin: data must be a non-empty base64 string";
+      if (typeof frame.data !== "string" || !frame.data) return "tin: data must be a non-empty base64 string";
+      if (Buffer.byteLength(frame.data, "base64") > MAX_TIN_BYTES) return `tin: data is over ${MAX_TIN_BYTES} bytes`;
+      return { verb: "term.input", args: { managerId, data: frame.data, by } };
     }
     if (frame.type === "tresize") {
-      return isSize(frame.cols) && isSize(frame.rows) ? { verb: "term.resize", args: { managerId, cols: frame.cols, rows: frame.rows, by } } : "tresize: cols and rows must be positive integers";
+      return isSize(frame.cols, MAX_COLS) && isSize(frame.rows, MAX_ROWS)
+        ? { verb: "term.resize", args: { managerId, cols: frame.cols, rows: frame.rows, by } }
+        : `tresize: cols must be 1-${MAX_COLS} and rows 1-${MAX_ROWS}`;
     }
     return typeof frame.take === "boolean" ? { verb: "term.keyboard", args: { managerId, take: frame.take, by } } : "tkey: take must be a boolean";
   }
@@ -188,7 +218,7 @@ export function createTerms(send: Send, readOnly: boolean, sockets: Iterable<Ter
   async function input(ws: TermWs, frame: Exclude<TermFrame, { type: "tsub" | "tunsub" }>) {
     const why = inputRefusal(ws);
     if (why) return refuse(ws, frame.id, STATUS.forbidden, why);
-    const req = inputCall(frame, ws.data.by);
+    const req = inputCall(frame, ws.data.keyboard);
     if (typeof req === "string") return refuse(ws, frame.id, STATUS.badRequest, req);
     try {
       const out = (await o.call(req)) as { accepted?: boolean; ok?: boolean };
@@ -207,7 +237,10 @@ export function createTerms(send: Send, readOnly: boolean, sockets: Iterable<Ter
     if (!isSafeSessionId(frame.id)) return refuse(ws, String(frame.id), STATUS.badRequest, `${frame.type}: id must be a manager id`);
     if (frame.type === "tsub") return join(frame.id, ws);
     if (frame.type === "tunsub") return leave(frame.id, ws);
-    const next = (queues.get(ws) ?? Promise.resolve()).then(() => input(ws, frame));
+    const depth = depths.get(ws) ?? 0;
+    if (depth >= MAX_INPUT_QUEUE) return refuse(ws, frame.id, STATUS.tooMany, `too many input frames waiting (limit ${MAX_INPUT_QUEUE}); frame dropped`);
+    depths.set(ws, depth + 1);
+    const next = (queues.get(ws) ?? Promise.resolve()).then(() => input(ws, frame)).finally(() => depths.set(ws, (depths.get(ws) ?? 1) - 1));
     queues.set(ws, next);
     return next;
   }

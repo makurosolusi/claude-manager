@@ -48,6 +48,19 @@ describe("POST /api/managers/:id/mode", () => {
     expect(sent).toEqual([{ verb: "mode", args: { managerId: MID, mode: "terminal", by: "loopback" } }]);
   });
 
+  test("force passes through to the host; a host 409 reaches the UI so it can offer \"Switch anyway\"", async () => {
+    const { sent, mod } = fakeHost();
+    await post(mod, { mode: "chat", force: true });
+    await post(mod, { mode: "chat" });
+    expect(sent.map((s) => s.args)).toEqual([
+      { managerId: MID, mode: "chat", by: "loopback", force: true },
+      { managerId: MID, mode: "chat", by: "loopback" },
+    ]);
+    expect((await post(mod, { mode: "chat", force: "yes" })).status).toBe(400);
+    const busy = await post(fakeHost(() => new HostCallError("a worker is running", 409)).mod, { mode: "chat" });
+    expect([busy.status, await busy.json()]).toEqual([409, { error: "a worker is running" }]);
+  });
+
   test("400 for a bad mode or a bad id; the host is never called", async () => {
     const { sent, mod } = fakeHost();
     for (const body of [{ mode: "tty" }, {}, { mode: 1 }, []]) expect((await post(mod, body)).status).toBe(400);
