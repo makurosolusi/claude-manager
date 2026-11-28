@@ -85,7 +85,9 @@ export async function runPreToolUse(): Promise<number> {
       stage = "snapshot";
       const snapshot = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
       stage = "decide";
-      result = decide(input, snapshot, nodePolicyFs, { CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME });
+      result = decide(input, snapshot, nodePolicyFs, {
+        CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME, CLAUDE_CODE_TMPDIR: process.env.CLAUDE_CODE_TMPDIR,
+      });
     }
     out = render(result);
     if (result.decision !== "default") audit = auditLine(input, result);
@@ -100,9 +102,15 @@ export async function runPreToolUse(): Promise<number> {
   return 0;
 }
 
-/** Entry for `claude-manager hook <event>`: `pre-tool-use` or `sleep` (Stop/SessionStart/UserPromptSubmit/AskUserQuestion). */
+const LIFECYCLE_EVENTS = ["session-start", "pre-compact", "stop", "session-end"] as const;
+
+/** Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode) or a brain lifecycle event. */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
-  if (args[0] !== "pre-tool-use") throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep.`);
+  const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
+  if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
+  if (args[0] !== "pre-tool-use") {
+    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, ${LIFECYCLE_EVENTS.join(", ")}.`);
+  }
   return runPreToolUse();
 }

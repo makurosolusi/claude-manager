@@ -115,6 +115,35 @@ describe("install / uninstall", () => {
     expect(() => resolveTarget("global")).toThrow('invalid --scope "global"');
   });
 
+  test("install adds the four brain lifecycle groups; uninstall restores settings byte-for-byte beside the user's own hook", async () => {
+    mkdirSync(ctx.claude, { recursive: true });
+    const original = '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/usr/bin/true"}]}]},  "theme":"dark"}';
+    writeFileSync(settingsFile(), original);
+    const target = resolveTarget("user");
+    await install(target, await loadConfig(), { mainAgent: "manager" });
+    const hooks = readSettings().hooks;
+    expect(Object.keys(hooks).sort()).toEqual(["PreCompact", "SessionEnd", "SessionStart", "Stop"]);
+    expect(hooks.SessionStart).toHaveLength(2);
+    expect(hooks.SessionStart[0].hooks[0].command).toBe("/usr/bin/true");
+    const ours = (e: string) => hooks[e].at(-1).hooks[0];
+    expect(ours("SessionStart").args.slice(-4)).toEqual(["hook", "session-start", "--main", "manager"]);
+    expect(ours("Stop").async).toBe(true);
+    expect(ours("SessionEnd").async).toBeUndefined();
+    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(4);
+    await install(target, await loadConfig(), { mainAgent: "manager" }); // idempotent: no duplicates
+    expect(readSettings().hooks.SessionStart).toHaveLength(2);
+    await uninstall(target);
+    expect(readFileSync(settingsFile(), "utf8")).toBe(original);
+  });
+
+  test("uninstall removes the lifecycle groups when there was no settings file", async () => {
+    const target = resolveTarget("user");
+    await install(target, await loadConfig());
+    expect(readSettings().hooks.PreCompact).toHaveLength(1);
+    await uninstall(target);
+    expect(existsSync(settingsFile())).toBe(false);
+  });
+
   test("invalid settings.json is reported, not overwritten", async () => {
     mkdirSync(ctx.claude, { recursive: true });
     writeFileSync(settingsFile(), "{ // comment\n}");

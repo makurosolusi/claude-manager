@@ -5,7 +5,8 @@ import { configPath, loadConfig, saveConfig } from "../config/config.store.ts";
 import { clearSleep } from "../policy/policy.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { loadManifest, saveManifest } from "./install.manifest.ts";
-import { pruneEmptySections, revertKey } from "./settings.merge.ts";
+import { getKey, pruneEmptySections, revertKey } from "./settings.merge.ts";
+import { hookPrunePaths, pruneEmpty, revertExtraHooks } from "./settings.hooks.ts";
 import { revertPolicySettings } from "./settings.lists.ts";
 import { type FileOp, parseSettings, readText, type Target } from "./install.target.ts";
 
@@ -67,12 +68,21 @@ export async function uninstall(target: Target, opts: { dryRun?: boolean } = {})
     const settings = parseSettings(raw, target.settingsPath);
     const keys = Object.keys(record.settings.keys);
     for (const key of keys) revertKey(settings, key, record.settings.keys[key]!);
+    const hooks = record.hooks ?? [];
+    for (const h of revertExtraHooks(settings, hooks)) {
+      if (h.result === "keep-modified") ops.push({ path: target.settingsPath, op: "keep-modified" });
+    }
     const backupRaw = record.settings.backup ? await readText(record.settings.backup) : undefined;
     const backup = backupRaw === undefined ? undefined : parseSettings(backupRaw, record.settings.backup!);
     // Compare before and after pruning: a backup without `env` only matches once our emptied `env: {}` is gone,
     // while a backup that itself held an empty `env: {}` only matches before.
     const isBackup = () => backup !== undefined && Bun.deepEquals(backup, settings);
-    if (!isBackup()) pruneEmptySections(settings, keys);
+    if (!isBackup()) {
+      pruneEmptySections(settings, keys);
+      // A hooks path the backup itself holds (the user's own empty list) was not ours to create, so keep it.
+      const hookPaths = hookPrunePaths(hooks.map((h) => h.event));
+      pruneEmpty(settings, backup ? hookPaths.filter((p) => getKey(backup, p) === undefined) : hookPaths);
+    }
     if (isBackup()) {
       ops.push({ path: target.settingsPath, op: "restore" });
       writes.push(() => Bun.write(target.settingsPath, backupRaw!));

@@ -8,6 +8,9 @@ import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { compileSnapshot } from "../policy/policy.compile.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { backupPath, type InstallRecord, loadManifest, type Manifest, saveManifest } from "./install.manifest.ts";
+import { canApplyHook, SOURCE_HOOK_ERROR } from "../policy/policy.hook.ts";
+import { lifecycleHooks } from "./lifecycle.hooks.ts";
+import { planExtraHooks } from "./settings.hooks.ts";
 import { getKey, revertKey, setKey } from "./settings.merge.ts";
 import { type FileOp, parseSettings, readText, type Target } from "./install.target.ts";
 
@@ -138,9 +141,16 @@ export async function install(target: Target, config: Config, opts: InstallOptio
   for (const [key, rec] of Object.entries(prior?.settings.keys ?? {})) {
     if (!record.settings.keys[key]) revertKey(settings, key, rec);
   }
+  // Brain lifecycle hooks; from source without the dev opt-in they are skipped (like the policy hook) and any earlier ones removed.
+  const canHook = canApplyHook();
+  if (!canHook && !opts.dryRun) process.stderr.write(`claude-manager: brain lifecycle hooks skipped: ${SOURCE_HOOK_ERROR}\n`);
+  const lifecycle = planExtraHooks(settings, canHook ? lifecycleHooks(process.execPath, opts.mainAgent) : [], prior?.hooks);
+  if (lifecycle.extraHooks.length) record.hooks = lifecycle.extraHooks;
   const keysDone = (r: InstallRecord) => {
     r.settings.keys = record.settings.keys;
     r.mainAgent = record.mainAgent;
+    if (record.hooks) r.hooks = record.hooks;
+    else delete r.hooks;
   };
   if (JSON.stringify(settings) !== before || raw === undefined) {
     ops.push({ path: target.settingsPath, op: raw === undefined ? "create" : "update" });
@@ -151,7 +161,7 @@ export async function install(target: Target, config: Config, opts: InstallOptio
   }
 
   if (opts.dryRun) return ops;
-  await runSteps(steps, manifest, target.settingsPath, prior ?? { ...record, mainAgent: undefined, files: {}, settings: { keys: {} } });
+  await runSteps(steps, manifest, target.settingsPath, prior ?? { ...record, mainAgent: undefined, hooks: undefined, files: {}, settings: { keys: {} } });
   manifest.installs[target.settingsPath] = record;
   await saveManifest(manifest);
   return ops;

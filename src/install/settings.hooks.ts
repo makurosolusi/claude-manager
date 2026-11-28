@@ -2,12 +2,12 @@ import { CliError } from "../cli.error.ts";
 import { getKey, setKey, type Settings } from "./settings.merge.ts";
 
 /** Hook events the policy writes; per https://code.claude.com/docs/en/hooks Stop and UserPromptSubmit ignore matchers. */
-export type HookEvent = "PreToolUse" | "Stop" | "SessionStart" | "UserPromptSubmit";
+export type HookEvent = "PreToolUse" | "Stop" | "SessionStart" | "UserPromptSubmit" | "PreCompact" | "SessionEnd";
 
 /** One hook group (exec form when `args` is set); `matcher` omitted = fires on every occurrence of the event. */
 export interface HookGroup {
   matcher?: string;
-  hooks: { type: "command"; command: string; args?: string[]; timeout?: number }[];
+  hooks: { type: "command"; command: string; args?: string[]; timeout?: number; async?: boolean }[];
 }
 
 /** A hook group placed under an event other than (or besides) the main policy PreToolUse group. */

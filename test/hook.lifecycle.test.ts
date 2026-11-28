@@ -1,0 +1,209 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { handleLifecycle, isManagerSession, PRESERVE_INSTRUCTIONS, QUEUE_LINE_MAX_BYTES, type LifecycleEvent } from "../src/commands/hook.lifecycle.ts";
+import { INJECT_MAX_CHARS } from "../src/brain/brain.inject.ts";
+import { brainQueueFile } from "../src/brain/brain.paths.ts";
+import { readBrain, readMeta, writeBrain } from "../src/brain/brain.store.ts";
+import { emptyBrain, type BrainItem, type BrainSectionId } from "../src/brain/brain.types.ts";
+import { writeOwned } from "../src/host/host.owned.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { cwdKey } from "../src/policy/policy.scratch.ts";
+import { hookEnv, runHookProc } from "./hook.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+const SID = "11111111-2222-4333-8444-555555555555";
+const REPO = resolve(import.meta.dir, "..");
+const CLI = join(REPO, "src", "cli.ts");
+const project = () => realpathSync(mkdtempSync(join(tmpdir(), "cm-lc-proj-")));
+const input = (cwd: string, extra: Record<string, unknown> = {}) => ({
+  session_id: SID, transcript_path: `/p/.claude/projects/x/${SID}.jsonl`, cwd, agent_type: "manager", ...extra,
+});
+const run = (event: LifecycleEvent, i: Record<string, unknown>, env: Record<string, string | undefined> = {}, owned = {}, main?: string) =>
+  handleLifecycle(event, i, env, owned, main);
+const queued = () => {
+  try {
+    return readFileSync(brainQueueFile(), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw err;
+  }
+};
+const item = (n: number, text: string): BrainItem => ({ id: `b${n}`, text, src: "owner", at: "2026-11-28T00:00:00.000Z" });
+function seed(cwd: string, sections: Partial<Record<BrainSectionId, string[]>>) {
+  const brain = emptyBrain();
+  let n = 0;
+  for (const [id, texts] of Object.entries(sections)) brain.sections[id as BrainSectionId] = texts!.map((t) => item(++n, t));
+  const key = projectKeyOf(cwd);
+  writeBrain(key, brain, readBrain(key).etag);
+  return key;
+}
+
+describe("manager gate", () => {
+  test("non-manager sessions, subagents and summarizer runs print nothing and queue nothing", () => {
+    const cwd = project();
+    seed(cwd, { goal: ["Ship it"] });
+    const plain = input(cwd, { agent_type: "coder", source: "startup" });
+    for (const e of ["session-start", "pre-compact", "stop", "session-end"] as const) {
+      expect([e, run(e, plain)]).toEqual([e, ""]);
+      expect([e, run(e, input(cwd, { agent_id: "sub1", source: "startup" }))]).toEqual([e, ""]); // subagent, even with agent_type manager
+      expect([e, run(e, input(cwd, { source: "startup" }), { CLAUDE_MANAGER_BRAIN_RUN: "1", CLAUDE_MANAGER_HOST_SESSION: SID })]).toEqual([e, ""]);
+    }
+    expect(queued()).toEqual([]);
+    expect(readMeta(projectKeyOf(cwd)).injected).toBeUndefined();
+  });
+
+  test("manager = owned session, host env, agent_type manager or the --main agent", () => {
+    const base = { session_id: SID };
+    expect(isManagerSession({ ...base, agent_type: "boss" }, {}, {}, undefined)).toBe(false);
+    expect(isManagerSession({ ...base, agent_type: "boss" }, {}, {}, "boss")).toBe(true);
+    expect(isManagerSession({ ...base, agent_type: "manager" }, {}, {})).toBe(true);
+    expect(isManagerSession(base, {}, { [SID]: 1 })).toBe(true);
+    expect(isManagerSession(base, { CLAUDE_MANAGER_HOST_SESSION: SID }, {})).toBe(true);
+  });
+});
+
+describe("session-start", () => {
+  test("injects the summary as additionalContext and records meta.injected", () => {
+    const cwd = project();
+    const key = seed(cwd, { goal: ["Ship v0.6.1"], tasks: ["Write hooks"] });
+    const out = JSON.parse(run("session-start", input(cwd, { source: "startup" })));
+    expect(Object.keys(out)).toEqual(["hookSpecificOutput"]);
+    expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart");
+    expect(out.hookSpecificOutput.additionalContext).toContain("- Ship v0.6.1");
+    expect(out.hookSpecificOutput.additionalContext).toContain(`brain/${key}/brain.md`);
+    expect(readMeta(key).injected?.etag).toBe(readBrain(key).etag);
+  });
+
+  test("resume with an unchanged etag prints nothing; startup and a changed brain inject again", () => {
+    const cwd = project();
+    const key = seed(cwd, { goal: ["A"] });
+    expect(run("session-start", input(cwd, { source: "startup" }))).not.toBe("");
+    expect(run("session-start", input(cwd, { source: "resume" }))).toBe("");
+    expect(run("session-start", input(cwd, { source: "startup" }))).not.toBe("");
+    const view = readBrain(key);
+    view.sections.goal.push(item(9, "B"));
+    writeBrain(key, view, view.etag);
+    expect(run("session-start", input(cwd, { source: "resume" }))).toContain("- B");
+  });
+
+  test("an empty brain prints nothing and writes no meta", () => {
+    const cwd = project();
+    expect(run("session-start", input(cwd, { source: "startup" }))).toBe("");
+    expect(readMeta(projectKeyOf(cwd)).injected).toBeUndefined();
+  });
+
+  test("a big brain is capped at 6,000 characters", () => {
+    const cwd = project();
+    const long = (c: string) => Array.from({ length: 15 }, (_, i) => `${c}${i} ${"x".repeat(240)}`);
+    seed(cwd, { goal: long("g"), state: long("s"), tasks: long("t") });
+    const out = JSON.parse(run("session-start", input(cwd, { source: "startup" }))).hookSpecificOutput.additionalContext as string;
+    expect(out.length).toBeLessThanOrEqual(INJECT_MAX_CHARS);
+    expect(out.length).toBeGreaterThan(5000);
+  });
+});
+
+describe("queue lines", () => {
+  test("pre-compact queues a forced line and prints the preserve instructions", () => {
+    const cwd = project();
+    expect(run("pre-compact", input(cwd, { trigger: "auto" }))).toBe(PRESERVE_INSTRUCTIONS);
+    const [line, ...rest] = queued();
+    expect(rest).toEqual([]);
+    expect(line).toEqual({
+      ts: expect.stringMatching(/^\d{4}-\d\d-\d\dT/), key: projectKeyOf(cwd), session: SID,
+      transcript_path: `/p/.claude/projects/x/${SID}.jsonl`, trigger: "pre-compact", forced: true,
+    });
+    expect(Buffer.byteLength(readFileSync(brainQueueFile(), "utf8"))).toBeLessThan(QUEUE_LINE_MAX_BYTES);
+    expect(statSync(brainQueueFile()).mode & 0o777).toBe(0o600);
+  });
+
+  test("stop and session-end queue unforced lines for terminal sessions, appending", () => {
+    const cwd = project();
+    expect(run("stop", input(cwd))).toBe("");
+    expect(run("session-end", input(cwd))).toBe("");
+    const lines = queued();
+    expect(lines.map((l) => l.trigger)).toEqual(["stop", "session-end"]);
+    expect(lines.every((l) => l.forced === undefined)).toBe(true);
+  });
+
+  test("host-owned sessions don't queue on stop or session-end, but do on pre-compact", () => {
+    const cwd = project();
+    writeOwned({ [SID]: 123 });
+    const owned = { [SID]: 123 };
+    for (const e of ["stop", "session-end"] as const) run(e, input(cwd, { agent_type: "other" }), {}, owned);
+    run("stop", input(cwd), { CLAUDE_MANAGER_HOST_SESSION: SID });
+    expect(queued()).toEqual([]);
+    run("pre-compact", input(cwd), {}, owned);
+    expect(queued().map((l) => l.trigger)).toEqual(["pre-compact"]);
+  });
+
+  test("a line that would pass 512 bytes throws instead of being written", () => {
+    const cwd = project();
+    expect(() => run("stop", input(cwd, { transcript_path: `/${"a".repeat(600)}` }))).toThrow("512");
+    expect(queued()).toEqual([]);
+  });
+});
+
+describe("process", () => {
+  const spawn = async (args: string[], stdin: string, env: Record<string, string>) => {
+    const proc = Bun.spawn([process.execPath, CLI, "hook", ...args], { cwd: REPO, env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { stdout, stderr, code };
+  };
+
+  test("garbage input fails open: no stdout, one stderr line, exit 0", async () => {
+    const e = hookEnv();
+    try {
+      for (const ev of ["session-start", "pre-compact", "stop", "session-end"]) {
+        const r = await spawn([ev], "{not json", e.env);
+        expect([ev, r.stdout, r.code]).toEqual([ev, "", 0]);
+        expect(r.stderr.trim().split("\n")).toHaveLength(1);
+        expect(r.stderr).toContain("failed");
+        expect(r.stderr).not.toContain("not json");
+      }
+    } finally {
+      e.cleanup();
+    }
+  });
+
+  test("a manager Stop through the real entry queues one line and finishes in time", async () => {
+    const e = hookEnv();
+    try {
+      const stdin = JSON.stringify(input(e.project));
+      await spawn(["stop", "--main", "manager"], stdin, e.env); // warm
+      const times: number[] = [];
+      for (let i = 0; i < 15; i++) {
+        const t0 = performance.now();
+        const r = await spawn(["stop", "--main", "manager"], stdin, e.env);
+        times.push(performance.now() - t0);
+        expect(r).toEqual({ stdout: "", stderr: "", code: 0 });
+      }
+      times.sort((a, b) => a - b);
+      const p95 = times[Math.ceil(15 * 0.95) - 1]!;
+      console.log(`hook lifecycle perf (bun source): p95=${p95.toFixed(1)}ms over 15 runs (budget 50ms on the compiled binary)`);
+      // Source-run bun is slower than the compiled binary the budget is for; hook.perf asserts the same sanity bound.
+      expect(p95).toBeLessThanOrEqual(process.env.CM_PERF_STRICT === "1" ? 50 : 250);
+      expect(readFileSync(join(e.app, "brain", "queue.jsonl"), "utf8").split("\n").filter(Boolean)).toHaveLength(16);
+    } finally {
+      e.cleanup();
+    }
+  }, 60_000);
+
+  test("pre-tool-use passes CLAUDE_CODE_TMPDIR, so a session scratchpad under it is allowed", async () => {
+    const e = hookEnv();
+    try {
+      const tmp = join(e.root, "tmproot");
+      const dir = join(tmp, `claude-${process.getuid!()}`, cwdKey(e.project), SID, "scratchpad");
+      mkdirSync(dir, { recursive: true });
+      const stdin = JSON.stringify({ session_id: SID, agent_id: "a", agent_type: "nobody", tool_name: "Write", tool_input: { file_path: join(dir, "n.md") }, cwd: e.project });
+      const withTmp = await runHookProc([process.execPath, CLI], { ...e.env, CLAUDE_CODE_TMPDIR: tmp }, stdin);
+      expect(JSON.parse(withTmp.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
+      const without = await runHookProc([process.execPath, CLI], e.env, stdin);
+      expect(without.stdout).toBe("");
+    } finally {
+      e.cleanup();
+    }
+  });
+});

@@ -228,9 +228,10 @@ describe("sleepOn / sleepOff", () => {
     expect(settings.hooks.PreToolUse[0].matcher).toBe(HOOK_MATCHER);
     expect(settings.hooks.PreToolUse[1].matcher).toBe("^AskUserQuestion$");
     for (const event of ["Stop", "SessionStart", "UserPromptSubmit"]) {
-      expect(settings.hooks[event]).toHaveLength(1);
-      expect(settings.hooks[event][0].matcher).toBeUndefined();
-      expect(settings.hooks[event][0].hooks[0].args.slice(-2)).toEqual(["hook", "sleep"]);
+      // install also adds a brain lifecycle group under Stop and SessionStart (different args), so pick the sleep one.
+      const sleep = settings.hooks[event].filter((g: any) => g.hooks[0].args.slice(-2).join(" ") === "hook sleep");
+      expect(sleep).toHaveLength(1);
+      expect(sleep[0].matcher).toBeUndefined();
     }
     const adds = preview.changes.filter((c) => c.op === "add").map((c) => c.list);
     expect(adds.sort()).toEqual(["hooks.PreToolUse", "hooks.SessionStart", "hooks.Stop", "hooks.UserPromptSubmit"]);
@@ -271,7 +272,7 @@ describe("sleepOn / sleepOff", () => {
     writeFileSync(settingsFile(), JSON.stringify(mine, null, 2));
     const before = await enforced();
     await sleepOn({ projectDir: dir }, NO_MANAGED);
-    expect(json(settingsFile()).hooks.Stop).toHaveLength(2);
+    expect(json(settingsFile()).hooks.Stop).toHaveLength(3); // the user's, install's brain lifecycle group, the sleep group
     await sleepOff(NO_MANAGED);
     expect(read(settingsFile())).toBe(before);
   });
