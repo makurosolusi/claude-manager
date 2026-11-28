@@ -6,41 +6,81 @@ import type { HostArgs } from "../src/host/host.types.ts";
 import { RESUME_BRIEF_MAX, canResume, resumeTurn, workersHandlers, type LiveWorkers } from "../src/host/workers.control.ts";
 import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
+import type { WorkersFile } from "../src/host/workers.unsafe.ts";
 
 // workers.control against a real WorkerRegistry and a fake child: parallel stops, the batched fallback, audit on throw.
 
 const MID = "11111111-2222-4333-8444-555555555555"; // test-only
 
-function setup(o: { ids?: string[]; stopTask?: (id: string) => Promise<unknown>; send?: (t: string) => Promise<void>; note?: (t: string) => Promise<void> } = {}) {
-  const workers = new WorkerRegistry({ managerId: MID, now: Date.now, writeUnsafe: () => undefined, transcriptOf: () => null });
+interface SetupOpts {
+  ids?: string[];
+  stopTask?: (id: string) => Promise<unknown>;
+  send?: (t: string) => Promise<void>;
+  note?: (t: string) => Promise<void>;
+  writeUnsafe?: (id: string, f: WorkersFile | null) => void;
+}
+
+function setup(o: SetupOpts = {}) {
+  const workers = new WorkerRegistry({ managerId: MID, now: Date.now, writeUnsafe: o.writeUnsafe ?? (() => undefined), transcriptOf: () => null });
   for (const id of o.ids ?? ["a1"]) {
     workers.onEvent({ type: "message", msgId: "m", text: "", toolUses: [{ id: `t_${id}`, name: "Agent", input: { subagent_type: "coder", prompt: "p", run_in_background: true } }] });
     workers.onEvent({ type: "tool_result", toolUseId: `t_${id}`, isError: false, preview: `async_launched agentId: ${id}` } as UiEvent);
   }
   const sent: string[] = [];
   const audits: ApprovalAuditLine[] = [];
+  const s = { workers, sent, audits, stopTask: o.stopTask ?? (async () => "ack") };
   const live: LiveWorkers = {
     workers,
-    stopTask: o.stopTask ?? (async () => "ack"),
+    stopTask: (id) => s.stopTask(id),
     send: o.send ?? (async (t) => void sent.push(t)),
     note: o.note ?? (async (t) => void sent.push(t)),
   };
   const h = workersHandlers({ live: () => live, list: () => workers.list(), audit: (l) => (audits.push(l), null), log: () => undefined });
   const control = (a: Omit<HostArgs<"workers.control">, "managerId" | "by">) => h["workers.control"]({ managerId: MID, by: "loopback", ...a }, {} as HandlerContext);
-  return { workers, sent, audits, control };
+  return Object.assign(s, { control });
 }
 
 const rejectStop = async (id: string) => { throw new Error(`chat: stop_task ${id} failed: no ack`); };
+/** The real CLI: the ack, then the task's stopped event about 1 ms later (spike W-F2), read in the same stdout chunk. */
+const ackThenStopped = (s: { workers: WorkerRegistry }) => async (id: string) => {
+  s.workers.onEvent({ type: "task", phase: "notification", taskId: id, agentId: id, status: "stopped" });
+  return "ack";
+};
 
 describe("workers.control stop", () => {
   test("stop-all asks stop_task for every worker in parallel", async () => {
-    const delays: Record<string, number> = { a1: 120, a2: 120, a3: 120 };
-    const s = setup({ ids: ["a1", "a2", "a3"], stopTask: async (id) => (await Bun.sleep(delays[id]!), "ack") });
+    const s = setup({ ids: ["a1", "a2", "a3"], stopTask: async () => (await Bun.sleep(120), "ack") });
     const t0 = performance.now();
     const { results } = await s.control({ all: true, action: "stop" });
     const took = performance.now() - t0;
-    expect(results.map((r) => r.outcome)).toEqual(["stopped", "stopped", "stopped"]);
+    expect(results.map((r) => r.outcome)).toEqual(["stopping", "stopping", "stopping"]);
     expect(took).toBeLessThan(360 - 60); // the sum is 360 ms; one round is ~120 ms
+  });
+
+  test("an ack does not confirm: stopping and drained; the task's stopped event confirms", async () => {
+    const files: unknown[] = [];
+    const s = setup({ writeUnsafe: (_id, f) => void files.push(f) });
+    expect((await s.control({ taskId: "a1", action: "pause" })).results).toEqual([{ taskId: "a1", outcome: "stopping" }]);
+    expect(s.workers.find("a1")).toMatchObject({ status: "stopping", by: "owner" });
+    expect(files).toEqual([{ unsafe: [], drain: [{ id: "a1", why: "pause" }] }]);
+    expect(s.sent).toEqual(["[claude-manager] The owner paused worker coder (a1). Don't restart it."]);
+    s.workers.onEvent({ type: "task", phase: "notification", taskId: "a1", agentId: "a1", status: "stopped" });
+    expect(s.workers.find("a1")).toMatchObject({ status: "paused", by: "owner" });
+    expect(files.at(-1)).toEqual({ unsafe: [] });
+  });
+
+  test("a stopped event that lands before the step reports is the outcome", async () => {
+    const s = setup({ ids: ["a1", "a2"] });
+    s.stopTask = ackThenStopped(s);
+    const { results } = await s.control({ all: true, action: "stop" });
+    expect(results).toEqual([{ taskId: "a1", outcome: "stopped" }, { taskId: "a2", outcome: "stopped" }]);
+  });
+
+  test("terminal mode: a draining stop stays stopping via hook and sends no turn", async () => {
+    const s = setup({ stopTask: async () => "draining" });
+    expect((await s.control({ taskId: "a1", action: "stop" })).results).toEqual([{ taskId: "a1", outcome: "stopping", reason: "via hook" }]);
+    expect(s.sent).toEqual([]);
+    expect(s.workers.find("a1")?.status).toBe("stopping");
   });
 
   test("several fallbacks send ONE TaskStop turn and stay stopping until confirmed", async () => {
@@ -75,6 +115,7 @@ describe("workers.control audit", () => {
 
   test("all mode: one failure doesn't stop the rest; every attempt is audited", async () => {
     const s = setup({ ids: ["a1", "a2", "a3"], note: async (t) => { if (t.includes("(a2)")) throw new TypeError("boom"); } });
+    s.stopTask = ackThenStopped(s);
     const { results } = await s.control({ all: true, action: "pause" });
     expect(results).toEqual([
       { taskId: "a1", outcome: "paused" }, { taskId: "a2", outcome: "error", reason: "TypeError" }, { taskId: "a3", outcome: "paused" },
@@ -111,5 +152,25 @@ describe("resume", () => {
     expect(turn.split("[claude-manager]").length).toBe(2); // only our own leading prefix
     expect(turn.split("<<<END ORIGINAL BRIEF>>>").length).toBe(2);
     expect(resumeTurn(view(), { type: "coder", description: "", prompt: "short" })).not.toContain("truncated");
+  });
+
+  test("with an agent id, resume is a SendMessage turn to it (same context); without one, a new Agent", () => {
+    const brief = { type: "coder", description: "", prompt: "build it" };
+    const send = resumeTurn(view(), brief);
+    expect(send.startsWith("[claude-manager] Owner: SendMessage to a1 to continue: ")).toBe(true);
+    expect(send).toContain("<<<ORIGINAL BRIEF>>>\nbuild it\n<<<END ORIGINAL BRIEF>>>");
+    expect(send).not.toContain("new background Agent");
+    const fresh = resumeTurn(view({ agentId: null, taskId: "toolu_1" }), brief);
+    expect(fresh).toContain('Owner: resume worker coder (toolu_1). Start a new background Agent of type "coder"');
+    expect(fresh).toContain("read /t/agent-a1.jsonl and check files");
+  });
+
+  test("resume through control sends the SendMessage turn and marks it running", async () => {
+    const s = setup();
+    s.stopTask = ackThenStopped(s);
+    await s.control({ taskId: "a1", action: "pause" });
+    expect((await s.control({ taskId: "a1", action: "resume" })).results).toEqual([{ taskId: "a1", outcome: "resumed" }]);
+    expect(s.sent.at(-1)).toStartWith("[claude-manager] Owner: SendMessage to a1 to continue: ");
+    expect(s.workers.find("a1")).toMatchObject({ status: "running", by: "owner" });
   });
 });

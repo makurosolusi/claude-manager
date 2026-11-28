@@ -88,7 +88,7 @@ describe("reap with background workers", () => {
     expect((await s.resume()).results).toEqual([{ taskId: "task-9", outcome: "resumed" }]);
     expect(s.reg.status(s.m.id).manager.pid).not.toBeNull();
     expect(s.turns).toHaveLength(2);
-    expect(s.turns[1]).toContain('Owner: resume worker coder (task-9). Start a new background Agent of type "coder"');
+    expect(s.turns[1]).toStartWith("[claude-manager] Owner: SendMessage to a1 to continue: tell worker coder (task-9)");
     expect(s.reg.workerList(s.m.id)).toMatchObject([{ taskId: "task-9", status: "running", by: "owner" }]);
   });
 
