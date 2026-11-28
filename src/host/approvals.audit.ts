@@ -15,7 +15,7 @@ const SAFE_RE = /^[A-Za-z0-9_.:=-]+$/;
 export type AuditDecision =
   | "allow" | "deny" | "timeout" | "away" | "host-error" | "approve" | "temporary"
   /** `kind: "worker"` lines: the outcome of an owner's worker control. */
-  | "stopped" | "paused" | "resumed" | "refused" | "error";
+  | "stopped" | "stopping" | "paused" | "resumed" | "refused" | "error";
 
 export interface ApprovalAuditLine {
   ts: string;

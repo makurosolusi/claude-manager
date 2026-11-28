@@ -46,7 +46,7 @@ describe("workers.control stop", () => {
   test("several fallbacks send ONE TaskStop turn and stay stopping until confirmed", async () => {
     const s = setup({ ids: ["a1", "a2", "a3"], stopTask: rejectStop });
     const { results } = await s.control({ all: true, action: "stop" });
-    expect(results).toEqual(["a1", "a2", "a3"].map((taskId) => ({ taskId, outcome: "stopped", reason: "via manager" })));
+    expect(results).toEqual(["a1", "a2", "a3"].map((taskId) => ({ taskId, outcome: "stopping", reason: "via manager" })));
     expect(s.sent).toEqual(["[claude-manager] Owner: run TaskStop on a1, a2, a3 now and don't restart them."]);
     expect(s.workers.list().map((w) => w.status)).toEqual(["stopping", "stopping", "stopping"]);
     s.workers.onEvent({ type: "task", phase: "notification", taskId: "a2", agentId: "a2", status: "stopped" });
@@ -58,7 +58,7 @@ describe("workers.control stop", () => {
     const s = setup({ ids: ["a1"], stopTask: rejectStop });
     await s.control({ taskId: "a1", action: "stop" });
     expect(s.workers.find("a1")?.status).toBe("stopping");
-    expect((await s.control({ all: true, action: "stop" })).results).toEqual([{ taskId: "a1", outcome: "stopped", reason: "via manager" }]);
+    expect((await s.control({ all: true, action: "stop" })).results).toEqual([{ taskId: "a1", outcome: "stopping", reason: "via manager" }]);
     expect(s.sent).toEqual(Array(2).fill("[claude-manager] Owner: run TaskStop a1 now and don't restart it."));
     await expect(s.control({ taskId: "a1", action: "pause" })).rejects.toMatchObject({ reason: "conflict" });
   });

@@ -40,7 +40,7 @@ function parse(raw: string | Buffer): ClientFrame | null {
   }
 }
 
-/** The WebSocket hub: `upgrade` for the fetch handler, `websocket` for Bun.serve, `clients()` for the host tick. */
+/** The WebSocket hub: `upgrade` for the fetch handler, `websocket` for Bun.serve, `clients()` for the connected socket count. */
 export function createManagersHub(session: WriteSession, port: number, opts: HubOptions = {}) {
   const helloTimeoutMs = opts.helloTimeoutMs ?? HELLO_TIMEOUT_MS;
   const feeds = createFeeds(opts);

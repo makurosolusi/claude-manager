@@ -167,7 +167,7 @@ export type WorkerAction = "stop" | "pause" | "resume";
  */
 export interface WorkerControlResult {
   taskId: string;
-  outcome: "stopped" | "paused" | "resumed" | "refused" | "error";
+  outcome: "stopped" | "paused" | "stopping" | "resumed" | "refused" | "error";
   reason?: string;
 }
 

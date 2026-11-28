@@ -17,7 +17,11 @@ export const WORKERS_KEEP_FINISHED = 50;
 /** Resumable workers (stopped or paused by the owner or the host, not resumed yet) a new child takes over; newest kept. */
 export const WORKERS_CARRY_MAX = 20;
 
-const AGENT_TOOLS = new Set(["Agent", "Task"]);
+/** A `stopping` worker not confirmed after this long gets one more stop_task; after another interval it goes back to `running`. */
+export const STOPPING_TIMEOUT_MS = 2 * 60 * 1000;
+export const STOP_NOT_CONFIRMED = "stop not confirmed by the manager";
+
+const AGENT_TOOLS =new Set(["Agent", "Task"]);
 const AGENT_ID_TEXT = /agentId:\s*([\w-]+)/;
 const SAFE_ID = /^[\w-]+$/;
 const FINAL = new Set<WorkerStatus>(["stopped", "completed", "failed"]);
@@ -76,6 +80,8 @@ interface Rec {
   stopTo: "stopped" | "paused" | null;
   /** The host sent its resume turn: a later stop of it is not offered again in the next child. */
   resumed: boolean;
+  /** Why the host put it back to `running` (an unconfirmed stop); cleared by the next control or end. */
+  lastNote: string | null;
 }
 
 const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
@@ -87,6 +93,13 @@ export interface WorkerRegistryOptions {
   writeUnsafe?: (managerId: string, ids: string[] | null) => void;
   /** Replaces `findTranscript` for the manager's transcript (tests). */
   transcriptOf?: (sessionId: string) => string | null;
+  /** Asks the manager's child to stop a task again (`ChatProcess.stopTask`); rejects when it can't. Default: no retry. */
+  retryStop?: (taskId: string) => Promise<unknown>;
+  /** Timer functions for the `stopping` timeout (tests); default `setTimeout`/`clearTimeout`. */
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  /** Where a failed retry is logged; default silent. */
+  log?: (line: string) => void;
 }
 
 /** One per manager. Feed it every chat event of that manager with `onEvent`. */
@@ -95,12 +108,17 @@ export class WorkerRegistry {
   /** The manager's TaskStop calls on `stopping` workers, by tool_use id. */
   private readonly stopCalls = new Map<string, Rec>();
   private readonly o: Required<WorkerRegistryOptions>;
+  /** The pending `stopping` timeout of each worker, by tool_use id. */
+  private readonly timers = new Map<string, unknown>();
   private written = "";
   private sessionDir: string | null = null;
 
   constructor(o: WorkerRegistryOptions) {
     if (!SAFE_ID.test(o.managerId)) throw new Error(`workers: invalid manager id ${JSON.stringify(o.managerId)}`);
-    this.o = { writeUnsafe: writeUnsafeFile, transcriptOf: findTranscript, ...o };
+    this.o = {
+      writeUnsafe: writeUnsafeFile, transcriptOf: findTranscript, retryStop: async () => { throw new Error("no child to retry the stop on"); },
+      log: () => {}, setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>), ...o,
+    };
   }
 
   onEvent(ev: UiEvent): void {
@@ -166,8 +184,10 @@ export class WorkerRegistry {
   markControlled(taskId: string, status: "paused" | "stopped" | "running" | "stopping", by: "manager" | "owner", stopTo: "stopped" | "paused" = "stopped"): boolean {
     const r = this.lookup(taskId);
     if (!r) return false;
-    Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, resumed: r.resumed || status === "running" });
+    Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, resumed: r.resumed || status === "running", lastNote: null });
     if (status === "stopped") r.openBash = null;
+    this.disarm(r);
+    if (status === "stopping") this.arm(r, false);
     this.sync(`marking ${taskId} ${status}`);
     return true;
   }
@@ -204,8 +224,10 @@ export class WorkerRegistry {
     for (const r of keep) this.recs.set(r.toolUseId, { ...r, openBash: null });
   }
 
-  /** Removes the unsafe file. */
+  /** Clears the `stopping` timers and removes the unsafe file. */
   dispose(): void {
+    for (const h of this.timers.values()) this.o.clearTimer(h);
+    this.timers.clear();
     this.o.writeUnsafe(this.o.managerId, null);
     this.written = "";
   }
@@ -217,7 +239,7 @@ export class WorkerRegistry {
       toolUseId: t.id, taskId: null, agentId: null, type: s(input.subagent_type, "general-purpose"),
       description: s(input.description, ""), prompt: s(input.prompt, ""), background: input.run_in_background === true,
       status: "running", by: null, startedAt: new Date(this.o.now()).toISOString(), lastTool: null, openBash: null,
-      confirmed: false, activeAt: this.o.now(), stopTo: null, resumed: false,
+      confirmed: false, activeAt: this.o.now(), stopTo: null, resumed: false, lastNote: null,
     });
     const finished = [...this.recs.values()].filter((r) => FINAL.has(r.status));
     for (const r of finished.slice(0, Math.max(0, finished.length - WORKERS_KEEP_FINISHED))) this.recs.delete(r.toolUseId);
@@ -226,8 +248,34 @@ export class WorkerRegistry {
   /** A CLI-reported end; never overrides an end already recorded (the host's stop wins over the CLI's late report). */
   private finish(r: Rec, status: WorkerStatus): boolean {
     if (FINAL.has(r.status)) return false;
-    Object.assign(r, { status, openBash: null, stopTo: null });
+    Object.assign(r, { status, openBash: null, stopTo: null, lastNote: null });
+    this.disarm(r);
     return true;
+  }
+
+  private disarm(r: Rec): void {
+    const h = this.timers.get(r.toolUseId);
+    if (h !== undefined) this.o.clearTimer(h);
+    this.timers.delete(r.toolUseId);
+  }
+
+  /**
+   * Waits `STOPPING_TIMEOUT_MS` for a `stopping` worker's confirmation. First expiry: stop_task once more (an ack ends it as
+   * stopped). Second expiry: back to `running` with a note, so the owner can press Stop again.
+   */
+  private arm(r: Rec, retried: boolean): void {
+    this.timers.set(r.toolUseId, this.o.setTimer(() => {
+      this.timers.delete(r.toolUseId);
+      if (r.status !== "stopping") return;
+      if (retried) {
+        Object.assign(r, { status: "running", stopTo: null, lastNote: STOP_NOT_CONFIRMED });
+        return this.sync("an unconfirmed stop");
+      }
+      this.arm(r, true);
+      this.o.retryStop(idOf(r)).then(() => {
+        if (r.status === "stopping" && this.finish(r, r.stopTo ?? "stopped")) this.sync("a retried stop");
+      }, (err: unknown) => this.o.log(`worker ${idOf(r)}: stop retry failed, waiting for the next timeout: ${msg(err)}`));
+    }, STOPPING_TIMEOUT_MS));
   }
 
   private lookup(id: string): Rec | null {
@@ -240,6 +288,7 @@ export class WorkerRegistry {
       taskId: idOf(r), agentId: r.agentId, type: r.type, description: r.description,
       status: r.status, by: r.by, startedAt: r.startedAt, lastTool: r.lastTool,
       unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath: this.transcriptPath(r.agentId),
+      ...(r.lastNote ? { lastNote: r.lastNote } : {}),
     };
   }
 

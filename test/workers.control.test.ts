@@ -123,7 +123,7 @@ describe("workers.control", () => {
   test("an error ack falls back to a TaskStop turn for the manager", async () => {
     const s = await setup(fixture(), async () => { throw new Error("chat: stop_task a1 failed: unknown task"); });
     await turnEnded(s);
-    expect(await s.control({ taskId: "a1", action: "stop" })).toEqual({ results: [{ taskId: "a1", outcome: "stopped", reason: "via manager" }] });
+    expect(await s.control({ taskId: "a1", action: "stop" })).toEqual({ results: [{ taskId: "a1", outcome: "stopping", reason: "via manager" }] });
     expect(s.sent).toEqual(["delegate", "[claude-manager] Owner: run TaskStop a1 now and don't restart it."]);
   });
 

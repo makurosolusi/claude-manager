@@ -1,7 +1,7 @@
 import type { WorkerView } from "../../host/workers.types.ts";
 import { call } from "./managers.client.ts";
 
-export type WorkerOutcome = "stopped" | "paused" | "resumed" | "refused" | "error";
+export type WorkerOutcome = "stopped" | "paused" | "stopping" | "resumed" | "refused" | "error";
 export interface WorkerResult { taskId: string; outcome: WorkerOutcome; reason?: string }
 export type WorkerVerb = "stop" | "pause" | "resume";
 

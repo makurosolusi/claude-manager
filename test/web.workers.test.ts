@@ -76,7 +76,9 @@ describe("worker rows", () => {
     expect(isBad({ taskId: "t1", outcome: "error" })).toBe(true);
     expect(isBad({ taskId: "t1", outcome: "stopped" })).toBe(false);
     const r = (taskId: string, outcome: WorkerOutcome) => ({ taskId, outcome });
-    expect(stopAllText([r("a", "stopped"), r("b", "stopped"), r("c", "error")])).toBe("Stopped 2, refused 0, failed 1");
+    expect(stopAllText([r("a", "stopped"), r("b", "stopped"), r("c", "error")])).toBe("Stopped 2, stopping 0, refused 0, failed 1");
+    expect(stopAllText([r("a", "stopped"), r("b", "stopped"), r("c", "stopping")])).toBe("Stopped 2, stopping 1, refused 0, failed 0");
+    expect(isBad({ taskId: "t1", outcome: "stopping" })).toBe(false);
   });
 });
 

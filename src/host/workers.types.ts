@@ -20,6 +20,8 @@ export interface WorkerView {
   /** Its latest unanswered Bash call touches git, is owner-only or controls the host. */
   unsafe: boolean;
   transcriptPath: string | null;
+  /** Set when the host put a `stopping` worker back to `running` because the stop was never confirmed. */
+  lastNote?: string;
 }
 
 /** What a stopped worker was asked to do, for a re-launch. Host-only: the prompt never fans out to clients. */

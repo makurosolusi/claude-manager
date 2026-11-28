@@ -133,7 +133,12 @@ export abstract class RegistryCore {
 
   /** An empty worker registry for manager `id`. */
   protected newWorkers(id: string): WorkerRegistry {
-    return new WorkerRegistry({ managerId: id, now: () => this.now().getTime(), ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
+    const retryStop = async (taskId: string) => {
+      const live = this.live.get(id);
+      if (!live) throw new Error(`manager ${id} has no child to stop ${taskId} on`);
+      return live.child.stopTask(taskId);
+    };
+    return new WorkerRegistry({ managerId: id, now: () => this.now().getTime(), retryStop, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
   }
 
   /** Writes one user turn; the first one to a new child goes through `firstTurn` (brain injection). */

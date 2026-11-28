@@ -26,15 +26,15 @@ let noted = false;
 
 /**
  * Sync-loop step for managers (PLAN/10 §4.1): keeps the host running, then runs the policy watcher through it. Only when
- * the host is in use (managers in its state, a WebSocket client connected, or brain checkpoints queued by hooks): a user
- * who never touches managers never gets a host spawned. A host the owner stopped stays stopped. Skipped read-only
+ * the host is in use (managers in its state, or brain checkpoints queued by hooks): a user who never touches managers,
+ * or who only opens the dashboard (the nav badge socket is a client too), never gets a host spawned. A host the owner stopped stays stopped. Skipped read-only
  * (§15 item 11). Never throws; trouble comes back as one sync warning.
  */
-export async function managersTick(db: Database, readOnly: boolean, clients: number, now = new Date(), deps: Partial<ManagersTickDeps> = {}): Promise<string | null> {
+export async function managersTick(db: Database, readOnly: boolean, now = new Date(), deps: Partial<ManagersTickDeps> = {}): Promise<string | null> {
   const d = { ...DEFAULTS, ...deps };
   if (readOnly) return null;
   try {
-    if (clients === 0 && d.managerCount() === 0 && !d.brainQueued()) return null;
+    if (d.managerCount() === 0 && !d.brainQueued()) return null;
     const r = await d.ensure({ allowStart: true, explicit: false });
     if (r.stoppedByOwner) {
       if (!noted) console.log("dashboard: managers host stopped by owner; start it from the Managers page or `claude-manager host start`");

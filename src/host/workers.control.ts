@@ -108,7 +108,7 @@ async function stopSteps(live: LiveWorkers, ws: WorkerView[], action: WorkerActi
       const sent = await batch;
       if (sent) throw sent.err;
       live.workers.markControlled(taskId, "stopping", "owner", status);
-      return { taskId, outcome: status, reason: "via manager" };
+      return { taskId, outcome: "stopping", reason: "via manager" };
     }
     live.workers.markControlled(taskId, status, "owner");
     await live.note(`${PREFIX} The owner ${status} worker ${w.type} (${taskId}). Don't restart it.`);

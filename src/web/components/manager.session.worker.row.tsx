@@ -21,10 +21,10 @@ export function resultText(r: WorkerResult): string {
   return r.outcome[0]!.toUpperCase() + r.outcome.slice(1);
 }
 
-/** Stop-all summary, e.g. "Stopped 2, refused 0, failed 1". */
+/** Stop-all summary, e.g. "Stopped 2, stopping 1, refused 0, failed 1". */
 export function stopAllText(r: WorkerResult[]): string {
   const n = (o: WorkerResult["outcome"]) => r.filter((x) => x.outcome === o).length;
-  return `Stopped ${n("stopped")}, refused ${n("refused")}, failed ${n("error")}`;
+  return `Stopped ${n("stopped")}, stopping ${n("stopping")}, refused ${n("refused")}, failed ${n("error")}`;
 }
 
 export interface RowProps {
@@ -66,6 +66,7 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct }: RowProps) 
           {live && w.unsafe && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(true)} className={BTN}>Force stop</Button>}
         </span>
       )}
+      {w.lastNote && !note && <span className="text-xs break-words text-tone-warning-fg">{w.lastNote}</span>}
       {note && <span role="status" className={note.bad ? "text-xs break-words text-tone-danger-fg" : "text-xs break-words text-muted-foreground"}>{note.text}</span>}
       {confirm && (
         <ConfirmDialog

@@ -78,7 +78,7 @@ Options:
         db.close();
         throw err;
       });
-    const timer = startSyncLoop(db, state, readOnly, hub.clients);
+    const timer = startSyncLoop(db, state, readOnly);
     const reaper = startOrphansLoop(state, readOnly);
     registerDashboard(server.port ?? port);
     process.once("exit", () => unregisterDashboard());

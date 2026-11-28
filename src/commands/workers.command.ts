@@ -17,7 +17,7 @@ List the workers a manager launched, or stop, pause or resume one (or stop them 
 const ACTIONS = ["stop", "pause", "resume"] as const;
 type Action = (typeof ACTIONS)[number];
 const BY = "cli";
-const FAILED = ["refused", "error"]; // outcomes that exit 1; the others are stopped, paused and resumed (an error carries the error name as its reason)
+const FAILED = ["refused", "error"]; // outcomes that exit 1; the others (stopped, stopping, paused, resumed) are not failures (an error carries the error name as its reason)
 const COLUMNS = ["TYPE", "STATUS", "UNSAFE", "LASTTOOL", "TASK"];
 
 type WorkerView = { taskId: string; type: string; status: string; unsafe: boolean; lastTool?: string | null };
