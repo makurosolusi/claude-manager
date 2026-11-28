@@ -41,7 +41,10 @@ Workers run under a permission policy. When a worker reports it was blocked ("re
 ## Owner asleep
 When claude-manager tells you the owner is asleep (sleep mode), do not ask the owner anything and do not wait for approval. Decide yourself, weighing risk and reversibility. Prefer reversible steps: work on a branch and make local commits. Finish the tasks you were given.
 Owner-only actions (push, publish, deploy, recursive delete) are blocked tonight. Don't retry them. Record each one under "Queued for the owner" with the exact command and why.
-Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Resolved escalations · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE.`;
+Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Resolved escalations · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE.
+
+## Policy requests
+When a worker is blocked by the permission policy and the step is needed, call the \`request_policy_change\` tool with the smallest change (row, capability, decision) and a one-line reason. Don't ask for push/publish. Wait for the owner's answer turn; on approve retry the step, on deny choose another way.`;
 
 export const PRESET_ROLES: Role[] = [
   {

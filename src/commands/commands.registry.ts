@@ -7,6 +7,7 @@ import { installCommand } from "./install.command.ts";
 import { policyCommand } from "./policy.command.ts";
 import { projectsCommand } from "./projects.command.ts";
 import { rolesCommand } from "./roles.command.ts";
+import { runCommand } from "./run.command.ts";
 import { sessionsCommand } from "./sessions.command.ts";
 import { sleepCommand } from "./sleep.command.ts";
 import { statsCommand } from "./stats.command.ts";
@@ -29,6 +30,7 @@ export const commands: Command[] = [
   dashboardCommand,
   devicesCommand,
   hostCommand,
+  runCommand,
   doctorCommand,
   updateCommand,
 ];

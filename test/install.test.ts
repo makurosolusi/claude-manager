@@ -38,6 +38,9 @@ describe("install / uninstall", () => {
     const body = readFileSync(path, "utf8");
     expect(body).toContain("## Owner asleep");
     expect(body).toContain("SLEEP-REPORT: DONE");
+    expect(body).toContain("## Policy requests");
+    expect(body).toContain("`request_policy_change`");
+    expect(body.indexOf("## Policy requests")).toBeGreaterThan(body.indexOf("SLEEP-REPORT: DONE"));
     const rec = Object.values((await loadManifest()).installs)[0]!;
     expect(rec.files[path]!.sha256).toBe(sha256(body));
   });

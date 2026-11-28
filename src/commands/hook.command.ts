@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, writeSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
+import { isHostOwnedElsewhere } from "../host/host.owned.ts";
 import { policyAuditFilePath, policySnapshotPath } from "../policy/policy.paths.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
@@ -12,7 +13,7 @@ const AUDIT_FILE_MODE = 0o600;
 const FIELD_MAX = 64; // keeps every audit line far below PIPE_BUF so one write() is atomic
 const SAFE_RE = /^[A-Za-z0-9_.:-]+$/;
 
-type Stage = "stdin" | "parse" | "snapshot" | "decide";
+type Stage = "stdin" | "parse" | "owned" | "snapshot" | "decide";
 
 /** The only fields ever written to the audit file: never tool input, paths, commands, cwd or prompts. */
 export interface AuditLine {
@@ -94,6 +95,16 @@ function render(r: PolicyResult): string {
   });
 }
 
+/** Double-writer guard (PLAN/10 §6.3): a host-owned session resumed from a terminal gets every tool denied. */
+function hostOwnedResult(input: HookInput): PolicyResult | null {
+  if (typeof input.session_id !== "string" || !isHostOwnedElsewhere(input.session_id, process.env)) return null;
+  const id = safe(input.session_id) ?? "<id>";
+  return {
+    decision: "deny", row: "unknown", cap: null, rule: "host-owned",
+    reason: `This session is owned by the claude-manager host (dashboard/phone). Continue it there, or run claude-manager run --attach ${id}.`,
+  };
+}
+
 /**
  * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0 (fail-open, spec §11.5):
  * any error yields empty output plus an `error` audit line, so Claude Code falls back to its normal permission flow.
@@ -109,10 +120,14 @@ export async function runPreToolUse(): Promise<number> {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     input = parsed as HookInput;
-    stage = "snapshot";
-    const snapshot = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
-    stage = "decide";
-    const result = decide(input, snapshot, nodePolicyFs, { CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME });
+    stage = "owned";
+    let result = hostOwnedResult(input);
+    if (!result) {
+      stage = "snapshot";
+      const snapshot = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
+      stage = "decide";
+      result = decide(input, snapshot, nodePolicyFs, { CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME });
+    }
     out = render(result);
     if (result.decision !== "default") audit = auditLine(input, result);
   } catch (err) {
