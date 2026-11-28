@@ -46,8 +46,13 @@ export async function call<T>(method: Method, path: string, body?: unknown): Pro
     err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   }
   if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host", err?.hostStoppedByOwner === true);
-  return (await res.json()) as T;
+  const data = (await res.json()) as T;
+  // A GET answers 200 `{ hostDown: true, ... }` while the host is down; surface it as the same startHost error the 503 gave.
+  if (isHostDownBody(data)) throw new ManagersApiError(method, path, 503, data.error ?? "host is down", true, data.hostStoppedByOwner === true);
+  return data;
 }
+
+const isHostDownBody = (v: unknown): v is ErrBody => typeof v === "object" && v !== null && (v as { hostDown?: unknown }).hostDown === true;
 
 const enc = encodeURIComponent;
 

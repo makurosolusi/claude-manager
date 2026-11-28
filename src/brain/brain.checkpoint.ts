@@ -4,9 +4,10 @@ import { MANAGERS_DEFAULTS, type ManagersSettings } from "../config/config.manag
 import { applyOps } from "./brain.ops.ts";
 import * as realStore from "./brain.store.ts";
 import { BRAIN_STALE_CODE } from "./brain.store.ts";
+import type { AppliedEvent, CheckpointDeps, CheckpointStatus, EnqueueInput, EnqueueResult } from "./brain.checkpoint.types.ts";
 import type { BrainHistoryLine, BrainItemSrc, BrainMeta, BrainOp, BrainView } from "./brain.types.ts";
 
-export type CheckpointTrigger = "turn_end" | "context" | "exit" | "compact" | "stop" | "session_end" | "manual";
+export type { AppliedEvent, CheckpointDeps, CheckpointStatus, CheckpointTrigger, DeltaResult, EnqueueInput, EnqueueResult } from "./brain.checkpoint.types.ts";
 
 /** Forced triggers of the same kind for one session within this window are one checkpoint. */
 export const COALESCE_WINDOW_MS = 30_000;
@@ -16,57 +17,6 @@ const MS_PER_MIN = 60_000;
 const DELTA_MAX_BYTES = 24 * 1024;
 const SESSION_TAG_CHARS = 8;
 const DEFAULT_CLAUDE_BIN = "claude";
-
-/** What this file needs of summarize-07's modules, injected so they can be faked. */
-export interface DeltaResult {
-  text: string;
-  nextOffset: number;
-  changed: boolean;
-  lastAssistantText: string | null;
-}
-export interface CheckpointDeps {
-  summarize: (args: { brain: BrainView; delta: string; model: string; claudeBin: string; timeoutMs?: number }) => Promise<{ ops: BrainOp[]; costUsd: number; model: string }>;
-  readDelta: (path: string, offset: number, opts: { maxBytes: number; showUserText?: boolean }) => DeltaResult;
-  parseBrainUpdate: (text: string) => BrainOp[] | null;
-  store?: Pick<typeof realStore, "readBrain" | "writeBrain" | "appendHistory" | "readMeta" | "writeMeta">;
-  /** Epoch ms. */
-  now?: () => number;
-  setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (handle: unknown) => void;
-  settings?: Pick<ManagersSettings, "brainCheckpointMinIntervalMin">;
-  showUserText?: boolean;
-  claudeBin?: string;
-  /** Defaults to the `basic` tier model of config.json. */
-  model?: string;
-  log?: (level: "info" | "warn" | "error", message: string) => void;
-}
-
-export interface EnqueueInput {
-  key: string;
-  session: string;
-  transcriptPath: string;
-  trigger: CheckpointTrigger;
-  forced?: boolean;
-  lastAssistantText?: string;
-}
-export interface EnqueueResult {
-  queued: boolean;
-  reason?: "throttled" | "coalesced";
-}
-export interface CheckpointStatus {
-  running: boolean;
-  lastCheckpointAt?: string;
-  failure?: BrainMeta["failure"];
-  costWeek: BrainMeta["costWeek"];
-}
-export interface AppliedEvent {
-  key: string;
-  session: string;
-  trigger: CheckpointTrigger;
-  source: "checkpoint" | "brain-update";
-  applied: BrainOp[];
-  view: BrainView;
-}
 
 interface Job extends EnqueueInput {
   attempt: number;
