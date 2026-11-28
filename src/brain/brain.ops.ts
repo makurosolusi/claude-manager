@@ -22,6 +22,7 @@ export const SECRET_TEXT_PATTERNS: readonly RegExp[] = [
   /\bgithub_pat_[A-Za-z0-9_]{20,}/,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/, // Slack
   /\bAIza[0-9A-Za-z_-]{35}/, // Google API key
+  /\bBearer\s+[A-Za-z0-9._~+/-]{16,}/i, // Authorization header value
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./, // JWT
   /\b(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)\s*[:=]\s*\S{6,}/i,

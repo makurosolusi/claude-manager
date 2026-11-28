@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as store from "../src/brain/brain.store.ts";
 import { BRAIN_STALE_CODE } from "../src/brain/brain.store.ts";
@@ -17,16 +17,17 @@ import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { contextWindow } from "../src/server/context.window.ts";
 import { useTempHome } from "./test.home.ts";
 
-const home = useTempHome();
 const KEY = "-proj";
 const T0 = Date.parse("2026-11-25T10:00:00.000Z");
 const CTX = {} as never; // test-only: the brain verbs ignore the connection context
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
 
 const disposers: (() => unknown)[] = [];
+// Before useTempHome: afterEach hooks run in registration order, so disposers run while this test's HOME exists.
 afterEach(async () => {
   for (const d of disposers.splice(0).reverse()) await d();
 });
+const home = useTempHome();
 
 const project = () => {
   const dir = join(home.home, "proj");
@@ -40,6 +41,13 @@ function transcript(name = "t.jsonl", text = "Edited a.ts"): string {
     { type: "user", uuid: "u1", message: { content: "fix a.ts" } },
     { type: "assistant", uuid: "a1", message: { model: "haiku", content: [{ type: "text", text }, { type: "tool_use", name: "Edit" }] } },
   ].map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return path;
+}
+/** A transcript for `session` where the hooks put it: under `claudeDir()/projects/`. */
+function projectTranscript(session: string): string {
+  const path = join(home.claude, "projects", "-p", `${session}.jsonl`);
+  mkdirSync(join(path, ".."), { recursive: true });
+  writeFileSync(path, readFileSync(transcript(), "utf8"));
   return path;
 }
 const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
@@ -164,20 +172,80 @@ describe("checkpoint triggers", () => {
     expect(store.readHistory(KEY)[0]).toMatchObject({ source: "checkpoint", trigger: "context" });
   });
 
+  test("the context checkpoint fires once per crossing and re-arms when the fill drops or on compact", async () => {
+    let t = T0;
+    const { brain, recs, idle, calls } = setup({ now: () => t });
+    const m = rec();
+    recs.push(m);
+    const fire = async (pct: number) => {
+      t += 31_000; // past the 30 s coalescing window of forced triggers
+      appendFileSync(m.transcriptPath!, JSON.stringify({ type: "assistant", uuid: `a${t}`, message: { content: [{ type: "text", text: "more work" }] } }) + "\n"); // a non-empty delta
+      brain.onEvent(turnEnd(m.id, pct));
+      await idle();
+    };
+    await fire(85);
+    await fire(90);
+    await fire(95);
+    expect(calls.summarize).toBe(1); // still above 80: no storm
+    await fire(40); // dropped: re-armed
+    await fire(85);
+    expect(calls.summarize).toBe(2);
+    await fire(88);
+    expect(calls.summarize).toBe(2);
+    brain.onEvent({ type: "ev", managerId: m.id, ev: { type: "system", kind: "compact", text: "Context compacted" } });
+    await fire(86);
+    expect(calls.summarize).toBe(3);
+  });
+
+  test("exit checkpoints run normally but are skipped once beginClose() was called", async () => {
+    const { brain, recs, idle, calls } = setup();
+    const m = rec();
+    recs.push(m);
+    brain.onExit(m);
+    await idle();
+    expect(calls.summarize).toBe(1);
+    brain.beginClose();
+    brain.onExit(rec({ id: "22222222-2222-4333-8444-555555555555" }));
+    await idle();
+    expect(calls.summarize).toBe(1);
+  });
+
   test("the hook queue drains on start and on demand; bad lines are skipped with a log", async () => {
     const { brain, idle, calls, logs } = setup();
-    const line = (trigger: string, key: unknown = KEY, session = "s-1") =>
-      JSON.stringify({ ts: "2026-11-25T10:00:00Z", session, transcript_path: transcript(`${session}.jsonl`), trigger, key });
+    const S1 = "aaaaaaaa-2222-4333-8444-555555555555";
+    const S2 = "bbbbbbbb-2222-4333-8444-555555555555";
+    const line = (trigger: string, key: unknown = KEY, session = S1) =>
+      JSON.stringify({ ts: "2026-11-25T10:00:00Z", session, transcript_path: projectTranscript(session), trigger, key });
     writeFileSync(join(home.home, "queue.jsonl"), `${line("pre-compact")}\n${line("stop", "bad key!")}\n`);
     brain.start();
     await idle();
     expect(calls.summarize).toBe(1);
-    expect(logs.some((l) => l.includes("skipped a line for session s-1"))).toBe(true);
-    writeFileSync(join(home.home, "queue.jsonl"), `${line("session-end", KEY, "s-2")}\n${line("nonsense", KEY, "s-2")}\n`);
+    expect(logs.some((l) => l.includes(`skipped a line for session ${S1}`))).toBe(true);
+    writeFileSync(join(home.home, "queue.jsonl"), `${line("session-end", KEY, S2)}\n${line("nonsense", KEY, S2)}\n`);
     expect(brain.drain()).toBe(1);
     await idle();
     expect(calls.summarize).toBe(2);
     expect(brain.drain()).toBe(0);
+  });
+
+  test("a queue line with a transcript outside claude projects, a traversal or a non-UUID session is rejected and logged", async () => {
+    const { brain, idle, calls, logs } = setup();
+    const S = "cccccccc-2222-4333-8444-555555555555";
+    const base = { ts: "2026-11-25T10:00:00Z", trigger: "stop", key: KEY };
+    const outside = transcript(`${S}.jsonl`); // exists, but not under projects/
+    projectTranscript("dddddddd-2222-4333-8444-555555555555"); // makes projects/-p exist
+    writeFileSync(join(home.claude, `${S}.jsonl`), "{}\n");
+    const traversal = `${home.claude}/projects/-p/../../${S}.jsonl`; // test-only: a raw string, not normalised
+    const lines = [
+      { ...base, session: S, transcript_path: outside },
+      { ...base, session: S, transcript_path: traversal },
+      { ...base, session: "not-a-uuid", transcript_path: projectTranscript("not-a-uuid") },
+    ];
+    writeFileSync(join(home.home, "queue.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    expect(brain.drain()).toBe(0);
+    await idle();
+    expect(calls.summarize).toBe(0);
+    expect(logs.filter((l) => l.includes("rejected a line"))).toHaveLength(3);
   });
 });
 

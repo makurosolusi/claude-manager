@@ -31,20 +31,23 @@ describe("readDelta", () => {
     expect(again).toEqual({ text: "", nextOffset: d.nextOffset, changed: false, lastAssistantText: null });
   });
 
-  test("pages forward across offsets without losing or repeating lines", () => {
+  test("pending text over the window reads the newest lines, notes the skipped bytes and moves to the end", () => {
     const lines = [1, 2, 3, 4].map((n) => user(n, `msg ${n} ${"x".repeat(100)}`));
     writeFileSync(file, lines.join(""));
     const max = lines[0]!.length * 2 + 5; // two lines per window
-    const seen: string[] = [];
-    let off = 0;
-    for (let i = 0; i < 10; i++) {
-      const d = readDelta(file, off, { maxBytes: max, showUserText: true });
-      if (!d.changed) break;
-      seen.push(...d.text.split("\n").map((l) => l.slice(0, 12)));
-      off = d.nextOffset;
-    }
-    expect(seen).toEqual(["user: msg 1 ", "user: msg 2 ", "user: msg 3 ", "user: msg 4 "]);
-    expect(off).toBe(lines.join("").length);
+    const d = readDelta(file, 0, { maxBytes: max, showUserText: true });
+    expect(d.text.split("\n").map((l) => l.slice(0, 12))).toEqual(["(earlier 1 K","user: msg 3 ", "user: msg 4 "]);
+    expect(d.text).not.toContain("msg 1");
+    expect(d.nextOffset).toBe(lines.join("").length);
+    expect(d.changed).toBe(true);
+    expect(readDelta(file, d.nextOffset, { maxBytes: max, showUserText: true }).changed).toBe(false);
+  });
+
+  test("a window that fits reads from the offset with no skipped note", () => {
+    const lines = [1, 2, 3].map((n) => user(n, `msg ${n}`));
+    writeFileSync(file, lines.join(""));
+    const d = readDelta(file, lines[0]!.length, { maxBytes: 4096, showUserText: true });
+    expect(d.text).toBe("user: msg 2\nuser: msg 3");
   });
 
   test("a partial last line waits for the next call", () => {
@@ -66,11 +69,15 @@ describe("readDelta", () => {
 
   test("the window cap bounds the read and an oversized line is skipped", () => {
     const big = user(1, "y".repeat(5000));
-    writeFileSync(file, big + user(2, "small"));
+    writeFileSync(file, big);
     const d = readDelta(file, 0, { maxBytes: 1000, showUserText: true });
     expect(d.changed).toBe(false);
     expect(d.nextOffset).toBe(big.length);
+    appendFileSync(file, user(2, "small"));
     expect(readDelta(file, d.nextOffset, { maxBytes: 1000, showUserText: true }).text).toBe("user: small");
+    // an oversized line in the middle is cut away by the tail read; the newest line still renders
+    writeFileSync(file, big + user(3, "newest"));
+    expect(readDelta(file, 0, { maxBytes: 1000, showUserText: true }).text).toContain("user: newest");
   });
 
   test("bad lines and sidechain entries render nothing but advance the offset", () => {

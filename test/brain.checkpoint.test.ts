@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { appendFileSync, mkdirSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { claudeDir } from "../src/app.paths.ts";
 import { Checkpointer, COALESCE_WINDOW_MS, RETRY_DELAYS_MIN, type CheckpointDeps, type DeltaResult } from "../src/brain/brain.checkpoint.ts";
 import { CliError } from "../src/cli.error.ts";
 import { brainQueueFile, ensureBrainRoot } from "../src/brain/brain.paths.ts";
-import { drainQueue } from "../src/brain/brain.queue.ts";
+import { checkQueueLine, drainQueue, type QueueLine } from "../src/brain/brain.queue.ts";
 import * as store from "../src/brain/brain.store.ts";
 import type { BrainOp } from "../src/brain/brain.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -211,28 +212,80 @@ describe("Checkpointer", () => {
     await ck.whenIdle(KEY);
     expect(timers[0]!.cleared).toBe(true);
   });
+
+  test("retries are per session: one session's success keeps another's pending retry", async () => {
+    let failFor = new Set(["sessAAAA"]);
+    const { ck, timers, input } = setup({
+      summarize: async (a) => {
+        if (failFor.has(String(a.delta))) throw new Error("boom");
+        return { ops: [], costUsd: 0, model: "haiku" };
+      },
+    });
+    const a = { session: "sessAAAA", trigger: "compact" as const };
+    const withDelta = (text: string) => ({ ...delta({ text }) });
+    const fakeDelta = ck as unknown as { deps: CheckpointDeps };
+    fakeDelta.deps.readDelta = (p) => withDelta(p === "/a" ? "sessAAAA" : "ok");
+    ck.enqueue(input({ ...a, transcriptPath: "/a" }));
+    await ck.whenIdle(KEY);
+    expect(timers).toHaveLength(1);
+    ck.enqueue(input({ session: "sessBBBB", trigger: "stop", transcriptPath: "/b" }));
+    await ck.whenIdle(KEY);
+    expect(timers[0]!.cleared).toBe(false); // B succeeded; A's retry is still pending
+    failFor = new Set();
+    timers[0]!.fn();
+    await ck.whenIdle(KEY);
+    expect(timers[0]!.cleared).toBe(true); // A's own success clears its timer
+  });
+
+  test("cost of a failed run (is_error envelope) and of a failed write is still counted", async () => {
+    let n = 0;
+    const { ck, input } = setup({
+      summarize: async () => {
+        if (n++ === 0) throw Object.assign(new Error("not logged in"), { costUsd: 0.02 });
+        return { ops: [addState("x")], costUsd: 0.03, model: "haiku" };
+      },
+      store: {
+        ...store,
+        writeBrain: () => {
+          throw new Error("disk full");
+        },
+      },
+    });
+    ck.enqueue(input({ trigger: "compact" }));
+    await ck.whenIdle(KEY);
+    expect(ck.status(KEY).costWeek.usd).toBe(0.02);
+    ck.enqueue(input({ trigger: "stop" }));
+    await ck.whenIdle(KEY);
+    expect(ck.status(KEY).costWeek.usd).toBe(0.05); // the write failed after the model ran; its cost still counts
+  });
 });
 
 describe("drainQueue", () => {
   const line = (n: number) => `${JSON.stringify({ ts: "t", session: `s${n}`, transcript_path: "/t", trigger: "stop" })}\n`;
 
+  const drain = () => {
+    const out: QueueLine[] = [];
+    drainQueue((l) => void out.push(...l));
+    return out;
+  };
+
   test("returns the lines, skips malformed ones and removes the file", () => {
     ensureBrainRoot();
     const file = brainQueueFile();
     writeFileSync(file, `${line(1)}not json\n{"x":1}\n${line(2)}{"ts":"torn`);
-    expect(drainQueue().map((l) => l.session)).toEqual(["s1", "s2"]);
+    expect(drain().map((l) => l.session)).toEqual(["s1", "s2"]);
     expect(readdirSync(dirname(file))).toEqual([]);
-    expect(drainQueue()).toEqual([]);
+    expect(drain()).toEqual([]);
   });
 
   test("a line appended after the rename lands in a fresh queue and is not lost", () => {
     ensureBrainRoot();
     const file = brainQueueFile();
     writeFileSync(file, line(1));
-    expect(drainQueue().length).toBe(1);
+    expect(drain().length).toBe(1);
     appendFileSync(file, line(2)); // a hook appending right after the drain
     expect(readdirSync(dirname(file))).toEqual(["queue.jsonl"]);
-    expect(drainQueue().map((l) => l.session)).toEqual(["s2"]);
+    expect(drain().map((l) => l.session)).toEqual(["s2"]);
   });
 
   test("picks up the leftover of a drain that crashed", () => {
@@ -240,6 +293,55 @@ describe("drainQueue", () => {
     const file = brainQueueFile();
     writeFileSync(`${file}.draining-1-1`, line(1));
     writeFileSync(file, line(2));
-    expect(drainQueue().map((l) => l.session)).toEqual(["s1", "s2"]);
+    expect(drain().map((l) => l.session)).toEqual(["s1", "s2"]);
+  });
+
+  test("a failing consumer keeps its file and later ones; consumed files stay gone and the retry finds the rest", () => {
+    ensureBrainRoot();
+    const file = brainQueueFile();
+    writeFileSync(`${file}.draining-1-1`, line(1));
+    writeFileSync(`${file}.draining-1-2`, line(2));
+    writeFileSync(file, line(3));
+    const seen: string[] = [];
+    expect(() =>
+      drainQueue((lines) => {
+        if (lines[0]!.session === "s2") throw new Error("enqueue failed");
+        seen.push(...lines.map((l) => l.session));
+      }),
+    ).toThrow("enqueue failed");
+    expect(seen).toEqual(["s1"]);
+    const left = readdirSync(dirname(file));
+    expect(left).toHaveLength(2);
+    expect(left).toContain("queue.jsonl.draining-1-2");
+    expect(drain().map((l) => l.session)).toEqual(["s2", "s3"]);
+  });
+});
+
+describe("checkQueueLine", () => {
+  const SESSION = "11111111-2222-4333-8444-555555555555";
+  const projects = () => join(claudeDir(), "projects", "-p");
+  const make = (name = `${SESSION}.jsonl`) => {
+    mkdirSync(projects(), { recursive: true });
+    writeFileSync(join(projects(), name), "{}\n");
+    return join(projects(), name);
+  };
+
+  test("accepts a transcript of the session under projects and returns its real path", () => {
+    const path = make();
+    expect(checkQueueLine({ session: SESSION, transcript_path: path })).toEqual({ path: realpathSync(path) });
+  });
+
+  test("rejects a bad session id, a foreign path, a traversal, a symlink escape and a name mismatch", () => {
+    const path = make();
+    expect(checkQueueLine({ session: "s-1", transcript_path: path })).toHaveProperty("reason");
+    const outside = join(claudeDir(), `${SESSION}.jsonl`);
+    writeFileSync(outside, "{}\n");
+    expect(checkQueueLine({ session: SESSION, transcript_path: outside })).toHaveProperty("reason");
+    expect(checkQueueLine({ session: SESSION, transcript_path: join(projects(), "..", "..", `${SESSION}.jsonl`) })).toHaveProperty("reason");
+    const link = join(projects(), "22222222-2222-4333-8444-555555555555.jsonl");
+    symlinkSync(outside, link);
+    expect(checkQueueLine({ session: "22222222-2222-4333-8444-555555555555", transcript_path: link })).toHaveProperty("reason");
+    expect(checkQueueLine({ session: "33333333-2222-4333-8444-555555555555", transcript_path: path })).toHaveProperty("reason");
+    expect(checkQueueLine({ session: SESSION, transcript_path: join(projects(), "missing.jsonl") })).toHaveProperty("reason");
   });
 });

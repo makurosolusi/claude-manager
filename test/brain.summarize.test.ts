@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyBrain } from "../src/brain/brain.types.ts";
-import { SummarizeError, summarize, summarizeArgs } from "../src/brain/brain.summarize.ts";
+import { STREAM_GRACE_MS, SummarizeError, summarize, summarizeArgs } from "../src/brain/brain.summarize.ts";
 
 const FIX = join(import.meta.dir, "fixtures", "brain");
 let dir: string;
@@ -21,6 +21,7 @@ beforeAll(() => {
 import { writeFileSync } from "node:fs";
 const stdin = await new Response(Bun.stdin.stream()).text();
 writeFileSync(process.env.FAKE_LOG!, JSON.stringify({ argv: process.argv.slice(2), brainRun: process.env.CLAUDE_MANAGER_BRAIN_RUN, cwd: process.cwd(), stdin }));
+if (process.env.FAKE_GRANDCHILD) Bun.spawn(["sleep", "30"], { stdin: "ignore", stdout: "ignore", stderr: "inherit" }); // holds our stderr pipe
 if (process.env.FAKE_SLEEP) await Bun.sleep(Number(process.env.FAKE_SLEEP));
 process.stdout.write(process.env.FAKE_STDOUT ?? "");
 process.exit(Number(process.env.FAKE_EXIT ?? 0));
@@ -30,7 +31,7 @@ process.exit(Number(process.env.FAKE_EXIT ?? 0));
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 afterEach(() => {
-  for (const k of ["FAKE_STDOUT", "FAKE_EXIT", "FAKE_SLEEP"]) delete process.env[k];
+  for (const k of ["FAKE_STDOUT", "FAKE_EXIT", "FAKE_SLEEP", "FAKE_GRANDCHILD"]) delete process.env[k];
 });
 
 function fake(stdout: unknown, exit = 0) {
@@ -100,6 +101,34 @@ describe("summarize", () => {
     expect(err).toBeInstanceOf(SummarizeError);
     expect(err.cause).toContain("timed out");
     expect(Date.now() - t0).toBeLessThan(4000);
+  });
+
+  test("a timeout returns within the grace period even when a grandchild holds stderr", async () => {
+    fake(fixture("summarizer-ok.json"));
+    process.env.FAKE_SLEEP = "20000";
+    process.env.FAKE_GRANDCHILD = "1";
+    const t0 = Date.now();
+    const err = await run({ timeoutMs: 300 }).catch((x) => x);
+    expect(err).toBeInstanceOf(SummarizeError);
+    expect(err.cause).toContain("timed out");
+    expect(Date.now() - t0).toBeLessThan(300 + STREAM_GRACE_MS + 1000);
+  });
+
+  test("the argv isolates the summarizer: no built-in tools, no MCP servers, no settings sources", () => {
+    const argv = summarizeArgs("claude-haiku-5-5", false);
+    expect(argv[argv.indexOf("--tools") + 1]).toBe("");
+    expect(argv).toContain("--strict-mcp-config");
+    expect(argv).not.toContain("--mcp-config");
+    expect(argv[argv.indexOf("--setting-sources") + 1]).toBe("");
+    expect(argv[argv.indexOf("--system-prompt") + 1]).not.toContain("CLAUDE.md");
+    expect(summarizeArgs("m", true)).toContain("--bare");
+  });
+
+  test("an is_error envelope keeps the cost it reports on the error", async () => {
+    const run_ = async () => ({ code: 1, stdout: JSON.stringify({ is_error: true, result: "boom", total_cost_usd: 0.04 }), stderr: "" });
+    const err = await summarize({ ...input, run: run_ }).catch((x) => x);
+    expect(err).toBeInstanceOf(SummarizeError);
+    expect(err.costUsd).toBe(0.04);
   });
 
   test("an injected run replaces the spawn", async () => {

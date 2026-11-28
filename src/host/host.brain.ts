@@ -2,7 +2,7 @@ import { Checkpointer, type CheckpointDeps, type CheckpointTrigger } from "../br
 import { readDelta } from "../brain/brain.delta.ts";
 import { writeMirror } from "../brain/brain.mirror.ts";
 import { BRAIN_KEY_RE, brainQueueFile, ensureBrainDir } from "../brain/brain.paths.ts";
-import { drainQueue } from "../brain/brain.queue.ts";
+import { checkQueueLine, drainQueue, type QueueLine } from "../brain/brain.queue.ts";
 import * as store from "../brain/brain.store.ts";
 import { summarize } from "../brain/brain.summarize.ts";
 import { parseBrainUpdate } from "../brain/brain.update.ts";
@@ -21,7 +21,7 @@ import { projectRootOf } from "./pins.ts";
 
 /** How often the hook queue (`brain/queue.jsonl`) is drained. */
 export const QUEUE_DRAIN_INTERVAL_MS = 15_000;
-/** A turn ending at or above this context fill forces a checkpoint (§7.4 trigger table); health warns later, at 90. */
+/** A turn ending at or above this context fill forces one checkpoint per crossing (§7.4 trigger table); health warns later, at 90. */
 export const CONTEXT_CHECKPOINT_PCT = 80;
 /** Tools whose use means the turn may have changed the plan or the project. */
 const CHANGE_TOOLS = new Set(["Agent", "Task", "Edit", "Write", "NotebookEdit", "Bash", "TaskCreate", "TaskUpdate", "TodoWrite"]);
@@ -52,6 +52,10 @@ export interface HostBrainDeps {
 export class HostBrain {
   readonly checkpointer: Checkpointer;
   private readonly contextPct = new Map<string, number>();
+  /** Managers whose current ≥ 80 % crossing already forced a checkpoint; re-armed when the fill drops or on compact. */
+  private readonly contextFired = new Set<string>();
+  /** Set by `beginClose()`: the host is stopping its children, so their exits must not start model runs. */
+  private closing = false;
   private readonly memoryDirs = new Map<string, string>();
   private readonly changed = new Map<string, string | null>();
   /** Children whose SessionStart hook injects: `meta.injected` is recorded at their init (after the hook ran). */
@@ -102,31 +106,47 @@ export class HostBrain {
     this.drainTimer = setInterval(() => this.drain(), QUEUE_DRAIN_INTERVAL_MS);
   }
 
+  /** Call before the host stops its children: `onExit` checkpoints are skipped from now on. */
+  beginClose(): void {
+    this.closing = true;
+  }
+
   dispose(): void {
     clearInterval(this.drainTimer);
     for (const t of this.timers) clearTimeout(t);
     this.timers.clear();
   }
 
-  /** Every queued hook line becomes one checkpoint request with its trigger; returns how many were accepted. */
+  /**
+   * Every queued hook line becomes one checkpoint request with its trigger; returns how many were accepted. A queue
+   * file is deleted only after its lines were handed to the checkpointer, so a failure leaves them for the next drain.
+   */
   drain(): number {
-    let lines;
-    try {
-      lines = drainQueue(this.d.queueFile ?? brainQueueFile());
-    } catch (err) {
-      this.d.log(`brain queue drain failed: ${msg(err)}`);
-      return 0;
-    }
     let queued = 0;
-    for (const l of lines as (typeof lines[number] & { key?: unknown })[]) {
-      const trigger = HOOK_TRIGGERS[l.trigger];
-      if (typeof l.key !== "string" || !BRAIN_KEY_RE.test(l.key) || !trigger) {
-        this.d.log(`brain queue: skipped a line for session ${l.session} (bad key or trigger ${JSON.stringify(l.trigger)})`);
-        continue;
-      }
-      if (this.checkpointer.enqueue({ key: l.key, session: l.session, transcriptPath: l.transcript_path, trigger, forced: trigger !== "stop" }).queued) queued++;
+    try {
+      drainQueue((lines) => {
+        for (const l of lines) if (this.acceptLine(l)) queued++;
+      }, this.d.queueFile ?? brainQueueFile());
+    } catch (err) {
+      this.d.log(`brain queue drain failed (unprocessed lines stay queued): ${msg(err)}`);
     }
     return queued;
+  }
+
+  /** Validates one hook line (it is outside input) and enqueues it; true when the checkpointer accepted it. */
+  private acceptLine(l: QueueLine & { key?: unknown }): boolean {
+    const trigger = HOOK_TRIGGERS[l.trigger];
+    if (typeof l.key !== "string" || !BRAIN_KEY_RE.test(l.key) || !trigger) {
+      this.d.log(`brain queue: skipped a line for session ${l.session} (bad key or trigger ${JSON.stringify(l.trigger)})`);
+      return false;
+    }
+    const checked = checkQueueLine(l);
+    if ("reason" in checked) {
+      this.d.log(`brain queue: rejected a line for session ${JSON.stringify(l.session).slice(0, 60)}: ${checked.reason}`);
+      return false;
+    }
+    if (trigger === "compact") this.contextFired.delete(l.session);
+    return this.checkpointer.enqueue({ key: l.key, session: l.session, transcriptPath: checked.path, trigger, forced: trigger !== "stop" }).queued;
   }
 
   /** Host event tap: tracks change, context fill and auto memory dir, and triggers turn-end / context checkpoints. */
@@ -141,18 +161,29 @@ export class HostBrain {
     } else if (ev.type === "message") {
       const write = ev.toolUses.some((t) => CHANGE_TOOLS.has(t.name)) || ev.text.includes("```BRAIN-UPDATE");
       if (write || this.changed.has(id)) this.changed.set(id, ev.text || this.changed.get(id) || null);
+    } else if (ev.type === "system" && ev.kind === "compact") {
+      this.contextFired.delete(id);
     } else if (ev.type === "turn_end") {
-      if (ev.contextPct !== undefined) this.contextPct.set(id, ev.contextPct);
-      const full = (ev.contextPct ?? 0) >= CONTEXT_CHECKPOINT_PCT;
+      let crossed = false;
+      if (ev.contextPct !== undefined) {
+        this.contextPct.set(id, ev.contextPct);
+        if (ev.contextPct < CONTEXT_CHECKPOINT_PCT) this.contextFired.delete(id);
+        else if (!this.contextFired.has(id)) {
+          this.contextFired.add(id);
+          crossed = true;
+        }
+      }
       const last = this.changed.get(id);
       const changed = this.changed.delete(id);
-      if (full || changed) this.request(id, full ? "context" : "turn_end", last ?? undefined);
+      if (crossed || changed) this.request(id, crossed ? "context" : "turn_end", last ?? undefined);
     }
   }
 
-  /** Child exit: a forced `exit` checkpoint. */
+  /** Child exit: a forced `exit` checkpoint, unless the host is closing. */
   onExit(rec: ManagerRecord): void {
     this.changed.delete(rec.id);
+    this.contextFired.delete(rec.id);
+    if (this.closing) return;
     this.request(rec.id, "exit");
   }
 

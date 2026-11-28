@@ -55,11 +55,13 @@ describe("text rules", () => {
       "password: hunter2hunter2",
       "db at postgres://admin:s3cret@db.local/app",
       "-----BEGIN RSA PRIVATE KEY-----",
+      "send Authorization: Bearer abcdef1234567890abcd to the API",
     ]) {
       expect(looksSecret(s)).toBe(true);
       expect(checkText(s)).toEqual({ reason: "text looks like a secret" });
     }
     expect(looksSecret("rotate the token store next week")).toBe(false);
+    expect(looksSecret("the API uses Bearer auth")).toBe(false);
     const r = applyOps(emptyBrain(), [{ op: "add", section: "state", text: "API_KEY=abcdef123456" }], owner);
     expect(r.applied).toEqual([]);
     expect(r.rejected[0]!.reason).toBe("text looks like a secret");

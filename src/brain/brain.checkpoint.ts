@@ -76,7 +76,8 @@ interface KeyState {
   running: boolean;
   lastAcceptedAt?: number;
   forcedAt: Map<string, number>;
-  retry?: unknown;
+  /** Pending retry timer per session, so one session's success never cancels another's retry. */
+  retries: Map<string, unknown>;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -140,7 +141,7 @@ export class Checkpointer {
 
   private state(key: string): KeyState {
     let s = this.states.get(key);
-    if (!s) this.states.set(key, (s = { chain: Promise.resolve(), running: false, forcedAt: new Map() }));
+    if (!s) this.states.set(key, (s = { chain: Promise.resolve(), running: false, forcedAt: new Map(), retries: new Map() }));
     return s;
   }
 
@@ -153,8 +154,7 @@ export class Checkpointer {
     state.running = true;
     try {
       await this.checkpoint(job);
-      if (state.retry !== undefined) this.clearTimer(state.retry);
-      state.retry = undefined;
+      this.clearRetry(state, job.session);
     } catch (err) {
       this.failed(state, job, err);
     } finally {
@@ -162,16 +162,22 @@ export class Checkpointer {
     }
   }
 
+  private clearRetry(state: KeyState, session: string): void {
+    const h = state.retries.get(session);
+    if (h !== undefined) this.clearTimer(h);
+    state.retries.delete(session);
+  }
+
   private failed(state: KeyState, job: Job, err: unknown): void {
     const cause = msg(err);
     const delay = RETRY_DELAYS_MIN[job.attempt];
     this.deps.log?.("warn", `brain checkpoint for ${job.key} failed (attempt ${job.attempt + 1}): ${cause}`);
     if (delay !== undefined) {
-      if (state.retry !== undefined) this.clearTimer(state.retry);
-      state.retry = this.setTimer(() => this.dispatch(state, { ...job, attempt: job.attempt + 1 }), delay * MS_PER_MIN);
+      this.clearRetry(state, job.session);
+      state.retries.set(job.session, this.setTimer(() => this.dispatch(state, { ...job, attempt: job.attempt + 1 }), delay * MS_PER_MIN));
       return;
     }
-    state.retry = undefined;
+    state.retries.delete(job.session);
     try {
       this.store.writeMeta(job.key, { ...this.store.readMeta(job.key), failure: { at: new Date(this.now()).toISOString(), cause } });
     } catch (metaErr) {
@@ -179,7 +185,24 @@ export class Checkpointer {
     }
   }
 
+  /** One checkpoint; what the model run cost is counted even when the run or the write later fails. */
   private async checkpoint(job: Job): Promise<void> {
+    const spent = { usd: 0, counted: false };
+    try {
+      await this.work(job, spent);
+    } catch (err) {
+      if (!spent.counted && spent.usd > 0) {
+        try {
+          this.addCost(job.key, spent.usd);
+        } catch (costErr) {
+          this.deps.log?.("error", `brain cost for ${job.key} could not be recorded: ${msg(costErr)}`);
+        }
+      }
+      throw err;
+    }
+  }
+
+  private async work(job: Job, spent: { usd: number; counted: boolean }): Promise<void> {
     const { key, session } = job;
     const meta = this.store.readMeta(key);
     const delta = this.deps.readDelta(job.transcriptPath, meta.offsets[session] ?? 0, { maxBytes: DELTA_MAX_BYTES, showUserText: this.deps.showUserText });
@@ -197,7 +220,13 @@ export class Checkpointer {
     for (let tries = 0; tries < 2 && !view; tries++) {
       const current = this.store.readBrain(key);
       if (!fast && !model) {
-        model = await this.deps.summarize({ brain: current, delta: delta.text, model: this.deps.model ?? loadConfigSync().tiers.basic, claudeBin: this.deps.claudeBin ?? DEFAULT_CLAUDE_BIN });
+        try {
+          model = await this.deps.summarize({ brain: current, delta: delta.text, model: this.deps.model ?? loadConfigSync().tiers.basic, claudeBin: this.deps.claudeBin ?? DEFAULT_CLAUDE_BIN });
+        } catch (err) {
+          spent.usd = Number((err as { costUsd?: unknown }).costUsd) || 0; // SummarizeError carries what the failed run cost
+          throw err;
+        }
+        spent.usd = model.costUsd;
       }
       const res = applyOps(current, fast ?? model?.ops ?? [], { source, session: session.slice(0, SESSION_TAG_CHARS), now: when() });
       for (const r of res.rejected) this.deps.log?.("warn", `brain op rejected for ${key}: ${r.reason}`);
@@ -216,19 +245,29 @@ export class Checkpointer {
       }
     }
     this.finish(job, delta.nextOffset, model?.costUsd ?? 0);
+    spent.counted = true;
     if (applied.length && view) this.emit({ key, session, trigger: job.trigger, source: fast ? "brain-update" : "checkpoint", applied, view });
+  }
+
+  private costWeekWith(meta: BrainMeta, costUsd: number): BrainMeta["costWeek"] {
+    const week = realStore.weekStartOf(new Date(this.now()));
+    const costWeek = meta.costWeek.weekStart === week ? meta.costWeek : { weekStart: week, usd: 0 };
+    return { weekStart: week, usd: costWeek.usd + costUsd };
+  }
+
+  private addCost(key: string, costUsd: number): void {
+    const meta = this.store.readMeta(key);
+    this.store.writeMeta(key, { ...meta, costWeek: this.costWeekWith(meta, costUsd) });
   }
 
   /** Advances the offset, stamps the checkpoint, adds the cost to this week's total and clears any failure. */
   private finish(job: Job, nextOffset: number, costUsd: number): void {
     const meta = this.store.readMeta(job.key);
-    const week = realStore.weekStartOf(new Date(this.now()));
-    const costWeek = meta.costWeek.weekStart === week ? meta.costWeek : { weekStart: week, usd: 0 };
     const next: BrainMeta = {
       ...meta,
       offsets: { ...meta.offsets, [job.session]: nextOffset },
       lastCheckpointAt: new Date(this.now()).toISOString(),
-      costWeek: { weekStart: week, usd: costWeek.usd + costUsd },
+      costWeek: this.costWeekWith(meta, costUsd),
     };
     delete next.failure;
     this.store.writeMeta(job.key, next);

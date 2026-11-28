@@ -44,6 +44,8 @@ const clip = (s: string) => (s.length > ROW_CHARS ? `${s.slice(0, ROW_CHARS)}...
 /**
  * Renders the transcript entries after byte `offset` as compact text: `user:` / `assistant:` turns and `[tool] Name` rows.
  * Reads at most `maxBytes` of complete lines (a line larger than that is skipped), so a huge file is never loaded whole.
+ * When more than `maxBytes` is pending it reads the newest window and moves the offset to its end; the older part is
+ * skipped and noted as "(earlier N KB skipped)" at the top of the text.
  */
 export function readDelta(path: string, offset: number, opts: DeltaOptions = {}): Delta {
   const maxBytes = opts.maxBytes ?? DELTA_MAX_BYTES;
@@ -51,8 +53,19 @@ export function readDelta(path: string, offset: number, opts: DeltaOptions = {})
   const fd = openSync(path, "r");
   try {
     const size = statSync(path).size;
-    const start = Math.min(Math.max(0, offset), size);
-    const buf = readAt(fd, start, Math.min(maxBytes, size - start));
+    const from0 = Math.min(Math.max(0, offset), size);
+    let start = from0;
+    let buf = readAt(fd, start, Math.min(maxBytes, size - start));
+    if (size - from0 > maxBytes) {
+      // More than a window is pending: read the newest window, from the first whole line in it, so the brain reflects the latest state.
+      const tail = readAt(fd, size - maxBytes, maxBytes);
+      const nl = tail.indexOf(NEWLINE);
+      if (nl >= 0) {
+        start = size - maxBytes + nl + 1;
+        buf = tail.subarray(nl + 1);
+      }
+    }
+    const skipped = start - from0;
     const end = buf.lastIndexOf(NEWLINE) + 1;
     let next = start + end;
     if (end === 0 && buf.length === maxBytes) next = skipLine(fd, start + buf.length, size) ?? start; // oversized line
@@ -82,7 +95,8 @@ export function readDelta(path: string, offset: number, opts: DeltaOptions = {})
       }
       for (const t of msg.tools) rows.push(`[tool] ${t}`);
     }
-    return { text: rows.join("\n"), nextOffset: next, changed: rows.length > 0, lastAssistantText: last };
+    const note = skipped > 0 && rows.length ? [`(earlier ${Math.ceil(skipped / 1024)} KB skipped)`] : [];
+    return { text: [...note, ...rows].join("\n"), nextOffset: next, changed: rows.length > 0, lastAssistantText: last };
   } finally {
     closeSync(fd);
   }
