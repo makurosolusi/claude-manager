@@ -30,6 +30,7 @@ export abstract class RegistryCore {
   protected state: HostState;
   protected readonly live = new Map<string, Live>();
   protected readonly exitHooks = new Set<ChildExitHook>();
+  protected readonly cancelHooks = new Set<(id: string) => void>();
   protected readonly now: () => Date;
   protected readonly log: (line: string) => void;
   /** Set by `stopAll`: no new child may start. */
@@ -45,6 +46,8 @@ export abstract class RegistryCore {
     for (const m of this.state.managers) {
       this.bootStatus.set(m.id, m.status ?? "suspended");
       Object.assign(m, { status: "suspended", pid: null });
+      // ponytail: a resume timer dies with the host; the crash keeps its Resume button. Re-arm at boot if that matters.
+      delete m.resumeAt;
     }
     reconcilePins(this.state);
     this.syncOwned();

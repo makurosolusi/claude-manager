@@ -101,21 +101,24 @@ describe("host end to end", () => {
     expect(sub.events.some((e) => e.type === "health")).toBe(false);
   }, 20_000);
 
-  test("a mid-turn crash pushes status and a health warning; recover resumes it", async () => {
+  test("a mid-turn crash of a pinned manager counts down to a resume; Resume now resumes it and cancels the timer", async () => {
     process.env.FAKE_CLAUDE_FIXTURE = "crash";
     await boot();
     const m = await start();
     const sub = await subscribe(m.id);
     await send(m.id, "u-1", "write a long essay");
     const h = await until(() => sub.events.find((e) => e.type === "health"), "health");
-    expect(h).toMatchObject({ managerId: m.id, health: [{ code: "crashed", primaryAction: { verb: "recover", args: { how: "resume" } } }] });
+    expect(h).toMatchObject({ managerId: m.id, health: [{ code: "crash-resuming", primaryAction: { label: "Resume now", verb: "recover", args: { how: "resume" } } }] });
+    expect((h as { health: { message: string }[] }).health[0]!.message).toMatch(/^Resuming after crash in (9|10) s · 1\/3$/);
     expect(sub.events.some((e) => e.type === "status" && e.status === "exited")).toBe(true);
     const [rec] = await list();
     expect(rec).toMatchObject({ status: "exited", pid: null, exit: { reason: "crash" } });
     expect(rec!.restarts).toHaveLength(1);
+    expect(Date.parse(rec!.resumeAt!)).toBeGreaterThan(Date.now());
     process.env.FAKE_CLAUDE_FIXTURE = "multi-turn";
     const resumed = await hostCall<ManagerRecord>({ verb: "recover", args: { managerId: m.id, how: "resume" } });
     expect(resumed.pid).toBeNumber();
+    expect((await list())[0]!.resumeAt).toBeUndefined();
   }, 20_000);
 
   test("resume after stop restores the transcript from the vault", async () => {

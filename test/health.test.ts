@@ -68,6 +68,14 @@ describe("health", () => {
     expect(w?.code).toBe("crash-unsafe");
     expect(w?.primaryAction).toEqual({ label: "Resume and tell it what happened", verb: "recover", args: { how: "resume", note: true } });
   });
+  test("a pending automatic resume shows the countdown and Resume now", () => {
+    const pending = rec({ exit: exit("crash"), restarts: ["2026-11-28T11:59:00Z"], resumeAt: new Date(NOW + 59_500).toISOString() });
+    expect(health(pending, ctx())).toEqual([{
+      code: "crash-resuming", severity: "warn", message: "Resuming after crash in 60 s · 1/3",
+      primaryAction: { label: "Resume now", verb: "recover", args: { how: "resume" } },
+    }]);
+    expect(health({ ...pending, exit: exit("crash-loop") }, ctx())[0]?.code).toBe("crash-loop");
+  });
   test("plain crash and startup failure", () => {
     expect(health(rec({ exit: exit("crash") }), ctx())[0]?.primaryAction.label).toBe("Resume");
     const [w] = health(rec({ exit: exit("startup-failed", "auth failed") }), ctx());

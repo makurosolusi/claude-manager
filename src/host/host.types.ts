@@ -31,8 +31,10 @@ export interface ManagerRecord {
   lastEventAt: string | null;
   pid: number | null;
   exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string } | null;
-  /** ISO times of automatic resumes, pruned to the crash window. */
+  /** ISO times of crashes, pruned to the crash window; each earlier one was followed by a resume (automatic or the owner's). */
   restarts: string[];
+  /** When the pending automatic crash resume fires (§7.3), for the UI countdown; unset when none is pending. */
+  resumeAt?: string;
   /** Session a `continue { mode: "fork" }` branched from. */
   forkedFrom?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */

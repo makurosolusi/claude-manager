@@ -54,15 +54,19 @@ export class ManagerRegistry extends RegistryCore {
   async send(id: string, text: string, uuid: string): Promise<void> {
     this.get(id);
     checkMessage(text, `message ${uuid}`);
-    await this.locks.withWriter(id, async () => {
-      const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
-      this.sendLive(rec, await this.ensureLive(rec), text, uuid);
-    });
+    await this.deliver(id, uuid, text);
+  }
+
+  /** Sends the pending note alone as a turn (the automatic crash resume); no-op when none is pending. */
+  async sendNote(id: string, uuid: string): Promise<void> {
+    this.get(id);
+    await this.deliver(id, uuid, null);
   }
 
   /** Restores (vault) and resumes a manager without a child; no-op when it has one. `restored`: the caller already did. */
   async resume(id: string, o: { restored?: boolean } = {}): Promise<ManagerRecord> {
     this.get(id);
+    this.cancelResume(id);
     const rec = await this.locks.withWriter(id, async () => {
       const r = this.get(id);
       await this.ensureLive(r, o.restored);
@@ -72,9 +76,10 @@ export class ManagerRegistry extends RegistryCore {
   }
 
   /** Crash recovery's verdict on an ended (or, at boot, interrupted) manager: its exit, restarts, status and note. */
-  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; status?: ManagerStatus; note?: string }): ManagerRecord {
+  recordExit(id: string, patch: { exit: ManagerRecord["exit"]; restarts?: string[]; status?: ManagerStatus; note?: string; resumeAt?: string }): ManagerRecord {
     const rec = this.get(id);
-    Object.assign(rec, { exit: patch.exit, ...(patch.restarts ? { restarts: patch.restarts } : {}), ...(patch.note ? { note: patch.note } : {}) });
+    const { restarts, note, resumeAt } = patch;
+    Object.assign(rec, { exit: patch.exit, ...(restarts ? { restarts } : {}), ...(note ? { note } : {}), ...(resumeAt ? { resumeAt } : {}) });
     this.setStatus(rec, patch.status ?? rec.status, true);
     return { ...rec };
   }
@@ -88,6 +93,7 @@ export class ManagerRegistry extends RegistryCore {
   /** Suspends: stops the child (spec §5.3 sequence), keeps the record. */
   async stop(id: string, reason: ExitReason = "owner"): Promise<ManagerRecord> {
     const rec = this.get(id);
+    this.cancelResume(id);
     await this.locks.withWriter(id, () => this.stopLocked(id, reason));
     return { ...rec };
   }
@@ -103,14 +109,23 @@ export class ManagerRegistry extends RegistryCore {
   /** Stops the child if any, then removes the record, its pin, its owned.json entry and its MCP config. */
   async forget(id: string): Promise<void> {
     this.get(id);
+    this.cancelResume(id);
     await this.drop(id);
   }
 
+  /** Sets or clears the pin; a manager that lost its pin (this one or the project's previous one) gets no automatic resume. */
   pin(id: string, on: boolean): ManagerRecord {
     const rec = this.get(id);
     setPin(this.state, rec, on);
+    for (const m of this.state.managers) if (!m.pinned) this.cancelResume(m.id);
     this.setStatus(rec, rec.status, true); // persists and pushes the new pin
     return { ...rec };
+  }
+
+  /** Runs when a pending automatic resume is called off (the crash resumer clears its timer). */
+  onResumeCancel(cb: (id: string) => void): () => void {
+    this.cancelHooks.add(cb);
+    return () => this.cancelHooks.delete(cb);
   }
 
   list(): ManagerRecord[] {
@@ -146,6 +161,32 @@ export class ManagerRegistry extends RegistryCore {
         return id;
       })));
     return reaped.filter((id): id is string => id !== null);
+  }
+
+  /**
+   * One turn: a pending note (crash or host restart) goes once, ahead of `text`, then is cleared. `recover { note }`
+   * sends the note itself as `text`, so it is not doubled. `text: null` = the note alone, or nothing.
+   */
+  private async deliver(id: string, uuid: string, text: string | null): Promise<void> {
+    this.cancelResume(id);
+    await this.locks.withWriter(id, async () => {
+      const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
+      const note = rec.note && rec.note !== text ? rec.note : null;
+      const body = [note, text].filter((s): s is string => !!s).join("\n\n");
+      if (!body) return;
+      const live = await this.ensureLive(rec);
+      delete rec.note;
+      this.sendLive(rec, live, body, uuid); // persists through the status change
+    });
+  }
+
+  /** Drops a pending automatic resume (persisted `resumeAt`) and tells the resumer. */
+  private cancelResume(id: string): void {
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!rec?.resumeAt) return;
+    delete rec.resumeAt;
+    this.persist();
+    for (const cb of this.cancelHooks) cb(id);
   }
 
   /** Call under the writer lock. The new child's chat gets a system note for a vault restore, a crash or a host restart. */

@@ -10,7 +10,8 @@ import type { PolicySnapshot } from "../policy/policy.types.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
-import { classify, crashHistory, crashNote, HOST_RESTART_NOTE, rebuildFromOwned, ringFacts } from "./crash.recovery.ts";
+import { rebuildFromOwned } from "./crash.recovery.ts";
+import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, readClaudeVersion, readPolicyInstalled, type HostFacts } from "./health.context.ts";
 import { pingHost } from "./host.client.ts";
@@ -229,37 +230,11 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
     const agents = o.agents ?? (() => runAgents(claudeBin).catch((err: unknown) => (log(`claude agents unavailable: ${msg(err)}`), null)));
 
-    // A manager that was working when the previous host died: mark it, keep it suspended, resume on the next message.
-    const at = new Date().toISOString();
-    for (const [id, was] of reg.bootStatus) {
-      if (was !== "working") continue;
-      const reason = classify(null, { turnRunning: true, openCalls: [], pendingApprovals: 0 });
-      const exit = { code: null, signal: null, at, reason, detail: "the host stopped while it was working" };
-      reg.recordExit(id, { exit, status: "suspended", note: HOST_RESTART_NOTE });
-    }
-
-    // No automatic mid-turn resume in v0.6.0 (v0.6.1); an idle crash resumes on the next send.
-    reg.onChildExit((m, exit, info) => {
-      vaultCopy(m.id);
-      const base = m.exit;
-      if (!base || base.reason === "owner" || base.reason === "reaped") return;
-      const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent };
-      let reason = classify(exit, { ...facts, ...ringFacts(info.ring.snapshot()) });
-      if (reason === "owner") return void reg.recordExit(m.id, { exit: { ...base, reason }, status: "suspended" });
-      if (reason === "bg-session") return void subscribers.emit({ type: "health", managerId: m.id, health: healthOf(m) });
-      let restarts = m.restarts;
-      let note: string | undefined;
-      if (reason === "crash" || reason === "crash-unsafe") {
-        const h = crashHistory(m.restarts, Date.now(), settings);
-        restarts = h.restarts;
-        if (h.loop) reason = "crash-loop";
-        note = crashNote(info.ring, info.openCalls);
-      }
-      const idle = reason === "crash" && !info.turnOpen;
-      const rec = reg.recordExit(m.id, { exit: { ...base, reason }, restarts, status: idle ? "suspended" : "exited", note });
-      subscribers.emit({ type: "health", managerId: m.id, health: healthOf(rec) });
-      notify(reason === "crash-loop" ? "crash_loop" : "crash", m.id);
-    });
+    // A manager that was working when the previous host died: suspended, resumed on the next message with the note.
+    markHostRestarts(reg);
+    reg.onChildExit((m) => vaultCopy(m.id));
+    const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
+    const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log });
 
     const timers = [
       setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
@@ -283,6 +258,7 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
       health: () => hostWarnings,
       onShutdown: async () => {
         for (const t of timers) clearInterval(t);
+        resumer.dispose();
         approvals.dispose();
         await reg.stopAll();
       },

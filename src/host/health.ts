@@ -37,6 +37,7 @@ export interface HealthContext {
 }
 
 const MS_PER_DAY = 86_400_000;
+const MS_PER_SEC = 1000;
 /** Warn this many days before Claude Code would delete the transcript. */
 export const CLEANUP_MARGIN_DAYS = 5;
 export const CONTEXT_WARN_PCT = 80;
@@ -80,7 +81,10 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   const exit = record.exit;
   if (exit?.reason === "crash-loop") add("crash-loop", "error", `Crashed ${ctx.crashMaxResumes} times in a short time; automatic resume stopped.`, resume("Resume"));
   else if (exit?.reason === "crash-unsafe") add("crash-unsafe", "warn", "It crashed while a git or approval-gated action was open; check the result before it retries.", resume("Resume and tell it what happened", true));
-  else if (exit?.reason === "crash") add("crashed", "warn", "The manager process crashed.", resume("Resume"));
+  else if (exit?.reason === "crash" && record.resumeAt) {
+    const secs = Math.max(0, Math.ceil((Date.parse(record.resumeAt) - ctx.now) / MS_PER_SEC));
+    add("crash-resuming", "warn", `Resuming after crash in ${secs} s · ${record.restarts.length}/${ctx.crashMaxResumes}`, resume("Resume now"));
+  } else if (exit?.reason === "crash") add("crashed", "warn", "The manager process crashed.", resume("Resume"));
   else if (exit?.reason === "startup-failed") add("startup-failed", "error", exit.detail ? `Startup failed: ${exit.detail}` : "Startup failed.", act("Retry", "recover", { how: "resume" }));
   else if (exit?.reason === "missing-transcript") {
     add("missing-transcript", "error", ctx.vaultCopy ? "Claude Code has no conversation for this session; a vault copy exists." : "Claude Code has no conversation for this session and there is no vault copy.", ctx.vaultCopy ? fromVault() : startNew());
