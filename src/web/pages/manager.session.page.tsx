@@ -28,6 +28,7 @@ function Session({ id }: { id: string }) {
     <ManagerSessionView
       manager={s.manager}
       view={s.view}
+      onWorkers={s.setWorkers}
       health={s.health}
       approvals={s.approvals}
       requests={requests}

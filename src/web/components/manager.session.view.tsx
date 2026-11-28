@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
+import type { WorkerView } from "../../host/workers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { Composer } from "@/components/manager.chat.composer.tsx";
@@ -52,6 +53,8 @@ export interface SessionViewProps {
   reconnecting: boolean;
   pending: PendingSend[];
   earlier: Earlier;
+  /** Replaces the worker list the rail shows (action results and live refetches). */
+  onWorkers?: (list: WorkerView[]) => void;
   busy: string | null;
   error: string | null;
   /** Short result line, e.g. "Queued" after Checkpoint now. */
@@ -80,6 +83,8 @@ export function ManagerSessionView(p: SessionViewProps) {
   );
   const workers = {
     workers: view.workers,
+    workerViews: view.workerViews,
+    onWorkers: p.onWorkers,
     tools: view.chat.tools,
     brain: {
       brainKey: brainKeyOf(m),

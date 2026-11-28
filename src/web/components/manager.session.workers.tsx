@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import { Bot, Brain, X } from "lucide-react";
 import { BrainPanel, type BrainPanelProps } from "@/components/manager.session.brain.tsx";
+import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
+import type { WorkerView } from "../../host/workers.types.ts";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -16,6 +18,10 @@ function labelOf(call: ToolCall | undefined): { name: string; detail: string } {
 
 interface Props {
   workers: WorkerGroup[];
+  /** From the status view; null/absent from an older host. */
+  workerViews?: WorkerView[] | null;
+  /** Replaces the page's worker list (after an action or a refetch). */
+  onWorkers?: (list: WorkerView[]) => void;
   tools: Record<string, ToolCall>;
   brain: BrainPanelProps;
 }
@@ -69,9 +75,11 @@ function RailTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
   );
 }
 
-const RailPanel = ({ tab, workers, tools, brain }: Props & { tab: Tab }) => (
-  <div role="tabpanel">{tab === "workers" ? <WorkersList workers={workers} tools={tools} /> : <BrainPanel {...brain} />}</div>
-);
+/** Host-reported worker state when the status view has it; the Agent-call derivation only for an older host. */
+const WorkersTab = ({ workers, workerViews, onWorkers, tools, brain }: Props) =>
+  workerViews ? <LiveWorkers managerId={brain.managerId} workers={workerViews} readOnly={brain.readOnly} onWorkers={onWorkers} /> : <WorkersList workers={workers} tools={tools} />;
+
+const RailPanel = (p: Props & { tab: Tab }) => <div role="tabpanel">{p.tab === "workers" ? <WorkersTab {...p} /> : <BrainPanel {...p.brain} />}</div>;
 
 /** Right rail at ≥1024px: tabs Workers · Brain. */
 export function WorkersRail(props: Props) {
@@ -94,7 +102,7 @@ export function WorkersSheet(props: Props) {
   return (
     <>
       <Button size="sm" variant="ghost" onClick={() => open("workers")} className="lg:hidden max-sm:min-h-11">
-        <Bot aria-hidden /> Workers{props.workers.length ? ` (${props.workers.length})` : ""}
+        <Bot aria-hidden /> Workers{(props.workerViews ?? props.workers).length ? ` (${(props.workerViews ?? props.workers).length})` : ""}
       </Button>
       <Button size="icon-sm" variant="ghost" aria-label="Brain" onClick={() => open("brain")} className="lg:hidden max-sm:size-11">
         <Brain aria-hidden />
