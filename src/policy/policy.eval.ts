@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { bashCap, isOwnerOnly, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
 import { absDir, isShadowed } from "./policy.shadow.ts";
+import { applySleep, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isCellAllowed, isDecision, MAIN_ROW, OWNER_ONLY_TOKENS, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 
@@ -22,7 +23,7 @@ export function parseSnapshot(text: string): PolicySnapshot {
   if (!isRecord(s.owned) || !Object.values(s.owned).every((v) => typeof v === "string")) throw new Error("policy snapshot: bad owned");
   if (s.projectDir !== undefined && typeof s.projectDir !== "string") throw new Error("policy snapshot: bad projectDir");
   if (s.escalate !== undefined && typeof s.escalate !== "boolean") throw new Error("policy snapshot: bad escalate");
-  return { ...s, escalate: s.escalate === true } as unknown as PolicySnapshot;
+  return { ...s, escalate: s.escalate === true, sleep: parseSleep(s.sleep) } as unknown as PolicySnapshot;
 }
 
 /** §3 row selection: agent_type regex. */
@@ -115,8 +116,10 @@ const OWNER_REASON = "claude-manager policy: push, publish, deploy, release and 
  * PreToolUse decision for one hook input (§3), first match wins, then worker escalation (v0.4.1). No I/O except through
  * `fs`. `default` = no hook output. `reason` names row and capability only; it never echoes the input.
  */
-export const decide = (input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}): PolicyResult =>
-  escalate(decideCell(input, snapshot, fs, env), snapshot);
+export function decide(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): PolicyResult {
+  const { snap, ctx } = sleepView(input, snapshot, fs, env, now); // v0.5.0: sleep main row, then the asleep step
+  return applySleep(escalate(decideCell(input, snap, fs, env), snap), ctx);
+}
 
 function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv): PolicyResult {
   const cwd = absDir(input.cwd);
