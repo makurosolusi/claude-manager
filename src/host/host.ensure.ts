@@ -1,10 +1,10 @@
-import { closeSync, openSync, rmSync } from "node:fs";
+import { closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { canApplyHook, DEV_POLICY_ENV, hookCommand } from "../policy/policy.hook.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { HostDownError, pingHost } from "./host.client.ts";
-import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath } from "./host.paths.ts";
+import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath } from "./host.paths.ts";
 import { hostLog, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
 
 /** Restart cap (PLAN/10 §1.5): at most this many spawns per window, then ensureHost throws with the last cause. */
@@ -88,14 +88,32 @@ async function waitForHost(proc: Bun.Subprocess): Promise<number> {
   throw new HostDownError(withCause(`claude-manager host (pid ${proc.pid}) did not answer within ${HOST_START_TIMEOUT_MS / 1000} s`));
 }
 
+/** Records that the owner stopped the host on purpose (0600, ISO time); background ticks then leave it down. */
+export function markStoppedByOwner(): void {
+  ensureHostDir();
+  writeFileSync(hostStoppedPath(), `${new Date().toISOString()}\n`, { mode: 0o600 });
+}
+
+/** True while the owner's explicit stop is in force. */
+export const isStoppedByOwner = (): boolean => existsSync(hostStoppedPath());
+
+/** Forgets the owner's stop (an explicit start, run or action). */
+export const clearStoppedByOwner = (): void => rmSync(hostStoppedPath(), { force: true });
+
 /**
  * Makes sure one host is running. A live host (ping answers) is returned as is. Otherwise stale files are removed and,
  * when `allowStart`, a daemon is spawned (restart cap applies) and awaited. Without `allowStart`, or when the start
  * fails, throws HostDownError with the cause.
+ *
+ * `explicit` (default true) marks an owner action: it clears the "stopped by owner" marker first. A background caller
+ * (the dashboard tick) passes `explicit: false`; while the marker exists it gets `{ started: false, pid: 0, stoppedByOwner: true }`
+ * and nothing is spawned. A crash leaves no marker, so crash restarts are unchanged.
  */
-export async function ensureHost({ allowStart }: { allowStart: boolean }): Promise<{ started: boolean; pid: number }> {
+export async function ensureHost({ allowStart, explicit = true }: { allowStart: boolean; explicit?: boolean }): Promise<{ started: boolean; pid: number; stoppedByOwner?: true }> {
+  if (explicit) clearStoppedByOwner();
   const live = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
   if (live) return { started: false, pid: live.pid };
+  if (allowStart && isStoppedByOwner()) return { started: false, pid: 0, stoppedByOwner: true };
   ensureHostDir();
   return withFileLock(
     hostEnsureLockPath(),

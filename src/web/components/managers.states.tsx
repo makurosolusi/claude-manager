@@ -13,11 +13,11 @@ export function ListSkeleton() {
 }
 
 /** The host could not be reached (and the dashboard's own restart failed): the cause and one button. */
-export function HostDownPanel({ cause, canWrite, busy, onStart }: { cause: string; canWrite: boolean; busy: boolean; onStart: () => void }) {
+export function HostDownPanel({ cause, canWrite, busy, onStart, stoppedByOwner = false }: { cause: string; canWrite: boolean; busy: boolean; onStart: () => void; stoppedByOwner?: boolean }) {
   return (
     <div role="alert" className="flex flex-col items-start gap-3 rounded-lg border border-tone-danger-border bg-tone-danger-bg p-4 text-tone-danger-fg">
-      <span className="flex items-center gap-2 font-medium"><ServerOff aria-hidden className="size-4" />The manager host is not running</span>
-      <p className="text-sm">{cause}</p>
+      <span className="flex items-center gap-2 font-medium"><ServerOff aria-hidden className="size-4" />{stoppedByOwner ? "Host stopped by you" : "The manager host is not running"}</span>
+      <p className="text-sm">{stoppedByOwner ? "You stopped the host, so it stays down until you start it." : cause}</p>
       {canWrite
         ? <Button onClick={onStart} disabled={busy} className="min-h-11 w-full sm:min-h-0 sm:w-auto">{busy ? "Starting…" : "Start host"}</Button>
         : <p className="text-sm">Start it from a terminal with <code className="font-mono">{CLI_HINT}</code>.</p>}

@@ -20,7 +20,7 @@ function Session({ id }: { id: string }) {
     case "loading": return <SessionSkeleton />;
     case "not-found": return <NotFound />;
     case "outside": return <OutsideSessionView id={id} readOnly={readOnly} />;
-    case "host-down": return <HostDown cause={s.load.cause} canStart={!readOnly} onStarted={s.reload} />;
+    case "host-down": return <HostDown cause={s.load.cause} stoppedByOwner={s.load.stoppedByOwner} canStart={!readOnly} onStarted={s.reload} />;
     case "error": return <LoadError message={s.load.message} onRetry={s.reload} />;
   }
   if (!s.manager) return <SessionSkeleton />;

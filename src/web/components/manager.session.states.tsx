@@ -28,7 +28,7 @@ export function NotFound() {
 }
 
 /** Host not running: the cause and **Start host** (hidden when the dashboard is read-only). */
-export function HostDown({ cause, canStart, onStarted }: { cause: string; canStart: boolean; onStarted: () => void }) {
+export function HostDown({ cause, canStart, onStarted, stoppedByOwner = false }: { cause: string; canStart: boolean; onStarted: () => void; stoppedByOwner?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const start = async () => {
@@ -47,7 +47,7 @@ export function HostDown({ cause, canStart, onStarted }: { cause: string; canSta
     <div className="flex flex-col gap-3 p-4">
       <a href="#/managers" className={BACK}>‹ Managers</a>
       <div role="alert" className="flex flex-col gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
-        <p className="flex items-start gap-2"><WifiOff aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">The manager host is not running: {cause}</span></p>
+        <p className="flex items-start gap-2"><WifiOff aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{stoppedByOwner ? "Host stopped by you. It stays down until you start it." : `The manager host is not running: ${cause}`}</span></p>
         {canStart ? (
           <Button className="max-sm:min-h-11 sm:w-fit" disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start host"}</Button>
         ) : (

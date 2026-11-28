@@ -141,7 +141,7 @@ export class ManagersSocket {
       this.tokenRetried = true;
       return void this.connect(true);
     }
-    if (code === WS_CLOSE.tooSlow) return void this.connect(false); // the re-subscribe on ready brings a fresh snapshot
+    // 4408 (too slow) backs off like any drop: reconnecting at once would make a slow phone loop on full snapshots.
     this.retryLater();
   }
 

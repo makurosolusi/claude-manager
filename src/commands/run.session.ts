@@ -5,6 +5,8 @@ import type { HostEvent, HostResult } from "../host/host.types.ts";
 
 /** A second Ctrl-C within this window detaches instead of interrupting. */
 export const DOUBLE_SIGINT_MS = 2000;
+/** Exit reasons that mean the manager died on its own, so `run` exits 1; owner stops, reaps and restarts are normal ends. */
+const FAILED_EXITS = new Set<string>(["crash", "crash-loop", "crash-unsafe", "startup-failed", "missing-transcript"]);
 const SUMMARY_MAX = 80;
 const SUMMARY_KEYS = ["command", "file_path", "path", "url", "pattern", "description"];
 
@@ -37,7 +39,8 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 /**
  * Streams one manager to the terminal until detach, exit or host loss. Resolves with the exit code:
- * 0 for a detach (the manager keeps running in the host) or a manager exit, 1 when the host is lost or the id is unknown.
+ * 0 for a detach (the manager keeps running in the host), a normal exit or a suspend after EOF; 1 when the manager crashed,
+ * the host is lost or the id is unknown.
  */
 export async function attachSession(id: string, io: RunIO, opts: { prompt?: string; busy?: boolean } = {}): Promise<number> {
   let status: HostResult<"status">;
@@ -114,7 +117,14 @@ export async function attachSession(id: string, io: RunIO, opts: { prompt?: stri
       else if (ev.type === "ev") show(ev.ev as UiEvent);
       else if (ev.type === "approval") enqueue(ev.approval as Approval);
       else if (ev.type === "resolved" && ev.by !== "cli") io.err(`approval ${ev.decision} by ${ev.by}\n`);
-      else if (ev.type === "status" && ev.status === "exited") finish(0, `manager exited (${ev.manager.exit?.reason ?? "unknown"})`);
+      else if (ev.type === "status" && ev.status === "exited") {
+        const exit = ev.manager.exit;
+        const why = `${exit?.reason ?? "unknown"}${exit?.detail ? `: ${exit.detail}` : ""}`;
+        finish(exit && FAILED_EXITS.has(exit.reason) ? 1 : 0, `manager exited (${why})`);
+      } else if (ev.type === "status" && ev.status === "suspended" && eof) {
+        // After EOF there is no turn_end to wait for once the manager is suspended (owner stop or reap).
+        finish(0, `manager suspended; resume with claude-manager run --attach ${id}`);
+      }
     }
 
     unsubscribe = hostSubscribe(id, onEvent, {

@@ -12,14 +12,14 @@ const BASE = "/api/managers";
 
 /** A failed managers call; `startHost` is true for the 503 that asks the UI to offer "Start host". */
 export class ManagersApiError extends Error {
-  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly startHost = false) {
+  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly startHost = false, readonly stoppedByOwner = false) {
     super(`${method} ${path} failed (${status}): ${serverMessage}`);
     this.name = "ManagersApiError";
   }
 }
 
 type Method = "GET" | "POST" | "DELETE";
-interface ErrBody { error?: string; action?: string }
+interface ErrBody { error?: string; action?: string; hostStoppedByOwner?: boolean }
 
 async function once(method: Method, path: string, body: unknown): Promise<Response> {
   const token = method === "GET" ? null : (getSession() ?? (await loadSession())).token;
@@ -44,7 +44,7 @@ async function call<T>(method: Method, path: string, body?: unknown): Promise<T>
     res = await once(method, path, body);
     err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   }
-  if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host");
+  if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host", err?.hostStoppedByOwner === true);
   return (await res.json()) as T;
 }
 
@@ -73,6 +73,8 @@ export const forget = (id: string) => call<{ forgotten: true }>("DELETE", `${BAS
 export const fetchTranscript = (id: string, before?: number | null, limit?: number) =>
   call<TranscriptPage>("GET", withQuery(`${BASE}/${enc(id)}/transcript`, { before: before ?? undefined, limit }));
 export const startHost = () => call("POST", `${BASE}/host`, {});
+/** Dismisses one host-level warning (`state-corrupt`, `orphans-stopped`); `dismissed: false` when it was already gone. */
+export const dismissHostWarning = (code: string) => call<{ dismissed: boolean }>("POST", `${BASE}/host/dismiss`, { code });
 
 export const listApprovals = () => call<{ items: Approval[] }>("GET", "/api/approvals");
 /** Answered approvals, newest first. */

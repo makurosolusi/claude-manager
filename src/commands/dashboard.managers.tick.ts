@@ -12,6 +12,9 @@ export interface ManagersTickDeps {
 
 const DEFAULTS: ManagersTickDeps = { ensure: ensureHost, managerCount: () => loadState().managers.length, watcher: watcherTick };
 
+/** The "stopped by owner" info line is logged once per stop, not every tick. */
+let noted = false;
+
 /**
  * Sync-loop step for managers (PLAN/10 §4.1): keeps the host running, then runs the policy watcher through it. Only when
  * the host is in use (managers in its state, or a WebSocket client connected): a user who never touches managers never
@@ -22,7 +25,13 @@ export async function managersTick(db: Database, readOnly: boolean, clients: num
   if (readOnly) return null;
   try {
     if (clients === 0 && d.managerCount() === 0) return null;
-    const r = await d.ensure({ allowStart: true });
+    const r = await d.ensure({ allowStart: true, explicit: false });
+    if (r.stoppedByOwner) {
+      if (!noted) console.log("dashboard: managers host stopped by owner; start it from the Managers page or `claude-manager host start`");
+      noted = true;
+      return null;
+    }
+    noted = false;
     if (r.started) console.log(`dashboard: managers host restarted (pid ${r.pid})`);
     return (await d.watcher(db, now)).warning ?? null;
   } catch (err) {

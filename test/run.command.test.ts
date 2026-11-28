@@ -22,7 +22,7 @@ async function until(pred: () => boolean, ms = 3000) {
 }
 
 /** A host with just the verbs `run` uses; `push` sends an event to the subscriber. */
-function fakeHost(opts: { pending?: unknown[]; status?: HostHandlers["status"] } = {}) {
+function fakeHost(opts: { pending?: unknown[]; status?: HostHandlers["status"]; startDelayMs?: number } = {}) {
   const calls: Array<{ verb: string; args: Record<string, any> }> = [];
   let push: (e: HostEvent) => void = () => {};
   let subscribed = false;
@@ -30,7 +30,7 @@ function fakeHost(opts: { pending?: unknown[]; status?: HostHandlers["status"] }
   const rec1 = <V extends string>(verb: V, result: unknown) => (args: unknown) => (calls.push({ verb, args: args as Record<string, any> }), result as never);
   const handlers: HostHandlers = {
     ping: () => ({ pid: 1, startedAt: "t", uptimeMs: 0, managers: 1, version: "x" }),
-    start: rec1("start", rec),
+    start: async (args) => (await Bun.sleep(opts.startDelayMs ?? 0), rec1("start", rec)(args)),
     send: rec1("send", { accepted: true }),
     interrupt: rec1("interrupt", { accepted: true }),
     "approval.answer": rec1("approval.answer", {}),
@@ -163,6 +163,60 @@ describe("run: Ctrl-C", () => {
   });
 });
 
+describe("run: startup and ends", () => {
+  test("Ctrl-C while the host check runs aborts with 130 and never starts a manager", async () => {
+    const host = fakeHost();
+    const t = fakeIO();
+    const slowEnsure = async () => (await Bun.sleep(60), { started: true, pid: 1 });
+    const done = runManager(["hi"], { ensure: slowEnsure, io: t.io });
+    t.h.sigint();
+    expect(await done).toBe(130);
+    await Bun.sleep(100);
+    expect(host.verbs()).not.toContain("start");
+    expect(t.err()).toContain("interrupted during startup");
+  });
+
+  test("Ctrl-C while start is in flight aborts with 130", async () => {
+    fakeHost({ startDelayMs: 200 });
+    const t = fakeIO();
+    const done = runManager(["hi"], { ensure: noEnsure, io: t.io });
+    await Bun.sleep(30);
+    t.h.sigint();
+    expect(await done).toBe(130);
+  });
+
+  test("Ctrl-C right after start returned prints the reattach hint", async () => {
+    const host = fakeHost();
+    const t = fakeIO();
+    const err = t.io.err;
+    t.io.err = (text) => (err(text), text.startsWith("manager ") && t.h.sigint());
+    expect(await runManager(["hi"], { ensure: noEnsure, io: t.io })).toBe(130);
+    expect(host.verbs()).not.toContain("subscribe");
+    expect(t.out()).toContain(`claude-manager run --attach ${ID}`);
+  });
+
+  test("a crash while attached exits 1 and prints the reason", async () => {
+    const host = fakeHost();
+    const t = fakeIO();
+    const done = runManager(["--attach", ID], { ensure: noEnsure, io: t.io });
+    await until(host.ready);
+    host.push({ type: "status", managerId: ID, status: "exited", manager: { id: ID, exit: { reason: "crash-loop", detail: "3 restarts" } } } as never);
+    expect(await done).toBe(1);
+    expect(t.out()).toContain("manager exited (crash-loop: 3 restarts)");
+  });
+
+  test("suspended after stdin EOF exits 0 with the resume hint instead of waiting for a turn end", async () => {
+    const host = fakeHost();
+    const t = fakeIO();
+    const done = runManager(["--attach", ID, "go"], { ensure: noEnsure, io: t.io });
+    await until(host.ready);
+    t.h.end(); // a turn is open (the prompt was sent), so EOF waits
+    host.push({ type: "status", managerId: ID, status: "suspended", manager: { id: ID, exit: null } } as never);
+    expect(await done).toBe(0);
+    expect(t.out()).toContain(`manager suspended; resume with claude-manager run --attach ${ID}`);
+  });
+});
+
 describe("run: approvals", () => {
   test("on a TTY: shows tool and summary, asks allow? [y/N], answers allow for y and deny for anything else", async () => {
     const host = fakeHost();
@@ -219,6 +273,16 @@ describe("run: host down", () => {
     const t = fakeIO();
     expect(await runManager(["hi"], { ensure, io: t.io })).toBe(1);
     expect(t.err()).toContain("restart cap reached: boom");
+  });
+
+  test("run is an explicit start: it asks ensureHost to clear the owner-stop marker", async () => {
+    const seen: unknown[] = [];
+    const ensure = async (o: unknown) => {
+      seen.push(o);
+      throw new HostDownError("stop here");
+    };
+    expect(await runManager(["hi"], { ensure: ensure as never, io: fakeIO().io })).toBe(1);
+    expect(seen).toEqual([{ allowStart: true, explicit: true }]);
   });
 
   test("the host disappearing mid-session exits 1", async () => {

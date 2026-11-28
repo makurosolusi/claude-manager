@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
+import { continueAs, type ContinueMode } from "@/lib/health.action.ts";
 import { fetchTranscript, interrupt, ManagersApiError, pin, recover, sendMessage, stop } from "@/lib/managers.client.ts";
 
 /** A message sent from this tab, shown with "sending…" until the host replays it (same uuid) to every client. */
@@ -26,6 +27,7 @@ export interface SessionActions {
   stop: () => void;
   pin: (on: boolean) => void;
   recover: (how: RecoverHow, note?: boolean) => void;
+  continueFrom: (sessionId: string, mode: ContinueMode) => void;
   loadEarlier: () => void;
 }
 
@@ -88,6 +90,8 @@ export function useSessionActions(id: string) {
         const next = (r as ManagerRecord | null)?.id;
         if (next && next !== id) location.hash = `#/managers/${encodeURIComponent(next)}`;
       }),
+    continueFrom: (sessionId, mode) =>
+      void run("recover", () => continueAs(sessionId, mode), (nextId) => { location.hash = `#/managers/${encodeURIComponent(nextId as string)}`; }),
     loadEarlier: () => void loadEarlier(),
   };
   return { pending, busy, error, clearError: () => setError(null), earlier, actions };

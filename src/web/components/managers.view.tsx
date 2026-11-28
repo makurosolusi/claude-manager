@@ -2,6 +2,7 @@ import { Bot, Plus, Smartphone } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
+import { HostHealthStrip } from "@/components/managers.host.health.tsx";
 import { ManagerCards, ManagersTable } from "@/components/managers.table.tsx";
 import { NeedsYouStrip } from "@/components/managers.needs.tsx";
 import type { Failure } from "@/components/managers.failure.tsx";
@@ -27,6 +28,8 @@ export interface ManagersViewState {
   hostBusy: boolean;
   /** Why the last host start failed; shown instead of the list error. */
   startError?: string | null;
+  /** No managers are known: a down host shows the empty state (New manager starts it) instead of the Start host panel. */
+  idle?: boolean;
   busyId: string | null;
   otherFail: (Failure & { sessionId: string }) | null;
   onStartHost: () => void;
@@ -34,6 +37,8 @@ export interface ManagersViewState {
   onDevices: () => void;
   onContinue: (o: OutsideSession, opts?: ContinueOpts) => void;
   onAnswered: () => void;
+  /** Dismiss a host-level warning by code; without it the strip shows no button. */
+  onDismiss?: (code: string) => void;
 }
 
 const dotOf = (s: ManagersViewState["live"]) => (s.error ? { tone: "danger", label: "Host down" } as const : !s.connected ? { tone: "warning", label: "Reconnecting" } as const : { tone: "success", label: "Host running" } as const);
@@ -45,6 +50,7 @@ export function ManagersView(p: ManagersViewState) {
   const home = homeFromCwds(rows.map((m) => m.cwd));
   const dot = dotOf(live);
   const hostDown = live.error instanceof ManagersApiError && live.error.startHost;
+  const byOwner = hostDown && live.error instanceof ManagersApiError && live.error.stoppedByOwner;
   const view = { rows, home, summaries: live.summaries, health: live.health };
 
   return (
@@ -63,13 +69,20 @@ export function ManagersView(p: ManagersViewState) {
       />
       {p.readOnly && <ReadOnlyHint />}
       {!live.connected && !live.error && <ReconnectBanner />}
-      {hostDown && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} />}
+      {hostDown && (!p.idle || byOwner) && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} stoppedByOwner={byOwner} />}
+      {hostDown && p.idle && !byOwner && (
+        <>
+          {p.startError && <p role="alert" className="text-sm text-tone-danger-fg">{p.startError}</p>}
+          <EmptyManagers canWrite={canWrite} onNew={p.onNew} />
+        </>
+      )}
       {live.error && !hostDown && (
         <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load managers. {live.error.message} <Button size="xs" variant="outline" onClick={live.reload}>Retry</Button></p>
       )}
       {live.loading && <ListSkeleton />}
       {live.data && !hostDown && (
         <>
+          <HostHealthStrip warnings={live.data.hostHealth ?? []} canWrite={canWrite} onDismiss={p.onDismiss} />
           <NeedsYouStrip approvals={p.approvals} requests={p.requests} managers={rows} deviceNames={p.deviceNames} canWrite={canWrite} onAnswered={p.onAnswered} />
           {rows.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : <><ManagersTable {...view} /><ManagerCards {...view} /></>}
           <OtherSessions others={live.data.others} canWrite={canWrite} busyId={p.busyId} fail={p.otherFail} onContinue={p.onContinue} />

@@ -5,7 +5,7 @@ import type { PolicyRequest } from "../src/policy/policy.types.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import * as client from "../src/web/lib/managers.client.ts";
 import { applyEvent, applyEvents, applySnapshot, emptyChat, HISTORY_MAX, managerBadge, needsYou, type WireEvent } from "../src/web/lib/managers.model.ts";
-import { BACKOFF_MAX_MS, ManagersSocket, type SocketLike } from "../src/web/lib/managers.socket.ts";
+import { BACKOFF_BASE_MS, BACKOFF_MAX_MS,ManagersSocket, type SocketLike } from "../src/web/lib/managers.socket.ts";
 
 const turnEnd = (extra: object = {}): WireEvent => ({ type: "turn_end", subtype: "success", isError: false, costUsd: 0.12, durationMs: 5, terminalReason: null, userMessageUuid: "u1", ...extra });
 const msg = (msgId: string, text = "hi", toolUses: { id: string; name: string; input: unknown }[] = []): WireEvent => ({ type: "message", msgId, text, toolUses });
@@ -187,12 +187,16 @@ describe("ManagersSocket", () => {
     expect(tokens).toEqual([false, true]);
   });
 
-  test("4408 reconnects at once", async () => {
+  test("4408 backs off from the base delay instead of reconnecting at once", async () => {
     await up(make());
     last().drop(4408);
     await flush();
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(timers).toHaveLength(1);
+    expect(timers[0]!.ms).toBe(BACKOFF_BASE_MS);
+    timers[0]!.fn();
+    await flush();
     expect(FakeSocket.all).toHaveLength(2);
-    expect(timers).toHaveLength(0);
   });
 });
 

@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
-import { ensureHost } from "../host/host.ensure.ts";
+import { ensureHost, markStoppedByOwner } from "../host/host.ensure.ts";
 import type { Command } from "./command.types.ts";
 
 const USAGE = `Usage: claude-manager host <subcommand>
@@ -12,9 +12,22 @@ const USAGE = `Usage: claude-manager host <subcommand>
   host status [--json]   pid, uptime and manager count, or "host not running"
   host serve             Run the host in the foreground (what start runs detached)`;
 
-/** How long `stop` waits for the host to close its socket (children get ≤ 10 s each, PLAN/10 §4.1). */
-export const HOST_STOP_WAIT_MS = 20_000;
+/** How long `stop` waits for the host process to exit: the socket closes first, children then get ≤ 10 s each (PLAN/10 §4.1). */
+export const HOST_STOP_WAIT_MS = 25_000;
 const POLL_MS = 100;
+
+/** True while `pid` is a live process (EPERM means it exists but is not ours). */
+export function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Liveness probe and wait limit of `stop`; tests replace them (an in-process host shares the test's pid). */
+export const stopWait = { isAlive: pidAlive, timeoutMs: HOST_STOP_WAIT_MS };
 
 const jsonFlag = (args: string[]) =>
   parseArgs({ args, options: { json: { type: "boolean", default: false } }, allowPositionals: false }).values.json as boolean;
@@ -29,18 +42,22 @@ export function formatUptime(ms: number): string {
 const out = (json: boolean, data: unknown, text: string) => console.log(json ? JSON.stringify(data) : text);
 
 async function start(json: boolean): Promise<number> {
-  const r = await ensureHost({ allowStart: true });
+  const r = await ensureHost({ allowStart: true, explicit: true });
   out(json, r, r.started ? `host started (pid ${r.pid})` : `host already running (pid ${r.pid})`);
   return 0;
 }
 
 async function stop(json: boolean): Promise<number> {
+  // Before the shutdown ask: the dashboard tick must see an owner stop, not a crash, and leave the host down.
+  markStoppedByOwner();
   const live = await pingHost();
   if (!live) return out(json, { stopped: false, running: false }, "host not running"), 0;
   await hostCall({ verb: "shutdown", args: {} });
-  const deadline = Date.now() + HOST_STOP_WAIT_MS;
-  while (await pingHost({ timeoutMs: 1000 })) {
-    if (Date.now() > deadline) throw new CliError(`host pid ${live.pid} is still stopping after ${HOST_STOP_WAIT_MS / 1000} s`, 1, "conflict");
+  const deadline = Date.now() + stopWait.timeoutMs;
+  while (stopWait.isAlive(live.pid)) {
+    if (Date.now() > deadline) {
+      throw new CliError(`host pid ${live.pid} is still stopping after ${stopWait.timeoutMs / 1000} s; managers may still be suspending. Check \`claude-manager host status\`, or run \`kill ${live.pid}\` if it is stuck.`, 1, "conflict");
+    }
     await Bun.sleep(POLL_MS);
   }
   out(json, { stopped: true, pid: live.pid }, `host stopped (pid ${live.pid}); managers suspended`);

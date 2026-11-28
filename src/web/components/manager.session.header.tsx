@@ -14,6 +14,12 @@ export const NEXT_RELEASE_NOTE = "coming in v0.6.1";
 const MENU_ITEM =
   "flex min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
 
+/** Runs a menu action and closes the "More actions" popover (it is a native `popover`, so light-dismiss alone leaves it open after an item click). */
+export function closeMenu(e: { currentTarget: Element }, action: () => void): void {
+  (e.currentTarget.closest("[popover]") as HTMLElement | null)?.hidePopover?.();
+  action();
+}
+
 interface Props {
   manager: ManagerRecord;
   costUsd: number;
@@ -82,7 +88,7 @@ export function SessionHeader({ manager: m, costUsd, running, readOnly, busy, on
             )}
           >
             <div className="flex w-60 flex-col py-1">
-              <button type="button" className={MENU_ITEM} disabled={busy === "stop" || m.status === "suspended" || m.status === "exited"} onClick={onStop}>
+              <button type="button" className={MENU_ITEM} disabled={busy === "stop" || m.status === "suspended" || m.status === "exited"} onClick={(e) => closeMenu(e, onStop)}>
                 Stop
               </button>
               {["Checkpoint now", "Switch to terminal"].map((label) => (

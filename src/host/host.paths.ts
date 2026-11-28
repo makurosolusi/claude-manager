@@ -15,6 +15,9 @@ export const hostServeLockPath = () => join(hostDir(), "serve.lock");
 /** Held by `ensureHost` while it checks, spawns and waits. */
 export const hostEnsureLockPath = () => join(hostDir(), "ensure.lock");
 
+/** Written by `host stop`: the owner stopped the host on purpose, so background ticks must not restart it. */
+export const hostStoppedPath = () => join(hostDir(), "stopped-by-owner");
+
 /** Creates the host dir and forces it to 0700 (mkdir's mode is ignored for an existing dir). */
 export function ensureHostDir(): string {
   const dir = hostDir();

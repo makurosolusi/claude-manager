@@ -15,6 +15,9 @@ directory unless --separate asks for a new one. Type follow-up messages and pres
   Ctrl-C twice  detach (the manager keeps running; reattach with --attach <id>)
   --attach <id> attach to an existing manager instead of starting one`;
 
+/** Conventional exit code for a process ended by Ctrl-C (128 + SIGINT). */
+const EXIT_SIGINT = 130;
+
 /** Seams for tests: the host check and the terminal. */
 export interface RunDeps {
   ensure?: typeof ensureHost;
@@ -54,22 +57,39 @@ export async function runManager(args: string[], deps: RunDeps = {}): Promise<nu
   if (values.attach && (values.separate || values.agent)) throw new CliError(`--attach cannot be combined with --separate or --agent\n${USAGE}`);
   const io = deps.io ?? terminalIO();
   let id = values.attach;
+  let aborted = false;
+  let abort = () => {};
+  const interrupted = new Promise<"aborted">((resolve) => (abort = () => resolve("aborted")));
+  // Installed before the host check so a Ctrl-C during startup aborts instead of leaving a half started manager.
+  io.onSigint(() => {
+    aborted = true;
+    abort();
+  });
+  const startup = async () => {
+    await (deps.ensure ?? ensureHost)({ allowStart: true, explicit: true });
+    if (id || aborted) return;
+    const startArgs = { cwd: deps.cwd ?? process.cwd(), ...(prompt ? { prompt } : {}), ...(values.agent ? { agent: values.agent } : {}), ...(values.separate ? { separate: true } : {}) };
+    const m = await hostCall<HostResult<"start">>({ verb: "start", args: startArgs });
+    id = m.id;
+    io.err(`manager ${id.slice(0, 8)} (${m.status}) · Ctrl-C interrupts, twice detaches\n`);
+  };
   try {
-    await (deps.ensure ?? ensureHost)({ allowStart: true });
-    if (!id) {
-      const startArgs = { cwd: deps.cwd ?? process.cwd(), ...(prompt ? { prompt } : {}), ...(values.agent ? { agent: values.agent } : {}), ...(values.separate ? { separate: true } : {}) };
-      const m = await hostCall<HostResult<"start">>({ verb: "start", args: startArgs });
-      id = m.id;
-      io.err(`manager ${id.slice(0, 8)} (${m.status}) · Ctrl-C interrupts, twice detaches\n`);
+    const phase = await Promise.race([startup().then(() => "ready" as const), interrupted]);
+    if (phase === "aborted" || aborted) {
+      io.err("interrupted during startup\n");
+      if (id && !values.attach) io.out(`manager started; reattach with claude-manager run --attach ${id}\n`);
+      io.close?.();
+      return EXIT_SIGINT;
     }
   } catch (err) {
+    io.close?.();
     if (!(err instanceof HostDownError || err instanceof HostCallError)) throw err;
     io.err(`${err.message}\n`);
     return 1;
   }
   try {
     // A new manager already got the prompt through `start`; an attached one gets it as a message.
-    return await attachSession(id, io, values.attach ? { prompt, busy: !!prompt } : { busy: !!prompt });
+    return await attachSession(id!, io, values.attach ? { prompt, busy: !!prompt } : { busy: !!prompt });
   } finally {
     io.close?.(); // releases stdin so the process can exit after a detach
   }

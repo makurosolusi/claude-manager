@@ -85,7 +85,7 @@ export function ManagerSessionView(p: SessionViewProps) {
         extra={<WorkersSheet {...workers} />}
       />
       {p.reconnecting && <ReconnectingBanner />}
-      <HealthStrip health={p.health} readOnly={p.readOnly} busy={p.busy === "recover"} onRecover={a.recover} />
+      <HealthStrip health={p.health} readOnly={p.readOnly} busy={p.busy === "recover"} handlers={a} />
       {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">

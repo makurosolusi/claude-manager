@@ -6,7 +6,8 @@ import { ViewSwitch } from "@/components/managers.switch.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useContinue } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { ManagersApiError, startHost } from "@/lib/managers.client.ts";
+import { shouldAutoStart, startHostThen } from "@/lib/host.autostart.ts";
+import { dismissHostWarning, ManagersApiError, startHost } from "@/lib/managers.client.ts";
 import { useManagersLive } from "@/lib/managers.live.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { refreshInbox, useDeviceNames, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
@@ -23,32 +24,39 @@ export function ManagersPage({ since, range }: PageProps) {
   const [hostBusy, setHostBusy] = useState(false);
   const cont = useContinue();
 
-  // Host down: restart it once on our own; only when that fails does the panel show the cause and Start host.
+  // Host down: with managers known, restart it once on our own. With none, just show the empty state: New manager starts the host.
   const hostDown = live.error instanceof ManagersApiError && live.error.startHost;
   const [startError, setStartError] = useState<string | null>(null);
   const [autoTried, setAutoTried] = useState(false);
   const canWrite = write.status === "write";
-  const restarting = hostBusy || (hostDown && canWrite && !autoTried);
+  const managerCount = live.data?.managers.length ?? 0;
+  const stoppedByOwner = live.error instanceof ManagersApiError && live.error.stoppedByOwner;
+  const auto = shouldAutoStart({ hostDown, canWrite, autoTried, managerCount, stoppedByOwner });
+  const restarting = hostBusy || auto;
   useEffect(() => {
     if (!hostDown) setAutoTried(false);
-    else if (canWrite && !autoTried) {
+    else if (auto) {
       setAutoTried(true);
       void onStartHost();
     }
-  }, [hostDown, canWrite, autoTried]);
+  }, [hostDown, auto]);
 
-  const onStartHost = async () => {
+  const onStartHost = async (): Promise<boolean> => {
     setHostBusy(true);
     try {
       await startHost();
       setStartError(null);
+      return true;
     } catch (err) {
       setStartError(err instanceof ManagersApiError ? err.serverMessage : (err as Error).message);
+      return false;
     } finally {
       live.reload();
       setHostBusy(false);
     }
   };
+  const onDismiss = (code: string) => void dismissHostWarning(code).then(live.reload, (err: unknown) => setStartError((err as Error).message));
+  const afterHost = (fn: () => void) => void startHostThen(hostDown, onStartHost, fn);
 
   return (
     <div className="flex flex-col gap-4">
@@ -65,10 +73,12 @@ export function ManagersPage({ since, range }: PageProps) {
         busyId={cont.busyId}
         otherFail={cont.fail}
         onStartHost={() => void onStartHost()}
-        onNew={() => setDialog("new")}
+        idle={managerCount === 0}
+        onNew={() => afterHost(() => setDialog("new"))}
         onDevices={() => setDialog("devices")}
-        onContinue={(o, opts) => void cont.run(o, opts)}
+        onContinue={(o, opts) => afterHost(() => void cont.run(o, opts))}
         onAnswered={refreshInbox}
+        onDismiss={onDismiss}
       />
       <NewManagerDialog open={dialog === "new"} onClose={() => setDialog(null)} managers={live.data?.managers ?? []} since={since} range={range} onStarted={(m) => open(m.id)} />
       <DevicesDialog open={dialog === "devices"} onClose={() => setDialog(null)} canWrite={canWrite} />

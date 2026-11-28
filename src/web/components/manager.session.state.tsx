@@ -12,11 +12,11 @@ export type Load =
   | { state: "ready" }
   | { state: "not-found" }
   | { state: "outside" }
-  | { state: "host-down"; cause: string }
+  | { state: "host-down"; cause: string; stoppedByOwner?: boolean }
   | { state: "error"; message: string };
 
 async function classify(id: string, err: unknown): Promise<Load> {
-  if (err instanceof ManagersApiError && err.startHost) return { state: "host-down", cause: err.serverMessage };
+  if (err instanceof ManagersApiError && err.startHost) return { state: "host-down", cause: err.serverMessage, stoppedByOwner: err.stoppedByOwner };
   if (err instanceof ManagersApiError && err.status === 404) return (await fetchTranscript(id, null, 1).then(() => true, () => false)) ? { state: "outside" } : { state: "not-found" };
   return { state: "error", message: (err as Error).message };
 }
