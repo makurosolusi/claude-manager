@@ -51,9 +51,26 @@ describe("app-dir edit floor", () => {
       expect(main(loose(), "Edit", { file_path: join(home.app, "config.json") }, more)).toMatchObject({ decision: "ask", rule: "app-dir" });
     }
   });
-  test("reading the app dir and editing elsewhere are not this floor", () => {
-    expect(call(loose(), "coder", "Read", { file_path: join(home.app, "config.json") }).rule).not.toBe("app-dir");
+  test("main reading the app dir and editing elsewhere are not this floor", () => {
+    expect(main(loose(), "Read", { file_path: join(home.app, "config.json") }).rule).not.toBe("app-dir");
+    expect(main(loose(), "Read", { file_path: join(home.app, "config.json") }, BYPASS).rule).not.toBe("app-dir");
     expect(call(loose(), "coder", "Edit", { file_path: join(ctx.project, "a.ts") })).toMatchObject({ decision: "allow", rule: "role:coder.edit" });
+  });
+});
+
+describe("app-dir read floor (workers)", () => {
+  const reads = () => snapshotFor("autonomous", { coder: { read: "allow" } }, { delegate: { enabled: true, caps: [...DEFAULT_DELEGATE_CAPS] } });
+  test("worker Read of the vault and Grep/Glob with a path under the app dir are denied, grants and bypass included", () => {
+    grantAll();
+    for (const more of [{}, BYPASS]) {
+      const opts = { session_id: MGR, ...more };
+      expect(call(reads(), "coder", "Read", { file_path: join(home.app, "host", "vault", "x") }, opts)).toMatchObject({ decision: "deny", cap: "read", rule: "app-dir" });
+      expect(call(reads(), "coder", "Grep", { pattern: "k", path: join(home.app, "host") }, opts)).toMatchObject({ decision: "deny", rule: "app-dir" });
+      expect(call(reads(), "general-purpose", "Glob", { pattern: "*", path: home.app }, opts)).toMatchObject({ decision: "deny", rule: "app-dir" });
+    }
+  });
+  test("Grep without a path searches the project: no floor", () => {
+    expect(call(reads(), "coder", "Grep", { pattern: "k" }).rule).not.toBe("app-dir");
   });
 });
 
@@ -83,9 +100,11 @@ describe("bypass: outside-project and protected names never fall to default", ()
     for (const p of OUT()) {
       for (const role of ["coder", "reviewer", "general-purpose"]) expect(call(loose(), role, "Edit", { file_path: p }, BYPASS).decision).not.toBe("default");
     }
-    // A read allow outside the project asks too; a read default cell keeps Claude Code's own flow (reads aren't escalated).
-    const reads = snapshotFor("autonomous", { main: { read: "allow" } });
-    expect(main(reads, "Read", { file_path: join(ctx.outside, "a.ts") }, BYPASS)).toMatchObject({ decision: "ask", rule: "bypass:outside-project" });
+    // Reads keep the non-bypass outcome: an allow cell outside the project drops to default (Claude Code's own flow),
+    // never ask, so a worker's bypass read of /tmp/x is not escalated to deny.
+    const reads = snapshotFor("autonomous", { main: { read: "allow" }, coder: { read: "allow" } });
+    expect(main(reads, "Read", { file_path: join(ctx.outside, "a.ts") }, BYPASS)).toMatchObject({ decision: "default", rule: "outside-project" });
+    expect(call(reads, "coder", "Read", { file_path: "/tmp/x" }, BYPASS).decision).not.toBe("deny");
     expect(main(snapshotFor("balanced", { main: { edit: "deny" } }), "Edit", { file_path: join(ctx.outside, "a.ts") }, BYPASS).decision).toBe("deny");
     expect(main(loose(), "Edit", { file_path: join(ctx.project, "a.ts") }, BYPASS)).toMatchObject({ decision: "allow" });
   });

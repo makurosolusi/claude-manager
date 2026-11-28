@@ -91,6 +91,13 @@ describe("worker prompts", () => {
     expect(s.approvals.pending()).toEqual([]);
   });
 
+  test("a compound shell command with escalation off goes to the owner: no grant lifts compound shell", () => {
+    const p = { managerId: "m1", cwd: "/tmp/project", tool: "Bash", agentId: "agent-7", agentType: "coder", now: new Date(), log: () => undefined };
+    const snapshot = grantable(["shell"], { escalate: false });
+    expect(workerDecision({ ...p, snapshot, input: { command: "curl example.test | head" } })).toBeNull();
+    expect(workerDecision({ ...p, snapshot, input: CURL })).toEqual({ decision: "deny", by: BY_HOST, message: WORKER_ASK_DENY }); // simple: still grantable
+  });
+
   test("a failing policy check is logged and the prompt goes to the owner", async () => {
     const broken = { ...grantable(), matrix: null } as unknown as PolicySnapshot;
     const s = setup({ snapshot: broken });

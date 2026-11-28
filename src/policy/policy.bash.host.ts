@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
 
@@ -29,14 +30,21 @@ const LAUNCHERS = new Map<string, string[]>([
   ["watch", ["-n", "--interval"]], ["setsid", []], ["stdbuf", ["-i", "-o", "-e"]], ["caffeinate", ["-t", "-w"]],
   ["flock", ["-w", "-E", "--timeout", "--conflict-exit-code"]], ["unbuffer", []], ["chronic", []],
   ["script", ["-t"]], // macOS `script [-q] file cmd` (and Linux `script -q -c cmd file`: -c is left as a plain flag)
+  // Package runners (two words, `npm exec -- pkg` included) and script runners (`node .../claude-code/cli.js`).
+  ["bun x", []], ["pnpm dlx", ["-p", "--package"]], ["yarn dlx", ["-p", "--package"]], ["npm exec", ["-p", "--package", "-c", "--call", "-w", "--workspace"]],
+  ["node", ["-r", "--require", "--import", "--loader", "-C", "--conditions"]], ["bun", []],
   ...["if", "then", "else", "elif", "while", "until", "do", "!", "{"].map((k): [string, string[]] => [k, []]),
 ]);
 
-/** Arguments of the `word` call (claude-manager by default) at the command position of `t`, or null when that command is something else. */
-function callArgs(t: string[], word = CLI_WORD_RE): string[] | null {
+/**
+ * Arguments of the `word` call (claude-manager by default) at the command position of `t`, or null when that command is
+ * something else. `assigns` collects the `NAME=value` words skipped on the way (leading or after `env`).
+ */
+function callArgs(t: string[], word = CLI_WORD_RE, assigns: string[] = []): string[] | null {
   let i = 0;
+  const assign = () => ASSIGN_RE.test(t[i] ?? "") && assigns.push(t[i]!) > 0;
   for (;;) {
-    while (ASSIGN_RE.test(t[i] ?? "")) i++;
+    while (assign()) i++;
     const w = t[i];
     if (w === undefined) return null;
     if (word.test(w)) return t.slice(i + 1);
@@ -47,33 +55,36 @@ function callArgs(t: string[], word = CLI_WORD_RE): string[] | null {
       i = c + 1; // the quoted script is flattened into the rest of the segment: scan it as a command line
       continue;
     }
-    if (base === "bun" && t[i + 1] === "x") {
-      i += 2;
-      continue;
-    }
-    const withArg = LAUNCHERS.get(base);
+    const two = LAUNCHERS.get(`${base} ${t[i + 1]}`);
+    const withArg = two ?? LAUNCHERS.get(base);
     if (!withArg) return null;
-    i++;
-    while (i < t.length && (t[i]!.startsWith("-") || ASSIGN_RE.test(t[i]!))) i += withArg.includes(t[i]!) ? 2 : 1;
+    i += two ? 2 : 1;
+    while (i < t.length && (t[i]!.startsWith("-") || assign())) i += withArg.includes(t[i]!) ? 2 : 1;
     if (base === "timeout" && /^\d/.test(t[i] ?? "")) i++;
     // flock and script take a file before the command; never skip the claude-manager word itself (fails safe: owner-only)
     if ((base === "flock" || base === "script") && t[i] !== undefined && !word.test(t[i]!)) i++;
   }
 }
 
-/** Argument texts of every `word` call (claude-manager by default) at a command position in `flat`. */
-function* cliCalls(flat: string, word = CLI_WORD_RE): Generator<string> {
+/** Argument texts of every `word` call (claude-manager by default) at a command position in `flat`; `withAssigns` puts its `NAME=value` words first. */
+function* cliCalls(flat: string, word = CLI_WORD_RE, withAssigns = false): Generator<string> {
   for (const seg of flat.split(SEGMENT_SPLIT_RE)) {
     const lines = seg.split("\n");
     for (let i = 0; i < lines.length; i++) {
-      const args = callArgs(lines.slice(i).join(" ").split(/\s+/).filter(Boolean), word);
-      if (args) yield args.join(" ");
+      const assigns: string[] = [];
+      const args = callArgs(lines.slice(i).join(" ").split(/\s+/).filter(Boolean), word, assigns);
+      if (args) yield (withAssigns ? [...assigns, ...args] : args).join(" ");
     }
   }
 }
 
-/** The Claude Code launcher as a command word: `claude`, a path to it, or the `@anthropic-ai/claude-code` package (npx/bunx). */
-const CLAUDE_WORD_RE = /^(?:.*\/)?claude(?:-code)?(?:@[\w.^~-]*)?$/;
+/**
+ * The Claude Code launcher as a command word: `claude`, a path to it, the `@anthropic-ai/claude-code` package
+ * (npx/bunx/dlx/npm exec), or a script under a claude-code dir (`node .../@anthropic-ai/claude-code/cli.js`).
+ */
+const CLAUDE_WORD_RE = /^(?:.*\/)?claude(?:-code)?(?:@[\w.^~-]*)?$|(?:^|\/)claude-code[^/]*\/(?:.*\/)?[\w.-]+\.[cm]?js$/;
+/** Pointing a launch at another config dir (another account's sessions, settings and hooks) is risky with no flag. */
+const CLAUDE_CONFIG_ASSIGN = "claude_config_dir=";
 /**
  * Launcher flags that take over another session or loosen a new one: resume/continue (a manager or another worker's
  * session), skip-permissions/permission-mode, and the config, plugin and settings overrides. `--flag=value` counts; a
@@ -129,11 +140,28 @@ function isReadOnlyCall(argText: string): boolean {
   return READ_ONLY.get(cmd)?.(args) ?? false;
 }
 
-/** True when `flat` names the app dir (`appDir()`, e.g. a CLAUDE_MANAGER_HOME override) as a whole path prefix. */
+/** Realpath of the app dir, once per process per literal; only a success is cached (a missing dir is retried). */
+const realApp = new Map<string, string>();
+function appDirReal(literal: string): string {
+  const hit = realApp.get(literal);
+  if (hit !== undefined) return hit;
+  try {
+    const real = realpathSync.native(literal);
+    realApp.set(literal, real);
+    return real;
+  } catch {
+    return literal; // fail safe: missing or unreadable, the literal path is still matched
+  }
+}
+
+/** True when `flat` names the app dir (`appDir()`, e.g. a CLAUDE_MANAGER_HOME override, or its realpath) as a whole path prefix. */
 function namesAppDir(flat: string): boolean {
-  const dir = appDir().toLowerCase().replace(/\/+$/, "");
-  for (let i = flat.indexOf(dir); dir && i >= 0; i = flat.indexOf(dir, i + 1)) {
-    if (!/[\w.-]/.test(flat[i + dir.length] ?? "")) return true;
+  const literal = appDir();
+  const dirs = new Set([literal, appDirReal(literal)].map((d) => d.toLowerCase().replace(/\/+$/, "")));
+  for (const dir of dirs) {
+    for (let i = flat.indexOf(dir); dir && i >= 0; i = flat.indexOf(dir, i + 1)) {
+      if (!/[\w.-]/.test(flat[i + dir.length] ?? "")) return true;
+    }
   }
   return false;
 }
@@ -147,7 +175,9 @@ export function isHostControl(cmd: string): boolean {
   const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
   if (HOST_SOCK_RE.test(flat) || APP_DIR_TOKEN_RE.test(flat) || namesAppDir(flat)) return true;
   if (flat.includes("claude")) {
-    for (const args of cliCalls(flat, CLAUDE_WORD_RE)) if (args.split(" ").some(isClaudeFlag)) return true;
+    for (const args of cliCalls(flat, CLAUDE_WORD_RE, true)) {
+      if (args.split(" ").some((w) => isClaudeFlag(w) || w.startsWith(CLAUDE_CONFIG_ASSIGN))) return true;
+    }
   }
   if (!flat.includes("claude-manager")) return false;
   for (const args of cliCalls(flat)) if (!isReadOnlyCall(args)) return true;

@@ -101,7 +101,7 @@ const SECRET_REASON = "claude-manager policy: secrets (.env, keys, credentials) 
 const OWNER_REASON = "claude-manager policy: push, publish, deploy, release and rm -r are owner-only; the owner decides.";
 const HOST_CONTROL_REASON = "claude-manager policy: this command controls the claude-manager host/policy; only the owner may run it.";
 const APP_DIR_RULE = "app-dir";
-const APP_DIR_REASON = "claude-manager policy: this path is claude-manager's own state (config, policy, grants, mods, vault, audit); workers never edit it and the manager must ask.";
+const APP_DIR_REASON = "claude-manager policy: this path is claude-manager's own state (config, policy, grants, mods, vault, audit); workers never read or edit it and the manager must ask to edit it.";
 const BYPASS_OUTSIDE_RULE = "bypass:outside-project";
 const BYPASS_MAIN_REASON = "claude-manager policy: the owner runs in bypassPermissions mode, so owner-only actions are the session's call.";
 const DELEGATED_PUSH_REASON = "claude-manager policy: bypassPermissions mode, and the manager granted this owner-only action.";
@@ -149,10 +149,12 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   // 1. Secret floor. Main is covered by the settings deny rules, so the hook stays out of its way.
   const secret = cmd !== null ? SECRET_CMD_RE.test(unquote(cmd).toLowerCase()) : [...paths, ...resolved].some((p) => p && isSecretPath(p));
   if (secret) return row === MAIN_ROW ? out("default", null, "secret") : out("deny", null, "secret", SECRET_REASON);
-  // 1b. App-dir floor: config, compiled policy, grants, mods, vault and audit are host state. Workers never (no grant
-  // lifts it); main asks, bypass included. Runs before the scratchpad allowance, which never covers the app dir.
-  if (TOOL_CAP[tool] === "edit" && underAppDir(paths, resolved, fs)) {
-    return row === MAIN_ROW ? out("ask", "edit", APP_DIR_RULE, APP_DIR_REASON) : out("deny", "edit", APP_DIR_RULE, APP_DIR_REASON);
+  // 1b. App-dir floor: config, compiled policy, grants, mods, vault and audit are host state. Workers never read or edit
+  // it (no grant lifts it); main asks for edits, bypass included, and reads as before. Runs before the scratchpad
+  // allowance, which never covers the app dir. Grep/Glob without `path` search the project, so no floor there.
+  const toolCap = TOOL_CAP[tool];
+  if ((toolCap === "edit" || (toolCap === "read" && row !== MAIN_ROW)) && underAppDir(paths, resolved, fs)) {
+    return row === MAIN_ROW ? out("ask", "edit", APP_DIR_RULE, APP_DIR_REASON) : out("deny", toolCap, APP_DIR_RULE, APP_DIR_REASON);
   }
 
   // 2. Owner-only floor: ask, or deny when the row's push cell says deny. Never allow.
@@ -211,10 +213,11 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
     decision = "allow";
     rule = "scratchpad";
   } else if (scoped && decision !== "deny" && (dotdot || !insideProject(target, scopeRoot(snapshot, env, cwd, fs), cap))) {
-    // Bypass auto-allows `default`, so there an allow (or an edit's default) outside the project or under a protected
-    // name (.git/hooks, .claude/settings*.json) asks instead; a worker's ask then escalates to deny (policy.escalate.ts).
+    // Bypass auto-allows `default`, so there an edit outside the project or under a protected name (.git/hooks,
+    // .claude/settings*.json) asks instead; a worker's ask then escalates to deny (policy.escalate.ts). Reads keep the
+    // non-bypass outcome (allow drops to default), as before 0.7.0; the app-dir floor above covers host state.
     pathFloor = true;
-    if (bypass && (decision === "allow" || cap === "edit")) [decision, rule] = ["ask", BYPASS_OUTSIDE_RULE];
+    if (bypass && cap === "edit") [decision, rule] = ["ask", BYPASS_OUTSIDE_RULE];
     else if (decision === "allow") [decision, rule] = ["default", "outside-project"];
   }
   // Text the owner-only and secret floors can't read literally (`git pu$(true)sh`, `cat .en?`) never reaches allow.

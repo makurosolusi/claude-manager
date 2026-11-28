@@ -38,9 +38,9 @@ export interface WorkerPrompt {
 
 /**
  * Whether a manager grant could clear this tool prompt: the policy is on (a snapshot exists), `decide` on the request
- * says ask or deny on a plain worker cell (or compound shell) whose capability is in the manager's delegated scope,
- * and the same request with that cell at allow is allowed.
- * Anything else (policy off, unmodelled tool, floors, protected paths, a settings `ask` rule) a grant can't fix.
+ * says ask or deny on a plain worker cell whose capability is in the manager's delegated scope, and the same request
+ * with that cell at allow is allowed.
+ * Anything else (policy off, unmodelled tool, compound shell, floors, protected paths, a settings `ask` rule) a grant can't fix.
  * The host never sees the permission mode, so bypass-only `push` grants are not counted: such a prompt goes to the owner.
  */
 function managerCanGrant(p: WorkerPrompt): boolean {
@@ -55,7 +55,8 @@ function managerCanGrant(p: WorkerPrompt): boolean {
     const r = decide(input, p.snapshot, fs, env, p.now);
     if (!r.cap || NO_GRANT_ROWS.includes(r.row) || !Object.hasOwn(p.snapshot.matrix, r.row)) return false;
     // ask on the cell, or the escalation's deny of an ask/default cell; an owner's deny cell is never lifted.
-    const plain = (rule: string) => rule === `role:${r.row}.${r.cap}` || rule === "compound-shell";
+    // Compound shell is not plain: a grant never lifts it (policy.eval.ts 5b), so it must reach the owner.
+    const plain = (rule: string) => rule === `role:${r.row}.${r.cap}`;
     const liftable = r.decision === "ask" ? plain(r.rule) : r.decision === "deny" && r.rule.startsWith("escalated:") && plain(r.rule.slice(10));
     if (!liftable || !grantScope(p.snapshot.delegate, p.managerId, false).includes(r.cap)) return false;
     // A grant acts like an allow cell, and the later checks (project scope, protected paths, uncertain text) still run.
