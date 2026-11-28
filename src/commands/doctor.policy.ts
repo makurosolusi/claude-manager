@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
 import type { Config } from "../config/config.store.ts";
 import type { PolicyRecord } from "../install/install.manifest.ts";
+import { liveHookCheck, liveVersionCheck } from "../install/live.binary.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { getKey } from "../install/settings.merge.ts";
 import { effectivePolicy, matrixOf } from "../policy/policy.effective.ts";
@@ -38,7 +39,7 @@ async function load(path: string): Promise<Loaded> {
 const isOurHook = (h: Hook) => h?.args?.slice(-2).join(" ") === "hook pre-tool-use";
 const hooksOf = (g: unknown) => ((g as { hooks?: Hook[] })?.hooks ?? []).filter(Boolean);
 
-function checkHook(rec: PolicyRecord, settings: Settings, execPath: string): RoutingCheck {
+function checkHook(rec: PolicyRecord, settings: Settings): RoutingCheck {
   const groups = (getKey(settings, "hooks.PreToolUse") as unknown[] | undefined) ?? [];
   const exact = rec.hook ? groups.find((g) => Bun.deepEquals(g, rec.hook!.group)) : undefined;
   const found = exact ?? groups.find((g) => hooksOf(g).some(isOurHook));
@@ -60,10 +61,7 @@ function checkHook(rec: PolicyRecord, settings: Settings, execPath: string): Rou
   if (matcher !== HOOK_MATCHER) {
     return { ok: false, label: `policy hook matcher in ${rec.settingsPath} is out of date (some tools, e.g. Read, skip the policy). ${fix}` };
   }
-  if (bin !== execPath) {
-    return { ok: "warn", label: `policy hook runs ${bin}, not this binary (${execPath}). Fine if intended, otherwise ${APPLY_FIX.toLowerCase()}` };
-  }
-  return { ok: true, label: "policy hook installed and runnable" };
+  return liveHookCheck(bin);
 }
 
 async function checkSnapshot(rec: PolicyRecord, config: Config): Promise<{ check: RoutingCheck; matrix?: PolicyMatrix }> {
@@ -154,7 +152,7 @@ async function checkLocalIgnored(settingsPath: string): Promise<RoutingCheck[]> 
 export async function checkPolicy(
   config: Config,
   rec: PolicyRecord | undefined,
-  opts: { cwd?: string; managed?: string[]; execPath?: string; now?: Date; claudeVersion?: () => Promise<string | null> } = {},
+  opts: { cwd?: string; managed?: string[]; now?: Date; claudeVersion?: () => Promise<string | null> } = {},
 ): Promise<RoutingCheck[]> {
   if (!rec) return [{ ok: "warn", label: `no permission policy: workers will prompt you for every tool. ${APPLY_FIX}` }];
   const cwd = opts.cwd ?? process.cwd();
@@ -162,8 +160,9 @@ export async function checkPolicy(
   const files = await Promise.all(paths.map(load));
   const own = files[0]!;
   const out: RoutingCheck[] = own.settings
-    ? [checkHook(rec, own.settings, opts.execPath ?? process.execPath), ...checkEntries(rec, own.settings)]
+    ? [checkHook(rec, own.settings), ...checkEntries(rec, own.settings)]
     : [{ ok: false, label: `${own.error}. Fix the file, then ${APPLY_FIX.toLowerCase()}` }];
+  out.push(...(await liveVersionCheck()));
   const snap = await checkSnapshot(rec, config);
   out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []));
   out.push(...(await checkLocalIgnored(rec.settingsPath)));
