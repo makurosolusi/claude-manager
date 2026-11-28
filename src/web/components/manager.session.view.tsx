@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
+import type { WorkerView } from "../../host/workers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { Composer } from "@/components/manager.chat.composer.tsx";
@@ -11,6 +12,7 @@ import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.t
 import { SessionHeader } from "@/components/manager.session.header.tsx";
 import { HealthStrip } from "@/components/manager.session.health.tsx";
 import { crashMaxOf, systemRows, type ChatView } from "@/components/manager.session.model.tsx";
+import { railProps } from "@/components/manager.session.rail.props.ts";
 import { ReconnectingBanner } from "@/components/manager.session.states.tsx";
 import { WorkersRail, WorkersSheet } from "@/components/manager.session.workers.tsx";
 
@@ -52,8 +54,12 @@ export interface SessionViewProps {
   reconnecting: boolean;
   pending: PendingSend[];
   earlier: Earlier;
+  /** Replaces the worker list the rail shows (action results and live refetches). */
+  onWorkers?: (list: WorkerView[]) => void;
   busy: string | null;
   error: string | null;
+  /** Short result line, e.g. "Queued" after Checkpoint now. */
+  note?: string | null;
   actions: SessionActions;
 }
 
@@ -70,21 +76,21 @@ export function ManagerSessionView(p: SessionViewProps) {
       <AnsweredCards {...cards} />
     </>
   );
-  const workers = { workers: view.workers, tools: view.chat.tools };
+  const workers = railProps(m, view, p, a);
   return (
     <div className={SESSION_FRAME}>
       <SessionHeader
         manager={m}
         costUsd={view.chat.costUsd}
+        contextPct={view.chat.contextPct}
         running={running}
         readOnly={p.readOnly}
         busy={p.busy}
-        onInterrupt={a.interrupt}
-        onStop={a.stop}
-        onPin={a.pin}
+        onInterrupt={a.interrupt} onStop={a.stop} onPin={a.pin} onCheckpoint={a.checkpoint}
         extra={<WorkersSheet {...workers} />}
       />
       {p.reconnecting && <ReconnectingBanner />}
+      {p.note && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{p.note}</p>}
       <HealthStrip health={p.health} readOnly={p.readOnly} busy={p.busy === "recover"} handlers={a} />
       {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
       <div className="flex min-h-0 flex-1">

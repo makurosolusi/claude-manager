@@ -56,6 +56,16 @@ describe("host dispatch", () => {
     expect(await h.approvals!({ history: true }, {} as HandlerContext)).toEqual({ items: [{ id: "h2" }, { id: "h1" }] } as never);
   });
 
+  test("workers verbs are served: list reads the registry, control checks its args before the child", async () => {
+    const workers = [{ taskId: "a1" }];
+    const reg = { ...registry, workerList: () => workers, workerControl: () => null } as unknown as ManagerRegistry;
+    const h = buildHandlers({ registry: reg, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
+    expect(await h["workers.list"]!({ managerId: "m1" }, {} as HandlerContext)).toEqual({ workers } as never);
+    const both = { managerId: "m1", taskId: "a1", all: true, action: "stop", by: "loopback" } as const;
+    await expect(h["workers.control"]!(both, {} as HandlerContext)).rejects.toThrow("give exactly one of taskId or all");
+    await expect(h["workers.control"]!({ ...both, all: undefined }, {} as HandlerContext)).rejects.toMatchObject({ exitCode: 501 });
+  });
+
   test("unsubscribe without a managerId is a 400, and without a subscription it is a no-op", async () => {
     const { handlers, ctx } = setup();
     expect(() => handlers.unsubscribe!({} as never, ctx)).toThrow("managerId must be a non-empty string");

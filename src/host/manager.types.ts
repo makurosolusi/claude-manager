@@ -6,6 +6,8 @@ import type { Ring } from "./chat.ring.ts";
 import type { Warning } from "./health.ts";
 import type { ChatProcess, ChatSpawnOptions, ChatTimeouts, Exit } from "./chat.process.ts";
 import type { ExitReason, HostEvent, HostState, ManagerRecord } from "./host.types.ts";
+import type { WorkerRegistry } from "./workers.registry.ts";
+import type { WorkerView } from "./workers.types.ts";
 
 /** What `ManagerRegistry` is built from; everything with a side effect is injectable for tests. */
 export interface RegistryDeps {
@@ -37,6 +39,18 @@ export interface RegistryDeps {
   findTranscript?: (sessionId: string) => string | null;
   /** How long a leftover child of the previous host gets after SIGTERM before SIGKILL; defaults to `ORPHAN_TERM_WAIT_MS`. */
   orphanWaitMs?: number;
+  /** Rewrites the first user turn written to a new child (brain injection, PLAN/12 §6); identity when unset. */
+  firstTurn?: (rec: ManagerRecord, text: string) => string;
+  /** Extra `--add-dir` entries for a child (the project brain dir). */
+  addDirs?: (rec: ManagerRecord) => string[];
+}
+
+/** Brain checkpoint state of the manager's project (`Checkpointer.status`). */
+export interface BrainStatus {
+  running: boolean;
+  lastCheckpointAt?: string;
+  failure?: { at: string; cause: string };
+  costWeek: { weekStart: string; usd: number };
 }
 
 /** `status(id)`: the record, the ring snapshot, open tool calls and pending approvals. */
@@ -47,8 +61,12 @@ export interface ManagerStatusView {
   approvals: Approval[];
   /** `crashMaxResumes`, the M of "Restarted after crash · N/M". */
   crashMax: number;
+  /** Background workers of the live child, or of the last one (marked stopped once it exited). */
+  workers: WorkerView[];
   /** Added by the host's `status` verb; the registry itself doesn't compute it. */
   health?: Warning[];
+  /** Added by the host's `status` verb: checkpoints of `manager.brainKey`. */
+  brain?: BrainStatus;
 }
 
 /** Registry-internal state of one running child. */
@@ -62,6 +80,8 @@ export interface LiveChild {
   stopReason: ExitReason | null;
   /** A user turn was written to this child (no `init` before the first one is normal). */
   sent: boolean;
+  /** This child's workers, fed by every chat event; disposed when the child exits. */
+  workers: WorkerRegistry;
 }
 
 /** What the child looked like when it ended (crash recovery classifies from it). */

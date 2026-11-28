@@ -110,7 +110,25 @@ function approveTool(d: ToolDeps): McpTool {
   };
 }
 
+/** `list_workers`: this manager's background workers as the host tracks them (status, who stopped or paused them). */
+function listWorkersTool(d: ToolDeps): McpTool {
+  return {
+    name: "list_workers",
+    description: "List your background workers as the host tracks them: type, status, and whether the owner stopped or paused one. Don't restart a worker the owner stopped.",
+    inputSchema: { type: "object", properties: {} },
+    async handler() {
+      try {
+        return toolOk(JSON.stringify(await d.call({ verb: "workers.list", args: { managerId: d.managerId } })));
+      } catch (err) {
+        const why = err instanceof HostCallError ? err.message : `${HOST_DOWN} (${reasonOf(err)})`;
+        return toolError(`list_workers failed: ${why}`);
+      }
+    },
+  };
+}
+
 /** The tools this server offers; `approve` only when the dormant flag (or the override) is on. */
 export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED): McpTool[] {
-  return approve ? [approveTool(d), requestTool(d)] : [requestTool(d)];
+  const tools = [requestTool(d), listWorkersTool(d)];
+  return approve ? [approveTool(d), ...tools] : tools;
 }

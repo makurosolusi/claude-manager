@@ -77,15 +77,17 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, opts: 
   const staleMs = opts.staleMs ?? LOCK_STALE_MS;
   await mkdir(dirname(path), { recursive: true });
   let owner = stamp();
-  const deadline = Date.now() + timeoutMs;
+  // Monotonic, so a frozen or stepped wall clock (`setSystemTime`, NTP) can't make the wait unbounded.
+  const deadline = performance.now() + timeoutMs;
   let delay = RETRY_MIN_MS;
   while (!(await tryCreate(path, (owner = stamp())))) {
     const current = await readSnapshot(path);
     if (current === undefined) continue; // released between our create and read
     if (isStale(current, staleMs) && (await breakLock(path, current, staleMs))) continue;
-    if (Date.now() >= deadline) {
+    if (performance.now() >= deadline) {
       const pid = current.owner?.pid ?? "unknown";
-      throw new CliError(`another claude-manager process is changing config (pid ${pid}); try again`, 1, "conflict");
+      const ctx = `pid ${pid} holds ${path}; pid ${process.pid} waited ${timeoutMs} ms`;
+      throw new CliError(`another claude-manager process is changing config (${ctx}); try again`, 1, "conflict");
     }
     await Bun.sleep(delay);
     delay = Math.min(delay * 2, RETRY_MAX_MS);

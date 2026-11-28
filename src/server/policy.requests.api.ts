@@ -42,9 +42,9 @@ async function listView(): Promise<RequestView[]> {
 }
 
 /** 400 text for a bad POST body, else the validated answer. */
-function answerInput(body: unknown): { decision: "approve" | "deny"; note?: string } | string {
+function answerInput(body: unknown): { decision: "approve" | "temporary" | "deny"; note?: string } | string {
   if (!isObject(body)) return "body must be a JSON object";
-  if (body.decision !== "approve" && body.decision !== "deny") return 'decision: expected "approve" or "deny"';
+  if (body.decision !== "approve" && body.decision !== "temporary" && body.decision !== "deny") return 'decision: expected "approve", "temporary" or "deny"';
   if (body.note !== undefined && (typeof body.note !== "string" || body.note.length > ANSWER_NOTE_MAX)) return `note: expected text up to ${ANSWER_NOTE_MAX} characters`;
   return { decision: body.decision, ...(body.note ? { note: body.note } : {}) };
 }

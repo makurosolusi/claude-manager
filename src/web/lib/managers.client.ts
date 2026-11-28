@@ -5,8 +5,9 @@ import type { TranscriptPage } from "../../managers/transcript.read.ts";
 import type { PolicyRequest } from "../../policy/policy.types.ts";
 import type { DeviceView } from "../../server/devices.store.ts";
 import type { ManagerDetail, ManagersList } from "../../server/managers.types.ts";
-import { withQuery } from "./api.client.ts";
+import { getJson, withQuery } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
+import { applyPatches } from "./policy.write.ts";
 
 const BASE = "/api/managers";
 
@@ -18,7 +19,7 @@ export class ManagersApiError extends Error {
   }
 }
 
-type Method = "GET" | "POST" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 interface ErrBody { error?: string; action?: string; hostStoppedByOwner?: boolean }
 
 async function once(method: Method, path: string, body: unknown): Promise<Response> {
@@ -36,7 +37,7 @@ async function once(method: Method, path: string, body: unknown): Promise<Respon
 }
 
 /** One call; a 403 about the token refetches the session and retries once. Non-2xx throws ManagersApiError. */
-async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
+export async function call<T>(method: Method, path: string, body?: unknown): Promise<T> {
   let res = await once(method, path, body);
   let err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   if (res.status === 403 && /token/i.test(err?.error ?? "")) {
@@ -82,8 +83,17 @@ export const listApprovalHistory = () => call<{ items: Approval[] }>("GET", "/ap
 export const answerApproval = (id: string, answer: { decision: "allow" | "deny"; message?: string; answers?: Record<string, string>; response?: string }) =>
   call<Approval>("POST", `/api/approvals/${enc(id)}`, answer);
 export const listPolicyRequests = () => call<{ requests: PolicyRequest[] }>("GET", "/api/policy/requests");
-export const answerPolicyRequest = (id: string, decision: "approve" | "deny", note?: string) =>
-  call("POST", `/api/policy/requests/${enc(id)}`, { decision, ...(note ? { note } : {}) });
+export const answerPolicyRequest = (id: string, decision: "approve" | "temporary" | "deny", note?: string) =>
+  call<{ status: "approved" | "denied"; request: PolicyRequest }>("POST", `/api/policy/requests/${enc(id)}`, { decision, ...(note ? { note } : {}) });
+/** "Revoke now": puts each temporarily allowed cell back to its `from` value through the Policy page's row PATCH (If-Match from a fresh GET). */
+export async function revokeTemporary(temporary: NonNullable<PolicyRequest["temporary"]>): Promise<void> {
+  const { etag } = await getJson<{ etag: string }>("/api/policy");
+  const patches = Object.entries(temporary.from).map(([key, decision]) => {
+    const dot = key.lastIndexOf(".");
+    return { row: key.slice(0, dot), body: { [key.slice(dot + 1)]: decision } };
+  });
+  await applyPatches(patches, etag);
+}
 
 export const listDevices = () => call<{ devices: DeviceView[] }>("GET", "/api/devices");
 export const revokeDevice = (id: string) => call("DELETE", `/api/devices/${enc(id)}`);

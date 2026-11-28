@@ -62,6 +62,8 @@ export interface PolicyRequest {
   answeredAt?: string;
   answer?: "approve" | "temporary" | "deny";
   message?: string;
+  /** Set when answered "temporary": the allow ends at `until` (ISO); `from` = "row.cap" → the cell value it goes back to. */
+  temporary?: { until: string; from: Record<string, Decision> };
 }
 
 /** One owner sleep window (v0.5.0): ISO times, the absolute git root it covers, the Stop-hook continuation cap. */
@@ -108,6 +110,8 @@ export interface HookInput {
   cwd?: unknown;
   permission_mode?: unknown;
   session_id?: unknown;
+  /** The session's scratchpad directory (Claude Code v2.1.257+); trusted only in the expected shape (policy.scratch.ts). */
+  scratchpad_dir?: unknown;
 }
 
 /** The only I/O `decide` may do. Each returns null for a missing path and throws on any other error. */
@@ -126,6 +130,8 @@ export interface PolicyFs {
 export interface PolicyEnv {
   CLAUDE_PROJECT_DIR?: string;
   HOME?: string;
+  /** Claude Code's temp root override; the scratchpad lives under it when set. */
+  CLAUDE_CODE_TMPDIR?: string;
 }
 
 /** Outcome of `decide`; `rule` is a fixed audit id (§2.7), `reason` never echoes the input. */

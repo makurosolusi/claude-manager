@@ -44,7 +44,17 @@ Owner-only actions (push, publish, deploy, recursive delete) are blocked tonight
 Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Resolved escalations · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE.
 
 ## Policy requests
-When a worker is blocked by the permission policy and the step is needed, call the \`request_policy_change\` tool with the smallest change (row, capability, decision) and a one-line reason. Don't ask for push/publish. Wait for the owner's answer turn; on approve retry the step, on deny choose another way.`;
+When a worker is blocked by the permission policy and the step is needed, call the \`request_policy_change\` tool with the smallest change (row, capability, decision) and a one-line reason. Don't ask for push/publish. Wait for the owner's answer turn; on approve retry the step, on deny choose another way.
+
+## Project brain
+The project brain lives at \`~/.claude-manager/brain/<project>/brain.md\` (the summary you get at start names the exact path). Read it when you start. At the end of a turn that changed the plan or a decision, append one fenced block with the info string BRAIN-UPDATE and a JSON body: \`{"ops":[{"op":"add","section":"decisions","text":"<decision>","why":"<why>"},{"op":"done","id":"b4"},{"op":"update","id":"b2","text":"<new text>"},{"op":"remove","id":"b9"}]}\`. Sections: goal, state, decisions, roadmap, tasks, conventions, donts, risks. Use the item ids shown in the brain. Never put secrets in it.
+
+## Controlling workers
+- Launch long work as background agents and note each agentId.
+- Pause = \`TaskStop\` on the worker and note it in your tasks; resume = \`SendMessage\` to the same id.
+- Before stopping, call the \`list_workers\` tool; never stop a worker marked unsafe (it is running a git or owner-only command) — wait until it is idle.
+- A worker the owner stopped or paused stays that way; don't relaunch it or redo its task unless the owner says so.
+- Stop all = \`TaskStop\` on each running id.`;
 
 export const PRESET_ROLES: Role[] = [
   {
@@ -52,7 +62,7 @@ export const PRESET_ROLES: Role[] = [
     tier: "think",
     color: "purple",
     description: "Orchestrator: plans work, delegates to specialist subagents, reviews results. Never writes code. Use for multi-step tasks that span several files or skills.",
-    tools: ["Agent", "Read", "Grep", "Glob", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite"],
+    tools: ["Agent", "Read", "Grep", "Glob", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite", "TaskStop", "SendMessage", "mcp__cm"],
     prompt: MANAGER_PROMPT,
     source: "preset",
   },

@@ -3,7 +3,8 @@ import type { Config } from "../config/config.store.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
 import { coalesce, newRequest, staleChanges, validateRequest } from "../policy/policy.request.ts";
 import { readRequests, writeRequests } from "../policy/policy.requests.store.ts";
-import { setCell } from "../policy/policy.service.ts";
+import { clockOf } from "../policy/policy.sleep.ts";
+import { setCell, setTemporary } from "../policy/policy.service.ts";
 import type { PolicyChange, PolicyRequest } from "../policy/policy.types.ts";
 import { appendApprovalAudit, type ApprovalAuditLine } from "./approvals.audit.ts";
 import type { HostHandlers } from "./host.socket.ts";
@@ -15,6 +16,10 @@ import type { NotifyKind } from "./notify.ts";
 export const FILED_MESSAGE = "Filed for the owner. Don't retry the blocked step until you get the approval message; continue other work.";
 export const STALE_PREFIX = "policy changed since the request";
 const NOTE_MAX = 500;
+/** "Allow for 24 h" window. */
+export const TEMPORARY_MS = 24 * 3_600_000;
+/** Filings by one manager closer together than this are one burst: one notification (the dashboard groups them the same way). */
+export const NOTIFY_BURST_MS = 2 * 60_000;
 
 export interface PolicyDeps {
   loadConfig: () => Promise<Config>;
@@ -40,8 +45,11 @@ const conflict = (msg: string): never => {
   throw new CliError(msg, 1, "conflict");
 };
 
-/** The turn the filing manager gets once the owner answered. */
-export function answerMessage(decision: "approve" | "deny", changes: PolicyChange[], note?: string): string {
+/** The turn the filing manager gets once the owner answered; `until` (ISO) is the end of a temporary allow. */
+export function answerMessage(decision: "approve" | "temporary" | "deny", changes: PolicyChange[], note?: string, until?: string): string {
+  if (decision === "temporary") {
+    return `[claude-manager] Owner allowed ${changes.map((c) => `${c.row}.${c.capability}`).join(", ")} for 24 h (until ${clockOf(until!)}). Retry the blocked step.`;
+  }
   return decision === "approve"
     ? `[claude-manager] Owner approved: ${cells(changes)}. Retry the blocked step.`
     : `[claude-manager] Owner denied ${cells(changes)}${note ? ` (${note})` : ""}; do not retry, choose another way.`;
@@ -60,6 +68,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
     queue = run.catch(() => undefined); // the caller gets the error; the queue only orders
     return run;
   };
+  const lastFiled = new Map<string, number>(); // manager id → ms of its latest new filing
   const pendingCount = (reqs: PolicyRequest[]) => reqs.filter((r) => r.status === "pending").length;
 
   async function file(args: HostArgs<"policy.request">) {
@@ -75,7 +84,12 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
       if (!r.ok) return bad(r.toolError);
       const kept = writeRequests(r.requests, at);
       d.onEvent({ type: "inbox", count: pendingCount(kept) });
-      if (!r.merged) d.notify("policy_request", managerId ?? "");
+      if (!r.merged) {
+        const key = managerId ?? "";
+        const last = lastFiled.get(key);
+        lastFiled.set(key, at.getTime());
+        if (last === undefined || at.getTime() - last >= NOTIFY_BURST_MS) d.notify("policy_request", key);
+      }
       return { status: "filed" as const, id: r.request.id, message: FILED_MESSAGE };
     });
   }
@@ -83,25 +97,31 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
   async function answer(args: HostArgs<"policy.answer">) {
     const { id, decision, by } = args;
     if (typeof id !== "string" || !id) bad("id must be a policy request id.");
-    if (decision !== "approve" && decision !== "deny") bad('decision must be "approve" or "deny".');
+    if (decision !== "approve" && decision !== "deny" && decision !== "temporary") bad('decision must be "approve", "temporary" or "deny".');
     if (typeof by !== "string" || !by) bad("by must name who answered.");
     const note = typeof args.note === "string" && args.note.trim() ? args.note.trim().slice(0, NOTE_MAX) : undefined;
     return serial(async () => {
       const req = readRequests().find((r) => r.id === id); // re-read: the first answer has been written by now
       if (!req) throw new CliError(`policy request ${id} not found`, 1, "not_found");
       if (req.status !== "pending") conflict(`policy request ${id} is already ${req.status}`);
-      if (decision === "approve") {
+      const at = now();
+      const until = new Date(at.getTime() + TEMPORARY_MS).toISOString();
+      if (decision === "temporary" && !req.changes.every((c) => c.decision === "allow")) conflict(`policy request ${id} can't be allowed for 24 h: only allow changes can be temporary`);
+      if (decision !== "deny") {
         await apply((config) => {
           const v = validateRequest(config, req.changes.map(({ row, capability, decision: dec }) => ({ row, capability, decision: dec })));
           const stale = staleChanges(config, req);
           if (stale.length) conflict(`${STALE_PREFIX}: ${stale.map((c) => `${c.row}.${c.capability}`).join(", ")}. Review it again.`);
           if (!v.ok) conflict(`policy request ${id} can't be applied: ${v.toolError}`);
-          return req.changes.reduce((c, ch) => setCell(c, ch.row, ch.capability, ch.decision), config);
+          return req.changes.reduce((c, ch) => (decision === "temporary" ? setTemporary(c, ch.row, ch.capability, ch.decision, until, at) : setCell(c, ch.row, ch.capability, ch.decision)), config);
         });
       }
-      const at = now();
-      const status = decision === "approve" ? ("approved" as const) : ("denied" as const);
-      const done: PolicyRequest = { ...req, status, answeredAt: at.toISOString(), answer: decision, ...(note ? { message: note } : {}) };
+      const status = decision === "deny" ? ("denied" as const) : ("approved" as const);
+      const from = Object.fromEntries(req.changes.map((c) => [`${c.row}.${c.capability}`, c.before ?? "ask"]));
+      const done: PolicyRequest = {
+        ...req, status, answeredAt: at.toISOString(), answer: decision, ...(note ? { message: note } : {}),
+        ...(decision === "temporary" ? { temporary: { until, from } } : {}),
+      };
       // Re-read again: a filing may have coalesced into another request while the apply ran.
       writeRequests(readRequests().map((r) => (r.id === id ? done : r)), at);
       const failure = audit({
@@ -111,7 +131,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
       if (failure) log(`policy request ${id}: ${failure}`);
       d.onEvent({ type: "resolved", managerId: req.managerId ?? "", approvalId: id, decision, by, kind: "policy" });
       if (req.managerId) {
-        await d.send(req.managerId, answerMessage(decision, req.changes, note)).catch((err: unknown) =>
+        await d.send(req.managerId, answerMessage(decision, req.changes, note, until)).catch((err: unknown) =>
           log(`policy request ${id}: telling manager ${req.managerId} the answer failed: ${(err as Error).message}`));
       }
       return { status, request: done };

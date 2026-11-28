@@ -1,0 +1,29 @@
+{
+  "_provenance": "UNVERIFIED (F10): the docs name the tool Agent (not Task) with tool_input prompt, description, subagent_type, model. Whether a worker's own tool calls carry agent_id/agent_type is documented (agent_id = subagent the hook fires in) but not observed. The init tool list of 2.1.332 shows 'Task'; the matcher must accept both Agent and Task.",
+  "agent_spawn": {
+    "session_id": "{{SESSION_ID}}",
+    "transcript_path": "/PROJ/.claude/projects/-PROJ/{{SESSION_ID}}.jsonl",
+    "cwd": "/PROJ",
+    "permission_mode": "default",
+    "agent_type": "manager",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Agent",
+    "tool_input": {
+      "prompt": "Implement the login form",
+      "description": "Implement login form",
+      "subagent_type": "general-purpose",
+      "model": "sonnet"
+    },
+    "tool_use_id": "toolu_01SPAWN"
+  },
+  "worker_tool_call": {
+    "session_id": "{{SESSION_ID}}",
+    "cwd": "/PROJ",
+    "agent_id": "agent-abc123",
+    "agent_type": "general-purpose",
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Write",
+    "tool_input": { "file_path": "/PROJ/src/login.ts", "content": "x" },
+    "tool_use_id": "toolu_01WRITE"
+  }
+}

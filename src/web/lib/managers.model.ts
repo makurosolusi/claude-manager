@@ -36,6 +36,8 @@ export interface ChatState {
   turn: "idle" | "running";
   /** Cost the last `turn_end` reported, in USD. */
   costUsd: number;
+  /** Context window used, in percent, as the last `turn_end` reported it; null until the host sends one (older hosts never do). */
+  contextPct: number | null;
   retry: { attempt: number; max: number } | null;
   /** Keys of turn ends and event ids already applied. */
   seen: string[];
@@ -44,7 +46,10 @@ export interface ChatState {
 /** A host event as the server relays it; `id` and `offset` are optional extras used for duplicate detection. */
 export type WireEvent = UiEvent & { id?: string; offset?: number };
 
-export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", costUsd: 0, retry: null, seen: [] });
+export const emptyChat = (): ChatState => ({ messages: [], streaming: {}, tools: {}, turn: "idle", costUsd: 0, contextPct: null, retry: null, seen: [] });
+
+/** Host `system` kinds that carry no text of their own get this one (`brain` always arrives with its change count). */
+const SYSTEM_FALLBACK: Record<string, string> = { compact: "Context compacted" };
 
 const openTool = (t: ToolUse): ToolCall => ({ id: t.id, name: t.name, input: t.input, status: "running" });
 
@@ -103,8 +108,9 @@ function applyResult(s: ChatState, ev: Extract<UiEvent, { type: "tool_result" }>
  */
 function applySystem(s: ChatState, ev: WireEvent): ChatState {
   const sys = ev as unknown as { type: string; kind?: string; text?: string };
-  if (sys.type !== "system" || !sys.text) return s;
-  return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text: sys.text, toolIds: [], system: sys.kind ?? "system" }] });
+  const text = sys.text || SYSTEM_FALLBACK[sys.kind ?? ""];
+  if (sys.type !== "system" || !text) return s;
+  return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system" }] });
 }
 
 /** Applies one event to the chat view; returns the same object for a duplicate or an event the view ignores. */
@@ -120,7 +126,7 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [] }] });
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `Blocked by policy: ${ev.tool}`, toolIds: [] }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max } };
-    case "turn_end": return cap(mark({ ...s, turn: "idle", retry: null, costUsd: ev.costUsd, streaming: {} }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
+    case "turn_end": return cap(mark({ ...s, turn: "idle", retry: null, costUsd: ev.costUsd, contextPct: ev.contextPct ?? s.contextPct, streaming: {} }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
     default: return applySystem(s, ev); // system rows; meta, lifecycle, worker are ignored
   }
 }

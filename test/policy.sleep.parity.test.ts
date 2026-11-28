@@ -1,10 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "../src/cli.ts";
+import { configLockPath } from "../src/config/config.apply.ts";
 import { configPath } from "../src/config/config.store.ts";
+import { withFileLock } from "../src/storage/file.lock.ts";
+import { WATCHDOG_CHECK_MS } from "./test.preload.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
@@ -99,3 +102,20 @@ test("CLI sleep on/off and PUT/DELETE /api/policy/sleep leave identical config, 
   expect(files(a).settings).toBe(awake.settings);
   expect(JSON.parse(files(a).config).policy.lastSleep.how).toBe("off");
 });
+
+// Regressions for a frozen clock (setSystemTime stops Date.now). Before the fix the first killed the whole run with
+// exit 124 ("ran over 20 min") at the next watchdog tick, and the second waited on the lock forever.
+test("a frozen clock far from the start time survives a watchdog tick", async () => {
+  setSystemTime(new Date(2100, 0, 1));
+  await Bun.sleep(WATCHDOG_CHECK_MS + 500);
+  expect(Date.now()).toBe(new Date(2100, 0, 1).getTime());
+}, WATCHDOG_CHECK_MS * 3);
+
+test("a lock wait under a frozen clock still times out, naming the lock, its holder and the waiter", async () => {
+  useHome(homes[0]!);
+  const path = configLockPath();
+  // test-only: pid 1 (launchd/init) is always alive and never ours, so the lock is never broken.
+  writeFileSync(path, JSON.stringify({ pid: 1, hostname: hostname(), startedAt: NOW.toISOString() }));
+  const err = await withFileLock(path, async () => "ran", { timeoutMs: 200 }).catch((e: unknown) => e);
+  expect((err as Error).message).toContain(`pid 1 holds ${path}; pid ${process.pid} waited 200 ms`);
+}, 5_000);

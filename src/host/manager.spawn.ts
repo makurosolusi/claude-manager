@@ -95,17 +95,18 @@ export type LaunchMode = "new" | "resume" | { fork: string };
 
 /** The full child command and env for a new, resumed or forked manager session (PLAN/10 §5.1). */
 export function childLaunch(
-  o: { claudeBin: string[]; id: string; agent: string; mode: LaunchMode; mcpConfig: string; env: Record<string, string | undefined> },
+  o: { claudeBin: string[]; id: string; agent: string; mode: LaunchMode; mcpConfig: string; env: Record<string, string | undefined>; addDirs?: string[] },
 ): { cmd: string[]; env: Record<string, string | undefined> } {
-  const base = { agent: o.agent, mcpConfig: o.mcpConfig };
+  const base = { agent: o.agent, mcpConfig: o.mcpConfig, addDirs: o.addDirs };
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.id, mode: o.mode });
   return { cmd: [...o.claudeBin, ...argv], env: { ...o.env, [HOST_SESSION_ENV]: o.id } };
 }
 
 /** A fresh `starting` record (unpinned, no child yet). */
 export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { forkedFrom?: string }, now: Date): ManagerRecord {
+  const key = projectKeyOf(o.cwd);
   return {
-    ...o, projectKey: projectKeyOf(o.cwd), mode: "chat", pinned: false, transcriptPath: null, createdAt: now.toISOString(),
+    ...o, projectKey: key, brainKey: key, mode: "chat", pinned: false, transcriptPath: null, createdAt: now.toISOString(),
     lastEventAt: null, pid: null, exit: null, restarts: [], status: "starting",
   };
 }

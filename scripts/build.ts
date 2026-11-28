@@ -31,15 +31,25 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
   }
 }
 
+/**
+ * `bun run build [target|all] [--out <file>]`. A build never becomes the owner's live hook binary (only `install` and
+ * `update` promote one, src/install/live.binary.ts); still, QA builds should use `--out dist/qa/claude-manager` so the
+ * checkout's dist/claude-manager stays untouched. `--out` builds one binary (host or the given target).
+ */
 if (import.meta.main) {
-  const arg = Bun.argv[2];
+  const argv = Bun.argv.slice(2);
+  const outAt = argv.indexOf("--out");
+  const out = outAt === -1 ? undefined : argv.splice(outAt, 2)[1];
+  if (outAt !== -1 && !out) throw new Error("--out needs a file path");
+  const arg = argv[0];
   if (arg && arg !== "all" && !TARGETS.includes(arg as Target)) {
     throw new Error(`unknown target "${arg}"; expected one of: all, ${TARGETS.join(", ")}`);
   }
+  if (out && arg === "all") throw new Error("--out builds one binary; it cannot be combined with all");
   const targets: (Target | undefined)[] = arg === "all" ? [...TARGETS] : [arg as Target | undefined];
   for (const target of targets) {
     const suffix = target ? `-${target.replace(/^bun-/, "")}` : "";
-    const outfile = `dist/claude-manager${suffix}${target?.includes("windows") ? ".exe" : ""}`;
+    const outfile = out ?? `dist/claude-manager${suffix}${target?.includes("windows") ? ".exe" : ""}`;
     await buildBinary(outfile, target);
     console.log(`built ${outfile}`);
   }

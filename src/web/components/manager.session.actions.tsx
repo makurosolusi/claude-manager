@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
+import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
 import { continueAs, type ContinueMode } from "@/lib/health.action.ts";
 import { fetchTranscript, interrupt, ManagersApiError, pin, recover, sendMessage, stop } from "@/lib/managers.client.ts";
 
@@ -29,7 +30,15 @@ export interface SessionActions {
   recover: (how: RecoverHow, note?: boolean) => void;
   continueFrom: (sessionId: string, mode: ContinueMode) => void;
   loadEarlier: () => void;
+  /** "Checkpoint now": asks the host to update the project brain from this session. */
+  checkpoint: () => void;
 }
+
+/** How long the "Queued" note stays up, in ms. */
+export const NOTE_MS = 5000;
+
+/** What the checkpoint route's answer reads as in the session view. */
+export const checkpointNote = (r: CheckpointResult): string => (r.queued ? "Queued" : r.reason ?? "Nothing to checkpoint");
 
 /** Runs `call`, then hands its result to `after`. Not `after?.(await call())`: an optional call skips its arguments, so `call` would never run. */
 export async function runStep<T>(call: () => Promise<T>, after?: (r: T) => void): Promise<void> {
@@ -42,6 +51,7 @@ export function useSessionActions(id: string) {
   const [pending, setPending] = useState<PendingSend[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [earlier, setEarlier] = useState<Earlier>({ items: [], before: undefined, loading: false, error: null });
 
   const patch = (key: string, p: Partial<PendingSend>) => setPending((list) => list.map((x) => (x.key === key ? { ...x, ...p } : x)));
@@ -93,6 +103,11 @@ export function useSessionActions(id: string) {
     continueFrom: (sessionId, mode) =>
       void run("recover", () => continueAs(sessionId, mode), (nextId) => { location.hash = `#/managers/${encodeURIComponent(nextId as string)}`; }),
     loadEarlier: () => void loadEarlier(),
+    checkpoint: () =>
+      void run("checkpoint", () => brainApi.checkpoint(id), (r) => {
+        setNote(checkpointNote(r as CheckpointResult));
+        setTimeout(() => setNote(null), NOTE_MS);
+      }),
   };
-  return { pending, busy, error, clearError: () => setError(null), earlier, actions };
+  return { pending, busy, error, note, clearError: () => setError(null), earlier, actions };
 }

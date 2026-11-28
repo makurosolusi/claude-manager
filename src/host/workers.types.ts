@@ -1,0 +1,32 @@
+// Worker (subagent) shapes shared by the host and the web. Types only, no node imports, so the web can import it.
+
+/**
+ * Where a manager's worker is. `paused`/`stopped` can come from the host's own control (`by`). `stopping` = the manager
+ * was asked to TaskStop it and no task event or TaskStop result has confirmed it yet.
+ */
+export type WorkerStatus = "running" | "stopping" | "paused" | "stopped" | "completed" | "failed";
+
+/** One worker of a manager, as the host lists it. `taskId` = the CLI task id, else the agent id, else the Agent tool_use id. */
+export interface WorkerView {
+  taskId: string;
+  agentId: string | null;
+  type: string;
+  description: string;
+  status: WorkerStatus;
+  /** Who paused or stopped it through the host (`host` = reap, crash or host restart); null when the CLI reported the status. */
+  by: "manager" | "owner" | "host" | null;
+  startedAt: string;
+  lastTool: string | null;
+  /** Its latest unanswered Bash call touches git, is owner-only or controls the host. */
+  unsafe: boolean;
+  transcriptPath: string | null;
+  /** Set when the host put a `stopping` worker back to `running` because the stop was never confirmed. */
+  lastNote?: string;
+}
+
+/** What a stopped worker was asked to do, for a re-launch. Host-only: the prompt never fans out to clients. */
+export interface WorkerBrief {
+  type: string;
+  description: string;
+  prompt: string;
+}

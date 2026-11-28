@@ -4,6 +4,60 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.1] - 2026-11-28
+
+### Added
+
+- Project brain. Each project gets a small memory at `~/.claude-manager/brain/<key>/brain.md` (goal, current state,
+  decisions, roadmap, open tasks, conventions, don'ts, risks) that survives lost or compacted sessions.
+  - New and resumed managers get a summary of up to 6,000 characters, through the SessionStart hook or prepended to
+    the first turn.
+  - A cheap haiku pass (at most $0.05 per run) updates it after a turn that changed something (rate-limited), at 80%
+    context, at exit, on compaction and at session end. A manager's own `BRAIN-UPDATE` block applies without a model
+    call.
+  - Pinned items cannot be changed by models, and models can only add decisions. Every change is kept in history with
+    Undo, and secret-looking text is rejected.
+  - Optional mirror into Claude Code's auto memory (`brainMirrorToAutoMemory`). It honours `storePromptText: false`.
+  - Brain page (`#/managers/brain/<key>`) with inline edit, pins, history, Undo and a weekly cost line. The session
+    view has a Brain rail tab, **Checkpoint now** and a context meter.
+  - Health fix "Start a new manager with the project brain" hands over the open tasks and recent messages.
+  - `install` adds the SessionStart, PreCompact, Stop and SessionEnd hooks. `uninstall` restores settings byte for byte.
+- Automatic resume after a mid-turn crash, for pinned managers only. It backs off 10 s, 60 s, then 5 min, and the 4th
+  crash in the window counts as a crash loop. It never resumes during an unsafe git or owner-only step. The health
+  strip shows a countdown and **Resume now**, and the crash note is sent once.
+- **Allow for 24 hours** on policy request cards, with a **Revoke now** button. Requests from one manager within
+  2 minutes are grouped with Approve all / Deny all, and you get one notification per burst. `policy show` lists
+  temporary cells with their expiry.
+- The manager controls its workers. The manager role has `TaskStop`, `SendMessage` and the `list_workers` tool, with
+  rules: pause means stop and note it, resume means SendMessage, never stop a worker running git.
+  - Workers can never stop, pause or message other agents or the manager (policy floor `worker:agent-control`, not
+    overridable). The manager cannot stop a worker in the middle of a git or owner-only command
+    (`worker:unsafe-stop`).
+  - Owner controls: the Workers rail shows per-worker status with Pause, Resume, Stop, Force stop and Stop all (both
+    confirm). CLI: `claude-manager workers [<manager>] [--json]`, `workers stop|pause|resume <manager> <task>
+    [--force]`, `workers stop <manager> --all --yes`. API: `/api/managers/:id/workers*`. Every action is audited.
+  - Claude Code has no real pause, so a pause is a stop that keeps the transcript and resume continues it.
+- `doctor` warns when the hook does not point at the live binary.
+
+### Changed
+
+- Hooks now run a private copy at `~/.claude-manager/bin/claude-manager`, which only `install` and `update` replace,
+  so a dev build cannot change the live hook. After upgrading, run `claude-manager install` once.
+- Managers still need Claude Code 2.1.332 or newer.
+
+### Fixed
+
+- Words like "push" inside a `git commit -m` message no longer trigger owner-only. A real `&& git push` or `$(…)` is
+  still caught.
+- Writes to the session's own Claude Code scratchpad are allowed (the secret floor still applies).
+- Commands that control the host or policy stay owner-only, and the `host.sock` match is now a whole token.
+- Test runs use a temp home and a watchdog. Agent-started dashboards that are left behind are reaped (never the
+  owner's port). Lock waits use a monotonic clock and fail with the holder pid instead of hanging.
+
+Known limits. The stream-json task and stop shapes and SessionStart injection are documented but not yet verified
+live, and fallbacks are in place. Workers in terminal-mode managers cannot be controlled individually yet.
+Audit-based permission suggestions moved to a later version.
+
 ## [0.6.0] - 2026-11-28
 
 ### Added

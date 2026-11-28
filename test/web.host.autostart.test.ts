@@ -52,6 +52,7 @@ describe("health strip actions", () => {
     const handled = runHealthAction({ verb: "continue", args: { sessionId: "s1", mode: "fork" } }, {
       recover: () => { throw new Error("not a recover"); },
       continueFrom: (...a) => { got = a; },
+      checkpoint: noop,
     });
     expect(handled).toBe(true);
     expect(got).toEqual(["s1", "fork"]);
@@ -61,8 +62,8 @@ describe("health strip actions", () => {
 
   test("recover still goes to recover, an unknown verb is unhandled", () => {
     let how: unknown;
-    expect(runHealthAction({ verb: "recover", args: { how: "resume", note: true } }, { recover: (h) => { how = h; }, continueFrom: noop })).toBe(true);
+    expect(runHealthAction({ verb: "recover", args: { how: "resume", note: true } }, { recover: (h) => { how = h; }, continueFrom: noop, checkpoint: noop })).toBe(true);
     expect(how).toBe("resume");
-    expect(runHealthAction({ verb: "later", args: {} }, { recover: noop, continueFrom: noop })).toBe(false);
+    expect(runHealthAction({ verb: "later", args: {} }, { recover: noop, continueFrom: noop, checkpoint: noop })).toBe(false);
   });
 });

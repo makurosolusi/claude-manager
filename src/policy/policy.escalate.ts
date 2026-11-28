@@ -4,7 +4,7 @@ import type { Capability, PolicyResult, PolicySnapshot } from "./policy.types.ts
 /** What a worker needs the owner for, per capability; used in the escalation reason. */
 const CAP_NEED: Record<Capability, string> = {
   read: "reading files", edit: "editing files", test: "running tests", shell: "shell commands", web: "web access",
-  agents: "managing agents", git: "git history changes", push: "push", mcp: "MCP tools",
+  agents: "spawning agents", git: "git history changes", push: "push", mcp: "MCP tools",
 };
 
 /** Why `owner-check-uncertain` fired: a category of shell text, never the text itself. */

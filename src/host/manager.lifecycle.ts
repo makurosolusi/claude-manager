@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
+import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Approval } from "./approvals.ts";
-import type { ToolUse, UiEvent } from "./chat.events.ts";
+import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { reapOrphans } from "./crash.recovery.ts";
 import { writeOwned } from "./host.owned.ts";
@@ -11,11 +12,22 @@ import { bridgePermission } from "./manager.permission.ts";
 import { applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
 import type { ChildExitHook, LiveChild as Live, RegistryDeps } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
+import { WorkerRegistry, writeUnsafeFile } from "./workers.registry.ts";
 
 /** Deny text for approvals still pending when the child exits. */
 export const STOPPED_MESSAGE = "manager stopped";
 export const SHUTTING_DOWN_MESSAGE = "host is shutting down";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * How many idle windows (`hostIdleSuspendMin`) a confirmed background worker may stay silent and still keep its manager
+ * awake. A silent worker is usually in one long Bash call (a build, a test suite) that can outlast one idle window; 3x
+ * covers that with room, while a worker silent that long is most likely wedged and shouldn't pin a child forever.
+ */
+export const WORKER_BUSY_IDLE_WINDOWS = 3;
+const MINUTE_MS = 60_000;
+/** `WORKER_BUSY_MAX_MS`: after this long without a task or worker event, a running worker no longer counts as busy. */
+export const workerBusyMaxMs = (s: ManagersSettings) => WORKER_BUSY_IDLE_WINDOWS * s.hostIdleSuspendMin * MINUTE_MS;
 
 /**
  * The registry's child lifecycle (PLAN/10 §4, §5): boot, the cap, spawning a child, its events and exit, status and
@@ -30,6 +42,12 @@ export abstract class RegistryCore {
   protected state: HostState;
   protected readonly live = new Map<string, Live>();
   protected readonly exitHooks = new Set<ChildExitHook>();
+  protected readonly cancelHooks = new Set<(id: string) => void>();
+  /**
+   * Workers of each manager's latest child; kept after it exits (all stopped then) so they still list. A new child's
+   * registry carries over the resumable ones (`carryFrom`).
+   */
+  protected readonly lastWorkers = new Map<string, WorkerRegistry>();
   protected readonly now: () => Date;
   protected readonly log: (line: string) => void;
   /** Set by `stopAll`: no new child may start. */
@@ -45,6 +63,11 @@ export abstract class RegistryCore {
     for (const m of this.state.managers) {
       this.bootStatus.set(m.id, m.status ?? "suspended");
       Object.assign(m, { status: "suspended", pid: null });
+      m.brainKey ??= m.projectKey; // records saved before v0.6.1
+      // ponytail: a resume timer dies with the host; the crash keeps its Resume button. Re-arm at boot if that matters.
+      delete m.resumeAt;
+      // The previous run's children are gone: a leftover unsafe-workers file would block stops for nothing.
+      this.guard(m.id, "clearing the unsafe workers file", () => writeUnsafeFile(m.id, null));
     }
     reconcilePins(this.state);
     this.syncOwned();
@@ -61,9 +84,13 @@ export abstract class RegistryCore {
     return this.d.approvals.pending().filter((a) => a.managerId === id);
   }
 
-  /** No turn running, no pending approval, no open tool call and no open Agent call. */
+  /**
+   * No turn running, no pending approval, no open tool call, no open Agent call and no busy background worker (its Agent
+   * call returns `async_launched` at once, so only the worker registry knows it still runs).
+   */
   protected isQuiet(id: string, l: Live): boolean {
-    return !l.turnOpen && l.agents.size === 0 && this.pendingFor(id).length === 0 && l.child.openToolCalls().length === 0;
+    return !l.turnOpen && l.agents.size === 0 && this.pendingFor(id).length === 0 && l.child.openToolCalls().length === 0 &&
+      !l.workers.busy(this.now().getTime(), workerBusyMaxMs(this.d.settings));
   }
 
   /** Takes a cap slot now (409 over `hostMaxManagers`, naming the oldest idle one); release it once the spawn is live or failed. */
@@ -85,10 +112,16 @@ export abstract class RegistryCore {
   protected spawn(rec: ManagerRecord, mode: LaunchMode): Live {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
-    const { cmd, env } = childLaunch({ claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env });
+    const { cmd, env } = childLaunch({
+      claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
+    });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
-    const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false };
+    const workers = this.newWorkers(rec.id);
+    const prev = this.lastWorkers.get(rec.id);
+    if (prev) this.guard(rec.id, "carrying over stopped workers", () => workers.carryFrom(prev));
+    const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false, workers };
     this.live.set(rec.id, live);
+    this.lastWorkers.set(rec.id, workers);
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
@@ -98,8 +131,19 @@ export abstract class RegistryCore {
     return live;
   }
 
+  /** An empty worker registry for manager `id`. */
+  protected newWorkers(id: string): WorkerRegistry {
+    const retryStop = async (taskId: string) => {
+      const live = this.live.get(id);
+      if (!live) throw new Error(`manager ${id} has no child to stop ${taskId} on`);
+      return live.child.stopTask(taskId);
+    };
+    return new WorkerRegistry({ managerId: id, now: () => this.now().getTime(), retryStop, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
+  }
+
+  /** Writes one user turn; the first one to a new child goes through `firstTurn` (brain injection). */
   protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string): void {
-    live.child.send(text, uuid);
+    live.child.send(!live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text, uuid);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
   }
@@ -125,18 +169,32 @@ export abstract class RegistryCore {
     (this.d.save ?? saveStateDebounced)({ version: 1, managers: this.state.managers, pins: this.state.pins });
   }
 
+  /** Runs a side job whose failure must not stop event fan-out or exit handling; logs it with the manager id. */
+  protected guard(id: string, what: string, fn: () => unknown): void {
+    try {
+      fn();
+    } catch (err) {
+      this.log(`manager ${id}: ${what} failed: ${msg(err)}`);
+    }
+  }
+
   private refresh(rec: ManagerRecord, live: Live, force = false): void {
     this.setStatus(rec, this.pendingFor(rec.id).length ? "needs_you" : live.turnOpen ? "working" : "waiting", force);
   }
 
   private onChildEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
     if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
-    this.d.onEvent({ type: "ev", managerId: rec.id, ev: e });
+    this.guard(rec.id, "worker tracking", () => live.workers.onEvent(e));
+    this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
     this.refresh(rec, live);
   }
 
   private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
     if (this.live.get(rec.id) === live) this.live.delete(rec.id);
+    // The CLI that ran them is gone; a host shutdown ends them as a host restart. Two guards: a failed mark must never
+    // leave the unsafe file behind (it would block the next child's TaskStop calls).
+    this.guard(rec.id, "ending workers", () => live.workers.markAllStopped(this.closing ? "host-restart" : "child exit"));
+    this.guard(rec.id, "removing the unsafe workers file", () => live.workers.dispose());
     const pending = this.pendingFor(rec.id);
     for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
     if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery

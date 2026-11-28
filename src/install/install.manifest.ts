@@ -23,6 +23,8 @@ export interface InstallRecord {
   agentsDir: string;
   settingsPath: string;
   mainAgent?: string;
+  /** Brain lifecycle hook groups appended to this settings file; absent = none, so older manifests stay valid. */
+  hooks?: { event: HookEvent; group: unknown }[];
   files: Record<string, FileRecord>;
   /** backup absent = settings file did not exist before the first install. */
   settings: { backup?: string; keys: Record<string, KeyRecord> };

@@ -34,14 +34,21 @@ export async function readPolicyInstalled(): Promise<boolean> {
   return config.policy?.enabled !== true || manifest.policy !== undefined;
 }
 
-/** The per-manager context for `health()`: transcript and vault are checked now, the rest comes from `facts`. */
-export function healthContext(rec: ManagerRecord, facts: HostFacts, now = Date.now()): HealthContext {
+/** What the host's brain knows about one manager (host.brain `healthFacts`). */
+export interface BrainFacts {
+  contextPct: number | null;
+  brainFailure: string | null;
+}
+const NO_BRAIN: BrainFacts = { contextPct: null, brainFailure: null };
+
+/** The per-manager context for `health()`: transcript and vault are checked now, the rest comes from `facts` and `brain`. */
+export function healthContext(rec: ManagerRecord, facts: HostFacts, now = Date.now(), brain: BrainFacts = NO_BRAIN): HealthContext {
   return {
     now,
     transcriptExists: rec.transcriptPath === null || existsSync(rec.transcriptPath),
     vaultCopy: hasVaultCopy(rec.id),
-    // ponytail: v0.6.1 gathers the effective cleanup age, transcript mtime, context fill, resume and brain state; defaults until then.
-    cleanupPeriodDays: DEFAULT_CLEANUP_DAYS, transcriptMtimeMs: null, contextPct: null, resumeBroken: false, brainFailure: null,
+    // ponytail: the effective cleanup age, transcript mtime and resume state are still defaults.
+    cleanupPeriodDays: DEFAULT_CLEANUP_DAYS, transcriptMtimeMs: null, resumeBroken: false, ...brain,
     claudeVersion: facts.claudeVersion, minClaudeVersion: MIN_CLAUDE, policyInstalled: facts.policyInstalled, managedBlocking: [],
     crashMaxResumes: facts.crashMaxResumes,
   };

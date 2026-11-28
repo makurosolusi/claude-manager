@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { Server, ServerWebSocket } from "bun";
 import { readFileSync, writeFileSync } from "node:fs";
 import { managersTick } from "../src/commands/dashboard.managers.tick.ts";
@@ -234,12 +234,13 @@ describe("managers WebSocket", () => {
 
 describe("managersTick (ensureHost gating)", () => {
   const db = null as unknown as Database; // test-only: the watcher stub never touches it
-  const deps = (managers: number, ensure: () => Promise<{ started: boolean; pid: number }>) => {
+  const deps = (managers: number, ensure: () => Promise<{ started: boolean; pid: number }>, queued = false) => {
     const seen = { ensure: 0, watcher: 0 };
     return {
       seen,
       deps: {
         managerCount: () => managers,
+        brainQueued: () => queued,
         ensure: async () => (seen.ensure++, ensure()),
         watcher: async () => (seen.watcher++, {}),
       },
@@ -247,23 +248,35 @@ describe("managersTick (ensureHost gating)", () => {
   };
   const up = async () => ({ started: false, pid: 1 });
 
-  test("no managers and no client → no host start, no watcher", async () => {
+  test("no managers and an empty brain queue → no host start, no watcher (a dashboard client alone doesn't count)", async () => {
     const t = deps(0, up);
-    expect(await managersTick(db, false, 0, new Date(), t.deps)).toBeNull();
+    expect(await managersTick(db, false, new Date(), t.deps)).toBeNull();
     expect(t.seen).toEqual({ ensure: 0, watcher: 0 });
   });
 
-  test("managers in host state, or a connected client → ensureHost once, then the watcher", async () => {
-    for (const [managers, clients] of [[2, 0], [0, 1]] as const) {
-      const t = deps(managers, up);
-      expect(await managersTick(db, false, clients, new Date(), t.deps)).toBeNull();
-      expect(t.seen).toEqual({ ensure: 1, watcher: 1 });
-    }
+  test("managers in host state → ensureHost once, then the watcher", async () => {
+    const t = deps(2, up);
+    expect(await managersTick(db, false, new Date(), t.deps)).toBeNull();
+    expect(t.seen).toEqual({ ensure: 1, watcher: 1 });
+  });
+
+  test("a non-empty brain queue → ensureHost once, then the watcher", async () => {
+    const t = deps(0, up, true);
+    expect(await managersTick(db, false, new Date(), t.deps)).toBeNull();
+    expect(t.seen).toEqual({ ensure: 1, watcher: 1 });
+  });
+
+  test("the owner stop marker → ensureHost reports it, no watcher", async () => {
+    const t = deps(1, async () => ({ started: false, pid: 0, stoppedByOwner: true }) as never);
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    expect(await managersTick(db, false, new Date(), t.deps)).toBeNull();
+    log.mockRestore();
+    expect(t.seen).toEqual({ ensure: 1, watcher: 0 });
   });
 
   test("read-only never starts the host", async () => {
     const t = deps(3, up);
-    expect(await managersTick(db, true, 1, new Date(), t.deps)).toBeNull();
+    expect(await managersTick(db, true, new Date(), t.deps)).toBeNull();
     expect(t.seen.ensure).toBe(0);
   });
 
@@ -271,12 +284,12 @@ describe("managersTick (ensureHost gating)", () => {
     const t = deps(1, async () => {
       throw new HostDownError("claude-manager host restart cap reached");
     });
-    expect(await managersTick(db, false, 0, new Date(), t.deps)).toBe("managers host: claude-manager host restart cap reached");
+    expect(await managersTick(db, false, new Date(), t.deps)).toBe("managers host: claude-manager host restart cap reached");
     expect(t.seen.watcher).toBe(0);
   });
 
   test("a broken host state file is a warning too", async () => {
     const broken = { managerCount: () => { throw new Error("invalid host state JSON"); } };
-    expect(await managersTick(db, false, 0, new Date(), broken)).toBe("managers host: invalid host state JSON");
+    expect(await managersTick(db, false, new Date(), broken)).toBe("managers host: invalid host state JSON");
   });
 });

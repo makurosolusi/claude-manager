@@ -1,5 +1,6 @@
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
+import type { WorkerView } from "../../host/workers.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { applyEvent, emptyChat, type ChatState, type WireEvent } from "@/lib/managers.model.ts";
 
@@ -24,9 +25,24 @@ export interface ChatView {
   chat: ChatState;
   footers: Footer[];
   workers: WorkerGroup[];
+  /** Real worker state from the host status view; null from an older host, which leaves the Agent-call derivation as the fallback. */
+  workerViews: WorkerView[] | null;
 }
 
-export const emptyView = (): ChatView => ({ chat: emptyChat(), footers: [], workers: [] });
+export const emptyView = (): ChatView => ({ chat: emptyChat(), footers: [], workers: [], workerViews: null });
+
+/** Takes `workers` from a status view or frame when it carries them (an array), else keeps what the view had. */
+export const withWorkerViews = (v: ChatView, src: object): ChatView => {
+  const w = (src as { workers?: unknown }).workers;
+  return Array.isArray(w) ? { ...v, workerViews: w as WorkerView[] } : v;
+};
+
+/** Replaces the worker list (an action result or a live refetch). */
+export const setWorkerViews = (v: ChatView, list: WorkerView[]): ChatView => ({ ...v, workerViews: list });
+
+/** True for an event after which the host's worker list may have changed: a task event, a turn end (the fallback path has no task events) or an Agent/Task call returning. */
+export const touchesWorkers = (ev: WireEvent, tools: Record<string, { name: string }>): boolean =>
+  ev.type === "task" || ev.type === "turn_end" || (ev.type === "tool_result" && ["Agent", "Task"].includes(tools[ev.toolUseId]?.name ?? ""));
 
 export const isWire = (v: unknown): v is WireEvent => typeof v === "object" && v !== null && typeof (v as { type?: unknown }).type === "string";
 

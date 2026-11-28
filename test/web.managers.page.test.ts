@@ -15,7 +15,7 @@ import { summaryOf, worstOf } from "../src/web/lib/managers.live.ts";
 import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
 
 const rec = (id: string, over: Partial<ManagerRecord> = {}): ManagerRecord => ({
-  id, cwd: `/Users/dev/code/${id}`, projectKey: id, agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
+  id, cwd: `/Users/dev/code/${id}`, projectKey: id, brainKey: id, agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
   createdAt: "2026-11-28T10:00:00.000Z", lastEventAt: "2026-11-28T10:05:00.000Z", pid: null, exit: null, restarts: [], ...over,
 });
 const outside = (over: Partial<OutsideSession> = {}): OutsideSession => ({

@@ -39,9 +39,9 @@ export async function finalizeSleepTick(readOnly: boolean, now: Date = new Date(
 
 /**
  * One background tick: sync, then finish an expired sleep, revert expired temporary cells, and keep the managers host up
- * (`clients` = connected WebSockets). The later steps run even when the sync throws. `syncFn` is injectable for tests.
+ * when it is in use. The later steps run even when the sync throws. `syncFn` is injectable for tests.
  */
-export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean, syncFn: typeof sync = sync, clients: () => number = () => 0): Promise<void> {
+export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean, syncFn: typeof sync = sync): Promise<void> {
   try {
     recordSync(state, await syncFn(db));
   } catch (err) {
@@ -49,18 +49,18 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
     state.error = (err as Error).message;
     console.error(`dashboard: background sync failed: ${state.error}`);
   }
-  for (const warning of [await finalizeSleepTick(readOnly), await finalizeTemporaryTick(readOnly), await managersTick(db, readOnly, clients())]) {
+  for (const warning of [await finalizeSleepTick(readOnly), await finalizeTemporaryTick(readOnly), await managersTick(db, readOnly)]) {
     if (warning) state.warnings = [...state.warnings, warning];
   }
 }
 
-export function startSyncLoop(db: Database, state: SyncMeta, readOnly: boolean, clients: () => number) {
+export function startSyncLoop(db: Database, state: SyncMeta, readOnly: boolean) {
   let running = false;
   return setInterval(async () => {
     if (running) return;
     running = true;
     try {
-      await syncTick(db, state, readOnly, sync, clients);
+      await syncTick(db, state, readOnly, sync);
     } finally {
       running = false;
     }

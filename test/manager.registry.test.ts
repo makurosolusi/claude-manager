@@ -98,6 +98,7 @@ describe("start and send", () => {
     expect(s.cmds).toHaveLength(1);
     expect(s.evs().some((e) => e.type === "message" && e.text === "PELICAN")).toBe(true);
     expect(one(s.reg, m.id).status).toBe("waiting");
+    expect(s.reg.status(m.id).workers).toEqual([]); // no Agent call, no workers
     const statuses = s.events.flatMap((e) => (e.type === "status" ? [e.status] : []));
     expect(statuses).toContain("working");
   });
@@ -200,10 +201,11 @@ describe("stop and resume", () => {
   });
 
   test("records from a previous run load as suspended, keeping their old status for recovery", () => {
+    // saved before v0.6.1: no brainKey, which boot fills in from projectKey
     const rec = { id: "old-1", cwd: "/x", projectKey: "-x", agent: "manager", mode: "chat", pinned: true, transcriptPath: null,
-      createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: 999, exit: null, restarts: [], status: "working" } as ManagerRecord;
+      createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: 999, exit: null, restarts: [], status: "working" } as unknown as ManagerRecord;
     const s = setup({ state: { version: 1, managers: [rec], pins: { "-x": "old-1", "-gone": "missing" } } });
-    expect(one(s.reg, "old-1")).toMatchObject({ status: "suspended", pid: null, pinned: true });
+    expect(one(s.reg, "old-1")).toMatchObject({ status: "suspended", pid: null, pinned: true, brainKey: "-x" });
     expect(s.reg.bootStatus.get("old-1")).toBe("working");
     expect(readOwned()).toEqual({ "old-1": process.pid });
   });
@@ -335,7 +337,7 @@ describe("races, limits and shutdown", () => {
 
   test("the recorded note survives a host restart", () => {
     let saved: HostState | undefined;
-    const rec = { id: "n-1", cwd: "/x", projectKey: "-x", agent: "manager", mode: "chat", pinned: false, transcriptPath: null,
+    const rec = { id: "n-1", cwd: "/x", projectKey: "-x", brainKey: "-x", agent: "manager", mode: "chat", pinned: false, transcriptPath: null,
       createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: null, exit: null, restarts: [], status: "suspended" } as ManagerRecord;
     const first = setup({ state: { version: 1, managers: [rec], pins: {} }, save: (st) => void (saved = structuredClone(st)) });
     first.reg.recordExit("n-1", { exit: { code: 1, signal: null, at: new Date(T0).toISOString(), reason: "crash" }, note: "check the last step" });
@@ -347,7 +349,7 @@ describe("races, limits and shutdown", () => {
     const id = "cccccccc-1111-4222-8333-444444444444"; // test-only
     const orphan = Bun.spawn(["bun", "-e", "setInterval(() => {}, 1000)", "claude", "--resume", id], { detached: true, stdout: "ignore" });
     await Bun.sleep(300);
-    const rec = { id, cwd: "/x", projectKey: "-x", agent: "manager", mode: "chat", pinned: false, transcriptPath: null,
+    const rec = { id, cwd: "/x", projectKey: "-x", brainKey: "-x", agent: "manager", mode: "chat", pinned: false, transcriptPath: null,
       createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: orphan.pid, exit: null, restarts: [], status: "waiting" } as ManagerRecord;
     const s = setup({ state: { version: 1, managers: [rec], pins: {} } });
     expect(s.reg.bootOrphans).toEqual([id]);

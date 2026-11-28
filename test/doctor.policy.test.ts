@@ -6,6 +6,7 @@ import { checkSleep } from "../src/commands/doctor.sleep.ts";
 import { type Config, loadConfig } from "../src/config/config.store.ts";
 import { clockOf } from "../src/policy/policy.sleep.ts";
 import type { PolicyRecord } from "../src/install/install.manifest.ts";
+import { liveBinPath } from "../src/install/live.binary.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
 import { DEV_POLICY_ENV, HOOK_MATCHER } from "../src/policy/policy.hook.ts";
 import { useTempHome } from "./test.home.ts";
@@ -23,7 +24,7 @@ function hookGroup(command: string) {
 
 /** A healthy applied policy: runnable binary, matching hook, current snapshot. */
 async function setup(extra: Record<string, unknown> = {}) {
-  const bin = join(ctx.home, "bin", "claude-manager");
+  const bin = liveBinPath();
   write(bin, "#!/bin/sh\n");
   chmodSync(bin, 0o755);
   const group = hookGroup(bin);
@@ -42,8 +43,7 @@ async function setup(extra: Record<string, unknown> = {}) {
   return { rec, config, bin, matrix };
 }
 
-const run = async (s: Awaited<ReturnType<typeof setup>>, execPath = s.bin) =>
-  checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [], execPath });
+const run = async (s: Awaited<ReturnType<typeof setup>>) => checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [] });
 const labels = (cs: { label: string }[]) => cs.map((c) => c.label).join("\n");
 
 test("no policy: exactly one warn line with the fix command", async () => {
@@ -84,12 +84,28 @@ test("hook binary path gone fails", async () => {
   expect(c?.ok).toBe(false);
 });
 
-test("hook binary not executable fails; different binary only warns", async () => {
+test("hook binary not executable fails", async () => {
   const s = await setup();
   chmodSync(s.bin, 0o644);
   expect((await run(s)).find((x) => x.label.includes("not executable"))?.ok).toBe(false);
-  chmodSync(s.bin, 0o755);
-  expect((await run(s, "/other/bin")).find((x) => x.label.includes("not this binary"))?.ok).toBe("warn");
+});
+
+test("a hook on the live binary is ok; one on any other binary (a dist build) warns with the install fix", async () => {
+  const s = await setup();
+  expect((await run(s))[0]).toEqual({ ok: true, label: expect.stringContaining("live binary") });
+  const dist = join(ctx.home, "repo", "dist", "claude-manager");
+  write(dist, "#!/bin/sh\n");
+  chmodSync(dist, 0o755);
+  const group = hookGroup(dist);
+  s.rec.hook = { group };
+  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
+  expect((await run(s))[0]).toEqual({ ok: "warn", label: expect.stringContaining("Fix: claude-manager install") });
+});
+
+test("a live binary of another version adds an info line", async () => {
+  const s = await setup();
+  write(join(ctx.app, "bin", "live.json"), { version: "0.0.1", sha256: "x", from: "/x", at: "2026-11-28T00:00:00.000Z" });
+  expect((await run(s)).find((x) => x.label.startsWith("live binary is 0.0.1"))?.ok).toBe(true);
 });
 
 test("rule removed by hand warns", async () => {
@@ -146,13 +162,13 @@ test("bare deny on Edit conflicts with a policy edit allow; scoped deny and no d
 test("managed settings: absent is silent, present warns softly, blocking hooks fails", async () => {
   const s = await setup();
   const managed = join(ctx.home, "managed-settings.json");
-  const missing = await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed], execPath: s.bin });
+  const missing = await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed] });
   expect(missing).toHaveLength(2);
   write(managed, { model: "x" });
-  const soft = (await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed], execPath: s.bin })).at(-1)!;
+  const soft = (await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed] })).at(-1)!;
   expect(soft.ok).toBe("warn");
   write(managed, { allowManagedHooksOnly: true });
-  const hard = (await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed], execPath: s.bin })).at(-1)!;
+  const hard = (await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed] })).at(-1)!;
   expect(hard.ok).toBe(false);
   expect(hard.label).toContain("allowManagedHooksOnly");
 });
@@ -215,7 +231,7 @@ describe("sleep mode checks", () => {
     },
   } as Config);
   const sleepRun = (s: Awaited<ReturnType<typeof setup>>, hours: number, version: string | null) =>
-    checkPolicy(withSleep(s, hours), s.rec, { cwd: ctx.home, managed: [], execPath: s.bin, now: NOW, claudeVersion: async () => version });
+    checkPolicy(withSleep(s, hours), s.rec, { cwd: ctx.home, managed: [], now: NOW, claudeVersion: async () => version });
 
   test("not asleep: no sleep lines at all", async () => {
     const s = await setup();

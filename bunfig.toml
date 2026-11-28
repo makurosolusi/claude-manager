@@ -6,3 +6,7 @@ peer = false
 # Dev mode (`bun --hot`): Tailwind for HTML imports served by Bun.serve. Compiled builds pass the plugin in scripts/build.ts.
 [serve.static]
 plugins = ["bun-plugin-tailwind"]
+
+# Temp HOME per test process + an orphan/timeout watchdog, so a stray run never touches ~/.claude-manager or lingers.
+[test]
+preload = ["./test/test.preload.ts"]

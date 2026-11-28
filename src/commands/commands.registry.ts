@@ -15,6 +15,7 @@ import { syncCommand } from "./sync.command.ts";
 import { tierCommand } from "./tier.command.ts";
 import { uninstallCommand } from "./uninstall.command.ts";
 import { updateCommand } from "./update.command.ts";
+import { workersCommand } from "./workers.command.ts";
 
 export const commands: Command[] = [
   installCommand,
@@ -31,6 +32,7 @@ export const commands: Command[] = [
   devicesCommand,
   hostCommand,
   runCommand,
+  workersCommand,
   doctorCommand,
   updateCommand,
 ];

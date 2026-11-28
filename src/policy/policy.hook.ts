@@ -1,4 +1,5 @@
 import { basename, resolve } from "node:path";
+import { liveExecPath } from "../install/live.binary.ts";
 import type { ExtraHook, HookGroup } from "../install/settings.hooks.ts";
 import { conflict } from "./policy.service.ts";
 
@@ -33,12 +34,13 @@ export const canApplyHook = (): boolean => hookSource() === "binary" || devHookA
 
 /**
  * Hook command for the running process (§2.4), always absolute and exec form (no shell, no PATH lookup).
- * Compiled binary: `<binary> hook pre-tool-use`. From source: 409 unless the dev opt-in (`devHook` = `--dev-hook`), then
+ * Compiled binary: `<live binary> hook pre-tool-use` (or `<binary>` before the first install). From source: 409 unless the dev opt-in (`devHook` = `--dev-hook`), then
  * `<bun> --config=/dev/null --no-env-file <abs src/cli.ts> hook pre-tool-use`. Doctor reports a source hook as FAIL:
  * whoever can edit the checkout can change its decisions.
  */
 export function hookCommand(execPath = process.execPath, devHook = false, tail: readonly string[] = HOOK_ARGS): { command: string; args: string[] } {
-  if (hookSource(execPath) === "binary") return { command: execPath, args: [...tail] };
+  // The live copy, not `execPath`: a rebuilt dist/claude-manager must never become the owner's hook (live.binary.ts).
+  if (hookSource(execPath) === "binary") return { command: liveExecPath(execPath), args: [...tail] };
   if (!devHookAllowed(devHook)) conflict(SOURCE_HOOK_ERROR);
   return { command: execPath, args: [...DEV_BUN_FLAGS, resolve(import.meta.dir, "..", "cli.ts"), ...tail] };
 }

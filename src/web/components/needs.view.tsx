@@ -2,7 +2,10 @@ import { ArrowRight } from "lucide-react";
 import { ApprovalCard } from "@/components/approval.card.tsx";
 import { PolicyRequestCard } from "@/components/policy.request.card.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
-import { managerLabel, type NeedsGroup } from "@/lib/needs.group.ts";
+import { PolicyRequestGroup } from "@/components/policy.request.group.tsx";
+import { managerLabel, pendingId, slotsOf, type NeedsGroup } from "@/lib/needs.group.ts";
+
+const projectOf = (id: string | null, cwds: Record<string, string>) => (id ? cwds[id]?.split("/").filter(Boolean).at(-1) : undefined) ?? "this project";
 
 interface Props {
   groups: NeedsGroup[];
@@ -27,9 +30,11 @@ export function NeedsView({ groups, cwds, deviceNames, readOnly }: Props) {
               </a>
             )}
           </div>
-          {g.items.map((it) => it.kind === "approval"
-            ? <ApprovalCard key={it.approval.id} approval={it.approval} deviceNames={deviceNames} readOnly={readOnly} gone={it.gone} />
-            : <PolicyRequestCard key={it.request.id} request={it.request} deviceNames={deviceNames} readOnly={readOnly} gone={it.gone} />)}
+          {slotsOf(g.items).map((it) => Array.isArray(it)
+            ? <PolicyRequestGroup key={pendingId(it[0]!)} requests={it.flatMap((p) => (p.kind === "policy" ? [p.request] : []))} goneIds={new Set(it.filter((p) => p.gone).map(pendingId))} project={projectOf(g.managerId, cwds)} deviceNames={deviceNames} readOnly={readOnly} />
+            : it.kind === "approval"
+              ? <ApprovalCard key={it.approval.id} approval={it.approval} deviceNames={deviceNames} readOnly={readOnly} gone={it.gone} />
+              : <PolicyRequestCard key={it.request.id} request={it.request} deviceNames={deviceNames} readOnly={readOnly} gone={it.gone} />)}
         </section>
       ))}
     </div>

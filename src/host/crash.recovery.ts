@@ -1,4 +1,6 @@
 import { findTranscript } from "../managers/transcript.read.ts";
+import { isHostControl, isOwnerOnly } from "../policy/policy.bash.ts";
+import { OWNER_ONLY_TOKENS } from "../policy/policy.presets.ts";
 import type { ExitReason, ManagerRecord } from "./host.types.ts";
 import type { Exit } from "./chat.process.ts";
 import { signalGroup } from "./chat.lines.ts";
@@ -30,11 +32,17 @@ export interface ClassifyContext {
   authFailure?: boolean;
 }
 
-/** A Bash call that would push or touch git: an open one at crash time needs the owner's tap (§7.3). */
-const isUnsafeCall = (c: ToolUse): boolean => {
+// ponytail: the built-in owner-only words only; a policy's extra `ownerOnly` tokens are not read here.
+const OWNER_TOKENS = new Set(OWNER_ONLY_TOKENS);
+
+/**
+ * A Bash call that touches git, is owner-only (push, publish, `rm -r`, ...) or controls the host: an open one at crash
+ * time needs the owner's tap (§7.3). Uses the policy's own classifiers, so both agree on what is owner-only.
+ */
+export const isUnsafeCall = (c: ToolUse): boolean => {
   if (c.name !== "Bash") return false;
   const cmd = (c.input as { command?: unknown } | null)?.command;
-  return typeof cmd === "string" && /\bgit\b/.test(cmd);
+  return typeof cmd === "string" && (/\bgit\b/.test(cmd) || isOwnerOnly(cmd, OWNER_TOKENS) || isHostControl(cmd));
 };
 
 /**
@@ -75,13 +83,17 @@ export function nextResume(restarts: string[], now: number, cfg: { crashMaxResum
 }
 
 /**
- * Adds a crash at `now` to `restarts`, pruned to the crash window. `loop` = `crashMaxResumes` crashes now fall inside
- * it. v0.6.0 has no automatic resume, so the history counts crashes (each followed by the owner's resume).
+ * Adds a crash at `now` to `restarts`, pruned to the crash window. Every earlier crash in the window was followed by a
+ * resume (automatic or the owner's), so they count as the previous resumes: `delayMs` = backoff[previous], and `loop`
+ * once `crashMaxResumes` resumes were used (with 3: the 4th crash). `crashMaxResumes: 0` = never resume, never a loop.
  */
-export function crashHistory(restarts: string[], now: number, cfg: { crashMaxResumes: number; crashWindowMin: number }): { restarts: string[]; loop: boolean } {
+export function crashHistory(
+  restarts: string[], now: number, cfg: { crashMaxResumes: number; crashWindowMin: number },
+): { restarts: string[]; loop: boolean; delayMs: number | null } {
   const since = now - cfg.crashWindowMin * MS_PER_MIN;
-  const kept = [...restarts.filter((t) => Date.parse(t) > since), new Date(now).toISOString()];
-  return { restarts: kept, loop: nextResume(kept, now, cfg) === null };
+  const previous = restarts.filter((t) => Date.parse(t) > since);
+  const delayMs = nextResume(previous, now, cfg);
+  return { restarts: [...previous, new Date(now).toISOString()], loop: cfg.crashMaxResumes > 0 && delayMs === null, delayMs };
 }
 
 const safeName =(n: string) => n.replace(/[^\w.:-]/g, "").slice(0, TOOL_NAME_MAX) || "tool";

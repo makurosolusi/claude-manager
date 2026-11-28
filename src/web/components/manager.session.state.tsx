@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
+import type { WorkerView } from "../../host/workers.types.ts";
+import { createWorkerSync } from "@/components/manager.session.worker.sync.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
-import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, upsertApproval, type ChatView } from "@/components/manager.session.model.tsx";
+import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, setWorkerViews, touchesWorkers, upsertApproval, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
 import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 
@@ -29,6 +31,8 @@ export interface SessionData {
   view: ChatView;
   /** True after the socket dropped, until it is back. */
   reconnecting: boolean;
+  /** Replaces the worker list in `view`. */
+  setWorkers: (list: WorkerView[]) => void;
   reload: () => void;
 }
 
@@ -53,7 +57,7 @@ export function useManagerSession(id: string): SessionData {
         setManager(d.manager);
         setHealth(d.health);
         setApprovals((list) => (d.approvals as Approval[]).reduce(upsertApproval, list));
-        setView((v) => mergeSnapshot(v, d.events));
+        setView((v) => withWorkerViews(mergeSnapshot(v, d.events), d));
         setLoad({ state: "ready" });
       },
       async (err: unknown) => {
@@ -64,11 +68,27 @@ export function useManagerSession(id: string): SessionData {
     return () => { alive = false; };
   }, [id, tick]);
 
+  const setWorkers = useCallback((list: WorkerView[]) => setView((v) => setWorkerViews(v, list)), []);
+  // The ev handler is bound once per id; it reads the newest tools and connection state through refs.
+  const tools = useRef(view.chat.tools);
+  tools.current = view.chat.tools;
+  const down = useRef(reconnecting);
+  down.current = reconnecting;
+
   useEffect(() => {
     const mine = (f: Frame) => f.managerId === id;
+    // Status frames carry no workers, so the page pulls them over REST when an event says they may have changed.
+    const sync = createWorkerSync(id, setWorkers);
+    const onEv = (f: Frame) => {
+      if (!mine(f) || !isWire(f.ev)) return;
+      const ev = f.ev;
+      setView((v) => reduceView(v, ev));
+      if (!down.current && touchesWorkers(ev, tools.current)) sync.poke();
+    };
     const offs = [
-      socket.on("snapshot", (f: Frame) => mine(f) && setView((v) => mergeSnapshot(v, f.events))),
-      socket.on("ev", (f: Frame) => mine(f) && isWire(f.ev) && setView((v) => reduceView(v, f.ev))),
+      () => sync.cancel(),
+      socket.on("snapshot", (f: Frame) => mine(f) && setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f))),
+      socket.on("ev", onEv),
       socket.on("status", (f: Frame) => mine(f) && setManager(f.manager)),
       socket.on("health", (f: Frame) => mine(f) && setHealth(f.health)),
       socket.on("approval", (f: Frame) => mine(f) && setApprovals((a) => upsertApproval(a, f.approval))),
@@ -80,7 +100,7 @@ export function useManagerSession(id: string): SessionData {
       offs.forEach((off) => off());
       socket.unsubscribe(id);
     };
-  }, [socket, id]);
+  }, [socket, id, setWorkers]);
 
-  return { load, manager, health, approvals, view, reconnecting, reload: () => { setLoad({ state: "loading" }); setTick((n) => n + 1); } };
+  return { load, manager, health, approvals, view, reconnecting, setWorkers, reload: () => { setLoad({ state: "loading" }); setTick((n) => n + 1); } };
 }

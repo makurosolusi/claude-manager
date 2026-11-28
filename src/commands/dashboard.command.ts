@@ -15,6 +15,8 @@ import { MANAGERS_WS_PATH } from "../server/managers.api.ts";
 import { createManagersHub, type ManagersHub } from "../server/managers.ws.ts";
 import index from "../web/index.html";
 import type { Command } from "./command.types.ts";
+import { registerDashboard, unregisterDashboard } from "../server/dashboard.registry.ts";
+import { startOrphansLoop } from "./dashboard.orphans.tick.ts";
 import { recordSync, startSyncLoop } from "./dashboard.sync.tick.ts";
 import { formatSync } from "./sync.command.ts";
 
@@ -76,11 +78,16 @@ Options:
         db.close();
         throw err;
       });
-    const timer = startSyncLoop(db, state, readOnly, hub.clients);
+    const timer = startSyncLoop(db, state, readOnly);
+    const reaper = startOrphansLoop(state, readOnly);
+    registerDashboard(server.port ?? port);
+    process.once("exit", () => unregisterDashboard());
     for (const line of startupLines(bind, server.port ?? port)) console.log(line);
     await new Promise<void>((resolve) =>
       process.once("SIGINT", () => {
         clearInterval(timer);
+        if (reaper) clearInterval(reaper);
+        unregisterDashboard();
         hub.stop();
         server.stop(true);
         db.close();

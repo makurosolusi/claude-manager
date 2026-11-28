@@ -1,0 +1,43 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/**
+ * `bun test` preload (bunfig.toml). Two guards against a test process that outlives its run:
+ * 1. A process-wide temp HOME / CLAUDE_CONFIG_DIR / CLAUDE_MANAGER_HOME, so work that leaks past `useTempHome`'s afterEach
+ *    (it restores the env it saw at registration) lands in this temp dir, never in the real `~/.claude-manager` and its
+ *    `config.lock`. Skipped when the caller already set CLAUDE_MANAGER_HOME on purpose.
+ * 2. A watchdog that exits 124 when the parent died (we were reparented) or the run is absurdly long. A same-host lock
+ *    with a live pid is never broken (file.lock.ts), so an orphaned test process must die for its lock to free up.
+ */
+
+/** Exit code for a watchdog kill, as `timeout(1)` uses. */
+export const WATCHDOG_EXIT_CODE = 124;
+/** No full suite takes this long; past it the process is assumed hung. */
+export const WATCHDOG_MAX_RUN_MS = 20 * 60_000;
+export const WATCHDOG_CHECK_MS = 2_000;
+
+/** Why the watchdog should exit now, or null to keep running. Reparenting (ppid changed, e.g. to 1) means the parent died. */
+export function watchdogVerdict(s: { startPpid: number; ppid: number; elapsedMs: number }): string | null {
+  if (s.ppid !== s.startPpid) return `parent ${s.startPpid} is gone (now ppid ${s.ppid})`;
+  if (s.elapsedMs >= WATCHDOG_MAX_RUN_MS) return `ran over ${WATCHDOG_MAX_RUN_MS / 60_000} min`;
+  return null;
+}
+
+if (!process.env.CLAUDE_MANAGER_HOME) {
+  const home = mkdtempSync(join(tmpdir(), "cm-test-"));
+  process.env.HOME = home;
+  process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
+  process.env.CLAUDE_MANAGER_HOME = join(home, ".claude-manager");
+  process.on("exit", () => rmSync(home, { recursive: true, force: true }));
+}
+
+const startPpid = process.ppid;
+// Monotonic: a test's `setSystemTime` freezes Date.now at any wall time, which read as hours elapsed and killed the run.
+const started = performance.now();
+setInterval(() => {
+  const why = watchdogVerdict({ startPpid, ppid: process.ppid, elapsedMs: performance.now() - started });
+  if (!why) return;
+  console.error(`bun test watchdog: ${why}; exiting ${WATCHDOG_EXIT_CODE}`);
+  process.exit(WATCHDOG_EXIT_CODE);
+}, WATCHDOG_CHECK_MS).unref();

@@ -1,11 +1,12 @@
 import { test, expect, describe } from "bun:test";
-import { health, orphansWarning, stateCorruptWarning, versionBelow, type HealthContext } from "../src/host/health.ts";
+import { CONTEXT_WARN_PCT, health, orphansWarning, stateCorruptWarning, versionBelow, type HealthContext } from "../src/host/health.ts";
+import { CONTEXT_CHECKPOINT_PCT } from "../src/host/host.brain.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 
 const NOW = Date.parse("2026-11-28T12:00:00Z");
 const DAY = 86_400_000;
 const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
-  id: "s1", cwd: "/p", projectKey: "-p", agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: "/t.jsonl",
+  id: "s1", cwd: "/p", projectKey: "-p", brainKey: "-p", agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: "/t.jsonl",
   createdAt: "2026-11-01T00:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], ...over,
 });
 const ctx = (over: Partial<HealthContext> = {}): HealthContext => ({
@@ -29,13 +30,13 @@ describe("health", () => {
     const [w] = health(rec(), ctx({ transcriptExists: false, vaultCopy: false }));
     expect(w?.code).toBe("session-missing-no-vault");
     expect(w?.severity).toBe("error");
-    expect(w?.primaryAction).toEqual({ label: "Start a new manager", verb: "recover", args: { how: "new" } });
+    expect(w?.primaryAction).toEqual({ label: "Start a new manager with the project brain", verb: "recover", args: { how: "brain" } });
   });
   test("a resume with no conversation offers Restore when a vault copy exists, else a new manager", () => {
     const [w] = health(rec({ exit: exit("missing-transcript") }), ctx());
     expect(w?.code).toBe("missing-transcript");
     expect(w?.primaryAction).toEqual({ label: "Restore from vault and continue", verb: "recover", args: { how: "vault" } });
-    expect(health(rec({ exit: exit("missing-transcript") }), ctx({ vaultCopy: false }))[0]?.primaryAction.args).toEqual({ how: "new" });
+    expect(health(rec({ exit: exit("missing-transcript") }), ctx({ vaultCopy: false }))[0]?.primaryAction.args).toEqual({ how: "brain" });
   });
   test("a host restart mid-turn offers a resume with the note", () => {
     const [w] = health(rec({ exit: exit("host-restart") }), ctx());
@@ -56,7 +57,7 @@ describe("health", () => {
   test("session broken", () => {
     const [w] = health(rec(), ctx({ resumeBroken: true }));
     expect(w?.code).toBe("session-broken");
-    expect(w?.primaryAction).toEqual({ label: "Start a new manager", verb: "recover", args: { how: "new" } });
+    expect(w?.primaryAction).toEqual({ label: "Start a new manager with the project brain", verb: "recover", args: { how: "brain" } });
   });
   test("crash loop offers Resume", () => {
     const [w] = health(rec({ exit: exit("crash-loop") }), ctx());
@@ -67,6 +68,14 @@ describe("health", () => {
     const [w] = health(rec({ exit: exit("crash-unsafe") }), ctx());
     expect(w?.code).toBe("crash-unsafe");
     expect(w?.primaryAction).toEqual({ label: "Resume and tell it what happened", verb: "recover", args: { how: "resume", note: true } });
+  });
+  test("a pending automatic resume shows the countdown and Resume now", () => {
+    const pending = rec({ exit: exit("crash"), restarts: ["2026-11-28T11:59:00Z"], resumeAt: new Date(NOW + 59_500).toISOString() });
+    expect(health(pending, ctx())).toEqual([{
+      code: "crash-resuming", severity: "warn", message: "Resuming after crash in 60 s · 1/3",
+      primaryAction: { label: "Resume now", verb: "recover", args: { how: "resume" } },
+    }]);
+    expect(health({ ...pending, exit: exit("crash-loop") }, ctx())[0]?.code).toBe("crash-loop");
   });
   test("plain crash and startup failure", () => {
     expect(health(rec({ exit: exit("crash") }), ctx())[0]?.primaryAction.label).toBe("Resume");
@@ -90,9 +99,11 @@ describe("health", () => {
     expect(health(rec({ exit: exit("owner") }), ctx())).toEqual([]);
   });
   test("context nearly full offers Checkpoint now", () => {
-    const [w] = health(rec(), ctx({ contextPct: 85 }));
+    expect(CONTEXT_WARN_PCT).toBe(90);
+    expect(CONTEXT_CHECKPOINT_PCT).toBe(80); // the host checkpoints first, the owner is warned later
+    const [w] = health(rec(), ctx({ contextPct: CONTEXT_WARN_PCT }));
     expect(w?.primaryAction).toEqual({ label: "Checkpoint now", verb: "checkpoint", args: {} });
-    expect(health(rec(), ctx({ contextPct: 79 }))).toEqual([]);
+    expect(health(rec(), ctx({ contextPct: CONTEXT_WARN_PCT - 1 }))).toEqual([]);
   });
   test("brain failing offers Retry with the cause", () => {
     const [w] = health(rec(), ctx({ brainFailure: "budget exceeded" }));

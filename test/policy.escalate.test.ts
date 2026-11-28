@@ -103,7 +103,7 @@ describe("escalation on: worker default → deny + report to the manager (except
   });
   test("coder agents: default → Agent call escalated", () => {
     expect(call(on("balanced"), "coder", "Agent", { prompt: "x" })).toMatchObject({
-      decision: "deny", cap: "agents", rule: "escalated:role:coder.agents", reason: reasonFor("managing agents"),
+      decision: "deny", cap: "agents", rule: "escalated:role:coder.agents", reason: reasonFor("spawning agents"),
     });
   });
   test("coder mcp: default → mcp__x__y escalated", () => {

@@ -14,7 +14,7 @@ const home = useTempHome();
 const ID = "6f1f3c2e-8a4b-4f6d-9c1e-2b7a5d3e4f10"; // test-only
 const facts: HostFacts = { claudeVersion: MIN_CLAUDE, policyInstalled: true, crashMaxResumes: 3 };
 const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
-  id: ID, cwd: "/p", projectKey: "-p", agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: null,
+  id: ID, cwd: "/p", projectKey: "-p", brainKey: "-p", agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: null,
   createdAt: "2026-11-28T00:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], ...over,
 });
 const codes = (r: ManagerRecord, f: HostFacts = facts) => health(r, healthContext(r, f)).map((w) => w.code);

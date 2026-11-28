@@ -1,0 +1,65 @@
+import { existsSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { summaryFor } from "../brain/brain.inject.ts";
+import { brainFile } from "../brain/brain.paths.ts";
+import * as store from "../brain/brain.store.ts";
+import type { InstallRecord } from "../install/install.manifest.ts";
+import { readPage } from "../managers/transcript.read.ts";
+import { USER_MESSAGE_MAX_BYTES } from "./chat.process.ts";
+import type { ManagerRecord } from "./host.types.ts";
+import { projectRootOf } from "./pins.ts";
+import { vaultDir } from "./vault.ts";
+
+// What the host puts into a manager's first turn: the brain summary (no lifecycle hooks) and the takeover turn.
+
+export const TAKEOVER_MESSAGES = 20;
+export const TAKEOVER_MESSAGES_MAX_BYTES = 4096;
+export const TAKEOVER_TEXT = "Take over from the previous manager.";
+const TAKEOVER_ROW_CHARS = 400;
+const bytes = (s: string) => Buffer.byteLength(s);
+
+/** True when an install registered the lifecycle hooks for sessions in `cwd` (user scope, or this project's scope). */
+export function hooksCover(installs: InstallRecord[], cwd: string): boolean {
+  const root = projectRootOf(cwd);
+  return installs.some((r) => !!r.hooks?.length && (r.scope === "user" || dirname(dirname(r.settingsPath)) === root));
+}
+
+/** Last messages of a session (vault copy first, else its transcript), newest kept, at most `maxBytes`. */
+export function lastMessages(rec: ManagerRecord, maxBytes = TAKEOVER_MESSAGES_MAX_BYTES): string {
+  const vault = join(vaultDir(), `${rec.id}.jsonl`);
+  const path = existsSync(vault) ? vault : rec.transcriptPath && existsSync(rec.transcriptPath) ? rec.transcriptPath : null;
+  if (!path) return "";
+  const rows = readPage(path, { limit: TAKEOVER_MESSAGES }).items.map((m) => {
+    const text = [m.text, ...m.tools.map((t) => `[tool] ${t}`)].filter(Boolean).join(" ").replace(/\s+/g, " ");
+    return `${m.role}: ${text.length > TAKEOVER_ROW_CHARS ? `${text.slice(0, TAKEOVER_ROW_CHARS)}...` : text}`;
+  });
+  const out: string[] = [];
+  for (let i = rows.length - 1, used = 0; i >= 0 && used + bytes(rows[i]!) + 1 <= maxBytes; used += bytes(rows[i]!) + 1, i--) out.unshift(rows[i]!);
+  return out.join("\n");
+}
+
+/** `text` with the brain summary prepended and the etag injected, or null when there is nothing to add or it won't fit. */
+export function withSummary(rec: ManagerRecord, text: string): { text: string; etag: string } | null {
+  const view = store.readBrain(rec.brainKey);
+  const source = rec.transcriptPath ? "resume" : "startup";
+  const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(rec.brainKey) });
+  if (!summary) return null;
+  const out = `${summary}\n\n${text}`;
+  return bytes(out) > USER_MESSAGE_MAX_BYTES ? null : { text: out, etag: view.etag };
+}
+
+/** The takeover turn for a manager replacing `old` (§7.5 one-tap recovery 2); `etag` is set when it carries the summary. */
+export function takeoverTurn(old: ManagerRecord): { text: string; etag: string | null } {
+  const view = store.readBrain(old.brainKey);
+  const summary = summaryFor(view, { source: "startup", path: brainFile(old.brainKey) });
+  const tasks = view.sections.tasks.map((i) => `- ${i.text}`).join("\n") || "- none recorded";
+  const last = lastMessages(old) || "(none saved)";
+  const parts = [
+    `[claude-manager] You are taking over as manager of ${basename(old.cwd)}; the previous session ${old.id.slice(0, 8)} is unavailable.`,
+    summary, `Open tasks:\n${tasks}`, `Last messages:\n${last}`, `${TAKEOVER_TEXT} Confirm in three lines what we're doing, then continue.`,
+  ];
+  const full = parts.filter(Boolean).join("\n\n");
+  // Too big: drop the summary; the full brain is still readable through --add-dir.
+  if (bytes(full) > USER_MESSAGE_MAX_BYTES) return { text: parts.filter((p) => p && p !== summary).join("\n\n"), etag: null };
+  return { text: full, etag: summary ? view.etag : null };
+}

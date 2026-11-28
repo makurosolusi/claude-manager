@@ -53,8 +53,8 @@ describe("host stop marker", () => {
       watcher: async () => (watcher++, {}),
     };
     const log = spyOn(console, "log").mockImplementation(noop);
-    expect(await managersTick(db, false, 0, new Date(), deps)).toBeNull();
-    expect(await managersTick(db, false, 0, new Date(), deps)).toBeNull();
+    expect(await managersTick(db, false, new Date(), deps)).toBeNull();
+    expect(await managersTick(db, false, new Date(), deps)).toBeNull();
     const lines = log.mock.calls.length;
     log.mockRestore();
     expect(seen).toEqual([{ allowStart: true, explicit: false }, { allowStart: true, explicit: false }]);

@@ -48,6 +48,13 @@ describe("classify", () => {
     expect(classify({ reason: "crash" }, { turnRunning: true, openCalls: [bash("a", "git push origin main")], pendingApprovals: 0 })).toBe("crash-unsafe");
     expect(classify({ reason: "crash" }, { turnRunning: true, openCalls: [], pendingApprovals: 1 })).toBe("crash-unsafe");
   });
+  test("open owner-only or host-control calls mid-turn are crash-unsafe", () => {
+    const running = (command: string) => ({ turnRunning: true, openCalls: [bash("a", command)], pendingApprovals: 0 });
+    for (const cmd of ["npm publish", "rm -rf build", "gh pr merge 4", "claude-manager host stop", "nc -U ~/.claude-manager/host/host.sock"]) {
+      expect(classify({ reason: "crash" }, running(cmd))).toBe("crash-unsafe");
+    }
+    expect(classify({ reason: "crash" }, running("bun test"))).toBe("crash");
+  });
   test("a non-Bash tool named like git is not unsafe", () => {
     const call: ToolUse = { id: "a", name: "Read", input: { command: "git" } };
     expect(classify({ reason: "crash" }, { turnRunning: true, openCalls: [call], pendingApprovals: 0 })).toBe("crash");
@@ -80,11 +87,17 @@ describe("crashHistory", () => {
   const cfg = { crashMaxResumes: 3, crashWindowMin: 10 };
   const now = Date.parse("2026-11-28T12:00:00Z");
   const ago = (min: number) => new Date(now - min * 60_000).toISOString();
-  test("adds this crash, drops ones outside the window", () => {
-    expect(crashHistory([ago(30), ago(2)], now, cfg)).toEqual({ restarts: [ago(2), new Date(now).toISOString()], loop: false });
+  test("adds this crash, drops ones outside the window; the delay counts only the previous crashes", () => {
+    expect(crashHistory([ago(30), ago(2)], now, cfg)).toEqual({ restarts: [ago(2), new Date(now).toISOString()], loop: false, delayMs: RESUME_BACKOFF_MS[1] });
   });
-  test("the crashMaxResumes-th crash inside the window is a loop", () => {
-    expect(crashHistory([ago(1), ago(2)], now, cfg).loop).toBe(true);
+  test("first crash waits 10 s, second 60 s, third 5 min, fourth is a loop", () => {
+    expect(crashHistory([], now, cfg)).toMatchObject({ loop: false, delayMs: 10_000 });
+    expect(crashHistory([ago(2)], now, cfg)).toMatchObject({ loop: false, delayMs: 60_000 });
+    expect(crashHistory([ago(2), ago(1)], now, cfg)).toMatchObject({ loop: false, delayMs: 300_000 });
+    expect(crashHistory([ago(3), ago(2), ago(1)], now, cfg)).toMatchObject({ loop: true, delayMs: null });
+  });
+  test("crashMaxResumes 0: no delay and never a loop", () => {
+    expect(crashHistory([ago(2), ago(1)], now, { ...cfg, crashMaxResumes: 0 })).toMatchObject({ loop: false, delayMs: null });
   });
 });
 

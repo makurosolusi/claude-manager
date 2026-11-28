@@ -68,7 +68,7 @@ describe("chat reducer", () => {
 });
 
 const rec = (over: Partial<ManagerRecord>): ManagerRecord => ({
-  id: "m", cwd: "/p", projectKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
+  id: "m", cwd: "/p", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
   createdAt: "2026-01-01T00:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], ...over,
 });
 const exit = (reason: NonNullable<ManagerRecord["exit"]>["reason"], detail?: string) => ({ code: 1, signal: null, at: "t", reason, detail });

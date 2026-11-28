@@ -4,6 +4,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
+import { goLive } from "./install.command.ts";
 
 export const updateCommand: Command = {
   name: "update",
@@ -11,7 +12,8 @@ export const updateCommand: Command = {
   usage: `Usage: claude-manager update [--check]
 
 Downloads the latest GitHub release for this OS/arch, verifies its SHA256
-checksum and replaces the running binary in place (macOS and Linux).
+checksum, replaces the running binary in place (macOS and Linux) and makes it
+the live binary the hooks run.
 
 Options:
   --check  Only report whether a newer release is available`,
@@ -36,7 +38,10 @@ Options:
       return 0;
     }
     // realpath so a symlinked install (e.g. ~/.local/bin -> elsewhere) replaces the real file, not the link.
-    await installRelease(tag, realpathSync(process.execPath), assetName());
+    const target = realpathSync(process.execPath);
+    await installRelease(tag, target, assetName());
+    // The verified release becomes the live binary the hooks run (install.command.ts goLive).
+    await goLive(target);
     console.log(`updated ${current} -> ${latest}`);
     return 0;
   },

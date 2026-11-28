@@ -90,10 +90,10 @@ describe("system rows", () => {
     const view = mergeSnapshot(emptyView(), [{ type: "system", kind: "restored", text: "Restored from the vault" }]);
     expect(view.chat.messages[0]).toMatchObject({ role: "notice", system: "restored", text: "Restored from the vault" });
     const html = renderToStaticMarkup(createElement(ManagerSessionView, {
-      manager: { id: "m", cwd: "/a/b", projectKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null, createdAt: "t", lastEventAt: null, pid: 1, exit: null, restarts: [] },
+      manager: { id: "m", cwd: "/a/b", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null, createdAt: "t", lastEventAt: null, pid: 1, exit: null, restarts: [] },
       view, health: [], approvals: [], requests: [], deviceNames: {}, readOnly: false, reconnecting: false, pending: [],
       earlier: { items: [], before: undefined, loading: false, error: null }, busy: null, error: null,
-      actions: { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, recover: noop, continueFrom: noop, loadEarlier: noop },
+      actions: { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop },
     }));
     expect(html).toContain("Restored from the vault");
     expect(html).toContain("text-center");

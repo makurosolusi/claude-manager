@@ -6,6 +6,9 @@ import { SHUTDOWN_SAFE_VERBS, type HostEvent, type HostVerb, type ManagerRecord,
 import { continueCwd, type ContinueDeps } from "./manager.continue.ts";
 import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
+import type { BrainStatus } from "./manager.types.ts";
+import type { ApprovalAuditLine } from "./approvals.audit.ts";
+import { workersHandlers } from "./workers.control.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -46,6 +49,10 @@ export interface DispatchDeps extends ContinueDeps {
   health: (rec: ManagerRecord) => Warning[];
   /** Crash note for `recover { note: true }`; null = none recorded. */
   crashNote: (id: string) => string | null;
+  /** Project brain: checkpoint state for `status`, and the takeover turn of `recover { how: "brain" }`. */
+  brain?: { status: (rec: ManagerRecord) => BrainStatus; takeover: (old: ManagerRecord, newId: string) => string };
+  /** Worker-control audit; defaults to `appendApprovalAudit`. */
+  workerAudit?: (line: ApprovalAuditLine) => string | null;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -69,7 +76,7 @@ function str(args: unknown, key: string): string {
   return v;
 }
 const optStr = (args: Record<string, unknown>, key: string): string | undefined => (args[key] === undefined ? undefined : str(args, key));
-const HOW: Record<RecoverHow, "vault" | "resume" | "new"> = { vault: "vault", resume: "resume", new: "new", brain: "new" };
+const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", new: "new", brain: "brain" };
 
 /** Handlers for every manager verb. `ping`, `shutdown` are the daemon's; policy verbs come from `policyHandlers`. */
 export function buildHandlers(d: DispatchDeps): HostHandlers {
@@ -82,9 +89,12 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     const how = HOW[args.how as RecoverHow];
     if (!how) throw new CliError(`how must be one of: ${Object.keys(HOW).join(", ")}`);
     const old = reg.status(id).manager; // 404 first
-    if (how === "new") {
+    if (how === "new" || how === "brain") {
       const fresh = await reg.start({ cwd: old.cwd, agent: old.agent, separate: true });
-      return old.pinned ? reg.pin(fresh.id, true) : fresh;
+      if (how === "new" || !d.brain) return old.pinned ? reg.pin(fresh.id, true) : fresh;
+      const pinned = reg.pin(fresh.id, true); // the brain takeover always replaces the project's pin
+      await reg.send(fresh.id, d.brain.takeover(old, fresh.id), crypto.randomUUID());
+      return pinned;
     }
     const restored = how === "vault" ? d.restore(id) : "noop";
     if (restored === "missing") throw new CliError(`no vault copy for manager ${id}`, 1, "conflict");
@@ -95,6 +105,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
   };
 
   return {
+    ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     list: () => ({ managers: reg.list() }),
     start: (args) => {
       const a = args as Record<string, unknown>;
@@ -107,7 +118,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     pin: (args) => reg.pin(str(args, "managerId"), args.pinned !== false),
     status: (args) => {
       const view = reg.status(str(args, "managerId"));
-      return { ...view, health: d.health(view.manager) };
+      return { ...view, health: d.health(view.manager), ...(d.brain ? { brain: d.brain.status(view.manager) } : {}) };
     },
     recover,
     subscribe: (args, ctx) => {
