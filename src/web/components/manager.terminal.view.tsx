@@ -4,15 +4,16 @@ import "@xterm/xterm/css/xterm.css";
 import { useTerminal } from "@/components/manager.session.terminal.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { whoAnswered } from "@/lib/approval.summary.ts";
-import { hasKeyboard, type TermState } from "@/lib/managers.term.ts";
+import { hasKeyboard, heldByOtherTab, holderBy, type TermState } from "@/lib/managers.term.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 
 const CONFLICT = 409;
 
-/** "You have the keyboard", "Keyboard: Pixel 9", or "Nobody has the keyboard". */
+/** "You have the keyboard", "Held by this computer (another tab)", "Keyboard: Pixel 9", or "Nobody has the keyboard". */
 export function holderText(s: TermState, names: Record<string, string>): string {
   if (hasKeyboard(s)) return "You have the keyboard";
-  return s.holder ? `Keyboard: ${whoAnswered(s.holder, names)}` : "Nobody has the keyboard";
+  if (heldByOtherTab(s)) return "Held by this computer (another tab)";
+  return s.holder ? `Keyboard: ${whoAnswered(holderBy(s.holder), names)}` : "Nobody has the keyboard";
 }
 
 interface BarProps {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { attachManager } from "../src/commands/attach.command.ts";
-import type { AttachIO } from "../src/commands/attach.io.ts";
+import { type AttachIO, terminalIO } from "../src/commands/attach.io.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -22,7 +22,7 @@ async function until(pred: () => boolean, ms = 3000) {
 }
 
 /** A host with just the verbs `attach` uses. `snapshot.keyboard` is who holds the keyboard when the viewer subscribes. */
-function fakeHost(o: { mode?: "chat" | "terminal"; keyboard?: string | null } = {}) {
+function fakeHost(o: { mode?: "chat" | "terminal"; keyboard?: string | null; failResize?: boolean } = {}) {
   const calls: Array<{ verb: string; args: Record<string, any> }> = [];
   let push: (e: HostEvent) => void = () => {};
   let subscribed = false;
@@ -40,7 +40,9 @@ function fakeHost(o: { mode?: "chat" | "terminal"; keyboard?: string | null } = 
       return { subscribed: true, cols: 80, rows: 24 };
     },
     "term.input": rec("term.input", { accepted: true }),
-    "term.resize": rec("term.resize", { ok: true }),
+    "term.resize": o.failResize
+      ? (a) => (calls.push({ verb: "term.resize", args: a }), (() => { throw new Error("resize refused"); })())
+      : rec("term.resize", { ok: true }),
     "term.keyboard": (a) => (calls.push({ verb: "term.keyboard", args: a }), { holder: a.take ? a.by : null }),
   };
   const server = serveHost({ handlers, log: () => {} });
@@ -129,6 +131,53 @@ describe("attach", () => {
     expect(await done).toBe(130);
     expect(t.raw).toEqual([true, false]);
     expect(host.verbs().at(-1)).toBe("term.keyboard:false");
+  });
+
+  test("the real terminal IO traps SIGHUP with SIGINT and SIGTERM, and drops them on close", () => {
+    const before = process.listenerCount("SIGHUP");
+    const io = terminalIO();
+    let hits = 0;
+    io.onSignal(() => hits++);
+    for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.emit(s);
+    expect(hits).toBe(3);
+    io.close?.();
+    expect(process.listenerCount("SIGHUP")).toBe(before);
+  });
+
+  test("a SIGHUP-style signal releases the keyboard and restores the tty", async () => {
+    const host = fakeHost();
+    const t = fakeIO();
+    const done = run([], t);
+    await until(() => t.raw.length === 1);
+    t.h.signal(); // terminalIO routes SIGHUP to the same handler as SIGINT/SIGTERM
+    expect(await done).toBe(130);
+    expect(t.raw).toEqual([true, false]);
+    expect(host.verbs().at(-1)).toBe("term.keyboard:false");
+  });
+
+  test("a resize that fails after the take still releases the keyboard", async () => {
+    const host = fakeHost({ failResize: true });
+    const t = fakeIO();
+    expect(await run([], t)).toBe(1);
+    expect(t.err()).toContain("resize refused");
+    expect(host.verbs()).toContain("term.keyboard:true");
+    expect(host.verbs().at(-1)).toBe("term.keyboard:false");
+    expect(t.raw).toEqual([]);
+  });
+
+  test("a 100 KiB paste goes out as two term.input calls, in order, with every byte", async () => {
+    const host = fakeHost();
+    const t = fakeIO();
+    const done = run([], t);
+    await until(() => t.raw.length === 1);
+    const paste = Buffer.alloc(100 * 1024, "ab");
+    t.h.input(paste);
+    await until(() => host.calls.filter((c) => c.verb === "term.input").length === 2);
+    t.h.input(Buffer.from([0x1d]));
+    expect(await done).toBe(0);
+    const sent = host.calls.filter((c) => c.verb === "term.input").map((c) => Buffer.from(c.args.data, "base64"));
+    expect(sent.map((b) => b.length)).toEqual([64 * 1024, 36 * 1024]);
+    expect(Buffer.concat(sent).equals(paste)).toBe(true);
   });
 
   test("pty.exit: owner is exit 0, a crash is exit 1 with the reason", async () => {

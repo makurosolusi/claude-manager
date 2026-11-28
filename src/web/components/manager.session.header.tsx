@@ -1,10 +1,9 @@
-import { useState, type ReactNode } from "react";
-import { ChevronLeft, Ellipsis, Pin, PinOff, Radio, Square } from "lucide-react";
+import type { ReactNode } from "react";
+import { ChevronLeft, Pin, PinOff, Radio, Square } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
-import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { SessionMenu } from "@/components/manager.session.menu.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { contextLevel } from "@/lib/context.level.ts";
@@ -12,16 +11,9 @@ import { fmtProject, fmtUsd } from "@/lib/format.ts";
 import { LEVEL_TONE } from "@/lib/status.level.ts";
 import { TONE_KEY } from "@/lib/managers.list.ts";
 import { managerBadge } from "@/lib/managers.model.ts";
-import { MODE_SWITCH_BODY, otherMode, switchLabel, type Mode } from "@/lib/managers.term.ts";
+import type { Mode } from "@/lib/managers.term.ts";
 
-const MENU_ITEM =
-  "flex min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
-
-/** Runs a menu action and closes the "More actions" popover (it is a native `popover`, so light-dismiss alone leaves it open after an item click). */
-export function closeMenu(e: { currentTarget: Element }, action: () => void): void {
-  (e.currentTarget.closest("[popover]") as HTMLElement | null)?.hidePopover?.();
-  action();
-}
+export { closeMenu } from "@/components/manager.session.menu.tsx";
 
 interface Props {
   manager: ManagerRecord;
@@ -56,7 +48,6 @@ export function ContextPct({ pct }: { pct: number }) {
 
 /** Back link, project, pin toggle, status, cost, Interrupt while working, and the Stop / Checkpoint / Switch menu. */
 export function SessionHeader({ manager: m, costUsd, contextPct, running, readOnly, busy, onInterrupt, onStop, onPin, onCheckpoint, onMode, extra }: Props) {
-  const [confirmMode, setConfirmMode] = useState(false);
   const badge = managerBadge(m);
   const project = fmtProject(m.cwd);
   return (
@@ -99,37 +90,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, running, readOn
           >
             {m.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
           </Button>
-          <Popover
-            label="Manager actions"
-            align="end"
-            trigger={(t) => (
-              <Button size="icon-sm" variant="ghost" aria-label="More actions" className="max-sm:size-11" {...t}>
-                <Ellipsis aria-hidden />
-              </Button>
-            )}
-          >
-            <div className="flex w-60 flex-col py-1">
-              <button type="button" className={MENU_ITEM} disabled={busy === "stop" || m.status === "suspended" || m.status === "exited"} onClick={(e) => closeMenu(e, onStop)}>
-                Stop
-              </button>
-              <button type="button" className={MENU_ITEM} disabled={busy === "checkpoint"} onClick={(e) => closeMenu(e, onCheckpoint)}>
-                Checkpoint now
-              </button>
-              <button type="button" className={MENU_ITEM} disabled={busy === "mode"} onClick={(e) => closeMenu(e, () => setConfirmMode(true))}>
-                {switchLabel(m.mode)}
-              </button>
-            </div>
-          </Popover>
-          {/* Outside the popover: a modal inside a hidden popover would never show. */}
-          <ConfirmDialog
-            open={confirmMode}
-            title={`${switchLabel(m.mode)}?`}
-            body={MODE_SWITCH_BODY}
-            confirmLabel={switchLabel(m.mode)}
-            busy={busy === "mode"}
-            onConfirm={() => { setConfirmMode(false); onMode(otherMode(m.mode)); }}
-            onCancel={() => setConfirmMode(false)}
-          />
+          <SessionMenu manager={m} busy={busy} onStop={onStop} onCheckpoint={onCheckpoint} onMode={onMode} />
         </div>
       )}
     </header>

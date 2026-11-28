@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import tailwind from "bun-plugin-tailwind";
-import { XTERM_URL } from "../src/web/components/manager.session.terminal.ts";
+import { XTERM_PATH, XTERM_VERSION } from "../src/server/xterm.asset.ts";
 
 test("dashboard bundles with Tailwind utilities, theme tokens, and production React", async () => {
   const result = await Bun.build({
@@ -28,7 +28,10 @@ test("no xterm.js code in the bundle: the terminal view loads it at runtime from
   const entry = js.filter((o) => o.kind === "entry-point");
   expect(entry.length).toBe(1);
   expect(js.some((o) => o.text.includes(XTERM_MARK))).toBe(false);
-  expect(entry[0]!.text).toContain(XTERM_URL);
+  // The shared constant is computed (`${XTERM_PATH}?v=${version}`), so the entry carries its parts, not the joined string.
+  expect(entry[0]!.text).toContain(XTERM_PATH);
+  expect(entry[0]!.text).toContain("?v=");
+  expect(entry[0]!.text).toContain(XTERM_VERSION);
   // Its stylesheet is still bundled from the view's CSS import.
   const css = (await Promise.all(result.outputs.filter((o) => o.path.endsWith(".css")).map((o) => o.text()))).join("");
   expect(css).toContain(".xterm-helper-textarea");

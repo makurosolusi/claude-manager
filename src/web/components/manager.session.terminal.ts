@@ -2,7 +2,8 @@ import { useEffect, useReducer, useRef, type RefObject } from "react";
 import type { ITheme, Terminal } from "@xterm/xterm";
 import { ManagersApiError, recover } from "@/lib/managers.client.ts";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
-import { b64ToBytes, bytesToB64, emptyTerm, hasKeyboard, reduceTerm, TAKING, type TermInput } from "@/lib/managers.term.ts";
+import { XTERM_URL } from "../../server/xterm.asset.ts";
+import { b64ToBytes, bytesToB64, emptyTerm, hasKeyboard, inputChunks, reduceTerm, shouldResubscribe, TAKING, type TermInput } from "@/lib/managers.term.ts";
 import { fitGrid, measureCell } from "@/lib/terminal.fit.ts";
 
 /** Fixed mono font: the grid is measured with the same one. */
@@ -11,11 +12,8 @@ export const RESIZE_DEBOUNCE_MS = 150;
 /** Size asked for before the box can be measured (the TUI's own default). */
 const FALLBACK = { cols: 100, rows: 30 };
 
-/**
- * xterm.js is served by the host, not bundled: Bun's HTML import has no chunk splitting, so a bundled `import()` would land in the entry.
- * A variable keeps the bundler from resolving it; `?v=` busts the cache on a version bump.
- */
-export const XTERM_URL = "/assets/xterm.mjs?v=6.0.0";
+// xterm.js is served by the host, not bundled: Bun's HTML import has no chunk splitting, so a bundled `import()` would land in the entry.
+// `import(XTERM_URL)` takes a variable so the bundler leaves it alone; the constant (with its `?v=` cache buster) is shared with the server.
 
 /** A design token as `rgb()`/`rgba()`: tokens are oklch, which a canvas converts for xterm's colour parser. */
 function tokenColor(name: string, alpha = 1): string | undefined {
@@ -68,7 +66,10 @@ export function useTerminal(socket: ManagersSocket, id: string, host: RefObject<
       t.parser.registerOscHandler(7501, () => true); // the TUI's private `OSC 7501;?` query (PLAN/13 §5)
       term.current = t;
       const mine = (f: Frame) => f.managerId === id;
-      const send = (data: Uint8Array | string) => hasKeyboard(now.current) && socket.termSend({ type: "tin", id, data: bytesToB64(data) });
+      // A paste over 64 KiB goes out as several `tin` frames: the host refuses a bigger one.
+      const send = (data: Uint8Array | string) => {
+        if (hasKeyboard(now.current)) for (const c of inputChunks(data)) socket.termSend({ type: "tin", id, data: bytesToB64(c) });
+      };
       const input = [t.onData(send), t.onBinary((s) => send(Uint8Array.from(s, (c) => c.charCodeAt(0))))];
       let timer: ReturnType<typeof setTimeout> | undefined;
       const ro = new ResizeObserver(() => { clearTimeout(timer); timer = setTimeout(pushSize, RESIZE_DEBOUNCE_MS); });
@@ -90,6 +91,13 @@ export function useTerminal(socket: ManagersSocket, id: string, host: RefObject<
         socket.on("pty.keyboard", (f: Frame) => mine(f) && dispatch(f as TermInput)),
         socket.on("pty.exit", (f: Frame) => mine(f) && dispatch(f as TermInput)),
         socket.on("terror", (f: Frame) => f.id === id && dispatch(f as TermInput)),
+        // The manager was restarted from elsewhere (CLI, another tab): watch the new terminal without a click on Resume.
+        socket.on("status", (f: Frame) => {
+          if (f.manager?.id !== id || !shouldResubscribe(now.current, f.manager)) return;
+          dispatch({ type: "resubscribe" });
+          const g = grid() ?? FALLBACK;
+          socket.termSubscribe(id, g.cols, g.rows, true);
+        }),
         () => { clearTimeout(timer); ro.disconnect(); mo.disconnect(); mq.removeEventListener("change", retheme); input.forEach((d) => d.dispose()); },
       );
       const g = grid() ?? FALLBACK;

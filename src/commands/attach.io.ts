@@ -11,14 +11,15 @@ export interface AttachIO {
   /** Raw keyboard bytes. */
   onInput(fn: (bytes: Uint8Array) => void): void;
   onResize(fn: () => void): void;
-  /** SIGINT and SIGTERM. */
+  /** SIGINT, SIGTERM and SIGHUP. */
   onSignal(fn: () => void): void;
   close?(): void;
 }
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
-const SIGNALS = ["SIGINT", "SIGTERM"] as const;
+/** SIGHUP: the terminal window closed; the keyboard must still be released. */
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 /** Real terminal: raw stdin, bytes on stdout, notes on stderr. */
 export function terminalIO(): AttachIO {

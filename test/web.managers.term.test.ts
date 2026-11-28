@@ -86,13 +86,17 @@ describe("keyboard and view-only state", () => {
     expect(s.viewOnly).toBe(true);
   });
 
-  test("with ready.you the holder decides: this tab types only when holder === you, with no take click", () => {
+  test("with ready.you this tab types only while holder === you", () => {
     const you = (id: string | null): TermInput => ({ type: "you", you: id });
+    const took = (id: string) => run(you(id), snapshot(), { type: "take", take: true }, { type: "pty.keyboard", holder: id });
+    expect(hasKeyboard(took("dev-phone"))).toBe(true);
+    expect(holderText(took("dev-phone"), {})).toBe("You have the keyboard");
+    // A paired device's keyboard id is the device itself (every tab of it); local tabs each get their own loopback#<tag>.
     expect(hasKeyboard(run(you("dev-phone"), snapshot("dev-phone")))).toBe(true);
-    expect(holderText(run(you("dev-phone"), snapshot("dev-phone")), {})).toBe("You have the keyboard");
-    expect(hasKeyboard(run(you("dev-phone"), snapshot("loopback")))).toBe(false);
+    expect(hasKeyboard(run(you("dev-phone"), snapshot("loopback#a1b2c3d4")))).toBe(false);
+    expect(holderText(run(you("dev-phone"), snapshot("loopback#a1b2c3d4")), {})).toBe("Keyboard: this computer");
     expect(hasKeyboard(run(you("dev-phone"), snapshot()))).toBe(false);
-    expect(hasKeyboard(run(you("dev-phone"), snapshot("dev-phone"), { type: "pty.keyboard", holder: "loopback" }))).toBe(false);
+    expect(hasKeyboard(reduceTerm(took("dev-phone"), { type: "pty.keyboard", holder: "loopback" }))).toBe(false);
     // Taking is still optimistic until the server names the holder.
     expect(hasKeyboard(run(you("dev-phone"), snapshot(), { type: "take", take: true }))).toBe(true);
     // An older host sends no `you`: the take-click path still decides.

@@ -7,13 +7,14 @@ import type { RequestView } from "../../server/policy.requests.api.ts";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { Composer } from "@/components/manager.chat.composer.tsx";
 import { MessageList, SystemRow } from "@/components/manager.chat.list.tsx";
-import type { Earlier, PendingSend, SessionActions } from "@/components/manager.session.actions.tsx";
+import type { Earlier, PendingSend, SessionActions, SwitchBlock } from "@/components/manager.session.actions.tsx";
 import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.tsx";
 import { SessionHeader } from "@/components/manager.session.header.tsx";
 import { HealthStrip } from "@/components/manager.session.health.tsx";
 import { crashMaxOf, systemRows, type ChatView } from "@/components/manager.session.model.tsx";
 import { railProps } from "@/components/manager.session.rail.props.ts";
 import { ReconnectingBanner } from "@/components/manager.session.states.tsx";
+import { SwitchAnyway } from "@/components/manager.session.switch.tsx";
 import { WorkersRail, WorkersSheet } from "@/components/manager.session.workers.tsx";
 import { ManagerTerminalView } from "@/components/manager.terminal.view.tsx";
 import { planMessageId } from "@/lib/approval.summary.ts";
@@ -60,6 +61,8 @@ export interface SessionViewProps {
   onWorkers?: (list: WorkerView[]) => void;
   busy: string | null;
   error: string | null;
+  /** A mode switch refused because the manager is working: shown with Switch anyway. */
+  switchBlock?: SwitchBlock | null;
   /** Short result line, e.g. "Queued" after Checkpoint now. */
   note?: string | null;
   actions: SessionActions;
@@ -100,6 +103,7 @@ export function ManagerSessionView(p: SessionViewProps) {
           {p.note && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{p.note}</p>}
           <HealthStrip health={p.health} readOnly={p.readOnly} busy={p.busy === "recover" || p.busy === "checkpoint"} handlers={a} />
           {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
+          {p.switchBlock && !p.readOnly && <SwitchAnyway block={p.switchBlock} busy={p.busy === "mode"} onForce={(mode) => a.mode(mode, true)} />}
           {terminal ? (
             <ManagerTerminalView managerId={m.id} readOnly={p.readOnly} deviceNames={p.deviceNames} />
           ) : (
