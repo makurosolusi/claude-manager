@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { writeJson } from "../storage/json.file.ts";
+import type { HookEvent } from "./settings.hooks.ts";
 
 export type Scope = "user" | "project";
 
@@ -44,6 +45,8 @@ export interface PolicyRecord {
   entries: PolicyEntry[];
   /** The exact PreToolUse group appended; null = none (or the user already had an identical one). */
   hook: { group: unknown } | null;
+  /** Extra hook groups appended (other events, or a second PreToolUse group); absent = none, so older manifests stay valid. */
+  extraHooks?: { event: HookEvent; group: unknown }[];
   /** Scalar keys, e.g. "permissions.defaultMode". */
   keys: Record<string, KeyRecord>;
   compiledPath: string;

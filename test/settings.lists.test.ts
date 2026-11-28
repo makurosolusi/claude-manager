@@ -1,16 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { addHookGroup, type HookGroup, pruneEmpty, removeHookGroup } from "../src/install/settings.hooks.ts";
 import {
   addEntries,
-  addHookGroup,
   applyPolicySettings,
-  type HookGroup,
   type PolicyDesired,
   policySettingsPath,
-  pruneEmpty,
   removeEntries,
-  removeHookGroup,
   revertPolicySettings,
 } from "../src/install/settings.lists.ts";
 import { useTempHome } from "./test.home.ts";

@@ -24,10 +24,23 @@ const DESIRED: PolicyDesired = {
   keys: {},
 };
 
+// test-only: sleep-mode style extras on every event plus a nested key.
+const hookOf = (arg: string) => [{ type: "command" as const, command: "/opt/cm/claude-manager", args: ["hook", arg] }];
+const WITH_EXTRAS: PolicyDesired = {
+  ...DESIRED,
+  extraHooks: [
+    { event: "Stop", group: { hooks: hookOf("stop") } },
+    { event: "SessionStart", group: { matcher: "startup", hooks: hookOf("session-start") } },
+    { event: "UserPromptSubmit", group: { hooks: hookOf("prompt") } },
+    { event: "PreToolUse", group: { matcher: "Bash", hooks: hookOf("sleep-guard") } },
+  ],
+  keys: { "permissions.denyInsteadOfPrompting": true },
+};
+
 /** Install, then apply the policy and record it like the apply step will. */
-async function setUp(target: Target, policyPath: string) {
+async function setUp(target: Target, policyPath: string, desired: PolicyDesired = DESIRED) {
   await install(target, await loadConfig());
-  const { record } = await applyPolicySettings(policyPath, DESIRED);
+  const { record } = await applyPolicySettings(policyPath, desired);
   const compiledPath = join(ctx.app, "policy.compiled.json");
   writeFileSync(compiledPath, "{}");
   const manifest = await loadManifest();
@@ -50,6 +63,20 @@ describe("uninstall reverts the policy first", () => {
     expect(readFileSync(settingsFile(), "utf8")).toBe(original);
     expect(existsSync(compiled)).toBe(false);
     expect((await loadManifest()).policy).toBeUndefined();
+  });
+
+  test("extra hooks on all events + nested key: policy reverted first, file byte-identical", async () => {
+    mkdirSync(ctx.claude, { recursive: true });
+    const original = '{ "permissions": {"denyInsteadOfPrompting": true},\n  "hooks": {"Stop": []} }';
+    writeFileSync(settingsFile(), original);
+    const target = resolveTarget("user");
+    await setUp(target, settingsFile(), WITH_EXTRAS);
+    expect(Object.keys(JSON.parse(readFileSync(settingsFile(), "utf8")).hooks).sort()).toEqual(
+      ["PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"],
+    );
+    const ops = await uninstall(target);
+    expect(ops.filter((o) => o.path === settingsFile()).map((o) => o.op)).toEqual(["restore", "restore"]);
+    expect(readFileSync(settingsFile(), "utf8")).toBe(original);
   });
 
   test("no settings file at the start: it is gone after uninstall", async () => {
