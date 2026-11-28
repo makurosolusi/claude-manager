@@ -76,6 +76,8 @@ mkdir -p ~/.local/bin
 chmod +x claude-manager-darwin-arm64 && mv claude-manager-darwin-arm64 ~/.local/bin/claude-manager
 ```
 
+Hooks run a private copy at `~/.claude-manager/bin/claude-manager`, which only `install` and `update` replace, so a dev build cannot change the live hook. After upgrading to 0.6.1, run `claude-manager install` once. `doctor` warns when the hook points elsewhere.
+
 Verify the install:
 
 ```bash
@@ -133,6 +135,10 @@ claude-manager policy disable                     # revert the settings; `enable
 ```
 
 Presets are `strict`, `balanced` (recommended) and `autonomous`. Each decides, per role, what workers may do without asking across nine capabilities: read, edit, test, shell, web, agents, git, push and mcp. Owner floors apply in every preset: push, publish, deploy and recursive delete need your approval (detected from the command text, a heuristic, so unusual forms may not be caught), `push` can never be set to `allow`, and `.env*`, keys and credentials are always denied. With escalate on, workers hand these to the manager, and only the manager's session asks you. `apply` accepts `--yes` to skip the confirmation and `--accept-edits` to also start sessions in Accept edits mode; without that flag `defaultMode` is left alone. The hook (`claude-manager hook pre-tool-use`) fails open: if it fails, Claude Code's normal prompts apply. Your own existing rules are kept. With escalate on (the default for new setups; `apply --no-escalate` starts it off), a worker's action (any subagent, including built-in agents such as general-purpose, Explore and Plan) is sent back to the manager instead of prompting you whenever its cell is Ask or Default. The worker gets a deny that tells it to stop and report. Read stays Default, so in-project reads follow Claude Code, and tools the policy does not model are unaffected. Allow and Deny cells and the secret floors do not change. A 0.4.0 policy has escalate unset: re-applying a preset (CLI or dashboard) turns it on, and `--no-escalate` or the unticked dashboard box keeps it off; after that, re-applying keeps your choice. `policy audit` also takes `--role`, `--decision` and `--limit`. Escalated actions are recorded as deny with a rule starting `escalated:`, so `--decision ask` does not list them.
+
+Request cards offer **Allow for 24 hours** (with **Revoke now**). Requests from one manager within 2 minutes are grouped with Approve all / Deny all, and you get one notification per burst. `policy show` lists temporary cells with their expiry.
+
+Since 0.6.1: words like "push" inside a `git commit -m` message no longer count as owner-only, while a real `&& git push` or `$(…)` is still caught. Writes to the session's own Claude Code scratchpad are allowed (the secret floor still applies). Workers can never stop or message other agents (`worker:agent-control`), and a manager cannot stop a worker mid-git (`worker:unsafe-stop`).
 
 **Limits.** Workers can still reach you through Claude Code's own prompts when:
 
@@ -197,8 +203,37 @@ Settings in `config.json`:
 | `allowedHosts` | none | Extra Host header names to accept (VPN, proxy). |
 | `allowedOrigins` | none | Extra `http(s)://` origins to accept. |
 | `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. |
+| `brainMirrorToAutoMemory` | `true` | Also write a short brain summary into Claude Code's auto memory for the project (`claude_manager_brain.md` plus one MEMORY.md index line). |
+| `brainCheckpointMinIntervalMin` | `10` | Minimum minutes between automatic brain checkpoints after turns. |
 
-Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; Brain (project memory), automatic mid-turn resume, Take over, "Allow for 24 hours" and QR pairing are not in 0.6.0.
+#### Project brain
+
+Each project has a small memory at `~/.claude-manager/brain/<key>/brain.md`, so a lost or compacted session does not lose the plan. It has eight sections: goal, current state, decisions, roadmap, open tasks, conventions, don'ts and risks.
+
+- New and resumed managers get a summary of up to 6,000 characters, through the SessionStart hook or prepended to the first turn.
+- A cheap haiku pass (at most $0.05 per run) updates it after a turn that changed something (rate-limited), at 80% context, on compaction, at exit and at session end. A manager's own `BRAIN-UPDATE` block applies without a model call.
+- Pinned items cannot be changed by models, and models can only add decisions. Every change goes into history with Undo, and secret-looking text is rejected.
+- `brainMirrorToAutoMemory` optionally mirrors the brain into Claude Code's auto memory. It honours `storePromptText: false`.
+- The dashboard has a Brain page, a Brain tab in the session rail, **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
+- `claude-manager install` also installs the SessionStart, PreCompact, Stop and SessionEnd hooks. `uninstall` restores settings byte for byte.
+
+#### Automatic resume
+
+After a mid-turn crash, a pinned manager resumes on its own after 10 s, then 60 s, then 5 min. The 4th crash in the window is a crash loop and stops it. It never resumes during an unsafe git or owner-only step. The health strip shows a countdown and **Resume now**.
+
+#### Controlling workers
+
+The manager can stop and message its workers (`TaskStop`, `SendMessage` and the `list_workers` tool). Pause means stop and note it, resume means SendMessage, and it never stops a worker that is running git. Workers can never stop, pause or message other agents or the manager (policy floor `worker:agent-control`, not overridable).
+
+```bash
+claude-manager workers [<manager>] [--json]                  # list workers
+claude-manager workers stop|pause|resume <manager> <task> [--force]
+claude-manager workers stop <manager> --all --yes
+```
+
+The Workers rail in the dashboard has the same actions: Pause, Resume, Stop, Force stop and Stop all (both confirm). The API is `/api/managers/:id/workers*`. Every action is audited. Claude Code has no real pause, so a pause is a stop that keeps the transcript, and resume continues it. A manager cannot stop a worker in the middle of a git or owner-only command (`worker:unsafe-stop`). Terminal-mode managers can only be stopped as a whole session for now.
+
+Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; QR pairing and Take over are not in 0.6.1.
 
 ### Analytics
 
@@ -258,6 +293,7 @@ Start it with `claude-manager dashboard`. It serves a single page app with these
 - **Permission policy** (`#/policy`, linked from Agents): pick a preset and scope, review the diff, then confirm. A per-role matrix editor changes single cells (edited cells are marked), and the owner floors are shown read-only. An Escalation switch sends worker asks to the manager. When the dashboard runs from source, a banner explains that applying needs the installed binary and the apply controls are disabled; set `CLAUDE_MANAGER_DEV_POLICY=1` to enable them for development. A "Set up policy" banner on Overview, Agents and agent detail stays until a policy is enforced. Agents also gets an "Effective permission" column on wide screens, and agent detail has a Permissions panel. A Sleep panel here turns sleep on and off, and a "While you slept" banner on Overview, Agents and Policy summarizes the night.
 - **Policy audit** (`#/policy/audit`): every allow, ask and deny the hook decided, with filters.
 - **Managers** (`#/managers`): start and chat with managers, see status, health, workers and cost, and open the **Needs you** inbox. A switch inside shows Live sessions with **Continue here**.
+- **Brain** (`#/managers/brain/<key>`): the project brain with inline edit, pins, history with Undo and a weekly cost line.
 - **Live** (`#/live`): sessions active in the last 15 minutes, with a context bar and estimated context left (OK, warning or critical). It refreshes when new data is synced.
 - **Session detail** (`#/sessions/<id>`): one session with cost, requests, tokens and context. A summary row lists the models, tools used and cost by role. Tabs hold the Requests table (agent, model, tools, stop reason, context, tokens, cost, with Agent, Model, Stop and Tool filters), a searchable, paginated Agents table, and the Prompts timeline. With `storePromptText` set to `false`, no prompt text is stored.
 
