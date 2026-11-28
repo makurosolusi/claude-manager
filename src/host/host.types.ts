@@ -120,7 +120,7 @@ export interface HostVerbs {
   "policy.requests.list": { args: Empty; result: { requests: PolicyRequest[] } };
   /** 404 unknown; 409 already answered; 409 "policy changed since the request" when a cell moved since filing. */
   "policy.answer": {
-    args: { id: string; decision: "approve" | "deny"; by: string; note?: string };
+    args: { id: string; decision: "approve" | "temporary" | "deny"; by: string; note?: string };
     result: { status: "approved" | "denied"; request: PolicyRequest };
   };
   "brain.get": { args: { key: string }; result: unknown };

@@ -28,6 +28,39 @@ export function groupPending(approvals: readonly Approval[], requests: readonly 
   return [...groups].map(([managerId, list]) => ({ managerId, items: list })).sort((a, b) => Number(a.managerId === null) - Number(b.managerId === null));
 }
 
+/** Policy requests of one manager filed less than this apart form one burst (the host sends one notification per burst, too). */
+export const BURST_MS = 2 * 60_000;
+
+/** Splits `items` (any order) into runs where each item is at most `gapMs` after the previous one; every run is oldest first. */
+export function burstsOf<T extends { at: string }>(items: readonly T[], gapMs: number = BURST_MS): T[][] {
+  const out: T[][] = [];
+  for (const it of [...items].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    const run = out.at(-1);
+    if (run && Date.parse(it.at) - Date.parse(run.at(-1)!.at) <= gapMs) run.push(it);
+    else out.push([it]);
+  }
+  return out;
+}
+
+/** One card slot: a single item, or (an array) a burst of two or more pending policy requests shown as one group card. */
+export type Slot = Pending | Pending[];
+
+/**
+ * Walks one manager's items in order; a burst of 2+ policy requests takes the place of its first member. A request that left
+ * the pending list (`gone`) stays in its burst, so an answered card keeps its state instead of remounting as a lone card.
+ */
+export function slotsOf(items: readonly Pending[]): Slot[] {
+  const bursts = burstsOf(items.filter((p) => p.kind === "policy")).filter((b) => b.length > 1);
+  const inBurst = new Map(bursts.flatMap((b) => b.map((p) => [pendingId(p), b] as const)));
+  const out: Slot[] = [];
+  for (const it of items) {
+    const b = inBurst.get(pendingId(it));
+    if (!b) out.push(it);
+    else if (b[0] === it) out.push(b);
+  }
+  return out;
+}
+
 /** "project (abc12345)" from a manager's cwd and id; the id alone when the manager is unknown. */
 export const managerLabel = (id: string, cwd?: string): string => {
   const base = cwd?.split("/").filter(Boolean).at(-1);

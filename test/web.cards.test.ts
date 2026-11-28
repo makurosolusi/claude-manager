@@ -6,6 +6,7 @@ import { ApprovalCard } from "../src/web/components/approval.card.tsx";
 import { PolicyRequestCard } from "../src/web/components/policy.request.card.tsx";
 import { planOf, questionsOf, riskOf, summarizeInput, SUMMARY_MAX, whoAnswered, worstRisk } from "../src/web/lib/approval.summary.ts";
 import type { RequestView } from "../src/server/policy.requests.api.ts";
+import { revokeTemporary } from "../src/web/lib/managers.client.ts";
 
 const approval = (over: Partial<Approval> = {}): Approval => ({
   id: "a1", managerId: "m1", requestId: "r1", tool: "Bash", kind: "tool", input: { command: "git status" },
@@ -85,6 +86,42 @@ test("policy card read-only and answered states", () => {
   expect(ro).not.toContain("<button");
   expect(ro).toContain("claude-manager run");
   expect(pcard(request({ status: "approved" }))).toContain("Policy request approved");
+});
+
+test("policy card offers Allow for 24 h only when every change is an allow", () => {
+  expect(pcard(request())).toContain(">Allow for 24 h<");
+  const mixed = request({ changes: [{ row: "coder", capability: "shell", decision: "allow", before: "ask" }, { row: "coder", capability: "web", decision: "deny", before: "ask" }] });
+  expect(pcard(mixed)).not.toContain("Allow for 24 h");
+  expect(pcard(request({ changes: [{ row: "coder", capability: "web", decision: "ask", before: "allow" }] }))).not.toContain("Allow for 24 h");
+});
+
+test("an answered temporary request shows Allowed until and Revoke now while it lasts", () => {
+  const live = new Date(Date.now() + 3_600_000).toISOString();
+  const temporary = { until: live, from: { "coder.shell": "ask" as const } };
+  const html = pcard(request({ status: "approved", answer: "temporary", temporary }));
+  expect(html).toContain("Allowed until");
+  expect(html).toContain(">Revoke now<");
+  expect(pcard(request({ status: "approved", answer: "temporary", temporary: { ...temporary, until: "2020-01-01T00:00:00Z" } }))).not.toContain("Revoke now");
+});
+
+test("revokeTemporary reads the etag and patches each cell back to its earlier value", async () => {
+  const calls: { method: string; url: string; ifMatch: string | null; body: unknown }[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    calls.push({ method: init?.method ?? "GET", url, ifMatch: headers.get("If-Match"), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (url === "/api/session") return Response.json({ token: "t" });
+    return Response.json({ etag: headers.get("If-Match") ? `after-${headers.get("If-Match")}` : "e1" });
+  }) as unknown as typeof fetch;
+  try {
+    await revokeTemporary({ until: "2030-01-01T00:00:00Z", from: { "coder.shell": "ask", "coder.web": "deny" } });
+  } finally {
+    globalThis.fetch = real;
+  }
+  const writes = calls.filter((c) => c.method === "PATCH");
+  expect(calls[0]).toMatchObject({ method: "GET", url: "/api/policy" });
+  expect(writes.map((w) => [w.url, w.body])).toEqual([["/api/policy/rows/coder", { shell: "ask" }], ["/api/policy/rows/coder", { web: "deny" }]]);
+  expect(writes.map((w) => w.ifMatch)).toEqual(["e1", "after-e1"]);
 });
 
 test("summary helpers", () => {

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { worstRisk, type Risk } from "@/lib/approval.summary.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
-import { answerPolicyRequest, ManagersApiError } from "@/lib/managers.client.ts";
+import { answerPolicyRequest, ManagersApiError, revokeTemporary } from "@/lib/managers.client.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 
@@ -21,6 +21,7 @@ interface Props {
   gone?: boolean;
 }
 
+type Temporary = NonNullable<RequestView["temporary"]>;
 const RISK_TONE: Record<Risk, ToneKey> = { low: "neutral", medium: "warning", high: "danger" };
 const STALE_TEXT = "Policy changed since; reload";
 
@@ -41,20 +42,38 @@ function Preview({ request }: { request: RequestView }) {
   );
 }
 
+/** "Allowed until 14:00 · Revoke now" after an Allow for 24 h; Revoke now writes each cell back to its earlier value. */
+export function TemporaryLine({ temporary, readOnly }: { temporary: Temporary; readOnly?: boolean }) {
+  const [revoked, setRevoked] = useState(false);
+  const { busy, error, send } = useAnswer(() => false);
+  const until = new Date(temporary.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (revoked) return <AnsweredLine text="Revoked" at={new Date().toISOString()} />;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <AnsweredLine text={`Allowed until ${until}`} />
+      {!readOnly && Date.parse(temporary.until) > Date.now() && <Button variant="outline" disabled={busy} className={BTN} onClick={() => send(() => revokeTemporary(temporary), () => setRevoked(true))}>Revoke now</Button>}
+      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+    </div>
+  );
+}
+
 /** A pending policy change request: before → after with risk, reasons, blocked count, preview, Approve / Deny with an optional note. */
 export function PolicyRequestCard({ request, onAnswered, readOnly, gone = false }: Props) {
   const noteId = useId();
   const mode = useWriteMode();
   const ro = readOnly ?? mode === false;
   const [note, setNote] = useState("");
-  const [done, setDone] = useState<{ text: string; at?: string; stale?: boolean } | null>(null);
+  const [done, setDone] = useState<{ text: string; at?: string; stale?: boolean; temporary?: Temporary } | null>(null);
   const { busy, error, send } = useAnswer((e: ManagersApiError) => {
     const stale = /changed/i.test(e.serverMessage);
     if (stale || /answered/i.test(e.serverMessage)) setDone(stale ? { text: STALE_TEXT, stale: true } : { text: "Already answered" });
     return stale || /answered/i.test(e.serverMessage);
   });
-  if (request.status !== "pending" && !done) return <AnsweredLine text={`Policy request ${request.status}`} at={request.answeredAt} />;
+  if (request.status !== "pending" && !done) {
+    return request.temporary ? <TemporaryLine temporary={request.temporary} readOnly={ro} /> : <AnsweredLine text={`Policy request ${request.status}`} at={request.answeredAt} />;
+  }
   if (gone && !done) return <AnsweredLine text={GONE_TEXT} />;
+  if (done?.temporary) return <TemporaryLine temporary={done.temporary} readOnly={ro} />;
   if (done) {
     return (
       <div className="flex flex-wrap items-center gap-2">
@@ -63,10 +82,12 @@ export function PolicyRequestCard({ request, onAnswered, readOnly, gone = false 
       </div>
     );
   }
-  const answer = (decision: "approve" | "deny") => send(() => answerPolicyRequest(request.id, decision, note.trim() || undefined), () => {
-    setDone({ text: decision === "approve" ? "Approved" : "Denied", at: new Date().toISOString() });
-    onAnswered?.({ ...request, status: decision === "approve" ? "approved" : "denied" });
+  const answer = (decision: "approve" | "temporary" | "deny") => send(() => answerPolicyRequest(request.id, decision, note.trim() || undefined), (res) => {
+    const temporary = res.request.temporary;
+    setDone({ text: decision === "deny" ? "Denied" : "Approved", at: new Date().toISOString(), temporary });
+    onAnswered?.({ ...request, status: decision === "deny" ? "denied" : "approved", answer: decision, temporary });
   });
+  const allAllow = request.changes.every((c) => c.decision === "allow");
   const risk = worstRisk(request.changes);
   const blocked = [request.blocked?.worker, request.blocked?.tool].filter(Boolean).join(" · ");
   return (
@@ -91,6 +112,7 @@ export function PolicyRequestCard({ request, onAnswered, readOnly, gone = false 
           </label>
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} className={BTN} onClick={() => answer("approve")}>Approve</Button>
+            {allAllow && <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer("temporary")}>Allow for 24 h</Button>}
             <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer("deny")}>Deny</Button>
           </div>
         </>

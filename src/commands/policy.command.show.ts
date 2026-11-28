@@ -5,7 +5,8 @@ import { parseSettings, readText } from "../install/install.target.ts";
 import { getKey } from "../install/settings.merge.ts";
 import { effectivePolicy } from "../policy/policy.effective.ts";
 import { CAPABILITIES } from "../policy/policy.presets.ts";
-import type { PolicyRow } from "../policy/policy.types.ts";
+import { clockOf } from "../policy/policy.sleep.ts";
+import type { PolicyRow, TemporaryCell } from "../policy/policy.types.ts";
 
 /** "ok" when our recorded hook group is still in the settings file, "missing"/"edited" otherwise, "none" when never applied. */
 async function hookStatus(): Promise<{ status: string; path?: string }> {
@@ -30,6 +31,10 @@ export function matrixTable(rows: PolicyRow[]): string {
   return [head, ...body].map((row) => row.map((c, i) => c.padEnd(widths[i]!)).join("  ").trimEnd()).join("\n");
 }
 
+/** One line per temporary cell: "temporary: coder.shell allow until 14:00 (then ask)". */
+export const temporaryLines = (list: readonly TemporaryCell[] = []): string[] =>
+  list.map((t) => `temporary: ${t.row}.${t.cap} ${t.decision} until ${clockOf(t.until)} (then ${t.from})`);
+
 export async function showPolicy(json: boolean): Promise<number> {
   const config = await loadConfig();
   const rows = effectivePolicy(config);
@@ -48,6 +53,7 @@ export async function showPolicy(json: boolean): Promise<number> {
     console.log(`escalate: ${escalate ? "on" : "off"}`);
     if (escalate) console.log("  worker asks and defaults (except read) go to the manager; only the manager prompts you");
     if (policy.defaultMode) console.log(`defaultMode: ${policy.defaultMode}`);
+    for (const line of temporaryLines(policy.temporary)) console.log(line);
   }
   console.log(`settings: ${hook.path ?? "-"}  hook: ${hook.status}`);
   console.log(`\n${matrixTable(rows)}\n\n* = override of the preset`);

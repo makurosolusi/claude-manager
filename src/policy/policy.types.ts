@@ -62,6 +62,8 @@ export interface PolicyRequest {
   answeredAt?: string;
   answer?: "approve" | "temporary" | "deny";
   message?: string;
+  /** Set when answered "temporary": the allow ends at `until` (ISO); `from` = "row.cap" → the cell value it goes back to. */
+  temporary?: { until: string; from: Record<string, Decision> };
 }
 
 /** One owner sleep window (v0.5.0): ISO times, the absolute git root it covers, the Stop-hook continuation cap. */
