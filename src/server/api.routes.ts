@@ -12,6 +12,7 @@ import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
 import { isProjectsPath, isProjectsWriteRoute, routeProjectsRead, routeProjectsWrite } from "./projects.api.ts";
 import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsWrite } from "./sessions.api.ts";
 import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from "./tiers.api.ts";
+import { workersModule } from "./workers.api.ts";
 import type { WriteSession } from "./write.guard.ts";
 
 /** An async /api module: GET goes to `read`, a write method to `write` (after the Host guard in dashboard.api.ts). */
@@ -31,6 +32,7 @@ export const API_MODULES: readonly ApiModule[] = [
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
   { matches: isMachinePath, isWrite: () => false, read: (db, url) => routeMachineRead(db, url), write: routeMachineWrite },
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
+  workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
   { matches: isManagersPath, isWrite: isManagersWriteRoute, read: routeManagersRead, write: routeManagersWrite },
   { matches: isApprovalsPath, isWrite: isApprovalsWriteRoute, read: routeApprovalsRead, write: routeApprovalsWrite },
