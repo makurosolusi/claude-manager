@@ -50,7 +50,7 @@ The manager can also pick a cheaper or stronger model for a single task through 
 
 - **OS:** macOS and Linux, on x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update.
 - **Claude Code:** the `claude` CLI on your `PATH`. No minimum version is enforced for analytics, roles and policy. `doctor` only checks that `claude --version` runs.
-- Managers need Claude Code 2.1.332 or newer (the version they were tested with); `claude-manager doctor` warns on older versions.
+- Managers and the `cm-smart` mod need Claude Code 2.1.332 or newer (the version they were tested with); `claude-manager doctor` warns on older versions.
 - **Install script:** `curl`, and either `sha256sum` or `shasum` for checksum verification.
 - **Dashboard:** a modern web browser.
 - **Development:** Bun 1.4.2 (the `packageManager` field in `package.json`; the release workflow uses the same version).
@@ -142,6 +142,17 @@ Request cards offer **Allow for 24 hours** (with **Revoke now**). Requests from 
 
 Since 0.6.1: words like "push" inside a `git commit -m` message no longer count as owner-only, while a real `&& git push` or `$(…)` is still caught. Writes to the session's own Claude Code scratchpad are allowed (the secret floor still applies). Workers can never stop or message other agents (`worker:agent-control`), and a manager cannot stop a worker mid-git (`worker:unsafe-stop`).
 
+#### Manager authority
+
+Managers, not you, decide their workers' permissions inside a delegation scope you set once. It is on by default and widens what managers may do on existing installs; narrow it in the Authority panel on the Policy page.
+
+- **Scope.** The default covers read, edit, test, shell, web, mcp, git (not push) and agents. Shell, mcp and web are marked high risk.
+- **Grants.** A blocked worker is told to report to its manager, who calls the `grant_worker` tool (2 h by default, 12 h max, 24 h hard cap, at most 20 active and 30 per hour) or grants before launching. Workers' own permission prompts and questions are answered "ask your manager" and never reach you.
+- **What stays with you.** A `request_policy_change` inside the scope is redirected to `grant_worker`. Only permanent baseline changes (`permanent: true`) and caps outside the scope reach you.
+- **Bypass.** When you run with bypass permissions, managers also decide owner-only actions (push, publish, deploy, release, `rm -r`) for simple, readable commands. Secrets and host/policy control always stay protected.
+- **Authority panel.** Shows the scope editor, active grants with Revoke and Revoke all, and today's counts.
+- Workers can never call the manager's claude-manager MCP tools.
+
 **Limits.** Workers can still reach you through Claude Code's own prompts when:
 
 - the hook is not running (policy off, or the hook failed, since it fails open);
@@ -192,10 +203,45 @@ Loopback needs no pairing. If you reach the dashboard through a VPN or proxy nam
 - If you put the dashboard behind a reverse proxy on the same machine, don't let the proxy rewrite the Host header to 127.0.0.1. Requests with proxy headers are never treated as loopback.
 - The manager chat always shows your own messages, read from Claude Code's transcript. `storePromptText` only controls what the analytics database keeps.
 
+#### Smart routing and budgets
+
+A built-in mod, `cm-smart` (a Claude Code plugin loaded only into manager sessions the host starts), makes managers cheaper without watching them. It registers no permission hooks.
+
+- **Routing.** Explore runs on the basic tier (haiku) and general-purpose on the work tier (sonnet), unless the Agent call names a model. `smart.routing` is `auto` (default), `saver` (also refuses upgrades) or `off`.
+- **Plan guard.** Entering plan mode used to switch a haiku manager to Sonnet (about $0.12 against $0.0027 for one turn). Plan turns are now pinned to the manager's model (`smart.planGuard`).
+- **Model picker.** Haiku, Sonnet, Opus or the role default, each with a cost hint. Chat managers switch at once, terminal-mode managers on their next restart. The default stays Opus.
+- **Budgets.** $20/day across all managers by default, plus optional weekly (rolling 7 days) and per-manager limits. At 80% you get a warning and saver routing. At 100% the manager pauses at the end of its turn, with no work cut. At 150% the turn is interrupted. **+$5 today** adds to the limit until midnight. A budget pause is never auto-resumed. Chat managers also get `--max-budget-usd` as a backstop, and terminal managers get prompts dropped by the mod. Spend is a list-price estimate from transcripts.
+- **Chips.** A budget bar on Managers and in sessions, a "ran on Sonnet · $0.08" chip when a turn used another model, and a 5-hour rate-limit chip. The Budget page is `#/managers/budget`.
+- **`/cm`** inside a manager session shows spend, budget, model and routing at no token cost.
+
+```bash
+claude-manager budget                                   # today and this week against the limits
+claude-manager budget set --daily 30 --weekly 150       # global limits; --manager <id> for one manager; --off/--on
+claude-manager budget add                               # +$5 on today's limit, until midnight
+```
+
+#### Permission triage
+
+A haiku pre-screen of the manager's own permission prompts (about $0.00025 per prompt, `smart.triage.dailyCap` 200 per day). It **starts in shadow mode**: it only shows "Triage: looks safe/ask" on the card. You can switch to `auto` after 50+ decisions with 95%+ agreement with you. Auto only allows reads, project edits, tests and simple shell. It never allows owner-only actions, secrets, cells you set to `ask`, web, mcp, agents or git, and never acts while you are asleep. Everything else goes to you. Triage spend is not counted in the budget (about $0.05/day at the cap).
+
+```bash
+claude-manager triage                   # mode, daily cap and shadow stats
+claude-manager triage mode auto --yes   # refused until the shadow stats qualify
+claude-manager triage mode off          # or shadow
+```
+
 Settings in `config.json`:
 
 | Field | Default | Meaning |
 |---|---|---|
+| `smart.routing` | `auto` | Subagent routing: `auto`, `saver` or `off`. |
+| `smart.planGuard` | `true` | Pin plan-mode turns to the manager's model. |
+| `smart.budget.enabled` | `true` | Enforce spend limits. |
+| `smart.budget.dailyUsd` | `20` | Daily limit across all managers, in USD. |
+| `smart.budget.weeklyUsd` | none | Optional limit over a rolling 7 days. |
+| `smart.budget.perManager` | none | Per-manager `dailyUsd` / `weeklyUsd`. |
+| `smart.triage.mode` | `shadow` | `off`, `shadow` or `auto`. |
+| `smart.triage.dailyCap` | `200` | Triage calls per day (1-2000). |
 | `hostMaxManagers` | `4` | Managers the host runs at once (1-16). |
 | `hostIdleSuspendMin` | `30` | Minutes idle before a manager is suspended. |
 | `approvalTimeoutMin` | `60` | Minutes an approval waits before it is denied. `0` waits forever. |
@@ -409,6 +455,7 @@ Environment variables:
 | `warning: no rates for <model> (cost shown as 0)` | The model has no rates in the built-in table, Claude Code's cache, or `pricing.json`. | Add the model ID to `~/.claude-manager/pricing.json`, then run `claude-manager sync`. |
 | `update` fails with `self-update is not supported on Windows` | Self-update is not built for the Windows binary. | Download the new `.exe` from the Releases page. |
 | A role runs on a different model than its tier (for example `coder` on Opus), or the dashboard marks requests as rerouted | The role file requests the right model, but something overrides it. `claude-manager doctor` flags the usual causes: `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`, `ANTHROPIC_BASE_URL` (a gateway can serve another model than the one requested), a project `.claude/agents/<role>.md` that shadows the installed role, or unmapped `ANTHROPIC_DEFAULT_*_MODEL` aliases. Built-in agents (`general-purpose`, `fork`, `Explore`) and any call that omits a role inherit the main conversation model. | Fix what `doctor` reports (unset the variable, remove the shadow file, or re-run `install`). To pin a built-in agent, define a same-named agent with a `model:`. |
+| A manager is paused by the budget | Its spend reached 100% of a daily or weekly limit. A budget pause is never auto-resumed. | Tap **+$5 today** (or `claude-manager budget add`), or raise the limit with `claude-manager budget set --daily <usd>`. |
 | `doctor` exits 1 | A check printed `FAIL`. `claude CLI not found in PATH` means Claude Code is missing or not on `PATH`. `cannot parse <path> (Claude Code requires strict JSON)` means `settings.json` is invalid. | Install Claude Code or fix `PATH`, or fix the JSON in the named file. `warn` lines do not change the exit code. |
 | The dashboard says `config.json` is invalid (API error 500) | `~/.claude-manager/config.json` is not valid JSON. | Fix the JSON, or restore a copy from `~/.claude-manager/backups/` (the last 20 are kept). |
 | Saving in the dashboard fails with 409 (agent file edited by hand) | An installed agent file was changed after claude-manager wrote it. The dashboard will not overwrite it. | Run `claude-manager install --force`. It overwrites the file and keeps a backup. |
