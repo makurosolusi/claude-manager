@@ -113,6 +113,8 @@ describe("fake-claude", () => {
     const req = await f.waitFor((m) => m.type === "control_request");
     expect(req.request.subtype).toBe("can_use_tool");
     expect(req.request.tool_name).toBe("Bash");
+    // real 2.1.332 extras (PLAN/13 F5): display_name, description, permission_suggestions
+    expect(req.request.permission_suggestions[0]).toMatchObject({ type: "addRules", behavior: "allow", destination: "localSettings" });
     await Bun.sleep(100);
     expect(f.lines.some(isResult)).toBe(false);
     f.answer(req.request_id, { behavior: "allow", updatedInput: req.request.input });
@@ -148,6 +150,24 @@ describe("fake-claude", () => {
     expect((await f.waitFor(isResult)).result).toBe("Blue it is.");
     f.proc.stdin.end();
     await f.exit();
+  });
+
+  test("compact (real 2.1.332 capture): /compact ends with compact_boundary, a synthetic summary and a paired result", async () => {
+    const f = spawnFake("compact");
+    f.user("Reply with only: ok", "u-1");
+    const r1 = await f.waitFor((m) => isResult(m) && m.user_message_uuid === "u-1");
+    expect(Object.values(r1.modelUsage).map((m: any) => m.contextWindow)).toEqual([1_000_000]);
+    f.user("/compact", "u-2");
+    const r2 = await f.waitFor((m) => isResult(m) && m.user_message_uuid === "u-2");
+    const boundary = f.lines.find((m) => m.subtype === "compact_boundary")!;
+    expect(boundary.compact_metadata).toMatchObject({ trigger: "manual", pre_tokens: expect.any(Number), post_tokens: expect.any(Number) });
+    expect(f.lines.some((m) => m.type === "user" && m.isSynthetic === true && m.isReplay === false)).toBe(true);
+    expect(f.lines.filter((m) => m.subtype === "init")).toHaveLength(2); // init repeats after the compaction
+    expect(r2).toMatchObject({ subtype: "success", num_turns: 0, result: "", local_command: "compact" });
+    expect(r2.terminal_reason).toBeUndefined();
+    expect(r2.total_cost_usd).toBeGreaterThan(r1.total_cost_usd); // cumulative per process
+    f.proc.stdin.end();
+    expect(await f.exit()).toBe(0);
   });
 
   test("resume-missing: one error result, exit 1, stable stderr naming the session", async () => {

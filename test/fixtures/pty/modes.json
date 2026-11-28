@@ -1,0 +1,50 @@
+{
+  "_provenance": "Real: claude 2.1.332 TUI in a Bun.spawn terminal (100x30, xterm-256color, no query replies), macOS, 2026-11-28. Spike PLAN/13 S1/S4.",
+  "startup": {
+    "dec": {
+      "25": "hl",
+      "1004": "h",
+      "2004": "h",
+      "2031": "h"
+    },
+    "kittyPush": [],
+    "kittyPop": [],
+    "kittyQuery": 1,
+    "da1Query": 1,
+    "xtversion": 1,
+    "decrqm": [],
+    "osc": [
+      "0",
+      "7501"
+    ],
+    "modifyOtherKeys": [],
+    "syncCount": 0
+  },
+  "exit": {
+    "dec": {
+      "7": "h",
+      "25": "h",
+      "1000": "l",
+      "1002": "l",
+      "1003": "l",
+      "1004": "l",
+      "1006": "l",
+      "1016": "l",
+      "2004": "l",
+      "2031": "l"
+    },
+    "kittyPush": [],
+    "kittyPop": [
+      "\\u001b[<u"
+    ],
+    "kittyQuery": 0,
+    "da1Query": 0,
+    "xtversion": 0,
+    "decrqm": [],
+    "osc": [
+      "0"
+    ],
+    "modifyOtherKeys": [],
+    "syncCount": 0
+  }
+}
