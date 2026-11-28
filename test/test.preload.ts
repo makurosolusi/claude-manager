@@ -33,9 +33,10 @@ if (!process.env.CLAUDE_MANAGER_HOME) {
 }
 
 const startPpid = process.ppid;
-const started = Date.now();
+// Monotonic: a test's `setSystemTime` freezes Date.now at any wall time, which read as hours elapsed and killed the run.
+const started = performance.now();
 setInterval(() => {
-  const why = watchdogVerdict({ startPpid, ppid: process.ppid, elapsedMs: Date.now() - started });
+  const why = watchdogVerdict({ startPpid, ppid: process.ppid, elapsedMs: performance.now() - started });
   if (!why) return;
   console.error(`bun test watchdog: ${why}; exiting ${WATCHDOG_EXIT_CODE}`);
   process.exit(WATCHDOG_EXIT_CODE);

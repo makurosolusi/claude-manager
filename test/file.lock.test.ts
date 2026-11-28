@@ -90,7 +90,9 @@ describe("withFileLock", () => {
     const err = await withFileLock(lockPath(), async () => { ran = true; }, { timeoutMs: 100 }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CliError);
     expect((err as CliError).reason).toBe("conflict");
-    expect((err as CliError).message).toBe(`another claude-manager process is changing config (pid ${LIVE_PID}); try again`);
+    expect((err as CliError).message).toBe(
+      `another claude-manager process is changing config (pid ${LIVE_PID} holds ${lockPath()}; pid ${process.pid} waited 100 ms); try again`,
+    );
     expect(ran).toBe(false);
     expect(JSON.parse(readFileSync(lockPath(), "utf8"))).toEqual(owner);
   });
