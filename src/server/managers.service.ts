@@ -50,6 +50,7 @@ const HEALTH_LINKS: Record<string, HealthLink> = {
   "policy.enable": { href: "#/policy" },
   "settings.managed": { href: "#/policy" },
   "claude.update": { cli: "claude update" },
+  "budget.page": { href: "#/managers/budget" },
 };
 
 /** Adds `link` to warnings whose primary action is not a host verb. */

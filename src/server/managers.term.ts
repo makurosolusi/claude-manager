@@ -22,7 +22,7 @@ export const MAX_INPUT_QUEUE = 64;
 
 /**
  * Per-socket state, set at upgrade from the request: `by` ("loopback" or the device id) for audit and approvals,
- * `keyboard` (`keyboardIdOf`) for the term.* verbs; `holders` is the last `pty.keyboard` holder sent per manager.
+ * `keyboard` (`keyboardIdOf`: `<by>#<tag>`, one per socket) for the term.* verbs; `holders` is the last `pty.keyboard` holder sent per manager.
  */
 export interface WsData extends HubWsData {
   by: string;
@@ -31,8 +31,8 @@ export interface WsData extends HubWsData {
   holders: Map<string, string | null>;
 }
 
-/** A paired device's keyboard identity is its id; each loopback socket gets `loopback#<tag>`, so each local tab holds the keyboard on its own. */
-export const keyboardIdOf = (by: string): string => (by === LOOPBACK ? `${LOOPBACK}#${crypto.randomUUID().slice(0, 8)}` : by);
+/** Each socket gets `<by>#<tag>` (`loopback#<tag>` or `<deviceId>#<tag>`), so every tab holds the keyboard on its own, even two tabs of one device. */
+export const keyboardIdOf = (by: string): string => `${by}#${crypto.randomUUID().slice(0, 8)}`;
 export type TermWs = ServerWebSocket<WsData>;
 type Send = (ws: TermWs, frame: ServerFrame) => void;
 type Keyboard = Extract<HostEvent, { type: "pty.keyboard" }>;
