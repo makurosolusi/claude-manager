@@ -4,6 +4,45 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-11-28
+
+### Added
+
+- Managers. A background host daemon owns manager sessions, so the terminal, the dashboard and your phone are all
+  clients of the same session. Control it with `claude-manager host start|stop|status`. The dashboard starts it on
+  demand.
+- Managers page. Start a manager (one pinned per project) and see its status, health, workers and cost. Other live
+  sessions get **Continue here**, which resumes the session when that is safe and forks it otherwise.
+- Session chat in the dashboard. It has streaming output, tool rows, interrupt, "Load earlier", inline approval and
+  question cards (the first answer from any device wins), a health strip with one-tap fixes, and a mobile layout.
+- Needs you inbox. All pending approvals and policy requests in one place, with a badge in the nav.
+- Policy change requests. A manager calls the `request_policy_change` MCP tool, you approve or deny with one tap, the
+  policy is applied and the manager is told. A watcher files a request on its own when a worker is blocked 3 times in
+  30 minutes.
+- Phone access. Run `claude-manager dashboard --host 0.0.0.0` (or set `dashboardHost`), then pair a phone with
+  `claude-manager devices pair`: an 8-character code, valid 10 minutes, single use. `devices revoke <id>` (or `--all`)
+  closes that device's live sockets within a second. Loopback needs no pairing. `allowedHosts` and `allowedOrigins`
+  cover VPN and proxy names. TLS is not built in, so use your VPN or a reverse proxy.
+- `claude-manager run [prompt]`, a terminal client for managers. Ctrl-C interrupts, and pressing it twice detaches while
+  the manager keeps running. Approvals are prompted y/N on a TTY. `--attach <id>` reattaches.
+- Sessions are not lost. A private transcript vault is restored before a resume if Claude Code's retention removed the
+  file. Crashes are classified and recovered with a one-tap **Resume**.
+- Double-writer guard. The policy hook denies a terminal `claude --resume` into a session the host owns.
+- `notifyCommand`: an exec-form command run on approvals, requests, crashes and turn end when no client is watching.
+- `doctor` Host section: socket modes, stale pid, vault size, guard off and a pairing hint.
+- Requires Claude Code 2.1.332 or newer (the tested version). Login works as usual.
+- Known limits. Brain (project memory), auto mid-turn resume, Take over, "Allow for 24 hours" on approval cards, and QR
+  and terminal pairing modes are not in this release. They are planned for v0.6.1 and v0.6.2.
+
+### Changed
+
+- Managers takes the Live slot in the nav. Live sessions is now a switch inside Managers, and `#/live` still works.
+- The escalation deny reason now mentions `request_policy_change`.
+
+### Fixed
+
+- Transcript paths, health facts and per-connection unsubscribe are now recorded correctly by the host.
+
 ## [0.5.0] - 2026-11-28
 
 ### Added
