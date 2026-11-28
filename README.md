@@ -418,18 +418,19 @@ The screenshots use generated demo data.
 - **Hooks.** Configured hooks with their source. claude-manager's own hooks are badged and can't be removed; others can be removed after a confirm. Plugin and frontmatter hooks are not listed yet.
 - **CLAUDE.md.** Files in load order (managed, user, ancestors, local, rules, imports, auto memory) with lines and size. `~/.claude/CLAUDE.md`, `./CLAUDE.md`, `./.claude/CLAUDE.md` and `./CLAUDE.local.md` are editable with conflict protection. Files that look like they hold a secret are view-only.
 
-Secret values (tokens, keys, passwords, env and header values, webhook URLs, `--token=`-style flags, private key blocks and common provider tokens) are masked on the server and never sent to the browser; there is no reveal. Long hex in docs is shown only when it is clearly a hash.
+Secret values (tokens, keys, passwords, env and header values, webhook URLs, `--token=`-style flags, private key blocks and common provider tokens) are masked on the server and never sent to the browser; there is no reveal. Long hex in docs is shown only when it is clearly a hash. Under `~/.claude`, only Markdown files are read for the CLAUDE.md, skills and commands views, and agent shell commands that write anywhere under `~/.claude` or call the local dashboard's `/api` count as host control.
 
 Writes:
-- Every write changes one key or one file, with conflict protection ("Changed on disk", then Reload) and an atomic write that keeps file modes. CRLF files keep CRLF.
+- Every write changes one key or one file, with conflict protection ("Changed on disk", then Reload) and an atomic write that keeps file modes. Settings files that use CRLF keep it.
 - Settings and CLAUDE.md edits back up the previous file to `~/.claude-manager/backups/`, newest 20 per file, each with a `.source` note naming the file it came from. Creating a new CLAUDE.md has nothing to back up.
 - Plugin actions go through the `claude plugin` CLI, which writes `enabledPlugins` itself. Uninstall keeps plugin data. The MCP approve/reject moves one server name between two lists.
 - `~/.claude.json` is never written. Read-only mode and device auth apply.
 - Unset allowlisted keys show "not set" and can be set. Saving a value that comes from another scope says "Nothing changed".
 
 Links and imports:
-- A project file that is a link pointing outside the project is view-blocked and write-refused ("this file is a link to somewhere else; edit it in your editor"). User-scope `~/.claude/settings.json` and `~/.claude/CLAUDE.md` linked into your dotfiles still work.
-- CLAUDE.md `@imports` are followed only inside the project and `~/.claude`. Imports of secret-looking or dot files are never read or shown, though Claude Code itself may still load them.
+- Links pointing outside the project and `~/.claude` are view-blocked and write-refused ("this file is a link to somewhere else; edit it in your editor"). The Settings tab reads and writes user-scope `~/.claude/settings.json` directly, so a link into your dotfiles still works there, and the same exemption applies to `~/.claude/CLAUDE.md`.
+- Skills, commands or rules symlinked from outside `~/.claude` (for example into a dotfiles repo) are listed as outside, without a description, and can't be opened here. Only `~/.claude/settings.json`, `settings.local.json` and `CLAUDE.md` links into your home folder are followed.
+- CLAUDE.md `@imports` are followed only inside the project and `~/.claude`. Imports of secret-looking or dot files are never read or shown, though Claude Code itself may still load them. Settings and config files (`settings*.json`, `.claude.json`, `.mcp.json`) are never served through imports, and plugin install paths outside the plugins folder are ignored.
 
 Plugins:
 - Plugin rows from another project are shown read-only under "All projects"; changes run in the plugin's own project.

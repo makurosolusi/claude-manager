@@ -37,15 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     backup has a `.source` note naming the file it came from. Creating a new CLAUDE.md has nothing to back up.
   - Plugin actions go through the `claude plugin` CLI, which writes `enabledPlugins` itself; uninstall keeps plugin
     data. The MCP approve/reject moves one server name between two lists.
-  - Project files that are links pointing outside the project are view-blocked and write-refused ("this file is a link
-    to somewhere else; edit it in your editor"). User-scope `~/.claude/settings.json` and `~/.claude/CLAUDE.md` linked
+  - Links pointing outside the project and `~/.claude` are view-blocked and write-refused ("this file is a link to
+    somewhere else; edit it in your editor"). User-scope `~/.claude/settings.json` and `~/.claude/CLAUDE.md` linked
     into your dotfiles still work.
   - CLAUDE.md `@imports` are followed only inside the project and `~/.claude`. Imports of secret-looking or dot files
     are never read or shown; Claude Code itself may still load them.
   - Plugin rows from another project are shown read-only under "All projects"; changes run in the plugin's own
     project. Installs show "Installing…", and other Claude settings saves wait until they finish. Claude Code before
     2.1.268 shows "Needs Claude Code 2.1.268 or newer". The cm-smart mod can't be changed here.
-  - Unset allowlisted keys show "not set" and can be set. CRLF files keep CRLF. Saving a value that comes from another
+  - Unset allowlisted keys show "not set" and can be set. Settings files that use CRLF keep it. Saving a value that comes from another
     scope says "Nothing changed".
 
 ### Changed
@@ -68,8 +68,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `.mcp.json` is a protected file for the Edit and Write tools.
 - More secret shapes are masked: webhook URLs, `--token=`-style flags, GitLab, Stripe, xAI, npm and Hugging Face tokens,
   and private key blocks. Long hex in docs is shown only when it is clearly a hash.
+- Under `~/.claude`, only Markdown files are read for the CLAUDE.md, skills and commands views. Settings, JSON and
+  transcript files are never served through imports.
+- Shell commands that write anywhere under `~/.claude` (CLAUDE.md, agents, hooks, skills, plugins) count as host
+  control. Plain reads stay normal.
+- Shell commands that call the local dashboard's `/api` (for example `curl 127.0.0.1:5757/api/...`) count as host
+  control.
+- Plugin install paths outside the plugins folder are ignored.
+- Settings and config files (`settings*.json`, `.claude.json`, `.mcp.json`) are never served through CLAUDE.md imports,
+  wherever they are. Other JSON files imported from inside the project are shown masked and read-only.
 
-Known limits. The merged settings view is an approximation. Plugin and frontmatter hooks are not listed. Extracting an
+Known limits. The merged settings view is an approximation. Plugin and frontmatter hooks are not listed. Skills, commands or rules symlinked from outside `~/.claude` (for example into a dotfiles repo) are listed as outside, without a description, and can't be opened here; only `~/.claude/settings.json`, `settings.local.json` and `CLAUDE.md` links into your home folder are followed. Extracting an
 archive in place without naming `.claude` isn't detected by the shell floor. Deferred to
 0.9.0: editing env and permissions; `~/.claude.json` and user/local MCP toggles; MCP add, remove and health;
 marketplace management and plugin update; editing rules, imports, skills and commands.
