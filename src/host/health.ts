@@ -47,6 +47,12 @@ const fromVault = () => act("Restore from vault and continue", "recover", { how:
 // The project brain is v0.6.1; until then the fallback is a fresh manager in the same cwd.
 const startNew = () => act("Start a new manager", "recover", { how: "new" });
 
+/** Host-level warnings (not tied to one manager), listed in `ping` until dismissed with `health.dismiss { code }`. */
+export const DISMISS_VERB = "health.dismiss";
+const dismissable = (code: string, message: string): Warning => ({ code, severity: "warn", message, primaryAction: act("Dismiss", DISMISS_VERB, { code }) });
+export const stateCorruptWarning = (savedAs: string) => dismissable("state-corrupt", `State file was corrupt; saved as ${savedAs}`);
+export const orphansWarning = (n: number) => dismissable("orphans-stopped", `Stopped ${n} claude process${n === 1 ? "" : "es"} left running by the previous host.`);
+
 /** True when dotted version `a` is lower than `b`; missing or non-numeric parts count as 0. */
 export function versionBelow(a: string, b: string): boolean {
   const pa = a.split(".").map((x) => parseInt(x, 10) || 0);
@@ -79,6 +85,9 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   else if (exit?.reason === "missing-transcript") {
     add("missing-transcript", "error", ctx.vaultCopy ? "Claude Code has no conversation for this session; a vault copy exists." : "Claude Code has no conversation for this session and there is no vault copy.", ctx.vaultCopy ? fromVault() : startNew());
   } else if (exit?.reason === "host-restart") add("host-restart", "warn", "The host restarted while this manager was working.", resume("Resume and tell it what happened", true));
+  else if (exit?.reason === "bg-session") {
+    add("bg-session", "warn", "This session is running in the background in another claude process.", act("Fork here", "continue", { sessionId: record.id, mode: "fork" }));
+  }
 
   if (ctx.contextPct !== null && ctx.contextPct >= CONTEXT_WARN_PCT) add("context-full", "warn", `Context is ${Math.round(ctx.contextPct)}% full.`, act("Checkpoint now", "checkpoint", {}));
   if (ctx.brainFailure) add("brain-failing", "warn", `Brain checkpoints are failing: ${ctx.brainFailure}`, act("Retry", "checkpoint", {}));

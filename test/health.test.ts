@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { health, versionBelow, type HealthContext } from "../src/host/health.ts";
+import { health, orphansWarning, stateCorruptWarning, versionBelow, type HealthContext } from "../src/host/health.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 
 const NOW = Date.parse("2026-11-28T12:00:00Z");
@@ -73,6 +73,18 @@ describe("health", () => {
     const [w] = health(rec({ exit: exit("startup-failed", "auth failed") }), ctx());
     expect(w?.message).toContain("auth failed");
     expect(w?.primaryAction.label).toBe("Retry");
+  });
+  test("a session running in the background offers Fork here through the continue verb", () => {
+    const [w] = health(rec({ exit: exit("bg-session") }), ctx());
+    expect(w).toMatchObject({ code: "bg-session", message: "This session is running in the background in another claude process." });
+    expect(w?.primaryAction).toEqual({ label: "Fork here", verb: "continue", args: { sessionId: "s1", mode: "fork" } });
+  });
+  test("host-level warnings offer Dismiss with their own code", () => {
+    expect(stateCorruptWarning("state.json.corrupt-x")).toEqual({
+      code: "state-corrupt", severity: "warn", message: "State file was corrupt; saved as state.json.corrupt-x",
+      primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code: "state-corrupt" } },
+    });
+    expect(orphansWarning(2).primaryAction.args).toEqual({ code: "orphans-stopped" });
   });
   test("owner exit raises nothing", () => {
     expect(health(rec({ exit: exit("owner") }), ctx())).toEqual([]);

@@ -2,8 +2,9 @@ import { CliError } from "../cli.error.ts";
 import type { Approvals } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { HostHandler, HostHandlers } from "./host.socket.ts";
-import type { HostEvent, ManagerRecord, RecoverHow } from "./host.types.ts";
+import { SHUTDOWN_SAFE_VERBS, type HostEvent, type HostVerb, type ManagerRecord, type RecoverHow } from "./host.types.ts";
 import { continueCwd, type ContinueDeps } from "./manager.continue.ts";
+import { SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
@@ -45,6 +46,18 @@ export interface DispatchDeps extends ContinueDeps {
   health: (rec: ManagerRecord) => Warning[];
   /** Crash note for `recover { note: true }`; null = none recorded. */
   crashNote: (id: string) => string | null;
+}
+
+/** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
+export function guardHandlers(handlers: HostHandlers, stopping: () => boolean): HostHandlers {
+  const out: Record<string, HostHandler<HostVerb>> = {};
+  for (const [verb, h] of Object.entries(handlers) as [HostVerb, HostHandler<HostVerb>][]) {
+    out[verb] = SHUTDOWN_SAFE_VERBS.has(verb) ? h : (args, ctx) => {
+      if (stopping()) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
+      return h(args, ctx);
+    };
+  }
+  return out as HostHandlers;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

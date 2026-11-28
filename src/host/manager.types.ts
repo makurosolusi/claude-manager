@@ -35,6 +35,8 @@ export interface RegistryDeps {
   log?: (line: string) => void;
   /** Locates a session's transcript file; defaults to `findTranscript`. */
   findTranscript?: (sessionId: string) => string | null;
+  /** How long a leftover child of the previous host gets after SIGTERM before SIGKILL; defaults to `ORPHAN_TERM_WAIT_MS`. */
+  orphanWaitMs?: number;
 }
 
 /** `status(id)`: the record, the ring snapshot, open tool calls and pending approvals. */
@@ -58,6 +60,8 @@ export interface LiveChild {
   agents: Set<string>;
   /** Set by our own stop (owner, reaped); null = the child ended by itself. */
   stopReason: ExitReason | null;
+  /** A user turn was written to this child (no `init` before the first one is normal). */
+  sent: boolean;
 }
 
 /** What the child looked like when it ended (crash recovery classifies from it). */
@@ -69,6 +73,8 @@ export interface ExitInfo {
   turnOpen: boolean;
   /** Approvals that were pending (the registry has denied them by now). */
   pendingApprovals: number;
+  /** A user turn was written to the child. */
+  sent: boolean;
 }
 
 /** Runs after a child exit, with the updated record. */

@@ -59,13 +59,22 @@ export class Ring {
     return this.bytes;
   }
 
-  /** Tool calls started in the buffer with no tool_result yet. */
-  openToolCalls(): ToolUse[] {
-    const open = new Map<string, ToolUse>();
-    for (const { e } of this.entries) {
-      if (e.type === "message") for (const t of e.toolUses) open.set(t.id, t);
-      else if (e.type === "tool_result") open.delete(e.toolUseId);
-    }
-    return [...open.values()];
+}
+
+/**
+ * Tool calls of the current turn without a tool_result, kept apart from the ring so a call stays open after the ring
+ * evicted its `message` (a long turn). A `lifecycle` `started` event begins a new turn and clears it, as in the ring.
+ */
+export class OpenCalls {
+  private readonly open = new Map<string, ToolUse>();
+
+  track(e: UiEvent): void {
+    if (e.type === "lifecycle" && e.state === "started") this.open.clear();
+    else if (e.type === "message") for (const t of e.toolUses) this.open.set(t.id, t);
+    else if (e.type === "tool_result") this.open.delete(e.toolUseId);
+  }
+
+  list(): ToolUse[] {
+    return [...this.open.values()];
   }
 }

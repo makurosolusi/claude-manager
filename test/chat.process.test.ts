@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { chatArgv } from "../src/host/chat.argv.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import type { PermissionRequest } from "../src/host/chat.permission.ts";
-import { ChatProcess, classifyExit, createLineSplitter, type ChatTimeouts } from "../src/host/chat.process.ts";
+import { classifyExit, createLineSplitter } from "../src/host/chat.lines.ts";
+import { ChatProcess, type ChatTimeouts } from "../src/host/chat.process.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
 const SID = "11111111-2222-4333-8444-555555555555"; // test-only
@@ -89,10 +90,10 @@ describe("ChatProcess with fake-claude", () => {
     const t = start("interrupt");
     t.cp.send("run sleep 60", "u-1");
     await t.until(() => t.events.find((e) => e.type === "message"), "tool_use message");
-    expect(t.cp.ring.openToolCalls().map((c) => c.id)).toEqual(["toolu_1"]);
+    expect(t.cp.openToolCalls().map((c) => c.id)).toEqual(["toolu_1"]);
     expect(await t.cp.interrupt()).toBe("ack");
     expect(await t.turnEnd("u-1")).toMatchObject({ terminalReason: "interrupted", isError: true });
-    expect(t.cp.ring.openToolCalls()).toEqual([]);
+    expect(t.cp.openToolCalls()).toEqual([]);
     expect((await t.cp.stop()).reason).toBe("stopped");
   });
 
@@ -153,13 +154,41 @@ describe("ChatProcess with fake-claude", () => {
 });
 
 describe("ChatProcess stop escalation", () => {
-  // The fake always exits on stdin EOF, so a stand-in that ignores EOF (and optionally SIGINT) drives escalation.
-  const stubborn = (ignoreSigint: boolean) =>
-    ChatProcess.spawn(["bun", "-e", `${ignoreSigint ? "process.on('SIGINT', () => {});" : ""} setInterval(() => {}, 1000);`], {
+  // The fake always exits on stdin EOF, so a stand-in that ignores EOF (and optionally SIGINT, SIGTERM) drives escalation.
+  const stubborn = (ignoreSigint: boolean, prelude = "") =>
+    ChatProcess.spawn(["bun", "-e", `${prelude} ${ignoreSigint ? "process.on('SIGINT', () => {});" : ""} setInterval(() => {}, 1000);`], {
       cwd: import.meta.dir,
       env: { PATH: process.env.PATH ?? "" },
-      timeouts: { sigintAfterMs: 150, sigtermAfterMs: 150 },
+      timeouts: { sigintAfterMs: 150, sigtermAfterMs: 150, sigkillAfterMs: 150 },
     });
+  const IGNORE_TERM = "process.on('SIGTERM', () => {});";
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false; // ESRCH: gone
+    }
+  };
+
+  test("SIGTERM ignored too: SIGKILL after sigkillAfterMs more, and stop settles", async () => {
+    const cp = stubborn(true, IGNORE_TERM);
+    await Bun.sleep(300);
+    const began = Date.now();
+    const exit = await cp.stop();
+    expect(exit).toMatchObject({ signal: "SIGKILL", reason: "stopped" });
+    expect(Date.now() - began).toBeGreaterThanOrEqual(440);
+  });
+
+  test("the stop signals the whole process group, so a tool subprocess dies with the child", async () => {
+    const cp = stubborn(true, `${IGNORE_TERM} const g = Bun.spawn(["sleep", "30"]); console.error("grandchild " + g.pid);`);
+    await Bun.sleep(300);
+    const exit = await cp.stop();
+    const grandchild = Number(/grandchild (\d+)/.exec(exit.stderrTail)?.[1]);
+    expect(grandchild).toBeGreaterThan(1);
+    for (const end = Date.now() + 2000; alive(grandchild) && Date.now() < end; ) await Bun.sleep(20);
+    expect(alive(grandchild)).toBe(false);
+  });
 
   test("stdin close ignored: SIGINT after sigintAfterMs", async () => {
     const cp = stubborn(false);

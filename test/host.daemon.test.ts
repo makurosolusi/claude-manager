@@ -1,14 +1,16 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { commands } from "../src/commands/commands.registry.ts";
-import { formatUptime, hostCommand } from "../src/commands/host.command.ts";
+import { formatUptime, hostCommand, stopWait } from "../src/commands/host.command.ts";
 import { HostDownError, hostCall, pingHost } from "../src/host/host.client.ts";
 import { runDaemon } from "../src/host/host.daemon.ts";
+import { guardHandlers } from "../src/host/host.dispatch.ts";
 import { ensureHost, HOST_SOURCE_ERROR, hostSpawnArgv } from "../src/host/host.ensure.ts";
 import { ensureHostDir, hostLogPath, hostPidPath, hostSockPath, hostStatePath } from "../src/host/host.paths.ts";
-import { emptyState, flushState, loadState, readPid, saveStateDebounced, writeStarts } from "../src/host/host.state.ts";
+import type { HandlerContext } from "../src/host/host.socket.ts";
+import { emptyState, flushState, loadState, loadStateOrRecover, readPid, saveStateDebounced, writeStarts } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -66,13 +68,45 @@ describe("host daemon (in process)", () => {
     const d = await runDaemon({ managers: () => managers, onShutdown: () => void suspended++ });
     expect(await run("status")).toMatch(new RegExp(`^host running · pid ${process.pid} · up \\d+s · 2 managers$`));
     expect(JSON.parse(await run("status", "--json"))).toMatchObject({ running: true, pid: process.pid, managers: 2 });
-    expect(await run("stop")).toBe(`host stopped (pid ${process.pid}); managers suspended`);
+    // The daemon runs in this process, so "pid exited" is stood in by its pid file going away.
+    const orig = stopWait.isAlive;
+    stopWait.isAlive = () => existsSync(hostPidPath());
+    try {
+      expect(await run("stop")).toBe(`host stopped (pid ${process.pid}); managers suspended`);
+    } finally {
+      stopWait.isAlive = orig;
+    }
     await d.closed;
     expect(suspended).toBe(1);
     expect(existsSync(hostSockPath())).toBe(false);
     expect(existsSync(hostPidPath())).toBe(false);
     expect(await run("status")).toBe("host not running");
     expect(await run("stop")).toBe("host not running");
+  });
+
+  test("stop reports stopped only after the host pid exits; on timeout it names the pid and a hint", async () => {
+    const d = await runDaemon({});
+    const saved = { ...stopWait };
+    try {
+      let probes = 0;
+      stopWait.isAlive = () => ++probes < 4; // still alive for three polls after the listener closed
+      expect(await run("stop")).toBe(`host stopped (pid ${process.pid}); managers suspended`);
+      expect(probes).toBe(4);
+    } finally {
+      Object.assign(stopWait, saved);
+      await d.shutdown("test");
+    }
+    const d2 = await runDaemon({});
+    try {
+      Object.assign(stopWait, { isAlive: () => true, timeoutMs: 200 });
+      const err = await Promise.resolve(hostCommand.run(["stop"])).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(CliError);
+      expect((err as CliError).message).toContain(`host pid ${process.pid} is still stopping`);
+      expect((err as CliError).message).toContain("host status");
+    } finally {
+      Object.assign(stopWait, saved);
+      await d2.shutdown("test");
+    }
   });
 
   test("injected handlers answer; ping and shutdown stay the daemon's own", async () => {
@@ -114,6 +148,36 @@ describe("host daemon (in process)", () => {
     expect((err as Error).cause).toBeInstanceOf(Error);
   });
 
+  test("while shutting down, mutating verbs are a 409 and reads still answer", async () => {
+    let stopping = false;
+    const h = guardHandlers({ start: () => ({ id: "x" }) as never, list: () => ({ managers: [] }) }, () => stopping);
+    const ctx = {} as HandlerContext;
+    expect(await h.start!({ cwd: "/" }, ctx)).toEqual({ id: "x" } as never);
+    stopping = true;
+    const err = (() => {
+      try {
+        h.start!({ cwd: "/" }, ctx);
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).reason).toBe("conflict");
+    expect((err as CliError).message).toBe("host is shutting down");
+    expect(await h.list!({}, ctx)).toEqual({ managers: [] });
+  });
+
+  test("a state save that fails at shutdown is logged and the daemon still closes", async () => {
+    const d = await runDaemon({ onShutdown: () => {} });
+    mkdirSync(join(hostStatePath(), "blocker"), { recursive: true }); // a directory: the atomic rename onto it fails
+    saveStateDebounced(emptyState(), 60_000);
+    await d.shutdown("test");
+    await d.closed;
+    expect(existsSync(hostPidPath())).toBe(false);
+    expect(existsSync(hostSockPath())).toBe(false);
+    expect(readFileSync(hostLogPath(), "utf8")).toContain("shutdown: saving state failed");
+  });
+
   test("from source, starting the host needs the dev opt-in", () => {
     delete process.env.CLAUDE_MANAGER_DEV_POLICY;
     expect(() => hostSpawnArgv()).toThrow(HOST_SOURCE_ERROR);
@@ -138,6 +202,18 @@ describe("host state", () => {
     expect(() => loadState()).toThrow("invalid host state JSON");
     writeFileSync(hostStatePath(), JSON.stringify({ version: 2, managers: [], pins: {} }));
     expect(() => loadState()).toThrow("unsupported host state version");
+  });
+
+  test("the boot read moves a corrupt file aside (0600) and starts from the rebuild", () => {
+    ensureHostDir();
+    writeFileSync(hostStatePath(), "{broken");
+    const rebuilt = [{ id: "r1" }] as ManagerRecord[];
+    const { state, corrupt } = loadStateOrRecover(() => rebuilt, hostStatePath(), new Date("2026-11-28T10:00:00.000Z"));
+    expect(state).toEqual({ version: 1, managers: rebuilt, pins: {} });
+    expect(corrupt).toBe("state.json.corrupt-2026-11-28T10-00-00-000Z");
+    expect(existsSync(hostStatePath())).toBe(false);
+    expect(statSync(join(hostStatePath(), "..", corrupt!)).mode & 0o777).toBe(0o600);
+    expect(loadStateOrRecover(() => rebuilt)).toEqual({ state: emptyState(), corrupt: null }); // missing is just empty
   });
 });
 

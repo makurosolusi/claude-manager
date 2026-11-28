@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import type { Approval } from "../src/host/approvals.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
+import { HOST_RESTART_NOTE } from "../src/host/crash.recovery.ts";
 import { MIN_CLAUDE } from "../src/host/health.context.ts";
-import { hostCall, hostSubscribe } from "../src/host/host.client.ts";
+import { hostCall, hostSubscribe, pingHost } from "../src/host/host.client.ts";
 import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
-import { hostSockPath } from "../src/host/host.paths.ts";
+import { writeOwned } from "../src/host/host.owned.ts";
+import { hostSockPath, hostStatePath } from "../src/host/host.paths.ts";
 import { flushState, loadState, saveState } from "../src/host/host.state.ts";
 import type { HostEvent, HostResult, ManagerRecord } from "../src/host/host.types.ts";
 import { vaultDir } from "../src/host/vault.ts";
@@ -152,9 +154,30 @@ describe("host end to end", () => {
     expect(sub.events[0]!.type).toBe("snapshot");
     await expect(hostCall({ verb: "recover", args: { managerId: id, how: "vault" } })).rejects.toMatchObject({ status: 409 });
     await expect(hostCall({ verb: "recover", args: { managerId: id, how: "later" as never } })).rejects.toMatchObject({ status: 400 });
-    await hostCall({ verb: "recover", args: { managerId: id, how: "resume" } });
+    expect((await list())[0]!.note).toBe(HOST_RESTART_NOTE); // stored on the record, so it survives another restart
+    await hostCall({ verb: "recover", args: { managerId: id, how: "resume", note: true } });
     const note = { type: "ev", managerId: id, ev: { type: "system", kind: "host-restart", text: "Host restarted" } };
     await until(() => sub.events.some((e) => JSON.stringify(e) === JSON.stringify(note)), "host-restart note");
+    await until(() => sub.events.some((e) => e.type === "status" && e.status === "working"), "the note's turn");
+  }, 20_000);
+
+  test("a corrupt state file is saved aside; the host starts from owned.json and shows a dismissable warning", async () => {
+    const id = crypto.randomUUID();
+    const cwd = project();
+    const transcript = join(home.claude, "projects", "-proj", `${id}.jsonl`);
+    mkdirSync(join(transcript, ".."), { recursive: true });
+    writeFileSync(transcript, `${JSON.stringify({ type: "user", cwd, message: { content: "hi" } })}\n`);
+    writeOwned({ [id]: 1 });
+    writeFileSync(hostStatePath(), "{not json");
+    await boot();
+    expect(await list()).toEqual([expect.objectContaining({ id, cwd, status: "suspended", transcriptPath: transcript })]);
+    const [w] = (await pingHost())!.health!;
+    expect(w).toMatchObject({ code: "state-corrupt", primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code: "state-corrupt" } } });
+    const saved = /saved as (\S+)$/.exec(w!.message)![1]!;
+    expect(readFileSync(join(hostStatePath(), "..", saved), "utf8")).toBe("{not json");
+    expect(await hostCall({ verb: "health.dismiss", args: { code: "state-corrupt" } })).toEqual({ dismissed: true });
+    expect((await pingHost())!.health).toEqual([]);
+    expect(existsSync(join(hostStatePath(), "..", saved))).toBe(true); // dismissing keeps the file
   }, 20_000);
 
   test("shutdown stops every child, records them suspended and closes the socket", async () => {

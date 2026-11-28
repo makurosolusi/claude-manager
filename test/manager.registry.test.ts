@@ -5,7 +5,7 @@ import { CliError } from "../src/cli.error.ts";
 import { MANAGERS_DEFAULTS, type ManagersSettings } from "../src/config/config.managers.ts";
 import { Approvals, type Approval } from "../src/host/approvals.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
-import { ChatProcess } from "../src/host/chat.process.ts";
+import { ChatProcess, type ChatTimeouts } from "../src/host/chat.process.ts";
 import { readOwned } from "../src/host/host.owned.ts";
 import type { HostEvent, HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { WriterLocks } from "../src/host/host.writer.ts";
@@ -22,24 +22,38 @@ afterEach(async () => {
 });
 const home = useTempHome();
 
-interface Opts { fixture?: string; settings?: Partial<ManagersSettings>; snapshot?: PolicySnapshot | null; state?: HostState; find?: (id: string) => string | null }
+interface Opts {
+  fixture?: string; settings?: Partial<ManagersSettings>; snapshot?: PolicySnapshot | null; state?: HostState; find?: (id: string) => string | null;
+  /** Replaces the child command (a stand-in process). */
+  childCmd?: string[];
+  restoreDelayMs?: number;
+  save?: (s: HostState) => void;
+  timeouts?: Partial<ChatTimeouts>;
+}
 
 function setup(o: Opts = {}) {
   const env: Record<string, string> = { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: o.fixture ?? "multi-turn" };
   const events: HostEvent[] = [];
   const order: string[] = [];
   const cmds: string[][] = [];
+  const children: ChatProcess[] = [];
   const clock = { t: T0 };
   const approvals = new Approvals({ timeoutMin: 0, audit: () => null });
   const reg = new ManagerRegistry({
     claudeBin: ["bun", FAKE], approvals, env, onEvent: (e) => events.push(e), now: () => new Date(clock.t),
-    settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null, save: () => undefined,
-    restore: (id) => void order.push(`restore ${id}`), state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null),
-    timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, interruptAckMs: 500 },
+    settings: { ...MANAGERS_DEFAULTS, ...o.settings }, loadSnapshot: () => o.snapshot ?? null, save: o.save ?? (() => undefined),
+    state: o.state, log: () => undefined, findTranscript: o.find ?? (() => null),
+    restore: async (id) => {
+      order.push(`restore ${id}`);
+      if (o.restoreDelayMs) await Bun.sleep(o.restoreDelayMs);
+    },
+    timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, sigkillAfterMs: 1000, interruptAckMs: 500, ...o.timeouts },
     spawn: (cmd, opts) => {
       order.push("spawn");
       cmds.push(cmd);
-      return ChatProcess.spawn(cmd, opts);
+      const child = ChatProcess.spawn(o.childCmd ?? cmd, opts);
+      children.push(child);
+      return child;
     },
   });
   regs.push(reg);
@@ -54,8 +68,12 @@ function setup(o: Opts = {}) {
   const turnEnd = (uuid?: string) =>
     until(() => evs().find((e) => e.type === "turn_end" && (!uuid || e.userMessageUuid === uuid)), `turn_end ${uuid ?? ""}`);
   const approval = () => until(() => events.find((e) => e.type === "approval")?.approval as Approval | undefined, "approval");
-  return { reg, env, events, order, cmds, clock, approvals, until, evs, turnEnd, approval };
+  /** True once every child spawned so far has exited. */
+  const allExited = () => within(Promise.all(children.map((c) => c.exited)), 5000);
+  return { reg, env, events, order, cmds, children, clock, approvals, until, evs, turnEnd, approval, allExited };
 }
+
+const within = async (p: Promise<unknown>, ms: number) => (await Promise.race([p.then(() => true), Bun.sleep(ms).then(() => false)]));
 
 /** A fresh project dir (realpath, so sleep-mode matching sees the same path). */
 function project(name = "proj"): string {
@@ -255,6 +273,86 @@ describe("reap", () => {
     await s.reg.start({ cwd: project(), prompt: "delegate" });
     await s.turnEnd();
     expect(await s.reg.reapTick(new Date(s.clock.t + 120 * MIN))).toEqual([]);
+  });
+});
+
+describe("races, limits and shutdown", () => {
+  test("stopAll finishes with a child that ignores SIGTERM: it is SIGKILLed", async () => {
+    const stubborn = "process.on('SIGINT', () => {}); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
+    const s = setup({ childCmd: ["bun", "-e", stubborn], timeouts: { sigintAfterMs: 100, sigtermAfterMs: 100, sigkillAfterMs: 100 } });
+    const m = await s.reg.start({ cwd: project() });
+    await Bun.sleep(300); // let bun install its handlers
+    await s.reg.stopAll();
+    expect(await s.children[0]!.exited).toMatchObject({ signal: "SIGKILL", reason: "stopped" });
+    expect(one(s.reg, m.id)).toMatchObject({ status: "suspended", pid: null });
+    await expect(s.reg.send(m.id, "late", "u-late")).rejects.toThrow("host is shutting down");
+    expect(s.children).toHaveLength(1);
+  }, 15_000);
+
+  test("a launch with an oversize prompt is a 400 and leaves no record or child", async () => {
+    const s = setup();
+    const err = await s.reg.start({ cwd: project(), prompt: "x".repeat(32 * 1024 + 1) }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).reason).toBe("invalid");
+    expect(s.children).toHaveLength(0);
+    expect(s.reg.list()).toEqual([]);
+  });
+
+  test("forget while a send is queued behind the lock leaves no child", async () => {
+    const s = setup({ restoreDelayMs: 100 });
+    const m = await s.reg.start({ cwd: project() });
+    await s.reg.stop(m.id);
+    const sending = s.reg.send(m.id, "hi", "u-1"); // restores (slow) and resumes under the lock
+    const forgetting = s.reg.forget(m.id); // queued: stops the child the send spawns
+    const late = s.reg.send(m.id, "again", "u-2"); // queued behind the forget: 404, nothing spawned
+    await sending;
+    await forgetting;
+    await expect(late).rejects.toThrow("not found");
+    expect(s.children).toHaveLength(2); // the start and the send's resume
+    expect(s.reg.list()).toEqual([]);
+    expect(await s.allExited()).toBe(true);
+    expect(readOwned()).toEqual({});
+  });
+
+  test("concurrent starts cannot pass the cap", async () => {
+    const s = setup({ settings: { hostMaxManagers: 2 } });
+    const got = await Promise.allSettled(["a", "b", "c"].map((p) => s.reg.start({ cwd: project(p) })));
+    expect(got.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+    expect(got.find((r) => r.status === "rejected")).toMatchObject({ reason: { reason: "conflict" } });
+    expect(s.children).toHaveLength(2);
+  });
+
+  test("a reap that loses the lock to a send leaves the new turn running", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project(), prompt: "the codeword is PELICAN" });
+    await s.turnEnd();
+    const sending = s.reg.send(m.id, "what is the codeword?", "u-2"); // takes the lock first
+    expect(await s.reg.reapTick(new Date(s.clock.t + 31 * MIN))).toEqual([]);
+    await sending;
+    await s.turnEnd("u-2");
+    expect(one(s.reg, m.id).pid).toBeNumber();
+  });
+
+  test("the recorded note survives a host restart", () => {
+    let saved: HostState | undefined;
+    const rec = { id: "n-1", cwd: "/x", projectKey: "-x", agent: "manager", mode: "chat", pinned: false, transcriptPath: null,
+      createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: null, exit: null, restarts: [], status: "suspended" } as ManagerRecord;
+    const first = setup({ state: { version: 1, managers: [rec], pins: {} }, save: (st) => void (saved = structuredClone(st)) });
+    first.reg.recordExit("n-1", { exit: { code: 1, signal: null, at: new Date(T0).toISOString(), reason: "crash" }, note: "check the last step" });
+    const second = setup({ state: saved });
+    expect(second.reg.status("n-1").manager.note).toBe("check the last step");
+  });
+
+  test("a record whose child outlived the previous host gets it killed at boot", async () => {
+    const id = "cccccccc-1111-4222-8333-444444444444"; // test-only
+    const orphan = Bun.spawn(["bun", "-e", "setInterval(() => {}, 1000)", "claude", "--resume", id], { detached: true, stdout: "ignore" });
+    await Bun.sleep(300);
+    const rec = { id, cwd: "/x", projectKey: "-x", agent: "manager", mode: "chat", pinned: false, transcriptPath: null,
+      createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: orphan.pid, exit: null, restarts: [], status: "waiting" } as ManagerRecord;
+    const s = setup({ state: { version: 1, managers: [rec], pins: {} } });
+    expect(s.reg.bootOrphans).toEqual([id]);
+    await orphan.exited;
+    expect(one(s.reg, id)).toMatchObject({ status: "suspended", pid: null });
   });
 });
 

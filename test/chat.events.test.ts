@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
 import { chatArgv, CHAT_BASE_ARGV } from "../src/host/chat.argv.ts";
 import { mapLine, newMapState, TOOL_RESULT_PREVIEW_MAX, type UiEvent } from "../src/host/chat.events.ts";
 import { parsePermissionRequest, permissionResponse } from "../src/host/chat.permission.ts";
-import { Ring } from "../src/host/chat.ring.ts";
+import { OpenCalls, Ring } from "../src/host/chat.ring.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures", "stream-json");
 const SID = "11111111-2222-4333-8444-555555555555"; // test-only
@@ -152,18 +153,35 @@ describe("Ring", () => {
     expect(r.size).toBeLessThanOrEqual(2 * 1024 * 1024);
   });
 
-  test("a started lifecycle begins a new turn; openToolCalls lists calls without a result", () => {
+  test("a started lifecycle begins a new turn", () => {
     const r = new Ring();
-    const tool = (id: string): UiEvent => ({ type: "message", msgId: "m", text: "", toolUses: [{ id, name: "Bash", input: {} }] });
     r.push(tool("t0"));
     r.push({ type: "lifecycle", commandUuid: "u", state: "queued" });
     expect(r.snapshot()).toHaveLength(2);
     r.push({ type: "lifecycle", commandUuid: "u", state: "started" });
     expect(r.snapshot()).toHaveLength(1);
-    r.push(tool("t1"));
-    r.push(tool("t2"));
-    r.push({ type: "tool_result", toolUseId: "t1", isError: false, preview: "" });
-    expect(r.openToolCalls().map((t) => t.id)).toEqual(["t2"]);
+  });
+});
+
+const tool = (id: string): UiEvent => ({ type: "message", msgId: "m", text: "", toolUses: [{ id, name: "Bash", input: {} }] });
+
+describe("OpenCalls", () => {
+  test("lists calls without a result; a started lifecycle begins a new turn", () => {
+    const c = new OpenCalls();
+    for (const e of [tool("t0"), { type: "lifecycle", commandUuid: "u", state: "started" } as UiEvent, tool("t1"), tool("t2")]) c.track(e);
+    c.track({ type: "tool_result", toolUseId: "t1", isError: false, preview: "" });
+    expect(c.list().map((t) => t.id)).toEqual(["t2"]);
+  });
+
+  test("a call stays open after the ring evicted its message", () => {
+    const r = new Ring(3);
+    const c = new OpenCalls();
+    for (const e of [tool("long"), ...Array.from({ length: 10 }, (_, i) => notice(`n${i}`))]) {
+      r.push(e);
+      c.track(e);
+    }
+    expect(r.snapshot().some((e) => e.type === "message")).toBe(false);
+    expect(c.list().map((t) => t.id)).toEqual(["long"]);
   });
 });
 
@@ -178,6 +196,15 @@ describe("chatArgv", () => {
   test("resume and fork", () => {
     expect(chatArgv({ id: SID, mode: "resume" })).toEqual([...CHAT_BASE_ARGV, "--resume", SID, "--permission-prompt-tool", "stdio"]);
     expect(chatArgv({ id: SID, mode: "fork" })).toEqual([...CHAT_BASE_ARGV, "--resume", SID, "--fork-session", "--permission-prompt-tool", "stdio"]);
+  });
+
+  test("a bad agent or model is a 400, so a value can't smuggle in a flag", () => {
+    for (const bad of ["--dangerously-skip-permissions", "-x", "a b", "a/b", "x".repeat(65)]) {
+      expect(() => chatArgv({ id: SID, mode: "new", agent: bad })).toThrow(CliError);
+      expect(() => chatArgv({ id: SID, mode: "new", model: bad })).toThrow(CliError);
+    }
+    expect(() => chatArgv({ id: SID, mode: "new", agent: "--dangerously-skip-permissions" })).toThrow("invalid agent");
+    expect(chatArgv({ id: SID, mode: "new", agent: "my.agent_1:v2", model: "claude-opus-4-1" })).toContain("claude-opus-4-1");
   });
 });
 

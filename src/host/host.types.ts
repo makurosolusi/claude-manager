@@ -35,6 +35,8 @@ export interface ManagerRecord {
   restarts: string[];
   /** Session a `continue { mode: "fork" }` branched from. */
   forkedFrom?: string;
+  /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
+  note?: string;
 }
 
 /** `host/state.json` (PLAN/10 §4.2). */
@@ -52,6 +54,8 @@ export interface PingResult {
   uptimeMs: number;
   managers: number;
   version: string;
+  /** Host-level warnings (corrupt state file, leftover processes); each one's action is `health.dismiss`. */
+  health?: Warning[];
 }
 
 /** Agent SDK permission callback result (PLAN/10 §2.1). */
@@ -126,7 +130,9 @@ export interface HostVerbs {
    * already a host manager, cap, or a resume refused as a background session ("use Fork"); 400 bad or missing cwd.
    */
   continue: { args: { sessionId: string; mode: "resume" | "fork"; cwd?: string }; result: ManagerRecord };
-  /** Graceful stop: the daemon replies, then runs `onShutdown` and exits. */
+  /** Drops one host-level warning from `ping`; `dismissed: false` when none had that code. */
+  "health.dismiss": { args: { code: string }; result: { dismissed: boolean } };
+  /** Graceful stop: the daemon replies, then runs `onShutdown` and exits. Mutating verbs get 409 from then on. */
   shutdown: { args: Empty; result: { stopping: true } };
 }
 
@@ -136,8 +142,12 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.put", "brain.item", "continue", "shutdown",
+  "brain.get", "brain.put", "brain.item", "continue", "health.dismiss", "shutdown",
 ] as const satisfies readonly HostVerb[];
+/** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
+export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
+  "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "health.dismiss", "shutdown",
+]);
 
 /** A request as sent by `hostCall` (no id yet). */
 export type HostCall = { [V in HostVerb]: { verb: V; args: HostArgs<V> } }[HostVerb];

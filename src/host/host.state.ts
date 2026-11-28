@@ -1,5 +1,6 @@
-import { appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import type { HostState } from "./host.types.ts";
+import { appendFileSync, chmodSync, closeSync, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
+import type { HostState, ManagerRecord } from "./host.types.ts";
 import { ensureHostDir, hostLogPath, hostPidPath, hostStartsPath, hostStatePath } from "./host.paths.ts";
 
 const FILE_MODE = 0o600;
@@ -53,6 +54,29 @@ export function loadState(path = hostStatePath()): HostState {
     throw new Error(`invalid host state in ${path}: expected managers[] and pins{}`);
   }
   return { version: 1, managers: v.managers, pins: v.pins };
+}
+
+/**
+ * The host's boot read: like `loadState`, but a broken or unknown-version file is moved aside as
+ * `state.json.corrupt-<ts>` (0600, kept for the owner) and `rebuild()` supplies the managers. Never throws on the file.
+ * `corrupt` names the saved copy for the host warning; null when the file was fine.
+ */
+export function loadStateOrRecover(rebuild: () => ManagerRecord[], path = hostStatePath(), now = new Date()): { state: HostState; corrupt: string | null } {
+  try {
+    return { state: loadState(path), corrupt: null };
+  } catch (err) {
+    const saved = `${path}.corrupt-${now.toISOString().replace(/[:.]/g, "-")}`;
+    let corrupt = basename(saved);
+    try {
+      renameSync(path, saved);
+      chmodSync(saved, FILE_MODE);
+      hostLog(`state file unusable (${msg(err)}); saved as ${saved}, rebuilding from owned.json`);
+    } catch (moveErr) {
+      corrupt = `${basename(path)} (moving it aside failed: ${msg(moveErr)})`;
+      hostLog(`state file unusable (${msg(err)}) and could not be moved aside: ${msg(moveErr)}`);
+    }
+    return { state: { version: 1, managers: rebuild(), pins: {} }, corrupt };
+  }
 }
 
 /** Writes state now (atomic, 0600). */

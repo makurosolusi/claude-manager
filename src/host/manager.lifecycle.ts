@@ -1,0 +1,155 @@
+import { CliError } from "../cli.error.ts";
+import type { Approval } from "./approvals.ts";
+import type { ToolUse, UiEvent } from "./chat.events.ts";
+import { ChatProcess, type Exit } from "./chat.process.ts";
+import { reapOrphans } from "./crash.recovery.ts";
+import { writeOwned } from "./host.owned.ts";
+import { hostLog, loadState, saveStateDebounced } from "./host.state.ts";
+import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
+import { WriterLocks } from "./host.writer.ts";
+import { bridgePermission } from "./manager.permission.ts";
+import { applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
+import type { ChildExitHook, LiveChild as Live, RegistryDeps } from "./manager.types.ts";
+import { reconcilePins } from "./pins.ts";
+
+/** Deny text for approvals still pending when the child exits. */
+export const STOPPED_MESSAGE = "manager stopped";
+export const SHUTTING_DOWN_MESSAGE = "host is shutting down";
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/**
+ * The registry's child lifecycle (PLAN/10 §4, §5): boot, the cap, spawning a child, its events and exit, status and
+ * persistence. `ManagerRegistry` adds the verbs on top; every spawn and stop of one manager runs under its writer lock.
+ */
+export abstract class RegistryCore {
+  readonly locks = new WriterLocks();
+  /** Status each record had when the previous host run ended (crash recovery reads `working` ones). */
+  readonly bootStatus = new Map<string, ManagerStatus>();
+  /** Managers whose child from the previous host run was still alive at boot and was killed. */
+  readonly bootOrphans: string[];
+  protected state: HostState;
+  protected readonly live = new Map<string, Live>();
+  protected readonly exitHooks = new Set<ChildExitHook>();
+  protected readonly now: () => Date;
+  protected readonly log: (line: string) => void;
+  /** Set by `stopAll`: no new child may start. */
+  protected closing = false;
+  /** Cap slots taken by spawns still in flight (counted with `live`, so concurrent starts can't pass the cap). */
+  private reserved = 0;
+
+  constructor(protected readonly d: RegistryDeps) {
+    this.now = d.now ?? (() => new Date());
+    this.log = d.log ?? hostLog;
+    this.state = d.state ?? loadState();
+    this.bootOrphans = reapOrphans(this.state.managers, { log: this.log, waitMs: d.orphanWaitMs });
+    for (const m of this.state.managers) {
+      this.bootStatus.set(m.id, m.status ?? "suspended");
+      Object.assign(m, { status: "suspended", pid: null });
+    }
+    reconcilePins(this.state);
+    this.syncOwned();
+    this.persist();
+  }
+
+  protected get(id: string): ManagerRecord {
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!rec) throw new CliError(`manager ${id} not found`, 1, "not_found");
+    return rec;
+  }
+
+  protected pendingFor(id: string): Approval[] {
+    return this.d.approvals.pending().filter((a) => a.managerId === id);
+  }
+
+  /** No turn running, no pending approval, no open tool call and no open Agent call. */
+  protected isQuiet(id: string, l: Live): boolean {
+    return !l.turnOpen && l.agents.size === 0 && this.pendingFor(id).length === 0 && l.child.openToolCalls().length === 0;
+  }
+
+  /** Takes a cap slot now (409 over `hostMaxManagers`, naming the oldest idle one); release it once the spawn is live or failed. */
+  protected reserve(): () => void {
+    const max = this.d.settings.hostMaxManagers;
+    if (this.live.size + this.reserved >= max) {
+      const idle = [...this.live].filter(([id, l]) => this.isQuiet(id, l)).sort((a, b) => a[1].activeAt - b[1].activeAt)[0]?.[0];
+      throw new CliError(`manager cap reached (${max}). Stop or suspend one: ${idle ?? "none is idle"}`, 1, "conflict");
+    }
+    this.reserved++;
+    let held = true;
+    return () => {
+      if (held) this.reserved--;
+      held = false;
+    };
+  }
+
+  /** Call under the writer lock. 409 once the host is shutting down. */
+  protected spawn(rec: ManagerRecord, mode: LaunchMode): Live {
+    if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
+    const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
+    const { cmd, env } = childLaunch({ claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env });
+    const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
+    const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false };
+    this.live.set(rec.id, live);
+    Object.assign(rec, { pid: child.pid, exit: null });
+    child.onEvent((e) => this.onChildEvent(rec, live, e));
+    const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
+    child.onPermission((req) => bridgePermission({ rec, child, req, now: this.now(), changed, log: this.log, d: this.d }));
+    child.onExit((exit, open) => this.onExit(rec, live, exit, open));
+    this.refresh(rec, live, true);
+    return live;
+  }
+
+  protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string): void {
+    live.child.send(text, uuid);
+    Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
+    this.refresh(rec, live);
+  }
+
+  /** Call under the writer lock. */
+  protected async stopLocked(id: string, reason: ExitReason): Promise<void> {
+    const live = this.live.get(id);
+    if (live) await Object.assign(live, { stopReason: reason }).child.stop();
+  }
+
+  protected setStatus(rec: ManagerRecord, status: ManagerStatus, force = false): void {
+    if (rec.status === status && !force) return;
+    rec.status = status;
+    this.persist();
+    this.d.onEvent({ type: "status", managerId: rec.id, status, manager: { ...rec } });
+  }
+
+  protected syncOwned(): void {
+    writeOwned(Object.fromEntries(this.state.managers.map((m) => [m.id, process.pid])));
+  }
+
+  protected persist(): void {
+    (this.d.save ?? saveStateDebounced)({ version: 1, managers: this.state.managers, pins: this.state.pins });
+  }
+
+  private refresh(rec: ManagerRecord, live: Live, force = false): void {
+    this.setStatus(rec, this.pendingFor(rec.id).length ? "needs_you" : live.turnOpen ? "working" : "waiting", force);
+  }
+
+  private onChildEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
+    if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
+    this.d.onEvent({ type: "ev", managerId: rec.id, ev: e });
+    this.refresh(rec, live);
+  }
+
+  private onExit(rec: ManagerRecord, live: Live, exit: Exit, open: ToolUse[]): void {
+    if (this.live.get(rec.id) === live) this.live.delete(rec.id);
+    const pending = this.pendingFor(rec.id);
+    for (const a of pending) this.d.approvals.resolve(a.id, { decision: "deny", by: "host", message: STOPPED_MESSAGE });
+    if (!this.state.managers.includes(rec)) return; // forgotten: no status, no crash recovery
+    const { status, record } = exitRecord(exit, live.stopReason, this.now());
+    Object.assign(rec, { exit: record, pid: null });
+    this.setStatus(rec, status, true);
+    const info = { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent };
+    for (const cb of this.exitHooks) {
+      try {
+        cb({ ...rec }, exit, info);
+      } catch (err) {
+        this.log(`manager ${rec.id}: exit hook failed: ${msg(err)}`);
+      }
+    }
+  }
+}

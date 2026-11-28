@@ -1,7 +1,14 @@
-import type { ExitReason } from "./host.types.ts";
+import { findTranscript } from "../managers/transcript.read.ts";
+import type { ExitReason, ManagerRecord } from "./host.types.ts";
 import type { Exit } from "./chat.process.ts";
+import { signalGroup } from "./chat.lines.ts";
 import type { Ring } from "./chat.ring.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
+import { readOwned, type OwnedMap } from "./host.owned.ts";
+import { transcriptCwd } from "./manager.continue.ts";
+import { DEFAULT_AGENT, newRecord } from "./manager.spawn.ts";
+
+// Crash recovery: classifying a child's exit and the note it gets (§7.3), and cleaning up after a host crash at boot.
 
 /** Automatic-resume delays by attempt (PLAN/10 §7.3: 10 s, 60 s, 5 min); the last one repeats. */
 export const RESUME_BACKOFF_MS = [10_000, 60_000, 300_000] as const;
@@ -17,6 +24,8 @@ export interface ClassifyContext {
   pendingApprovals: number;
   /** False when the child died before `system/init`; default true. */
   initSeen?: boolean;
+  /** A user turn was written to the child. The CLI emits init only after the first one, so no init without it is normal. */
+  sent?: boolean;
   /** The last event was an api_retry with authentication_failed or billing_error. */
   authFailure?: boolean;
 }
@@ -42,7 +51,8 @@ export function classify(exit: Pick<Exit, "reason"> | null, ctx: ClassifyContext
     case "ok": return "owner";
     case "crash": break;
   }
-  if (ctx.initSeen === false || ctx.authFailure) return "startup-failed";
+  // An idle resumed child never got a turn, so it never emitted init: its death is an idle crash, not a failed startup.
+  if ((ctx.initSeen === false && ctx.sent === true) || ctx.authFailure) return "startup-failed";
   const unsafe = ctx.turnRunning && (ctx.pendingApprovals > 0 || ctx.openCalls.some(isUnsafeCall));
   return unsafe ? "crash-unsafe" : "crash";
 }
@@ -76,9 +86,11 @@ export function crashHistory(restarts: string[], now: number, cfg: { crashMaxRes
 
 const safeName =(n: string) => n.replace(/[^\w.:-]/g, "").slice(0, TOOL_NAME_MAX) || "tool";
 
-/** Note for the manager after a resume. Tool names only, never inputs or results (§7.3). */
-export function crashNote(ring: Ring, at: Date = new Date()): string {
-  const open = ring.openToolCalls();
+/** Note for a manager that was working when the previous host run ended. */
+export const HOST_RESTART_NOTE = "[claude-manager] The host restarted while you were working; check the last step before redoing anything.";
+
+/** Note for the manager after a resume. `open` = tool calls without a result. Tool names only, never inputs or results (§7.3). */
+export function crashNote(ring: Ring, open: ToolUse[], at: Date = new Date()): string {
   let last: ToolUse | undefined;
   for (const e of ring.snapshot()) if (e.type === "message" && e.toolUses.length) last = e.toolUses.at(-1);
   const lastLine = !last
@@ -91,4 +103,75 @@ export function crashNote(ring: Ring, at: Date = new Date()): string {
     `[claude-manager] You were restarted after a crash at ${at.toTimeString().slice(0, 8)}. Last action: ${lastLine}. ` +
     `Open when it crashed: ${openLine}. Check the current state before redoing anything, then continue the task you were on.`;
   return note.slice(0, NOTE_MAX_CHARS);
+}
+
+/** How long a leftover child of the previous host run gets after SIGTERM before SIGKILL. */
+export const ORPHAN_TERM_WAIT_MS = 3_000;
+const ORPHAN_POLL_MS = 50;
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** True while `pid` exists (EPERM: it exists but is not ours). */
+function exists(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === "EPERM";
+  }
+}
+
+/** The command line of `pid`, or null when `ps` doesn't list it. */
+export function processCommand(pid: number): string | null {
+  const r = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
+  const text = r.stdout.toString().trim();
+  return r.exitCode === 0 && text ? text : null;
+}
+
+/**
+ * Kills the children a crashed host left running (children are detached, so they outlive it): a record's pid that is
+ * still a `claude` process for that session gets SIGTERM to its group, then SIGKILL after `waitMs`. Blocking and run
+ * at boot, so no resume can race it. Returns the ids whose child was killed.
+ */
+export function reapOrphans(
+  records: Pick<ManagerRecord, "id" | "pid">[], o: { log: (line: string) => void; waitMs?: number; command?: (pid: number) => string | null },
+): string[] {
+  const killed: string[] = [];
+  for (const { id, pid } of records) {
+    if (pid === null || pid === process.pid || !exists(pid)) continue;
+    const cmd = (o.command ?? processCommand)(pid);
+    // The session id guards against a reused pid: only our own child for this manager carries it in its argv.
+    if (!cmd || !/claude/.test(cmd) || !cmd.includes(id)) continue;
+    signalGroup(pid, "SIGTERM");
+    for (const end = Date.now() + (o.waitMs ?? ORPHAN_TERM_WAIT_MS); exists(pid) && Date.now() < end; ) Bun.sleepSync(ORPHAN_POLL_MS);
+    if (exists(pid)) signalGroup(pid, "SIGKILL");
+    o.log(`boot: killed the leftover claude process ${pid} of manager ${id}`);
+    killed.push(id);
+  }
+  return killed;
+}
+
+/**
+ * Manager records rebuilt from owned.json after state.json was lost: suspended, unpinned, with the cwd the session's
+ * transcript recorded. An id without a transcript cwd is left out (logged); an unreadable owned.json gives none.
+ */
+export function rebuildFromOwned(o: { now: Date; log: (line: string) => void; owned?: () => OwnedMap; find?: (id: string) => string | null }): ManagerRecord[] {
+  let ids: string[];
+  try {
+    ids = Object.keys((o.owned ?? readOwned)());
+  } catch (err) {
+    o.log(`rebuild: owned.json unreadable, starting with no managers: ${msg(err)}`);
+    return [];
+  }
+  const out: ManagerRecord[] = [];
+  for (const id of ids) {
+    try {
+      const path = (o.find ?? findTranscript)(id);
+      const cwd = path ? transcriptCwd(path) : null;
+      if (cwd) out.push({ ...newRecord({ id, cwd, agent: DEFAULT_AGENT }, o.now), status: "suspended", transcriptPath: path });
+      else o.log(`rebuild: manager ${id} has no transcript with a cwd; left out`);
+    } catch (err) {
+      o.log(`rebuild: manager ${id} left out: ${msg(err)}`);
+    }
+  }
+  return out;
 }

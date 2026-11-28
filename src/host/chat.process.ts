@@ -1,22 +1,21 @@
 import type { Subprocess } from "bun";
 import { mapLine, newMapState, type ToolUse, type UiEvent } from "./chat.events.ts";
+import { classifyExit, createLineSplitter, signalGroup, within, type ExitReason } from "./chat.lines.ts";
 import { parsePermissionRequest, permissionResponse, type PermissionRequest, type PermissionResult } from "./chat.permission.ts";
-import { Ring } from "./chat.ring.ts";
+import { OpenCalls, Ring } from "./chat.ring.ts";
 
-/** Stop sequence (spec §5.3): close stdin, SIGINT after this long, then SIGTERM after this long. */
+/** Stop sequence (spec §5.3): close stdin, then SIGINT, SIGTERM and SIGKILL to the child's group, each after its wait. */
 export const STOP_SIGINT_AFTER_MS = 10_000;
 export const STOP_SIGTERM_AFTER_MS = 5_000;
+export const STOP_SIGKILL_AFTER_MS = 3_000;
+/** How long the exit report waits for stdout/stderr to drain once the child is gone (a stray grandchild may hold them). */
+export const DRAIN_AFTER_EXIT_MS = 2_000;
 /** How long `interrupt()` waits for the control_response ack before falling back to SIGINT. */
 export const INTERRUPT_ACK_MS = 3_000;
 /** Characters of stderr kept for the exit report. */
 export const STDERR_TAIL_MAX = 8192;
 /** Max user message (spec §5.3). */
 export const USER_MESSAGE_MAX_BYTES = 32 * 1024;
-/** Stable stderr prefixes (spike F3d, F13). */
-export const MISSING_TRANSCRIPT_MARKER = "No conversation found with session ID:";
-export const BG_SESSION_MARKER = "running in the background (";
-
-export type ExitReason = "ok" | "missing-transcript" | "bg-session" | "crash" | "stopped" | "interrupted";
 
 /** How a chat child ended. `code` is null when a signal ended it. */
 export interface Exit {
@@ -29,6 +28,7 @@ export interface Exit {
 export interface ChatTimeouts {
   sigintAfterMs: number;
   sigtermAfterMs: number;
+  sigkillAfterMs: number;
   interruptAckMs: number;
 }
 
@@ -38,47 +38,15 @@ export interface ChatSpawnOptions {
   timeouts?: Partial<ChatTimeouts>;
 }
 
-/** Classifies an exit. Stderr markers win over our own stop, which wins over an interrupt signal. Pure. */
-export function classifyExit(code: number | null, stderrTail: string, f: { stopping: boolean; interruptSignalled: boolean }): ExitReason {
-  if (stderrTail.includes(MISSING_TRANSCRIPT_MARKER)) return "missing-transcript";
-  if (stderrTail.includes(BG_SESSION_MARKER)) return "bg-session";
-  if (f.stopping) return "stopped";
-  if (f.interruptSignalled) return "interrupted";
-  return code === 0 ? "ok" : "crash";
-}
-
-/** Splits a byte stream into non-empty lines; handles chunk splits inside lines and multi-byte characters. */
-export function createLineSplitter(onLine: (line: string) => void) {
-  const dec = new TextDecoder();
-  let buf = "";
-  let scanFrom = 0; // no newline before this offset; avoids rescanning a long partial line
-  const flush = (s: string) => s.trim() && onLine(s);
-  return {
-    push(chunk: Uint8Array) {
-      buf += dec.decode(chunk, { stream: true });
-      let i: number;
-      while ((i = buf.indexOf("\n", scanFrom)) >= 0) {
-        flush(buf.slice(0, i));
-        buf = buf.slice(i + 1);
-        scanFrom = 0;
-      }
-      scanFrom = buf.length;
-    },
-    end() {
-      flush(buf + dec.decode());
-      buf = "";
-      scanFrom = 0;
-    },
-  };
-}
-
 type Json = Record<string, any>;
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 function spawnChild(cmd: string[], opts: ChatSpawnOptions): Subprocess<"pipe", "pipe", "pipe"> {
   try {
-    return Bun.spawn(cmd, { cwd: opts.cwd, env: opts.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    // detached: its own process group, so a stop reaches the tools it started, and the host's terminal signals don't.
+    return Bun.spawn(cmd, { cwd: opts.cwd, env: opts.env, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: true });
   } catch (err) {
-    throw new Error(`chat: failed to start ${cmd[0]} in ${opts.cwd}: ${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(`chat: failed to start ${cmd[0]} in ${opts.cwd}: ${msg(err)}`);
   }
 }
 
@@ -87,7 +55,7 @@ function emit<A extends unknown[]>(cbs: Set<(...a: A) => void>, ...args: A): voi
     try {
       cb(...args);
     } catch (err) {
-      console.error(`chat: a subscriber threw: ${err instanceof Error ? err.message : String(err)}`);
+      console.error(`chat: a subscriber threw: ${msg(err)}`);
     }
   }
 }
@@ -96,8 +64,9 @@ function emit<A extends unknown[]>(cbs: Set<(...a: A) => void>, ...args: A): voi
 export class ChatProcess {
   readonly ring = new Ring();
   readonly mapState = newMapState();
-  /** Resolves once the child exited and stdout/stderr are drained. */
+  /** Resolves once the child exited and stdout/stderr are drained (or `DRAIN_AFTER_EXIT_MS` passed). */
   readonly exited: Promise<Exit>;
+  private readonly calls = new OpenCalls();
   private readonly proc: Subprocess<"pipe", "pipe", "pipe">;
   private readonly t: ChatTimeouts;
   private readonly eventCbs = new Set<(e: UiEvent) => void>();
@@ -119,12 +88,15 @@ export class ChatProcess {
   }
 
   private constructor(cmd: string[], opts: ChatSpawnOptions) {
-    this.t = { sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, interruptAckMs: INTERRUPT_ACK_MS, ...opts.timeouts };
+    this.t = {
+      sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
+      interruptAckMs: INTERRUPT_ACK_MS, ...opts.timeouts,
+    };
     const proc = (this.proc = spawnChild(cmd, opts));
     const drained = Promise.all([this.readStdout(), this.readStderr()]);
     this.exited = (async () => {
       await proc.exited;
-      await drained;
+      if ((await within(drained, DRAIN_AFTER_EXIT_MS)) === "timeout") console.error(`chat: pid ${proc.pid} exited but its output is still open; reporting the exit`);
       const sig = proc.signalCode;
       const exit: Exit = {
         code: proc.exitCode,
@@ -134,7 +106,7 @@ export class ChatProcess {
       };
       this.stdinOpen = false;
       this.pending.clear();
-      this.result = { exit, openCalls: this.ring.openToolCalls() };
+      this.result = { exit, openCalls: this.calls.list() };
       emit(this.exitCbs, exit, this.result.openCalls);
       return exit;
     })();
@@ -142,6 +114,11 @@ export class ChatProcess {
 
   get pid(): number {
     return this.proc.pid;
+  }
+
+  /** Tool calls of the current turn without a result (survives ring eviction). */
+  openToolCalls(): ToolUse[] {
+    return this.calls.list();
   }
 
   onEvent(cb: (e: UiEvent) => void): () => void {
@@ -203,34 +180,30 @@ export class ChatProcess {
     return "signal";
   }
 
-  /** Close stdin, then SIGINT after `sigintAfterMs`, then SIGTERM after `sigtermAfterMs`. Idempotent. */
+  /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait. Idempotent; always settles. */
   stop(): Promise<Exit> {
     this.stopPromise ??= (async () => {
       this.stopping = true;
       this.closeStdin();
-      if ((await this.race(null, this.t.sigintAfterMs)) === "exited") return this.exited;
-      this.proc.kill("SIGINT");
-      if ((await this.race(null, this.t.sigtermAfterMs)) === "exited") return this.exited;
-      this.proc.kill("SIGTERM");
+      const steps = [["SIGINT", this.t.sigintAfterMs], ["SIGTERM", this.t.sigtermAfterMs], ["SIGKILL", this.t.sigkillAfterMs]] as const;
+      for (const [sig, ms] of steps) {
+        if ((await this.race(null, ms)) === "exited") return this.exited;
+        signalGroup(this.proc.pid, sig);
+      }
       return this.exited;
     })();
     return this.stopPromise;
   }
 
   /** Resolves with "exited", `p`'s value, or "timeout" after `ms`, whichever is first. */
-  private async race<T>(p: Promise<T> | null, ms: number): Promise<T | "exited" | "timeout"> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<"timeout">((r) => (timer = setTimeout(() => r("timeout"), ms)));
-    const all: Promise<T | "exited" | "timeout">[] = [this.exited.then(() => "exited" as const), timeout];
-    if (p) all.unshift(p);
-    const got = await Promise.race(all);
-    clearTimeout(timer);
-    return got;
+  private race<T>(p: Promise<T> | null, ms: number): Promise<T | "exited" | "timeout"> {
+    const ended = this.exited.then(() => "exited" as const);
+    return within(p ? Promise.race([p, ended]) : ended, ms);
   }
 
-  private write(msg: Json): void {
-    if (!this.stdinOpen) throw new Error(`chat: cannot write ${msg.type} to pid ${this.proc.pid}: stdin is closed`);
-    this.proc.stdin.write(JSON.stringify(msg) + "\n");
+  private write(m: Json): void {
+    if (!this.stdinOpen) throw new Error(`chat: cannot write ${m.type} to pid ${this.proc.pid}: stdin is closed`);
+    this.proc.stdin.write(JSON.stringify(m) + "\n");
     this.proc.stdin.flush();
   }
 
@@ -265,6 +238,7 @@ export class ChatProcess {
     if (!ev) return;
     if (ev.type === "meta") this.capabilities = ev.capabilities;
     this.ring.push(ev);
+    this.calls.track(ev);
     emit(this.eventCbs, ev);
   }
 
@@ -274,7 +248,7 @@ export class ChatProcess {
         this.handle(l);
       } catch (err) {
         // A failed reply write (child gone) must not stop draining stdout; the exit report follows.
-        console.error(`chat: pid ${this.proc.pid}: handling a stdout line failed: ${err instanceof Error ? err.message : String(err)}`);
+        console.error(`chat: pid ${this.proc.pid}: handling a stdout line failed: ${msg(err)}`);
       }
     });
     for await (const chunk of this.proc.stdout) split.push(chunk);

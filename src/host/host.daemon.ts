@@ -10,18 +10,19 @@ import type { PolicySnapshot } from "../policy/policy.types.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
-import { classify, crashHistory, crashNote, ringFacts } from "./crash.recovery.ts";
-import { health, type Warning } from "./health.ts";
+import { classify, crashHistory, crashNote, HOST_RESTART_NOTE, rebuildFromOwned, ringFacts } from "./crash.recovery.ts";
+import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, readClaudeVersion, readPolicyInstalled, type HostFacts } from "./health.context.ts";
 import { pingHost } from "./host.client.ts";
-import { buildHandlers, Subscribers } from "./host.dispatch.ts";
+import { buildHandlers, guardHandlers, Subscribers } from "./host.dispatch.ts";
 import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
-import { serveHost, type HostHandlers } from "./host.socket.ts";
-import { flushState, hostLog, loadState, removePidIf, writePid } from "./host.state.ts";
+import { serveHost, type HostHandler, type HostHandlers } from "./host.socket.ts";
+import { emptyState, flushState, hostLog, loadState, loadStateOrRecover, removePidIf, writePid } from "./host.state.ts";
 import type { HostEvent, ManagerRecord, PingResult } from "./host.types.ts";
 import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
+import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
 import { runNotify, type NotifyKind } from "./notify.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 
@@ -39,6 +40,17 @@ export interface DaemonOptions {
   onShutdown?: () => void | Promise<void>;
   /** Live managers for `ping` and the default `list`; defaults to the state loaded at boot. */
   managers?: () => ManagerRecord[];
+  /** Host-level warnings for `ping`. */
+  health?: () => Warning[];
+}
+
+/** hostLog that falls back to stderr, for the shutdown path (which must finish even when the log can't be written). */
+function logAlways(line: string): void {
+  try {
+    hostLog(line);
+  } catch (err) {
+    console.error(`${line} (host.log unwritable: ${msg(err)})`);
+  }
 }
 
 export interface DaemonHandle {
@@ -58,7 +70,12 @@ export interface DaemonHandle {
 export async function runDaemon(input: DaemonOptions | (() => DaemonOptions) = {}): Promise<DaemonHandle> {
   ensureHostDir();
   const startedAt = new Date();
-  const boot = loadState();
+  let boot = emptyState();
+  try {
+    boot = loadState(); // read only: a running host may own it; the manager host moves a corrupt file aside after the probe
+  } catch (err) {
+    hostLog(`state file unreadable at start: ${msg(err)}`);
+  }
   let opts: DaemonOptions = typeof input === "function" ? {} : input;
   const managers = () => (opts.managers ?? (() => boot.managers))();
   const ping = (): PingResult => ({
@@ -67,6 +84,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions) = {
     uptimeMs: Date.now() - startedAt.getTime(),
     managers: managers().length,
     version: pkg.version,
+    health: opts.health?.() ?? [],
   });
 
   let resolveClosed!: () => void;
@@ -74,16 +92,25 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions) = {
   let stopping: Promise<void> | null = null;
   let server: ReturnType<typeof serveHost> | undefined;
 
+  /** One shutdown step: a failure is logged and the next step still runs. */
+  const step = async (what: string, fn: () => unknown) => {
+    try {
+      await fn();
+    } catch (err) {
+      logAlways(`shutdown: ${what} failed: ${msg(err)}`);
+    }
+  };
+  // The listener goes first, so no new request lands while the children stop; closed always resolves.
   const shutdown = (why: string) =>
     (stopping ??= (async () => {
-      hostLog(`stopping: ${why}`);
       try {
-        await opts.onShutdown?.();
+        logAlways(`stopping: ${why}`);
+        await step("closing the socket", () => server?.stop());
+        await step("stopping managers", () => opts.onShutdown?.());
+        await step("saving state", flushState);
+        await step("removing host.pid", () => removePidIf(process.pid));
+        logAlways("stopped");
       } finally {
-        flushState();
-        server?.stop();
-        removePidIf(process.pid);
-        hostLog("stopped");
         resolveClosed();
       }
     })());
@@ -94,8 +121,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions) = {
     rmSync(hostPidPath(), { force: true });
     if (typeof input === "function") opts = input();
     const handlers: HostHandlers = {
-      list: () => ({ managers: managers() }),
-      ...opts.handlers,
+      ...guardHandlers({ list: () => ({ managers: managers() }), ...opts.handlers }, () => stopping !== null),
       ping,
       shutdown: () => {
         // Reply first; the stop runs after the reply is written.
@@ -155,7 +181,6 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     const approvals = new Approvals({ timeoutMin: settings.approvalTimeoutMin });
     approvals.onAuditError = log;
     const subscribers = new Subscribers();
-    const notes = new Map<string, string>();
     let registry: ManagerRegistry | undefined;
 
     const notify = (kind: NotifyKind, managerId: string) => {
@@ -191,10 +216,16 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
       if (r.startsWith("restored")) log(`vault: ${r} ${id}`);
       return r;
     };
-    const claudeBin = o.registry?.claudeBin ?? [process.env.CLAUDE_MANAGER_CLAUDE_BIN || "claude"];
+    const claudeBin = o.registry?.claudeBin ?? [process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN];
+    // A broken state.json never stops the host: it is saved aside and the managers come back from owned.json.
+    const hostWarnings: Warning[] = [];
+    const loaded = o.registry?.state ? null : loadStateOrRecover(() => rebuildFromOwned({ now: new Date(), log }));
+    if (loaded?.corrupt) hostWarnings.push(stateCorruptWarning(loaded.corrupt));
     const reg = (registry = new ManagerRegistry({
-      claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"), ...o.registry,
+      claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
+      ...(loaded ? { state: loaded.state } : {}), ...o.registry,
     }));
+    if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
     // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
     const agents = o.agents ?? (() => runAgents(claudeBin).catch((err: unknown) => (log(`claude agents unavailable: ${msg(err)}`), null)));
 
@@ -203,7 +234,8 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     for (const [id, was] of reg.bootStatus) {
       if (was !== "working") continue;
       const reason = classify(null, { turnRunning: true, openCalls: [], pendingApprovals: 0 });
-      reg.recordExit(id, { exit: { code: null, signal: null, at, reason, detail: "the host stopped while it was working" }, status: "suspended" });
+      const exit = { code: null, signal: null, at, reason, detail: "the host stopped while it was working" };
+      reg.recordExit(id, { exit, status: "suspended", note: HOST_RESTART_NOTE });
     }
 
     // No automatic mid-turn resume in v0.6.0 (v0.6.1); an idle crash resumes on the next send.
@@ -211,18 +243,20 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
       vaultCopy(m.id);
       const base = m.exit;
       if (!base || base.reason === "owner" || base.reason === "reaped") return;
-      let reason = classify(exit, { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, ...ringFacts(info.ring.snapshot()) });
+      const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent };
+      let reason = classify(exit, { ...facts, ...ringFacts(info.ring.snapshot()) });
       if (reason === "owner") return void reg.recordExit(m.id, { exit: { ...base, reason }, status: "suspended" });
-      if (reason === "bg-session") return;
+      if (reason === "bg-session") return void subscribers.emit({ type: "health", managerId: m.id, health: healthOf(m) });
       let restarts = m.restarts;
+      let note: string | undefined;
       if (reason === "crash" || reason === "crash-unsafe") {
         const h = crashHistory(m.restarts, Date.now(), settings);
         restarts = h.restarts;
         if (h.loop) reason = "crash-loop";
-        notes.set(m.id, crashNote(info.ring));
+        note = crashNote(info.ring, info.openCalls);
       }
       const idle = reason === "crash" && !info.turnOpen;
-      const rec = reg.recordExit(m.id, { exit: { ...base, reason }, restarts, status: idle ? "suspended" : "exited" });
+      const rec = reg.recordExit(m.id, { exit: { ...base, reason }, restarts, status: idle ? "suspended" : "exited", note });
       subscribers.emit({ type: "health", managerId: m.id, health: healthOf(rec) });
       notify(reason === "crash-loop" ? "crash_loop" : "crash", m.id);
     });
@@ -236,11 +270,17 @@ export function startManagerHost(o: ManagerHostOptions = {}): Promise<DaemonHand
     ];
     const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
     const dispatch = buildHandlers({
-      registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => notes.get(id) ?? null, agents,
+      registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
     });
+    const dismiss: HostHandler<"health.dismiss"> = (args) => {
+      const i = hostWarnings.findIndex((w) => w.code === args.code);
+      if (i >= 0) hostWarnings.splice(i, 1);
+      return { dismissed: i >= 0 };
+    };
     return {
-      handlers: { ...dispatch, ...policy },
+      handlers: { ...dispatch, ...policy, "health.dismiss": dismiss },
       managers: () => reg.list(),
+      health: () => hostWarnings,
       onShutdown: async () => {
         for (const t of timers) clearInterval(t);
         approvals.dispose();

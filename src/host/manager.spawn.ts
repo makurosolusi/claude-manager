@@ -5,11 +5,17 @@ import { findTranscript } from "../managers/transcript.read.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
 import { chatArgv } from "./chat.argv.ts";
 import type { UiEvent } from "./chat.events.ts";
-import type { Exit } from "./chat.process.ts";
+import { USER_MESSAGE_MAX_BYTES, type Exit } from "./chat.process.ts";
 import { HOST_SESSION_ENV } from "./host.owned.ts";
 import { ensureHostDir, hostDir } from "./host.paths.ts";
 import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
+import type { LiveChild } from "./manager.types.ts";
 import { projectKeyOf } from "./pins.ts";
+
+/** Main agent of a new manager. */
+export const DEFAULT_AGENT = "manager";
+/** The `claude` binary when `CLAUDE_MANAGER_CLAUDE_BIN` is unset. */
+export const DEFAULT_CLAUDE_BIN = "claude";
 
 /** Per-manager MCP config (dir 0700, file 0600). */
 export const mcpConfigPath = (id: string) => join(hostDir(), "mcp", `${id}.json`);
@@ -40,6 +46,29 @@ export function adoptTranscript(rec: ManagerRecord, find: (sessionId: string) =>
   if (rec.transcriptPath !== null) return false;
   rec.transcriptPath = find(rec.id);
   return rec.transcriptPath !== null;
+}
+
+const AGENT_TOOLS = new Set(["Agent", "Task"]);
+
+/** Updates the record and the live child for one UI event. True when the record gained its transcript path (persist). */
+export function applyEvent(
+  rec: ManagerRecord, live: LiveChild, e: UiEvent, now: Date, o: { log: (line: string) => void; find?: (id: string) => string | null },
+): boolean {
+  rec.lastEventAt = now.toISOString();
+  // ponytail: a background worker counts as active only while it emits; a silent long worker can be reaped after the idle window.
+  live.activeAt = now.getTime();
+  if (e.type === "message") for (const t of e.toolUses) if (AGENT_TOOLS.has(t.name)) live.agents.add(t.id);
+  if (e.type === "tool_result") live.agents.delete(e.toolUseId);
+  if (e.type === "lifecycle" && e.state === "started") live.turnOpen = true;
+  if (e.type === "turn_end") live.turnOpen = false;
+  if (e.type === "meta" && e.sessionId && e.sessionId !== rec.id) o.log(`manager ${rec.id}: claude runs session ${e.sessionId} instead`);
+  return (e.type === "meta" || e.type === "turn_end") && adoptTranscript(rec, o.find);
+}
+
+/** 400 over the chat child's message limit, checked before anything is spawned. */
+export function checkMessage(text: string, what: string): void {
+  const bytes = Buffer.byteLength(text);
+  if (bytes > USER_MESSAGE_MAX_BYTES) throw new CliError(`${what} is ${bytes} bytes; the limit is ${USER_MESSAGE_MAX_BYTES}`);
 }
 
 const DETAIL_MAX = 200;
