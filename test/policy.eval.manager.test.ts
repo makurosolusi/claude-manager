@@ -57,11 +57,11 @@ describe("what lifts a worker's Ask", () => {
     expect(worker(snap(), "ls | wc -l", BYPASS)).toMatchObject({ decision: "deny", rule: "to-manager:role:coder.shell" });
     expect(main(snap(), "git push", BYPASS)).toMatchObject({ decision: "allow", rule: "bypass" });
   });
-  test("an owner overlay on the worker's row lifts it (the owner's own choice); an owner order lifts main, not a worker", () => {
+  test("an owner overlay on the worker's row lifts it (the owner's own choice); an owner order lifts main and its session's workers", () => {
     overlay("shell", "owner");
     expect(worker(snap(), "ls | wc -l")).toMatchObject({ decision: "allow", rule: "overlay:o1" });
     write(orderPath(SID)!, JSON.stringify({ caps: ["push"], at: new Date().toISOString(), until: later(30), source: "host" }));
-    expect(worker(snap(), "git push")).toMatchObject({ decision: "deny", rule: "to-manager:role:coder.push" });
+    expect(worker(snap(), "git push")).toMatchObject({ decision: "allow", rule: "order-worker:push" });
     expect(main(snap(), "git push")).toMatchObject({ decision: "allow", rule: "owner-order" });
   });
   test("a manager grant for the worker's row in delegation scope lifts it; outside the scope it does not", () => {

@@ -67,7 +67,7 @@ claude-manager orders              # active owner orders (add --json for machine
 claude-manager orders clear        # revoke every order now
 ```
 
-An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. For 60 minutes it lifts push or control for that main or manager session; its workers still go through their manager. Workers can't run `orders` at all. See [Owner orders](policy.md#owner-orders).
+An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. For 60 minutes it lifts push or control for that main or manager session and the workers it sends in that session. Workers can't run `orders` at all. See [Owner orders](policy.md#owner-orders).
 
 ## Policy flags, sleep and decisions
 

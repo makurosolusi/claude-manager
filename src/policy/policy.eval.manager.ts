@@ -5,6 +5,8 @@ import type { Capability, PolicyResult, PolicySnapshot } from "./policy.types.ts
 
 /** Rule name for a worker read/edit outside the project. */
 export const OUTSIDE_RULE = "outside-project";
+/** Rule prefix for a worker call the owner's order in its session allowed (`order-worker:<cap>`). */
+export const ORDER_WORKER_PREFIX = "order-worker:";
 
 /** A worker's Ask as a deny that sends it to its manager: a hook "ask" would prompt the owner and skip the manager. */
 export function toManager(row: string, cap: Capability, rule: string, snap: PolicySnapshot): PolicyResult {
