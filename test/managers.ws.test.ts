@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { Server, ServerWebSocket } from "bun";
 import { readFileSync, writeFileSync } from "node:fs";
-import { managersTick } from "../src/commands/dashboard.managers.tick.ts";
+import { managersTick, resetStoppedNote } from "../src/commands/dashboard.managers.tick.ts";
 import { HostDownError, type hostSubscribe } from "../src/host/host.client.ts";
 import type { Warning } from "../src/host/health.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
@@ -234,6 +234,7 @@ describe("managers WebSocket", () => {
 
 describe("managersTick (ensureHost gating)", () => {
   const db = null as unknown as Database; // test-only: the watcher stub never touches it
+  afterEach(resetStoppedNote); // don't leave the once-per-stop note set for later files
   const deps = (managers: number, ensure: () => Promise<{ started: boolean; pid: number }>, queued = false) => {
     const seen = { ensure: 0, watcher: 0 };
     return {

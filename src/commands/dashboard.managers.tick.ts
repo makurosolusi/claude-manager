@@ -24,6 +24,11 @@ const DEFAULTS: ManagersTickDeps = {
 /** The "stopped by owner" info line is logged once per stop, not every tick. */
 let noted = false;
 
+/** Forgets the "stopped by owner" note so the next stopped tick logs again (tests share one process across files). */
+export function resetStoppedNote(): void {
+  noted = false;
+}
+
 /**
  * Sync-loop step for managers (PLAN/10 §4.1): keeps the host running, then runs the policy watcher through it. Only when
  * the host is in use (managers in its state, or brain checkpoints queued by hooks): a user who never touches managers,
