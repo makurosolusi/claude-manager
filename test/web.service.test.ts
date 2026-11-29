@@ -19,10 +19,9 @@ describe("state to copy and buttons", () => {
   test("not installed: one primary install button", () => {
     expect(serviceView({ ...base, installed: false, running: false }, false).buttons).toEqual(["install"]);
   });
-  test("running: restart then stop, with since when known", () => {
+  test("running: restart then stop", () => {
     expect(serviceView(base, false).buttons).toEqual(["restart", "uninstall"]);
     expect(serviceView(base, false).text).toBe("Running");
-    expect(serviceView({ ...base, since: "2026-11-29T10:00:00Z" }, false).text).toStartWith("Running · since ");
   });
   test("installed but stopped: amber with Restart only", () => {
     const v = serviceView({ ...base, running: false }, false);

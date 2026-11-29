@@ -2,10 +2,10 @@ import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
 import type { ToneKey } from "./color.tokens.ts";
 
-/** Answer of every `/api/service` call. `since` is an optional ISO start time. */
+/** Answer of every `/api/service` call. */
 export interface ServiceStatus {
   supported: boolean; platform: string; installed: boolean; running: boolean;
-  pid?: number; logPath: string; unitPath?: string; tccBlocked?: boolean; message?: string; since?: string;
+  pid?: number; logPath: string; unitPath?: string; tccBlocked?: boolean; message?: string;
 }
 export type ServiceAction = "install" | "uninstall" | "restart";
 
@@ -35,7 +35,7 @@ export function serviceView(s: ServiceStatus, readOnly: boolean): ServiceView {
   const pick = <T,>(b: T[]) => (readOnly ? [] : b);
   if (!s.installed) return { text: "Not running in the background.", tone: "neutral", buttons: pick(["install" as const]), details: false, notice };
   if (!s.running) return { text: "Installed, but not running.", tone: "warning", buttons: pick(["restart" as const]), details: true, notice };
-  return { text: s.since ? `Running · since ${new Date(s.since).toLocaleString()}` : "Running", tone: "success", buttons: pick(["restart" as const, "uninstall" as const]), details: true, notice };
+  return { text: "Running", tone: "success", buttons: pick(["restart" as const, "uninstall" as const]), details: true, notice };
 }
 
 /** Button label per action; the stop button keeps the plain-language wording from the spec. */
