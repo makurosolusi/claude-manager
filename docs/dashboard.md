@@ -55,14 +55,16 @@ Page state lives in the URL hash, so a reload or a shared link keeps the same vi
 | Overview, dark | Overview, light |
 |---|---|
 | ![Overview page in dark theme](../README_ASSETS/overview-dark.png) | ![Overview page in light theme](../README_ASSETS/overview-light.png) |
-| **Sessions, dark** | **Sessions with the Role filter open** |
-| ![Sessions page in dark theme](../README_ASSETS/sessions-dark.png) | ![Sessions page with the Role facet open](../README_ASSETS/sessions-filter.png) |
-| **Roles, grouped by role** | **Live** |
-| ![Roles page grouped by role, with rerouted requests](../README_ASSETS/roles.png) | ![Live page showing context use per session](../README_ASSETS/live.png) |
-| **Session detail** | **Sessions, mobile** |
-| ![Session detail page in dark theme](../README_ASSETS/session-detail.png) | ![Sessions page on a phone-sized screen](../README_ASSETS/sessions-mobile.png) |
-| **Agents, hierarchy and agent list** | |
-| ![Agents page with the tier hierarchy and agent list](../README_ASSETS/agents.png) | |
+| **Managers** | **Manager detail** |
+| ![Managers page with a Needs attention summary and a status per manager](../README_ASSETS/managers.png) | ![Manager detail with chat and Workers, Rules, Decisions and Brain tabs](../README_ASSETS/manager-detail.png) |
+| **Permission policy** | **Brain, Global and This project** |
+| ![Permission policy page with the per-role matrix](../README_ASSETS/policy.png) | ![Brain page with Global and This project tabs and a context budget](../README_ASSETS/brain.png) |
+| **Agents, hierarchy and agent list** | **Sessions, dark** |
+| ![Agents page with the tier hierarchy and agent list](../README_ASSETS/agents.png) | ![Sessions page in dark theme](../README_ASSETS/sessions-dark.png) |
+| **Session detail** | **Roles, grouped by role** |
+| ![Session detail page in dark theme](../README_ASSETS/session-detail.png) | ![Roles page grouped by role, with rerouted requests](../README_ASSETS/roles.png) |
+| **Command palette (⌘K)** | **Mobile drawer** |
+| ![Command palette opened with the keyboard shortcut](../README_ASSETS/palette.png) | ![Mobile navigation drawer on a phone-sized screen](../README_ASSETS/mobile-drawer.png) |
 
 The screenshots use generated demo data.
 

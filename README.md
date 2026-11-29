@@ -23,8 +23,11 @@ Without a split, every task in a Claude Code session runs on the same expensive 
 - **One-command model changes.** `tier set` changes the model ID behind a tier and re-applies every install.
 - **Safe install and uninstall.** `install --dry-run` previews changes. Files that claude-manager did not create are not overwritten without `--force`, and forced overwrites are backed up. `uninstall` reverts exactly what `install` wrote.
 - **Permission policy.** Presets (Strict, Balanced, Autonomous) decide per role what workers may do without asking. Push, publish, deploy and recursive delete ask you, and secrets are always denied. Those owner checks read the command text, so unusual shell forms may slip past; Balanced (recommended) keeps shell on ask, Autonomous does not. It works through a hook in the same binary, and `uninstall` restores `settings.json` byte for byte when it is unchanged since install.
+- **Chain of command.** Worker, manager, owner. Managers grant permissions within a delegated scope, with a reason and a risk check, and every decision goes to a log. An order you type in chat lasts until that session ends and covers its workers. Sleep mode (managers only by default) and service mode (`service install`) keep things running while you are away.
+- **Stalled-worker detection.** Hooks record a heartbeat per worker, and `workers status`, `mcp__cm__status` and dashboard badges show who is stalled. Managers get context nudges at 60, 75 and 90%, and a self-work meter flags a manager that does the work itself.
+- **Global memory.** Notes that apply to every project, kept next to each project's brain. Start-of-session notes fit a context budget, and your global notes stay owner-only. Manage them with `claude-manager brain` or the dashboard.
 - **Local analytics.** `sync` imports Claude Code transcripts into a local SQLite database. `stats` prints tokens and estimated cost by model, role, project or day.
-- **Local dashboard.** A web UI over the same data, with an Agents page to manage roles and tier models. `--read-only` disables writes.
+- **Local dashboard.** A web UI over the same data, with a grouped sidebar, a ⌘K palette, a phone drawer, a Managers page and an Agents page to manage roles and tier models. `--read-only` disables writes. See the [gallery](#dashboard-gallery).
 - **No network calls for analytics.** `sync`, `stats` and the dashboard do not contact the internet. The dashboard listens on loopback by default; `--host` and device pairing open it to a LAN. Elsewhere, the Claude page can run `claude plugin` install and update, and the host makes haiku brain calls when enabled.
 - **Single binary.** `update` downloads the latest release, checks its SHA256 checksum, and replaces the binary.
 
@@ -87,6 +90,8 @@ claude-manager -v        # prints the version
 claude-manager doctor    # checks the claude CLI, installs and settings.json
 ```
 
+`doctor` prints one `Fix:` line per problem, and warns (never fails) when claude-manager is not on `PATH` for agents.
+
 ## Quick start
 
 1. Install the binary (see [Install](#install)) and run `claude-manager -v`.
@@ -102,16 +107,27 @@ claude-manager doctor    # checks the claude CLI, installs and settings.json
 | Group | Commands |
 |---|---|
 | Setup | `install`, `uninstall`, `roles`, `tier` |
-| Permissions | `policy`, `orders`, `sleep`, `decisions` |
-| Managers | `run`, `attach`, `workers`, `workers status`, `host`, `budget`, `devices` |
+| Permissions | `policy` (`set-flag`), `orders`, `sleep`, `decisions` |
+| Managers | `run`, `attach`, `workers`, `workers status`, `brain`, `host`, `budget`, `devices` |
 | Analytics | `dashboard`, `service`, `stats`, `sync`, `sessions`, `projects` |
 | Maintenance | `doctor`, `update` |
+
+## Dashboard gallery
+
+| | |
+|---|---|
+| ![Managers page with a Needs attention summary and a status per manager](README_ASSETS/managers.png) | ![Manager detail with chat and Workers, Rules, Decisions and Brain tabs](README_ASSETS/manager-detail.png) |
+| ![Permission policy page with the per-role matrix](README_ASSETS/policy.png) | ![Brain page with Global and This project tabs and a context budget](README_ASSETS/brain.png) |
+| ![Command palette opened with the keyboard shortcut](README_ASSETS/palette.png) | ![Mobile navigation drawer on a phone-sized screen](README_ASSETS/mobile-drawer.png) |
+
+More views are in [docs/dashboard.md](docs/dashboard.md#screenshots). The screenshots use generated demo data.
 
 ## Security model
 
 - The dashboard binds to loopback by default. LAN access is opt-in (`--host`) and needs device pairing; there is no built-in TLS.
 - Dashboard writes need a per-process token and a same-origin request. `--read-only` turns all writes off.
-- The permission matrix is the only source of truth: 12 capabilities per role, and a Block you set is never lifted. Workers answer to their manager and never prompt you; only the manager's session reaches you. See [Permission policy](docs/policy.md).
+- The permission matrix is the only source of truth: 12 capabilities per role, and a Block you set is never lifted. Workers answer to their manager and never prompt you; only the manager's session reaches you. A worker's Ask becomes a deny that tells it to report to its manager; `claude-manager policy set-flag workers-ask-manager off` sends them to you instead. Every manager grant and decision is logged (`claude-manager decisions list`). See [Permission policy](docs/policy.md).
+- Global memory notes you write are owner-only: managers cannot change or remove notes you wrote, or pin any.
 - Push, delete, secrets and host-control checks read the command text. They are heuristics, so unusual shell forms can slip past.
 - The permission hook fails open: if it fails, Claude Code's normal prompts apply.
 - Secret values are masked on the server and never sent to the browser. There is no reveal.
