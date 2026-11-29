@@ -42,15 +42,20 @@ claude-manager budget add                               # +$5 on today's limit, 
 
 The `smart.*`, host and dashboard settings are listed in [configuration.md](configuration.md).
 
-## Permission triage
+## Workers, grants and decisions
 
-A haiku pre-screen of the manager's own permission prompts (about $0.00025 per prompt, `smart.triage.dailyCap` 200 per day). It **starts in shadow mode**: it only shows "Triage: looks safe/ask" on the card. You can switch to `auto` after 50+ decisions with 95%+ agreement with you. Auto only allows reads, project edits, tests and simple shell. It never allows owner-only actions, secrets, cells you set to `ask`, web, mcp, agents or git, and never acts while you are asleep. Everything else goes to you. It never pre-screens worker prompts or over-long or masked input, and auto mode re-checks its proof itself, so editing the config cannot switch it on. Shadow stats reset when the host restarts, and after a restart `auto` acts as shadow until 50 new answered decisions rebuild its proof (the host log notes this once a day). Triage spend is not counted in the budget (about $0.05/day at the cap).
+Workers answer to their manager, and only the manager answers to you. A worker's permission Ask becomes a deny that tells it to report to its manager; its prompts never reach you. Every agent is told at start who it is, who its manager is and where to report.
+
+- **Grants.** The manager calls `grant_worker` to give a worker a capability inside the delegation scope you set on the Policy page ("What managers may grant"). A reason and a risk check are required. A manager can't grant to itself.
+- **Decisions.** `grant_worker` and `record_decision` write to the append-only log that `claude-manager decisions list` and the Policy page's **Manager decisions** card show. Workers can't write to it.
+- **Quick checks.** The manager has Bash and does quick checks itself instead of delegating them. Workers keep their reports to about 15 lines and don't use inline heredocs.
+- **Switch.** `claude-manager policy set-flag workers-ask-manager off` sends worker asks to you again.
 
 ```bash
-claude-manager triage                   # mode, daily cap and shadow stats
-claude-manager triage mode auto --yes   # refused until the shadow stats qualify
-claude-manager triage mode off          # or shadow
+claude-manager decisions list --project   # this project's decisions, newest first
 ```
+
+Details are in [policy.md](policy.md).
 
 ## Terminal mode
 
@@ -89,7 +94,7 @@ After a mid-turn crash, a pinned manager resumes on its own after 10 s, then 60 
 
 ## Controlling workers
 
-The manager can stop and message its workers (`TaskStop`, `SendMessage` and the `list_workers` tool). Pause means stop and note it, resume means SendMessage, and it never stops a worker that is running git. Workers can never stop, pause or message other agents or the manager (policy floor `worker:agent-control`, not overridable).
+The manager can stop and message its workers (`TaskStop`, `SendMessage` and the `list_workers` tool). Pause means stop and note it, resume means SendMessage, and it never stops a worker that is running git. Workers can never stop, pause or message other agents or the manager (not overridable).
 
 ```bash
 claude-manager workers [<manager>] [--json]                  # list workers

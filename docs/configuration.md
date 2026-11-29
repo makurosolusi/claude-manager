@@ -29,8 +29,6 @@
 | `smart.budget.weeklyUsd` | none | Optional limit over the 7 local days ending today. |
 | `smart.budget.perManager` | none | Per-manager `dailyUsd` / `weeklyUsd`. |
 | `smart.budgetOverride` | `{ date: "", extraUsd: 0 }` | The "+$5 today" stack: local date and extra USD. Set by the button or `budget add`; resets at midnight. |
-| `smart.triage.mode` | `shadow` | `off`, `shadow` or `auto`. |
-| `smart.triage.dailyCap` | `200` | Triage calls per day (1-2000). |
 | `hostMaxManagers` | `4` | Managers the host runs at once (1-16). |
 | `hostIdleSuspendMin` | `30` | Minutes idle before a manager is suspended. |
 | `approvalTimeoutMin` | `60` | Minutes an approval waits before it is denied. `0` waits forever. |

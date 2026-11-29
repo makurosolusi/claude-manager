@@ -29,7 +29,7 @@ claude-manager update --check         # is a newer release available?
 claude-manager update                 # download, verify SHA256, replace the binary
 ```
 
-`update` verifies the SHA256 checksum, then refreshes the live copy. Run `claude-manager doctor` afterwards. If it reports a hook that points elsewhere, run `claude-manager install` once.
+`update` verifies the SHA256 checksum, then refreshes the live copy. `install` and `update` promote the binary, recompile the policy snapshot and restart the host and an installed [service](service.md). Both refuse while sleep mode is on. Run `claude-manager doctor` afterwards; it flags a hook that points elsewhere and a snapshot compiled by another version. Run `claude-manager install` once to fix either.
 
 The Windows binary has no self-update. Download the new `.exe` from the Releases page.
 

@@ -8,14 +8,13 @@ This standard describes what `src/web` does today and what reviewers enforce. Wh
 
 | Source | URL | Used for | Checked |
 |---|---|---|---|
-| Nielsen, 10 usability heuristics | https://www.nngroup.com/articles/ten-usability-heuristics/ | principles, feedback, error handling | not fetched (see note) |
-| WCAG 2.2 (Level AA) | https://www.w3.org/TR/WCAG22/ | accessibility | not fetched (see note) |
-| GOV.UK Design System, styles and components | https://design-system.service.gov.uk/ | writing, error messages, patterns | not fetched (see note) |
-| GOV.UK, writing for GOV.UK | https://www.gov.uk/guidance/content-design/writing-for-gov-uk | plain language | not fetched (see note) |
-| Material Design 3 | https://m3.material.io/ | touch targets, snackbar and undo, states | not fetched (see note) |
-| Apple Human Interface Guidelines | https://developer.apple.com/design/human-interface-guidelines/ | destructive actions, hit targets | not fetched (see note) |
+| Nielsen, 10 usability heuristics | https://www.nngroup.com/articles/ten-usability-heuristics/ | principles, feedback, error handling | 2026-11-29 |
+| WCAG 2.2 (Level AA) | https://www.w3.org/TR/WCAG22/ | accessibility | 2026-11-29 |
+| GOV.UK Design System, styles and components | https://design-system.service.gov.uk/ | writing, error messages, patterns | 2026-11-29 |
+| GOV.UK, writing for GOV.UK | https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/tone-of-voice/ | plain language | 2026-11-29 |
+| Material Design 3 | https://m3.material.io/ | touch targets, snackbar and undo, states | 2026-11-29 |
+| Apple Human Interface Guidelines | https://developer.apple.com/design/human-interface-guidelines/ | destructive actions, hit targets | 2026-11-29 |
 
-Note: written 2026-11-29 without web access. The URLs are the published canonical addresses from memory and were not opened. Open each one and fill in the Checked column before relying on the exact wording.
 
 ## 1. Principles
 

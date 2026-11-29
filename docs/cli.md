@@ -24,9 +24,9 @@ claude-manager uninstall                      # revert what install wrote (user 
 
 `tier set` needs a full model id, because Claude Code requires one in `ANTHROPIC_DEFAULT_*_MODEL`. It refuses aliases (`opus`, `sonnet`, `haiku`, `fable`, `best`, `opusplan`, `default`, `inherit`) and ids longer than 128 characters. The change applies to new Claude Code sessions. Running sessions reload settings and may switch on their next request, so restart them to be sure.
 
-`roles edit <name>` takes `--description`, `--tier`, `--pin <model>`, `--default`, `--tools <A,B|all>`, `--prompt-file <path>`, `--enable` and `--disable`. `--tier`, `--pin` and `--default` are mutually exclusive, and so are `--enable` and `--disable`. Preset roles only accept the model flags (`--tier`, `--pin`, `--default`) and `--enable`/`--disable`; their description, tools and prompt are fixed.
+`roles edit <name>` takes `--description`, `--tier`, `--pin <model>`, `--default`, `--tools <A,B|all>`, `--disallowed-tools <A,B|none>`, `--color <name>`, `--prompt-file <path>`, `--reset [all|field,...]`, `--enable` and `--disable`. `--tier`, `--pin` and `--default` are mutually exclusive, and so are `--enable` and `--disable`. Every value on a preset role is an overridable default: `--reset` puts one field (or `all`) back.
 
-`install` and `uninstall` accept `--dry-run` to show changes without writing. `uninstall --scope project` reverts the project install. Files you edited after installing are kept and reported.
+`install` and `uninstall` accept `--dry-run` to show changes without writing. `uninstall --scope project` reverts the project install. Files you edited after installing are kept and reported. `install` and `update` promote the binary, recompile the policy snapshot and restart the host and an installed service; both refuse while sleep mode is on.
 
 ## Analytics
 
@@ -67,7 +67,31 @@ claude-manager orders              # active owner orders (add --json for machine
 claude-manager orders clear        # revoke every order now
 ```
 
-An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. For 60 minutes that session's workers may run the matching owner-only action (push, tags, release, publish, deploy, merge) without asking. Workers can't run `orders` at all. `orders sync` re-applies the policy so settings match the active orders; the prompt hook runs it, so you rarely need to. See [Owner orders](policy.md#owner-orders).
+An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. For 60 minutes it lifts push or control for that main or manager session; its workers still go through their manager. Workers can't run `orders` at all. See [Owner orders](policy.md#owner-orders).
+
+## Policy flags, sleep and decisions
+
+```bash
+claude-manager policy set-flag workers-ask-manager on|off   # a worker's Ask goes to its manager (default on) or to you
+claude-manager policy set-flag main-uses-agent-row on|off   # `claude --agent manager` reads the manager row (default on)
+claude-manager sleep on --until 07:00 --yes                 # managers the host starts
+claude-manager sleep on --all --yes                         # every Claude Code session on this machine
+claude-manager sleep status | report [--last] | off
+claude-manager decisions list [--project] [--decision <d>] [--limit 20]
+claude-manager decisions add --worker <row> --decision <d> --reason "..." --risk <level> \
+  --reversible yes|no --outside-project yes|no --secrets yes|no
+```
+
+`decisions` is the append-only log of manager decisions on worker permission needs. A worker can't run `decisions add`. See [policy.md](policy.md).
+
+## Service
+
+```bash
+claude-manager service install | status | start | stop | restart | uninstall
+claude-manager service logs [-n 50] [-f]
+```
+
+Runs the dashboard under launchd or systemd. See [service.md](service.md).
 
 ## Maintenance
 
@@ -78,4 +102,4 @@ claude-manager update                 # download, verify SHA256, replace the bin
 claude-manager help stats             # show the options for one command
 ```
 
-`claude-manager <command> --help` shows the same options.
+`claude-manager <command> --help` shows the same options. `doctor` flags a policy snapshot compiled by another version; run `claude-manager install` to recompile it.
