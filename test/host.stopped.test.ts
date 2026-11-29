@@ -1,9 +1,9 @@
 import type { Database } from "bun:sqlite";
-import { describe, expect, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { managersTick } from "../src/commands/dashboard.managers.tick.ts";
+import { managersTick, resetStoppedNote } from "../src/commands/dashboard.managers.tick.ts";
 import { hostCommand } from "../src/commands/host.command.ts";
 import { HostDownError } from "../src/host/host.client.ts";
 import { clearStoppedByOwner, ensureHost, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
@@ -20,6 +20,7 @@ const noop = () => {};
 const db = null as unknown as Database; // test-only: the watcher stub never touches it
 
 describe("host stop marker", () => {
+  beforeEach(resetStoppedNote); // the once-per-stop note is module state; another file's tick may have set it
   test("`host stop` writes stopped-by-owner (0600, ISO time) even before the shutdown ask", async () => {
     const log = spyOn(console, "log").mockImplementation(noop);
     expect(await hostCommand.run(["stop"])).toBe(0); // no host running here
