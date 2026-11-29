@@ -15,3 +15,6 @@ export function sinceFor(range: Range, now = Date.now()): string {
   const hours = RANGES[range];
   return new Date(hours === null ? 0 : now - hours * HOUR_MS).toISOString();
 }
+
+/** URL value for a range; the default is omitted so clean URLs stay clean. */
+export const rangeParam = (r: Range): Range | undefined => (r === DEFAULT_RANGE ? undefined : r);

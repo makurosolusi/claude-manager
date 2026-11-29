@@ -5,7 +5,7 @@ import {
   Gauge, Gem, GitBranch, Globe, Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
   MessageSquare, MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, RotateCcw, Rows3, Rows4, Scissors,
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
-  Laptop, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
+  Laptop, Menu, PanelLeftClose, PanelLeftOpen, Server, ServerOff, Shield, Smartphone, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
 } from "lucide-react";
 import type { ModelFamily, TierKey } from "./model.tier.ts";
 
@@ -31,7 +31,9 @@ export const STOP_ICON: Record<string, LucideIcon> = {
 };
 
 /** Navigation icons. */
-export const NAV_ICON = { overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive };
+export const NAV_ICON = { overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive };
+/** Icons for the app shell (sidebar, drawer, top bar). */
+export const SHELL_ICON = { menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, host: Server, hostDown: ServerOff, devices: Smartphone };
 /** Icon per Claude Code config source (settings scopes, plugins, ancestor CLAUDE.md, claude-manager's own entries). */
 export const SCOPE_ICON: Record<string, LucideIcon> = {
   managed: Lock, user: UserRound, project: FolderGit2, local: Laptop, plugin: Plug, ancestor: FolderOpen, "claude-manager": Workflow,

@@ -141,7 +141,7 @@ describe("keyboard and view-only state", () => {
 
 describe("mode switch", () => {
   const header = (mode: ManagerRecord["mode"], over: object = {}) => renderToStaticMarkup(createElement(SessionHeader, {
-    manager: rec({ mode }), costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onCheckpoint: noop, onMode: noop, ...over,
+    manager: rec({ mode }), costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onResume: noop, onRename: noop, onForget: noop, onMode: noop, ...over,
   }));
 
   test("the menu offers the other mode, enabled, with a confirm that explains the restart", () => {

@@ -22,7 +22,7 @@ const mergeItems = (have: readonly UiMessage[], page: readonly UiMessage[]) => {
   return [...have, ...page.filter((m) => !ids.has(m.id))];
 };
 
-/** A session the host doesn't own: its transcript, re-read every few seconds, and **Continue here** (a CLI hint when read-only). */
+/** A session the host doesn't own: its transcript, re-read every few seconds, and **Continue in dashboard** / **Copy to a new manager** (a CLI hint when read-only). */
 export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boolean }) {
   const [items, setItems] = useState<UiMessage[]>([]);
   const [before, setBefore] = useState<number | null | undefined>(undefined);
@@ -82,7 +82,10 @@ export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boo
           {readOnly ? (
             <p className="text-sm text-muted-foreground">Read-only dashboard. Continue from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
           ) : (
-            <Button disabled={busy} onClick={() => void cont.run(target)} className="max-sm:min-h-11 sm:w-fit">{busy ? "Working…" : continueOf(target).label}</Button>
+            <>
+              <Button disabled={busy} onClick={() => void cont.run(target)} className="max-sm:min-h-11 sm:w-fit">{busy ? "Working…" : continueOf(target).label}</Button>
+              <p className="text-xs text-muted-foreground">{continueOf(target).help}</p>
+            </>
           )}
         </div>
       </div>

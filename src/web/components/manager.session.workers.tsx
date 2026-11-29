@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
 import { Bot, Brain, X } from "lucide-react";
+import type { ManagerRecord } from "../../host/host.types.ts";
+import { DecisionsPanel } from "@/components/manager.decisions.panel.tsx";
+import { RulesPanel } from "@/components/manager.rules.panel.tsx";
 import { BrainPanel, type BrainPanelProps } from "@/components/manager.session.brain.tsx";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import type { WorkerView } from "../../host/workers.types.ts";
@@ -24,6 +27,8 @@ interface Props {
   onWorkers?: (list: WorkerView[]) => void;
   tools: Record<string, ToolCall>;
   brain: BrainPanelProps;
+  /** Whose rules and decisions the Rules and Decisions tabs show. */
+  manager: Pick<ManagerRecord, "id" | "agent">;
 }
 
 /** Worker activity grouped per Agent/Task call: name, what it was asked, event count, and whether it has returned. */
@@ -53,8 +58,8 @@ export function WorkersList({ workers, tools }: Pick<Props, "workers" | "tools">
   );
 }
 
-type Tab = "workers" | "brain";
-const TABS: [Tab, string][] = [["workers", "Workers"], ["brain", "Brain"]];
+type Tab = "workers" | "rules" | "decisions" | "brain";
+const TABS: [Tab, string][] = [["workers", "Workers"], ["rules", "Rules"], ["decisions", "Decisions"], ["brain", "Brain"]];
 
 function RailTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
   return (
@@ -79,13 +84,22 @@ function RailTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
 const WorkersTab = ({ workers, workerViews, onWorkers, tools, brain }: Props) =>
   workerViews ? <LiveWorkers managerId={brain.managerId} workers={workerViews} readOnly={brain.readOnly} onWorkers={onWorkers} /> : <WorkersList workers={workers} tools={tools} />;
 
-const RailPanel = (p: Props & { tab: Tab }) => <div role="tabpanel">{p.tab === "workers" ? <WorkersTab {...p} /> : <BrainPanel {...p.brain} />}</div>;
+function RailPanel(p: Props & { tab: Tab }) {
+  return (
+    <div role="tabpanel">
+      {p.tab === "workers" && <WorkersTab {...p} />}
+      {p.tab === "rules" && <RulesPanel manager={p.manager} />}
+      {p.tab === "decisions" && <DecisionsPanel managerId={p.manager.id} />}
+      {p.tab === "brain" && <BrainPanel {...p.brain} />}
+    </div>
+  );
+}
 
-/** Right rail at ≥1024px: tabs Workers · Brain. */
+/** Right rail at ≥1024px: tabs Workers · Rules · Decisions · Brain. */
 export function WorkersRail(props: Props) {
   const [tab, setTab] = useState<Tab>("workers");
   return (
-    <aside aria-label="Workers and brain" className="hidden w-80 shrink-0 flex-col overflow-y-auto border-l lg:flex">
+    <aside aria-label="Workers, rules, decisions and brain" className="hidden w-80 shrink-0 flex-col overflow-y-auto border-l lg:flex">
       <RailTabs tab={tab} onTab={setTab} />
       <RailPanel {...props} tab={tab} />
     </aside>

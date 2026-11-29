@@ -11,6 +11,7 @@ import { DisabledChip, KindCell } from "@/components/agent.cells.tsx";
 import { FilesPanel, ModelPanel, PermissionsPanel, PromptPanel, ToolsPanel, UsagePanel, WarningsPanel } from "@/components/agent.panels.tsx";
 import { PolicyBannerHost } from "@/components/policy.banner.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { RoleBadge } from "@/components/role.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
@@ -67,7 +68,8 @@ function Body({ tick, agent, tiers, roles, write, onRetryWrite, form, actions, h
     <>
       {!form && <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="text-xl font-semibold"><span className="sr-only">{agent.name}</span><span aria-hidden className="inline-flex [&>span]:h-7 [&>span]:px-2.5 [&>span]:text-base [&_svg]:size-4"><RoleBadge role={agent.name} roles={roles} /></span></h1>
+          <AgentAvatar role={agent.name} size={48} decorative />
+          <h1 className="text-xl font-semibold"><span className="sr-only">{agent.name}</span><span aria-hidden className="inline-flex [&>span]:h-7 [&>span]:px-2.5 [&>span]:text-base"><RoleBadge role={agent.name} roles={roles} /></span></h1>
           <KindCell kind={agent.kind} />
           {agent.main_agent && <ToneBadge tone="info" icon={ROLE_ICON.main!}>Main agent</ToneBadge>}
           {agent.status === "disabled" && <DisabledChip />}

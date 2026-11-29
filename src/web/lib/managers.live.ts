@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Severity } from "../../host/health.ts";
-import type { ManagersList } from "../../server/managers.types.ts";
+import type { HealthItem, ManagersList } from "../../server/managers.types.ts";
 import { listManagers } from "./managers.client.ts";
 import { withManager } from "./managers.list.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
@@ -26,15 +26,15 @@ export interface ManagersLive {
   /** False once the socket dropped (it reconnects with backoff on its own). */
   connected: boolean;
   summaries: Record<string, RowSummary>;
-  /** Worst health severity per manager (absent = healthy). */
-  health: Record<string, Severity>;
+  /** Worst health warning per manager (absent = healthy): the row shows its message and action. */
+  health: Record<string, HealthItem>;
   reload: () => void;
 }
 
 const RANK: Severity[] = ["info", "warn", "error"];
-/** Worst severity of a warning list, or undefined when it is empty. */
-export const worstOf = (items: readonly { severity: Severity }[]): Severity | undefined =>
-  items.reduce<Severity | undefined>((w, i) => (w === undefined || RANK.indexOf(i.severity) > RANK.indexOf(w) ? i.severity : w), undefined);
+/** Worst warning of a list (the first of equal severity), or undefined when it is empty. */
+export const worstOf = <T extends { severity: Severity }>(items: readonly T[]): T | undefined =>
+  items.reduce<T | undefined>((w, i) => (w === undefined || RANK.indexOf(i.severity) > RANK.indexOf(w.severity) ? i : w), undefined);
 
 /** The managers list kept live: fetch + poll, `status` frames patch rows, one socket subscription per manager feeds cost and workers. */
 export function useManagersLive(socket: ManagersSocket): ManagersLive {
@@ -42,7 +42,7 @@ export function useManagersLive(socket: ManagersSocket): ManagersLive {
   const [error, setError] = useState<Error>();
   const [connected, setConnected] = useState(true);
   const [summaries, setSummaries] = useState<Record<string, RowSummary>>({});
-  const [health, setHealth] = useState<Record<string, Severity>>({});
+  const [health, setHealth] = useState<Record<string, HealthItem>>({});
   const chats = useRef<Record<string, ChatState>>({});
 
   const reload = useCallback(() => {

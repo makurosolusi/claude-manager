@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { MANAGERS_DEFAULTS, type ManagersSettings } from "../config/config.managers.ts";
+import { globalCandidates, suggestGlobal } from "./brain.global.store.ts";
 import { applyOps } from "./brain.ops.ts";
 import * as realStore from "./brain.store.ts";
 import { BRAIN_STALE_CODE } from "./brain.store.ts";
@@ -198,6 +199,10 @@ export class Checkpointer {
         if (model) Object.assign(line, { model: model.model, cost_usd: model.costUsd });
         this.store.appendHistory(key, line);
       }
+    }
+    const suggested = model ? globalCandidates(applied) : [];
+    if (suggested.length) {
+      await suggestGlobal(key, suggested, when()).catch((err: unknown) => this.deps.log?.("warn", `brain global suggestions for ${key} not filed: ${msg(err)}`));
     }
     this.finish(job, delta.nextOffset, model?.costUsd ?? 0);
     spent.counted = true;

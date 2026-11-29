@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
@@ -75,6 +75,8 @@ export interface SessionViewProps {
 export function ManagerSessionView(p: SessionViewProps) {
   const { manager: m, view, actions: a } = p;
   const scroll = useStickToEnd();
+  // An example prompt from the empty chat: the composer takes it as its text.
+  const [fill, setFill] = useState<{ text: string; n: number }>();
   const running = view.chat.turn === "running" || m.status === "working" || m.status === "stuck";
   const sending = p.pending.some((x) => !x.error && !(x.uuid && view.chat.messages.some((msg) => msg.id === x.uuid)));
   const cards = { approvals: p.approvals, requests: p.requests, deviceNames: p.deviceNames, readOnly: p.readOnly };
@@ -98,7 +100,7 @@ export function ManagerSessionView(p: SessionViewProps) {
         running={running}
         readOnly={p.readOnly}
         busy={p.busy}
-        onInterrupt={a.interrupt} onStop={a.stop} onPin={a.pin} onCheckpoint={a.checkpoint} onMode={a.mode}
+        onInterrupt={a.interrupt} onStop={a.stop} workers={view.workerViews?.filter((w) => w.status === "running").length ?? 0} onResume={() => a.recover("resume")} onPin={a.pin} onRename={a.rename} onForget={a.forget} onMode={a.mode}
         extra={<WorkersSheet {...workers} />}
       />
       <div className="flex min-h-0 flex-1">
@@ -114,7 +116,7 @@ export function ManagerSessionView(p: SessionViewProps) {
           ) : (
             <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
               <div className={`${CHAT_COLUMN} py-4`}>
-                <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} />
+                <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} hasTranscript={m.transcriptPath !== null} readOnly={p.readOnly} onPrompt={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} />
               </div>
             </div>
           )}
@@ -126,7 +128,7 @@ export function ManagerSessionView(p: SessionViewProps) {
                 {terminal ? null : p.readOnly ? (
                   <p className="py-1 text-sm text-muted-foreground">Read-only dashboard. Continue this manager from the terminal: <code className="font-mono">{RUN_HINT}</code></p>
                 ) : (
-                  <Composer onSend={a.send} sending={sending} />
+                  <Composer onSend={a.send} sending={sending} fill={fill} />
                 )}
               </div>
             </div>

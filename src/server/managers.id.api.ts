@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import type { Warning } from "../host/health.ts";
-import type { HostCall, ManagerRecord, RecoverHow } from "../host/host.types.ts";
+import { cleanManagerName } from "../host/manager.name.ts";
+import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } from "../host/host.types.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
@@ -8,7 +9,7 @@ import type { ManagerDetail } from "./managers.types.ts";
 // The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
 
 const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z]+))?$/;
-const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover"] as const;
+const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename"] as const;
 const READ_SUBS = ["transcript", "messages"];
 const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
 export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, notFound: 404 } as const;
@@ -71,6 +72,12 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
   if (sub === "pin") {
     if (typeof body.on !== "boolean") throw new CliError("on: expected true or false");
     return Response.json(await call<ManagerRecord>({ verb: "pin", args: { managerId, pinned: body.on } }));
+  }
+  if (sub === "rename") {
+    const name = body.name;
+    if (name !== null && typeof name !== "string") throw new CliError("name: expected a string or null");
+    if (name !== null && (cleanManagerName(name).length < 1 || cleanManagerName(name).length > MANAGER_NAME_MAX)) throw new CliError(`name: use 1-${MANAGER_NAME_MAX} characters`);
+    return Response.json(await call<ManagerRecord>({ verb: "rename", args: { managerId, name, by } }));
   }
   const how = body.how as RecoverHow;
   if (!RECOVER_HOW.includes(how)) throw new CliError(`how: use one of ${RECOVER_HOW.join(", ")}`);

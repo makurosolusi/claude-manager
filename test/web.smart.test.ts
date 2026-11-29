@@ -84,9 +84,9 @@ describe("budget bar", () => {
     const base = {
       live: { data: { managers: [rec()], others: [], max: 3 }, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: () => {} },
       approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
-      onStartHost: () => {}, onNew: () => {}, onDevices: () => {}, onContinue: () => {}, onAnswered: () => {},
+      onStartHost: () => {}, onNew: () => {}, onContinue: () => {}, onAnswered: () => {},
     };
-    expect(html(createElement(ManagersView, { ...base, budget: ctl("warn") }))).toContain("Today $4.20 of $20.00");
+    expect(html(createElement(ManagersView, { ...base, budget: ctl("warn") }))).toContain("Today est. $4.20 of $20.00");
     expect(html(createElement(ManagersView, base))).not.toContain("Today $");
   });
 });
@@ -222,7 +222,7 @@ describe("usage chips", () => {
 
   test("the model chip names the choice", () => {
     expect(html(createElement(UsageChips, { manager: rec({ model: "sonnet" }) }))).toContain("Sonnet");
-    expect(html(createElement(UsageChips, { manager: rec() }))).toContain("Role default");
+    expect(html(createElement(UsageChips, { manager: rec() }))).toContain("Model: role default");
   });
 
   test("rate limit: '5-hour limit 63%' neutral, warning above 80%", () => {

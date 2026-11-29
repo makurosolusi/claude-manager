@@ -1,8 +1,9 @@
 import { CliError } from "../cli.error.ts";
 import { chatArgv } from "./chat.argv.ts";
-import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
+import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
 import { appendNote } from "./manager.delivery.ts";
+import { cleanManagerName } from "./manager.name.ts";
 import { checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistryWorkers } from "./manager.workers.ts";
@@ -140,6 +141,21 @@ export class ManagerRegistry extends RegistryWorkers {
       else delete r.model;
       this.setStatus(r, r.status, true); // persists and pushes the record
       this.log(`manager ${id}: model ${model ?? "default"} (by ${by})`);
+      return { ...r };
+    });
+  }
+
+  /** Sets (null clears) the owner's display name, stripped of control and bidi override characters and trimmed to 1-60 chars; persisted and pushed like the model. 400 bad name, 404. */
+  async rename(id: string, name: string | null, by: string): Promise<ManagerRecord> {
+    const clean = name === null ? null : cleanManagerName(name);
+    if (clean !== null && (clean.length < 1 || clean.length > MANAGER_NAME_MAX)) throw new CliError(`name: use 1-${MANAGER_NAME_MAX} characters`);
+    this.get(id);
+    return this.locks.withWriter(id, async () => {
+      const r = this.get(id);
+      if (clean) r.name = clean;
+      else delete r.name;
+      this.setStatus(r, r.status, true);
+      this.log(`manager ${id}: ${clean ? "renamed" : "name cleared"} (by ${by})`);
       return { ...r };
     });
   }

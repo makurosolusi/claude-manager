@@ -1,55 +1,70 @@
-import { Bot, CircleAlert, CircleCheck, CirclePause, CircleSlash, LoaderCircle, Pin, TriangleAlert, type LucideIcon } from "lucide-react";
-import type { Severity } from "../../host/health.ts";
-import type { ManagerRecord } from "../../host/host.types.ts";
+import { Bot, CircleAlert, CircleCheck, CirclePause, CircleSlash, LoaderCircle, MessageSquare, Pin, SquareTerminal, TriangleAlert, type LucideIcon } from "lucide-react";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { fmtUsd, plural } from "@/lib/format.ts";
-import { projectLabel, TONE_KEY } from "@/lib/managers.list.ts";
-import { managerBadge } from "@/lib/managers.model.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { fmtUsd } from "@/lib/format.ts";
+import { projectLabel } from "@/lib/managers.list.ts";
+import type { Reason } from "@/lib/managers.reason.ts";
+import type { RowStatus, StatusKey } from "@/lib/managers.status.ts";
 import type { RowSummary } from "@/lib/managers.live.ts";
 
-const STATUS_ICON: Record<string, LucideIcon> = {
-  working: LoaderCircle, starting: LoaderCircle, needs_you: CircleAlert, idle: CircleCheck, stuck: TriangleAlert,
-  suspended: CirclePause, exited: CircleSlash, crashed: TriangleAlert, "crash-loop": TriangleAlert,
+const ICON: Record<StatusKey, LucideIcon> = {
+  starting: LoaderCircle, working: LoaderCircle, needs_you: CircleAlert, idle: CircleCheck, stuck: TriangleAlert, sleeping: CirclePause,
+  stopped: CircleSlash, paused: CirclePause, crashed: TriangleAlert, "crash-loop": TriangleAlert, ended: CircleSlash, "folder-missing": TriangleAlert,
 };
 
-/** Status of a manager as a tone badge (icon + label, colour is never the only cue). */
-export function StatusBadge({ m }: { m: Pick<ManagerRecord, "status" | "exit"> }) {
-  const b = managerBadge(m);
-  const label = b.label === "needs_you" ? "needs you" : b.label;
+/** Status as a tone badge: icon + text, colour is never the only cue. */
+export const StatusBadge = ({ s }: { s: RowStatus }) => <ToneBadge tone={s.tone} icon={ICON[s.key] ?? Bot}>{s.label}</ToneBadge>;
+
+const REASON_TONE = { danger: TONE_CLASSES.danger.text, warning: TONE_CLASSES.warning.text, muted: "text-muted-foreground" } as const;
+
+/** The reason under a status; a health warning brings its own button ("Transcript missing · Restore"). */
+export function ReasonLine({ r, canWrite, busy, onAction }: { r: Reason | null; canWrite: boolean; busy: boolean; onAction: (a: NonNullable<Reason["action"]>) => void }) {
+  if (!r) return null;
+  const text = <span className={cn("text-xs", REASON_TONE[r.tone])}>{r.text}</span>;
   return (
-    <span title={b.reason}>
-      <ToneBadge tone={TONE_KEY[b.tone]} icon={STATUS_ICON[b.label] ?? Bot}>{label}</ToneBadge>
+    <span className="flex flex-wrap items-center gap-x-1.5">
+      {r.tip ? <Tooltip content={r.tip} focusable>{text}</Tooltip> : text}
+      {r.action && canWrite && (
+        <>
+          <span aria-hidden className="text-xs text-muted-foreground">·</span>
+          <Button type="button" variant="link" size="xs" disabled={busy} onClick={() => onAction(r.action!)} className="h-auto p-0 max-sm:min-h-11">{r.action.label}</Button>
+        </>
+      )}
     </span>
   );
 }
 
-const HEALTH_TONE: Record<Severity, { tone: ToneKey; label: string }> = {
-  info: { tone: "info", label: "Health notice" }, warn: { tone: "warning", label: "Health warning" }, error: { tone: "danger", label: "Health problem" },
-};
-
-/** Health dot: green when healthy, otherwise the worst warning's tone. */
-export function HealthDot({ severity }: { severity?: Severity }) {
-  const h = severity ? HEALTH_TONE[severity] : { tone: "success" as ToneKey, label: "Healthy" };
-  return <span role="img" aria-label={h.label} title={h.label} className={cn("inline-block size-2 rounded-full", TONE_CLASSES[h.tone].dot)} />;
-}
-
-/** Project name with a pin icon and the `~`-path under it. */
-export function ProjectCell({ m, home }: { m: ManagerRecord; home: string | null }) {
+/** Name (owner's name, else the project folder), the `~` path under it, and a Default badge when pinned. */
+export function NameCell({ m, home }: { m: ManagerRow; home: string | null }) {
   const p = projectLabel(m.cwd, home);
   return (
     <span className="flex min-w-0 flex-col">
       <span className="flex items-center gap-1.5 font-medium">
-        <span className="truncate">{p.name}</span>
-        {m.pinned && <Pin aria-label="Pinned" className="size-3.5 shrink-0 text-muted-foreground" />}
+        <AgentAvatar role={m.agent} size={20} manager decorative />
+        <span className="truncate">{m.name ?? p.name}</span>
+        {m.pinned && <ToneBadge tone="info" icon={Pin}>Default</ToneBadge>}
       </span>
       <span className="truncate font-mono text-xs text-muted-foreground" title={m.cwd}>{p.path}</span>
     </span>
   );
 }
 
-/** "2 workers" for a row; "—" while the first snapshot has not arrived. */
-export const workersText = (s: RowSummary | undefined): string => (s ? plural(s.workers, "worker") : "—");
-/** Cost of the session so far; "—" until known. */
-export const costText = (s: RowSummary | undefined): string => (s ? fmtUsd(s.costUsd) : "—");
+export const RUNS_IN_TIP = "Chat: talk in the dashboard. Terminal: the Claude Code screen, watched live.";
+
+/** "Chat" or "Terminal" with the one-line help. */
+export function RunsIn({ mode }: { mode: ManagerRow["mode"] }) {
+  const Icon = mode === "terminal" ? SquareTerminal : MessageSquare;
+  return (
+    <Tooltip content={RUNS_IN_TIP} focusable>
+      <span className="inline-flex items-center gap-1 text-sm"><Icon aria-hidden className="size-3.5 text-muted-foreground" />{mode === "terminal" ? "Terminal" : "Chat"}</span>
+    </Tooltip>
+  );
+}
+
+/** "est. $0.42"; "—" until known. */
+export const costText = (s: RowSummary | undefined): string => (s ? `est. ${fmtUsd(s.costUsd)}` : "—");

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
@@ -138,5 +138,35 @@ test(`hook pre-tool-use, main session with a 2 MB transcript, p95 <= ${P95_LIMIT
   const p50 = times[Math.floor(RUNS * 0.5)]!;
   const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
   console.log(`hook main 2MB perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
+  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+}, 60_000);
+
+test(`hook session-start, manager with a full global brain, p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
+  // test-only: 200 global notes (the cap), so ranking and the budget cut run on every call.
+  const items = Array.from({ length: 200 }, (_, i) => ({
+    id: `g${i + 1}`, text: `global rule ${i} ${"w".repeat(120)}`, scope: "global", pinned: i < 2, createdAt: new Date().toISOString(),
+    source: { by: "owner" }, uses: i % 7,
+  }));
+  mkdirSync(join(e.app, "brain"), { recursive: true });
+  writeFileSync(join(e.app, "brain", "_global.json"), JSON.stringify({ version: 1, seq: 200, items, candidates: [] }));
+  const procEnv = { ...e.env, CLAUDE_MANAGER_HOST_SESSION: "11111111-2222-4333-8444-555555555555" };
+  const stdin = JSON.stringify({ hook_event_name: "SessionStart", session_id: "m", source: "startup", cwd: e.project });
+  const run = async () => {
+    const proc = Bun.spawn([bin, "hook", "session-start"], { env: procEnv, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return { stdout, code };
+  };
+  const ctx = JSON.parse((await run()).stdout).hookSpecificOutput.additionalContext as string;
+  expect(ctx).toContain("global rule 0");
+  expect(ctx).toContain("more notes in the archive");
+  const times: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const t0 = performance.now();
+    expect((await run()).code).toBe(0);
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
+  console.log(`hook session-start perf: p95=${p95.toFixed(1)}ms over ${RUNS} runs (asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
   expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);

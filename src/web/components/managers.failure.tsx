@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { ManagersApiError } from "@/lib/managers.client.ts";
 import { parseCap } from "@/lib/managers.list.ts";
 
-/** Inline failure: a cap 409 names the oldest idle manager and offers to suspend it; a "use Fork" 409 offers Fork here; anything else is plain text. */
+/** Inline failure: a cap 409 names the oldest idle manager and offers to suspend it; a "use Fork" 409 offers Copy to a new manager; anything else is plain text. */
 export interface Failure { text: string; idleId: string | null; cap: boolean; fork: boolean }
 
 export function failureOf(err: unknown): Failure {
@@ -23,7 +23,7 @@ export function FailurePanel({ fail, busy, onSuspend, onFork }: { fail: Failure;
       )}
       {fail.fork && onFork && (
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onFork} className="min-h-11 sm:min-h-0">
-          Fork here
+          Copy to a new manager
         </Button>
       )}
     </div>

@@ -1,71 +1,90 @@
-import type { ManagerRecord } from "../../host/host.types.ts";
-import { costText, HealthDot, ProjectCell, StatusBadge, workersText } from "@/components/managers.cells.tsx";
+import type { HealthItem, ManagerRow } from "../../server/managers.types.ts";
+import { costText, NameCell, ReasonLine, RunsIn, StatusBadge } from "@/components/managers.cells.tsx";
+import type { Ask } from "@/components/managers.dialogs.tsx";
+import { RowMenu } from "@/components/managers.row.menu.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table.tsx";
 import { fmtRelative } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { RowSummary } from "@/lib/managers.live.ts";
-import type { Severity } from "../../host/health.ts";
+import { reasonOf } from "@/lib/managers.reason.ts";
+import type { RowCtl } from "@/lib/managers.row.use.ts";
+import { managerStatus, workersLine } from "@/lib/managers.status.ts";
+import type { SelfWork } from "@/lib/selfwork.ts";
 import { useNow } from "@/lib/now.ts";
 
 export interface ManagersViewProps {
-  rows: readonly ManagerRecord[];
+  rows: readonly ManagerRow[];
   home: string | null;
   summaries: Record<string, RowSummary>;
-  health: Record<string, Severity>;
+  health: Record<string, HealthItem>;
+  selfWork: Record<string, SelfWork>;
+  canWrite: boolean;
+  ctl: RowCtl;
+  ask: Ask;
 }
 
-const href = (m: ManagerRecord) => hashHref(`/managers/${encodeURIComponent(m.id)}`);
+const href = (m: ManagerRow) => hashHref(`/managers/${encodeURIComponent(m.id)}`);
 const LINK = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/** Desktop table: pinned first (caller sorts); the project cell is the row's link, the whole row is clickable. */
-export function ManagersTable({ rows, home, summaries, health }: ManagersViewProps) {
+/** Everything one row shows, from the record plus live data. */
+function useRow(p: ManagersViewProps, m: ManagerRow) {
+  const now = useNow();
+  const status = managerStatus(m, now);
+  const s = p.summaries[m.id];
+  const workers = s?.workers ?? 0;
+  const reason = <ReasonLine r={reasonOf(status, p.health[m.id], p.selfWork[m.id])} canWrite={p.canWrite} busy={p.ctl.busyId === m.id} onAction={(a) => p.ctl.health(m, a)} />;
+  const menu = (className?: string) => p.canWrite && <RowMenu m={m} status={status} workers={workers} ctl={p.ctl} ask={p.ask} className={className} />;
+  return { now, status, s, workers: workersLine(s?.workers, m.stalledWorkers), reason, menu };
+}
+
+function Row(p: ManagersViewProps & { m: ManagerRow }) {
+  const { m } = p;
+  const r = useRow(p, m);
   return (
-    <div className="hidden rounded-lg border md:block">
+    <TableRow className="cursor-pointer" onClick={() => { location.hash = href(m); }}>
+      <TableCell className="max-w-[24rem]"><a href={href(m)} onClick={(e) => e.stopPropagation()} className={`block min-w-0 ${LINK}`}><NameCell m={m} home={p.home} /></a></TableCell>
+      <TableCell onClick={(e) => e.stopPropagation()} className="cursor-default"><span className="flex flex-col items-start gap-1"><StatusBadge s={r.status} />{r.reason}</span></TableCell>
+      <TableCell className="tabular-nums">{r.workers}</TableCell>
+      <TableCell className="tabular-nums">{costText(r.s)}</TableCell>
+      <TableCell><RelativeTime iso={m.lastEventAt ?? m.createdAt} /></TableCell>
+      <TableCell className="hidden lg:table-cell"><RunsIn mode={m.mode} /></TableCell>
+      <TableCell onClick={(e) => e.stopPropagation()} className="cursor-default text-right">{r.menu()}</TableCell>
+    </TableRow>
+  );
+}
+
+/** Desktop table inside a card (scrolls sideways when narrow); the name is the row's link and the whole row opens it. */
+export function ManagersTable(p: ManagersViewProps) {
+  return (
+    <div className="hidden overflow-x-auto rounded-lg border bg-card md:block">
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Project</TableHead><TableHead>Status</TableHead><TableHead>Health</TableHead>
-            <TableHead>Workers</TableHead><TableHead>Cost</TableHead><TableHead>Last activity</TableHead>
-            <TableHead className="hidden lg:table-cell">Mode</TableHead>
+            <TableHead>Manager</TableHead><TableHead>Status</TableHead><TableHead>Workers</TableHead><TableHead>Cost</TableHead><TableHead>Last activity</TableHead>
+            <TableHead className="hidden lg:table-cell">Runs in</TableHead><TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
-          {rows.map((m) => (
-            <TableRow key={m.id} className="cursor-pointer" onClick={() => { location.hash = href(m); }}>
-              <TableCell className="max-w-[28rem]"><a href={href(m)} onClick={(e) => e.stopPropagation()} className={`block min-w-0 ${LINK}`}><ProjectCell m={m} home={home} /></a></TableCell>
-              <TableCell><StatusBadge m={m} /></TableCell>
-              <TableCell><HealthDot severity={health[m.id]} /></TableCell>
-              <TableCell className="tabular-nums">{workersText(summaries[m.id])}</TableCell>
-              <TableCell className="tabular-nums">{costText(summaries[m.id])}</TableCell>
-              <TableCell><RelativeTime iso={m.lastEventAt ?? m.createdAt} /></TableCell>
-              <TableCell className="hidden capitalize lg:table-cell">{m.mode}</TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
+        <TableBody>{p.rows.map((m) => <Row key={m.id} {...p} m={m} />)}</TableBody>
       </Table>
     </div>
   );
 }
 
-/** Phone cards: project, status, then "2 workers · $0.42 · 3m ago". */
-export function ManagerCards({ rows, home, summaries, health }: ManagersViewProps) {
-  const now = useNow();
+function Card(p: ManagersViewProps & { m: ManagerRow }) {
+  const { m } = p;
+  const r = useRow(p, m);
   return (
-    <ul className="flex flex-col gap-2 md:hidden">
-      {rows.map((m) => (
-        <li key={m.id}>
-          <a href={href(m)} className={`flex min-h-11 flex-col gap-2 rounded-lg border bg-card p-3 text-card-foreground ${LINK}`}>
-            <span className="flex items-start justify-between gap-2">
-              <ProjectCell m={m} home={home} />
-              <span className="flex shrink-0 items-center gap-2"><HealthDot severity={health[m.id]} /><StatusBadge m={m} /></span>
-            </span>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {workersText(summaries[m.id])} · {costText(summaries[m.id])} · {fmtRelative(m.lastEventAt ?? m.createdAt, now)}
-            </span>
-          </a>
-        </li>
-      ))}
-    </ul>
+    <li className="flex items-start gap-1 rounded-lg border bg-card p-3 text-card-foreground">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <a href={href(m)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><NameCell m={m} home={p.home} /><span className="shrink-0"><StatusBadge s={r.status} /></span></a>
+        {r.reason}
+        <span className="text-xs text-muted-foreground tabular-nums">{r.workers} · {costText(r.s)} · {fmtRelative(m.lastEventAt ?? m.createdAt, r.now)}</span>
+      </div>
+      {r.menu("shrink-0")}
+    </li>
   );
 }
+
+/** Phone cards: name and status, the reason, then "3 running · est. $0.42 · 3m ago"; the menu button is 44 px. */
+export const ManagerCards = (p: ManagersViewProps) => <ul className="flex flex-col gap-2 md:hidden">{p.rows.map((m) => <Card key={m.id} {...p} m={m} />)}</ul>;

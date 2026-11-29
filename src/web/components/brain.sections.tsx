@@ -11,6 +11,8 @@ export interface SectionsProps {
   /** Saves one edit; resolves with an error message or null. */
   onEdit: (edit: BrainEdit) => Promise<string | null>;
   onPin: (section: BrainSectionId, id: string, pinned: boolean) => void;
+  /** Moves an item to the global notes; absent = no move button. */
+  onMove?: (id: string) => void;
 }
 
 function AddItem({ row, onEdit }: { row: SectionRow; onEdit: SectionsProps["onEdit"] }) {
@@ -33,7 +35,7 @@ function AddItem({ row, onEdit }: { row: SectionRow; onEdit: SectionsProps["onEd
 }
 
 /** The eight sections in order. An empty section shows only its heading and (for the owner) the add button. */
-export function BrainSectionsList({ sections, readOnly, onEdit, onPin }: SectionsProps) {
+export function BrainSectionsList({ sections, readOnly, onEdit, onPin, onMove }: SectionsProps) {
   return (
     <div className="flex flex-col gap-4">
       {sectionRows(sections).map((row) => (
@@ -52,6 +54,7 @@ export function BrainSectionsList({ sections, readOnly, onEdit, onPin }: Section
                   onSave={(text) => onEdit({ kind: "update", section: row.id, id: item.id, text })}
                   onRemove={() => void onEdit({ kind: "remove", section: row.id, id: item.id })}
                   onPin={(p) => onPin(row.id, item.id, p)}
+                  {...(onMove ? { onMove: () => onMove(item.id) } : {})}
                 />
               ))}
             </ul>

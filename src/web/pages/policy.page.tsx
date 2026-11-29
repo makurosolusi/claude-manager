@@ -14,6 +14,7 @@ import { PolicySleep } from "@/components/policy.sleep.tsx";
 import { DEFAULT_SETUP, formFromConfig, PolicySetup, PolicySummary, type SetupForm } from "@/components/policy.setup.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { NAV_ICON } from "@/lib/icon.map.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { tryAgain } from "@/lib/error.copy.ts";
@@ -41,7 +42,7 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Permission policy" description={SUBTITLE} actions={data && (
+      <PageHeader icon={NAV_ICON.policy} title="Permission policy" description={SUBTITLE} actions={data && (
         <PolicyActions status={data.status} enabled={!!stored?.enabled} canSwitch={write === true && !!stored} readOnly={readOnly} busy={flow.busy} canApply={data.can_apply}
           onToggle={() => (stored?.enabled ? flow.setAsk("disable") : reapply())} />
       )} />

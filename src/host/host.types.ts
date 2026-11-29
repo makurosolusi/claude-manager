@@ -51,7 +51,12 @@ export interface ManagerRecord {
   note?: string;
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
   model?: string;
+  /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
+  name?: string;
 }
+
+/** Longest owner-given manager name (`rename`). */
+export const MANAGER_NAME_MAX = 60;
 
 /** `host/state.json` (PLAN/10 §4.2). */
 export interface HostState {
@@ -185,6 +190,8 @@ export interface HostVerbs {
   "budget.state": { args: { state: BudgetState }; result: { accepted: true } };
   /** Sets the manager's model (applies from its next turn); `null` clears it back to the role default. 400 bad model, 404. */
   model: { args: ById & { model: string | null; by: string }; result: ManagerRecord };
+  /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
+  rename: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
   /** A manager adds overlays (one per cap) on a worker row for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off. */
   "grants.set": { args: ById & { agentType: string; caps: Capability[]; ttlMin?: number; reason?: string }; result: { overlays: Overlay[] } };
   /** Active overlays: one manager's own with `managerId`, else every source. */
@@ -212,7 +219,7 @@ export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "rename",
   "grants.set", "grants.list", "grants.revoke",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */

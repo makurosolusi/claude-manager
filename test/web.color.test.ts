@@ -43,16 +43,15 @@ test("RoleBadge variant per kind: preset tinted, custom/external outline with th
   const roles: RoleMeta[] = [{ name: "ui-ux", tier: "work", source: "custom" }, { name: "coder", tier: "work", source: "preset" }];
   const preset = badge("coder", roles);
   expect(preset).toContain("bg-role-3-bg");
-  expect(preset).toContain("lucide-code");
+  expect(preset).toContain('data-avatar="coder"');
   const custom = badge("ui-ux", roles);
   expect(custom).toMatch(/border-ext-\d text-ext-\d-fg/);
   expect(custom).not.toContain("-bg ");
   expect(custom).not.toContain("border-dashed");
-  expect(custom).toContain("lucide-user-round");
+  expect(custom).toContain('data-avatar="default"');
   const external = badge("general-purpose", roles);
   expect(external).toMatch(/border-ext-\d/);
-  expect(external).toContain("lucide-bot");
-  expect(external).not.toContain("lucide-user-round");
+  expect(external).toContain('data-avatar="default"');
   expect(badge("main", roles)).toContain("tone-neutral");
 });
 

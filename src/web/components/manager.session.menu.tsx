@@ -16,11 +16,16 @@ export function closeMenu(e: { currentTarget: Element }, action: () => void): vo
   action();
 }
 
+/** Body of the Forget confirm: says what is lost and what stays. */
+export const FORGET_BODY = "It stops and is removed from your managers list. Claude Code keeps the conversation in its history.";
+
 interface Props {
   manager: ManagerRecord;
   busy: string | null;
-  onStop: () => void;
-  onCheckpoint: () => void;
+  onRename: () => void;
+  /** Makes this the project's default manager (pins it). */
+  onDefault: () => void;
+  onForget: () => void;
   /** Restarts the manager in the other mode (after the confirm dialog). */
   onMode: (mode: Mode) => void;
   /** Sets the manager's model (`null` = role default); without it the menu has no model picker. */
@@ -28,9 +33,9 @@ interface Props {
   modelBusy?: boolean;
 }
 
-/** The "More actions" menu (Stop, Checkpoint now, Switch mode, Model) and the mode-switch confirm dialog. */
-export function SessionMenu({ manager: m, busy, onStop, onCheckpoint, onMode, onModel, modelBusy = false }: Props) {
-  const [confirmMode, setConfirmMode] = useState(false);
+/** "More actions": Rename, Make default, Model, Switch mode, and Forget apart in a destructive section; mode switch and Forget confirm first. */
+export function SessionMenu({ manager: m, busy, onRename, onDefault, onForget, onMode, onModel, modelBusy = false }: Props) {
+  const [confirm, setConfirm] = useState<"mode" | "forget" | null>(null);
   return (
     <>
       <Popover
@@ -43,27 +48,41 @@ export function SessionMenu({ manager: m, busy, onStop, onCheckpoint, onMode, on
         )}
       >
         <div className="flex w-60 flex-col py-1">
-          <button type="button" className={MENU_ITEM} disabled={busy === "stop" || m.status === "suspended" || m.status === "exited"} onClick={(e) => closeMenu(e, onStop)}>
-            Stop
-          </button>
-          <button type="button" className={MENU_ITEM} disabled={busy === "checkpoint"} onClick={(e) => closeMenu(e, onCheckpoint)}>
-            Checkpoint now
-          </button>
-          <button type="button" className={MENU_ITEM} disabled={busy === "mode"} onClick={(e) => closeMenu(e, () => setConfirmMode(true))}>
+          <button type="button" className={MENU_ITEM} onClick={(e) => closeMenu(e, onRename)}>Rename</button>
+          {!m.pinned && (
+            <button type="button" className={MENU_ITEM} disabled={busy === "pin"} onClick={(e) => closeMenu(e, onDefault)}>
+              Make default
+              <span className="text-xs text-muted-foreground">The one that opens for this project.</span>
+            </button>
+          )}
+          {onModel && <ManagerModelPicker manager={m} busy={modelBusy} itemClass={MENU_ITEM} onPick={(model, e) => closeMenu(e, () => onModel(model))} />}
+          <button type="button" className={`${MENU_ITEM} border-t`} disabled={busy === "mode"} onClick={(e) => closeMenu(e, () => setConfirm("mode"))}>
             {switchLabel(m.mode)}
           </button>
-          {onModel && <ManagerModelPicker manager={m} busy={modelBusy} itemClass={MENU_ITEM} onPick={(model, e) => closeMenu(e, () => onModel(model))} />}
+          <div role="group" aria-label="Destructive" className="mt-1 border-t">
+            <button type="button" className={`${MENU_ITEM} text-tone-danger-fg`} disabled={busy === "forget"} onClick={(e) => closeMenu(e, () => setConfirm("forget"))}>Forget</button>
+          </div>
         </div>
       </Popover>
       {/* Outside the popover: a modal inside a hidden popover would never show. */}
       <ConfirmDialog
-        open={confirmMode}
+        open={confirm === "mode"}
         title={`${switchLabel(m.mode)}?`}
         body={MODE_SWITCH_BODY}
         confirmLabel={switchLabel(m.mode)}
         busy={busy === "mode"}
-        onConfirm={() => { setConfirmMode(false); onMode(otherMode(m.mode)); }}
-        onCancel={() => setConfirmMode(false)}
+        onConfirm={() => { setConfirm(null); onMode(otherMode(m.mode)); }}
+        onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={confirm === "forget"}
+        destructive
+        title="Forget this manager?"
+        body={FORGET_BODY}
+        confirmLabel="Forget manager"
+        busy={busy === "forget"}
+        onConfirm={() => { setConfirm(null); onForget(); }}
+        onCancel={() => setConfirm(null)}
       />
     </>
   );

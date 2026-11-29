@@ -4,10 +4,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.1.3] - 2026-11-30
+## [2.2.0] - 2026-11-30
+
+### Added
+
+- Sidebar navigation in groups, a top bar with a breadcrumb, a ⌘K command palette and a drawer on phones.
+- A redesigned Managers page: a summary with Needs attention, a clear status with its reason on every row, row actions including Rename and Forget, workers shown as "3 running · 1 stalled", and managers running in a terminal in their own section.
+- Manager detail tabs for Rules and Decisions next to Workers and Brain.
+- Global memory: notes that apply to every project, which you and your managers can add, edit, pin, move and remove. Start-of-session notes fit a context budget, the rest stay in an archive you can search, and "Suggested for all projects" proposes notes seen in several projects.
+- `claude-manager brain` (`list`, `search`, `add`, `edit`, `rm`, `pin`, `move`, with `--global` and `--project`), and a `doctor` warning when a project's notes no longer fit the budget.
+- Agent avatars next to manager and agent names.
+
+### Changed
+
+- Plain Claude sessions are no longer treated as managers: they get no manager identity and no brain at start.
+- The time range shows only on pages that use it (analytics and Policy audit).
+- Policy has its own menu item, and Devices moved to the sidebar.
+- The health action "Fork here" is now "Copy to a new manager", and a manager with no chosen model shows "Model: role default".
 
 ### Fixed
 
+- A new manager no longer shows an endless "Load earlier".
+- The time range now works on Policy audit.
 - Workers whose finish was never recorded no longer show as stalled forever; after 6 hours without activity they count as ended.
 - A test could write a fake manager into your real claude-manager state; tests are now kept out of your home folder.
 

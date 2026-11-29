@@ -1,20 +1,25 @@
-import type { ReactNode } from "react";
-import { ChevronLeft, Pin, PinOff, Radio, Square } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronLeft, MessageSquare, Pencil, Play, Radio, Square, SquareTerminal, Star } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
-import { BudgetBar } from "@/components/budget.bar.tsx";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { StopButton } from "@/components/manager.session.stop.tsx";
 import { SessionMenu } from "@/components/manager.session.menu.tsx";
+import { RenamedNotice, RenameDialog } from "@/components/manager.session.rename.tsx";
 import { UsageChips } from "@/components/usage.chips.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { contextLevel } from "@/lib/context.level.ts";
 import { fmtProject, fmtUsd } from "@/lib/format.ts";
-import { LEVEL_TONE } from "@/lib/status.level.ts";
-import { TONE_KEY } from "@/lib/managers.list.ts";
-import { managerBadge, type ChatState } from "@/lib/managers.model.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { managerStatus } from "@/lib/managers.status.ts";
+import { useNow } from "@/lib/now.ts";
+import type { ChatState } from "@/lib/managers.model.ts";
 import type { Mode } from "@/lib/managers.term.ts";
 import type { SessionSmart } from "@/lib/smart.client.ts";
+import { LEVEL_TONE } from "@/lib/status.level.ts";
 
 export { closeMenu } from "@/components/manager.session.menu.tsx";
 
@@ -27,20 +32,29 @@ interface Props {
   readOnly: boolean;
   busy: string | null;
   onInterrupt: () => void;
-  onStop: () => void;
+  onStop: () => void; workers?: number; // workers running now: a stop that cuts them short asks first
+  onResume: () => void;
+  /** Make default: pins this manager for its project. */
   onPin: (on: boolean) => void;
-  onCheckpoint: () => void;
+  /** Sets (null clears) the display name. */
+  onRename: (name: string | null) => void;
+  onForget: () => void;
   /** Restarts the manager in the other mode (after the confirm dialog). */
   onMode: (mode: Mode) => void;
   /** Context window used (percent) from the last turn end; the meter is hidden until the host reports one. */
   contextPct?: number | null;
   /** Per-turn models and the latest rate-limit reading, for the chips. */
   chat?: Pick<ChatState, "lastModels" | "rateLimit">;
-  /** Budget bar and model switch (v0.7.0 Smart); each part is hidden when absent. */
+  /** Model switch (v0.7.0 Smart); hidden when absent. */
   smart?: SessionSmart;
   /** Shown in every mode, before the owner buttons (the phone Workers button). */
   extra?: ReactNode;
 }
+
+/** The manager's process is up: Stop applies. Otherwise Resume does. */
+const isRunning = (m: Pick<ManagerRecord, "status">) => m.status !== "suspended" && m.status !== "exited";
+const MODE_TIP = { chat: "Chat: you talk to it on this page.", terminal: "Terminal: the real Claude Code screen, running on the host." } as const;
+const LINK = "inline-flex items-center underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /** "62% context": a tone dot plus the number, so the level is never colour alone. */
 export function ContextPct({ pct }: { pct: number }) {
@@ -53,61 +67,53 @@ export function ContextPct({ pct }: { pct: number }) {
   );
 }
 
-/** Back link, project, pin toggle, status, cost, Interrupt while working, and the Stop / Checkpoint / Switch menu. */
-export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, running, readOnly, busy, onInterrupt, onStop, onPin, onCheckpoint, onMode, extra }: Props) {
-  const badge = managerBadge(m);
+/** Back link, name (renamable), status, mode, model, cost; Stop or Resume in view, everything else under "More actions". */
+export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, running, readOnly, busy, onInterrupt, onStop, workers, onResume, onPin, onRename, onForget, onMode, extra }: Props) {
+  const [renaming, setRenaming] = useState(false);
+  const [renamed, setRenamed] = useState<{ was: string | undefined; now: string | null } | null>(null);
+  const status = managerStatus(m, useNow());
   const project = fmtProject(m.cwd);
+  const ModeIcon = m.mode === "terminal" ? SquareTerminal : MessageSquare;
+  const save = (name: string | null) => { setRenamed({ was: m.name, now: name }); setRenaming(false); onRename(name); };
   return (
     <>
     <header className="flex min-w-0 items-center gap-2 border-b bg-background/95 px-3 py-2 backdrop-blur sm:px-4">
-      <a
-        href="#/managers"
-        aria-label="Back to managers"
-        className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11"
-      >
+      <a href="#/managers" aria-label="Back to managers" className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
         <ChevronLeft aria-hidden className="size-4" />
       </a>
+      <AgentAvatar role={m.agent} manager size={32} decorative />
       <div className="flex min-w-0 flex-1 flex-col">
         <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-          <span className="truncate" title={m.cwd}>{project}</span>
-          {m.pinned && <Pin aria-label="Pinned" className="size-3.5 shrink-0 text-muted-foreground" />}
+          <span className="truncate" title={m.cwd}>{m.name ?? project}</span>
+          {!readOnly && <Button size="icon-xs" variant="ghost" aria-label="Rename manager" className="max-sm:size-11" onClick={() => setRenaming(true)}><Pencil aria-hidden /></Button>}
+          {m.pinned && <ToneBadge icon={Star}>Default for this project</ToneBadge>}
         </h1>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-          <ToneBadge tone={TONE_KEY[badge.tone]} icon={Radio}>{badge.label}</ToneBadge>
+          <span title={status.reason}><ToneBadge tone={status.tone} icon={Radio}>{status.label}</ToneBadge></span>
+          <Tooltip content={MODE_TIP[m.mode]} focusable side="bottom"><span className="inline-flex items-center gap-1"><ModeIcon aria-hidden className="size-3.5" />Runs in: {m.mode === "terminal" ? "Terminal" : "Chat"}</span></Tooltip>
           <span className="shrink-0 tabular-nums">{fmtUsd(costUsd)}</span>
           {contextPct !== null && contextPct !== undefined && <ContextPct pct={contextPct} />}
-          <span className="truncate max-sm:hidden">{m.agent}</span>
         </div>
       </div>
       {extra}
       {!readOnly && (
         <div className="flex shrink-0 items-center gap-1">
-          {running && (
-            <Button size="sm" variant="outline" disabled={busy === "interrupt"} onClick={onInterrupt} className="max-sm:min-h-11">
-              <Square aria-hidden /> Interrupt
-            </Button>
-          )}
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={m.pinned ? "Unpin manager" : "Pin manager"}
-            aria-pressed={m.pinned}
-            disabled={busy === "pin"}
-            onClick={() => onPin(!m.pinned)}
-            className="max-sm:size-11"
-          >
-            {m.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-          </Button>
-          <SessionMenu manager={m} busy={busy} onStop={onStop} onCheckpoint={onCheckpoint} onMode={onMode} onModel={smart?.onModel} modelBusy={smart?.modelBusy} />
+          {running && <Button size="sm" variant="outline" disabled={busy === "interrupt"} onClick={onInterrupt} className="max-sm:min-h-11"><Square aria-hidden /> Interrupt</Button>}
+          {isRunning(m)
+            ? <StopButton manager={m} workers={workers} busy={busy === "stop"} onStop={onStop} />
+            : <Button size="sm" disabled={busy === "recover"} onClick={onResume} className="max-sm:min-h-11"><Play aria-hidden /> Resume</Button>}
+          <SessionMenu manager={m} busy={busy} onRename={() => setRenaming(true)} onDefault={() => onPin(true)} onForget={onForget} onMode={onMode} onModel={smart?.onModel} modelBusy={smart?.modelBusy} />
         </div>
       )}
     </header>
     {/* Own row: in the title column at 390px the chips truncated to "Ro…". */}
     <div className="flex flex-wrap items-center gap-1.5 border-b bg-background/95 px-3 py-1.5 sm:px-4">
       <UsageChips manager={m} chat={chat} />
+      <span className="text-xs text-muted-foreground">Role: {m.agent}{m.agent === "manager" ? " (preset)" : ""} · <a href={hashHref("/agents")} className={cn(LINK, "max-sm:min-h-11")}>Agents</a></span>
       {smart?.modelError && <span role="alert" className="min-w-0 text-xs break-words text-tone-danger-fg">Model not changed: {smart.modelError}</span>}
     </div>
-    {smart?.budget && <BudgetBar budget={smart.budget} readOnly={readOnly} managerId={m.id} className="border-b bg-background/95 px-3 py-1.5 sm:px-4" />}
+    {renamed && <RenamedNotice was={renamed.was} now={renamed.now} onUndo={() => { onRename(renamed.was ?? null); setRenamed(null); }} onClose={() => setRenamed(null)} />}
+    <RenameDialog open={renaming} name={m.name} fallback={project} busy={busy === "rename"} onSave={save} onClose={() => setRenaming(false)} />
     </>
   );
 }

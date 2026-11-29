@@ -84,7 +84,7 @@ describe("worker rows", () => {
 
 describe("workers panel", () => {
   const rail = (workerViews: WorkerView[] | null, workers = [] as never[]) =>
-    renderToStaticMarkup(createElement(WorkersRail, { workers, workerViews, tools: {}, brain: { managerId: "m1", readOnly: false, refresh: 0, checkpointBusy: false, onCheckpoint: noop } }));
+    renderToStaticMarkup(createElement(WorkersRail, { workers, workerViews, tools: {}, brain: { managerId: "m1", readOnly: false, refresh: 0, checkpointBusy: false, onCheckpoint: noop }, manager: { id: "m1", agent: "manager" } }));
 
   test("status workers render with Stop all in the header", () => {
     const html = rail([w(), w({ taskId: "t2", status: "completed" })]);

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pin, PinOff, X } from "lucide-react";
+import { Globe, Pin, PinOff, X } from "lucide-react";
 import { BRAIN_CAPS, type BrainItem } from "../../brain/brain.types.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -61,10 +61,12 @@ interface RowProps {
   onSave: (text: string) => Promise<string | null>;
   onRemove: () => void;
   onPin: (pinned: boolean) => void;
+  /** Moves the item to the global notes; absent = no button. */
+  onMove?: () => void;
 }
 
-/** One bullet: pin toggle, text (click to edit), source badge, age, remove. Read-only shows a pin mark and no buttons. */
-export function BrainItemRow({ item, readOnly, onSave, onRemove, onPin }: RowProps) {
+/** One bullet: pin toggle, text (click to edit), source badge, age, move to global, remove. Read-only shows a pin mark and no buttons. */
+export function BrainItemRow({ item, readOnly, onSave, onRemove, onPin, onMove }: RowProps) {
   const [editing, setEditing] = useState(false);
   const pinned = item.pinned === true;
   return (
@@ -91,6 +93,9 @@ export function BrainItemRow({ item, readOnly, onSave, onRemove, onPin }: RowPro
             <span className="rounded-sm border px-1.5">{SOURCE_LABEL[item.src]}</span>
             <RelativeTime iso={item.at} />
           </span>
+          {!readOnly && onMove && (
+            <Button size="icon-sm" variant="ghost" aria-label="Use in every project" title="Use in every project" className={TAP} onClick={onMove}><Globe aria-hidden /></Button>
+          )}
           {!readOnly && (
             <Button size="icon-sm" variant="ghost" aria-label="Remove item" className={TAP} onClick={onRemove}><X aria-hidden /></Button>
           )}

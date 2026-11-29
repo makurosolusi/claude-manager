@@ -1,0 +1,80 @@
+import { useId } from "react";
+import { NeedsBadge } from "@/components/needs.badge.tsx";
+import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
+import type { SyncMeta } from "../../server/dashboard.types.ts";
+import { cn } from "@/lib/cn.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { SHELL_ICON } from "@/lib/icon.map.ts";
+import { rangeParam, type Range } from "@/lib/range.ts";
+import { activeNav, NAV_GROUPS, type NavItem } from "@/lib/shell.routes.ts";
+
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+function NavLink({ item, active, range, rail, tall }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean }) {
+  const link = (
+    <a
+      href={hashHref(item.path, { range: rangeParam(range) })}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "relative flex w-full items-center gap-2.5 text-[13px]", tall ? "min-h-11" : "h-9", rail ? "justify-center" : "px-3", FOCUS,
+        active ? "bg-surface-hover font-medium text-foreground before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:bg-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+      )}
+    >
+      <item.icon aria-hidden className="size-4 shrink-0" />
+      <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
+      {item.badge && <NeedsBadge className={rail ? "absolute top-1 right-1.5" : "ml-auto"} />}
+    </a>
+  );
+  // Rail: the label is sr-only, so show it in a tooltip on hover and keyboard focus.
+  return rail ? <Tooltip side="right" className="w-full" content={item.label}>{link}</Tooltip> : link;
+}
+
+/** Main navigation: a heading and a list of links per group. `rail` hides labels (sr-only), `tall` makes 44px rows for the drawer. */
+export function NavGroups({ path, range, rail, tall }: { path: string; range: Range; rail?: boolean; tall?: boolean }) {
+  const id = useId();
+  const active = activeNav(path);
+  return (
+    <nav aria-label="Main" className="flex-1 py-2">
+      {NAV_GROUPS.map((g, i) => (
+        <div key={g.id} className={cn(i > 0 && (rail ? "mt-2 border-t pt-2" : "mt-3"))}>
+          <h2 id={`${id}-${g.id}`} className={rail ? "sr-only" : "px-3 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase"}>{g.label}</h2>
+          <ul aria-labelledby={`${id}-${g.id}`} className="flex flex-col">
+            {g.items.map((item) => (
+              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} /></li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+interface Props { path: string; range: Range; rail: boolean; canToggle: boolean; onToggle: () => void; meta: SyncMeta | undefined; onDevices?: () => void }
+
+/** Desktop sidebar (lg and up): 56px rail or 240px expanded, sticky to the viewport height. */
+export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onDevices }: Props) {
+  const Toggle = rail ? SHELL_ICON.expand : SHELL_ICON.collapse;
+  return (
+    <aside className={cn("sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex", rail ? "w-14" : "w-60")}>
+      <a href={hashHref("/", { range: rangeParam(range) })} className={cn("flex h-12 shrink-0 items-center gap-2 border-b px-5", rail && "justify-center px-0", FOCUS)}>
+        <span aria-hidden className="size-2.5 shrink-0 rounded-[2px] bg-brand" />
+        <span className={cn("font-mono text-[13px] font-semibold", rail && "sr-only")}>claude-manager</span>
+      </a>
+      <NavGroups path={path} range={range} rail={rail} />
+      <SidebarFooter rail={rail} meta={meta} onDevices={onDevices} />
+      {canToggle && (
+        <button
+          type="button"
+          aria-label={rail ? "Expand sidebar" : "Collapse sidebar"}
+          aria-pressed={rail}
+          onClick={onToggle}
+          className={cn("flex h-10 shrink-0 items-center gap-2 border-t px-5 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground", rail && "justify-center px-0", FOCUS)}
+        >
+          <Toggle aria-hidden className="size-4 shrink-0" />
+          {!rail && <span aria-hidden>Collapse</span>}
+        </button>
+      )}
+    </aside>
+  );
+}

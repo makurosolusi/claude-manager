@@ -45,6 +45,11 @@ Follows GOV.UK content guidance and Nielsen heuristic 2 (match the real world).
 | floor | (don't use; say what is blocked and why) |
 | heartbeat | Last activity |
 | stalled | Stalled (with how long it has been idle) |
+| archive | Archive (notes not loaded at start; found with search) |
+| reaped | Sleeping |
+| pinned | Default for this project |
+| fork | Copy to a new manager |
+| vault | Backup |
 
 Add a row here in the same change that introduces a new internal term the user could see.
 
@@ -107,6 +112,8 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 - Model-family and role hues are identity colours. Do not reuse them for status.
 - **Never rely on colour alone.** Pair it with an icon or text: "Allow", "Ask", "Deny" with a matching icon, not a coloured dot.
 
+**Agent avatars.** `AgentAvatar` (`components/agent.avatar.tsx`) is the round character with a role badge: manager (tie, briefcase), architect (hard hat, set-square), coder, reviewer, researcher, writer; every other agent gets the plain default. Role mapping lives in `lib/agent.avatar.ts`; the artwork reference is `docs/brand/agent-avatars.png`. Sizes: 20 px in dense rows, 32 px in cards and headers, 48 px on agent detail. Always put the role name next to it and pass `decorative` (hidden from assistive tech). Never show an avatar alone; an avatar without text keeps its `aria-label`.
+
 **NoticeBar.** Tones: `success` (auto-dismiss 8 s, polite status), `info` and `warning` (stay until closed, polite), `danger` (`role="alert"`, stays). One notice per result, placed near the control that caused it. Include the fix in the message when there is one.
 
 **Tables.** Sortable headers, sticky first column where wide, tooltips for exact values. They scroll inside their card (section 7). Provide search and filters before pagination gets deep.
@@ -139,7 +146,10 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 - Test at **390 px** (phone) and **1440 px** (desktop), in light and dark.
 - **No horizontal page scroll.** `document.documentElement.scrollWidth <= innerWidth`.
 - **Tables scroll inside their card** (`overflow-x-auto` on the card body), never the page. Long cells truncate with a tooltip.
-- **Nav is 4×2 on phones** (`grid-cols-4`, then `sm:grid-cols-8`) and stays in order. Do not hide pages behind a menu.
+- **Nav is a drawer on phones.** The app has more than five destinations, so Material 3 calls for a drawer, not a bottom bar. Below 1024 px a menu button in the 48 px top bar (`aria-label` "Open menu", `aria-expanded`) opens a native `<dialog>` with the same grouped links. It closes on the backdrop, the X button, Esc and any navigation, and focus returns to the menu button. Rows are at least 44 px and the slide uses `motion-safe:`.
+- **Menu button mirrors the Needs-you count**, so a waiting approval is visible with the drawer closed.
+- **From 1024 px the nav is a sidebar** with three groups (Monitor, Control, System): a 56 px icon rail at 1024 to 1279 px, and at 1280 px and up 240 px expanded or the rail, by the stored preference (`cm-sidebar`). In the rail, link labels stay for screen readers and show in a tooltip on hover and focus.
+- **The page scrolls on the window**, never inside `<main>`, so sticky table headers sit at `top-12`, right under the top bar.
 - Dialogs fit `calc(100vw - 2rem)`. Primary actions stay reachable without scrolling.
 - Tap targets follow section 6. Spacing between adjacent targets is at least 8 px.
 
@@ -149,7 +159,7 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 - Keep the user's input on failure. Never clear a form that did not save.
 - **Nothing changes silently.** Background changes, such as sync, auto-archive or a policy change by another tab, are shown as a notice or a visible badge.
 - Optimistic UI is fine only when Undo exists and a failure rolls back with a message.
-- **Read-only mode** hides write controls and shows one "Read-only" chip in the header. Do not scatter disabled buttons with repeated explanations.
+- **Read-only mode** hides write controls and shows one "Read-only" chip in the top bar. Do not scatter disabled buttons with repeated explanations.
 - Disabled controls that stay visible say why ("Needs the installed binary").
 - Long work (scans, installs) keeps the page usable and reports progress in place.
 

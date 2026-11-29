@@ -1,0 +1,69 @@
+import { addNote, editNote, listNotes, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
+import type { MemoryScope } from "../brain/brain.memory.types.ts";
+import { toSectionId } from "../brain/brain.update.ts";
+import { projectKeyOf } from "../host/pins.ts";
+import { toolError, toolOk, type McpTool, type ToolResult } from "./mcp.server.ts";
+
+// brain_* tools: a host manager reads and writes notes in-process (files, no host round trip). Every write records
+// source.by = "manager:<managerId>". Workers have no MCP server, so they can't reach these.
+
+export interface BrainToolDeps {
+  managerId: string;
+  project?: string;
+}
+
+const SCOPE = { enum: ["global", "project"], description: "global = every project; project = this one. Omit for both." };
+const ID = { type: "string", description: "note id: g<n> global, b<n> project" };
+const scopeArg = (v: unknown): MemoryScope | undefined => (v === "global" || v === "project" ? v : undefined);
+const idScope = (id: unknown): MemoryScope | null => (typeof id === "string" && /^[gb]\d+$/.test(id) ? (id.startsWith("g") ? "global" : "project") : null);
+
+/** Runs a store call; its error (bad text, unknown id, pinned rules) becomes the tool's error text. */
+async function guarded(what: string, fn: () => Promise<unknown> | unknown): Promise<ToolResult> {
+  try {
+    return toolOk(JSON.stringify(await fn()));
+  } catch (err) {
+    return toolError(`${what} failed: ${err instanceof Error ? err.message : String(err)}. Nothing was changed.`);
+  }
+}
+
+export function brainTools(d: BrainToolDeps): McpTool[] {
+  const key = () => projectKeyOf(d.project ?? process.cwd());
+  const actor: Actor = `manager:${d.managerId}`;
+  const byId = (name: string, run: (id: string, scope: MemoryScope, args: Record<string, unknown>) => Promise<unknown>, extra: Record<string, unknown> = {}): McpTool => ({
+    name,
+    description: name === "brain_edit" ? "Change the text of a brain note." : "Remove a brain note you wrote. Pinned notes, decisions and notes written by the owner or another manager are owner-only.",
+    inputSchema: { type: "object", properties: { id: ID, ...extra }, required: ["id", ...Object.keys(extra)] },
+    handler: (args) => {
+      const scope = idScope(args.id);
+      return scope ? guarded(name, () => run(String(args.id), scope, args)) : Promise.resolve(toolError("id must look like g3 or b12."));
+    },
+  });
+  return [
+    {
+      name: "brain_list",
+      description: "List brain notes: rules for every project (global) and this project's notes, with id, pin, uses and source.",
+      inputSchema: { type: "object", properties: { scope: SCOPE } },
+      handler: (args) => guarded("brain_list", () => listNotes({ scope: scopeArg(args.scope), key: key() })),
+    },
+    {
+      name: "brain_search",
+      description: "Search brain notes, the archive included, for notes holding every word. Use it before deciding something the brain may already cover.",
+      inputSchema: { type: "object", properties: { query: { type: "string" }, scope: SCOPE }, required: ["query"] },
+      handler: (args) => guarded("brain_search", () => searchNotes(String(args.query ?? ""), { scope: scopeArg(args.scope), key: key() })),
+    },
+    {
+      name: "brain_add",
+      description: "Add a note. scope global = a rule for every project (only owner-approved, project-neutral rules); project = this project. A near-duplicate is merged, not added twice.",
+      inputSchema: { type: "object", properties: { text: { type: "string", maxLength: 300 }, scope: { enum: ["global", "project"] }, section: { type: "string" } }, required: ["text", "scope"] },
+      handler: (args) => {
+        const scope = scopeArg(args.scope);
+        if (!scope) return Promise.resolve(toolError('scope must be "global" or "project".'));
+        const section = args.section === undefined ? undefined : toSectionId(args.section);
+        if (section === null) return Promise.resolve(toolError(`unknown section ${JSON.stringify(args.section)}.`));
+        return guarded("brain_add", () => addNote({ scope, text: String(args.text ?? ""), actor, key: key(), ...(section ? { section } : {}) }));
+      },
+    },
+    byId("brain_edit", (id, scope, args) => editNote(scope, id, String(args.text ?? ""), actor, key()), { text: { type: "string", maxLength: 300 } }),
+    byId("brain_remove", (id, scope) => removeNote(scope, id, actor, key())),
+  ];
+}

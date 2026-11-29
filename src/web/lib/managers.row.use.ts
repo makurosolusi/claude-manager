@@ -1,0 +1,100 @@
+import { useCallback, useState } from "react";
+import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
+import { brainApi } from "./brain.client.ts";
+import { continueAs, runHealthAction, type ContinueMode } from "./health.action.ts";
+import { call, forget, listManagers, ManagersApiError, pin, recover, stop } from "./managers.client.ts";
+import { managerHash } from "./continue.session.ts";
+import { otherMode, setMode } from "./managers.term.ts";
+import { setManagerModel } from "./smart.client.ts";
+
+/** Result line of a row action: "Done · Undo", "Stopped · Resume", or a failure. */
+export interface RowNotice {
+  tone: "success" | "danger";
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
+/** POST /api/managers/:id/rename: `null` clears the name (the row falls back to the project folder). */
+export const renameManager = (id: string, name: string | null) => call<ManagerRecord>("POST", `/api/managers/${encodeURIComponent(id)}/rename`, { name });
+
+/** A change with the call that reverts it ("Done · Undo" restores exactly the previous value). */
+export interface Change { what: string; doIt: () => Promise<unknown>; back: () => Promise<unknown> }
+interface Api { pin: typeof pin; /** Id of the project's current default other than `m`, if any. */ prevDefault: (m: ManagerRecord) => Promise<string | undefined>; rename: typeof renameManager; model: typeof setManagerModel }
+const prevDefault = async (m: ManagerRecord) => (await listManagers()).managers.find((x) => x.pinned && x.id !== m.id && x.projectKey === m.projectKey)?.id;
+const API: Api = { pin, prevDefault, rename: renameManager, model: setManagerModel };
+
+/** Making `m` the default unpins the project's old default, so Undo re-pins that one (which moves the default back). */
+export const pinChange = (m: ManagerRecord, on: boolean, api: Api = API): Change => {
+  let prev: string | undefined;
+  return {
+    what: on ? "make it the default" : "remove the default",
+    doIt: async () => { prev = on ? await api.prevDefault(m) : undefined; return api.pin(m.id, on); },
+    back: () => (prev ? api.pin(prev, true) : api.pin(m.id, m.pinned)),
+  };
+};
+export const renameChange = (m: ManagerRecord, name: string | null, api: Api = API): Change =>
+  ({ what: "rename the manager", doIt: () => api.rename(m.id, name), back: () => api.rename(m.id, m.name ?? null) });
+export const modelChange = (m: ManagerRecord, model: string | null, api: Api = API): Change =>
+  ({ what: "change the model", doIt: () => api.model(m.id, model), back: () => api.model(m.id, m.model ?? null) });
+
+const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.serverMessage : e instanceof Error ? e.message : String(e));
+
+export interface RowCtl {
+  busyId: string | null;
+  notice: RowNotice | null;
+  clear: () => void;
+  stop: (m: ManagerRecord) => void;
+  resume: (m: ManagerRecord, how?: RecoverHow) => void;
+  forget: (m: ManagerRecord) => void;
+  pin: (m: ManagerRecord, on: boolean) => void;
+  rename: (m: ManagerRecord, name: string | null) => void;
+  model: (m: ManagerRecord, model: string | null) => void;
+  mode: (m: ManagerRecord) => void;
+  /** Runs a health warning's one button (Restore, Resume, Checkpoint now …). */
+  health: (m: ManagerRecord, a: { verb: string; args: Record<string, unknown> }) => void;
+}
+
+/** Owner actions on list rows: one at a time, each ends in a notice (with Undo where the change can be reverted) and a list reload. */
+export function useRowActions(reload: () => void): RowCtl {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<RowNotice | null>(null);
+
+  const go = useCallback(async (id: string, what: string, fn: () => Promise<unknown>, ok: RowNotice | null) => {
+    setBusyId(id);
+    try {
+      await fn();
+      setNotice(ok);
+    } catch (e) {
+      setNotice({ tone: "danger", text: `Couldn't ${what}. ${whyOf(e)}.` });
+    } finally {
+      reload();
+      setBusyId(null);
+    }
+  }, [reload]);
+
+  /** Applies a change that can be undone: the notice's Undo runs `back` with no further Undo. */
+  const undoable = (m: ManagerRecord, c: Change) =>
+    void go(m.id, c.what, c.doIt, { tone: "success", text: "Done", action: { label: "Undo", run: () => void go(m.id, `undo: ${c.what}`, c.back, null) } });
+  const open = (id: string) => { location.hash = managerHash(id); };
+  const resume = (m: ManagerRecord, how: RecoverHow = "resume") =>
+    void go(m.id, "resume the manager", async () => {
+      const r = (await recover(m.id, how, how === "resume" && m.note ? true : undefined)) as ManagerRecord | null;
+      if (r && r.id !== m.id) open(r.id);
+    }, null);
+
+  return {
+    busyId, notice, clear: () => setNotice(null),
+    stop: (m) => void go(m.id, "stop the manager", () => stop(m.id), { tone: "success", text: "Stopped", action: { label: "Resume", run: () => resume(m) } }),
+    resume,
+    forget: (m) => void go(m.id, "forget the manager", () => forget(m.id), { tone: "success", text: "Manager forgotten" }),
+    pin: (m, on) => undoable(m, pinChange(m, on)),
+    rename: (m, name) => undoable(m, renameChange(m, name)),
+    model: (m, model) => undoable(m, modelChange(m, model)),
+    mode: (m) => void go(m.id, "switch mode", () => setMode(m.id, otherMode(m.mode)), { tone: "success", text: "Done" }),
+    health: (m, a) => {
+      const checkpoint = () => void go(m.id, "checkpoint", () => brainApi.checkpoint(m.id), { tone: "success", text: "Checkpoint queued" });
+      const continueFrom = (sid: string, mode: ContinueMode) => void go(m.id, "continue the session", async () => open(await continueAs(sid, mode)), null);
+      runHealthAction(a, { recover: (how, note) => void go(m.id, "run that action", () => recover(m.id, how, note), null), continueFrom, checkpoint });
+    },
+  };
+}

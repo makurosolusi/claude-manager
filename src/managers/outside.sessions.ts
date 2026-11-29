@@ -1,4 +1,5 @@
 import type { LiveSession } from "../server/dashboard.types.ts";
+import { isManagerAgent } from "./manager.kind.ts";
 
 /** Without `claude agents`, a session is offered a plain resume only after this much silence. */
 export const QUIET_RESUME_MS = 10 * 60 * 1000;
@@ -34,6 +35,12 @@ export interface OutsideSession {
   lastTs: string | null;
   /** Preferred first. Never a plain resume while another process holds the session (it would be two writers, spec 6.3). */
   continueOptions: ContinueOption[];
+  /** The session's main agent (transcript agent-setting); null when unknown (not in the db, or none set). */
+  mainAgent: string | null;
+  /** "manager" when `mainAgent` is the manager preset or an installed main agent; else a plain session. */
+  kind: "manager" | "session";
+  /** Background workers still running (heartbeats: working, waiting-shell, stalled); 0 here, the service counts them. */
+  workers: number;
 }
 
 function statusOf(a: AgentEntry): OutsideStatus {
@@ -52,11 +59,14 @@ function quietFor(lastTs: string | null, now: number): boolean {
  * `agentsJson` is null when `claude agents` is unavailable. `owned` ids are excluded.
  */
 export function outsideSessions(
-  live: readonly LiveSession[],
+  live: readonly (LiveSession & { main_agent?: string | null })[],
   agentsJson: readonly AgentEntry[] | null,
   owned: Iterable<string>,
   now: number = Date.now(),
+  mainAgents: readonly string[] = [],
 ): OutsideSession[] {
+  const kindOf = (agent: string | null): OutsideSession["kind"] =>
+    isManagerAgent(agent) || (agent !== null && mainAgents.includes(agent)) ? "manager" : "session";
   const skip = new Set(owned);
   const agents = new Map<string, AgentEntry>();
   for (const a of agentsJson ?? []) if (typeof a?.sessionId === "string" && a.sessionId) agents.set(a.sessionId, a);
@@ -78,6 +88,9 @@ export function outsideSessions(
       agentId: a?.id ?? null,
       lastTs: s.last_ts ?? null,
       continueOptions: canResume ? ["resume", "fork"] : ["fork"],
+      mainAgent: s.main_agent ?? null,
+      kind: kindOf(s.main_agent ?? null),
+      workers: 0,
     });
   }
   for (const [id, a] of agents) {
@@ -92,7 +105,12 @@ export function outsideSessions(
       agentId: a.id ?? null,
       lastTs: typeof a.startedAt === "number" ? new Date(a.startedAt).toISOString() : null,
       continueOptions: ["fork"],
+      mainAgent: null,
+      kind: "session",
+      workers: 0,
     });
   }
-  return [...rows.values()];
+  // Newest first, so a manager and a plain session interleave by activity; rows without a time go last.
+  const at = (r: OutsideSession) => (r.lastTs ? Date.parse(r.lastTs) : 0);
+  return [...rows.values()].sort((a, b) => at(b) - at(a));
 }

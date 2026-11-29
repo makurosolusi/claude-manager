@@ -31,7 +31,7 @@ const HEALTH: HealthItem[] = [
   { code: "claude-outdated", severity: "error", message: "Claude Code is old.", primaryAction: { label: "Update Claude Code", verb: "claude.update", args: {} }, link: { cli: "claude update" } },
 ];
 const noop = () => {};
-const actions: SessionActions = { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop, mode: noop };
+const actions: SessionActions = { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, rename: noop, forget: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop, mode: noop };
 const props = (over: Partial<SessionViewProps> = {}): SessionViewProps => ({
   manager: rec(), view: mergeSnapshot(emptyView(), EVENTS), health: [], approvals: [], requests: [], deviceNames: {}, readOnly: false,
   reconnecting: false, pending: [], earlier: { items: [], before: undefined, loading: false, error: null }, busy: null, error: null, actions, ...over,

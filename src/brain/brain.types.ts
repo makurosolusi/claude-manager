@@ -43,7 +43,7 @@ export interface Brain {
  * `why` on a decision `add` is appended as ": why <why>". `section` on id ops is optional and only checked when given.
  */
 export type BrainOp =
-  | { op: "add"; section: BrainSectionId; text: string; why?: string }
+  | { op: "add"; section: BrainSectionId; text: string; why?: string; /** Summarizer: suggest it for every project. */ global?: boolean }
   | { op: "update"; id: string; text: string; section?: BrainSectionId }
   | { op: "remove"; id: string; section?: BrainSectionId }
   | { op: "done"; id: string; section?: BrainSectionId }

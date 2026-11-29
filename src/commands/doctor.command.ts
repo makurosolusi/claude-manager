@@ -9,6 +9,7 @@ import { resolveRoles } from "../roles/roles.registry.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
+import { checkBrain } from "./doctor.brain.ts";
 import { checkHost } from "./doctor.host.ts";
 import { pathHint } from "./doctor.path.ts";
 import { checkPolicy } from "./doctor.policy.ts";
@@ -114,6 +115,7 @@ export const doctorCommand: Command = {
       ["Permission policy", await checkPolicy(config, manifest.policy, { claudeVersion })],
       ["Manager host", await checkHost(config, manifest.policy !== undefined)],
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
+      ["Brain", checkBrain()],
     ];
     sections.forEach(([title, checks], i) => {
       console.log(`${i ? "\n" : ""}${title}`);

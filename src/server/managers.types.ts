@@ -5,7 +5,12 @@ import type { OutsideSession } from "../managers/outside.sessions.ts";
 // REST and WebSocket contract of /api/managers* and /api/approvals* (PLAN/10 §12).
 
 /** One manager as the list shows it (the host record, status included). */
-export type ManagerRow = ManagerRecord;
+export type ManagerRow = ManagerRecord & {
+  /** True when `cwd` no longer exists on disk (the folder was moved or deleted); absent otherwise. */
+  cwdMissing?: true;
+  /** Workers of this manager whose heartbeat went silent (never ended ones); absent on a bare record. */
+  stalledWorkers?: number;
+};
 
 /** GET /api/managers. `max` is `hostMaxManagers`. */
 export interface ManagersList {

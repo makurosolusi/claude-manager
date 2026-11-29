@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { messageAnchor } from "@/components/approval.parts.tsx";
+import { ChatEmpty } from "@/components/manager.chat.empty.tsx";
 import { MessageText, StreamCaret } from "@/components/manager.chat.text.tsx";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
@@ -44,23 +45,33 @@ interface Props {
   onDismissPending: (key: string) => void;
   /** Record-derived rows (restarts) and answered cards, shown after the messages. */
   after?: ReactNode;
+  /** The manager has a transcript file to page back through; without one "Load earlier" would have nothing to load. */
+  hasTranscript: boolean;
+  /** Fills the composer with an example prompt (the empty state). */
+  onPrompt?: (text: string) => void;
+  readOnly?: boolean;
 }
 
+/** Whether "Load earlier" shows: only with a transcript, and until its start was reached (`before` null). */
+export const showLoadEarlier = (hasTranscript: boolean, before: Earlier["before"]): boolean => hasTranscript && before !== null;
+
 /** The conversation: older transcript pages, live messages with tool rows and turn footers, the streaming text, and this tab's unsent messages. */
-export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after }: Props) {
+export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after, hasTranscript, onPrompt, readOnly }: Props) {
   const { chat, footers } = view;
   const footersAfter = (id: string | null) => footers.filter((f) => f.afterId === id).map((f, i) => <FooterRow key={`${id}:${i}`} f={f} />);
   const older = olderThanLive(earlier.items, chat);
   const streaming = Object.entries(chat.streaming);
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
+  const empty = older.length === 0 && chat.messages.length === 0 && streaming.length === 0 && shownPending.length === 0 && chat.turn !== "running";
   return (
     <ol className="flex flex-col gap-4" aria-label="Conversation">
-      {earlier.before !== null && (
+      {showLoadEarlier(hasTranscript, earlier.before) && (
         <li className="flex flex-col items-center gap-1">
           <Button size="sm" variant="ghost" className="max-sm:min-h-11" disabled={earlier.loading} onClick={onLoadEarlier}>{earlier.loading ? "Loading…" : "Load earlier"}</Button>
           {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}
         </li>
       )}
+      {empty && <li><ChatEmpty onPick={onPrompt} readOnly={readOnly} /></li>}
       {older.map((m) => <li key={`t:${m.id}`}><TranscriptItem m={m} /></li>)}
       {footersAfter(null).map((f, i) => <li key={`f0:${i}`}>{f}</li>)}
       {chat.messages.map((m) => (

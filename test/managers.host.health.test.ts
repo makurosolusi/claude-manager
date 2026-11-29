@@ -80,7 +80,7 @@ describe("host warnings strip", () => {
   const noop = () => {};
   const props: ManagersViewState = {
     live, approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
-    onStartHost: noop, onNew: noop, onDevices: noop, onContinue: noop, onAnswered: noop, onDismiss: noop,
+    onStartHost: noop, onNew: noop, onContinue: noop, onAnswered: noop, onDismiss: noop,
   };
 
   test("shows the message and a Dismiss button when writable", () => {
