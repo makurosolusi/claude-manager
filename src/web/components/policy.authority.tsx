@@ -1,19 +1,37 @@
 import { useState } from "react";
 import { Info } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { TemporaryList } from "@/components/policy.authority.overlays.tsx";
 import { ScopeEditor } from "@/components/policy.authority.scope.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { AUTHORITY_PATH, type AuthorityResponse, type DelegationPatch, revokeAllOverlays, revokeOverlay, saveDelegation, todayLine } from "@/lib/authority.client.ts";
 import { CAP_VERB } from "@/lib/policy.matrix.ts";
 import type { Overlay } from "../../policy/policy.overlays.ts";
+import type { DelegationConfig } from "../../policy/policy.types.ts";
 
 export const AUTHORITY_TITLE = "What managers may grant";
 export const AUTHORITY_HEADER = "Managers can give their workers these permissions for a while, without asking you.";
 export const OVERLAYS_NOTE = "Each one lets an agent do one thing without asking you, until it ends. A Block you set is never lifted.";
 export const POLICY_OFF_NOTE = "Turn the policy on for this to apply.";
+
+/** The patch that puts a saved delegation back exactly as it was. */
+export const undoPatch = (prev: DelegationConfig): DelegationPatch => ({ caps: [...prev.caps], maxTtlMin: prev.maxTtlMin });
+
+/** "Saved · Undo" (8 s, polite); after Undo it only says the settings are back. */
+export function SavedNotice({ undone, busy, onUndo, onClose }: { undone: boolean; busy: boolean; onUndo: () => void; onClose: () => void }) {
+  return (
+    <NoticeBar tone="success" onClose={onClose}>
+      <span className="inline-flex flex-wrap items-center gap-2">
+        {undone ? "Undone · what managers may grant is back as it was" : "Saved"}
+        {!undone && <Button size="xs" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={onUndo}>Undo</Button>}
+      </span>
+    </NoticeBar>
+  );
+}
 
 interface Props { readOnly: boolean; tick: number; onDone: (text: string) => void; onFailure: (e: unknown) => void }
 
@@ -42,6 +60,7 @@ export function PolicyAuthority({ readOnly, tick, onDone, onFailure }: Props) {
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
   const [confirmAll, setConfirmAll] = useState(false);
+  const [saved, setSaved] = useState<{ prev: DelegationConfig; etag: string; undone: boolean } | null>(null);
   const { data } = useApi<AuthorityResponse>(AUTHORITY_PATH, {}, tick + reload);
   if (!data) return null;
   const run = async (work: () => Promise<unknown>, done: string) => {
@@ -57,10 +76,23 @@ export function PolicyAuthority({ readOnly, tick, onDone, onFailure }: Props) {
       setBusy(false);
     }
   };
+  const save = async (patch: DelegationPatch, prev: DelegationConfig, etag: string, undone: boolean) => {
+    setBusy(true);
+    try {
+      const res = await saveDelegation(patch, etag);
+      setSaved({ prev, etag: res.etag, undone }); // the next Undo must carry the etag this save returned
+      setReload((n) => n + 1);
+    } catch (e) {
+      onFailure(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <Panel title={AUTHORITY_TITLE}>
+      {saved && <SavedNotice undone={saved.undone} busy={busy} onClose={() => setSaved(null)} onUndo={() => void save(undoPatch(saved.prev), data.delegation, saved.etag, true)} />}
       <AuthorityBody data={data} readOnly={readOnly} busy={busy}
-        onSave={(p) => run(() => saveDelegation(p, data.etag), "Saved what managers may grant.")}
+        onSave={(p) => void save(p, data.delegation, saved?.etag ?? data.etag, false)}
         onRevoke={(o) => run(() => revokeOverlay(o), `Revoked: ${o.row} may no longer ${CAP_VERB[o.cap]} without asking.`)} onRevokeAll={() => setConfirmAll(true)} />
       <ConfirmDialog open={confirmAll} busy={busy} destructive title="Revoke all temporary permissions?" confirmLabel="Revoke all"
         body={`All ${data.overlays.length} temporary permissions end now, including the ones from sleep mode. What each agent may do stays as you set it.`}

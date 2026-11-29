@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, readFileSync } from "node:fs";
 import { decisionsCommand } from "../src/commands/decisions.command.ts";
-import { appendDecision, decisionsPath, readDecisions } from "../src/policy/decisions.log.ts";
+import { appendDecision, countDecisions, decisionProjects, decisionsPath, readDecisions } from "../src/policy/decisions.log.ts";
 import { isHostControl } from "../src/policy/policy.bash.host.ts";
-import { decisionsModule, routeDecisions } from "../src/server/decisions.api.ts";
+import { decisionsModule, routeDecisionProjects, routeDecisions } from "../src/server/decisions.api.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -135,5 +135,41 @@ describe("GET /api/decisions", () => {
   });
   test("a missing log is an empty page", async () => {
     expect((await get("")).body).toEqual({ items: [] });
+  });
+});
+
+describe("countDecisions", () => {
+  const at = (min: number) => new Date(Date.UTC(2026, 10, 29, 0, min)); // test-only
+  const iso = (min: number) => at(min).toISOString();
+  test("counts [since, until] inclusive at both boundaries and ignores records outside", () => {
+    for (const m of [-1, 0, 5, 10, 11]) appendDecision(ok(), at(m));
+    expect(countDecisions(iso(0), iso(10))).toBe(3);
+    expect(countDecisions(iso(1), iso(9))).toBe(1);
+    expect(countDecisions(iso(12), iso(20))).toBe(0);
+    expect(countDecisions(iso(-5), iso(20))).toBe(5);
+  });
+  test("an empty or missing log is 0", () => {
+    expect(countDecisions(iso(0), iso(10))).toBe(0);
+  });
+  test("scans past one page (200) and still counts only the range", () => {
+    for (let i = 0; i < 450; i++) appendDecision(ok(), at(i));
+    expect(countDecisions(iso(100), iso(399))).toBe(300);
+  });
+});
+
+describe("GET /api/decisions/projects", () => {
+  test("every distinct project in the log, sorted, beyond one page", async () => {
+    for (let i = 0; i < 230; i++) appendDecision(ok({ project: `/work/p${String(i % 3)}` }));
+    appendDecision(ok({ project: "/work/a" }));
+    expect(decisionProjects()).toEqual(["/work/a", "/work/p0", "/work/p1", "/work/p2"]);
+    const res = routeDecisionProjects();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ projects: ["/work/a", "/work/p0", "/work/p1", "/work/p2"] });
+  });
+  test("the module routes it as a read, and a missing log is an empty list", async () => {
+    expect(decisionsModule.matches("/api/decisions/projects")).toBe(true);
+    expect(decisionsModule.isWrite("PUT", "/api/decisions/projects")).toBe(false);
+    const res = decisionsModule.read(undefined as never, new URL("http://x/api/decisions/projects"));
+    expect(await (res as Response).json()).toEqual({ projects: [] });
   });
 });

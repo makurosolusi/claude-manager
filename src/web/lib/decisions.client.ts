@@ -1,12 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import { ArrowUpRight, Check, Hand, X } from "lucide-react";
 import type { Decision, DecisionRecord, Risk } from "../../policy/decisions.log.ts";
-import type { DecisionsResponse } from "../../server/decisions.api.ts";
+import type { DecisionProjectsResponse, DecisionsResponse } from "../../server/decisions.api.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { getJson } from "./api.client.ts";
 
 export const DECISIONS_PATH = "/api/decisions";
-export type { DecisionRecord, DecisionsResponse };
+export const DECISION_PROJECTS_PATH = "/api/decisions/projects";
+export type { DecisionProjectsResponse, DecisionRecord, DecisionsResponse };
 
 /** Badge per decision: tone, icon and the text that carries the meaning without colour. */
 export const DECISION_BADGE: Record<Decision, { tone: ToneKey; icon: LucideIcon; label: string }> = {

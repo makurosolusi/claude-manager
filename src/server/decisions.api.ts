@@ -1,4 +1,4 @@
-import { DECISIONS, DEFAULT_LIMIT, MAX_LIMIT, readDecisions, type Decision, type DecisionPage } from "../policy/decisions.log.ts";
+import { DECISIONS, DEFAULT_LIMIT, decisionProjects, MAX_LIMIT, readDecisions, type Decision, type DecisionPage } from "../policy/decisions.log.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS } from "./policy.api.ts";
 
@@ -6,7 +6,9 @@ import { fail, STATUS } from "./policy.api.ts";
 // ?project=&manager=&decision=&limit=&before= ; `before` is the `next` cursor of the previous page.
 
 export const DECISIONS_PATH = "/api/decisions";
+export const DECISION_PROJECTS_PATH = "/api/decisions/projects";
 export type DecisionsResponse = DecisionPage;
+export interface DecisionProjectsResponse { projects: string[] }
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const int = (v: string | null) => (v === null || v === "" ? undefined : /^\d+$/.test(v) ? Number(v) : NaN);
 
@@ -27,9 +29,18 @@ export function routeDecisions(url: URL, path?: string): Response {
   }
 }
 
+/** GET /api/decisions/projects: every project in the log, for the filter list. */
+export function routeDecisionProjects(path?: string): Response {
+  try {
+    return Response.json({ projects: decisionProjects(path) } satisfies DecisionProjectsResponse);
+  } catch (err) {
+    return fail(STATUS.internal, `Could not read the decision log: ${(err as Error).message}`);
+  }
+}
+
 export const decisionsModule: ApiModule = {
-  matches: (p) => clean(p) === DECISIONS_PATH,
+  matches: (p) => clean(p) === DECISIONS_PATH || clean(p) === DECISION_PROJECTS_PATH,
   isWrite: () => false,
-  read: (_db, url) => routeDecisions(url),
+  read: (_db, url) => (clean(url.pathname) === DECISION_PROJECTS_PATH ? routeDecisionProjects() : routeDecisions(url)),
   write: async () => fail(STATUS.notFound, "The decision log is read-only."),
 };

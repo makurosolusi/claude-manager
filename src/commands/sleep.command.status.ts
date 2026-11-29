@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
+import { countDecisions } from "../policy/decisions.log.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import { HOUR_MS, SLEEP_SESSION_RE, SLEEP_SUMMARY_HOURS } from "../policy/policy.sleep.constants.ts";
 import { listReports, readReport, REPORT_READ_MAX } from "../policy/sleep.store.ts";
@@ -17,6 +18,9 @@ export interface SleepStatus {
   remainingMinutes?: number;
   sessions?: number;
 }
+
+/** "3 manager decisions while you slept" (singular for 1). */
+export const decisionsLine = (n: number) => `${n} manager decision${n === 1 ? "" : "s"} while you slept`;
 
 /** "7h 5m" for a duration in minutes. */
 const span = (min: number) => `${Math.floor(min / 60)}h ${min % 60}m`;
@@ -65,6 +69,8 @@ export async function showReport(opts: { last: boolean; session?: string }): Pro
     console.log(opts.last ? "no previous sleep recorded" : 'no sleep in progress; use "claude-manager sleep report --last" for the previous one');
     return 0;
   }
+  const lastEnd = opts.last ? policy?.lastSleep?.endedAt : undefined;
+  console.log(decisionsLine(countDecisions(sleep.since, lastEnd ?? new Date().toISOString())));
   const sessions = listReports(sleep.since).filter((r) => !opts.session || r.sessionId === opts.session);
   if (!sessions.length) return console.log(`no stored report for the sleep that started ${sleep.since}`), 0;
   let budget = REPORT_READ_MAX;

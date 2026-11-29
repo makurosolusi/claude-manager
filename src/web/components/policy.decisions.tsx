@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import {
-  DECISION_BADGE, DECISIONS_PATH, fetchDecisions, managerLabel, RISK_TONE, riskFlags, type DecisionFilters, type DecisionRecord, type DecisionsResponse,
+  DECISION_BADGE, DECISION_PROJECTS_PATH, DECISIONS_PATH, fetchDecisions, managerLabel, RISK_TONE, riskFlags, type DecisionFilters, type DecisionProjectsResponse, type DecisionRecord, type DecisionsResponse,
 } from "@/lib/decisions.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { fmtProject } from "@/lib/format.ts";
@@ -54,7 +54,7 @@ export function DecisionsTable({ items }: { items: DecisionRecord[] }) {
   );
 }
 
-/** Project and decision filters; the project list is the projects on the loaded pages. */
+/** Project and decision filters; the project list is every project in the log. */
 export function DecisionFiltersBar({ filters, projects, onChange }: { filters: DecisionFilters; projects: string[]; onChange: (f: DecisionFilters) => void }) {
   return (
     <div className="flex flex-wrap gap-2">
@@ -81,7 +81,8 @@ export function PolicyDecisions({ tick }: { tick: number }) {
   const extra = more.key === key ? more : { key, items: [] as DecisionRecord[], next: undefined };
   const items = [...(data?.items ?? []), ...extra.items];
   const next = extra.items.length ? extra.next : data?.next;
-  const projects = [...new Set([...items.map((r) => r.project), ...(filters.project ? [filters.project] : [])])].sort();
+  const known = useApi<DecisionProjectsResponse>(DECISION_PROJECTS_PATH, {}, tick).data?.projects ?? [];
+  const projects = [...new Set([...known, ...(filters.project ? [filters.project] : [])])].sort();
 
   const loadMore = async () => {
     setBusy(true);

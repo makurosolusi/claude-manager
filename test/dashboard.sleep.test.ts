@@ -196,7 +196,7 @@ describe("GET /api/policy sleep view", () => {
     seed(at(7000), "role:coder.edit", 98); // an ordinary allow is not a manager decision
     appendReport(since.toISOString(), "sess-1", "hello");
 
-    const counts = { decisions: 2, escalations: 1, queued: 2, continues: 1 };
+    const counts = { decisions: 2, escalations: 1, queued: 2, continues: 1, managerDecisions: 0 };
     const asleep = (await get(undefined, RO)).body.sleep!;
     expect(asleep).toEqual({
       state: "asleep", since: since.toISOString(), until: asleep.until, projectDir: repo, maxContinues: 4, counts, sessions: ["sess-1"],

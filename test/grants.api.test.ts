@@ -110,6 +110,14 @@ describe("PUT /api/authority/delegation", () => {
     expect(((await res.json()) as { delegation: unknown }).delegation).toEqual({ caps: ["read", "edit"], maxTtlMin: 30 });
     expect(delegationOf((await loadConfig()).policy).caps).toEqual(["read", "edit"]);
   });
+  test("the returned etag is the one of the config just written, and the next PUT accepts it", async () => {
+    const db = await setup();
+    const { mod } = fakeHost();
+    const res = await put(mod, db, { maxTtlMin: 30 }, await etagOf(mod, db));
+    const { etag } = (await res.json()) as { etag: string };
+    expect(etag).toBe(await etagOf(mod, db));
+    expect((await put(mod, db, { maxTtlMin: 45 }, etag)).status).toBe(200);
+  });
   test("needs If-Match (428) and a current etag (412)", async () => {
     const db = await setup();
     const { mod } = fakeHost();

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Overlay } from "../src/policy/policy.overlays.ts";
-import { AuthorityBody, AUTHORITY_HEADER, AUTHORITY_TITLE, POLICY_OFF_NOTE } from "../src/web/components/policy.authority.tsx";
+import { AuthorityBody, AUTHORITY_HEADER, AUTHORITY_TITLE, POLICY_OFF_NOTE, SavedNotice, undoPatch } from "../src/web/components/policy.authority.tsx";
 import { NO_TEMPORARY } from "../src/web/components/policy.authority.overlays.tsx";
 import { GRANT_MINUTES, grantLabel, ScopeEditor } from "../src/web/components/policy.authority.scope.tsx";
 import { type AuthorityResponse, byLabel, clock, timeLeft, todayLine, toggleCap } from "../src/web/lib/authority.client.ts";
@@ -72,4 +72,18 @@ test("helpers: time left, by label, today line, cap toggle keeps order", () => {
   expect([byLabel("owner"), byLabel("sleep")]).toEqual(["You", "Sleep mode"]);
   expect(todayLine({ granted: 1, used: 1 })).toBe("Managers granted 1 time · 1 use today");
   expect(toggleCap(["shell"], "read", true)).toEqual(["read", "shell"]);
+});
+
+test("undoPatch puts back the exact previous caps and grant length, as a copy", () => {
+  const prev = { caps: ["read", "shell"] as AuthorityResponse["delegation"]["caps"], maxTtlMin: 240 };
+  const patch = undoPatch(prev);
+  expect(patch).toEqual({ caps: ["read", "shell"], maxTtlMin: 240 });
+  expect(patch.caps).not.toBe(prev.caps);
+});
+
+test("saved notice: Saved with an Undo button; after Undo it only says it is back", () => {
+  const html = (undone: boolean) => renderToStaticMarkup(createElement(SavedNotice, { undone, busy: false, onUndo: noop, onClose: noop }));
+  expect(html(false)).toMatch(/Saved[\s\S]*>Undo<\/button>/);
+  expect(html(true)).toContain("Undone · what managers may grant is back as it was");
+  expect(html(true)).not.toContain(">Undo<");
 });

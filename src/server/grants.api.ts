@@ -1,6 +1,4 @@
-import { loadConfig } from "../config/config.store.ts";
-import { loadManifest } from "../install/install.manifest.ts";
-import { applyPolicy, currentEtag } from "../policy/policy.apply.ts";
+import { applyPolicy } from "../policy/policy.apply.ts";
 import { delegationOf } from "../policy/policy.delegation.ts";
 import { setDelegation } from "../policy/policy.service.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -24,9 +22,9 @@ const ownerBy = (req: Request) => `owner:${actedBy(req)}`;
 async function putDelegation(body: unknown, ifMatch: string | null): Promise<Response> {
   if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
   try {
-    await applyPolicy((config) => setDelegation(config, body), { expectedEtag: ifMatch });
-    const config = await loadConfig();
-    return Response.json({ delegation: delegationOf(config.policy), etag: await currentEtag(config, await loadManifest()) });
+    // The config and etag come from the apply itself (computed under the config lock), so a concurrent write cannot slip between.
+    const { config, etag } = await applyPolicy((c) => setDelegation(c, body), { expectedEtag: ifMatch });
+    return Response.json({ delegation: delegationOf(config.policy), etag });
   } catch (err) {
     return errorResponse(err, `PUT ${DELEGATION_PATH}`);
   }
