@@ -138,10 +138,10 @@ describe("lifts: bypass, orders, overlays", () => {
     // A worker's `default` would run unchecked in bypass: it goes to its manager even with workersAskManager off.
     expect(call(snap, "coder", "mcp__x__y", {}, bypass)).toMatchObject({ decision: "deny", rule: "to-manager:role:coder.mcp" });
   });
-  test("an order for this session lifts push for the main session only, not its workers or another session", () => {
+  test("an order for this session lifts push for the main session and its workers, not another session", () => {
     write(orderPath(SID)!, JSON.stringify({ caps: ["push"], at: new Date().toISOString(), until: later(30), source: "host" }));
     const s = snapshotFor("autonomous");
-    expect(call(s, "coder", "Bash", { command: "git push origin main" }, inSession)).toMatchObject({ decision: "ask", cap: "push" });
+    expect(call(s, "coder", "Bash", { command: "git push origin main" }, inSession)).toMatchObject({ decision: "allow", rule: "order-worker:push" });
     expect(main(s, "Bash", { command: "git push" }, inSession)).toMatchObject({ decision: "allow", rule: "owner-order" }); // push only: main shell default does not apply
     expect(main(s, "Bash", { command: "git push" }, { session_id: "other" }).decision).toBe("ask");
     expect(main(s, "Bash", { command: "git push && ls" }, inSession).decision).toBe("default"); // the ls segment reads main shell

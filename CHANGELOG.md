@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.1.1] - 2026-11-29
 
+### Changed
+
+- An order you type in chat (push, settings) now also covers the workers your manager sends in that session, for 60 minutes. Blocks still hold, and each use is logged.
+
 ### Fixed
 
 - Managers can check workers again: agents are told the claude-manager command that actually runs on this machine, and read-only calls through the installed binary path are no longer treated as settings changes.

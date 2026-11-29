@@ -163,4 +163,7 @@ describe("audit decision badge", () => {
   test("a worker Ask sent to its manager reads \"deny (to manager)\"", () => {
     expect(badge("to-manager:role:coder.shell")).toContain("deny (to manager)");
   });
+  test("a worker call covered by the owner's order reads \"allow (your order)\"", () => {
+    expect(badge("order-worker:control")).toContain("allow (your order)");
+  });
 });

@@ -5,7 +5,7 @@ import { isDashboardUrl } from "./policy.bash.claudecfg.ts";
 import { absDir, canonical, isControlPath, isSecretGlob, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
 /** Re-exported: the hook and tests take the real PolicyFs from here. */
 export { nodePolicyFs } from "./policy.eval.paths.ts";
-import { OUTSIDE_RULE, toManager } from "./policy.eval.manager.ts";
+import { ORDER_WORKER_PREFIX, OUTSIDE_RULE, toManager } from "./policy.eval.manager.ts";
 import { orderedCaps } from "./policy.orders.ts";
 import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.overlays.ts";
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
@@ -132,8 +132,8 @@ function touches(input: HookInput, snap: PolicySnapshot, row: string, fs: Policy
 
 /**
  * PreToolUse decision for one hook input (§3, v2.0.0). No I/O except through `fs`. `default` = no hook output.
- * Each touched cap reads its cell; bypass lifts ask, an order or overlay lifts ask/default (main: owner and sleep
- * overlays; a worker: owner overlays and its manager's grant); none lifts deny. Read/edit in this session's scratchpad
+ * Each touched cap reads its cell; bypass lifts ask, an order or overlay lifts ask/default (main: orders, owner and sleep
+ * overlays; a worker: its session's orders, owner overlays and its manager's grant); none lifts deny. Read/edit in this session's scratchpad
  * is allowed unless denied; elsewhere a read/edit allow holds only in the project and `.claude/worktrees/**`. The
  * strictest cap wins; a worker's Ask then goes to its manager (`workersAskManager`, default on), and so does a worker's
  * `default` outside the project, or in bypass for anything but an in-scope read.
@@ -145,19 +145,19 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   const row = selectRow(input, snap);
   const t = touches(input, snap, row, fs, env, cwd);
   if (!t.caps.length) return applySleep({ decision: "default", row, cap: null, rule: "unknown-tool", reason: "" }, ctx);
-  let orders: Capability[] | undefined;
-  let overlays: Overlay[] | undefined;
+  let orders: Capability[] | undefined, overlays: Overlay[] | undefined;
   const main = isMainSession(input);
   const bypass = input.permission_mode === BYPASS_MODE;
   const asksManager = snap.workersAskManager !== false;
   let forced = false;
-  // Bypass and owner orders are the owner's trust in the main/manager session, not leave for its workers to skip the
-  // manager. An owner "Allow 24 h" overlay is the owner's own choice for that row, like a temporary matrix change, so it
-  // lifts a worker on that row too. A manager grant (in delegation scope) lifts only workers: a manager never grants itself.
+  // Bypass is the owner's trust in the main/manager session, not leave for its workers to skip the manager. An owner
+  // order names what to do now, so its caps also cover the workers sent in that session (same `session_id`, host
+  // children too), logged as `order-worker:<cap>`. An owner "Allow 24 h" overlay lifts a worker on its own row only.
+  // A manager grant (in delegation scope) lifts only workers: a manager never grants itself.
   const liftsThis = (o: Overlay) => (managerOf(o) !== null ? !main : o.by === OWNER_BY || main);
   const lift = (cap: Capability, cell: Decision): [Decision, string] | null => {
     if (main && cell === "ask" && bypass) return ["allow", "bypass"];
-    if (main && (orders ??= orderedCaps(fs, input.session_id, now)).includes(cap)) return ["allow", "owner-order"];
+    if ((orders ??= orderedCaps(fs, input.session_id, now)).includes(cap)) return ["allow", main ? "owner-order" : `${ORDER_WORKER_PREFIX}${cap}`];
     overlays ??= overlaysFor(activeOverlays(fs, input.session_id, now, snap.delegate), ctx.asleep);
     const o = overlays.find((x) => x.row === row && x.cap === cap && liftsThis(x));
     return o ? ["allow", `overlay:${o.id}`] : null;
@@ -180,10 +180,9 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
     // run unchecked), and in bypass for any cap but an in-scope read, since subagents inherit bypass.
     const escalated = !main && decision === "default" && (rule === OUTSIDE_RULE ? bypass || asksManager : bypass && cap !== "read");
     if (escalated) [decision, forced] = ["ask", true];
-    // On a tie a real Ask (e.g. control) names the reason, not an escalated default.
-    if (!best || RANK[decision] > RANK[best.decision] || (decision === best.decision && best.escalated && !escalated)) {
-      best = { decision, cap, rule, escalated };
-    }
+    // On a tie a real Ask (e.g. control) names the reason, not an escalated default; a worker's order use is what's logged.
+    const tieWins = decision === best?.decision && ((best.escalated && !escalated) || rule.startsWith(ORDER_WORKER_PREFIX));
+    if (!best || RANK[decision] > RANK[best.decision] || tieWins) best = { decision, cap, rule, escalated };
   }
   const { decision, cap, rule } = best!;
   if (decision === "ask" && !main && (asksManager || forced)) return applySleep(toManager(row, cap, rule, snap), ctx);

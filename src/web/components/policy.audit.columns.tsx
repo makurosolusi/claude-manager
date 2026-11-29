@@ -17,8 +17,12 @@ export const TO_MANAGER_PREFIX = "to-manager:";
 /** Neutral label for a row the manager handles: legacy "<decision> (manager)", or "<decision> (to manager)"; else null. */
 export const managerLabel = (r: Pick<AuditRow, "rule" | "decision">): string | null =>
   r.rule.startsWith(LEGACY_MANAGER_PREFIX) ? `${r.decision} (manager)` : r.rule.startsWith(TO_MANAGER_PREFIX) ? `${r.decision} (to manager)` : null;
+/** A worker call allowed by the owner's order in its session (v2.1.1). */
+export const ORDER_WORKER_PREFIX = "order-worker:";
 /** Decision badge; a row the manager handles keeps a neutral label. */
-const DecisionBadge = ({ r }: { r: AuditRow }) => managerLabel(r)
+const DecisionBadge = ({ r }: { r: AuditRow }) => r.rule.startsWith(ORDER_WORKER_PREFIX)
+  ? <ToneBadge tone="success" icon={CircleCheck}>allow (your order)</ToneBadge>
+  : managerLabel(r)
   ? <ToneBadge tone="neutral" icon={DECISION_ICON[r.decision] ?? CircleAlert}>{managerLabel(r)}</ToneBadge>
   : <ToneBadge tone={DECISION_TONE[r.decision] ?? "neutral"} icon={DECISION_ICON[r.decision] ?? CircleAlert}>{r.decision}</ToneBadge>;
 const Dash = () => <span className="text-fg-subtle">—</span>;
