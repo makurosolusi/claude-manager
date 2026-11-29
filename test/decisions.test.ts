@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, readFileSync } from "node:fs";
 import { decisionsCommand } from "../src/commands/decisions.command.ts";
 import { appendDecision, decisionsPath, readDecisions } from "../src/policy/decisions.log.ts";
@@ -51,7 +51,14 @@ describe("decision log", () => {
 describe("decisions command", () => {
   const out: string[] = [];
   spyOn(console, "log").mockImplementation((...a: unknown[]) => void out.push(a.join(" ")));
-  afterEach(() => { out.length = 0; delete process.env.CLAUDE_MANAGER_HOST_SESSION; });
+  const savedSession = process.env.CLAUDE_CODE_SESSION_ID;
+  beforeEach(() => { delete process.env.CLAUDE_CODE_SESSION_ID; });
+  afterEach(() => {
+    out.length = 0;
+    delete process.env.CLAUDE_MANAGER_HOST_SESSION;
+    if (savedSession === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
+    else process.env.CLAUDE_CODE_SESSION_ID = savedSession;
+  });
   const add = ["add", "--worker", "coder", "--decision", "did-it-myself", "--reason", "ran the migration myself", "--risk", "medium",
     "--reversible", "no", "--outside-project", "no", "--secrets", "no", "--summary", "bun run migrate"];
 
@@ -74,10 +81,20 @@ describe("decisions command", () => {
     expect(out).toEqual(["no manager decisions yet"]);
   });
 
-  test("a host manager's shell records its manager id", async () => {
-    process.env.CLAUDE_MANAGER_HOST_SESSION = "11111111-2222-3333-4444-555555555555";
+  test("a host manager's shell records its manager id and the Claude Code session that ran it", async () => {
+    process.env.CLAUDE_MANAGER_HOST_SESSION = "11111111-2222-3333-4444-555555555555"; // test-only
+    process.env.CLAUDE_CODE_SESSION_ID = "sess-1"; // test-only
     await decisionsCommand.run(add);
-    expect(readDecisions().items[0]!.managerId).toBe("11111111-2222-3333-4444-555555555555");
+    expect(readDecisions().items[0]).toMatchObject({ managerId: "11111111-2222-3333-4444-555555555555", sessionId: "sess-1" });
+  });
+
+  test("list prints each record on one line: escape sequences and control characters dropped, newlines collapsed", async () => {
+    appendDecision({ ...ok(), reason: "line one\nline two\x1b[31m red\x1b]0;title\x07 \x07bell\r", summary: "a\nb\x1b[2Jc" });
+    await decisionsCommand.run(["list"]);
+    expect(out).toHaveLength(2);
+    expect(out[1]).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
+    expect(out[1]).toContain("line one line two red bell");
+    expect(out[1]).toContain("a b c");
   });
 });
 
@@ -88,6 +105,9 @@ describe("bash host classification", () => {
     expect(isHostControl("claude-manager decisions rm x")).toBe(true);
     expect(isHostControl("claude-manager policy apply")).toBe(true);
     expect(isHostControl("claude-manager decisions list && claude-manager policy apply")).toBe(true);
+    // From a worker (subagent), add is control: it can't forge its manager's decisions.
+    expect(isHostControl("claude-manager decisions add --worker coder --decision granted --reason forged", true)).toBe(true);
+    expect(isHostControl("claude-manager decisions list", true)).toBe(false);
   });
 });
 

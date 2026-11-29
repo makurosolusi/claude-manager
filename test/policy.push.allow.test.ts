@@ -47,7 +47,7 @@ describe("decide: owner push allow", () => {
       expect([cmd, bash(allowed(), "coder", cmd)]).toMatchObject([cmd, { decision: "ask", cap: "shell" }]);
     }
     // A push wrapped in another program is that program's shell call, plus push.
-    expect(bash(allowed(), "coder", "bash -c 'git push; rm -rf x'")).toMatchObject({ decision: "ask", cap: "shell" });
+    expect(bash(allowed(), "coder", "bash -c 'git push; rm x'")).toMatchObject({ decision: "ask", cap: "shell" });
   });
 
   test("recursive rm is not a push: the push allow never runs it, the delete cell asks", () => {

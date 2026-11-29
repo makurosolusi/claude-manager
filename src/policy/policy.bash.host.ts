@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { isClaudeConfigCall, namesClaudeConfig, normalizePaths, realPathCached } from "./policy.bash.claudecfg.ts";
@@ -14,10 +16,34 @@ const HOST_SOCK_RE = /host\.sock(?![\w.-])/;
 /** The Claude Code launcher as a command word: `claude`, a path to it, or the `@anthropic-ai/claude-code` package. */
 const CLAUDE_WORD_RE = /^(?:.*\/)?claude(?:-code)?(?:@[\w.^~-]*)?$/;
 /**
- * The claude-manager data dir as a path (`~/.claude-manager`, `$HOME/.claude-manager/x`, `.claude-manager/config.json`).
- * A bare mention (`grep .claude-manager README.md`, `docs/claude-manager.md`) doesn't count.
+ * The claude-manager data dir as a whole path word (`~/.claude-manager`, `.claude-manager/config.json`, a bare
+ * `cd .claude-manager`, after which any relative path is inside it). `docs/claude-manager.md`, `.claude-manager-x` don't count.
  */
-const APP_DIR_PATH_RE = /\/\.claude-manager(?=$|[\s/;&|()<>`,:])|(?:^|[\s=<>@:,(`])\.claude-manager\//;
+const APP_DIR_PATH_RE = /(?:^|[\s/=<>@:,(`;&|])\.claude-manager(?=$|[\s/;&|()<>`,:])/;
+/** The CLI run from source (`bun src/cli.ts`, `bun /x/claude-manager/src/cli.ts`). ponytail: `bun run dev` in this repo is not seen. */
+const SRC_CLI_RE = /^(?:.*\/)?src\/cli\.ts$/;
+const CD_RE = /(?:^|[\s;&|(`])cd\s/;
+/**
+ * Call word for a `src/cli.ts` that belongs to a claude-manager checkout (one stat: `policy/policy.compile.ts` beside it),
+ * so another project's `bun src/cli.ts` stays plain shell. A relative path resolves against the hook `cwd`; with a `cd` in
+ * the command it can't be told, so it counts. ponytail: the path is lowercased with the rest of the command, so on a
+ * case-sensitive disk a mixed-case checkout path is not found; add a case-preserving lookup if that bites.
+ */
+function srcCliWord(cmd: string, cwd: string | undefined): Pick<RegExp, "test"> {
+  const moved = CD_RE.test(cmd);
+  return {
+    test(w) {
+      if (!SRC_CLI_RE.test(w)) return false;
+      if (moved && !w.startsWith("/")) return true;
+      return existsSync(join(dirname(resolve(cwd ?? process.cwd(), w)), "policy", "policy.compile.ts"));
+    },
+  };
+}
+/**
+ * The CLI name stored for later (`alias c=claude-manager`, `x=claude-manager; $x ...`), or the host identity variable
+ * set by hand (`decisions add` records it). ponytail: other aliasing (`ln -s`, a function, a script) is not seen.
+ */
+const CLI_ALIAS_RE = /(?:^|[\s;&|(`])[a-z_][\w-]*=(?:\S*\/)?claude-manager(?=$|[\s;&|()<>`@])|claude_manager_host_session=/;
 const MANAGER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** cli.ts answers these before loading any command. */
 const GLOBAL_READ_ONLY = ["help", "-h", "--help", "-v", "--version"];
@@ -40,15 +66,17 @@ const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   ["devices", sub("list")],
   ["projects", sub("list")],
   ["sessions", sub("list")],
-  // Not read-only, but append-only: the manager's decision log has no edit or delete path, so it is not host control.
+  // `add` is append-only, not read-only (the log has no edit or delete path): a main or manager session may record.
+  // A worker's `decisions add` is control (isReadOnlyCall), so it can't forge its manager's decisions.
   ["decisions", sub("add", "list")],
 ]);
 /** Registered commands that just print usage on `-h`/`--help` (cli.ts checks it before `run`). */
 const HELP_ONLY = ["install", "uninstall", "dashboard", "run", "update", "attach"];
 
 /** True when one `claude-manager` call's argument text (lowercased, unquoted) is on the read-only allowlist. */
-function isReadOnlyCall(argText: string): boolean {
+function isReadOnlyCall(argText: string, fromWorker: boolean): boolean {
   const all = argText.trim().split(/\s+/).filter(Boolean);
+  if (fromWorker && all[0] === "decisions" && all[1] !== "list") return false;
   if (all.some((w) => w.startsWith("#"))) return false; // a comment or a literal `#`: can't tell which words bash passes
   const [cmd = "", ...args] = all;
   if (!cmd || GLOBAL_READ_ONLY.includes(cmd)) return true;
@@ -70,8 +98,11 @@ function namesAppDir(flat: string): boolean {
 
 const namesControl = (flat: string) => HOST_SOCK_RE.test(flat) || APP_DIR_PATH_RE.test(flat) || namesAppDir(flat) || namesClaudeConfig(flat);
 
-/** True when shell text touches `control`: host socket, app dir path, Claude config, dashboard API, or a mutating CLI call. */
-export function isHostControl(cmd: string): boolean {
+/**
+ * True when shell text touches `control`: host socket, app dir path, Claude config, dashboard API, or a mutating CLI call.
+ * `fromWorker` (a subagent's call): `decisions add` is control too. `cwd` resolves a relative `src/cli.ts`.
+ */
+export function isHostControl(cmd: string, fromWorker = false, cwd?: string): boolean {
   const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
   if (namesControl(flat)) return true;
   const norm = normalizePaths(flat); // `.claude//settings.json`, `x/a/../.claude-manager`
@@ -79,7 +110,9 @@ export function isHostControl(cmd: string): boolean {
   if (flat.includes("claude")) {
     for (const args of cliCalls(flat, CLAUDE_WORD_RE, false, false)) if (isClaudeConfigCall(args.split(" "))) return true;
   }
+  if (CLI_ALIAS_RE.test(flat)) return true;
+  if (flat.includes("cli.ts")) for (const args of cliCalls(flat, srcCliWord(flat, cwd))) if (!isReadOnlyCall(args, fromWorker)) return true;
   if (!flat.includes("claude-manager")) return false;
-  for (const args of cliCalls(flat)) if (!isReadOnlyCall(args)) return true;
+  for (const args of cliCalls(flat)) if (!isReadOnlyCall(args, fromWorker)) return true;
   return false;
 }

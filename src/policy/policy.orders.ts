@@ -1,8 +1,9 @@
 // Owner orders (v2.0.0): an owner-typed imperative ("push dan buat release", "izinkan ...") lifts that session's `push`
-// and/or `control` cap to Allow for ORDER_TTL_MIN, for main and its workers (same session id). The UserPromptSubmit hook
-// writes `source: "prompt"` orders, the host writes `source: "host"` ones (the app-dir floor keeps agents from writing
-// here). A prompt order counts only after the transcript check (policy.orders.verify.ts). An order never lifts an owner
-// Deny: `decide` enforces that. Hook fast path: one file read; never the prompt text.
+// and/or `control` cap to Allow for ORDER_TTL_MIN, for the main or manager session only: its workers still need their
+// manager's grant. The UserPromptSubmit hook writes `source: "prompt"` orders, the host writes `source: "host"` ones (the
+// app-dir floor keeps agents from writing here). A prompt order counts only after the transcript check
+// (policy.orders.verify.ts). An order never lifts an owner Deny: `decide` enforces that. Hook fast path: one file read;
+// never the prompt text.
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";

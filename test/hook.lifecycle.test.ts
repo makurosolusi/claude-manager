@@ -212,7 +212,8 @@ describe("process", () => {
       const withTmp = await runHookProc([process.execPath, CLI], { ...e.env, CLAUDE_CODE_TMPDIR: tmp }, stdin);
       expect(JSON.parse(withTmp.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
       const without = await runHookProc([process.execPath, CLI], e.env, stdin);
-      expect(without.stdout).toBe("");
+      // Without it the path is outside the project: a worker reports it to its manager.
+      expect(JSON.parse(without.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
     } finally {
       e.cleanup();
     }

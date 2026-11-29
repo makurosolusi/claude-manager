@@ -20,7 +20,7 @@ import { startOrphansLoop } from "./dashboard.orphans.tick.ts";
 import { startTrashPurgeLoop } from "./dashboard.trash.tick.ts";
 import { recordSync, startSyncLoop } from "./dashboard.sync.tick.ts";
 import { formatSync } from "./sync.command.ts";
-import { recordTccProbe } from "../service/service.manager.ts";
+import { recordTccProbe, rotateServiceLog } from "../service/service.manager.ts";
 import { isSupervised } from "../service/service.units.ts";
 
 export { finalizeSleepTick, recordSync, syncTick } from "./dashboard.sync.tick.ts";
@@ -69,6 +69,7 @@ Options:
     const session = { readOnly, token: readOnly ? null : createSessionToken(), access: allowlists(settings, bind, port) };
     const hub = createManagersHub(session, port);
 
+    if (isSupervised()) rotateServiceLog();
     // Under launchd, macOS privacy (TCC) may hide ~/Documents from this process; `service status` reports it.
     if (isSupervised() && process.platform === "darwin") recordTccProbe();
     const db = openDb();

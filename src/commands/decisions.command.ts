@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
+import { stripAnsi } from "../host/pty.process.ts";
 import { appendDecision, DECISIONS, DEFAULT_LIMIT, readDecisions, RISKS, type Decision, type DecisionRecord } from "../policy/decisions.log.ts";
 import type { Command } from "./command.types.ts";
 
@@ -18,10 +19,15 @@ const yesNo = (flag: string, v: string | undefined): boolean => {
   throw new CliError(`--${flag} must be yes or no\n${USAGE}`);
 };
 
-/** Who records from a shell: a host manager's id when the host started it, else the interactive session. */
+/**
+ * Who records, from this process's own env only (no flag picks it): the host manager's id when the host started this
+ * session, and the Claude Code session running the shell (`interactive` outside one). The hook makes a worker's
+ * `decisions add`, and setting the host variable by hand, host control.
+ */
 const actor = () => {
-  const id = process.env.CLAUDE_MANAGER_HOST_SESSION;
-  return id ? { managerId: id } : { sessionId: "interactive" };
+  const managerId = process.env.CLAUDE_MANAGER_HOST_SESSION;
+  const sessionId = process.env.CLAUDE_CODE_SESSION_ID || "interactive";
+  return managerId ? { managerId, sessionId } : { sessionId };
 };
 
 function addCmd(rest: string[]): number {
@@ -44,10 +50,15 @@ function addCmd(rest: string[]): number {
   return 0;
 }
 
-const cell = (s: string, w: number) => (s.length > w ? `${s.slice(0, w - 1)}…` : s.padEnd(w));
+/** One terminal-safe line: escape sequences and control characters dropped, newlines and tabs collapsed. */
+const oneLine = (s: string) => stripAnsi(s).replace(/[\x7f-\x9f]/g, "").replace(/\s+/g, " ").trim();
+const cell = (raw: string, w: number) => {
+  const s = oneLine(raw);
+  return s.length > w ? `${s.slice(0, w - 1)}…` : s.padEnd(w);
+};
 const row = (r: DecisionRecord) =>
   [cell(r.at.slice(0, 16).replace("T", " "), 16), cell(r.decision, 18), cell(r.worker, 12), cell(r.riskCheck.risk, 6),
-    cell(r.summary ?? "—", 40), r.reason].join("  ");
+    cell(r.summary ?? "—", 40), oneLine(r.reason)].join("  ");
 
 function listCmd(rest: string[]): number {
   const { values: v } = parseArgs({

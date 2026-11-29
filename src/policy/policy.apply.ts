@@ -19,12 +19,11 @@ import { effectivePolicy } from "./policy.effective.ts";
 import { policySnapshotPath } from "./policy.paths.ts";
 import { nodePolicyFs } from "./policy.eval.paths.ts";
 import { type Overlay, updateOverlays, withNight } from "./policy.overlays.ts";
-import { MAIN_ROW } from "./policy.presets.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
 import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setSleep } from "./policy.service.ts";
-import { nightOverlays } from "./policy.sleep.ts";
+import { nightOverlaysFor } from "./policy.sleep.ts";
 import { pruneSleeps } from "./sleep.store.ts";
 import type { PolicyRow, PolicySnapshot, SleepScope } from "./policy.types.ts";
 
@@ -166,8 +165,7 @@ const V1_LEFTOVERS = () => [join(appDir(), "orders", ".lifted.json"), join(appDi
 /** After a write: adds the migrated overlays, sets the night overlays to match `next`, removes v1 leftovers (logged). */
 function syncOverlays(next: Config, migrated: Overlay[], now: Date): void {
   const p = next.policy;
-  const main = p?.enabled && p.sleep ? effectivePolicy(next).find((r) => r.row === MAIN_ROW) : undefined;
-  const night = main && p?.sleep ? nightOverlays(p.preset, main, p.sleep) : [];
+  const night = p?.enabled && p.sleep ? nightOverlaysFor(p.preset, effectivePolicy(next), p.sleep, p.mainUsesAgentRow) : [];
   updateOverlays(nodePolicyFs, (list) => withNight([...list, ...migrated], night), now);
   if (migrated.length) process.stderr.write(`claude-manager: moved ${migrated.length} temporary cell(s) to overlays\n`);
   for (const path of V1_LEFTOVERS().filter((x) => existsSync(x))) {

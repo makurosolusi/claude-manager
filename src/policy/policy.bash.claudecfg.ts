@@ -6,14 +6,18 @@ import { realpathSync } from "node:fs";
 const CONFIG_FILE_RE = /(?:^|[\s/=<>@:,(`~])(?:\.claude\/settings[\w.-]*\.json|\.mcp\.json|\.envrc)(?=$|[\s/;&|()<>`,:])/;
 /** The dashboard's token endpoint and header: whoever holds it can write through the API. */
 const DASHBOARD_TOKEN_RE = /\/api\/session|x-cm-token/;
-/** Any local dashboard API route in shell text (`curl 127.0.0.1:5757/api/x`): loopback, `localhost`, `[::1]`, the wildcards, optional port. */
-const DASHBOARD_API_RE = /(?:^|[^\w.-])(?:localhost\.?|127(?:\.\d+){1,3}|\[::1\]|0\.0\.0\.0|\[::\])(?::\d+)?\/+api(?=$|[/?#\s;&|()<>`])/;
+/**
+ * A `host[:port]/api` route in shell text (`curl 127.0.0.1:5757/api/x`); the host is checked by localHost.
+ * ponytail: a host held in a variable (`U=127.0.0.1; curl $U:5757/api`) is not seen.
+ */
+const API_ROUTE_RE = /(?:^|[^\w.-])(\[[0-9a-f:.]+\]|[\w.-]+)(?::\d+)?\/+api(?=$|[/?#\s;&|()<>`])/g;
 /** Mutating `claude plugin(s)` / `claude mcp` / `claude config` subcommands; `list`, `get` and `validate` stay read-only. */
 const MUTATING_SUBS = ["install", "uninstall", "enable", "disable", "update", "marketplace", "add", "add-json", "add-from-claude-desktop", "remove", "reset-project-choices", "prune", "configure"];
 const CONFIG_SUBS = ["set", "add", "remove"];
 
 /** True when `flat` (unquoted, lowercased) names a Claude Code config file, the dashboard token or a local dashboard API route. */
-export const namesClaudeConfig = (flat: string) => CONFIG_FILE_RE.test(flat) || DASHBOARD_TOKEN_RE.test(flat) || DASHBOARD_API_RE.test(flat);
+export const namesClaudeConfig = (flat: string) =>
+  CONFIG_FILE_RE.test(flat) || DASHBOARD_TOKEN_RE.test(flat) || [...flat.matchAll(API_ROUTE_RE)].some((m) => localHost(m[1]!));
 
 /**
  * True when a `claude` launch's argument words are a mutating plugin/mcp/config call or a purge. Flags are skipped
@@ -73,8 +77,18 @@ export function realPathCached(literal: string): string {
   }
 }
 
-/** Hosts that reach the local dashboard: loopback (127/8, ::1, localhost) and the 0.0.0.0 wildcard, any port. */
-const LOCAL_HOST_RE = /^(?:localhost\.?|127(?:\.\d+){3}|\[::1\]|0\.0\.0\.0|\[::\])$/;
+/** Hosts that reach the local dashboard: loopback (127/8, ::1, IPv4-mapped 127/8, localhost) and the wildcards, any port. */
+const LOCAL_HOST_RE = /^(?:localhost\.?|127(?:\.\d+){3}|\[::1\]|\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]|0\.0\.0\.0|\[::\])$/;
+
+/** True when `host` (shell text) is a local host once the WHATWG parser folds it (`127.1`, `2130706433`, `0x7f000001`, `[0:0:0:0:0:0:0:1]`). */
+function localHost(host: string): boolean {
+  try {
+    return LOCAL_HOST_RE.test(new URL(`http://${host}/`).hostname.toLowerCase());
+  } catch (err) {
+    if (err instanceof TypeError) return false; // not a host a client could reach either
+    throw err;
+  }
+}
 
 /**
  * True when `url` points at the local dashboard API (`http://127.0.0.1:5757/api/...`). The WHATWG parser already folds

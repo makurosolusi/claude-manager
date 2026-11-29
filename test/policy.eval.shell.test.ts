@@ -109,8 +109,8 @@ describe("control", () => {
     expect(call(snap, "coder", "WebFetch", { url: "http://localhost:5757/api/session" }).cap).toBe("control");
     expect(call(snap, "coder", "Monitor", { command: "x", ws: { url: "ws://127.0.0.1:5757/api/events" } }).cap).toBe("control");
   });
-  test("a bare `.claude-manager` mention, read-only CLI calls and worktrees are not control", () => {
-    for (const c of ["grep -rn .claude-manager README.md", "claude-manager doctor", "claude-manager policy show", "claude mcp list", "cat docs/claude-manager.md"]) {
+  test("a plain claude-manager mention, read-only CLI calls and worktrees are not control", () => {
+    for (const c of ["grep -rn claude-manager README.md", "claude-manager doctor", "claude-manager policy show", "claude mcp list", "cat docs/claude-manager.md"]) {
       expect([c, bash(snap, "coder", c).decision]).toEqual([c, "allow"]);
     }
     expect(call(snap, "coder", "Edit", { file_path: ".claude/worktrees/x/src/a.ts" }).decision).toBe("allow");
@@ -135,7 +135,8 @@ describe("lifts: bypass, orders, overlays", () => {
     expect(main(m, "WebFetch", { url: "https://x.dev" }, bypass).decision).toBe("deny");
     expect(main(m, "Read", { file_path: ".env" }, bypass).decision).toBe("deny");
     expect(call(snap, "coder", "Bash", { command: "ls" }, bypass)).toMatchObject({ decision: "ask", rule: "role:coder.shell" });
-    expect(call(snap, "coder", "mcp__x__y", {}, bypass).decision).toBe("default");
+    // A worker's `default` would run unchecked in bypass: it goes to its manager even with workersAskManager off.
+    expect(call(snap, "coder", "mcp__x__y", {}, bypass)).toMatchObject({ decision: "deny", rule: "to-manager:role:coder.mcp" });
   });
   test("an order for this session lifts push for the main session only, not its workers or another session", () => {
     write(orderPath(SID)!, JSON.stringify({ caps: ["push"], at: new Date().toISOString(), until: later(30), source: "host" }));
@@ -145,12 +146,13 @@ describe("lifts: bypass, orders, overlays", () => {
     expect(main(s, "Bash", { command: "git push" }, { session_id: "other" }).decision).toBe("ask");
     expect(main(s, "Bash", { command: "git push && ls" }, inSession).decision).toBe("default"); // the ls segment reads main shell
   });
-  test("an owner overlay lifts its row's cell for the main session only; a manager grant lifts a worker", () => {
+  test("an owner overlay lifts its row's cell for main and for a worker on that row; a manager grant lifts a worker", () => {
     overlay("shell", "main");
     const m = snapshotFor("balanced", { main: { shell: "ask" } });
     expect(main(m, "Bash", { command: "ls -la" })).toMatchObject({ decision: "allow", rule: "overlay:o1" });
     overlay("shell");
-    expect(bash(snap, "coder", "ls -la").decision).toBe("ask");
+    expect(bash(snap, "coder", "ls -la")).toMatchObject({ decision: "allow", rule: "overlay:o1" });
+    expect(bash(snap, "reviewer", "ls -la").decision).toBe("ask");
     const grant = { id: "g1", row: "coder", cap: "shell", until: later(30), by: `manager:${SID}` };
     write(overlaysPath(), JSON.stringify({ version: 1, overlays: [grant] }));
     const scoped = snapshotFor("balanced", {}, { delegate: { caps: ["shell"], maxTtlMin: 120 } });

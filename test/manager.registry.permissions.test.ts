@@ -56,7 +56,7 @@ describe("permissions", () => {
       { __cue: "wait_control_response", request_id: "p1", expect: "deny" },
       { type: "result", subtype: "success", is_error: false, user_message_uuid: "{{USER_UUID}}" },
     ].map((l) => JSON.stringify(l)).join("\n"));
-    const s = setup({ fixture, snapshot: snapshotFor("balanced") });
+    const s = setup({ fixture, snapshot: snapshotFor("balanced", {}, { workersAskManager: true }) });
     await s.reg.start({ cwd, prompt: "go" });
     await s.turnEnd(); // the fake exits 2 unless the deny reached the child
     expect(s.events.filter((e) => e.type === "approval")).toEqual([]);

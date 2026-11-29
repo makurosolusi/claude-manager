@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { CliError } from "../src/cli.error.ts";
 import type { Config } from "../src/config/config.store.ts";
 import type { ApprovalAuditLine } from "../src/host/approvals.audit.ts";
-import { HostGrants, POLICY_OFF } from "../src/host/host.grants.ts";
+import { HostGrants, mainSessionRows, POLICY_OFF } from "../src/host/host.grants.ts";
+import { loadManifest, saveManifest } from "../src/install/install.manifest.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { readOverlays, writeOverlays } from "../src/policy/policy.overlays.ts";
@@ -14,12 +15,13 @@ const M1 = "m1-session"; // test-only
 const M2 = "m2-session"; // test-only
 const START = new Date("2026-11-29T10:00:00.000Z"); // test-only
 
-function setup(o: { delegation?: Partial<DelegationConfig>; policyOff?: boolean } = {}) {
+function setup(o: { delegation?: Partial<DelegationConfig>; policyOff?: boolean; agents?: Record<string, string> } = {}) {
   const events: HostEvent[] = [];
   const audits: ApprovalAuditLine[] = [];
   const grants = new HostGrants({
     loadConfig: () => ({ policy: { enabled: !o.policyOff, ...(o.delegation ? { delegation: o.delegation } : {}) } } as unknown as Config),
     managers: () => [M1, M2],
+    agentOf: (id) => o.agents?.[id],
     emit: (e) => void events.push(e),
     log: () => undefined,
     audit: (l) => (audits.push(l), null),
@@ -40,6 +42,26 @@ async function failure(p: Promise<unknown>): Promise<CliError> {
 }
 
 describe("grants.set", () => {
+  test("a manager started with a custom --agent row can't grant that row to itself", async () => {
+    const s = setup({ delegation: { caps: ["shell"] }, agents: { [M1]: "lead-x" } });
+    const err = await failure(s.set({ agentType: "lead-x" }));
+    expect(err.message).toContain("a manager never grants itself");
+    expect((await s.set({ agentType: "coder" })).overlays).toHaveLength(1);
+    expect((await s.grants.set({ managerId: M2, agentType: "lead-x", caps: ["shell"] })).overlays).toHaveLength(1);
+  });
+
+  test("a main-session row (main, manager, an installed main agent) is refused: a manager never grants itself", async () => {
+    const m = await loadManifest();
+    await saveManifest({ ...m, installs: { user: { mainAgent: "lead" } as never } });
+    expect(await mainSessionRows()).toEqual(["main", "manager", "lead"]);
+    const s = setup({ delegation: { caps: ["shell"] } });
+    for (const row of ["main", "manager", "lead"]) {
+      const err = await failure(s.set({ agentType: row }));
+      expect([row, err.message]).toEqual([row, `agentType "${row}" is a main-session row; managers grant only worker rows. Ask the owner with request_policy_change`]);
+    }
+    expect(readOverlays(nodePolicyFs)).toEqual([]);
+  });
+
   test("writes one manager overlay per cap with the default TTL, audits it and emits a grants event", async () => {
     const s = setup();
     const { overlays } = await s.set({ caps: ["shell", "edit"] });

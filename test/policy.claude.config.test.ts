@@ -20,13 +20,15 @@ const CONTROL = [
   "curl http://127.0.0.1:5757/api/session", "curl -H x-cm-token:abc http://h/x", "curl localhost:5757/api/claude/settings", "curl -s http://[::1]:5757/api",
   // the app dir, the host socket and mutating claude-manager calls
   "cat ~/.claude-manager/config.json", "ls $HOME/.claude-manager", "cd .claude-manager/host", "nc -U /x/host.sock",
+  // a bare app-dir word: `cd .claude-manager` makes later relative paths app-dir paths, so any mention counts (fails safe)
+  "cd .claude-manager", "grep -rn .claude-manager src", "echo .claude-manager",
   "claude-manager host stop", "claude-manager policy set coder push allow", "sudo claude-manager sleep on", "echo claude-manager host stop | bash",
 ];
 const PLAIN = [
   "grep settings README.md", "cat package.json", "ls .claude", "bun test", "claude -p hi", "claude --resume x", "claude plugin list --json",
   "claude mcp list", "cat settings.json", "cat my.mcp.json.bak", "cat .claude/settings.json.bak", "echo claude plugin install x",
   "cp x .claude/agents/y.md", "rm -rf .claude", "cp -r /tmp/e/.claude .", "cat ~/.claude/CLAUDE.md", "claude config get theme",
-  "grep -rn .claude-manager src", "echo .claude-manager", "cat docs/claude-manager.md", "claude-manager doctor", "claude-manager policy show",
+  "ls .claude-manager-x", "cat docs/claude-manager.md", "claude-manager doctor", "claude-manager policy show",
   "claude-manager workers --json", "echo claude-manager host stop", "cat host.socket.test.ts", "curl https://example.com/api", "cat src/api/x.ts",
   "pkill -f bun", "curl --resolve x:80:127.0.0.1 http://x/api",
 ];

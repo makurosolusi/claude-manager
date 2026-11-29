@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HOOK_STDIN_MAX_BYTES } from "../src/commands/hook.command.ts";
+import { HOOK_STDIN_MAX_BYTES, TOO_LARGE_REASON } from "../src/commands/hook.command.ts";
 import { hookCommand } from "../src/policy/policy.hook.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
 
@@ -80,12 +80,20 @@ describe("hook pre-tool-use: fail-open", () => {
     expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ decision: "error", rule: "hook-error:snapshot" });
   });
 
-  test("oversized stdin: empty output, exit 0, error audit line", async () => {
+  test("oversized stdin is denied (padding never skips the policy), exit 0, deny audit line", async () => {
     e = hookEnv();
-    const r = await call(`{"tool_name":"Edit","pad":"${"x".repeat(HOOK_STDIN_MAX_BYTES)}"}`);
-    expect(r.stdout).toBe("");
+    const r = await call(JSON.stringify({ tool_name: "Bash", tool_input: { command: `git push #${"x".repeat(HOOK_STDIN_MAX_BYTES)}` }, cwd: e.project }));
+    expect(JSON.parse(r.stdout).hookSpecificOutput).toEqual({
+      hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: TOO_LARGE_REASON,
+    });
     expect(r.code).toBe(0);
-    expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ decision: "error", rule: "hook-error:stdin" });
+    expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ decision: "deny", rule: "stdin-too-large" });
+  });
+
+  test("a large Write under the 16 MB cap is still decided", async () => {
+    e = hookEnv();
+    const r = await call(worker("Write", { file_path: join(e.project, "big.ts"), content: "x".repeat(2 * 1024 * 1024) }));
+    expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
   });
 
   test("unwritable audit path never changes the decision", async () => {

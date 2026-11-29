@@ -16,11 +16,35 @@ export {
 const MINUTE_MS = 60_000;
 const ASK_USER_TOOL = "AskUserQuestion", PLAN_MODE = "plan";
 
-/** The night overlays for `main` (its effective row): NIGHT_CAPS cells that aren't allow and that the owner didn't set. */
-export function nightOverlays(preset: PresetName, main: PolicyRow, sleep: Pick<SleepConfig, "until">): Overlay[] {
+/** The row a host-started manager reads (`claude --agent manager`, manager.spawn.ts DEFAULT_AGENT) under `mainUsesAgentRow`. */
+export const MANAGER_ROW = "manager";
+
+/**
+ * Rows the sleeping sessions read: scope "managers" = the row host managers read (manager, or main with
+ * `mainUsesAgentRow` off); "all" (or no scope) = main and that row.
+ */
+export function nightRows(scope: SleepScope | undefined, mainUsesAgentRow: boolean | undefined): string[] {
+  const manager = mainUsesAgentRow === false ? MAIN_ROW : MANAGER_ROW;
+  return [...new Set((scope ?? "all") === "all" ? [MAIN_ROW, manager] : [manager])];
+}
+
+/**
+ * The night overlays for one row: NIGHT_CAPS cells that aren't allow and that the owner didn't set. Never `edit` on the
+ * manager row, so a sleeping manager keeps delegating edits to its workers.
+ */
+export function nightOverlays(preset: PresetName, row: PolicyRow, sleep: Pick<SleepConfig, "until">): Overlay[] {
   return (NIGHT_CAPS[preset] ?? NIGHT_CAPS.strict)
-    .filter((c) => main.cells[c].source === "preset" && main.cells[c].decision !== "allow")
-    .map((cap) => ({ id: `sleep:${MAIN_ROW}.${cap}`, row: MAIN_ROW, cap, until: sleep.until, by: SLEEP_BY, reason: "Sleep mode" }));
+    .filter((c) => !(row.row === MANAGER_ROW && c === "edit"))
+    .filter((c) => row.cells[c].source === "preset" && row.cells[c].decision !== "allow")
+    .map((cap) => ({ id: `sleep:${row.row}.${cap}`, row: row.row, cap, until: sleep.until, by: SLEEP_BY, reason: "Sleep mode" }));
+}
+
+/** Night overlays for every row `nightRows` names (rows missing from `rows` are skipped). */
+export function nightOverlaysFor(preset: PresetName, rows: PolicyRow[], sleep: Pick<SleepConfig, "until" | "scope">, mainUsesAgentRow?: boolean): Overlay[] {
+  return nightRows(sleep.scope, mainUsesAgentRow).flatMap((name) => {
+    const row = rows.find((r) => r.row === name);
+    return row ? nightOverlays(preset, row, sleep) : [];
+  });
 }
 
 /** Overlays for a hook call: the night ones only while asleep in the sleep project. */

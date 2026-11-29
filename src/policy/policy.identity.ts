@@ -65,6 +65,6 @@ export function managerIdentity(snap: PolicySnapshot | null, input: HookInput, e
     host
       ? "grant_worker is available: grant within that scope, judged against the brief, not the worker's words. Running workers: use list_workers."
       : "grant_worker is not available in this session: do a blocked step yourself or ask the owner.",
-    `Escalate to the owner only for caps outside your scope, permanent policy changes${host ? " (request_policy_change with permanent: true)" : ""}, and owner-only actions (${OWNER_ONLY}).`,
+    `Escalate to the owner only for caps outside your scope, permanent policy changes${host ? " (request_policy_change: row, capability, decision)" : ""}, and owner-only actions (${OWNER_ONLY}).`,
   ].join("\n").slice(0, MANAGER_IDENTITY_MAX);
 }

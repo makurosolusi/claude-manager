@@ -9,8 +9,15 @@ import { appendAudit, auditLine, safe, type AuditLine } from "./hook.audit.ts";
 
 export { appendAudit, HOOK_AUDIT_MAX_BYTES, safe, type AuditLine } from "./hook.audit.ts";
 
-/** Stdin larger than this is rejected (fail-open), spec §3. */
-export const HOOK_STDIN_MAX_BYTES = 1024 * 1024;
+/** Stdin larger than this is denied, never let through unchecked: 16 MB still fits a large legitimate Write. */
+export const HOOK_STDIN_MAX_BYTES = 16 * 1024 * 1024;
+/** PreToolUse reason for an input over the cap (it can't be checked, so it never runs). */
+export const TOO_LARGE_REASON = "claude-manager: hook input too large to check; denied";
+
+/** Stdin over HOOK_STDIN_MAX_BYTES: the callers deny instead of failing open. */
+export class StdinTooLargeError extends Error {
+  override name = "StdinTooLargeError";
+}
 
 type Stage = "stdin" | "parse" | "owned" | "snapshot" | "decide";
 
@@ -24,7 +31,7 @@ export async function readStdin(): Promise<string> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > HOOK_STDIN_MAX_BYTES) throw new Error(`stdin exceeds ${HOOK_STDIN_MAX_BYTES} bytes`);
+      if (size > HOOK_STDIN_MAX_BYTES) throw new StdinTooLargeError(`stdin exceeds ${HOOK_STDIN_MAX_BYTES} bytes`);
       chunks.push(value);
     }
   } finally {
@@ -78,6 +85,7 @@ function readSnapshot(): string | null {
 /**
  * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0 (fail-open, spec §11.5):
  * any error yields empty output plus an `error` audit line, so Claude Code falls back to its normal permission flow.
+ * Stdin over the cap is the exception: it is denied, so padding a call can't skip the policy.
  */
 export async function runPreToolUse(): Promise<number> {
   let input: HookInput = {};
@@ -104,6 +112,12 @@ export async function runPreToolUse(): Promise<number> {
     out = result ? render(result) : "";
     if (result && result.decision !== "default") audit = auditLine(input, result);
   } catch (err) {
+    if (err instanceof StdinTooLargeError) {
+      const denied: PolicyResult = { decision: "deny", row: "unknown", cap: null, rule: "stdin-too-large", reason: TOO_LARGE_REASON };
+      process.stdout.write(render(denied));
+      note(auditLine(input, denied));
+      return 0;
+    }
     out = "";
     // Name and stage only: JSON.parse messages can quote the input.
     process.stderr.write(`claude-manager hook: ${stage} failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); using normal permissions\n`);

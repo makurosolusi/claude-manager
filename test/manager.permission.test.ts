@@ -10,7 +10,7 @@ import { snapshotFor } from "./policy.eval.fixture.ts";
 const rec = { id: "m1", cwd: "/tmp/project" } as ManagerRecord; // test-only
 const CURL = { command: "curl example.test" }; // test-only
 
-function setup() {
+function setup(askManager = true) {
   const audits: ApprovalAuditLine[] = [];
   const events: HostEvent[] = [];
   const answers: CliResult[] = [];
@@ -20,7 +20,7 @@ function setup() {
     bridgePermission({
       rec, child, now: new Date(), changed: () => undefined, log: () => undefined,
       req: { requestId: "r1", toolName: "Bash", input: CURL, toolUseId: null, agentId: null, ...req },
-      d: { approvals, loadSnapshot: () => snapshotFor("balanced"), onEvent: (e) => void events.push(e) },
+      d: { approvals, loadSnapshot: () => snapshotFor("balanced", {}, { workersAskManager: askManager }), onEvent: (e) => void events.push(e) },
     });
   return { approvals, audits, events, answers, bridge };
 }
@@ -53,6 +53,16 @@ describe("worker prompts", () => {
     expect(WORKER_QUESTION_DENY).toStartWith("claude-manager: workers don't ask the owner. Stop this step and report to your manager");
     expect(workerDecision("AskUserQuestion")).toEqual({ decision: "deny", by: BY_HOST, message: WORKER_QUESTION_DENY });
     expect(workerDecision("ExitPlanMode")).toEqual({ decision: "deny", by: BY_HOST, message: WORKER_QUESTION_DENY });
+  });
+
+  test("workersAskManager off: workerDecision is null and a worker's prompt is filed for the owner, as in v1", async () => {
+    expect(workerDecision("Bash", snapshotFor("balanced", {}, { workersAskManager: false }))).toBeNull();
+    expect(workerDecision("Bash", null)).toMatchObject({ decision: "deny", by: BY_HOST });
+    const s = setup(false);
+    s.bridge({ agentId: "agent-7" });
+    await settle();
+    expect(s.approvals.pending()).toHaveLength(1);
+    expect(s.events.map((e) => e.type)).toEqual(["approval"]);
   });
 
   test("the manager's own question (no agent_id) still goes to the owner", async () => {

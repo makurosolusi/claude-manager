@@ -70,7 +70,7 @@ describe("managerIdentity", () => {
     expect(text).toContain("You may delegate: edit,web, for at most 90 min per grant.");
     expect(text).toContain("grant_worker is available");
     expect(text).toContain("list_workers");
-    expect(text).toContain("request_policy_change with permanent: true");
+    expect(text).toContain("request_policy_change: row, capability, decision");
     expect(text).toContain("owner-only actions (push, publish, deploy, release, recursive delete)");
   });
 

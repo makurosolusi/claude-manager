@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { MANAGERS_DEFAULTS, MANAGERS_RANGES } from "../config/config.managers.ts";
 import { hostCall, type CallOptions } from "../host/host.client.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import { WORKER_PROMPT_DENY } from "../host/worker.deny.ts";
 import type { HostCall } from "../host/host.types.ts";
+import { parseSnapshot } from "../policy/policy.eval.ts";
+import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { appendAudit, safe, type AuditLine } from "./hook.audit.ts";
 import { readStdin } from "./hook.command.ts";
 
@@ -68,19 +71,39 @@ export function workersOnlyOutput(input: Record<string, unknown>, audit: (line: 
   return permissionOutput({ behavior: "deny", message: WORKER_PROMPT_DENY });
 }
 
-/** `claude-manager hook permission-request [--timeout-min <n>] [--workers-only]`. Always returns 0; any failure prints nothing and one stderr line. */
+/**
+ * `policy.workersAskManager` from the compiled snapshot. Missing or unreadable = on (the compiled default), so a broken
+ * file never sends a worker to the owner.
+ */
+export function workersAskManagerOn(read: () => string = () => readFileSync(policySnapshotPath(), "utf8")): boolean {
+  try {
+    return parseSnapshot(read()).workersAskManager !== false;
+  } catch (err) {
+    process.stderr.write(`claude-manager hook permission-request: policy snapshot unreadable (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); workers ask their manager\n`);
+    return true;
+  }
+}
+
+/**
+ * `claude-manager hook permission-request [--timeout-min <n>] [--workers-only]`. Always returns 0; any failure prints
+ * nothing and one stderr line, except `--workers-only` with an unreadable or oversized input: that is denied (it may be
+ * a worker's, and workers never reach the owner dialog). `--workers-only` with `workersAskManager` off prints nothing.
+ */
 export async function runPermissionHook(args: string[]): Promise<number> {
+  const workersOnly = args.includes("--workers-only");
   let out = "";
+  let read = false;
   try {
     const parsed: unknown = JSON.parse(await readStdin());
     if (!isRecord(parsed)) throw new TypeError("stdin is not a JSON object");
-    out = args.includes("--workers-only")
-      ? workersOnlyOutput(parsed)
-      : await handlePermission(parsed, process.env, relayTimeoutMs(timeoutMinOf(args)));
+    read = true;
+    if (workersOnly) out = workersAskManagerOn() ? workersOnlyOutput(parsed) : "";
+    else out = await handlePermission(parsed, process.env, relayTimeoutMs(timeoutMinOf(args)));
   } catch (err) {
-    out = "";
+    const deny = workersOnly && !read && workersAskManagerOn();
+    out = deny ? permissionOutput({ behavior: "deny", message: WORKER_PROMPT_DENY }) : "";
     // Name only: JSON.parse and host messages can quote the input.
-    process.stderr.write(`claude-manager hook permission-request: no answer (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); the dialog decides\n`);
+    process.stderr.write(`claude-manager hook permission-request: no answer (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); ${deny ? "denied" : "the dialog decides"}\n`);
   }
   process.stdout.write(out);
   return 0;

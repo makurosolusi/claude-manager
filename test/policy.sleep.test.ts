@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
 import {
-  applySleep, assertSleep, asleepAt, clockOf, nightOverlays, overlaysFor, parseSleep, parseUntil, SLEEP_DONE_MARKER, sleepContext,
+  applySleep, assertSleep, asleepAt, clockOf, nightOverlays, nightRows, overlaysFor, parseSleep, parseUntil, SLEEP_DONE_MARKER, sleepContext,
   sleepRoots, stopDecision, type StopInput,
 } from "../src/policy/policy.sleep.ts";
 import { type Overlay, writeOverlays } from "../src/policy/policy.overlays.ts";
@@ -36,6 +36,13 @@ describe("night overlays", () => {
     expect(caps(night)).toEqual(["agents", "edit", "git"]);
     expect(night[0]).toMatchObject({ row: "main", by: "sleep", until: UNTIL, id: "sleep:main.edit" });
     expect(caps(nightOverlays("strict", row({}), { until: UNTIL }))).toEqual(["agents", "edit", "read"]);
+  });
+  test("nightRows: managers = the row host managers read; all = main and that row", () => {
+    expect(nightRows("managers", undefined)).toEqual(["manager"]);
+    expect(nightRows("managers", false)).toEqual(["main"]);
+    expect(nightRows("all", true)).toEqual(["main", "manager"]);
+    expect(nightRows(undefined, false)).toEqual(["main"]);
+    expect(caps(nightOverlays("strict", { ...row({}), row: "manager" }, { until: UNTIL }))).toEqual(["agents", "read"]);
   });
   test("a cell the owner set is never loosened", () => {
     expect(caps(nightOverlays("balanced", row({ edit: ["deny", "override"], git: ["ask", "override"] }), { until: UNTIL }))).toEqual(["agents", "read"]);

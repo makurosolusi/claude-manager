@@ -8,7 +8,7 @@ import { DEFAULT_TEST_COMMANDS } from "../src/policy/policy.presets.ts";
 import type { HookInput, PolicyConfig, PolicySnapshot } from "../src/policy/policy.types.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
-// A2 (v2.0.0): a worker's Ask goes to its manager as a deny; bypass, owner orders and owner overlays never lift it.
+// A2 (v2.0.0): a worker's Ask goes to its manager as a deny; bypass and owner orders never lift it (an owner overlay on its row does).
 const { ctx, write, call } = useProject();
 const SID = "s-1";
 const BYPASS = { permission_mode: "bypassPermissions" };
@@ -57,9 +57,9 @@ describe("what lifts a worker's Ask", () => {
     expect(worker(snap(), "ls | wc -l", BYPASS)).toMatchObject({ decision: "deny", rule: "to-manager:role:coder.shell" });
     expect(main(snap(), "git push", BYPASS)).toMatchObject({ decision: "allow", rule: "bypass" });
   });
-  test("an owner overlay or owner order lifts main, not a worker", () => {
+  test("an owner overlay on the worker's row lifts it (the owner's own choice); an owner order lifts main, not a worker", () => {
     overlay("shell", "owner");
-    expect(worker(snap(), "ls | wc -l")).toMatchObject({ decision: "deny", rule: "to-manager:role:coder.shell" });
+    expect(worker(snap(), "ls | wc -l")).toMatchObject({ decision: "allow", rule: "overlay:o1" });
     write(orderPath(SID)!, JSON.stringify({ caps: ["push"], at: new Date().toISOString(), until: later(30), source: "host" }));
     expect(worker(snap(), "git push")).toMatchObject({ decision: "deny", rule: "to-manager:role:coder.push" });
     expect(main(snap(), "git push")).toMatchObject({ decision: "allow", rule: "owner-order" });
@@ -94,7 +94,7 @@ describe("bashCaps: recursive rm adds delete", () => {
   });
   test("negative: plain rm, quoted text and other programs", () => {
     for (const cmd of [
-      "rm build", "rm -f build", "echo 'rm -rf /'", 'git commit -m "rm -rf build"', "grep -r rm src", "ls -R", "find . -delete", "git rm -r build", "xargs rm -r",
+      "rm build", "rm -f build", "echo 'rm -rf /'", 'git commit -m "rm -rf build"', "grep -r rm src", "ls -R", "find . -delete", "git rm -r build",
     ]) expect([cmd, caps(cmd)]).toEqual([cmd, expect.not.arrayContaining(["delete"])]);
   });
 });

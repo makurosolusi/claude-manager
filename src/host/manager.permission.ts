@@ -1,3 +1,7 @@
+import { existsSync, readFileSync } from "node:fs";
+import { parseSnapshot } from "../policy/policy.eval.ts";
+import { policySnapshotPath } from "../policy/policy.paths.ts";
+import type { PolicySnapshot } from "../policy/policy.types.ts";
 import { awayDecision, toCliResult, type ApprovalDecision, type ApprovalKind } from "./approvals.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { ChatProcess } from "./chat.process.ts";
@@ -14,11 +18,23 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 export const BY_HOST = "host";
 export const WORKER_QUESTION_DENY = WORKER_PROMPT_DENY;
 
+/** The compiled snapshot, or null when missing or unreadable (then workers still ask their manager). */
+function readSnapshot(): PolicySnapshot | null {
+  try {
+    return existsSync(policySnapshotPath()) ? parseSnapshot(readFileSync(policySnapshotPath(), "utf8")) : null;
+  } catch (err) {
+    process.stderr.write(`claude-manager host: policy snapshot unreadable, workers ask their manager: ${msg(err)}\n`);
+    return null;
+  }
+}
+
 /**
- * The host's own answer to a worker's prompt, of any kind (tool, question, plan): always a deny, so a worker never
- * reaches the owner; it reports to its manager. Shared by chat and terminal mode. Resolved at once: no approval event.
+ * The host's own answer to a worker's prompt, of any kind (tool, question, plan): a deny, so a worker never reaches
+ * the owner; it reports to its manager. Shared by chat and terminal mode. Resolved at once: no approval event.
+ * With `workersAskManager` off in the snapshot: null, so the prompt goes to the owner's approvals as in v1.
  */
-export function workerDecision(_tool: string): ApprovalDecision {
+export function workerDecision(_tool: string, snapshot: PolicySnapshot | null = readSnapshot()): ApprovalDecision | null {
+  if (snapshot?.workersAskManager === false) return null;
   return { decision: "deny", by: BY_HOST, message: WORKER_PROMPT_DENY };
 }
 
@@ -35,7 +51,8 @@ export function bridgePermission(o: {
     managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
     ...(req.agentId ? { agentId: req.agentId } : {}),
   }, now);
-  const away = (req.agentId ? workerDecision(req.toolName) : null) ?? awayDecision(a, d.loadSnapshot(), rec.cwd, now);
+  const snapshot = d.loadSnapshot();
+  const away = (req.agentId ? workerDecision(req.toolName, snapshot) : null) ?? awayDecision(a, snapshot, rec.cwd, now);
   if (away) d.approvals.resolve(a.id, away, now);
   else {
     d.onEvent({ type: "approval", managerId: rec.id, approval: a });

@@ -101,6 +101,23 @@ describe("sleep", () => {
     expect(perms().denyInsteadOfPrompting).toBeUndefined();
   });
 
+  test("night overlays target the rows the sleeping sessions read; never edit on the manager row", async () => {
+    await enforced();
+    await sleepOn({ projectDir: repo(), scope: "managers" }, NO_MANAGED);
+    expect(night().every((c) => c.startsWith("manager."))).toBe(true);
+    expect(night()).toContain("manager.git");
+    expect(night()).not.toContain("manager.edit");
+    await sleepOff(NO_MANAGED);
+    await sleepOn({ projectDir: repo(), scope: "all" }, NO_MANAGED);
+    expect(night()).toEqual(expect.arrayContaining(["main.edit", "manager.git"]));
+    expect(night()).not.toContain("manager.edit");
+    await sleepOff(NO_MANAGED);
+    await applyPolicy((c) => ({ ...c, policy: { ...c.policy!, mainUsesAgentRow: false } }));
+    await sleepOn({ projectDir: repo(), scope: "managers" }, NO_MANAGED);
+    expect(night().every((c) => c.startsWith("main."))).toBe(true);
+    expect(night().length).toBeGreaterThan(0);
+  });
+
   test("with scope all a project-scope policy sleeps at user scope and comes back on wake", async () => {
     const dir = repo();
     await install(resolveTarget("project", dir), await loadConfig());

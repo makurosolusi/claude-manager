@@ -237,7 +237,10 @@ export function setTestCommands(config: Config, testCommands: unknown): Config {
   return withPolicy(config, { ...policy, testCommands: [...testCommands] });
 }
 
-/** Turns `policy.workersAskManager` on or off: a worker's Ask goes to its manager, or prompts the owner. */
+/**
+ * Turns `policy.workersAskManager` on or off. On: a worker's Ask and permission prompts are denied with a report-to-your-
+ * manager message (hook and host). Off: the hook returns ask and the owner's dialog or host approvals answer, as in v1.
+ */
 export const setWorkersAskManager = (config: Config, on: boolean): Config =>
   withPolicy(config, { ...requirePolicy(config), workersAskManager: on });
 

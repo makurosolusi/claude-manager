@@ -1,16 +1,18 @@
 import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
+import { loadManifest } from "../install/install.manifest.ts";
 import { SESSION_ID_RE } from "../policy/policy.agents.ts";
 import { delegationOf } from "../policy/policy.delegation.ts";
 import { nodePolicyFs } from "../policy/policy.eval.paths.ts";
 import {
   delegationProblem, MANAGER_BY_PREFIX, managerOf, type Overlay, OVERLAY_REASON_MAX, readOverlays, updateOverlays,
 } from "../policy/policy.overlays.ts";
-import { CAPABILITIES, isCapability } from "../policy/policy.presets.ts";
+import { CAPABILITIES, isCapability, MAIN_ROW } from "../policy/policy.presets.ts";
 import type { Capability } from "../policy/policy.types.ts";
 import { appendApprovalAudit, type ApprovalAuditLine } from "./approvals.audit.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { HostEvent } from "./host.types.ts";
+import { DEFAULT_AGENT } from "./manager.spawn.ts";
 
 // Overlay verbs on the host (v2.0.0): `grants.set/list/revoke` read and write `host/overlays.json` (policy.overlays.ts),
 // the file the hook reads. A manager grant is valid only inside the owner's delegation scope and TTL.
@@ -28,11 +30,21 @@ export interface HostGrantsDeps {
   loadConfig: () => Config | Promise<Config>;
   /** Ids of the managers the host knows; any other id is a 404. */
   managers: () => string[];
+  /** The agent row a manager runs as (`--agent <row>`), so it can never grant that row to its own workers. */
+  agentOf?: (managerId: string) => string | undefined;
   emit: (e: HostEvent) => void;
   log: (line: string) => void;
   /** Defaults to `appendApprovalAudit`. */
   audit?: (line: ApprovalAuditLine) => string | null;
   now?: () => Date;
+  /** Rows a main session reads, which no manager may grant; defaults to `mainSessionRows`. */
+  mainRows?: () => Promise<string[]>;
+}
+
+/** main, the host managers' agent row and every installed main agent (`install --main-agent`): rows main sessions read. */
+export async function mainSessionRows(): Promise<string[]> {
+  const installs = Object.values((await loadManifest()).installs);
+  return [MAIN_ROW, DEFAULT_AGENT, ...installs.flatMap((r) => (r.mainAgent ? [r.mainAgent] : []))];
 }
 
 function capsOf(v: unknown): Capability[] {
@@ -63,12 +75,20 @@ export class HostGrants {
     };
   }
 
-  /** `grants.set`: one manager overlay per cap on row `agentType`, each checked against the delegation scope and TTL. */
+  /**
+   * `grants.set`: one manager overlay per cap on worker row `agentType`, each checked against the delegation scope and
+   * TTL. A main-session row (main, manager, an installed main agent) is refused.
+   */
   async set(args: unknown): Promise<{ overlays: Overlay[] }> {
     const a = isRecord(args) ? args : {};
     const managerId = this.known(a.managerId);
     const row = a.row ?? a.agentType;
     if (typeof row !== "string" || !NAME_RE.test(row)) throw new CliError("agentType must be 1 to 64 letters, digits or _.:-");
+    // A manager grant on a row a main session reads would lift the manager itself (or the owner's own session).
+    if ((await (this.d.mainRows ?? mainSessionRows)()).includes(row)) {
+      throw new CliError(`agentType "${row}" is a main-session row; managers grant only worker rows. Ask the owner with request_policy_change`);
+    }
+    if (this.d.agentOf?.(managerId) === row) throw new CliError(`agentType "${row}" is the row this manager runs as; a manager never grants itself. Ask the owner with request_policy_change`);
     const caps = capsOf(a.caps);
     const reason = typeof a.reason === "string" ? a.reason.trim().slice(0, OVERLAY_REASON_MAX) : "";
     const config = await this.d.loadConfig();

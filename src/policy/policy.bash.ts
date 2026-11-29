@@ -1,7 +1,7 @@
 import { SHELL_META_RE, TEST_COMMAND_MAX_CHARS } from "./policy.presets.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { unquote } from "./policy.bash.host.ts";
-import { cliCalls } from "./policy.bash.launch.ts";
+import { cliCalls, OPAQUE_CALL } from "./policy.bash.launch.ts";
 import type { Capability } from "./policy.types.ts";
 
 // Shell command text → the caps it touches (§3). Hook fast path: presets, the commit-message stripper, host control and
@@ -97,38 +97,41 @@ function pushSegment(ws: string[]): boolean {
   return PUSH_CALLS.some(([re, hit]) => re.test(lower[0] ?? "") && hit(lower.slice(1)));
 }
 
-/** Words before the program that still run it: `sudo rm`, `command rm`, `env X=1 rm`. */
-const RUN_PREFIXES = ["sudo", "command", "env"];
 const RM_RE = /^(?:.*\/)?rm$/;
-/** A short-option cluster with r or R (`-r`, `-rf`, `-fR`). */
-const RECURSIVE_FLAG_RE = /^-[A-Za-z]*[rR][A-Za-z]*$/;
+/** A short-option cluster with r or R (`-r`, `-rf`, `-fR`; the text is lowercased). */
+const RECURSIVE_FLAG_RE = /^-[a-z]*r[a-z]*$/;
 
 /**
- * True when the segment's program is `rm` with a recursive flag. ponytail: program position only; `find -delete`,
- * `git rm -r`, `xargs rm -r`, `sudo -u x rm -r` and `rm` inside `$(...)` or `sh -c` are not detected.
+ * True when `cmd` runs `rm` with a recursive flag at a command position: quotes and backslashes removed (`\rm`, `'rm'`),
+ * through the launchers cliCalls knows (`env -i`, `sudo -u x`, `nice`, `timeout 5`, `nohup`, `command`, `sh -c '...'`).
+ * `xargs rm` counts whatever its flags: stdin may add `-r`. Commit messages are stripped first.
+ * ponytail: text heuristics. Not detected: `find -delete`, `git rm -r`, `rm` named by a variable (`$RM`) or built by a
+ * substitution (`$(echo rm)`). Quoted text holding a separator before `rm -r` (`grep 'a|rm -r' f`) reads as a call: fails safe.
  */
-export function recursiveRm(ws: string[]): boolean {
-  let i = 0;
-  while (i < ws.length && (RUN_PREFIXES.includes(ws[i]!) || /^\w+=/.test(ws[i]!))) i++;
-  if (!RM_RE.test(ws[i] ?? "")) return false;
-  return ws.slice(i + 1).some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w));
+export function recursiveRm(cmd: string): boolean {
+  const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
+  if (!flat.includes("rm")) return false;
+  for (const args of cliCalls(flat, RM_RE, false, false)) {
+    if (args === OPAQUE_CALL || args.split(" ").some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w))) return true;
+  }
+  return false;
 }
 
 /**
  * The caps of a shell command's segments: `test` for a configured test command, `git` for local git, `push` for a push
  * call, `shell` for anything else (a segment with `$`, a backtick, `()`, a redirect or `&` too). A command whose
  * segments are all classified never touches `shell`, so a push Allow alone runs `git push origin main`. A recursive
- * `rm` adds `delete` and `shell`, whatever else the segment holds (`rm -rf $DIR`).
+ * `rm` (recursiveRm) adds `delete` and `shell`, whatever else the command holds (`rm -rf $DIR`).
  * ponytail: text heuristics; `git push --receive-pack=...` still runs what the owner's push Allow trusts.
  */
 export function bashCaps(cmd: string, testCommands: string[]): Capability[] {
   const tests = testCommands.filter((t) => t.trim() && t.length <= TEST_COMMAND_MAX_CHARS && isSimple(t) && !t.includes("'")).map(squash);
   const caps = new Set<Capability>();
+  if (recursiveRm(cmd)) caps.add("delete").add("shell");
   for (const seg of splitSegments(cmd)) {
     const ws = squash(seg).split(" ");
     const line = ws.join(" ");
-    if (recursiveRm(ws)) caps.add("delete").add("shell");
-    else if (!isSimple(seg)) caps.add("shell");
+    if (!isSimple(seg)) caps.add("shell");
     else if (tests.some((t) => line === t || line.startsWith(`${t} `))) caps.add("test");
     else if (ws[0] === "git" && GIT_LOCAL.includes(ws[1] ?? "")) caps.add("git");
     else if (pushSegment(ws)) caps.add("push");
