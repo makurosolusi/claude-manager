@@ -10,6 +10,8 @@ const AGE_WEIGHT = 1;
 const AGE_HALF_DAYS = 90;
 /** ponytail: an unpinned note untouched this long goes to the archive even when the budget has room. */
 export const ARCHIVE_AFTER_DAYS = 120;
+/** Pinned notes may overrun a layer's budget by this many chars; beyond it they go to the archive line (global injects at most ~2000). */
+export const PINNED_OVERFLOW_MAX = 1000;
 /** ponytail: Jaccard overlap of word sets at or above this counts as the same note. */
 export const DUP_OVERLAP = 0.8;
 
@@ -45,7 +47,7 @@ export function nearDuplicate(a: string, b: string): boolean {
 export const byId = (a: MemoryItem, b: MemoryItem) => Number(a.id.slice(1)) - Number(b.id.slice(1)) || a.id.localeCompare(b.id);
 
 /**
- * The core notes that fit `budget` chars (each costs `cost(item)`): every pinned note, then by score; stale notes never.
+ * The core notes that fit `budget` chars (each costs `cost(item)`): every pinned note (up to the overflow cap), then by score; stale notes never.
  * Returned in a stable order (pinned, then id) so the injected prefix stays cache friendly; `archived` = left out.
  */
 export function selectCore(items: MemoryItem[], budget: number, cost: (i: MemoryItem) => number, now: number): { core: MemoryItem[]; archived: number } {
@@ -54,7 +56,7 @@ export function selectCore(items: MemoryItem[], budget: number, cost: (i: Memory
   let used = 0;
   for (const i of ranked) {
     const c = cost(i);
-    if (!i.pinned && used + c > budget) continue; // pinned notes never drop, even past the budget
+    if (used + c > budget + (i.pinned ? PINNED_OVERFLOW_MAX : 0)) continue; // pinned notes may pass the budget, but only up to the overflow cap
     core.push(i);
     used += c;
   }

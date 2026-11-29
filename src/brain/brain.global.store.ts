@@ -15,6 +15,8 @@ import { emptyGlobal, GLOBAL_ITEMS_MAX, type GlobalBrain, type MemoryItem, type 
 export const globalFile = () => join(brainRoot(), "_global.json");
 export const memoryLockFile = () => join(brainRoot(), "_global.lock");
 export const usageFile = (key: string) => join(brainDir(key), "usage.json");
+// Global use counts live apart from `_global.json`, so a search never changes the global etag.
+export const globalUsageFile = () => join(brainRoot(), "_global.usage.json");
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -46,13 +48,27 @@ const parse = <T>(path: string, text: string): T => {
   }
 };
 
-/** The global brain and the etag of its file; a missing file is empty. */
-export function readGlobal(): { brain: GlobalBrain; etag: string } {
+/** The global brain as stored (no usage overlay) and the etag of its file; a missing file is empty. */
+function readRaw(): { brain: GlobalBrain; etag: string } {
   const text = readOrNull(globalFile());
   if (text === null) return { brain: emptyGlobal(), etag: brainEtag("") };
   const v = parse<Partial<GlobalBrain>>(globalFile(), text);
   if (v?.version !== 1) throw new Error(`unsupported global brain version in ${globalFile()}: ${JSON.stringify(v?.version)}`);
   return { brain: { version: 1, seq: Number(v.seq) || 0, items: Array.isArray(v.items) ? v.items : [], candidates: Array.isArray(v.candidates) ? v.candidates : [] }, etag: brainEtag(text) };
+}
+
+/** Global usage; missing = none. */
+export const readGlobalUsage = (): UsageMap => {
+  const text = readOrNull(globalUsageFile());
+  return text === null ? {} : parse<UsageMap>(globalUsageFile(), text);
+};
+
+/** The global brain with each note's use count overlaid, and the etag of `_global.json` (usage never changes it). */
+export function readGlobal(): { brain: GlobalBrain; etag: string } {
+  const r = readRaw();
+  const usage = readGlobalUsage();
+  for (const i of r.brain.items) Object.assign(i, { uses: usage[i.id]?.uses ?? 0, ...(usage[i.id]?.lastUsedAt ? { lastUsedAt: usage[i.id]!.lastUsedAt } : {}) });
+  return r;
 }
 
 /** Usage of one project's notes; missing = none. */
@@ -70,11 +86,11 @@ export const withMemoryLock = <T>(fn: () => Promise<T> | T): Promise<T> => {
 /** Read-modify-write of the global brain under the lock; a given `etag` that no longer matches is a 412 conflict. */
 export function mutateGlobal<T>(fn: (b: GlobalBrain) => T, etag?: string): Promise<{ result: T; etag: string }> {
   return withMemoryLock(() => {
-    const cur = readGlobal();
+    const cur = readRaw();
     if (etag !== undefined && etag !== cur.etag) throw new CliError("global brain changed since it was read; reload and try again", BRAIN_STALE_CODE, "conflict");
     const result = fn(cur.brain);
     writeAtomic(globalFile(), cur.brain);
-    return { result, etag: readGlobal().etag };
+    return { result, etag: readRaw().etag };
   });
 }
 
@@ -129,13 +145,17 @@ export const suggestGlobal = (key: string, texts: string[], now: string): Promis
     return n;
   }).then((r) => r.result);
 
-/** Adds one use to each listed note: global ids in `_global.json`, project ids in that project's usage.json. */
+/**
+ * Adds one use to each listed note: global ids in `_global.usage.json`, project ids in that project's usage.json.
+ * Anyone may write these (a ranking hint, never trusted). ponytail: no per-session limit on counted uses.
+ */
 export const touchNotes = (globalIds: string[], project: { key: string; ids: string[] } | null, now: string): Promise<void> =>
   withMemoryLock(() => {
     if (globalIds.length) {
-      const cur = readGlobal().brain;
-      for (const i of cur.items) if (globalIds.includes(i.id)) Object.assign(i, { uses: (i.uses || 0) + 1, lastUsedAt: now });
-      writeAtomic(globalFile(), cur);
+      const live = new Set(readRaw().brain.items.map((i) => i.id));
+      const usage = Object.fromEntries(Object.entries(readGlobalUsage()).filter(([id]) => live.has(id))); // drops removed notes
+      for (const id of globalIds) if (live.has(id)) usage[id] = { uses: (usage[id]?.uses ?? 0) + 1, lastUsedAt: now };
+      writeAtomic(globalUsageFile(), usage);
     }
     if (project?.ids.length) {
       const usage = readUsage(project.key);

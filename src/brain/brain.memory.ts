@@ -85,12 +85,21 @@ export interface AddInput {
   section?: BrainSectionId;
   pinned?: boolean;
   now?: Date;
+  /** Global only: the etag the caller read; a stale one is a 412, checked under the lock. */
+  etag?: string;
 }
+
+const ownerOnly = (what: string) => new CliError(`only the owner can ${what}`);
+/** A manager may change only global notes it wrote itself; the owner may change any. */
+const mayChange = (n: MemoryItem, actor: Actor) => actor === "owner" || n.source.by === actor;
 
 /** Adds a note, or returns the near-duplicate already in that layer (`merged: true`). */
 export async function addNote(inp: AddInput): Promise<{ item: MemoryItem; merged: boolean }> {
   const now = (inp.now ?? new Date()).toISOString();
-  if (inp.scope === "global") return (await mutateGlobal((b) => addTo(b, inp.text, { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) }, now, inp.pinned))).result;
+  if (inp.scope === "global") {
+    if (inp.pinned && inp.actor !== "owner") throw ownerOnly("pin a global note");
+    return (await mutateGlobal((b) => addTo(b, inp.text, { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) }, now, inp.pinned), inp.etag)).result;
+  }
   const key = needKey(inp.key);
   const text = cleanText(inp.text);
   return withMemoryLock(() => {
@@ -107,8 +116,15 @@ export async function addNote(inp: AddInput): Promise<{ item: MemoryItem; merged
 }
 
 /** Changes the text of a note. */
-export async function editNote(scope: MemoryScope, id: string, text: string, actor: Actor, key?: string, now = new Date()): Promise<MemoryItem> {
-  if (scope === "global") return (await mutateGlobal((b) => Object.assign(b.items[findIn(b.items, id)]!, { text: cleanText(text) }))).result;
+export async function editNote(scope: MemoryScope, id: string, text: string, actor: Actor, key?: string, now = new Date(), etag?: string): Promise<MemoryItem> {
+  if (scope === "global") {
+    return (await mutateGlobal((b) => {
+      const n = b.items[findIn(b.items, id)]!;
+      if (!mayChange(n, actor)) throw ownerOnly(`change a note written by ${n.source.by}`);
+      // The editor becomes the author, so the owner sees who wrote the text that is injected now.
+      return Object.assign(n, { text: cleanText(text), source: { ...n.source, by: actor, editedAt: now.toISOString() } });
+    }, etag)).result;
+  }
   const k = needKey(key);
   return withMemoryLock(() => {
     const { section } = findProject(k, id);
@@ -118,8 +134,16 @@ export async function editNote(scope: MemoryScope, id: string, text: string, act
 }
 
 /** Removes a note and returns it (the dashboard's Undo re-adds it). */
-export async function removeNote(scope: MemoryScope, id: string, actor: Actor, key?: string, now = new Date()): Promise<MemoryItem> {
-  if (scope === "global") return (await mutateGlobal((b) => b.items.splice(findIn(b.items, id), 1)[0]!)).result;
+export async function removeNote(scope: MemoryScope, id: string, actor: Actor, key?: string, now = new Date(), etag?: string): Promise<MemoryItem> {
+  if (scope === "global") {
+    return (await mutateGlobal((b) => {
+      const at = findIn(b.items, id);
+      const n = b.items[at]!;
+      if (n.pinned && actor !== "owner") throw ownerOnly("remove a pinned global note");
+      if (!mayChange(n, actor)) throw ownerOnly(`remove a note written by ${n.source.by}`);
+      return b.items.splice(at, 1)[0]!;
+    }, etag)).result;
+  }
   const k = needKey(key);
   return withMemoryLock(() => {
     const { section, item } = findProject(k, id);
@@ -129,8 +153,11 @@ export async function removeNote(scope: MemoryScope, id: string, actor: Actor, k
 }
 
 /** Pins or unpins. Project pins stay owner-only (applyOps rejects a manager's). */
-export async function pinNote(scope: MemoryScope, id: string, pinned: boolean, actor: Actor, key?: string, now = new Date()): Promise<MemoryItem> {
-  if (scope === "global") return (await mutateGlobal((b) => Object.assign(b.items[findIn(b.items, id)]!, { pinned }))).result;
+export async function pinNote(scope: MemoryScope, id: string, pinned: boolean, actor: Actor, key?: string, now = new Date(), etag?: string): Promise<MemoryItem> {
+  if (scope === "global") {
+    if (actor !== "owner") throw ownerOnly("pin or unpin a global note");
+    return (await mutateGlobal((b) => Object.assign(b.items[findIn(b.items, id)]!, { pinned }), etag)).result;
+  }
   const k = needKey(key);
   return withMemoryLock(() => {
     const { section } = findProject(k, id);
@@ -139,18 +166,30 @@ export async function pinNote(scope: MemoryScope, id: string, pinned: boolean, a
   });
 }
 
-/** Moves a note to the other layer (remove + add); returns the note in its new layer. */
-export async function moveNote(from: MemoryScope, id: string, actor: Actor, key: string | undefined, section?: BrainSectionId): Promise<MemoryItem> {
+/**
+ * Moves a note to the other layer: add to the target first, then remove from the source, so a full or refusing target
+ * leaves the note where it was. A refused removal undoes the add. `etag` guards the global side.
+ */
+export async function moveNote(from: MemoryScope, id: string, actor: Actor, key: string | undefined, section?: BrainSectionId, etag?: string): Promise<MemoryItem> {
   const k = needKey(key);
-  const gone = await removeNote(from, id, actor, k);
+  const gl = readGlobal().brain.items;
+  const note = from === "global" ? gl[findIn(gl, id)]! : findProject(k, id).item;
   const to: MemoryScope = from === "global" ? "project" : "global";
-  return (await addNote({ scope: to, text: gone.text, actor, key: k, pinned: to === "global" ? gone.pinned : false, ...(section ? { section } : {}) })).item;
+  const pinned = to === "global" && actor === "owner" && !!note.pinned;
+  const added = await addNote({ scope: to, text: note.text, actor, key: k, pinned, ...(section ? { section } : {}), ...(to === "global" && etag ? { etag } : {}) });
+  try {
+    await removeNote(from, id, actor, k, undefined, from === "global" ? etag : undefined);
+  } catch (err) {
+    if (!added.merged) await removeNote(to, added.item.id, "owner", k);
+    throw err;
+  }
+  return added.item;
 }
 
 /** Owner decision on a "Suggested for all projects" candidate: promote makes it a global note, dismiss drops it. */
-export async function decideCandidate(id: string, promote: boolean, now = new Date()): Promise<MemoryItem | null> {
+export async function decideCandidate(id: string, promote: boolean, now = new Date(), etag?: string): Promise<MemoryItem | null> {
   return (await mutateGlobal((b) => {
     const [c] = b.candidates.splice(findIn(b.candidates, id), 1);
     return promote ? addTo(b, c!.text, c!.source, now.toISOString()).item : null;
-  })).result;
+  }, etag)).result;
 }

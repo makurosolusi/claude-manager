@@ -34,10 +34,10 @@ function read(url: URL): Response {
 }
 
 /** One validated write; a 400 Response for bad input. */
-async function apply(path: string, b: Record<string, unknown>): Promise<unknown> {
+async function apply(path: string, b: Record<string, unknown>, etag?: string): Promise<unknown> {
   if (path === ITEMS) {
     if (typeof b.text !== "string") return bad("text: expected a string");
-    return addNote({ scope: "global", text: b.text, actor: "owner", pinned: b.pinned === true });
+    return addNote({ scope: "global", text: b.text, actor: "owner", pinned: b.pinned === true, ...(etag ? { etag } : {}) });
   }
   if (path === MOVE) {
     if (b.from !== "global" && b.from !== "project") return bad('from: expected "global" or "project"');
@@ -45,19 +45,19 @@ async function apply(path: string, b: Record<string, unknown>): Promise<unknown>
     if (!keyOk(b.key)) return bad("key: expected a project brain key");
     const section = b.section === undefined ? undefined : toSectionId(b.section);
     if (section === null) return bad("section: unknown section");
-    return moveNote(b.from, b.id, "owner", b.key, section);
+    return moveNote(b.from, b.id, "owner", b.key, section, etag);
   }
   const cand = CANDIDATE_ROUTE.exec(path);
   if (cand) {
     if (b.action !== "promote" && b.action !== "dismiss") return bad('action: expected "promote" or "dismiss"');
-    return { item: await decideCandidate(cand[1]!, b.action === "promote") };
+    return { item: await decideCandidate(cand[1]!, b.action === "promote", new Date(), etag) };
   }
   const id = ITEM_ROUTE.exec(path)![1]!;
   if (!ITEM_ACTIONS.includes(b.action as string)) return bad(`action: expected one of ${ITEM_ACTIONS.join(", ")}`);
   if (b.action === "edit" && typeof b.text !== "string") return bad("text: expected a string");
-  if (b.action === "edit") return editNote("global", id, b.text as string, "owner");
-  if (b.action === "remove") return removeNote("global", id, "owner");
-  return pinNote("global", id, b.action === "pin", "owner");
+  if (b.action === "edit") return editNote("global", id, b.text as string, "owner", undefined, new Date(), etag);
+  if (b.action === "remove") return removeNote("global", id, "owner", undefined, new Date(), etag);
+  return pinNote("global", id, b.action === "pin", "owner", undefined, new Date(), etag);
 }
 
 export const globalBrainModule: ApiModule = {
@@ -68,10 +68,9 @@ export const globalBrainModule: ApiModule = {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWritePath(pathname) });
     if (!checked.ok) return checked.res;
     const b = isObject(checked.body) ? checked.body : {};
-    // ponytail: the etag check and the write are two steps; the memory lock covers the write only.
-    if (b.etag !== undefined && b.etag !== readGlobal().etag) return Response.json({ error: "Changed elsewhere; reload and try again" }, { status: BRAIN_STALE_CODE });
+    if (b.etag !== undefined && typeof b.etag !== "string") return bad("etag: expected a string");
     try {
-      const out = await apply(clean(pathname), b);
+      const out = await apply(clean(pathname), b, b.etag); // the etag is checked under the memory lock
       return out instanceof Response ? out : Response.json({ result: out, etag: readGlobal().etag });
     } catch (err) {
       if (err instanceof CliError && err.exitCode === BRAIN_STALE_CODE) return Response.json({ error: err.message }, { status: BRAIN_STALE_CODE });

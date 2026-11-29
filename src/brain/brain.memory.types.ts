@@ -6,6 +6,8 @@ export type MemoryScope = "global" | "project";
 export interface MemorySource {
   project?: string;
   by: "owner" | "summarizer" | `manager:${string}`;
+  /** Set on a global note when someone changed its text after it was written. */
+  editedAt?: string;
 }
 
 /** One note. Project notes are views of project brain items (`id` b<n>); global notes live in `_global.json` (`id` g<n>). */

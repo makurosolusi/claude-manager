@@ -31,7 +31,7 @@ export function brainTools(d: BrainToolDeps): McpTool[] {
   const actor: Actor = `manager:${d.managerId}`;
   const byId = (name: string, run: (id: string, scope: MemoryScope, args: Record<string, unknown>) => Promise<unknown>, extra: Record<string, unknown> = {}): McpTool => ({
     name,
-    description: name === "brain_edit" ? "Change the text of a brain note." : "Remove a brain note (pinned notes and decisions are owner-only).",
+    description: name === "brain_edit" ? "Change the text of a brain note." : "Remove a brain note you wrote. Pinned notes, decisions and notes written by the owner or another manager are owner-only.",
     inputSchema: { type: "object", properties: { id: ID, ...extra }, required: ["id", ...Object.keys(extra)] },
     handler: (args) => {
       const scope = idScope(args.id);
