@@ -117,6 +117,8 @@ export type LiveDbRow = {
   id: string;
   title: string | null;
   project_cwd: string | null;
+  /** The transcript's agent-setting; "manager" or the installed main agent marks a manager. */
+  main_agent: string | null;
   last_ts: string;
   model: string;
   context_used: number;
@@ -129,7 +131,7 @@ export function liveSessions(db: Database, cutoff: string, limit: number): LiveD
   return db
     .query<LiveDbRow, Params>(
       `WITH recent AS (
-          SELECT id, title, project_cwd, last_ts FROM sessions WHERE last_ts >= $cutoff ORDER BY last_ts DESC LIMIT $limit
+          SELECT id, title, project_cwd, main_agent, last_ts FROM sessions WHERE last_ts >= $cutoff ORDER BY last_ts DESC LIMIT $limit
         ), main AS (
           SELECT r.session_id, r.model, ${CONTEXT} AS used, MAX(${CONTEXT}) OVER (PARTITION BY r.session_id) AS max_used,
             ROW_NUMBER() OVER (PARTITION BY r.session_id ORDER BY r.ts DESC, r.message_id DESC) AS rn
@@ -138,7 +140,7 @@ export function liveSessions(db: Database, cutoff: string, limit: number): LiveD
           SELECT r.session_id, COALESCE(SUM(r.cost_usd), 0) AS cost_usd FROM requests r JOIN recent ON recent.id = r.session_id
           GROUP BY r.session_id
         )
-      SELECT recent.id, recent.title, recent.project_cwd, recent.last_ts, main.model, main.used AS context_used,
+      SELECT recent.id, recent.title, recent.project_cwd, recent.main_agent, recent.last_ts, main.model, main.used AS context_used,
         main.max_used AS max_context, cost.cost_usd
       FROM recent JOIN main ON main.session_id = recent.id AND main.rn = 1 JOIN cost ON cost.session_id = recent.id
       ORDER BY recent.last_ts DESC`,

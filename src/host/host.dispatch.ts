@@ -154,6 +154,11 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       await d.grants?.forget(id);
       return { forgotten: true };
     },
+    rename: (args) => {
+      const name = (args as Record<string, unknown>).name;
+      if (name !== null && typeof name !== "string") throw new CliError("name must be a string or null");
+      return reg.rename(str(args, "managerId"), name, optStr(args as Record<string, unknown>, "by") ?? "loopback");
+    },
     pin: (args) => reg.pin(str(args, "managerId"), args.pinned !== false),
     status: (args) => {
       const view = reg.status(str(args, "managerId"));

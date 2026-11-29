@@ -107,7 +107,7 @@ describe("hooks", () => {
     expect(handleLifecycle("subagent-start", input, { CLAUDE_MANAGER_BRAIN_RUN: "1" }, {})).toBe("");
   });
 
-  test("session-start: brain summary then the manager identity; any main session gets the identity; subagents nothing", () => {
+  test("session-start: brain summary then the manager identity; a plain main session and subagents get nothing", () => {
     const dir = project();
     seedGoal(dir);
     const manager = { session_id: SID, cwd: dir, agent_type: "manager", source: "startup" };
@@ -118,9 +118,11 @@ describe("hooks", () => {
     const both = ctxOf(handleLifecycle("session-start", manager, {}, {})).additionalContext;
     expect(both.indexOf("- Ship it")).toBeLessThan(both.indexOf("You are the manager for"));
     expect(both.length).toBeLessThanOrEqual(SESSION_CONTEXT_MAX_CHARS);
-    const plain = ctxOf(handleLifecycle("session-start", { session_id: SID, cwd: dir }, {}, {})).additionalContext;
-    expect(plain).toStartWith("You are the manager for");
-    expect(plain).not.toContain("- Ship it");
+    // A plain main session (no manager agent, not host-owned) is not told it is a manager, even with a snapshot.
+    expect(handleLifecycle("session-start", { session_id: SID, cwd: dir }, {}, {})).toBe("");
+    expect(handleLifecycle("session-start", { session_id: SID, cwd: dir, agent_type: "coder" }, {}, {})).toBe("");
+    expect(ctxOf(handleLifecycle("session-start", { session_id: SID, cwd: dir, agent_type: "boss" }, {}, {}, "boss")).additionalContext).toContain("You are the manager for");
+    expect(ctxOf(handleLifecycle("session-start", { session_id: SID, cwd: dir }, { CLAUDE_MANAGER_HOST_SESSION: SID }, {})).additionalContext).toContain("You are the manager for");
     expect(handleLifecycle("session-start", { ...manager, agent_id: "a1" }, {}, {})).toBe("");
   });
 

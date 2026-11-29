@@ -5,6 +5,7 @@ import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import { clearStoppedByOwner } from "../host/host.ensure.ts";
 import { readOwned } from "../host/host.owned.ts";
 import { runAgents } from "../host/manager.continue.ts";
+import { loadManifest } from "../install/install.manifest.ts";
 import { DEFAULT_CLAUDE_BIN } from "../host/manager.spawn.ts";
 import { outsideSessions, type AgentEntry, type OutsideSession } from "../managers/outside.sessions.ts";
 import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
@@ -103,21 +104,37 @@ async function agentsOrNull(): Promise<AgentEntry[] | null> {
   }
 }
 
-/** Workers of this session whose heartbeat went silent; the row tells the owner, the stop happens from that session. */
-export const stalledWorkers = (sessionId: string, now: number): number =>
-  validBeatId(sessionId) ? [...readBeats(sessionId).values()].filter((b) => workerHealth(b, now).state === "stalled").length : 0;
+/** Beat states of one session's workers, from its heartbeats (none for an invalid id). */
+const beatStates = (sessionId: string, now: number) =>
+  validBeatId(sessionId) ? [...readBeats(sessionId).values()].map((b) => workerHealth(b, now).state) : [];
 
-/** `stalledWorkers`, or 0 with one logged line: a row whose beats cannot be read must not break the whole list. */
-function stalledOrZero(sessionId: string, now: number): number {
+/** Workers of this session whose heartbeat went silent; the row tells the owner, the stop happens from that session. */
+export const stalledWorkers = (sessionId: string, now: number): number => beatStates(sessionId, now).filter((st) => st === "stalled").length;
+
+/** Workers still running (working, waiting-shell or stalled); `ended` and `done` ones are not counted. */
+export const runningWorkers = (sessionId: string, now: number): number => beatStates(sessionId, now).filter((st) => st !== "ended" && st !== "done").length;
+
+/** `{ stalledWorkers, workers }`, or zeros with one logged line: a row whose beats cannot be read must not break the whole list. */
+export function workerCounts(sessionId: string, now: number): { stalledWorkers: number; workers: number } {
   try {
-    return stalledWorkers(sessionId, now);
+    return { stalledWorkers: stalledWorkers(sessionId, now), workers: runningWorkers(sessionId, now) };
   } catch (err) {
-    console.warn(`dashboard: stalled workers of session ${sessionId.slice(0, 100)} unreadable: ${err instanceof Error ? err.message : String(err)}`);
-    return 0;
+    console.warn(`dashboard: workers of session ${sessionId.slice(0, 100)} unreadable: ${err instanceof Error ? err.message : String(err)}`);
+    return { stalledWorkers: 0, workers: 0 };
   }
 }
 
-/** Sessions the host doesn't own (live in the db or listed by `claude agents`), for "Other live sessions", with their stalled-worker count. */
+/** Main agents set by `install --main-agent`: sessions running as one are managers too. */
+async function installedMainAgents(): Promise<string[]> {
+  try {
+    return Object.values((await loadManifest()).installs).flatMap((r) => (r.mainAgent ? [r.mainAgent] : []));
+  } catch (err) {
+    console.warn(`dashboard: install manifest unreadable, only the "manager" agent marks managers: ${err instanceof Error ? err.message : String(err)}`);
+    return [];
+  }
+}
+
+/** Sessions the host doesn't own (live in the db or listed by `claude agents`), for "Other live sessions", with their kind and worker counts. */
 export async function outsideNow(db: Database, now = Date.now()): Promise<(OutsideSession & { stalledWorkers: number })[]> {
   if (!agents || now - agents.at >= AGENTS_CACHE_MS) agents = { at: now, value: agentsOrNull() };
   const list = await agents.value;
@@ -126,5 +143,5 @@ export async function outsideNow(db: Database, now = Date.now()): Promise<(Outsi
     const window = contextWindow(s.model, max_context);
     return { ...s, context_window: window, context_left_pct: Math.max(0, Math.round((1 - s.context_used / window) * 100)) };
   });
-  return outsideSessions(live, list, Object.keys(readOwned()), now).map((o) => ({ ...o, stalledWorkers: stalledOrZero(o.sessionId, now) }));
+  return outsideSessions(live, list, Object.keys(readOwned()), now, await installedMainAgents()).map((o) => ({ ...o, ...workerCounts(o.sessionId, now) }));
 }

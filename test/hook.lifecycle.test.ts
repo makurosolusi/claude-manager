@@ -103,13 +103,13 @@ describe("session-start", () => {
     expect(readMeta(projectKeyOf(cwd)).injected).toBeUndefined();
   });
 
-  test("a big brain is capped at 6,000 characters", () => {
+  test("a big brain stays within the start-of-session budget and points at the archive", () => {
     const cwd = project();
     const long = (c: string) => Array.from({ length: 15 }, (_, i) => `${c}${i} ${"x".repeat(240)}`);
     seed(cwd, { goal: long("g"), state: long("s"), tasks: long("t") });
     const out = JSON.parse(run("session-start", input(cwd, { source: "startup" }))).hookSpecificOutput.additionalContext as string;
     expect(out.length).toBeLessThanOrEqual(INJECT_MAX_CHARS);
-    expect(out.length).toBeGreaterThan(5000);
+    expect(out).toMatch(/\d+ more notes in the archive: `.*brain search <words>`/);
   });
 });
 

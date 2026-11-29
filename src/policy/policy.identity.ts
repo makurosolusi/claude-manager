@@ -1,11 +1,13 @@
 import { SESSION_ID_RE } from "./policy.agents.ts";
 import { agentCli } from "./policy.cli.command.ts";
+import { OWNER_ONLY } from "./policy.owner.ts";
 import { RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { Decision, HookInput, PolicySnapshot } from "./policy.types.ts";
 
 // Identity text for SubagentStart / SessionStart `additionalContext`: who the agent is, who it reports to, what it may do.
 // Pure: reads only the compiled snapshot, the env and the hook input; never overlays (other sessions' grants) or secrets.
 
+export { OWNER_ONLY };
 type Env = Record<string, string | undefined>;
 
 /** Worker block budget (~1,200 chars by spec); manager block budget, leaving room for the brain summary under 10,000. */
@@ -13,7 +15,6 @@ export const WORKER_IDENTITY_MAX = 1200;
 export const MANAGER_IDENTITY_MAX = 3800;
 const AGENT_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const PATH_MAX = 200;
-const OWNER_ONLY = "push, publish, deploy, release, recursive delete";
 /** Worker rule: a stuck wait is the usual way a worker goes quiet (v2.1.0 heartbeats). */
 export const WORKER_WAIT_RULE = "Never wait on an external condition (build, file, service, sleep loop) for more than 2 minutes; report back instead.";
 /**

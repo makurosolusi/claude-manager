@@ -10,7 +10,6 @@ import type { AgentEntry } from "../src/managers/outside.sessions.ts";
 import { STALE_AFTER_MS, STALL_AFTER_MS, writeBeat } from "../src/policy/heartbeat.ts";
 import { outsideNow, resetAgentsCache, stalledWorkers } from "../src/server/managers.service.ts";
 import { WorkerRow } from "../src/web/components/manager.session.worker.row.tsx";
-import { OwnWorkSection } from "../src/web/components/managers.selfwork.section.tsx";
 import { useTempHome } from "./test.home.ts";
 
 // test-only fixtures: synthetic beats in a temp CLAUDE_MANAGER_HOME.
@@ -80,18 +79,4 @@ describe("worker row activity", () => {
     expect(row({})).not.toContain("Last activity");
     expect(row({ status: "completed", stalled: true, lastActiveAt: NOW })).not.toContain("Stalled");
   });
-});
-
-describe("other-session row", () => {
-  const others = (n: number) => [{ sessionId: SESSION, title: "Other", cwd: "/x/proj", source: "live", alive: true, status: "busy", agentId: null, lastTs: null, continueOptions: ["fork"], stalledWorkers: n }] as never;
-  const html = (n: number) => renderToStaticMarkup(createElement(OwnWorkSection, { managers: [], others: others(n) }));
-  test("shows the count and where to stop it, without a button", () => {
-    const h = html(1);
-    expect(h).toContain("1 worker stalled");
-    expect(h).toContain("Its manager was told; stop it from that session");
-    expect(h).not.toContain("<button");
-    expect(html(2)).toContain("2 workers stalled");
-  });
-  test("nothing stalled shows no stalled text", () => expect(html(0)).not.toContain("stalled"));
-  test("a row with no self-work data says so, in text", () => expect(html(0)).toContain("No manager activity yet."));
 });

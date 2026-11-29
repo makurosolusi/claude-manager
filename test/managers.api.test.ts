@@ -9,6 +9,7 @@ import { clearStoppedByOwner, isStoppedByOwner, markStoppedByOwner } from "../sr
 import { writeOwned } from "../src/host/host.owned.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
+import { STALE_AFTER_MS, STALL_AFTER_MS, writeBeat } from "../src/policy/heartbeat.ts";
 import { allowlists } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
@@ -54,6 +55,10 @@ const HANDLERS: HostHandlers = {
   checkpoint: rec("checkpoint", { queued: true }),
   pin: rec("pin", (a) => record({ pinned: a.pinned as boolean })),
   recover: rec("recover", record()),
+  rename: rec("rename", (a) => {
+    if (a.managerId !== ID) throw new CliError(`unknown manager ${a.managerId}`, 1, "not_found");
+    return record(a.name === null ? {} : { name: a.name as string });
+  }),
   forget: rec("forget", { forgotten: true as const }),
   continue: rec("continue", (a) => {
     if (a.sessionId === OTHER) throw new CliError(`session ${OTHER} is running in the background; use Fork`, 1, "conflict");
@@ -100,7 +105,48 @@ describe("managers REST, happy path", () => {
     const r = await call(req("GET", "/api/managers"));
     warn.mockRestore();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ managers: [record()], others: [], max: 4, hostHealth: [] });
+    expect(r.body).toEqual({ managers: [record({ cwd: "/tmp/p" })].map((m) => ({ ...m, cwdMissing: true, stalledWorkers: 0 })), others: [], max: 4, hostHealth: [] });
+  });
+
+  test("GET /api/managers: stalledWorkers counts stalled workers of that manager, never ended ones", async () => {
+    const at = (agent: string, ageMs: number) => writeBeat(ID, agent, { v: 1, ts: Date.now() - ageMs, ev: "tool", type: "wkr", tool: "Edit" });
+    at("stalled", STALL_AFTER_MS + 60_000);
+    at("ended", STALE_AFTER_MS + 60_000);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const r = await call(req("GET", "/api/managers"));
+    warn.mockRestore();
+    expect((r.body.managers as { stalledWorkers: number }[])[0]?.stalledWorkers).toBe(1);
+  });
+
+  test("GET /api/managers: cwdMissing only on rows whose folder is gone", async () => {
+    const alive = join(home.home, "alive");
+    mkdirSync(alive);
+    const original = HANDLERS.list;
+    HANDLERS.list = rec("list", { managers: [record({ cwd: alive }), record({ id: OTHER, cwd: join(home.home, "gone") })] });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const r = await call(req("GET", "/api/managers"));
+    warn.mockRestore();
+    HANDLERS.list = original;
+    const rows = r.body.managers as { id: string; cwdMissing?: true }[];
+    expect(rows.find((m) => m.id === ID)).not.toHaveProperty("cwdMissing");
+    expect(rows.find((m) => m.id === OTHER)?.cwdMissing).toBe(true);
+  });
+
+  test("POST /:id/rename → 200 record; null clears; 404 unknown; 400 bad name; 403 read-only", async () => {
+    const url = `/api/managers/${ID}/rename`;
+    const ok = await call(req("POST", url, { name: "  Shipping  " }));
+    expect(ok.status).toBe(200);
+    expect(lastCall()).toEqual({ verb: "rename", args: { managerId: ID, name: "  Shipping  ", by: "loopback" } });
+    expect((await call(req("POST", url, { name: null }))).status).toBe(200);
+    expect((await call(req("POST", `/api/managers/${OTHER}/rename`, { name: "x" }))).status).toBe(404);
+    calls.length = 0;
+    for (const body of [{ name: "" }, { name: "   " }, { name: "x".repeat(61) }, { name: 5 }, {}]) {
+      expect([JSON.stringify(body), (await call(req("POST", url, body))).status]).toEqual([JSON.stringify(body), 400]);
+    }
+    expect((await call(req("POST", url, { name: "x".repeat(60) }))).status).toBe(200);
+    calls.length = 0;
+    expect((await call(req("POST", url, { name: "x" }), { readOnly: true, token: null, access: LOOP.access })).status).toBe(403);
+    expect(calls).toEqual([]);
   });
 
   test("GET /api/managers/outside: `claude agents --json` rows not owned by the host; cached for 60 s (AGENTS_CACHE_MS)", async () => {

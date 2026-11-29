@@ -91,7 +91,7 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
     add("missing-transcript", "error", ctx.vaultCopy ? "Claude Code has no conversation for this session; a vault copy exists." : "Claude Code has no conversation for this session and there is no vault copy.", ctx.vaultCopy ? fromVault() : startNew());
   } else if (exit?.reason === "host-restart") add("host-restart", "warn", "The host restarted while this manager was working.", resume("Resume and tell it what happened", true));
   else if (exit?.reason === "bg-session") {
-    add("bg-session", "warn", "This session is running in the background in another claude process.", act("Fork here", "continue", { sessionId: record.id, mode: "fork" }));
+    add("bg-session", "warn", "This session is running in the background in another claude process.", act("Copy to a new manager", "continue", { sessionId: record.id, mode: "fork" }));
   }
 
   if (ctx.contextPct !== null && ctx.contextPct >= CONTEXT_WARN_PCT) add("context-full", "warn", `Context is ${Math.round(ctx.contextPct)}% full.`, act("Checkpoint now", "checkpoint", {}));

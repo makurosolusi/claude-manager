@@ -83,10 +83,10 @@ describe("health", () => {
     expect(w?.message).toContain("auth failed");
     expect(w?.primaryAction.label).toBe("Retry");
   });
-  test("a session running in the background offers Fork here through the continue verb", () => {
+  test("a session running in the background offers Copy to a new manager through the continue verb", () => {
     const [w] = health(rec({ exit: exit("bg-session") }), ctx());
     expect(w).toMatchObject({ code: "bg-session", message: "This session is running in the background in another claude process." });
-    expect(w?.primaryAction).toEqual({ label: "Fork here", verb: "continue", args: { sessionId: "s1", mode: "fork" } });
+    expect(w?.primaryAction).toEqual({ label: "Copy to a new manager", verb: "continue", args: { sessionId: "s1", mode: "fork" } });
   });
   test("host-level warnings offer Dismiss with their own code", () => {
     expect(stateCorruptWarning("state.json.corrupt-x")).toEqual({
