@@ -84,6 +84,8 @@ describe("agent command helper", () => {
     const [hint] = pathHint(abs);
     expect(hint?.ok).toBe("warn");
     expect(hint?.label).toContain(`claude-manager is not on PATH for agents; they will use ${abs}`);
-    expect(hint?.label).toMatch(/Fix: /);
+    expect(hint?.label).toContain('Fix: run "claude-manager install"'); // no link yet: install creates it
+    const [linked] = pathHint(abs, true, "/x/bin"); // linked, but the dir is off PATH
+    expect(linked?.label).toContain('export PATH="/x/bin:$PATH"');
   });
 });

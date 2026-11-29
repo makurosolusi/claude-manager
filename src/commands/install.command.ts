@@ -8,6 +8,7 @@ import { loadManifest } from "../install/install.manifest.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { type LiveInfo, promoteBinary } from "../install/live.binary.ts";
+import { linkLive } from "../install/live.link.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
 import { assertAwake } from "../policy/policy.service.ts";
 import { restartServiceIfInstalled } from "../service/service.manager.ts";
@@ -25,11 +26,12 @@ Next steps:
  * The three steps every install and update runs, in order, so the binary, the snapshot and the host agree (session
  * consistency): (1) promote `src` to the live binary and re-render every recorded install so all hooks point at the live
  * path; (2) recompile the policy snapshot by re-applying an enabled policy (stamped with this binary's version); (3)
- * restart a running host so it runs the live binary, and an installed dashboard service, so it doesn't serve a stale build. An install written before this binary was live has its lifecycle
+ * restart a running host so it runs the live binary, and an installed dashboard service, so it doesn't serve a stale build;
+ * (4) unless `link` is false, link `claude-manager` on PATH to the live binary (live.link.ts), so the terminal runs the hooks' binary. An install written before this binary was live has its lifecycle
  * hooks on the downloaded file; the manifest holds the old hook groups, so they are replaced, not duplicated. Only
  * install and update call this: builds never go live. Must run in the binary being promoted (see update.command.ts).
  */
-export async function goLive(src: string): Promise<LiveInfo & { hostPid: number | null; serviceRestarted: boolean }> {
+export async function goLive(src: string, opts: { link?: boolean } = {}): Promise<LiveInfo & { hostPid: number | null; serviceRestarted: boolean; linkLines: string[] }> {
   const info = await promoteBinary(src);
   await withConfigLock(async () => {
     try {
@@ -42,7 +44,8 @@ export async function goLive(src: string): Promise<LiveInfo & { hostPid: number 
   const config = await loadConfig();
   if (config.policy?.enabled && (await loadManifest()).policy) await applyPolicy((c) => c);
   const hostPid = await restartHost();
-  return { ...info, hostPid, serviceRestarted: await restartServiceIfInstalled() };
+  const serviceRestarted = await restartServiceIfInstalled();
+  return { ...info, hostPid, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
 }
 
 export const installCommand: Command = {
@@ -54,12 +57,15 @@ Writes one subagent file per role to <scope>/.claude/agents/ and maps the
 opus/sonnet/haiku aliases to your tier models via settings.json "env".
 Everything written is recorded so "uninstall" can revert it exactly.
 A compiled binary also copies itself to ~/.claude-manager/bin/claude-manager,
-the live binary every hook runs, and re-applies the policy to point at it.
+the live binary every hook runs, re-applies the policy to point at it, and links
+the binary on PATH to it. A file there that is not claude-manager is never touched.
 
 Options:
   --scope <user|project>  user = ~/.claude (default), project = ./.claude
   --main-agent <role>     Also make <role> the main session agent (e.g. manager).
                           Without it, start a swarm with: claude --agent manager
+  --no-link               Do not put the binary on PATH (skips the link in
+                          $CLAUDE_MANAGER_INSTALL_DIR, default ~/.local/bin)
   --force                 Back up and overwrite files and settings keys not managed by
                           claude-manager, or edited since it wrote them
   --dry-run               Show what would change without writing`,
@@ -70,6 +76,7 @@ Options:
         scope: { type: "string", default: "user" },
         "main-agent": { type: "string" },
         force: { type: "boolean", default: false },
+        "no-link": { type: "boolean", default: false },
         "dry-run": { type: "boolean", default: false },
       },
     });
@@ -90,10 +97,11 @@ Options:
     if (values["dry-run"]) return 0;
     // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
     if (isCompiledBinary()) {
-      const live = await goLive(realpathSync(process.execPath));
+      const live = await goLive(realpathSync(process.execPath), { link: !values["no-link"] });
       console.log(`\nLive binary ${live.version}: hooks now run it, not ${live.from}`);
       if (live.hostPid !== null) console.log(`host restarted on the live binary (pid ${live.hostPid})`);
       if (live.serviceRestarted) console.log("dashboard service restarted on the live binary");
+      for (const line of live.linkLines) console.log(line);
     }
     console.log(INSTALL_NEXT_STEPS);
     return 0;

@@ -14,6 +14,8 @@ If the shell prints `Permission denied`, the file is not executable. Run `chmod 
 
 ## The live hook binary
 
+`install` and `update` also put `claude-manager` on your PATH: they link `~/.local/bin/claude-manager` (or `$CLAUDE_MANAGER_INSTALL_DIR`) to the live copy, so the terminal, the hooks and agents all run one binary. This is how a local build (`./dist/claude-manager install`) becomes available from any terminal. If the directory is not on PATH, they print a line to add to your shell profile (they never edit it). An existing `claude-manager` there that is a link or an `install.sh` copy is replaced by the link; anything else is left alone with a warning. `--no-link` skips it, `uninstall` removes the link only when it points at the live copy, and Windows is skipped. `install.sh` still installs the release binary into that directory, and the next `claude-manager install` swaps it for the link.
+
 Hooks run a private copy at `~/.claude-manager/bin/claude-manager`, which only `install` and `update` replace, so a dev build cannot change the live hook. `doctor` warns when the hook points elsewhere, and `install` repoints it.
 
 `update` checks that the new binary runs before it replaces the old one.
@@ -45,4 +47,5 @@ claude-manager uninstall --purge-data       # also delete ~/.claude-manager (onl
 - `uninstall` removes the role files and settings keys that `install` wrote, and it leaves your own agents alone. Files you edited after installing are kept and reported.
 - `settings.json` is restored byte for byte only when it is unchanged since install. Otherwise only the keys `install` wrote are removed and the file is re-serialized.
 - The live copy at `~/.claude-manager/bin` stays, unless you use `--purge-data`.
+- It removes the PATH link at `~/.local/bin/claude-manager` once no scope is installed, only when it points at the live copy.
 - It does not delete the binary. Remove it with `rm ~/.local/bin/claude-manager`, or from the directory you installed it to.

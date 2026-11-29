@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-const home = () => process.env.HOME || homedir();
+export const home = () => process.env.HOME || homedir();
 
 /** Claude Code config dir (respects CLAUDE_CONFIG_DIR). */
 export const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(home(), ".claude");
