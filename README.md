@@ -100,7 +100,7 @@ claude-manager doctor    # checks the claude CLI, installs and settings.json
 | Group | Commands |
 |---|---|
 | Setup | `install`, `uninstall`, `roles`, `tier` |
-| Permissions | `policy`, `sleep`, `triage` |
+| Permissions | `policy`, `sleep`, `orders`, `triage` |
 | Managers | `run`, `attach`, `workers`, `host`, `budget`, `devices` |
 | Analytics | `dashboard`, `stats`, `sync`, `sessions`, `projects` |
 | Maintenance | `doctor`, `update` |

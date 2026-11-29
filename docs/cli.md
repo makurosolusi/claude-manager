@@ -60,6 +60,15 @@ claude-manager sessions forget <id...> --yes  # delete archived sessions from th
 
 Hiding and archiving change only what the dashboard lists. `sessions forget` is permanent and needs `--yes` when not on a terminal. See [Privacy](privacy.md).
 
+## Owner orders
+
+```bash
+claude-manager orders              # active owner orders (add --json for machine output)
+claude-manager orders clear        # revoke every order now
+```
+
+An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. For 60 minutes that session's workers may run the matching owner-only action (push, tags, release, publish, deploy, merge) without asking. Workers can't run `orders` at all. `orders sync` re-applies the policy so settings match the active orders; the prompt hook runs it, so you rarely need to. See [Owner orders](policy.md#owner-orders).
+
 ## Maintenance
 
 ```bash
