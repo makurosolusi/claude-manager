@@ -7,7 +7,7 @@ import { sameFile } from "./text.file.ts";
 // Which settings keys the page may write (PLAN/17 §6), how their values are checked, and who locks a key.
 
 /** Refusal text for anything claude-manager wrote (PLAN/17 §6 step 3). */
-export const CM_OWNED_MESSAGE = "set by claude-manager; change it on the Roles or Policy page, or run `claude-manager policy revert`";
+export const CM_OWNED_MESSAGE = "set by claude-manager; change it on the Agents or Policy page, or run `claude-manager policy disable`";
 export const MANAGED_MESSAGE = "set by your organization's managed settings; it can't be changed here";
 const MODEL_RE = /^[\w.\-:@[\]]+$/;
 const MAX_MODEL = 100;
@@ -43,8 +43,11 @@ const ENV_DENIED = new Set([
   "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "XDG_CONFIG_HOME",
   // NODE_PATH and PYTHONHOME load modules from a chosen dir; the askpass helpers run a program; TMPDIR moves scratch files.
   "NODE_PATH", "PYTHONHOME", "SSH_ASKPASS", "SUDO_ASKPASS", "TMPDIR",
-  // LESSOPEN runs a command for every file `less` opens. EDITOR, VISUAL and PAGER stay allowed: Bash runs without a TTY.
+  // LESSOPEN runs a command for every file `less` opens. PAGER stays allowed: Bash runs without a TTY, so nothing pages.
   "LESSOPEN",
+  // EDITOR and VISUAL run even without a TTY: git merge and git rebase start the editor. PROMPT_COMMAND runs before each
+  // shell prompt; GOFLAGS (-toolexec) and the RUSTC wrappers run a chosen program on every build; SSLKEYLOGFILE dumps TLS keys.
+  "EDITOR", "VISUAL", "PROMPT_COMMAND", "GOFLAGS", "RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "SSLKEYLOGFILE",
 ]);
 // GIT_ covers GIT_SSH_COMMAND, GIT_CONFIG_*, GIT_EXEC_PATH, GIT_DIR, GIT_PAGER; NPM_CONFIG_ is npm_config_* in any case.
 const ENV_DENIED_PREFIXES = ["LD_", "DYLD_", "CLAUDE_MANAGER_", "GIT_", "NPM_CONFIG_"];

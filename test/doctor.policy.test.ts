@@ -66,7 +66,8 @@ test("push Allow on a row warns that the push-family settings ask rules are off"
   expect(c).toEqual({
     ok: "warn",
     label: "Push is set to Allow for coder, writer. Push-family settings ask rules are off, so other agents rely on the policy hook alone. " +
-      "In bypassPermissions mode that removes the last push prompt for main and for workers holding a delegated push grant.",
+      "In bypassPermissions mode that removes the last push prompt for main and for workers holding a delegated push grant. " +
+      'If you did not mean it, Fix: run "claude-manager policy set coder push default"',
   });
   expect(labels(await run(s))).not.toContain("Push is set to Allow"); // no row allows push
 });
@@ -112,7 +113,7 @@ test("a hook on the live binary is ok; one on any other binary (a dist build) wa
   const group = hookGroup(dist);
   s.rec.hook = { group };
   write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
-  expect((await run(s))[0]).toEqual({ ok: "warn", label: expect.stringContaining("Fix: claude-manager install") });
+  expect((await run(s))[0]).toEqual({ ok: "warn", label: expect.stringContaining('Fix: run "claude-manager install"') });
 });
 
 test("a live binary of another version adds an info line", async () => {
@@ -207,7 +208,7 @@ test("a source-run hook fails (workers can edit the checkout); with the dev opt-
   s.rec.hook = { group };
   write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
   const strict = (await withoutDevOptIn(() => run(s))).find((x) => x.label.includes("source checkout"));
-  expect(strict).toEqual({ ok: false, label: expect.stringContaining("Re-apply from the installed binary") });
+  expect(strict).toEqual({ ok: false, label: expect.stringContaining('Re-apply it from the installed binary. Fix: run "claude-manager policy apply balanced"') });
   expect((await run(s)).find((x) => x.label.includes("source checkout"))?.ok).toBe("warn");
 });
 
@@ -263,7 +264,7 @@ describe("sleep mode checks", () => {
     const cs = await sleepRun(s, -0.5, "2.2.0");
     const warn = cs.find((c) => c.label.includes("prompts are still denied"));
     expect(warn?.ok).toBe("warn");
-    expect(warn?.label).toContain('Run "claude-manager sleep off"');
+    expect(warn?.label).toEndWith('Fix: run "claude-manager sleep off"');
     expect(labels(cs)).not.toContain("sleep mode on until");
   });
 
@@ -282,7 +283,9 @@ describe("sleep mode checks", () => {
     write(settingsOf(), { hooks: { Stop: [stop] } });
     expect(await check()).toBeUndefined();
     write(settingsOf(), { hooks: { Stop: [{ hooks: [{ ...stop.hooks[0], timeout: 9 }] }] } });
-    expect(labels([(await check())!])).toBe(`sleep hook missing or edited in ${settingsOf()}: prompts may hang while you sleep. Run claude-manager sleep off, then sleep on again`);
+    expect(labels([(await check())!])).toBe(
+      `sleep hook missing or edited in ${settingsOf()}: prompts may hang while you sleep; turn sleep mode off and on again. Fix: run "claude-manager sleep off", then "claude-manager sleep on"`,
+    );
     write(settingsOf(), {});
     expect((await check())?.label).toContain("sleep hook missing or edited");
   });
@@ -306,14 +309,14 @@ describe("sleep mode checks", () => {
     const warned = hit(await stray(s.rec));
     expect(warned?.ok).toBe("warn");
     expect(warned?.label).toBe(
-      `permissions.denyInsteadOfPrompting is on in ${settingsOf()}: every prompt on this machine is denied instead of asked. Remove it if you did not set it.`,
+      `permissions.denyInsteadOfPrompting is on in ${settingsOf()}: every prompt on this machine is denied instead of asked. Fix: remove it from ${settingsOf()} if you did not set it`,
     );
     // FAIL: a lastSleep in config
     const ended = { ...s.config, policy: { enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true, lastSleep: { since: untilOf(-9), until: untilOf(-1), projectDir: ctx.home, maxContinues: 10, endedAt: untilOf(-1), how: "off" } } } as Config;
     const failed = hit(await stray(s.rec, ended));
     expect(failed?.ok).toBe(false);
     expect(failed?.label).toBe(
-      `permissions.denyInsteadOfPrompting is still on in ${settingsOf()} but sleep mode is off: every prompt on this machine is denied. Remove the key from ${settingsOf()} (or run claude-manager sleep on then sleep off)`,
+      `permissions.denyInsteadOfPrompting is still on in ${settingsOf()} but sleep mode is off: every prompt on this machine is denied. Fix: remove the key from ${settingsOf()}, or run "claude-manager sleep on", then "claude-manager sleep off"`,
     );
     // FAIL: a hook sleep group still in the settings file
     const sleepGroup = { hooks: [{ type: "command", command: s.bin, args: ["hook", "sleep"], timeout: 5 }] };

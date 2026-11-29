@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
@@ -8,7 +8,7 @@ import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledB
 const REPO = "test-owner/claude-manager"; // test-only
 const NEW_TAG = "v99.0.0"; // test-only
 const ASSET = "claude-manager-linux-x64";
-const NEW_BIN = "#!/bin/sh\necho new\n"; // test-only
+const NEW_BIN = "#!/bin/sh\necho 99.0.0\n"; // test-only: a stand-in release that reports NEW_TAG's version
 
 const sha = (s: string) => new Bun.CryptoHasher("sha256").update(s).digest("hex");
 
@@ -28,8 +28,8 @@ const src: ReleaseSource = { repo: REPO, api: base, download: base };
 const latestPath = `/repos/${REPO}/releases/latest`;
 const dl = (name: string) => `/${REPO}/releases/download/${NEW_TAG}/${name}`;
 
-function publish(tag: string, sums = `${sha(NEW_BIN)}  ${ASSET}\n`) {
-  files = { [latestPath]: JSON.stringify({ tag_name: tag }), [dl(ASSET)]: NEW_BIN, [dl("SHA256SUMS")]: sums };
+function publish(tag: string, sums = `${sha(NEW_BIN)}  ${ASSET}\n`, bin = NEW_BIN) {
+  files = { [latestPath]: JSON.stringify({ tag_name: tag }), [dl(ASSET)]: bin, [dl("SHA256SUMS")]: sums };
 }
 
 describe("compareVersions", () => {
@@ -92,6 +92,17 @@ describe("release download", () => {
     await installRelease(NEW_TAG, target, ASSET, src);
     expect(readFileSync(target, "utf8")).toBe(NEW_BIN);
     expect(statSync(target).mode & 0o777).toBe(0o755);
+  });
+
+  test("a verified download that does not run, or reports another version, never replaces the target", async () => {
+    for (const bin of ["#!/bin/sh\nexit 3\n", "#!/bin/sh\necho 98.0.0\n"]) {
+      publish(NEW_TAG, `${sha(bin)}  ${ASSET}\n`, bin);
+      await expect(installRelease(NEW_TAG, target, ASSET, src)).rejects.toThrow("the old binary was kept");
+      expect(readFileSync(target, "utf8")).toBe("old");
+      expect(readdirSync(dir)).toEqual(["claude-manager"]); // the tmp file is gone
+    }
+    publish(NEW_TAG, `${sha("#!/bin/sh\necho 98.0.0\n")}  ${ASSET}\n`, "#!/bin/sh\necho 98.0.0\n");
+    await expect(installRelease(NEW_TAG, target, ASSET, src)).rejects.toThrow(`reports version 98.0.0, not ${NEW_TAG}`);
   });
 
   test("sha mismatch throws and leaves target untouched", async () => {

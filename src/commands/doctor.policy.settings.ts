@@ -3,7 +3,7 @@ import { parseSettings, readText } from "../install/install.target.ts";
 import { getKey } from "../install/settings.merge.ts";
 import { blockingKeys } from "../policy/policy.managed.ts";
 import type { Capability, PolicyMatrix } from "../policy/policy.types.ts";
-import type { RoutingCheck } from "./doctor.routing.ts";
+import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 
 // Doctor policy checks on the Claude Code settings files around the policy: permission modes, deny rules, managed settings.
 
@@ -26,12 +26,12 @@ export async function load(path: string): Promise<Loaded> {
 }
 
 /** `permissions.defaultMode` values that change how the policy applies. */
-export function checkModes(files: Loaded[]): RoutingCheck[] {
-  const out: RoutingCheck[] = [];
+export function checkModes(files: Loaded[]): DoctorCheck[] {
+  const out: DoctorCheck[] = [];
   for (const { path, settings } of files) {
     const mode = settings && getKey(settings, "permissions.defaultMode");
     if (mode === "bypassPermissions") {
-      out.push({ ok: "warn", label: `${path} sets defaultMode bypassPermissions: owner-only ask rules (push, publish) may be skipped. Remove it or switch to acceptEdits` });
+      out.push({ ok: "warn", label: `${path} sets defaultMode bypassPermissions: owner-only ask rules (push, publish) may be skipped. Fix: remove it from ${path}, or set it to acceptEdits` });
     } else if (mode === "acceptEdits" || mode === "auto") {
       out.push({ ok: true, label: `${path} sets defaultMode ${mode}: subagent permissionMode is ignored, the policy hook still applies` });
     }
@@ -41,31 +41,36 @@ export function checkModes(files: Loaded[]): RoutingCheck[] {
 
 /** Policy allow cells that a settings deny rule cancels. */
 // ponytail: bare and full-wildcard deny rules only; scoped rules like Edit(src/**) are not compared
-export function checkConflicts(files: Loaded[], matrix: PolicyMatrix): RoutingCheck[] {
-  const out: RoutingCheck[] = [];
+export function checkConflicts(files: Loaded[], matrix: PolicyMatrix): DoctorCheck[] {
+  const out: DoctorCheck[] = [];
   for (const { path, settings } of files) {
     const deny = ((settings && getKey(settings, "permissions.deny")) as unknown[] | undefined) ?? [];
     for (const rule of deny) {
       const tool = typeof rule === "string" ? /^([A-Za-z]+)(\(\*{1,2}\))?$/.exec(rule)?.[1] : undefined;
       const caps = tool ? TOOL_CAPS[tool] : undefined;
       if (!tool || !caps) continue;
-      const hits = Object.entries(matrix).flatMap(([row, cells]) => caps.filter((c) => cells[c] === "allow").map((c) => `${row}.${c}`));
-      if (hits.length) out.push({ ok: "warn", label: `${hits.join(", ")} allow has no effect: ${path} denies ${tool}. Remove that deny rule or set the cell to default` });
+      const hits = Object.entries(matrix).flatMap(([row, cells]) => caps.filter((c) => cells[c] === "allow").map((c) => [row, c] as const));
+      if (!hits.length) continue;
+      const [row, cap] = hits[0]!;
+      out.push({
+        ok: "warn",
+        label: `${hits.map(([r, c]) => `${r}.${c}`).join(", ")} allow has no effect: ${path} denies ${tool}. Remove that deny rule, or reset the cell. ${fixRun(`claude-manager policy set ${row} ${cap} default`)}`,
+      });
     }
   }
   return out;
 }
 
 /** Managed (admin) settings files that exist and may override the hook or rules. */
-export async function checkManaged(paths: string[]): Promise<RoutingCheck[]> {
-  const out: RoutingCheck[] = [];
+export async function checkManaged(paths: string[]): Promise<DoctorCheck[]> {
+  const out: DoctorCheck[] = [];
   for (const path of paths) {
     if (!existsSync(path)) continue;
     const { settings, error } = await load(path);
     const blocks = settings ? blockingKeys(settings) : [];
     out.push(blocks.length
-      ? { ok: false, label: `managed settings ${path} set ${blocks.join(", ")}: the policy hook or rules may be overridden. Ask your admin to allow user hooks` }
-      : { ok: "warn", label: `managed settings ${path} exist${error ? ` (unreadable: ${error})` : ""} and may override the policy; check with your admin` });
+      ? { ok: false, label: `managed settings ${path} set ${blocks.join(", ")}: the policy hook or rules may be overridden. Fix: ask your admin to allow user hooks` }
+      : { ok: "warn", label: `managed settings ${path} exist${error ? ` (unreadable: ${error})` : ""} and may override the policy. Fix: check with your admin` });
   }
   return out;
 }

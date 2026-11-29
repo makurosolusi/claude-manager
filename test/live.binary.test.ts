@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { chmodSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { checkLifecycle } from "../src/commands/doctor.command.ts";
 import { goLive } from "../src/commands/install.command.ts";
+import { loadConfig } from "../src/config/config.store.ts";
+import { loadManifest } from "../src/install/install.manifest.ts";
+import { install } from "../src/install/install.service.ts";
+import { resolveTarget } from "../src/install/install.target.ts";
 import { liveBinPath, liveExecPath, liveInfo, promoteBinary } from "../src/install/live.binary.ts";
 import { hookCommand, hookGroup, sleepHooks } from "../src/policy/policy.hook.ts";
 import { useTempHome } from "./test.home.ts";
@@ -73,6 +78,38 @@ test("an existing bin dir with a loose mode is tightened to 0700", async () => {
   chmodSync(bin, 0o755); // test-only: mkdir's mode is masked, so force the loose state
   await promoteBinary(standIn("dist", "1.2.3"));
   expect(statSync(bin).mode & 0o777).toBe(0o700);
+});
+
+test("first install on an empty app dir: goLive re-points the lifecycle hooks from the downloaded file to the live path", async () => {
+  const dist = standIn("download", "1.2.3");
+  const target = resolveTarget("user");
+  await install(target, await loadConfig(), { mainAgent: "manager", execPath: dist }); // what install() writes before goLive
+  const commands = () => {
+    const hooks = JSON.parse(readFileSync(target.settingsPath, "utf8")).hooks as Record<string, { hooks: { command: string }[] }[]>;
+    return ["SessionStart", "PreCompact", "Stop", "SessionEnd"].map((e) => hooks[e]!.at(-1)!.hooks[0]!.command);
+  };
+  expect(commands()).toEqual([dist, dist, dist, dist]);
+  const rec = async () => Object.values((await loadManifest()).installs)[0]!;
+  expect(checkLifecycle(await rec())).toEqual([]); // no live binary yet: nothing to compare against
+
+  await goLive(dist);
+  expect(commands()).toEqual(Array(4).fill(liveBinPath()));
+  expect(checkLifecycle(await rec())).toEqual([]);
+  const groups = JSON.parse(readFileSync(target.settingsPath, "utf8")).hooks.SessionStart;
+  expect(groups).toHaveLength(1); // replaced, not duplicated
+});
+
+test("an old install whose hooks run another binary: doctor warns, goLive (update) repairs it", async () => {
+  const old = standIn("old", "1.0.0");
+  const target = resolveTarget("user");
+  await install(target, await loadConfig(), { execPath: old });
+  const fresh = standIn("fresh", "1.1.0");
+  await promoteBinary(fresh); // a live copy exists, but the install still points at `old`
+  const warn = checkLifecycle(Object.values((await loadManifest()).installs)[0]!);
+  expect(warn).toEqual([{ ok: "warn", label: expect.stringContaining(`lifecycle hooks run ${old}, not the live binary ${liveBinPath()}`) }]);
+  expect(warn[0]!.label).toEndWith('Fix: run "claude-manager install"');
+  await goLive(fresh);
+  expect(checkLifecycle(Object.values((await loadManifest()).installs)[0]!)).toEqual([]);
 });
 
 test("install (goLive) promotes, and every hook it writes points at the live path", async () => {

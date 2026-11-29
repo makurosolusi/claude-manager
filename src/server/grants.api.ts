@@ -9,7 +9,7 @@ import { hostFailure, readAuthority } from "./authority.read.api.ts";
 import { actedBy } from "./devices.store.ts";
 import { defaultCall, type HostCaller } from "./policy.requests.api.ts";
 import { errorResponse, fail, STATUS } from "./policy.api.ts";
-import { checkWrite } from "./write.guard.ts";
+import { checkWrite, readCapped } from "./write.guard.ts";
 
 // Manager authority (v0.7.0): the delegation scope the owner sets, the grants managers made, and today's use of them.
 // Reads (authority.read.api.ts) work read-only and without the host; writes need the guard.
@@ -35,10 +35,15 @@ async function putDelegation(body: unknown, ifMatch: string | null): Promise<Res
   }
 }
 
-/** DELETE /grants needs `{ confirm: true }` (the write guard does not read a DELETE body, so it is read here). */
+/**
+ * DELETE /grants needs `{ confirm: true }` (the write guard does not read a DELETE body, so it is read here, capped at
+ * MAX_BODY_BYTES like every other body). An oversized or non-JSON body is the same answer as a missing confirm.
+ */
 async function confirmed(req: Request): Promise<boolean> {
+  const bytes = await readCapped(req);
+  if (!bytes) return false;
   try {
-    return (JSON.parse(await req.text()) as { confirm?: unknown } | null)?.confirm === true;
+    return (JSON.parse(new TextDecoder().decode(bytes)) as { confirm?: unknown } | null)?.confirm === true;
   } catch {
     return false; // not JSON: same answer as a missing confirm
   }
@@ -56,14 +61,17 @@ async function revokeAll(call: HostCaller, by: string): Promise<Response> {
 }
 
 /** The module, with the host caller and clock injectable for tests. */
+const isWrite = (m: string, p: string) =>
+  (m === "PUT" && clean(p) === DELEGATION_PATH) || (m === "DELETE" && (clean(p) === GRANTS_PATH || ONE_GRANT.test(clean(p))));
+
 export function makeGrantsModule(call: HostCaller, now: () => Date = () => new Date()): ApiModule {
   return {
     matches: (p) => clean(p) === AUTHORITY_PATH || clean(p).startsWith(`${AUTHORITY_PATH}/`),
-    isWrite: (m, p) => (m === "PUT" && clean(p) === DELEGATION_PATH) || (m === "DELETE" && (clean(p) === GRANTS_PATH || ONE_GRANT.test(clean(p)))),
+    isWrite,
     read: (db, url) => (clean(url.pathname) === AUTHORITY_PATH ? readAuthority(db, call, now()) : undefined),
     async write(req, _db, pathname, session, port) {
       const path = clean(pathname);
-      const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
       if (!checked.ok) return checked.res;
       if (path === DELEGATION_PATH) return putDelegation(checked.body, req.headers.get("if-match"));
       try {

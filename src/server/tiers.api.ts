@@ -36,7 +36,7 @@ export async function routeTiersRead(db: Database, pathname: string, now = new D
 
 /** PUT /api/tiers/:tier (Host check already done): guard, If-Match, validate, then write under the config lock. */
 export async function routeTiersWrite(req: Request, pathname: string, session: WriteSession, port: number): Promise<Response> {
-  const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
+  const checked = await checkWrite(req, { ...session, port, isWriteRoute: isTiersWriteRoute(req.method, pathname) });
   if (!checked.ok) return checked.res;
   const ifMatch = req.headers.get("if-match");
   if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");

@@ -7,6 +7,7 @@ import { sha256 } from "../storage/json.file.ts";
 import { loadManifest, saveManifest } from "./install.manifest.ts";
 import { getKey, pruneEmptySections, revertKey } from "./settings.merge.ts";
 import { hookPrunePaths, pruneEmpty, revertExtraHooks } from "./settings.hooks.ts";
+import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { revertPolicySettings } from "./settings.lists.ts";
 import { type FileOp, parseSettings, readText, type Target } from "./install.target.ts";
 
@@ -85,14 +86,14 @@ export async function uninstall(target: Target, opts: { dryRun?: boolean } = {})
     }
     if (isBackup()) {
       ops.push({ path: target.settingsPath, op: "restore" });
-      writes.push(() => Bun.write(target.settingsPath, backupRaw!));
+      writes.push(() => writeSettingsAtomic(target.settingsPath, backupRaw!));
     } else {
       const remove = !record.settings.backup && Object.keys(settings).length === 0;
       ops.push({ path: target.settingsPath, op: remove ? "remove" : "update" });
       writes.push(() =>
         remove
           ? rm(target.settingsPath, { force: true })
-          : Bun.write(target.settingsPath, `${JSON.stringify(settings, null, 2)}\n`),
+          : writeSettingsAtomic(target.settingsPath, `${JSON.stringify(settings, null, 2)}\n`),
       );
     }
   }

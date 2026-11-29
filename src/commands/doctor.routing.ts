@@ -2,9 +2,7 @@ import { join } from "node:path";
 import { TIER_ENV, TIERS } from "../config/config.store.ts";
 import type { InstallRecord } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
-
-/** `role` is set only on per-agent checks (shadowing); global checks leave it undefined. */
-export type RoutingCheck = { ok: boolean | "warn"; label: string; role?: string };
+import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 
 const TRUTHY = /^(1|true|yes|on)$/i;
 
@@ -18,20 +16,22 @@ export async function checkRouting(
   roleNames: string[],
   env: Record<string, string | undefined> = process.env,
   cwd = process.cwd(),
-): Promise<RoutingCheck[]> {
-  const out: RoutingCheck[] = [];
+): Promise<DoctorCheck[]> {
+  const out: DoctorCheck[] = [];
   if (TRUTHY.test(env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE ?? "")) {
     out.push({
       ok: "warn",
       label:
-        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is set: every role's model is ignored. Unset it (shell profile / Orca / FleetView env) to restore per-role routing",
+        "CLAUDE_CODE_SUBAGENT_MODEL_FORCE is set: every role's model is ignored. Remove it from your shell profile (or Orca / FleetView env) to restore per-role routing. " +
+        fixRun("unset CLAUDE_CODE_SUBAGENT_MODEL_FORCE"),
     });
   }
   if (env.ANTHROPIC_BASE_URL) {
     out.push({
       ok: "warn",
       label:
-        "ANTHROPIC_BASE_URL is set: a gateway can serve a different model than the one requested. Open the dashboard and look for \"rerouted\" requests (requested vs served model); unset it to rule the gateway out",
+        "ANTHROPIC_BASE_URL is set: a gateway can serve a different model than the one requested. Look for \"rerouted\" requests (requested vs served model) in the dashboard, or unset it to rule the gateway out. " +
+        fixRun("claude-manager dashboard"),
     });
   }
   const owned = new Set(installs.flatMap((r) => Object.keys(r.files)));
@@ -41,7 +41,7 @@ export async function checkRouting(
       out.push({
         ok: "warn",
         role: name,
-        label: `${path} shadows the installed "${name}" role (project scope wins). Remove it or run "claude-manager install --scope project"`,
+        label: `${path} shadows the installed "${name}" role (project scope wins). Remove it, or install into this project. ${fixRun("claude-manager install --scope project")}`,
       });
     }
   }
@@ -51,7 +51,7 @@ export async function checkRouting(
     if (unmapped.length) {
       out.push({
         ok: "warn",
-        label: `${rec.settingsPath}: ${unmapped.join(", ")} not set, so those aliases resolve to Claude Code defaults. Re-run "claude-manager install"`,
+        label: `${rec.settingsPath}: ${unmapped.join(", ")} not set, so those aliases resolve to Claude Code defaults. ${fixRun("claude-manager install --force")}`,
       });
     }
   }

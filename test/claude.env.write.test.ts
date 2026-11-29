@@ -66,7 +66,8 @@ describe("PATCH /api/claude/settings/env", () => {
       "CLAUDE_CODE_SHELL_PREFIX", "claude_env_file", "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "git_exec_path", "GIT_DIR", "GIT_WORK_TREE", "GIT_PAGER",
       "NODE_TLS_REJECT_UNAUTHORIZED", "BUN_OPTIONS", "PYTHONPATH", "PYTHONSTARTUP", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB",
       "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "npm_config_registry", "NPM_CONFIG_PREFIX", "XDG_CONFIG_HOME", "lessopen",
-      "NODE_PATH", "ssh_askpass", "SUDO_ASKPASS", "PYTHONHOME", "TMPDIR"];
+      "NODE_PATH", "ssh_askpass", "SUDO_ASKPASS", "PYTHONHOME", "TMPDIR",
+      "EDITOR", "visual", "GOFLAGS", "RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WRAPPER", "PROMPT_COMMAND", "SSLKEYLOGFILE"];
     for (const name of names) expect({ name, status: (await patch({ scope: "user", name, value: "x" }, etag(path))).status }).toEqual({ name, status: 409 });
     expect(json(path)).toEqual({});
   });
@@ -108,16 +109,17 @@ describe("PATCH /api/claude/settings/env", () => {
     expect((await patch({ scope: "user", name: "ANTHROPIC_BASE_URL", value: null }, etag(path))).status).toBe(200);
   });
 
-  test("CA, SSL, *_ENDPOINT and telemetry names need confirm; NO_PROXY, EDITOR, VISUAL and PAGER are plain", async () => {
+  test("CA, SSL, *_ENDPOINT, telemetry and package-registry names need confirm; NO_PROXY and PAGER are plain", async () => {
     const path = put(userPath(), {});
-    const confirmNames = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "OTEL_EXPORTER_OTLP_ENDPOINT", "my_endpoint", "CLAUDE_CODE_ENABLE_TELEMETRY", "otel_log_user_prompts", "ALL_PROXY"];
+    const confirmNames = ["NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "OTEL_EXPORTER_OTLP_ENDPOINT", "my_endpoint", "CLAUDE_CODE_ENABLE_TELEMETRY", "otel_log_user_prompts", "ALL_PROXY",
+      "PIP_INDEX_URL", "uv_index_url", "BUN_CONFIG_REGISTRY", "YARN_NPM_REGISTRY_SERVER"];
     for (const name of confirmNames) {
       const res = await patch({ scope: "user", name, value: "x" }, etag(path));
       expect({ name, status: res.status }).toEqual({ name, status: 400 });
       expect(((await res.json()) as { error: string }).error).toContain(REDIRECT_WARNING);
       expect({ name, status: (await patch({ scope: "user", name, value: "x", confirm: true }, etag(path))).status }).toEqual({ name, status: 200 });
     }
-    for (const name of ["NO_PROXY", "no_proxy", "EDITOR", "VISUAL", "PAGER", "ENDPOINT_NAME"]) {
+    for (const name of ["NO_PROXY", "no_proxy", "PAGER", "ENDPOINT_NAME"]) {
       expect({ name, status: (await patch({ scope: "user", name, value: "x" }, etag(path))).status }).toEqual({ name, status: 200 });
     }
   });

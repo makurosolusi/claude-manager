@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { applyConfig } from "../src/config/config.apply.ts";
@@ -64,13 +64,17 @@ describe("applyConfig keeps the policy snapshot in step with the agent files", (
     const coder = join(agentsDir(), "coder.md");
     const oldCoder = readFileSync(coder, "utf8");
     // A directory where writeJson puts its tmp file makes the snapshot write fail after the agent files were re-rendered.
-    const blocker = `${policySnapshotPath()}.${process.pid}.tmp`;
+    // The tmp name carries a random suffix, pinned here so the blocker sits on it.
+    const FIXED = "00000000-0000-4000-8000-000000000000" as const; // test-only
+    const uuid = spyOn(crypto, "randomUUID").mockReturnValue(FIXED);
+    const blocker = `${policySnapshotPath()}.${process.pid}.${FIXED}.tmp`;
     mkdirSync(join(blocker, "x"), { recursive: true });
     try {
       const err = await applyConfig(change).then(() => undefined, (e: Error) => e);
       expect(err?.message).toStartWith("apply config: ");
       expect(err?.message).not.toContain("rollback failed");
     } finally {
+      uuid.mockRestore();
       rmSync(blocker, { recursive: true, force: true });
     }
     expect(readFileSync(configPath(), "utf8")).toBe(before.config);

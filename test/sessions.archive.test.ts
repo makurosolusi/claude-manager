@@ -61,7 +61,7 @@ describe("migration 5", () => {
     for (let i = 0; i < 2; i++) {
       const again = openDb();
       expect(version(again)).toBe(SCHEMA_VERSION);
-      expect(SCHEMA_VERSION).toBe(5);
+      expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(5); // later migrations append after this one
       expect(columns(again)).toContain("archived_at");
       expect(again.query("SELECT id, archived_at FROM sessions").all()).toEqual([{ id: "s1", archived_at: null }]); // existing rows stay active
       expect(again.query("SELECT COUNT(*) AS n FROM forgotten_sessions").get()).toEqual({ n: 0 });

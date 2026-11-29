@@ -55,7 +55,7 @@ describe("doctor host section", () => {
     const dead = Bun.spawnSync(["true"]).pid;
     writeFileSync(hostPidPath(), `${dead}\n`);
     const out = await labels(LOCAL, false);
-    expect(out.find((l) => l.startsWith("warn"))).toContain(`stale host.pid (pid ${dead} is gone). Fix: claude-manager host start`);
+    expect(out.find((l) => l.startsWith("warn"))).toContain(`stale host.pid (pid ${dead} is gone); starting the host cleans it up. Fix: run "claude-manager host start"`);
     writeFileSync(hostPidPath(), `${process.pid}\n`);
     expect((await labels(LOCAL, false)).some((l) => l.startsWith("warn"))).toBe(false);
   });
@@ -67,19 +67,21 @@ describe("doctor host section", () => {
     expect(await labels(LOCAL, true)).toContain("ok vault: 1 session, 1.0 MiB");
   });
 
-  test("managers without a policy hook warn that the double-writer guard is off", async () => {
+  test("managers without a policy hook warn that the policy guard is off, with the preset in the fix", async () => {
     withManager();
-    expect(await labels(LOCAL, false)).toContain("warn double-writer guard is off: run claude-manager policy apply");
-    expect((await labels(LOCAL, true)).some((l) => l.includes("double-writer"))).toBe(false);
+    const warn = (await labels(LOCAL, false)).find((l) => l.includes("policy guard is off"));
+    expect(warn).toStartWith("warn policy guard is off: agents will prompt for every tool");
+    expect(warn).toEndWith('Fix: run "claude-manager policy apply balanced"');
+    expect((await labels(LOCAL, true)).some((l) => l.includes("policy guard"))).toBe(false);
   });
 
   test("a corrupt state.json is a FAIL with the fix, never a throw", async () => {
     ensureHostDir();
     writeFileSync(join(hostDir(), "state.json"), "{nope");
     const out = await labels(LOCAL, true);
-    expect(out.find((l) => l.startsWith("FAIL"))).toStartWith(
-      "FAIL host state is corrupt: the host renames it to state.json.corrupt-<ts> on next start; run claude-manager host start",
-    );
+    const fail = out.find((l) => l.startsWith("FAIL"));
+    expect(fail).toStartWith("FAIL host state is corrupt: the host renames it to state.json.corrupt-<ts> on next start (");
+    expect(fail).toEndWith('Fix: run "claude-manager host start"');
   });
 
   test("any other failure inside the section is a FAIL line, not a throw", async () => {
@@ -91,12 +93,12 @@ describe("doctor host section", () => {
   });
 
   test("no managers: the missing policy is not mentioned here", async () => {
-    expect((await labels(LAN, false)).some((l) => l.includes("double-writer") || l.includes("devices pair"))).toBe(false);
+    expect((await labels(LAN, false)).some((l) => l.includes("policy guard") || l.includes("devices pair"))).toBe(false);
   });
 
   test("a LAN bind with no paired device hints devices pair; a paired device silences it; loopback never hints", async () => {
     withManager();
-    expect(await labels(LAN, true)).toContain("ok dashboard binds 0.0.0.0 but no phone is paired: run claude-manager devices pair");
+    expect(await labels(LAN, true)).toContain('ok dashboard binds 0.0.0.0 but no phone is paired; to pair one, run "claude-manager devices pair"');
     expect((await labels(LOCAL, true)).some((l) => l.includes("devices pair"))).toBe(false);
     await pair((await pairCode()).code, "phone", "10.0.0.2");
     expect((await labels(LAN, true)).some((l) => l.includes("devices pair"))).toBe(false);

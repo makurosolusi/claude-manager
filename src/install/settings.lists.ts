@@ -1,7 +1,7 @@
 import { join } from "node:path";
-import { rename, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { CliError } from "../cli.error.ts";
-import { writeJson } from "../storage/json.file.ts";
+import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { backupPath, type KeyRecord, type PolicyEntry, type PolicyRecord } from "./install.manifest.ts";
 import { getKey, revertKey, setKey, type Settings } from "./settings.merge.ts";
 import {
@@ -94,17 +94,6 @@ export function planPolicy(settings: Settings, desired: PolicyDesired, prior?: P
   return { entries, hook, extraHooks: extra.extraHooks, keys, changes };
 }
 
-async function writeTextAtomic(path: string, text: string): Promise<void> {
-  const tmp = `${path}.${process.pid}.tmp`;
-  try {
-    await Bun.write(tmp, text);
-    await rename(tmp, path);
-  } catch (err) {
-    await rm(tmp, { force: true });
-    throw new Error(`write ${path}: ${(err as Error).message}`, { cause: err });
-  }
-}
-
 /** Writes the policy into `path` atomically; the first write (no `prior`) backs up the original bytes. */
 export async function applyPolicySettings(path: string, desired: PolicyDesired, prior?: PolicySettingsRecord, opts: { dryRun?: boolean } = {}) {
   if (prior && prior.settingsPath !== path) {
@@ -123,7 +112,7 @@ export async function applyPolicySettings(path: string, desired: PolicyDesired, 
       record.backup = backupPath("policy-settings.json");
       await Bun.write(record.backup, raw);
     }
-    await writeJson(path, settings);
+    await writeSettingsAtomic(path, `${JSON.stringify(settings, null, 2)}\n`);
   }
   return { record, changes: plan.changes, changed };
 }
@@ -162,6 +151,6 @@ export async function revertPolicySettings(record: PolicySettingsRecord, opts: {
   const text = { restore: backupRaw, remove: undefined, unchanged: raw, update: `${JSON.stringify(settings, null, 2)}\n` }[op];
   ops.push({ path, op });
   if (!opts.dryRun && op === "remove") await rm(path, { force: true });
-  else if (!opts.dryRun && op !== "unchanged") await writeTextAtomic(path, text!);
+  else if (!opts.dryRun && op !== "unchanged") await writeSettingsAtomic(path, text!);
   return { ops, hook, extraHooks, text };
 }

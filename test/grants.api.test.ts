@@ -12,7 +12,7 @@ import { applyPreset } from "../src/policy/policy.service.ts";
 import { delegationOf } from "../src/policy/policy.delegation.ts";
 import { makeGrantsModule } from "../src/server/grants.api.ts";
 import type { HostCaller } from "../src/server/policy.requests.api.ts";
-import type { WriteSession } from "../src/server/write.guard.ts";
+import { MAX_BODY_BYTES, type WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -163,6 +163,8 @@ describe("DELETE /api/authority/grants", () => {
     const { sent, mod } = fakeHost();
     expect((await write(mod, db, "DELETE", "/api/authority/grants")).status).toBe(400);
     expect((await write(mod, db, "DELETE", "/api/authority/grants", { confirm: false })).status).toBe(400);
+    // A body over the cap is read no further than MAX_BODY_BYTES and counts as no confirm.
+    expect((await write(mod, db, "DELETE", "/api/authority/grants", { confirm: true, pad: "x".repeat(MAX_BODY_BYTES) })).status).toBe(400);
     expect(sent).toEqual([]);
     const res = await write(mod, db, "DELETE", "/api/authority/grants", { confirm: true });
     expect(await res.json()).toEqual({ revoked: 4 });

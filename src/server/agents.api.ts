@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { buildAgentDetail, buildAgents } from "../agents/agents.catalog.ts";
-import { checkRouting, type RoutingCheck } from "../commands/doctor.routing.ts";
+import { checkRouting } from "../commands/doctor.routing.ts";
+import type { DoctorCheck } from "../commands/doctor.types.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { agentUsage } from "../db/agents.repository.ts";
 import { loadManifest } from "../install/install.manifest.ts";
@@ -17,7 +18,7 @@ const AGENT_PATH = /^\/api\/agents(?:\/([^/]+))?$/;
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
 /** Routing checks that are not ok, split into global labels and per-role labels. */
-async function routingWarnings(config: ReturnType<typeof loadConfigSync>): Promise<RoutingCheck[]> {
+async function routingWarnings(config: ReturnType<typeof loadConfigSync>): Promise<DoctorCheck[]> {
   const manifest = await loadManifest();
   const checks = await checkRouting(Object.values(manifest.installs), resolveRoles(config).map((r) => r.name));
   return checks.filter((c) => c.ok !== true);

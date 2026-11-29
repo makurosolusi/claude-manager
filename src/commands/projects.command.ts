@@ -8,6 +8,7 @@ import { projectsPage } from "../db/dashboard.repository.ts";
 import { hiddenBuild } from "../projects/projects.hidden.ts";
 import { resolve } from "node:path";
 import type { Command } from "./command.types.ts";
+import { usageError } from "./command.usage.ts";
 
 /** Rows `projects list` prints before it tells you to use the dashboard (Projects page) for the rest. */
 const LIST_LIMIT = 200;
@@ -34,10 +35,7 @@ function listVisible(hidden: string[]): void {
   }
 }
 
-export const projectsCommand: Command = {
-  name: "projects",
-  summary: "Hide or unhide projects in the dashboard",
-  usage: `Usage: claude-manager projects <list|hide|unhide> [options]
+const USAGE = `Usage: claude-manager projects <list|hide|unhide> [options]
 
   projects list              Projects with recorded usage, hidden ones left out
   projects list --hidden     The hidden list (what the dashboard Projects page hides)
@@ -48,7 +46,12 @@ Paths may be absolute, relative to the current directory, or start with ~.
 Hiding only changes what the dashboard lists; no usage data is deleted.
 
 Example:
-  claude-manager projects hide ~/old-work /tmp`,
+  claude-manager projects hide ~/old-work /tmp`;
+
+export const projectsCommand: Command = {
+  name: "projects",
+  summary: "Hide or unhide projects in the dashboard",
+  usage: USAGE,
   async run(args) {
     const { values, positionals } = parseArgs({ args, options: { hidden: { type: "boolean", default: false } }, allowPositionals: true });
     const [sub, ...paths] = positionals;
@@ -58,9 +61,9 @@ Example:
       else listVisible(hiddenProjects);
       return 0;
     }
-    if (sub !== "hide" && sub !== "unhide") throw new CliError(`unknown subcommand "projects ${sub ?? ""}". Run "claude-manager help projects".`);
-    if (values.hidden) throw new CliError("--hidden only applies to \"projects list\"");
-    if (!paths.length) throw new CliError(`usage: claude-manager projects ${sub} <path...>`);
+    if (sub !== "hide" && sub !== "unhide") throw usageError("projects", sub ? `unknown subcommand "${sub}"` : "missing subcommand", USAGE);
+    if (values.hidden) throw new CliError(`projects ${sub}: --hidden only applies to "projects list"`);
+    if (!paths.length) throw usageError(`projects ${sub}`, "missing paths", USAGE);
     const abs = paths.map(absolute);
     const { config } = await applyConfig(sub === "hide" ? hiddenBuild(abs) : hiddenBuild([], abs), { skipUnchanged: true });
     printHidden(config.hiddenProjects ?? []);

@@ -25,7 +25,6 @@ describe("doctor smart section", () => {
       "ok: budget: on, today ok",
     "ok: Budgets are enforced while the dashboard runs (it refreshes spend every few seconds)",
       "ok: triage: shadow",
-      "ok: Plugin security guard not active on this account: claude-manager's mod never registers permission hooks",
     ]);
   });
 
@@ -42,7 +41,7 @@ describe("doctor smart section", () => {
 
   test("plan guard off and budget off are stated", async () => {
     const l = await labels({ planGuard: false, budget: { enabled: false } });
-    expect(l).toContain("warn: plan guard: off (plan mode can run on an expensive model)");
+    expect(l.find((x) => x.startsWith("warn: plan guard: off (plan mode can run on an expensive model)"))).toEndWith('Fix: run "claude-manager dashboard"');
     expect(l).toContain("ok: budget: off (no spend limits enforced)");
   });
 

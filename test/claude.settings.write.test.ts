@@ -81,7 +81,7 @@ describe("PATCH /api/claude/settings", () => {
     });
     const res = await patch({ scope: "user", key: "model", value: "y" }, etag(path));
     expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: string }).error).toContain("claude-manager policy revert");
+    expect(((await res.json()) as { error: string }).error).toContain("claude-manager policy disable");
   });
 
   test("a file that doesn't parse is 409 and is left alone", async () => {

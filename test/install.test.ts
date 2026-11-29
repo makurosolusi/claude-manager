@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../src/config/config.store.ts";
 import { loadManifest } from "../src/install/install.manifest.ts";
@@ -145,6 +145,43 @@ describe("install / uninstall", () => {
     expect(readSettings().hooks.PreCompact).toHaveLength(1);
     await uninstall(target);
     expect(existsSync(settingsFile())).toBe(false);
+  });
+
+  test("a tier env key the owner edited after install is a conflict on re-apply; --force overwrites it", async () => {
+    const target = resolveTarget("user");
+    await install(target, await loadConfig());
+    const s = readSettings();
+    s.env.ANTHROPIC_DEFAULT_OPUS_MODEL = "owner-choice";
+    writeFileSync(settingsFile(), JSON.stringify(s));
+    const conflict = { path: `${settingsFile()} (env.ANTHROPIC_DEFAULT_OPUS_MODEL)`, op: "conflict" } as const;
+    expect(await install(target, await loadConfig(), { dryRun: true })).toContainEqual(conflict);
+    await expect(install(target, await loadConfig())).rejects.toThrow("(env.ANTHROPIC_DEFAULT_OPUS_MODEL)");
+    expect(readSettings().env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("owner-choice");
+    // An unchanged key and one the owner set to the value we want are not conflicts.
+    s.env.ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-5-5";
+    writeFileSync(settingsFile(), JSON.stringify(s));
+    expect((await install(target, await loadConfig(), { dryRun: true })).some((o) => o.op === "conflict")).toBe(false);
+    s.env.ANTHROPIC_DEFAULT_OPUS_MODEL = "owner-choice";
+    writeFileSync(settingsFile(), JSON.stringify(s));
+    await install(target, await loadConfig(), { force: true });
+    expect(readSettings().env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
+  });
+
+  test("a symlinked settings.json stays a link through install and uninstall; its target gets the writes", async () => {
+    const real = join(ctx.home, "dotfiles", "claude-settings.json");
+    mkdirSync(join(ctx.home, "dotfiles"), { recursive: true });
+    mkdirSync(ctx.claude, { recursive: true });
+    const original = '{"theme":"dark"}';
+    writeFileSync(real, original, { mode: 0o600 });
+    symlinkSync(real, settingsFile());
+    const target = resolveTarget("user");
+    await install(target, await loadConfig());
+    expect(lstatSync(settingsFile()).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(real, "utf8")).env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-5");
+    expect(statSync(real).mode & 0o777).toBe(0o600); // the file mode is kept
+    await uninstall(target);
+    expect(lstatSync(settingsFile()).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf8")).toBe(original);
   });
 
   test("invalid settings.json is reported, not overwritten", async () => {

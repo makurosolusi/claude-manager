@@ -68,6 +68,7 @@ Options:
     const hub = createManagersHub(session, port);
 
     const db = openDb();
+    console.log("Syncing transcripts (the first run can take a minute)…");
     const server = await sync(db)
       .then((r) => {
         recordSync(state, r);

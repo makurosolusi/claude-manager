@@ -5,6 +5,7 @@ import { openDb } from "../db/db.schema.ts";
 import { archiveSessions, assertIdCount, forgetSessions, sessionIds, unarchiveSessions } from "../db/sessions.archive.repository.ts";
 import { sessionsPage } from "../db/sessions.repository.ts";
 import type { Command } from "./command.types.ts";
+import { usageError } from "./command.usage.ts";
 
 /** Rows `sessions list` prints before it points to the dashboard for the rest. */
 const LIST_LIMIT = 200;
@@ -37,10 +38,7 @@ function confirmed(yes: boolean, count: number): boolean {
   return prompt(`Delete ${count} archived session(s) from claude-manager's database? Transcripts are kept. [y/N]`)?.trim().toLowerCase() === "y";
 }
 
-export const sessionsCommand: Command = {
-  name: "sessions",
-  summary: "Archive, unarchive or forget dashboard sessions",
-  usage: `Usage: claude-manager sessions <list|archive|unarchive|forget> [options]
+const USAGE = `Usage: claude-manager sessions <list|archive|unarchive|forget> [options]
 
   sessions list [--archived]       Sessions (all time), archived ones left out; --archived lists only those
   sessions archive <id...>         Hide sessions from the dashboard (reversible)
@@ -52,7 +50,12 @@ Empty sessions (0 requests) count as archived while config "archiveEmptySessions
 Claude Code transcripts are never touched, so "claude --resume" keeps working.
 
 Example:
-  claude-manager sessions archive 1111-2222 3333-4444`,
+  claude-manager sessions archive 1111-2222 3333-4444`;
+
+export const sessionsCommand: Command = {
+  name: "sessions",
+  summary: "Archive, unarchive or forget dashboard sessions",
+  usage: USAGE,
   async run(args) {
     const { values, positionals } = parseArgs({
       args,
@@ -60,7 +63,7 @@ Example:
       allowPositionals: true,
     });
     const [sub, ...rawIds] = positionals;
-    if (!sub || !SUBCOMMANDS.includes(sub)) throw new CliError(`unknown subcommand "sessions ${sub ?? ""}". Run "claude-manager help sessions".`);
+    if (!sub || !SUBCOMMANDS.includes(sub)) throw usageError("sessions", sub ? `unknown subcommand "${sub}"` : "missing subcommand", USAGE);
     const archiveEmpty = archivesEmpty(await loadConfig());
     if (sub === "list") {
       if (rawIds.length) throw new CliError('"sessions list" takes no ids');
@@ -70,7 +73,7 @@ Example:
     if (values.archived) throw new CliError('--archived only applies to "sessions list"');
     if (values.yes && sub !== "forget") throw new CliError('--yes only applies to "sessions forget"');
     const ids = sessionIds(rawIds, "ids");
-    if (!ids.length) throw new CliError(`usage: claude-manager sessions ${sub} <id...>`);
+    if (!ids.length) throw usageError(`sessions ${sub}`, "missing session ids", USAGE);
     assertIdCount(ids.length);
     if (sub === "archive") console.log(`Archived ${withDb((db) => archiveSessions(db, ids))} session(s).`);
     else if (sub === "unarchive") console.log(`Unarchived ${withDb((db) => unarchiveSessions(db, ids))} session(s).`);

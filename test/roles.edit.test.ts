@@ -74,7 +74,7 @@ describe("roles edit errors", () => {
 
   test("no flags prints usage and fails", async () => {
     await cli("install");
-    await expect(cli("roles", "edit", "coder")).rejects.toThrow("usage: claude-manager roles edit");
+    await expect(cli("roles", "edit", "coder")).rejects.toThrow("roles edit: nothing to change; pass at least one flag.\n\nUsage: claude-manager roles edit");
   });
 
   test("service messages pass through", async () => {
