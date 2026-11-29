@@ -31,6 +31,8 @@ export interface PolicyConfig {
   temporary?: TemporaryCell[];
   /** What managers may grant their workers (v0.7.0); absent or a missing field = DEFAULT_DELEGATION's value. */
   delegation?: Partial<DelegationConfig>;
+  /** Row → globs that count as in-project for read/edit (policy.extrapaths.ts); absent row = its default. */
+  extraPaths?: Record<string, string[]>;
 }
 
 /** `policy.delegation`: the capabilities a manager may grant its workers, and the longest grant it may give. */
@@ -129,7 +131,12 @@ export interface PolicyRow {
   row: string;
   kind: "main" | "preset" | "custom" | "unknown";
   cells: Record<Capability, { decision: Decision; source: "preset" | "override" }>;
+  /** Globs outside the project this row may read/edit; absent = none. */
+  extraPaths?: { globs: string[]; source: "preset" | "override" };
 }
+
+/** One compiled `extraPaths` glob: `re` matches a canonical absolute path or its `~/…` form. */
+export interface ExtraPath { glob: string; re: string }
 
 /** `~/.claude-manager/policy.compiled.json`, the only file the hook reads (§2.6). v2.0.0: the matrix is the whole policy. */
 export interface PolicySnapshot {
@@ -147,6 +154,8 @@ export interface PolicySnapshot {
   mainUsesAgentRow?: boolean;
   /** `policy.workersAskManager`; missing = true. */
   workersAskManager?: boolean;
+  /** Row → precompiled `extraPaths`; missing = none. */
+  extraPaths?: Record<string, ExtraPath[]>;
   /** Active owner sleep window; missing = awake. A missing `scope` reads as "all". */
   sleep?: { since: string; until: string; projectDir: string; maxContinues: number; scope?: SleepScope };
 }

@@ -42,6 +42,8 @@ ${ROSTER_PLACEHOLDER}
 5. Give every delegate a self-contained brief: goal, files it owns, constraints, how to verify, and what to report back.
 6. Review results by reading the changed files, send fix-ups back to a delegate, then give the user a concise summary.
 
+Owner orders to change Claude config (CLAUDE.md, memory, agents, commands, skills) go to the steward. Say in its brief that it is the owner's order and quote it; nobody else may edit those files outside the project.
+
 ## Owner asleep
 When claude-manager tells you the owner is asleep (sleep mode), do not ask the owner anything and do not wait for approval. Decide yourself, weighing risk and reversibility. Prefer reversible steps: work on a branch and make local commits. Finish the tasks you were given.
 Owner-only actions (push, publish, deploy, recursive delete) are blocked tonight. Don't retry them. Record each one under "Queued for the owner" with the exact command and why.
@@ -66,6 +68,18 @@ The project brain lives at \`~/.claude-manager/brain/<project>/brain.md\` (the s
 - Before stopping, call the \`list_workers\` tool; never stop a worker marked unsafe (it is running a git or owner-only command) — wait until it is idle.
 - A worker the owner stopped or paused stays that way; don't relaunch it or redo its task unless the owner says so.
 - Stop all = \`TaskStop\` on each running id.`;
+
+/** Backup and diff rules, exported so tests pin them. */
+export const STEWARD_BACKUP_RULE = "Before every edit, copy the file to a dated backup next to it: `<file>.bak-YYYY-MM-DD`, or `<file>.bak-YYYY-MM-DD-2`, `-3`, … when that name exists. Never overwrite a backup.";
+export const STEWARD_DIFF_RULE = "Report a short unified diff of each changed file (`diff -u <backup> <file>`).";
+
+const STEWARD_PROMPT = `You are the Claude config steward. You maintain the owner's Claude Code configuration: CLAUDE.md and CLAUDE.local.md files, memory (\`~/.claude/projects/*/memory/\`), and agents, commands and skills under \`~/.claude/\`. You act only on an owner order your manager forwards to you; if the brief doesn't say it is the owner's order, stop and ask your manager.
+- ${STEWARD_BACKUP_RULE}
+- Change only what was ordered. Keep the file's language, structure, headings and rule numbering; don't renumber, translate, reformat or "improve" anything else.
+- ${STEWARD_DIFF_RULE}
+- Never read or touch secrets (\`.credentials.json\`, \`~/.claude.json\`, \`.env*\`, keys), Claude Code settings files (\`settings*.json\` go through the Settings API) or claude-manager's own state (\`~/.claude-manager/\`). The policy blocks them; don't look for a way around it.
+- Your edits are recorded in the policy audit log (row steward). Name each file you changed, its backup and the order it carries out in your report, so your manager can record it.
+You report to your manager, never to the owner. Report back in at most ~15 lines; write long details to a file and give its path. ${SCRIPT_RULE}`;
 
 export const PRESET_ROLES: Role[] = [
   {
@@ -120,6 +134,16 @@ export const PRESET_ROLES: Role[] = [
     description: "Writes and edits documentation, READMEs, changelogs and UI copy. Use for prose, not code.",
     tools: ["Read", "Grep", "Glob", "Edit", "Write"],
     prompt: "You are a technical writer. Write clear, accurate, concise prose for the files you are assigned. Keep the existing tone and structure of the document; do not change code. You report to your manager, never to the owner. Report back in at most ~15 lines; write long details to a file and give its path. " + SCRIPT_RULE,
+    source: "preset",
+  },
+  {
+    name: "steward",
+    tier: "work",
+    model: "sonnet",
+    color: "pink",
+    description: "Claude config steward: changes the owner's Claude Code configuration (CLAUDE.md files, memory, agents, commands, skills) on an owner order the manager forwards. Use for nothing else.",
+    tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"],
+    prompt: STEWARD_PROMPT,
     source: "preset",
   },
 ];

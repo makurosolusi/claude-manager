@@ -38,6 +38,29 @@ Rules the hook applies, in order:
 - **The strictest capability wins** when one command touches several.
 - No `ask` rules are written to Claude Code settings, so the hook is the only gate. `rm -r` goes through the Delete column.
 
+### Paths outside the project (`extraPaths`)
+
+A read or edit outside the project (and outside the session scratchpad and `.claude/worktrees/`) is never Allow for a worker: it goes to its manager. A row's `extraPaths` lists globs that count as in-project for read and edit on that row. Globs start with `~/`, `/` or `**/`; `*` is one path segment, `**/` any directories, a trailing `/**` everything below. A dated backup next to a matching file (`<file>.bak-YYYY-MM-DD[-n]`) matches too.
+
+Only the `steward` row has them by default:
+
+```
+~/.claude/CLAUDE.md  **/CLAUDE.md  **/CLAUDE.local.md  ~/.claude/projects/*/memory/**
+~/.claude/agents/**  ~/.claude/commands/**  ~/.claude/skills/**
+```
+
+These are never reachable through `extraPaths`, whatever the glob: secrets (`.env*`, keys, `.credentials.json`, `~/.claude.json`), Claude Code settings (`.claude/settings*.json`, `.mcp.json`, `.envrc`; change them through the Settings API) and `~/.claude-manager/**` (control). `~` is your real home. The target is matched after symlinks and `..` are resolved, so `~/.claude/CLAUDE.md/../settings.json` or a link at an allowed name pointing elsewhere is judged by where it really leads. The globs are compiled into the snapshot, so the hook does no glob parsing.
+
+The steward row: read and edit Allow, shell Ask, secrets and control Block, push and delete Ask, everything else Default (its manager decides). The Policy page shows a row's globs under its name. Change them with the CLI or `PATCH /api/policy/rows/<row>` `{ "extraPaths": [...] }` (`[]` = none, `null` = back to the default):
+
+```bash
+claude-manager policy set-paths steward '~/.claude/CLAUDE.md,~/.claude/agents/**'   # quote it so the shell keeps ~
+claude-manager policy set-paths coder none
+claude-manager policy set-paths steward default
+```
+
+`policy apply` keeps `extraPaths` (it resets only the cell overrides).
+
 ## Hierarchy: worker, manager, owner
 
 A worker's Ask becomes a deny that tells it to stop and report to its manager. This holds in bypass and while you sleep. Worker permission prompts never reach you, through either the `PermissionRequest --workers-only` hook or the host. Built-in agents (general-purpose, Explore, Plan) are workers too.

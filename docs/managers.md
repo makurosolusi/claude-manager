@@ -74,6 +74,8 @@ Workers answer to their manager, and only the manager answers to you. A worker's
 claude-manager decisions list --project   # this project's decisions, newest first
 ```
 
+**Your Claude config goes to the steward.** Workers can't read or edit files outside the project, and your own Claude config lives outside every project. When you order a change to a CLAUDE.md file, memory, or your agents, commands or skills, the manager sends it to the `steward` role (the Claude config steward, on Sonnet). It may read and edit exactly those paths ([`extraPaths`](policy.md#paths-outside-the-project-extrapaths)), never secrets, Claude Code settings or claude-manager's own state. Before each edit it writes a dated backup next to the file (`CLAUDE.md.bak-2026-11-30`), changes only what you ordered, keeps the file's language, structure and rule numbering, and reports a short unified diff. Its edits show in the policy audit as the `steward` row; the backups are the undo. Don't use it for project code.
+
 Details are in [policy.md](policy.md).
 
 ## Terminal mode

@@ -6,8 +6,8 @@ import { avatarKind } from "../src/web/lib/agent.avatar.ts";
 
 const html = (props: Parameters<typeof AgentAvatar>[0]) => renderToStaticMarkup(createElement(AgentAvatar, props));
 
-test("avatarKind maps the six roles, case-insensitively", () => {
-  for (const r of ["manager", "architect", "coder", "reviewer", "researcher", "writer"]) {
+test("avatarKind maps the seven roles, case-insensitively", () => {
+  for (const r of ["manager", "architect", "coder", "reviewer", "researcher", "writer", "steward"]) {
     expect(avatarKind(r)).toBe(r as never);
     expect(avatarKind(r.toUpperCase())).toBe(r as never);
   }
@@ -37,7 +37,7 @@ test("badge per role: manager tie, architect hat, corner badge, none for default
   expect(m).toContain('data-badge="corner"');
   expect(m).not.toContain('data-badge="hardhat"');
   expect(html({ role: "architect" })).toContain('data-badge="hardhat"');
-  for (const r of ["coder", "reviewer", "researcher", "writer"]) {
+  for (const r of ["coder", "reviewer", "researcher", "writer", "steward"]) {
     const h = html({ role: r });
     expect(h).toContain('data-badge="corner"');
     expect(h).not.toContain('data-badge="tie"');

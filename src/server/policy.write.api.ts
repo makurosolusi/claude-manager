@@ -6,7 +6,8 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { applyPolicy, previewPolicy } from "../policy/policy.apply.ts";
 import { assertCells, isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
-import { applyPreset, disablePolicy, setCell, setMainUsesAgentRow, setOverrides, setWorkersAskManager } from "../policy/policy.service.ts";
+import { assertExtraPaths } from "../policy/policy.extrapaths.ts";
+import { applyPreset, disablePolicy, setCell, setExtraPaths, setMainUsesAgentRow, setOverrides, setWorkersAskManager } from "../policy/policy.service.ts";
 import { errorResponse, fail, managedBlocks, policyResponse, STATUS, trim } from "./policy.api.ts";
 import { SLEEP_PATH, sleepWrite } from "./policy.sleep.api.ts";
 import type { PolicyInput, PolicyPreview, PolicyWriteResult } from "./policy.types.ts";
@@ -47,11 +48,16 @@ function inputBuild(body: unknown, extra: string[] = []): ConfigBuild {
   };
 }
 
-/** PATCH body → one `setCell` per capability, in order; bad cells are 400 before the row lookup. */
+/** PATCH body → one `setCell` per capability, in order, then `extraPaths` (globs, or null = default); bad cells are 400 before the row lookup. */
 function rowBuild(row: string, body: unknown): ConfigBuild {
   if (!isObject(body) || !Object.keys(body).length) throw new CliError("body must be a JSON object of capability → decision");
-  assertCells(body, row);
-  return (config: Config) => Object.entries(body).reduce((c, [cap, d]) => setCell(c, row, cap, d as string), config);
+  const { extraPaths, ...cells } = body;
+  assertCells(cells, row);
+  if (extraPaths !== undefined && extraPaths !== null) assertExtraPaths(extraPaths, row);
+  return (config: Config) => {
+    const next = Object.entries(cells).reduce((c, [cap, d]) => setCell(c, row, cap, d as string), config);
+    return Object.hasOwn(body, "extraPaths") ? setExtraPaths(next, row, extraPaths) : next;
+  };
 }
 
 /** 409 when managed settings would make an enabled policy ineffective (§5). */

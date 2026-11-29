@@ -53,10 +53,12 @@ export function workerIdentity(snap: PolicySnapshot | null, input: HookInput, en
   if (!snap) return "";
   const { role, row } = workerRow(input.agent_type, snap);
   const host = hostId(env);
+  const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
   return [
     `You are the ${role} worker (policy row: ${row}) in ${project(input, env)}.`,
     `Your manager: ${host ? `host manager ${host}` : "the session that started you"}. You report to your manager, never to the owner.`,
     `Your permissions: ${cells(snap.matrix[row], "needs your manager")}.`,
+    ...(extra?.length ? [`Also allowed outside the project (read/edit): ${extra.map((e) => e.glob).join(", ")}.`] : []),
     "When blocked, stop and report the exact command and why to your manager; don't retry until it says granted.",
     "Report in at most ~15 lines; write long details to a file and give its path.",
     WORKER_WAIT_RULE,

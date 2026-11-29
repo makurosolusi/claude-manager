@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
-import { applyPreset, disablePolicy, enablePolicy, setCell, setMainUsesAgentRow, setWorkersAskManager } from "../policy/policy.service.ts";
+import { applyPreset, disablePolicy, enablePolicy, setCell, setExtraPaths, setMainUsesAgentRow, setWorkersAskManager } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { auditPolicy } from "./policy.command.audit.ts";
@@ -18,6 +18,10 @@ const USAGE = `Usage: claude-manager policy <subcommand>
   policy set <row> <capability> <allow|ask|deny|default>
                                        Override one matrix cell (push allow: the agent pushes,
                                        publishes, deploys and releases on its own; rm -r is the delete cell)
+  policy set-paths <row> <glob,...|none|default>
+                                       Paths outside the project the row may read/edit (extraPaths),
+                                       e.g. "~/.claude/CLAUDE.md,~/.claude/agents/**". Secrets, settings
+                                       files and ~/.claude-manager stay excluded
   policy set-flag workers-ask-manager <on|off>
                                        A worker's Ask goes to its manager (on, the default), or
                                        prompts you directly (off)
@@ -65,6 +69,12 @@ export const policyCommand: Command = {
         const [row, cap, decision, ...more] = opts(rest, {}).positionals;
         if (!row || !cap || !decision || more.length) throw usageError("policy set", "expected <row> <capability> <allow|ask|deny|default>", USAGE);
         return runPolicyChange((c) => setCell(c, row, cap, decision), { dryRun: false, yes: true, confirm: false, done: `Set ${row}.${cap} = ${decision}.` });
+      }
+      case "set-paths": {
+        const [row, list, ...more] = opts(rest, {}).positionals;
+        if (!row || !list || more.length) throw usageError("policy set-paths", "expected <row> <glob,...|none|default>", USAGE);
+        const globs = list === "default" ? null : list === "none" ? [] : list.split(",").map((g) => g.trim()).filter(Boolean);
+        return runPolicyChange((c) => setExtraPaths(c, row, globs), { dryRun: false, yes: true, confirm: false, done: `Set ${row}.extraPaths = ${list}.` });
       }
       case "set-flag": {
         const [name, value, ...more] = opts(rest, {}).positionals;
