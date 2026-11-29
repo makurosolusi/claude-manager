@@ -8,13 +8,15 @@ interface ToneBadgeProps {
   tone?: ToneKey;
   /** Explicit hue classes (family / role); overrides `tone`. */
   hue?: HueClasses;
-  icon: LucideIcon;
+  icon?: LucideIcon;
+  /** Replaces the icon (e.g. an agent avatar). */
+  lead?: ReactNode;
   children: ReactNode;
   className?: string;
 }
 
 /** 20px badge: icon + label with fg/border tokens (bg only if the hue has one); colour is never the only cue. */
-export function ToneBadge({ tone = "neutral", hue, icon: Icon, children, className }: ToneBadgeProps) {
+export function ToneBadge({ tone = "neutral", hue, icon: Icon, lead, children, className }: ToneBadgeProps) {
   return (
     <span
       className={cn(
@@ -23,7 +25,7 @@ export function ToneBadge({ tone = "neutral", hue, icon: Icon, children, classNa
         className,
       )}
     >
-      <Icon aria-hidden className="size-3.5 shrink-0" />
+      {lead ?? (Icon && <Icon aria-hidden className="size-3.5 shrink-0" />)}
       <span className="truncate" title={typeof children === "string" ? children : undefined}>{children}</span>
     </span>
   );
