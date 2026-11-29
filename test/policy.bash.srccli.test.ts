@@ -32,3 +32,16 @@ describe("bun src/cli.ts is control only in a claude-manager checkout", () => {
     expect(isHostControl(`bun ${cm}/src/cli.ts doctor`, false, ctx.project)).toBe(false);
   });
 });
+
+describe("bun src/cli.ts keeps the checkout path in its original case", () => {
+  // The lookup stats the path as typed: on a case-sensitive disk (Linux CI) a lowercased path is a different directory.
+  test("a checkout under a mixed-case dir is control", () => {
+    const cm = `${ctx.root}/CmCheckOut`;
+    write(`${cm}/src/cli.ts`);
+    write(`${cm}/src/policy/policy.compile.ts`);
+    expect(isHostControl(`bun ${cm}/src/cli.ts policy apply`, false, ctx.project)).toBe(true);
+    expect(isHostControl(`bun "${cm}/src/cli.ts" policy apply`, false, ctx.project)).toBe(true);
+    expect(isHostControl(`bun CmCheckOut/src/cli.ts policy apply`, false, ctx.root)).toBe(true);
+    expect(isHostControl(`bun ${cm}/src/cli.ts doctor`, false, ctx.project)).toBe(false);
+  });
+});
