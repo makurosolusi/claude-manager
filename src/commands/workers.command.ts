@@ -5,10 +5,12 @@ import { hostCall, HostCallError, HostDownError } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import type { HostCall } from "../host/host.types.ts";
 import type { Command } from "./command.types.ts";
+import { runWorkersStatus, STATUS_USAGE } from "./workers.status.ts";
 
 const USAGE = `Usage: claude-manager workers [<managerId>] [--json]
        claude-manager workers stop|pause|resume <managerId> <taskId> [--force]
        claude-manager workers stop <managerId> --all [--force] --yes
+       claude-manager workers status [--session <id>] [--json]   (health from heartbeats; no host needed)
 
 List the workers a manager launched, or stop, pause or resume one (or stop them all).
   --force   act on a worker that is mid-write (unsafe) anyway
@@ -50,6 +52,7 @@ function table(workers: WorkerView[]): string[] {
 
 /** Runs `claude-manager workers ...`; returns the exit code (1 when the host is down or any result is refused or errored). */
 export async function runWorkers(args: string[], deps: WorkersDeps = {}): Promise<number> {
+  if (args[0] === "status") return args.some((a) => a === "-h" || a === "--help") ? (void (deps.out ?? console.log)(STATUS_USAGE), 0) : runWorkersStatus(args.slice(1), deps.out ? { out: deps.out } : {});
   const { values, positionals } = parseArgs({
     args,
     options: { json: { type: "boolean", default: false }, force: { type: "boolean", default: false }, all: { type: "boolean", default: false }, yes: { type: "boolean", default: false } },

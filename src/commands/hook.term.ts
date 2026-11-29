@@ -41,8 +41,9 @@ export function termLine(input: Record<string, unknown>, now = new Date()): Term
   }
   if (ev !== "subagent_start" && ev !== "subagent_stop") return line;
   const agentType = safe(input.agent_type);
-  // ponytail: the internal SubagentStop (agent_type "", no SubagentStart, spike S6) is dropped by its empty type alone,
-  // with no lookup of earlier starts; real workers always carry a type. A typeless real worker would need that lookup.
+  // ponytail: the internal SubagentStop (agent_type "", no SubagentStart, spike S6) is dropped by its empty type alone:
+  // this fast path does no lookup of earlier starts. A typeless real worker is lost here only; its heartbeat stop
+  // (hook.subagent.ts) does tell them apart by the worker's beat file, so the stall tick still sees it as done.
   if (ev === "subagent_stop" && !agentType) return null;
   const agentId = safe(input.agent_id);
   const t = input.agent_transcript_path;

@@ -22,6 +22,10 @@ export interface WorkerView {
   transcriptPath: string | null;
   /** Set when the host put a `stopping` worker back to `running` because the stop was never confirmed. */
   lastNote?: string;
+  /** From the worker's heartbeat: last beat (ms epoch), whole minutes idle, and stalled (silent past `STALL_AFTER_MS`). */
+  lastActiveAt?: number;
+  idleMin?: number;
+  stalled?: boolean;
 }
 
 /** What a stopped worker was asked to do, for a re-launch. Host-only: the prompt never fans out to clients. */

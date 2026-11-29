@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { appendNote, RegistryDelivery } from "./manager.delivery.ts";
+import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import type { LiveWorkers } from "./workers.control.ts";
 import type { WorkerView } from "./workers.types.ts";
 
@@ -13,7 +14,13 @@ export abstract class RegistryWorkers extends RegistryDelivery {
 
   /** Workers of the live child, or of the last one; 404 unknown manager. */
   workerList(id: string): WorkerView[] {
-    return this.workerControl(id).workers.list();
+    const beats = readBeats(id);
+    return this.workerControl(id).workers.list().map((w) => {
+      const b = w.agentId ? beats.get(w.agentId) : undefined;
+      if (!b) return w;
+      const h = workerHealth(b, Date.now());
+      return { ...w, lastActiveAt: b.ts, idleMin: Math.floor(h.idleMs / 60_000), stalled: h.state === "stalled" };
+    });
   }
 
   /**

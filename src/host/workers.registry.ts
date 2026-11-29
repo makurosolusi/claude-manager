@@ -1,3 +1,4 @@
+import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { isUnsafeCall } from "./crash.recovery.ts";
@@ -168,7 +169,13 @@ export class WorkerRegistry {
 
   /** A worker confirmed running (task or worker event) was active within `maxMs`: its manager isn't idle. */
   busy(now: number, maxMs: number): boolean {
-    return [...this.recs.values()].some((r) => LIVE.has(r.status) && r.confirmed && now - r.activeAt < maxMs);
+    const beats = readBeats(this.o.managerId);
+    // A worker whose beat says working or waiting-shell is busy though its events went quiet (a long shell command).
+    const beating = (r: Rec) => {
+      const b = r.agentId ? beats.get(r.agentId) : undefined;
+      return !!b && ["working", "waiting-shell"].includes(workerHealth(b, now).state);
+    };
+    return [...this.recs.values()].some((r) => LIVE.has(r.status) && ((r.confirmed && now - r.activeAt < maxMs) || beating(r)));
   }
 
   /** Every known id of each unsafe worker, so the hook guard matches whichever one TaskStop names. */

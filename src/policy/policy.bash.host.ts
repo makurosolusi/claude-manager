@@ -51,6 +51,8 @@ const MANAGER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const GLOBAL_READ_ONLY = ["help", "-h", "--help", "-v", "--version"];
 const HELP_FLAGS = ["-h", "--help"];
 const sub = (...subs: string[]) => (args: string[]) => subs.includes(args[0] ?? "");
+/** `workers status` reads beat files: only `--json` and `--session <id>`. */
+const statusArgs = (a: string[]) => a.at(-1) !== "--session" && a.every((w, i) => w === "--json" || w === "--session" || (a[i - 1] === "--session" && /^[\w-]+$/.test(w)));
 const onlyJson = (args: string[]) => args.every((w) => w === "--json");
 /** Allowlist (B1): the only `claude-manager` calls that read without changing the host, policy, config or workers. */
 const READ_ONLY = new Map<string, (args: string[]) => boolean>([
@@ -59,7 +61,7 @@ const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   ["sync", () => true],
   ["roles", (a) => a.length === 0],
   ["tier", (a) => a.length === 0],
-  ["workers", (a) => a.every((w) => w === "--json" || MANAGER_ID_RE.test(w)) && a.filter((w) => w !== "--json").length <= 1],
+  ["workers", (a) => (a[0] === "status" ? statusArgs(a.slice(1)) : a.every((w) => w === "--json" || MANAGER_ID_RE.test(w)) && a.filter((w) => w !== "--json").length <= 1)],
   ["budget", onlyJson],
   ["policy", sub("show", "audit")],
   ["orders", (a) => onlyJson(a[0] === "list" ? a.slice(1) : a)],
