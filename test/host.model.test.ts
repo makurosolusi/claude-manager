@@ -20,6 +20,10 @@ const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
 const FAKE_TUI = join(import.meta.dir, "fixtures", "fake-tui.ts");
 const SID = "11111111-2222-4333-8444-555555555555"; // test-only
 const MOD: ModLaunch = { pluginDir: "/mods/cm", env: { CM_MOD: "1" } }; // test-only
+// test-only set_model ack deadlines: the deadline starts at setModel(), before the fresh fake child has even started (it
+// prints nothing until it reads stdin, so there is no ready signal). A call expecting an ack gets a deadline far above
+// bun's startup under load (it returns as soon as the ack lands); only a never-acking call uses the short one.
+const ACK_EXPECTED_MS = 10_000, NO_ACK_MS = 300;
 
 const launch = (extra: Partial<Parameters<typeof childLaunch>[0]> = {}) =>
   childLaunch({ claudeBin: ["claude"], id: SID, agent: "manager", mode: "new", mcpConfig: "/m.json", env: { A: "1" }, ...extra });
@@ -61,7 +65,7 @@ describe("childLaunch", () => {
 });
 
 describe("ChatProcess.setModel", () => {
-  const run = (fixture: string, ms = 300) =>
+  const run = (fixture: string, ms = ACK_EXPECTED_MS) =>
     ChatProcess.spawn(["bun", FAKE, ...chatArgv({ id: SID, mode: "new" })], {
       cwd: import.meta.dir, env: { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: fixture }, timeouts: { setModelAckMs: ms },
     });
@@ -77,8 +81,8 @@ describe("ChatProcess.setModel", () => {
     const bad = run("set-model-error");
     await expect(bad.setModel("nope")).rejects.toThrow("set_model nope for session ? (pid " + bad.pid + ") failed: unknown model");
     await bad.stop();
-    const quiet = run("set-model-silent");
-    await expect(quiet.setModel("haiku")).rejects.toThrow("no ack within 300 ms");
+    const quiet = run("set-model-silent", NO_ACK_MS);
+    await expect(quiet.setModel("haiku")).rejects.toThrow(`no ack within ${NO_ACK_MS} ms`);
     await quiet.stop();
     await expect(quiet.setModel("haiku")).rejects.toThrow("the child exited");
   });
@@ -133,7 +137,8 @@ describe("model verb on the real registry", () => {
   const regs: ManagerRegistry[] = [];
   afterEach(async () => void (await Promise.all(regs.splice(0).map((r) => r.stopAll()))));
 
-  function setup(mode: "chat" | "terminal", o: { fixture?: string; model?: string; deps?: Partial<RegistryDeps> } = {}) {
+  /** `ackMs`: the set_model ack deadline (test-only); long by default, since a fresh child must start first. */
+  function setup(mode: "chat" | "terminal", o: { fixture?: string; model?: string; deps?: Partial<RegistryDeps>; ackMs?: number } = {}) {
     const cwd = join(home.home, "proj");
     mkdirSync(cwd, { recursive: true });
     const rec: ManagerRecord = {
@@ -148,7 +153,7 @@ describe("model verb on the real registry", () => {
       env: { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: o.fixture ?? "set-model-ok" }, onEvent: () => {}, settings: { ...MANAGERS_DEFAULTS },
       loadSnapshot: () => null, save: (s) => void saved.push(JSON.stringify(s.managers[0]?.model ?? null)), state: { version: 1, managers: [rec], pins: {} },
       log: () => undefined, findTranscript: () => null, restore: async () => {},
-      timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, sigkillAfterMs: 1000, setModelAckMs: 500 },
+      timeouts: { sigintAfterMs: 2000, sigtermAfterMs: 1000, sigkillAfterMs: 1000, setModelAckMs: o.ackMs ?? ACK_EXPECTED_MS },
       spawn: (cmd, opts) => (cmds.push(cmd), ChatProcess.spawn(cmd, opts)),
       ptySpawn: (cmd, opts) => (cmds.push(cmd), PtyProcess.spawn(["bun", FAKE_TUI], opts)), // test-only: the fake TUI ignores claude's argv
       ...o.deps,
@@ -192,7 +197,8 @@ describe("model verb on the real registry", () => {
   });
 
   test("a failed switch is a 409 naming the manager and leaves the record unchanged", async () => {
-    const s = setup("chat", { fixture: "set-model-error", model: "opus" });
+    // The fixture acks once: the second switch must time out, so its deadline stays well under the test's 5 s.
+    const s = setup("chat", { fixture: "set-model-error", model: "opus", ackMs: 2000 });
     await s.reg.resume(s.rec.id);
     await expect(s.call("nope")).rejects.toThrow(`switching manager ${s.rec.id} to nope failed: chat: set_model nope`);
     await expect(s.call("nope2")).rejects.toMatchObject({ reason: "conflict" });

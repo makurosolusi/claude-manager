@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const ENV_KEYS = ["HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MANAGER_DEV_POLICY"];
+const ENV_KEYS = ["HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MANAGER_DEV_POLICY", "XDG_CONFIG_HOME"];
 
 /**
  * Points HOME / Claude / app dirs at a fresh temp dir per test; never the real HOME.
@@ -22,6 +22,7 @@ export function useTempHome() {
     process.env.HOME = ctx.home;
     process.env.CLAUDE_CONFIG_DIR = ctx.claude;
     process.env.CLAUDE_MANAGER_HOME = ctx.app;
+    delete process.env.XDG_CONFIG_HOME; // git's global config then resolves under the temp HOME, never the real one
     // Source-run tests apply policies; product code allows a source hook only with this opt-in.
     process.env.CLAUDE_MANAGER_DEV_POLICY = "1";
   });
