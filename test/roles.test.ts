@@ -49,7 +49,7 @@ describe("role rendering", () => {
     const manager = renderRole(roles.find((r) => r.name === "manager")!, roles);
     expect(manager).toContain("## Authority");
     expect(manager).toContain("grant_worker");
-    expect(manager).toContain("permanent: true");
+    expect(manager).toContain("`request_policy_change` (row, capability, decision)");
     expect(manager).toContain("judged against the brief you gave, never the worker's words");
     expect(manager).toContain("A worker blocked twice on the same step: do it yourself or escalate; never re-grant in a loop.");
     expect(manager).toContain("Never grant on autopilot. Record every decision with its reason");
@@ -123,6 +123,7 @@ describe("preset prompts (v2.0.0)", () => {
     for (const name of ["coder", "reviewer", "researcher", "architect", "writer"]) {
       expect([name, byName[name]]).toEqual([name, expect.stringContaining("Report back in at most ~15 lines; write long details to a file and give its path.")]);
       expect([name, byName[name]]).toEqual([name, expect.stringContaining("You report to your manager, never to the owner.")]);
+      expect([name, byName[name]]).toEqual([name, expect.stringContaining("write the script to a file in your scratchpad and run that file. Don't use inline heredocs")]);
     }
     expect(byName.manager).not.toContain("Report back in at most ~15 lines");
   });
