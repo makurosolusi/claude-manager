@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appDir } from "../app.paths.ts";
+import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { agentCli } from "./policy.cli.command.ts";
 import type { HookInput } from "./policy.types.ts";
 
@@ -11,6 +11,8 @@ type Env = Record<string, string | undefined>;
 
 /** A worker with no beat for this long (past any foreground shell wait) is stalled. */
 export const STALL_AFTER_MS = 300_000;
+/** A non-stop beat this old means the stop was lost: the worker counts as ended, not stalled. */
+export const STALE_AFTER_MS = 6 * 3600_000;
 /** Session dirs whose newest file is older than this are swept by `beatSessions`. */
 export const BEAT_SWEEP_MS = 24 * 60 * 60 * 1000;
 /** Claude Code's default foreground Bash timeout when neither the call nor BASH_DEFAULT_TIMEOUT_MS sets one. */
@@ -22,7 +24,7 @@ const EVENTS: readonly string[] = ["start", "tool", "stop"];
 const MIN_MS = 60_000;
 
 export interface Beat { v: 1; ts: number; ev: "start" | "tool" | "stop"; type: string; tool?: string; waitMs?: number; cwd?: string }
-export type WorkerState = "working" | "waiting-shell" | "stalled" | "done";
+export type WorkerState = "working" | "waiting-shell" | "stalled" | "done" | "ended";
 
 export const validBeatId = (v: unknown): v is string => typeof v === "string" && ID_RE.test(v);
 /** `<appDir>/heartbeat`, or one session's dir in it; the key is validated so it can never leave that dir. */
@@ -72,6 +74,7 @@ export const hasBeat = (key: string, agentId: string): boolean => validBeatId(ag
 export function writeBeatFile(key: string, name: string, text: string, atomic = false): void {
   const dir = beatDir(key);
   const path = join(dir, name);
+  assertTestWriteSafe(path);
   const tmp = `${path}.${process.pid}.tmp`;
   const write = atomic ? () => (writeFileSync(tmp, text, { mode: 0o600 }), renameSync(tmp, path)) : () => writeFileSync(path, text, { mode: 0o600 });
   try {
@@ -132,6 +135,7 @@ export function readBeats(key: string): Map<string, Beat> {
 export function workerHealth(b: Beat, now: number): { state: WorkerState; idleMs: number } {
   const idleMs = Math.max(0, now - b.ts);
   if (b.ev === "stop") return { state: "done", idleMs };
+  if (idleMs > STALE_AFTER_MS) return { state: "ended", idleMs };
   const wait = b.waitMs ?? 0;
   if (idleMs > wait + STALL_AFTER_MS) return { state: "stalled", idleMs };
   if (wait > 0 && idleMs <= wait) return { state: "waiting-shell", idleMs };

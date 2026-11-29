@@ -20,6 +20,7 @@ function seed() {
   writeBeat("sess-a", "ag1", beat({ ts: NOW - 30_000, tool: "Edit", cwd: "/work/a" }));
   writeBeat("sess-a", "ag2", beat({ ts: NOW - 10 * MIN, type: "reviewer", tool: "Read", cwd: "/work/a" }));
   writeBeat("sess-a", "ag3", beat({ ts: NOW - MIN, ev: "stop", cwd: "/work/a" }));
+  writeBeat("sess-a", "ag4", beat({ ts: NOW - 7 * 3600_000, tool: "Read", cwd: "/work/a" }));
   writeBeat("sess-b", "ag9", beat({ cwd: "/work/other" }));
 }
 
@@ -42,12 +43,13 @@ describe("workers status", () => {
     expect(text).toMatch(/ag1\s+coder\s+working\s+30s\s+Edit/);
     expect(text).toMatch(/ag2\s+reviewer\s+stalled\s+10m\s+Read/);
     expect(text).toMatch(/ag3\s+coder\s+done\s+1m\s+-/);
+    expect(text).toMatch(/ag4\s+coder\s+ended\s+420m\s+Read/);
     expect(text).not.toContain("ag9");
   });
   test("--json is an array of rows; --session picks a session whatever its cwd", () => {
     seed();
     const rows = JSON.parse(run(["--json"]).text) as { id: string; type: string; state: string; idleMs: number; lastTool: string | null }[];
-    expect(rows.map((r) => r.id).sort()).toEqual(["ag1", "ag2", "ag3"]);
+    expect(rows.map((r) => r.id).sort()).toEqual(["ag1", "ag2", "ag3", "ag4"]);
     expect(rows.find((r) => r.id === "ag1")).toEqual({ id: "ag1", type: "coder", state: "working", idleMs: 30_000, lastTool: "Edit" });
     expect(JSON.parse(run(["--session", "sess-b", "--json"], "/elsewhere").text).map((r: { id: string }) => r.id)).toEqual(["ag9"]);
   });
@@ -57,7 +59,7 @@ describe("workers status", () => {
     const out: string[] = [];
     const ensure = async () => { throw new Error("host must not be needed"); };
     expect(await runWorkers(["status", "--session", "sess-a", "--json"], { out: (t) => void out.push(t), ensure })).toBe(0);
-    expect(JSON.parse(out[0]!)).toHaveLength(3);
+    expect(JSON.parse(out[0]!)).toHaveLength(4);
   });
 });
 
