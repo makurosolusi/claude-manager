@@ -4,6 +4,7 @@ import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import { APPROVE_TOOL_ENABLED, buildTools } from "../src/mcp/mcp.tools.ts";
 import { applyPreset } from "../src/policy/policy.service.ts";
+import { readDecisions } from "../src/policy/decisions.log.ts";
 import { baseConfig } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -12,7 +13,7 @@ const config = applyPreset(baseConfig(), "balanced", "user");
 const GOOD = { changes: [{ row: "coder", capability: "shell", decision: "allow" }], reason: "tests need bun" };
 
 function tools(call: (r: HostCall) => Promise<unknown>, approve?: boolean): McpTool[] {
-  return buildTools({ managerId: "m1", call, loadConfig: () => config }, approve);
+  return buildTools({ managerId: "m1", call, loadConfig: () => config, project: "/work/acme" }, approve);
 }
 const callTool = async (t: McpTool[], name: string, args: unknown) =>
   (await handleMessage(t, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })) as { result: { content: { text: string }[]; isError?: boolean } };
@@ -31,7 +32,7 @@ describe("protocol", () => {
   });
   test("tools/list names request_policy_change with its schema", async () => {
     const r = (await handleMessage(t, { jsonrpc: "2.0", id: 3, method: "tools/list" })) as { result: { tools: { name: string; inputSchema: any }[] } };
-    expect(r.result.tools.map((x) => x.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "revoke_grant", "list_grants"]);
+    expect(r.result.tools.map((x) => x.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants"]);
     expect(r.result.tools[0]!.inputSchema.required).toEqual(["changes", "reason"]);
   });
   test("unknown method, unknown tool and junk are JSON-RPC errors", async () => {
@@ -126,20 +127,36 @@ describe("list_workers", () => {
 });
 
 describe("grant_worker", () => {
-  const OK = { agentType: "coder", caps: ["shell"], ttlMin: 30, reason: "tests need bun" };
+  const RISK = { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" };
+  const OK = { agentType: "coder", caps: ["shell"], ttlMin: 30, reason: "tests need bun", riskCheck: RISK, summary: "bun test" };
   const until = new Date(2026, 0, 1, 9, 5).toISOString();
   test("sends grants.set with the manager id and summarises the overlays", async () => {
     const sent: any[] = [];
     const r = await callTool(tools(async (req) => { sent.push(req); return { overlays: [{ id: "g1", row: "coder", cap: "shell", until }] }; }), "grant_worker", OK);
     expect(r.result.isError).toBeUndefined();
     expect(sent).toEqual([{ verb: "grants.set", args: { managerId: "m1", agentType: "coder", caps: ["shell"], ttlMin: 30, reason: "tests need bun" } }]);
-    expect(textOf(r)).toBe("Granted to coder until 09:05 (overlays: shell g1).");
+    expect(textOf(r)).toBe("Granted to coder until 09:05 (overlays: shell g1). Recorded for the owner.");
+    expect(readDecisions().items).toMatchObject([{
+      decision: "granted", worker: "coder", managerId: "m1", project: "/work/acme", reason: "tests need bun", summary: "bun test",
+      riskCheck: RISK, grant: { caps: ["shell"], ttlMin: 30, overlayId: "g1" },
+    }]);
+  });
+  test("without a reason or riskCheck it is rejected before the host and nothing is recorded", async () => {
+    let called = 0;
+    const t = tools(async () => { called++; return {}; });
+    const noReason = await callTool(t, "grant_worker", { ...OK, reason: undefined });
+    expect(textOf(noReason)).toContain("reason must be 10");
+    const noRisk = await callTool(t, "grant_worker", { ...OK, riskCheck: undefined });
+    expect(textOf(noRisk)).toContain("riskCheck is required");
+    expect((await callTool(t, "grant_worker", { ...OK, riskCheck: { ...RISK, risk: "none" } })).result.isError).toBe(true);
+    expect(called).toBe(0);
+    expect(readDecisions().items).toEqual([]);
   });
   test("invalid input never reaches the host", async () => {
     let called = 0;
     const t = tools(async () => { called++; return {}; });
     for (const bad of [
-      { ...OK, caps: [] }, { ...OK, caps: ["root"] }, { ...OK, reason: " " }, { ...OK, reason: "x".repeat(301) }, { ...OK, agentType: "" },
+      { ...OK, caps: [] }, { ...OK, caps: ["root"] }, { ...OK, reason: " " }, { ...OK, reason: "short" }, { ...OK, reason: "x".repeat(301) }, { ...OK, agentType: "" },
     ]) expect((await callTool(t, "grant_worker", bad)).result.isError).toBe(true);
     expect(called).toBe(0);
   });
@@ -160,6 +177,26 @@ describe("grant_worker", () => {
   });
   test("an unrecognisable answer is not read as granted", async () => {
     expect((await callTool(tools(async () => "ok"), "grant_worker", OK)).result.isError).toBe(true);
+  });
+});
+
+describe("record_decision", () => {
+  const RISK = { reversible: false, outsideProject: true, touchesSecrets: false, risk: "high" };
+  const ARGS = { worker: "coder", decision: "declined", reason: "rm -rf outside the project", riskCheck: RISK, summary: "rm -rf ../shared" };
+  test("records a decline, never calls the host", async () => {
+    let called = 0;
+    const r = await callTool(tools(async () => { called++; return {}; }), "record_decision", ARGS);
+    expect(r.result.isError).toBeUndefined();
+    expect(textOf(r)).toStartWith("Recorded: declined for coder");
+    expect(called).toBe(0);
+    expect(readDecisions().items).toMatchObject([{ decision: "declined", managerId: "m1", project: "/work/acme", riskCheck: RISK, summary: "rm -rf ../shared" }]);
+  });
+  test("rejects granted, a short reason and a missing riskCheck", async () => {
+    const t = tools(async () => ({}));
+    expect(textOf(await callTool(t, "record_decision", { ...ARGS, decision: "granted" }))).toContain("use grant_worker");
+    expect(textOf(await callTool(t, "record_decision", { ...ARGS, reason: "no" }))).toContain("reason is required");
+    expect(textOf(await callTool(t, "record_decision", { ...ARGS, riskCheck: undefined }))).toContain("riskCheck is required");
+    expect(readDecisions().items).toEqual([]);
   });
 });
 
@@ -187,13 +224,13 @@ describe("revoke_grant and list_grants", () => {
 describe("dormant approve tool", () => {
   test("the flag is off and the tool is absent by default", () => {
     expect(APPROVE_TOOL_ENABLED).toBe(false);
-    expect(buildTools({ managerId: "m", call: async () => ({}), loadConfig: () => config }).map((t) => t.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "revoke_grant", "list_grants"]);
+    expect(buildTools({ managerId: "m", call: async () => ({}), loadConfig: () => config }).map((t) => t.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants"]);
   });
   test("when on: relays allow/deny from the host and denies on host error", async () => {
     const args = { tool_name: "Bash", input: { command: "ls" }, tool_use_id: "tu1" };
     let sent: HostCall | undefined;
     const allow = tools(async (r) => { sent = r; return { behavior: "allow", updatedInput: { command: "ls" } }; }, true);
-    expect(allow.map((t) => t.name)).toEqual(["approve", "request_policy_change", "list_workers", "grant_worker", "revoke_grant", "list_grants"]);
+    expect(allow.map((t) => t.name)).toEqual(["approve", "request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants"]);
     expect(JSON.parse(textOf(await callTool(allow, "approve", args)))).toEqual({ behavior: "allow", updatedInput: { command: "ls" } });
     expect(sent).toMatchObject({ verb: "approval.request", args: { sessionId: "m1", toolName: "Bash", input: { command: "ls" }, toolUseId: "tu1" } });
     const deny = tools(async () => ({ behavior: "deny", message: "no" }), true);

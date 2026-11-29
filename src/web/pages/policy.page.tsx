@@ -4,6 +4,7 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { PolicyAuthority } from "@/components/policy.authority.tsx";
 import { PolicyCause } from "@/components/policy.cause.tsx";
+import { PolicyDecisions } from "@/components/policy.decisions.tsx";
 import { PolicyDiff } from "@/components/policy.diff.tsx";
 import { inputFromConfig, usePolicyFlow } from "@/components/policy.flow.tsx";
 import { PolicyActions } from "@/components/policy.header.tsx";
@@ -77,6 +78,7 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
         onChanged={() => setRetry((n) => n + 1)} onFailure={(e) => flow.fail(e)} />}
       {data && <PolicyAuthority readOnly={write !== true} tick={dataVersion + retry}
         onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
+      {data && <PolicyDecisions tick={dataVersion + retry} />}
       <ConfirmDialog open={flow.ask === "apply"} busy={flow.busy} title="Apply policy?" confirmLabel="Apply"
         body={flow.pending && `Apply ${PRESET_LABEL[flow.pending.input.preset]} to ${flow.pending.data.settings_path}? Running sessions pick it up within seconds.`}
         onConfirm={flow.apply} onCancel={() => flow.setAsk(null)} />

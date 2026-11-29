@@ -7,6 +7,7 @@ import { claudeExtModule } from "./claude.ext.api.ts";
 import { claudeMemoryModule } from "./claude.memory.api.ts";
 import { claudePluginsModule } from "./claude.plugins.api.ts";
 import { claudeSettingsModule } from "./claude.settings.api.ts";
+import { decisionsModule } from "./decisions.api.ts";
 import { grantsModule } from "./grants.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { machineModule } from "./machine.api.ts";
@@ -50,6 +51,7 @@ const HTTP_UNAVAILABLE = 503;
 export const API_MODULES: readonly ApiModule[] = ([
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
+  decisionsModule, // /api/decisions (exact path, read-only)
   grantsModule, // /api/authority (no overlap with the prefixes below)
   claudeSettingsModule, // /api/claude/{projects,settings,hooks}; the four /api/claude modules match exact paths, no overlap
   claudeExtModule,

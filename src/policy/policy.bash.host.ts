@@ -40,6 +40,8 @@ const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   ["devices", sub("list")],
   ["projects", sub("list")],
   ["sessions", sub("list")],
+  // Not read-only, but append-only: the manager's decision log has no edit or delete path, so it is not host control.
+  ["decisions", sub("add", "list")],
 ]);
 /** Registered commands that just print usage on `-h`/`--help` (cli.ts checks it before `run`). */
 const HELP_ONLY = ["install", "uninstall", "dashboard", "run", "update", "attach"];
