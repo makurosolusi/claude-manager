@@ -5,6 +5,7 @@ import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
+import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
 import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
@@ -112,6 +113,11 @@ export function handleLifecycle(event: LifecycleEvent, input: LifecycleInput, en
   if (event === "subagent-start") return context("SubagentStart", workerIdentity(loadSnapshot(), input, env));
   const manager = isManagerSession(input, env, owned, mainAgent);
   if (event === "session-start") return isSubagent(input) ? "" : sessionStart(input, env, manager);
+  if (event === "session-end" && !isSubagent(input)) {
+    // An owner order lasts until its session ends; prune also sweeps sessions that died without this hook.
+    dropOrder(input.session_id);
+    pruneOrders();
+  }
   if (!manager) return "";
   if (event === "pre-compact") {
     enqueue(input, env, event, true);

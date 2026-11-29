@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { handleLifecycle, isManagerSession, PRESERVE_INSTRUCTIONS, QUEUE_LINE_MAX_BYTES, type LifecycleEvent } from "../src/commands/hook.lifecycle.ts";
@@ -7,6 +7,7 @@ import { INJECT_MAX_CHARS } from "../src/brain/brain.inject.ts";
 import { brainQueueFile } from "../src/brain/brain.paths.ts";
 import { readBrain, readMeta, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainItem, type BrainSectionId } from "../src/brain/brain.types.ts";
+import { orderPath, writeOrder } from "../src/policy/policy.orders.ts";
 import { writeOwned } from "../src/host/host.owned.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { cwdKey } from "../src/policy/policy.scratch.ts";
@@ -133,6 +134,17 @@ describe("queue lines", () => {
     const lines = queued();
     expect(lines.map((l) => l.trigger)).toEqual(["stop", "session-end"]);
     expect(lines.every((l) => l.forced === undefined)).toBe(true);
+  });
+
+  test("session-end removes that session's owner order, for any main session", () => {
+    const OTHER = "99999999-2222-4333-8444-555555555555"; // test-only session id
+    writeOrder(SID, ["push"], { source: "host" });
+    writeOrder(OTHER, ["push"], { source: "host" });
+    run("session-end", { session_id: SID, cwd: project() }); // not a manager session
+    expect(existsSync(orderPath(SID)!)).toBe(false);
+    expect(existsSync(orderPath(OTHER)!)).toBe(true);
+    run("session-end", { session_id: OTHER, agent_id: "a1", cwd: project() }); // a subagent never ends the session
+    expect(existsSync(orderPath(OTHER)!)).toBe(true);
   });
 
   test("host-owned sessions don't queue on stop or session-end, but do on pre-compact", () => {

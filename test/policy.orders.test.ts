@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { detectOrder, detectRevoke } from "../src/policy/policy.orders.detect.ts";
-import { orderedCaps, orderPath, revokeOrder, writeOrder } from "../src/policy/policy.orders.ts";
+import { orderedCaps, orderPath, pruneOrders, revokeOrder, writeOrder } from "../src/policy/policy.orders.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { promptHash, verifyPrompt } from "../src/policy/policy.orders.verify.ts";
 import { useTempHome } from "./test.home.ts";
@@ -53,7 +53,19 @@ describe("orderedCaps", () => {
     expect(caps()).toEqual(["push", "control"]);
     expect(caps(OTHER)).toEqual([]);
     expect(caps("../x")).toEqual([]);
-    expect(caps(S, new Date(NOW.getTime() + 61 * 60_000))).toEqual([]);
+  });
+
+  test("an order has no expiry: still active after 61 minutes and after 10 hours", () => {
+    writeOrder(S, ["push"], { source: "host", now: NOW.getTime() });
+    expect(caps(S, new Date(NOW.getTime() + 61 * 60_000))).toEqual(["push"]);
+    expect(caps(S, new Date(NOW.getTime() + 10 * 3600_000))).toEqual(["push"]);
+  });
+
+  test("a legacy order with an `until` in the past still applies", () => {
+    const at = new Date(NOW.getTime() - 5 * 3600_000).toISOString(), until = new Date(NOW.getTime() - 4 * 3600_000).toISOString();
+    mkdirSync(dirname(orderPath(S)!), { recursive: true });
+    writeFileSync(orderPath(S)!, JSON.stringify({ caps: ["push"], at, until, source: "host" }));
+    expect(caps()).toEqual(["push"]);
   });
 
   test("revoke drops one cap and deletes the file when none is left", () => {
@@ -75,6 +87,34 @@ describe("orderedCaps", () => {
   test("a prompt order stays unhonoured while the transcript lags", () => {
     writeOrder(S, ["push"], { source: "prompt", promptHash: promptHash("push"), promptId: PID, transcriptPath: transcript(), now: NOW.getTime() });
     expect(caps()).toEqual([]);
+  });
+});
+
+describe("pruneOrders", () => {
+  const HOUR = 3600_000;
+  const age = (path: string, hours: number) => utimesSync(path, new Date(Date.now() - hours * HOUR), new Date(Date.now() - hours * HOUR));
+
+  test("removes only orders of sessions inactive for more than 24 h; a live transcript keeps its order", () => {
+    const FRESH = "33333333-2222-4333-8444-555555555555", LIVE = "44444444-2222-4333-8444-555555555555"; // test-only session ids
+    for (const sid of [S, OTHER, FRESH, LIVE]) writeOrder(sid, ["push"], { source: "host" });
+    const tp = join(home.claude, "projects", "-test-project", `${LIVE}.jsonl`);
+    mkdirSync(dirname(tp), { recursive: true });
+    writeFileSync(tp, "");
+    writeFileSync(orderPath(LIVE)!, JSON.stringify({ caps: ["push"], at: new Date().toISOString(), source: "host", transcript_path: tp }));
+    age(orderPath(S)!, 25); // stale, no transcript
+    age(orderPath(OTHER)!, 23); // under 24 h
+    age(orderPath(LIVE)!, 30); // old file but the transcript is active
+    expect(pruneOrders()).toBe(1);
+    expect(existsSync(orderPath(S)!)).toBe(false);
+    for (const sid of [OTHER, FRESH, LIVE]) expect(existsSync(orderPath(sid)!)).toBe(true);
+  });
+
+  test("writing an order prunes other sessions' stale orders, never its own", () => {
+    writeOrder(OTHER, ["push"], { source: "host" });
+    age(orderPath(OTHER)!, 25);
+    writeOrder(S, ["push"], { source: "host" });
+    expect(existsSync(orderPath(OTHER)!)).toBe(false);
+    expect(existsSync(orderPath(S)!)).toBe(true);
   });
 });
 

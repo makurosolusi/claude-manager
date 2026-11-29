@@ -1,10 +1,11 @@
 // Owner orders (v2.0.0): an owner-typed imperative ("push dan buat release", "izinkan ...") lifts that session's `push`
-// and/or `control` cap to Allow for ORDER_TTL_MIN, for the main or manager session and the workers it sends (same
+// and/or `control` cap to Allow for the rest of that session (no fixed expiry; the owner revokes any time, SessionEnd and
+// `pruneOrders` clean up), for the main or manager session and the workers it sends (same
 // `session_id`; `decide` logs those as `order-worker:<cap>`). The UserPromptSubmit hook writes `source: "prompt"` orders, the host writes `source: "host"` ones (the
 // app-dir floor keeps agents from writing here). A prompt order counts only after the transcript check
 // (policy.orders.verify.ts). An order never lifts an owner Deny: `decide` enforces that. Hook fast path: one file read;
 // never the prompt text.
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { nodePolicyFs } from "./policy.eval.paths.ts";
@@ -13,15 +14,17 @@ import type { Capability, PolicyFs } from "./policy.types.ts";
 
 export const ORDER_CAPS = ["push", "control"] as const;
 export type OrderCap = (typeof ORDER_CAPS)[number];
-export const ORDER_TTL_MIN = 60;
 const MIN_MS = 60_000;
+/** An order whose session shows no activity for this long is pruned (see `pruneOrders`). */
+export const ORDER_STALE_MS = 24 * 60 * MIN_MS;
 
 export type OrderSource = "prompt" | "host";
 /** One order file; the prompt text itself is never stored. `verified`: the cached transcript verdict (false = not checked yet). */
 export interface Order {
   caps: OrderCap[];
   at: string;
-  until: string;
+  /** Legacy (<= v2.1.1): written then, ignored now. */
+  until?: string;
   source: OrderSource;
   prompt_hash?: string;
   prompt_id?: string;
@@ -37,7 +40,7 @@ export const orderPath = (sessionId: unknown): string | null =>
 
 const isCap = (c: unknown): c is OrderCap => ORDER_CAPS.includes(c as OrderCap);
 
-/** A well-formed order, or null. A hand-edited window longer than ORDER_TTL_MIN is rejected too. */
+/** A well-formed order, or null. A legacy `until` is ignored. */
 export function parseOrder(text: string | null): Order | null {
   if (!text) return null;
   let o: Partial<Order>;
@@ -47,18 +50,18 @@ export function parseOrder(text: string | null): Order | null {
     return null; // a torn or hand-broken file grants nothing
   }
   if (!o || typeof o !== "object") return null;
-  const at = Date.parse(o.at ?? ""), until = Date.parse(o.until ?? "");
+  const at = Date.parse(o.at ?? "");
   if (!Array.isArray(o.caps) || !o.caps.length || !o.caps.every(isCap)) return null;
-  if (Number.isNaN(at) || Number.isNaN(until) || until <= at || until - at > ORDER_TTL_MIN * MIN_MS) return null;
+  if (Number.isNaN(at)) return null;
   if (o.source !== "host" && (o.source !== "prompt" || typeof o.prompt_hash !== "string")) return null;
   if ((o.transcript_path !== undefined && typeof o.transcript_path !== "string") || (o.prompt_id !== undefined && typeof o.prompt_id !== "string")) return null;
   if (![undefined, true, false, "rejected"].includes(o.verified)) return null;
   return o as Order;
 }
 
-const activeAt = (o: Order | null, now: Date): o is Order => !!o && Date.parse(o.at) <= now.getTime() + MIN_MS && Date.parse(o.until) > now.getTime();
+const activeAt = (o: Order | null, now: Date): o is Order => !!o && Date.parse(o.at) <= now.getTime() + MIN_MS;
 
-/** The session's order while it is active, else null. */
+/** The session's order (it lasts until the session ends or the owner revokes it), else null. */
 export function activeOrder(fs: Pick<PolicyFs, "readText">, sessionId: unknown, now: Date): Order | null {
   const path = orderPath(sessionId);
   const o = path ? parseOrder(fs.readText(path)) : null;
@@ -130,7 +133,7 @@ export interface WriteOrderOpts {
 }
 
 /**
- * Replaces the session's order for ORDER_TTL_MIN. `source: "host"` is trusted as is; `source: "prompt"` needs
+ * Replaces the session's order (no expiry). `source: "host"` is trusted as is; `source: "prompt"` needs
  * `promptHash` and is honoured only after the transcript check. Throws on a bad id, cap or missing hash, or an I/O error.
  */
 export function writeOrder(sessionId: string, caps: OrderCap[], opts: WriteOrderOpts): void {
@@ -138,7 +141,7 @@ export function writeOrder(sessionId: string, caps: OrderCap[], opts: WriteOrder
   if (!path) throw new Error("write order: bad session id");
   if (!caps.length || !caps.every(isCap)) throw new Error(`write order ${sessionId}: bad caps`);
   const now = opts.now ?? Date.now();
-  const base = { caps: [...new Set(caps)], at: new Date(now).toISOString(), until: new Date(now + ORDER_TTL_MIN * MIN_MS).toISOString() };
+  const base = { caps: [...new Set(caps)], at: new Date(now).toISOString() };
   let order: Order;
   if (opts.source === "host") order = { ...base, source: "host" };
   else if (opts.source === "prompt" && typeof opts.promptHash === "string") {
@@ -149,6 +152,48 @@ export function writeOrder(sessionId: string, caps: OrderCap[], opts: WriteOrder
     };
   } else throw new Error(`write order ${sessionId}: a prompt order needs its prompt hash`);
   writePrivate(path, `${JSON.stringify(order)}\n`);
+  pruneOrders(new Date(now), sessionId);
+}
+
+/** Removes the session's order file (SessionEnd). */
+export function dropOrder(sessionId: unknown): void {
+  const path = orderPath(sessionId);
+  if (path) rmSync(path, { force: true });
+}
+
+/**
+ * Removes the orders of sessions with no activity for ORDER_STALE_MS (crashed or killed sessions never reach SessionEnd);
+ * `keep` is spared. Activity = the newer of the order file and its transcript (touched on every turn), so a live session's order stays.
+ * ponytail: host orders carry no transcript, so one idle >24 h counts as dead; a heartbeat lookup would fix that if it bites.
+ */
+export function pruneOrders(now = new Date(), keep?: string): number {
+  let n = 0;
+  for (const f of orderFiles()) {
+    const session = f.slice(0, -5);
+    if (session === keep) continue;
+    const path = join(ordersDir(), f);
+    try {
+      const o = parseOrder(readOrNull(path));
+      const last = Math.max(mtime(path), o?.transcript_path ? mtime(o.transcript_path) : 0);
+      if (now.getTime() - last > ORDER_STALE_MS) {
+        rmSync(path, { force: true });
+        n++;
+      }
+    } catch (err) {
+      process.stderr.write(`orders: pruning ${session} failed (${(err as Error).message})\n`);
+    }
+  }
+  return n;
+}
+
+/** Epoch ms of the file's last change; 0 when it is gone. */
+function mtime(path: string): number {
+  try {
+    return statSync(path).mtimeMs;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw err;
+  }
 }
 
 /** Drops `caps` from the session's order ("jangan push dulu"); deletes the file when nothing is left. Returns the caps removed. */
@@ -182,12 +227,12 @@ const orderFiles = (): string[] => {
   }
 };
 
-/** Every active order, soonest expiry first. */
+/** Every active order, oldest first. */
 export function listOrders(now = new Date()): { session: string; order: Order }[] {
   return orderFiles()
     .map((n) => ({ session: n.slice(0, -5), order: parseOrder(readOrNull(join(ordersDir(), n))) }))
     .filter((e): e is { session: string; order: Order } => activeAt(e.order, now))
-    .sort((a, b) => Date.parse(a.order.until) - Date.parse(b.order.until));
+    .sort((a, b) => Date.parse(a.order.at) - Date.parse(b.order.at));
 }
 
 /** Removes every order file (active or not); returns how many active ones were revoked. */

@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- An order you type in chat (push, settings) now also covers the workers your manager sends in that session, for 60 minutes. Blocks still hold, and each use is logged.
+- An order you type in chat (push, settings) now also covers the workers your manager sends in that session, until that session ends. Blocks still hold, and each use is logged.
+- Orders you type in chat no longer expire after 60 minutes; they last until that session ends or you revoke them.
 
 ### Fixed
 

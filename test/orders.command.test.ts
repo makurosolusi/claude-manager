@@ -21,7 +21,7 @@ describe("orders command", () => {
   test("list shows active orders and clear revokes them", async () => {
     expect(await captured(() => ordersCommand.run([]))).toEqual(["No active owner orders."]);
     writeOrder(S, ["push", "control"], { source: "host" });
-    expect((await captured(() => ordersCommand.run(["list"])))[0]).toContain("push, control until");
+    expect((await captured(() => ordersCommand.run(["list"])))[0]).toContain("push, control since");
     expect(await captured(() => ordersCommand.run(["clear"]))).toEqual(["Revoked 1 owner order(s)."]);
     expect(listOrders()).toEqual([]);
   });
