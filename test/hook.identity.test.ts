@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { agentCli } from "../src/policy/policy.cli.command.ts";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -166,6 +167,7 @@ describe("heartbeat rules (v2.1.0)", () => {
     const text = managerIdentity(s, { cwd: "/p" }, {});
     expect(text.length).toBeLessThanOrEqual(MANAGER_IDENTITY_MAX);
     expect(text).toContain(MANAGER_WATCH_RULE);
+    expect(text).toContain(`\`${agentCli()} workers status --json\``);
     expect(MANAGER_WATCH_RULE).toContain("Give every brief a time cap ('stop and report after N min'). claude-manager tells you when a worker goes quiet.");
     expect(MANAGER_WATCH_RULE).toContain("schedule a one-shot check in 10 min (CronCreate)");
   });

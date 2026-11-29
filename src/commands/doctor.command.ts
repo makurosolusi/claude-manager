@@ -10,6 +10,7 @@ import { sha256 } from "../storage/json.file.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 import { checkHost } from "./doctor.host.ts";
+import { pathHint } from "./doctor.path.ts";
 import { checkPolicy } from "./doctor.policy.ts";
 import { checkRouting } from "./doctor.routing.ts";
 import { checkSmart } from "./doctor.smart.ts";
@@ -108,7 +109,7 @@ export const doctorCommand: Command = {
     const claudeVersion = claudeVersionOnce();
     const sections: [string, DoctorCheck[]][] = [
       ["Claude Code", [await checkClaude(claudeVersion), checkProvider()]],
-      ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls())]],
+      ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name))],
       ["Permission policy", await checkPolicy(config, manifest.policy, { claudeVersion })],
       ["Manager host", await checkHost(config, manifest.policy !== undefined)],

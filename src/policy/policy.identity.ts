@@ -1,4 +1,5 @@
 import { SESSION_ID_RE } from "./policy.agents.ts";
+import { agentCli } from "./policy.cli.command.ts";
 import { RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { Decision, HookInput, PolicySnapshot } from "./policy.types.ts";
 
@@ -20,6 +21,8 @@ export const WORKER_WAIT_RULE = "Never wait on an external condition (build, fil
  * SubagentStart `asyncRewake` exit 2 NOT wake the idle main session, so the manager schedules its own check.
  */
 export const MANAGER_WATCH_RULE = "Give every brief a time cap ('stop and report after N min'). claude-manager tells you when a worker goes quiet. After a background dispatch, schedule a one-shot check in 10 min (CronCreate).";
+/** The rule plus the command that runs here (`claude-manager` is often not on an agent shell's PATH); the CronCreate check should run it. */
+export const managerWatchRule = () => `${MANAGER_WATCH_RULE} The check: \`${agentCli()} workers status --json\`.`;
 
 const project = (input: HookInput, env: Env) => {
   const dir = env.CLAUDE_PROJECT_DIR || (typeof input.cwd === "string" ? input.cwd : "") || "this project";
@@ -67,7 +70,7 @@ export function managerIdentity(snap: PolicySnapshot | null, input: HookInput, e
   const rows = Object.keys(snap.matrix).map((r) => `- ${r}: ${cells(snap.matrix[r], "ask")}`);
   return [
     `You are the manager for ${project(input, env)}. Your workers report to you; you report to the owner.`,
-    MANAGER_WATCH_RULE, // before the rows, so a long matrix can't cut it off at MANAGER_IDENTITY_MAX
+    managerWatchRule(), // before the rows, so a long matrix can't cut it off at MANAGER_IDENTITY_MAX
     "Worker permissions in this project (ask = the worker needs you):",
     ...rows,
     `You may delegate: ${scope}, for at most ${snap.delegate.maxTtlMin} min per grant.`,

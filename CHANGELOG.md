@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-11-29
+
+### Fixed
+
+- Managers can check workers again: agents are told the claude-manager command that actually runs on this machine, and read-only calls through the installed binary path are no longer treated as settings changes.
+- `doctor` warns (never fails) when claude-manager is not on PATH for agents, and says which path they will use instead.
+
 ## [2.1.0] - 2026-11-29
 
 Managers now notice stalled workers, and you can see what each manager is doing itself.

@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { isClaudeConfigCall, namesClaudeConfig, normalizePaths, realPathCached } from "./policy.bash.claudecfg.ts";
 import { cliCalls } from "./policy.bash.launch.ts";
+import { maskLiveBinary } from "./policy.bash.livebin.ts";
 
 // Shell text that touches the `control` cap: the host socket, the app dir, `claude-manager` calls off the read-only
 // allowlist, Claude Code config and `claude plugin|mcp|config` mutations. Hook fast path: light imports only.
@@ -108,7 +109,8 @@ const namesControl = (flat: string) => HOST_SOCK_RE.test(flat) || APP_DIR_PATH_R
  */
 export function isHostControl(cmd: string, fromWorker = false, cwd?: string): boolean {
   const plain = unquote(stripCommitMessages(cmd));
-  const flat = plain.toLowerCase();
+  // The installed binary's path names the app dir: read-only calls through it and `ls`/`stat` of it are not control.
+  const flat = maskLiveBinary(plain.toLowerCase(), (args) => isReadOnlyCall(args, fromWorker));
   if (namesControl(flat)) return true;
   const norm = normalizePaths(flat); // `.claude//settings.json`, `x/a/../.claude-manager`
   if (norm !== flat && namesControl(norm)) return true;
