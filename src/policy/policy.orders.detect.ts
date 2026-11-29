@@ -1,9 +1,8 @@
-// Which owner-only actions a prompt the owner typed orders (v1.0.0): explicit English/Indonesian imperatives only
-// ("push ke origin", "push dan buat release", "go ahead and deploy"). Conservative by design: questions, negations,
+// Which caps (push, control) a prompt the owner typed orders (v2.0.0): explicit English/Indonesian imperatives only
+// ("push ke origin", "buat release", "izinkan edit", "sleep on"). Conservative by design: questions, negations,
 // hypotheticals, long or quoted text and anything the host or Claude Code delivered order nothing. Pure, node-free.
 import { BRAIN_NOTICE } from "../brain/brain.inject.ts";
-import { ORDER_ACTIONS, type OrderAction } from "./policy.orders.ts";
-import { isRemoteName } from "./policy.orders.scope.ts";
+import { ORDER_CAPS, type OrderCap } from "./policy.orders.ts";
 
 /** Longer prompts are specs or pasted text, where an action word is far more often a mention than an order. */
 export const ORDER_PROMPT_MAX_CHARS = 600;
@@ -24,10 +23,12 @@ const HOST_MARKERS = ["[claude-manager]", "# project brain (claude-manager)", BR
  */
 const MACHINE_RE = /^\s*<[a-z][\w-]*[\s>/]|<(?:task-notification|cross-session|teammate-message|system-reminder|command-name)/i;
 
-const VERBS: Record<string, OrderAction> = {
-  push: "push", release: "release", rilis: "release", publish: "publish", publikasikan: "publish", terbitkan: "publish",
-  deploy: "deploy", merge: "merge",
-};
+const PUSH_VERBS = new Set(["push", "release", "rilis", "publish", "publikasikan", "terbitkan", "deploy"]);
+/** Control: a lead word of its own, a change verb with a policy object ("ubah matrix"), "sleep on/off", "set ... allow". */
+const CONTROL_LEAD = new Set(["policy", "permission", "permissions", "izin", "izinkan", "perizinan"]);
+const CHANGE = new Set(["ubah", "change", "update", "edit", "ganti", "set"]);
+const CONTROL_OBJECT = new Set(["policy", "permission", "permissions", "matrix", "izin", "perizinan"]);
+const CONTROL_WORDS = new Set([...CONTROL_OBJECT, "izinkan", "sleep"]);
 const TOOLS = new Set(["git", "gh", "npm", "bun", "yarn", "pnpm", "pr"]);
 const RUN = new Set(["jalankan", "run", "lakukan", "do", "execute", "eksekusi"]);
 const MAKE = new Set(["buat", "buatkan", "bikin", "bikinkan", "create", "make", "cut"]);
@@ -37,7 +38,7 @@ const FILLERS = new Set([
   "go", "ahead", "gas", "lanjut", "now", "sekarang", "langsung", "juga", "also", "just", "coba", "boleh", "you", "can",
   "may", "kamu", "feel", "free", "to", "sip", "mantap", "siap", "and", "dan",
 ]);
-/** After the verb, these make it a noun or a report ("release notes look good", "merge conflict resolved"), not an order. */
+/** After the verb, these make it a noun or a report ("release notes look good", "policy is broken"), not an order. */
 const NOT_ORDER_NEXT = new Set([
   "notes", "note", "is", "are", "was", "were", "has", "have", "had", "looks", "look", "failed", "fails", "works", "worked",
   "berhasil", "gagal", "sudah", "udah", "tadi", "conflict", "conflicts", "sort", "script", "candidate", "notification",
@@ -49,37 +50,34 @@ const HYPOTHETICAL_RE = /\b(?:if|kalau|kalo|jika|bila|apabila|seandainya|andai|w
 /** Up to this length a negation or deferral anywhere voids every order in the prompt ("stop. push", "jangan. push"). */
 export const ORDER_SHORT_MAX_CHARS = 200;
 /**
- * Pasted content, stripped before detection (M6): `<pasted_content …>` blocks, fenced code (an unclosed fence runs to
- * the end), and lines that look like a shell, a quote, a diff, a heading or a prompt (`$ `, `> `, `+`, `#`, `PS>`,
- * `user@host:`).
+ * Pasted content, stripped before detection: `<pasted_content …>` blocks, fenced code (an unclosed fence runs to the
+ * end), and lines that look like a shell, a quote, a diff, a heading or a prompt (`$ `, `> `, `+`, `#`, `PS>`, `user@host:`).
  */
 const PASTED_RE = /<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content[^>]*>|$)|```[\s\S]*?(?:```|$)/gi;
 const PASTED_LINE_RE = /^[ \t]*(?:\$ |> |\+|#|PS[^\n>]*>|[\w.-]+@[\w.-]+:).*$/gm;
 const stripPasted = (text: string): string => text.replace(PASTED_RE, "\n.\n").replace(PASTED_LINE_RE, ".");
-/** "push ke origin" / "push to origin": the remote the owner named; branch-like words are not remotes. */
-const REMOTE_RE = /\bpush\b[^.!?\n;,]*?\s(?:ke|to)\s+([a-z0-9_][\w.-]*)(?![\w.:/@-])/;
-const NOT_REMOTE = new Set(["main", "master", "develop", "dev", "trunk", "branch", "remote", "server", "repo", "production", "prod", "staging", "it", "the", "a"]);
-/** Action words a negated clause revokes (M3), tags included. */
-const ACTION_WORDS: Record<string, OrderAction> = { tag: "tags", tags: "tags" };
 const QUESTION_START_RE = /^(?:apakah|apa|sudahkah|bisakah|bolehkah|haruskah|kenapa|mengapa|bagaimana|gimana|can|could|would|will|should|shall|do|does|did|is|are|was|were|have|has|had|why|how|what|which|who|where)\b/;
 
-/** The action a sub-clause orders, from its leading words; null when it doesn't open with an imperative. */
-function partAction(part: string): OrderAction[] {
+/** The caps a sub-clause orders, from its leading words; [] when it doesn't open with an imperative. */
+function partCaps(part: string): OrderCap[] {
   const ws = part.split(/\s+/).map((w) => w.replace(/^[^\w-]+|[^\w-]+$/g, "")).filter(Boolean);
   if (!ws.length || ws.length > PART_MAX_WORDS) return [];
   let i = 0;
   while (i < ws.length && FILLERS.has(ws[i]!)) i++;
   if (RUN.has(ws[i] ?? "")) i++;
   while (TOOLS.has(ws[i] ?? "")) i++;
-  let action: OrderAction | undefined = VERBS[ws[i] ?? ""];
-  if (!action && MAKE.has(ws[i] ?? "")) {
+  const lead = ws[i] ?? "", next = ws[i + 1] ?? "", rest = ws.slice(i + 1);
+  if (NOT_ORDER_NEXT.has(next)) return [];
+  if (PUSH_VERBS.has(lead)) return ["push"];
+  if (MAKE.has(lead)) {
     let j = i + 1;
     while (ARTICLES.has(ws[j] ?? "")) j++;
-    if (VERBS[ws[j] ?? ""] === "release") action = "release";
+    return ws[j] === "release" ? ["push"] : [];
   }
-  if (!action || NOT_ORDER_NEXT.has(ws[i + 1] ?? "")) return [];
-  const tags = action === "push" && ws.slice(i + 1).some((w) => /^(?:--)?(?:follow-)?tags?$/.test(w));
-  return tags ? ["push", "tags"] : [action];
+  if (CONTROL_LEAD.has(lead)) return ["control"];
+  if (lead === "sleep" && (next === "on" || next === "off")) return ["control"];
+  if (CHANGE.has(lead) && (rest.some((w) => CONTROL_OBJECT.has(w)) || (lead === "set" && rest.includes("allow")))) return ["control"];
+  return [];
 }
 
 /**
@@ -100,49 +98,43 @@ const flatten = (text: string): string =>
 const CLAUSE_SPLIT_RE = /,|\s(?:but|tapi|tetapi|namun|kecuali|except)\s/;
 
 /**
- * The owner-only actions `prompt` explicitly orders, in ORDER_ACTIONS order; [] when unsure. A sentence that is a
- * question (a `?`, or a question word first) or a hypothetical or deferral (`if`, `kalau`, `when`, `after`, `setelah`)
- * orders nothing; a clause with a negation (`jangan`, `don't`, `belum`) orders nothing, and in a short prompt
- * (ORDER_SHORT_MAX_CHARS) a negation or deferral anywhere voids every order ("stop. push"). Each `and`/`dan`/`lalu`/
- * `then` part must open with the verb, after fillers ("tolong", "please", "go ahead and"), a run word ("jalankan git
- * push"), or a make word for a release ("buat release"). Pasted content and quoted text are dropped first.
+ * The caps `prompt` explicitly orders, in ORDER_CAPS order; [] when unsure. A sentence that is a question (a `?`, or a
+ * question word first) or a hypothetical or deferral (`if`, `kalau`, `when`, `after`, `setelah`) orders nothing; a clause
+ * with a negation (`jangan`, `don't`, `belum`) orders nothing, and in a short prompt (ORDER_SHORT_MAX_CHARS) a negation
+ * or deferral anywhere voids every order ("stop. push"). Each `and`/`dan`/`lalu`/`then` part must open with the verb,
+ * after fillers ("tolong", "please", "go ahead and"), a run word ("jalankan git push") or a make word ("buat release").
+ * Pasted content and quoted text are dropped first.
  */
-export function detectOrder(prompt: string): OrderAction[] {
+export function detectOrder(prompt: string): OrderCap[] {
   const text = prompt.trim();
   if (!text || text.length > ORDER_PROMPT_MAX_CHARS || isDeliveredPrompt(text)) return [];
   const flat = flatten(text);
   if (flat.length <= ORDER_SHORT_MAX_CHARS && (NEGATION_RE.test(flat) || HYPOTHETICAL_RE.test(flat))) return [];
-  const found = new Set<OrderAction>();
+  const found = new Set<OrderCap>();
   for (const sentence of flat.match(/[^.!?\n;]+[.!?\n;]*/g) ?? []) {
     const s = sentence.trim();
     if (s.includes("?") || QUESTION_START_RE.test(s) || HYPOTHETICAL_RE.test(s)) continue;
     for (const clause of s.replace(/[.!\n;]+$/, "").split(CLAUSE_SPLIT_RE)) {
       if (NEGATION_RE.test(clause)) continue;
-      for (const part of clause.split(/\s(?:and|dan|lalu|then|terus|kemudian|&|\+)\s/)) for (const a of partAction(part.trim())) found.add(a);
+      for (const part of clause.split(/\s(?:and|dan|lalu|then|terus|kemudian|&|\+)\s/)) for (const c of partCaps(part.trim())) found.add(c);
     }
   }
-  return ORDER_ACTIONS.filter((a) => found.has(a));
-}
-
-/** The remote a push order names ("push ke origin", "push to upstream main"), lowercased; undefined when none. */
-export function detectRemote(prompt: string): string | undefined {
-  const r = REMOTE_RE.exec(flatten(prompt))?.[1];
-  return r && !NOT_REMOTE.has(r) && isRemoteName(r) ? r : undefined;
+  return ORDER_CAPS.filter((c) => found.has(c));
 }
 
 /**
- * The actions a negated clause names (M3): "jangan push dulu", "don't push yet", "stop push", "batal release". Read
- * from any prompt, typed or delivered, since revoking only takes rights away. Pasted and quoted text are dropped.
+ * The caps a negated clause names: "jangan push dulu", "don't push yet", "stop release", "jangan ubah policy". Read from
+ * any prompt, typed or delivered, since revoking only takes rights away. Pasted and quoted text are dropped.
  */
-export function detectRevoke(prompt: string): OrderAction[] {
-  const found = new Set<OrderAction>();
+export function detectRevoke(prompt: string): OrderCap[] {
+  const found = new Set<OrderCap>();
   for (const clause of flatten(prompt).split(/[.!?\n;]/).flatMap((s) => s.split(CLAUSE_SPLIT_RE))) {
     if (!NEGATION_RE.test(clause)) continue;
     for (const w of clause.split(/\s+/)) {
       const k = w.replace(/^[^\w-]+|[^\w-]+$/g, "");
-      const a = VERBS[k] ?? ACTION_WORDS[k];
-      if (a) found.add(a);
+      if (PUSH_VERBS.has(k)) found.add("push");
+      else if (CONTROL_WORDS.has(k)) found.add("control");
     }
   }
-  return ORDER_ACTIONS.filter((a) => found.has(a));
+  return ORDER_CAPS.filter((c) => found.has(c));
 }
