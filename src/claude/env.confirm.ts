@@ -1,0 +1,16 @@
+// Pure rule shared by the server (env.write.ts) and the page (claude.env.tsx): which env names need `confirm: true`. No imports,
+// so the browser bundle can use it.
+
+/** Names that redirect traffic or weaken TLS trust without matching a suffix; compared upper-cased. */
+const CONFIRM_NAMES = new Set([
+  "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_LOG_USER_PROMPTS",
+]);
+const CONFIRM_SUFFIX_RE = /_(?:BASE_URL|PROXY|ENDPOINT)$/;
+/** NO_PROXY only lists hosts that skip the proxy; it redirects nothing. */
+const NO_PROXY = "NO_PROXY";
+
+/** True for a name whose value redirects requests or telemetry, or changes TLS trust: setting it needs confirmation. */
+export function needsConfirm(name: string): boolean {
+  const up = name.toUpperCase();
+  return up !== NO_PROXY && (CONFIRM_NAMES.has(up) || CONFIRM_SUFFIX_RE.test(up));
+}

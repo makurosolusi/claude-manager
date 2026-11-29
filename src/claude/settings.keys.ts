@@ -34,14 +34,38 @@ export const EDITABLE_KEYS: Readonly<Record<string, EditableKind>> = {
 /** Keys whose whole value comes from the highest scope (no merge). */
 export const NON_MERGING_KEYS: ReadonlySet<string> = new Set(["fallbackModel", "modelPicker", "availableModels", "modelSettings"]);
 
-/** The edit kind of an allowlisted top-level key; null for every other key. */
-export const editableKind = (key: string): EditableKind | null => (Object.hasOwn(EDITABLE_KEYS, key) ? EDITABLE_KEYS[key]! : null);
+/** An `env` variable name the page may write (PLAN/18 §9). */
+export const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+/** Names that run code or move config: never written from the page (409). Compared upper-cased. */
+const ENV_DENIED = new Set([
+  "PATH", "HOME", "SHELL", "NODE_OPTIONS", "BASH_ENV", "ENV", "ZDOTDIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR",
+  "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_ENV_FILE", "NODE_TLS_REJECT_UNAUTHORIZED", "BUN_OPTIONS", "PYTHONPATH", "PYTHONSTARTUP",
+  "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "XDG_CONFIG_HOME",
+  // LESSOPEN runs a command for every file `less` opens. EDITOR, VISUAL and PAGER stay allowed: Bash runs without a TTY.
+  "LESSOPEN",
+]);
+// GIT_ covers GIT_SSH_COMMAND, GIT_CONFIG_*, GIT_EXEC_PATH, GIT_DIR, GIT_PAGER; NPM_CONFIG_ is npm_config_* in any case.
+const ENV_DENIED_PREFIXES = ["LD_", "DYLD_", "CLAUDE_MANAGER_", "GIT_", "NPM_CONFIG_"];
+const ENV_KIND: EditableKind = { type: "env" };
+
+/** True for an env name on the denylist (PLAN/18 §9 "Env values"). */
+export function envNameDenied(name: string): boolean {
+  const up = name.toUpperCase();
+  return ENV_DENIED.has(up) || ENV_DENIED_PREFIXES.some((p) => up.startsWith(p));
+}
+
+/** The edit kind of an allowlisted top-level key, or `env` for a writable `env.<NAME>`; null for every other key. */
+export function editableKind(key: string): EditableKind | null {
+  if (key.startsWith("env.")) return ENV_NAME_RE.test(key.slice(4)) && !envNameDenied(key.slice(4)) ? ENV_KIND : null;
+  return Object.hasOwn(EDITABLE_KEYS, key) ? EDITABLE_KEYS[key]! : null;
+}
 
 /** 400 unless `key` is allowlisted and `value` fits its kind; null (delete the key) always fits. */
 export function validateKeyValue(key: unknown, value: unknown): asserts key is string {
   if (typeof key !== "string") throw new CliError("key: expected a string");
   const kind = editableKind(key);
   if (!kind) throw new CliError(`key "${key}" can't be edited here; editable keys: ${Object.keys(EDITABLE_KEYS).join(", ")}`);
+  if (kind.type === "env") throw new CliError(`${key}: env values are set through PATCH /api/claude/settings/env`);
   if (value === null) return;
   const bad = (want: string) => new CliError(`${key}: expected ${want}`);
   switch (kind.type) {

@@ -2,17 +2,18 @@ import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { frontmatterMap } from "../agents/agent.frontmatter.ts";
-import { claudeDir } from "../app.paths.ts";
+import { claudeDir, pluginsRoot } from "../app.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
 import type { ClaudeProject, MdEntry } from "../server/claude.types.ts";
 import { MAX_ANCESTOR_LEVELS, localSettingsPath, projectSettingsPath, userSettingsPath } from "./claude.paths.ts";
 import { OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
+import { MAX_MD_EDIT_BYTES } from "./memory.write.ts";
 import { maskText } from "./secret.mask.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
 import { countLines, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
 
 // Skills and commands Claude Code would load (PLAN/17 §2, §5): user, project (cwd and parents up to the repo root) and
-// enabled plugins. View-only entries; the only write is skillOverrides (claude.ext.api.ts).
+// enabled plugins. Writes: skillOverrides (claude.ext.api.ts) and user/project file edits (md.write.ts).
 
 /** Entries per tab; the walk stops here. */
 export const MAX_MD_ENTRIES = 500;
@@ -46,9 +47,6 @@ export async function settingsObjects(project: ClaudeProject | null): Promise<Ob
   const paths = [userSettingsPath(), ...(project ? [projectSettingsPath(project.root), localSettingsPath(project.root)] : [])];
   return Promise.all(paths.map((p) => readJsonObject(p)));
 }
-
-/** `installed_plugins.json` lives under CLAUDE_CODE_PLUGIN_CACHE_DIR or ~/.claude/plugins. */
-const pluginsRoot = () => process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join(claudeDir(), "plugins");
 
 /** Enabled plugins (merged `enabledPlugins`, a later file wins) with the installPath of the entry for this project; shape read defensively. */
 export async function enabledPluginRoots(project: ClaudeProject | null): Promise<PluginRoot[]> {
@@ -141,9 +139,11 @@ async function describe(f: Found, kind: "skill" | "command", scope: MdEntry["sco
   const fm = frontmatterMap(head);
   const body = head.replace(/^---[\s\S]*?\n---\s*/, "").split("\n").find((l) => l.trim() && !l.startsWith("#"));
   const description = fm.description || body?.trim() || null;
+  // PUT /file edits user and project files that fit the edit cap and needed no masking (the served text must round-trip).
+  const editable = (scope === "user" || scope === "project") && whole !== undefined && file.size <= MAX_MD_EDIT_BYTES && !maskText(whole, { prose: true }).masked;
   return {
     id: idOf(f.path), kind, name: plugin ? `${plugin}:${f.name}` : f.name, scope, plugin, path_display: display(f.path), bytes: file.size,
-    lines: countLines(whole), description: description === null ? null : maskText(description, { prose: true }).text, flags: flagsOf(fm), editable: false,
+    lines: countLines(whole), description: description === null ? null : maskText(description, { prose: true }).text, flags: flagsOf(fm), editable,
   };
 }
 
@@ -188,7 +188,7 @@ async function overrides(project: ClaudeProject | null): Promise<Record<string, 
 /** Skills with their `skillOverrides` state (user and project skills only). */
 export async function listSkills(project: ClaudeProject | null): Promise<MdEntry[]> {
   const [rows, over] = await Promise.all([collect("skill", project), overrides(project)]);
-  return rows.map((r) => (r.scope === "plugin" ? r : { ...r, editable: true, ...(Object.hasOwn(over, r.name) ? { override: over[r.name] } : {}) }));
+  return rows.map((r) => (r.scope === "plugin" || !Object.hasOwn(over, r.name) ? r : { ...r, override: over[r.name] }));
 }
 
 /** Commands (view-only), `a/b.md` namespaced as `a:b`. */

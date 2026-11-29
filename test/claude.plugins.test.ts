@@ -99,8 +99,8 @@ describe("plugin list", () => {
 
   test("a missing CLI gives the empty state, a failing one cli: failed with the old-CLI hint", async () => {
     expect((await makePluginService(fake(undefined, null).deps).list()).cli).toBe("missing");
-    const v = await makePluginService(fake(() => ({ code: 1, stdout: "" })).deps).list();
-    expect(v).toMatchObject({ cli: "failed", message: OLD_CLI_MESSAGE });
+    const v = await makePluginService(fake(() => ({ code: 1, stdout: "", stderr: "error: unknown option '--json'" })).deps).list();
+    expect(v).toMatchObject({ cli: "failed", message: expect.stringContaining(OLD_CLI_MESSAGE) });
     expect((await makePluginService(fake(() => ({ code: 0, stdout: "not json" })).deps).list()).message).toBeUndefined();
   });
 
@@ -230,7 +230,8 @@ describe("plugin actions", () => {
     const mod = makeClaudePluginsModule(makePluginService(f.deps));
     for (const id of ["nomarket", "a b@c", "x@y;rm", `${"a".repeat(65)}@m`, "", "--help@m", "a@-b", "-a@b"]) expect((await post(mod, act("enable", { id }))).status).toBe(400);
     expect((await post(mod, act("enable", { scope: "managed" }))).status).toBe(400);
-    expect((await post(mod, act("update"))).status).toBe(400);
+    expect((await post(mod, act("upgrade"))).status).toBe(400);
+    expect((await post(mod, act("update", { id: "foo@inline" }))).status).toBe(409);
     expect((await post(mod, act("disable", { id: "foo@inline" }))).status).toBe(409);
     for (const id of ["cm-smart@inline", "cm-smart@acme", "cm-smart@x"]) {
       const res = await post(mod, act("disable", { id }));

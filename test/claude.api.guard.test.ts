@@ -20,7 +20,8 @@ const GH = "ghp_PLANTEDsecret00000000000002";
 const BEARER_VALUE = "PLANTEDbearer0003";
 const FOO = "PLANTEDfooTokenValue4";
 const EMAIL = "planted-owner@example.test";
-const SECRETS = [SK, GH, BEARER_VALUE, FOO, EMAIL];
+const ENV_VALUE = "PLANTEDenvWriteOnly0006";
+const SECRETS = [SK, GH, BEARER_VALUE, FOO, EMAIL, ENV_VALUE];
 
 const calls: string[][] = [];
 const plugins = makeClaudePluginsModule(makePluginService({
@@ -45,6 +46,12 @@ const WRITES: { mod: string; method: string; path: string; body: unknown }[] = [
   { mod: "ext", method: "PUT", path: "/api/claude/mcp/project-server", body: { name: "srv", enabled: false } },
   { mod: "plugins", method: "POST", path: "/api/claude/plugins/action", body: { action: "enable", id: "p@m", scope: "user" } },
   { mod: "memory", method: "PUT", path: "/api/claude/memory", body: { id: "0123456789abcdef", text: "x" } },
+  // v0.9.0 (PLAN/18 §9)
+  { mod: "settings", method: "PATCH", path: "/api/claude/settings/env", body: { scope: "user", name: "PLANTED_VAR", value: "x" } },
+  { mod: "plugins", method: "POST", path: "/api/claude/plugins/action", body: { action: "update", id: "p@m", scope: "user" } },
+  { mod: "plugins", method: "POST", path: "/api/claude/plugins/marketplace", body: { name: "m", action: "update" } },
+  { mod: "memory", method: "PUT", path: "/api/claude/file", body: { id: "0123456789abcdef", text: "x" } },
+  { mod: "ext", method: "POST", path: "/api/claude/skills/new", body: { kind: "skill", scope: "user", name: "planted-new" } },
 ];
 
 function plant(home: string) {
@@ -135,6 +142,13 @@ describe("no response carries a planted secret", () => {
     bodies.push(await patched.text());
     const acted = await write(plugins, db, "POST", "/api/claude/plugins/action", { action: "enable", id: "p@m", scope: "user" });
     bodies.push(await acted.text());
+    // A write-only env value: neither its answer nor the settings view afterwards carries it.
+    const env = await write(settings, db, "PATCH", `/api/claude/settings/env${q}`, { scope: "local", name: "NEW_VAR", value: ENV_VALUE }, {
+      headers: { "if-match": new Bun.CryptoHasher("sha256").update(readFileSync(join(cwd, ".claude", "settings.local.json"), "utf8")).digest("hex") },
+    });
+    expect(env.status).toBe(200);
+    bodies.push(await env.text(), (await read(settings, `/api/claude/settings${q}`)).text);
+    expect(readFileSync(join(cwd, ".claude", "settings.local.json"), "utf8")).toContain(ENV_VALUE);
     for (const body of bodies) for (const s of SECRETS) expect({ leaked: s, where: body.slice(0, 80), found: body.includes(s) }).toMatchObject({ found: false });
   });
 
