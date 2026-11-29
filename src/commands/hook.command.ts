@@ -5,7 +5,8 @@ import { contextNudge } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { drainResult } from "../policy/policy.drain.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
-import { decide, nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
+import { parseSnapshot } from "../policy/policy.eval.ts";
+import { decideInProcess } from "../policy/policy.eval.process.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
 import { appendAudit, auditLine, safe, type AuditLine } from "./hook.audit.ts";
 import { readStdin, StdinTooLargeError, TOO_LARGE_REASON } from "./hook.stdin.ts";
@@ -104,10 +105,7 @@ export async function runPreToolUse(): Promise<number> {
       stage = "snapshot";
       const text = readSnapshot();
       stage = "decide";
-      result = text === null ? null : decide(input, parseSnapshot(text), nodePolicyFs, {
-        CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME, CLAUDE_CODE_TMPDIR: process.env.CLAUDE_CODE_TMPDIR,
-        CLAUDE_MANAGER_HOST_SESSION: process.env.CLAUDE_MANAGER_HOST_SESSION,
-      });
+      result = text === null ? null : decideInProcess(input, parseSnapshot(text));
     }
     out = render(result, nudge(input, result));
     if (result && result.decision !== "default") audit = auditLine(input, result);

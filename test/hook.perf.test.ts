@@ -47,6 +47,28 @@ test(`hook pre-tool-use p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async
   expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);
 
+test(`hook permission-request --workers-only p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
+  const stdin = JSON.stringify({ hook_event_name: "PermissionRequest", session_id: "s", agent_id: "a", agent_type: "coder", tool_name: "Edit", tool_input: { file_path: join(e.project, "a.ts") }, cwd: e.project });
+  const run = async () => {
+    const proc = Bun.spawn([bin, "hook", "permission-request", "--workers-only"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return { stdout, code };
+  };
+  await run();
+  const times: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const t0 = performance.now();
+    const r = await run();
+    times.push(performance.now() - t0);
+    expect(JSON.parse(r.stdout).hookSpecificOutput.decision).toEqual({ behavior: "allow" }); // the matrix allows it: same snapshot read as PreToolUse, no sqlite
+  }
+  times.sort((a, b) => a - b);
+  const p50 = times[Math.floor(RUNS * 0.5)]!;
+  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
+  console.log(`hook permission-request perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
+  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+}, 60_000);
+
 test(`hook sleep (Stop) p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
   // test-only: awake snapshot (no sleep window), so each run exercises the same parse + decide path without writing reports.
   const stdin = JSON.stringify({ hook_event_name: "Stop", session_id: "s", cwd: e.project, permission_mode: "default", last_assistant_message: "done" });

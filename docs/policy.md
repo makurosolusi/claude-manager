@@ -63,7 +63,7 @@ claude-manager policy set-paths steward default
 
 ## Hierarchy: worker, manager, owner
 
-A worker's Ask becomes a deny that tells it to stop and report to its manager. This holds in bypass and while you sleep. Worker permission prompts never reach you, through either the `PermissionRequest --workers-only` hook or the host. Built-in agents (general-purpose, Explore, Plan) are workers too.
+A worker's Ask becomes a deny that tells it to stop and report to its manager. This holds in bypass and while you sleep. Worker permission prompts never reach you, through either the `PermissionRequest --workers-only` hook or the host. A worker's permission prompt that the matrix already allows is now approved instead of denied (e.g. the steward editing ~/.claude/CLAUDE.md); a missing policy file denies. Built-in agents (general-purpose, Explore, Plan) are workers too.
 
 - **Manager grants.** A manager grants inside the delegation scope with `grant_worker` (a reason and a risk check are required). The default scope is read, edit, test, shell, web, agents, git and mcp; push, secrets, control and delete are left out until you add them. Default length 2 h, at most 12 h unless you raise it, 24 h hard cap. A manager can never grant to itself.
 - **Your own Allow.** The 24 h Allow you give on a worker row applies to that worker.
