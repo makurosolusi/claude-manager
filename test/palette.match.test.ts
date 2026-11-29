@@ -1,0 +1,61 @@
+import { expect, test } from "bun:test";
+import { closeWhenWide } from "../src/web/components/shell.drawer.tsx";
+import { fuzzyScore } from "../src/web/lib/palette.match.ts";
+import { groupItems, mergeItems, PALETTE_INIT, paletteReducer } from "../src/web/lib/palette.sources.ts";
+
+const mgr = (id: string, cwd: string, name?: string) => ({ id, cwd, name }) as never;
+const ses = (id: string, title: string | null) => ({ id, title, project_cwd: "/work/app" }) as never;
+
+test("fuzzyScore: subsequence order matters, no match is -1", () => {
+  expect(fuzzyScore("ovw", "Overview")).toBeGreaterThan(0);
+  expect(fuzzyScore("wvo", "Overview")).toBe(-1);
+  expect(fuzzyScore("xyz", "Overview")).toBe(-1);
+  expect(fuzzyScore("", "Overview")).toBeLessThanOrEqual(0);
+});
+
+test("fuzzyScore: consecutive and word-start hits beat scattered hits", () => {
+  expect(fuzzyScore("pol", "Policy")).toBeGreaterThan(fuzzyScore("pol", "Pxoxl"));
+  expect(fuzzyScore("ab", "x ab")).toBeGreaterThan(fuzzyScore("ab", "xaxb"));
+  expect(fuzzyScore("a b", "ab")).toBe(fuzzyScore("ab", "ab"));
+});
+
+test("mergeItems orders Pages, Managers, Sessions and filters pages and managers by the query", () => {
+  const all = mergeItems("", [mgr("m1", "/w/api", "Billing")], [ses("s1", "Fix login"), ses("s2", null)]);
+  expect(all.map((i) => i.group)).toEqual([...Array(6).fill("Pages"), "Managers", "Sessions", "Sessions"]);
+  expect(all.find((i) => i.id === "m:m1")).toMatchObject({ label: "Billing", href: "#/managers/m1" });
+  expect(all.find((i) => i.id === "s:s2")?.label).toBe("s2");
+  const hit = mergeItems("bil", [mgr("m1", "/w/api", "Billing"), mgr("m2", "/w/web")], []);
+  expect(hit.map((i) => i.id)).toEqual(["m:m1"]);
+  expect(mergeItems("zzzz", [mgr("m1", "/w/api")], [])).toEqual([]);
+});
+
+test("groupItems keeps flat indexes and drops empty groups", () => {
+  const g = groupItems(mergeItems("sess", [], [ses("s1", "a")]));
+  expect(g.map((x) => x.group)).toEqual(["Pages", "Sessions"]);
+  expect(g[1]!.rows[0]!.index).toBe(g[0]!.rows.length);
+});
+
+test("keyboard reducer: toggle, wrap-around moves, typing resets the cursor, close resets all", () => {
+  let s = paletteReducer(PALETTE_INIT, { type: "toggle" });
+  expect(s.open).toBe(true);
+  s = paletteReducer(s, { type: "move", dir: -1, count: 3 });
+  expect(s.active).toBe(2);
+  s = paletteReducer(s, { type: "move", dir: 1, count: 3 });
+  expect(s.active).toBe(0);
+  s = paletteReducer(paletteReducer(s, { type: "move", dir: 1, count: 3 }), { type: "query", query: "po" });
+  expect(s).toMatchObject({ query: "po", active: 0 });
+  expect(paletteReducer(s, { type: "move", dir: 1, count: 0 })).toBe(s);
+  expect(paletteReducer(s, { type: "open" })).toBe(s);
+  expect(paletteReducer(s, { type: "close" })).toEqual(PALETTE_INIT);
+  expect(paletteReducer(s, { type: "toggle" })).toEqual(PALETTE_INIT);
+  expect(paletteReducer(s, { type: "query", query: "x".repeat(500) }).query.length).toBe(200);
+});
+
+test("drawer closes only when the media query starts matching", () => {
+  let closed = 0;
+  const h = closeWhenWide(() => closed++);
+  h({ matches: false });
+  expect(closed).toBe(0);
+  h({ matches: true });
+  expect(closed).toBe(1);
+});

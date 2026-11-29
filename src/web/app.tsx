@@ -1,27 +1,20 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useReducer, useState } from "react";
+import { CommandPalette } from "@/components/command.palette.tsx";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
-import { ReadOnlyChip } from "@/components/readonly.chip.tsx";
-import { RangePicker } from "@/components/range.picker.tsx";
-import { SyncIndicator } from "@/components/sync.indicator.tsx";
-import { ThemeToggle } from "@/components/theme.toggle.tsx";
+import { DevicesDialog } from "@/components/devices.dialog.tsx";
+import { Drawer } from "@/components/shell.drawer.tsx";
+import { Sidebar } from "@/components/shell.sidebar.tsx";
+import { Topbar } from "@/components/shell.topbar.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { bindNote } from "@/lib/app.bind.ts";
-import { cn } from "@/lib/cn.ts";
-import { hashHref, useHashRoute, withParams } from "@/lib/hash.route.ts";
-import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
+import { useHashRoute } from "@/lib/hash.route.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
-import type { SyncMeta } from "../server/dashboard.types.ts";
+import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
+import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
-import { AppNav, rangeParam } from "./app.nav.tsx";
 import { renderPage } from "./app.routes.tsx";
 
-/** Shared by header, main and footer so their left/right edges line up exactly. */
-const CONTAINER = "mx-auto w-full max-w-[1280px] px-4 sm:px-6";
-/** Sync status with its own 1s clock, so "Synced Ns ago" ticks between polls without re-rendering the whole shell. */
-function HeaderSync({ meta }: { meta: SyncMeta | undefined }) {
-  return <SyncIndicator meta={meta} now={useNow(SECOND_TICK_MS)} />;
-}
-
-/** Dashboard shell: sticky header (nav, sync status, URL-backed range, theme), page switch, footer. */
+/** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, range, status), page switch, footer. The page scrolls on the window. */
 export function App() {
   const route = useHashRoute();
   const { path, params } = route;
@@ -30,48 +23,34 @@ export function App() {
   // dataVersion moves the window forward when new data lands, so "last 24h" stays current.
   const since = useMemo(() => sinceFor(range), [range, dataVersion]);
   const { tiers, roles } = meta ?? {};
-  const sessionId = path.match(/^\/sessions\/(.+)$/)?.[1];
-  const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/managers") || path.startsWith("/agents") || path.startsWith("/policy") || path.startsWith("/claude") || path.startsWith("/machine");
-
-  const page = renderPage(route, { since, range, dataVersion, tiers, roles });
+  const sidebar = useSidebar();
+  const [menu, setMenu] = useState(false);
+  const [devices, setDevices] = useState(false);
+  const [palette, dispatchPalette] = useReducer(paletteReducer, PALETTE_INIT);
+  const closeMenu = useCallback(() => setMenu(false), []);
+  const canWrite = useWriteMode() === true;
+  const shownMeta = withPollError(meta, error);
+  const onDevices = canWrite ? () => setDevices(true) : undefined;
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <a href="#main" className="sr-only z-30 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring">Skip to content</a>
-      <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur">
-        {/* <1024: row 1 = logo · sync · range · theme, row 2 = nav (4 columns, 2 rows below 640px; 8 columns up to 1023px; all links visible, tiles ≥80x48px). ≥1024: one h-12 row. */}
-        <div className={cn(CONTAINER, "flex flex-wrap items-center gap-x-3 gap-y-0 lg:h-12 lg:flex-nowrap lg:gap-x-4")}>
-          <a href={hashHref("/", { range: rangeParam(range) })} className="order-1 flex min-h-11 shrink-0 items-center gap-2 rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring lg:min-h-0">
-            <span aria-hidden className="size-2.5 rounded-[2px] bg-brand" />
-            <span className="font-mono text-[13px] font-semibold">claude-manager</span>
-          </a>
-          <AppNav path={path} range={range} />
-          <div className="order-2 ml-auto flex items-center gap-2 lg:order-3">
-            <ReadOnlyChip />
-            <HeaderSync meta={withPollError(meta, error)} />
+    <div className="flex min-h-dvh">
+      <a href="#main" className="sr-only z-40 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring">Skip to content</a>
+      <Sidebar path={path} range={range} rail={sidebar.rail} canToggle={sidebar.canToggle} onToggle={sidebar.toggle} meta={shownMeta} onDevices={onDevices} />
+      <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onDevices={onDevices} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar route={route} range={range} meta={shownMeta} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={() => dispatchPalette({ type: "open" })} />
+        <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6">
+          {renderPage(route, { since, range, dataVersion, tiers, roles })}
+        </main>
+        <footer className="mt-auto border-t">
+          <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
+            <span>Costs · {COST_NOTE}</span>
+            <span>{bindNote(location.hostname, location.port)}</span>
           </div>
-          <div className="order-3 lg:order-4">
-            <RangePicker
-              value={range}
-              disabled={timeless}
-              onChange={(r) => {
-                // Keep path and other params; a new range invalidates the current page number.
-                location.hash = withParams(route, { range: rangeParam(r), page: undefined });
-              }}
-            />
-          </div>
-          <div className="order-4 lg:order-5">
-            <ThemeToggle />
-          </div>
-        </div>
-      </header>
-      <main id="main" tabIndex={-1} className={cn(CONTAINER, "flex flex-col gap-6 py-6 outline-hidden")}>{page}</main>
-      <footer className="mt-auto border-t">
-        <div className={cn(CONTAINER, "flex flex-wrap justify-between gap-x-6 gap-y-1 py-4 text-xs text-fg-subtle")}>
-          <span>Costs · {COST_NOTE}</span>
-          <span>{bindNote(location.hostname, location.port)}</span>
-        </div>
-      </footer>
+        </footer>
+      </div>
+      <CommandPalette state={palette} dispatch={dispatchPalette} />
+      <DevicesDialog open={devices} onClose={() => setDevices(false)} canWrite={canWrite} />
     </div>
   );
 }

@@ -1,0 +1,107 @@
+import { useEffect, useId, useMemo, useRef, type Dispatch, type KeyboardEvent } from "react";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { cn } from "@/lib/cn.ts";
+import { UI_ICON } from "@/lib/icon.map.ts";
+import { groupItems, mergeItems, usePaletteData, type PaletteAction, type PaletteState } from "@/lib/palette.sources.ts";
+
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+/** True on Apple platforms, where the shortcut is written ⌘K. */
+export const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** Top-bar "Search" button: icon only below sm, then the label and the shortcut hint. */
+export function SearchButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" aria-label="Search" aria-keyshortcuts="Control+K Meta+K" onClick={onClick} className={cn("inline-flex h-8 items-center gap-2 rounded-md border px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:px-0", FOCUS)}>
+      <UI_ICON.search aria-hidden className="size-4 shrink-0" />
+      <span className="max-sm:hidden">Search</span>
+      <kbd className="rounded-sm border px-1 font-mono text-[11px] max-sm:hidden">{isMac() ? "⌘K" : "Ctrl K"}</kbd>
+    </button>
+  );
+}
+
+function Body({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
+  const id = useId();
+  const { managers, sessions, failed } = usePaletteData(state.query);
+  const items = useMemo(() => mergeItems(state.query, managers, sessions), [state.query, managers, sessions]);
+  const active = Math.min(state.active, items.length - 1);
+  const listRef = useRef<HTMLDivElement>(null);
+  const optId = (i: number) => `${id}-opt-${i}`;
+  useEffect(() => { listRef.current?.querySelector(`[id="${optId(active)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [active]);
+  const go = (i: number) => { const it = items[i]; if (!it) return; dispatch({ type: "close" }); location.hash = it.href; };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); dispatch({ type: "move", dir: e.key === "ArrowDown" ? 1 : -1, count: items.length }); }
+    else if (e.key === "Enter") { e.preventDefault(); go(active); }
+  };
+  return (
+    <div className="flex max-h-[min(32rem,80dvh)] flex-col">
+      <input
+        autoFocus
+        role="combobox"
+        aria-label="Search pages, managers and sessions"
+        aria-autocomplete="list"
+        aria-expanded={items.length > 0}
+        aria-controls={`${id}-list`}
+        aria-activedescendant={items.length ? optId(active) : undefined}
+        value={state.query}
+        onChange={(e) => dispatch({ type: "query", query: e.target.value })}
+        onKeyDown={onKey}
+        placeholder="Search pages, managers and sessions"
+        className="h-12 shrink-0 border-b bg-transparent px-4 text-sm outline-hidden placeholder:text-muted-foreground"
+      />
+      <div ref={listRef} className="overflow-y-auto p-1">
+        <div id={`${id}-list`} role="listbox" aria-label="Results">
+          {groupItems(items).map(({ group, rows }) => (
+            <div key={group} role="group" aria-label={group}>
+              <div aria-hidden className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">{group}</div>
+              {rows.map(({ item, index }) => (
+                <div
+                  key={item.id}
+                  id={optId(index)}
+                  role="option"
+                  aria-selected={index === active}
+                  onClick={() => go(index)}
+                  className={cn("flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-sm hover:bg-surface-hover", index === active && "bg-surface-hover")}
+                >
+                  <span className="flex min-w-0 items-center gap-2">{item.group === "Managers" && <AgentAvatar role="manager" size={20} decorative />}<span className="truncate">{item.label}</span></span>
+                  {item.hint && <span className="truncate font-mono text-xs text-muted-foreground">{item.hint}</span>}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <p role="status" className={items.length ? "sr-only" : "px-3 py-6 text-center text-sm text-muted-foreground"}>
+          {items.length ? `${items.length} ${items.length === 1 ? "result" : "results"}` : "No matches. Try a page, project or session name."}
+          {failed && " Some results could not load."}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** ⌘K / Ctrl+K command palette on a native `<dialog>`: pages, managers and sessions in one fuzzy list. The body mounts only while open, so data loads on open. */
+export function CommandPalette({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const on = (e: globalThis.KeyboardEvent) => { if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); dispatch({ type: "toggle" }); } };
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, [dispatch]);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (state.open && !d.open) d.showModal();
+    else if (!state.open && d.open) d.close();
+  }, [state.open]);
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Search"
+      onCancel={(e) => { e.preventDefault(); dispatch({ type: "close" }); }}
+      onClick={(e) => { if (e.target === e.currentTarget) dispatch({ type: "close" }); }}
+      className="m-auto mt-[12dvh] w-[min(36rem,calc(100vw-2rem))] overflow-hidden rounded-lg border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/50"
+    >
+      {state.open && <Body state={state} dispatch={dispatch} />}
+    </dialog>
+  );
+}

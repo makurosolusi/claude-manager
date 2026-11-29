@@ -20,15 +20,15 @@ export function syncState(meta: SyncMeta | undefined, now: number): SyncState {
   return now - at > SYNC_STALL_FACTOR * meta.interval_ms ? "stalled" : "ok";
 }
 
-/** Header status: colored dot + text ("Synced 3s ago", "Sync stalled · 2m", "Sync failed"); color is never the only signal. */
-export function SyncIndicator({ meta, now }: { meta: SyncMeta | undefined; now: number }) {
+/** Sync status (`compact` = dot only): colored dot + text ("Synced 3s ago", "Sync stalled · 2m", "Sync failed"); color is never the only signal. */
+export function SyncIndicator({ meta, now, compact }: { meta: SyncMeta | undefined; now: number; compact?: boolean }) {
   const state = syncState(meta, now);
   const age = meta?.synced_at ? fmtDuration(now - Date.parse(meta.synced_at)) : "";
   const text = state === "connecting" ? "Connecting…" : state === "ok" ? `Synced ${age} ago` : state === "stalled" ? `Sync stalled · ${age}` : "Sync failed";
   const body = (
     <span title={text} className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", state === "ok" && meta?.warnings?.length ? "bg-warn" : DOT[state])} />
-      <span aria-hidden className="max-xl:hidden">{text}</span>
+      <span aria-hidden className={compact ? "hidden" : undefined}>{text}</span>
       {/* Announce status changes only, not the ticking age. */}
       <span role="status" className="sr-only">
         {STATUS[state]}

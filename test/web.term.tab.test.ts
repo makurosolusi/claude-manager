@@ -146,7 +146,7 @@ describe("switch anyway", () => {
     expect(MODE_SWITCH_BODY).toContain("If it is working");
     const html = renderToStaticMarkup(createElement(SessionHeader, {
       manager: { id: "m1", cwd: "/a/b", mode: "chat", status: "waiting", pinned: false, agent: "manager" } as ManagerRecord,
-      costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onCheckpoint: noop, onMode: noop,
+      costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onResume: noop, onRename: noop, onForget: noop, onMode: noop,
     }));
     expect(html).toContain(MODE_SWITCH_BODY);
   });

@@ -43,23 +43,24 @@ export function nextTheme(c: ThemeChoice): ThemeChoice {
   return OPTIONS[(OPTIONS.findIndex((o) => o.value === c) + 1) % OPTIONS.length]!.value;
 }
 
-/** System / light / dark control for the app header: one cycle button below lg, a segmented group from lg up. */
-export function ThemeToggle() {
+/** System / light / dark control: a segmented group, or with `compact` one cycle button (rail and drawer). */
+export function ThemeToggle({ compact }: { compact?: boolean }) {
   const [choice, setChoice] = useState<ThemeChoice>(readTheme);
   const current = OPTIONS.find((o) => o.value === choice)!;
   const set = (v: ThemeChoice) => { applyTheme(v); setChoice(v); };
-  return (
-    <>
+  if (compact) return (
     <button
       type="button"
       aria-label={`Theme: ${current.label}. Activate to change`}
       title={current.label}
       onClick={() => set(nextTheme(choice))}
-      className="inline-flex size-11 shrink-0 items-center justify-center rounded-md border text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring lg:hidden"
+      className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border text-muted-foreground max-lg:size-11 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
     >
       <current.Icon aria-hidden className="size-4" />
     </button>
-    <div role="group" aria-label="Theme" className="hidden shrink-0 rounded-md border p-0.5 lg:inline-flex">
+  );
+  return (
+    <div role="group" aria-label="Theme" className="inline-flex shrink-0 rounded-md border p-0.5">
       {OPTIONS.map(({ value, label, Icon }) => (
         <button
           key={value}
@@ -69,14 +70,13 @@ export function ThemeToggle() {
           aria-pressed={choice === value}
           onClick={() => set(value)}
           className={cn(
-            "inline-flex size-6 items-center justify-center rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+            "inline-flex size-6 items-center justify-center rounded-sm max-lg:size-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
             choice === value ? "bg-surface-hover text-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >
-          <Icon aria-hidden className="size-3.5" />
+          <Icon aria-hidden className="size-3.5 max-lg:size-4" />
         </button>
       ))}
     </div>
-    </>
   );
 }
