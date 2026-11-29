@@ -134,13 +134,23 @@ claude-manager policy audit --since 7d            # recent hook decisions
 claude-manager policy disable                     # revert the settings; `enable` turns it back on
 ```
 
-Presets are `strict`, `balanced` (recommended) and `autonomous`. Each decides, per role, what workers may do without asking across nine capabilities: read, edit, test, shell, web, agents, git, push and mcp. Owner floors apply in every preset: push, publish, deploy and recursive delete need your approval (detected from the command text, a heuristic, so unusual forms may not be caught), `push` can never be set to `allow`, and `.env*`, keys and credentials are always denied. With escalate on, workers hand these to the manager, and only the manager's session asks you. `apply` accepts `--yes` to skip the confirmation and `--accept-edits` to also start sessions in Accept edits mode; without that flag `defaultMode` is left alone. The hook (`claude-manager hook pre-tool-use`) fails open: if it fails, Claude Code's normal prompts apply. Your own existing rules are kept. With escalate on (the default for new setups; `apply --no-escalate` starts it off), a worker's action (any subagent, including built-in agents such as general-purpose, Explore and Plan) is sent back to the manager instead of prompting you whenever its cell is Ask or Default. The worker gets a deny that tells it to stop and report. Read stays Default, so in-project reads follow Claude Code, and tools the policy does not model are unaffected. Allow and Deny cells and the secret floors do not change. A 0.4.0 policy has escalate unset: re-applying a preset (CLI or dashboard) turns it on, and `--no-escalate` or the unticked dashboard box keeps it off; after that, re-applying keeps your choice. `policy audit` also takes `--role`, `--decision` and `--limit`. Escalated actions are recorded as deny with a rule starting `escalated:`, so `--decision ask` does not list them.
+Presets are `strict`, `balanced` (recommended) and `autonomous`. Each decides, per role, what workers may do without asking across nine capabilities: read, edit, test, shell, web, agents, git, push and mcp. Owner floors apply in every preset: push, publish, deploy and recursive delete need your approval (detected from the command text, a heuristic, so unusual forms may not be caught), `push` is `ask` in every preset (only you can set it to `allow`, see below), and `.env*`, keys and credentials are always denied. With escalate on, workers hand these to the manager, and only the manager's session asks you. `apply` accepts `--yes` to skip the confirmation and `--accept-edits` to also start sessions in Accept edits mode; without that flag `defaultMode` is left alone. The hook (`claude-manager hook pre-tool-use`) fails open: if it fails, Claude Code's normal prompts apply. Your own existing rules are kept. With escalate on (the default for new setups; `apply --no-escalate` starts it off), a worker's action (any subagent, including built-in agents such as general-purpose, Explore and Plan) is sent back to the manager instead of prompting you whenever its cell is Ask or Default. The worker gets a deny that tells it to stop and report. Read stays Default, so in-project reads follow Claude Code, and tools the policy does not model are unaffected. Allow and Deny cells and the secret floors do not change. A 0.4.0 policy has escalate unset: re-applying a preset (CLI or dashboard) turns it on, and `--no-escalate` or the unticked dashboard box keeps it off; after that, re-applying keeps your choice. `policy audit` also takes `--role`, `--decision` and `--limit`. Escalated actions are recorded as deny with a rule starting `escalated:`, so `--decision ask` does not list them.
 
 The Policy page also suggests up to 5 cells that blocked work most in the last 7 days, each with the smallest safe step (deny to ask, ask to allow), with **Apply** (diff preview) or **File request**.
 
 Request cards offer **Allow for 24 hours** (with **Revoke now**). Requests from one manager within 2 minutes are grouped with Approve all / Deny all, and you get one notification per burst. `policy show` lists temporary cells with their expiry.
 
 Since 0.6.1: words like "push" inside a `git commit -m` message no longer count as owner-only, while a real `&& git push` or `$(…)` is still caught. Writes to the session's own Claude Code scratchpad are allowed (the secret floor still applies). Workers can never stop or message other agents (`worker:agent-control`), and a manager cannot stop a worker mid-git (`worker:unsafe-stop`).
+
+#### Push Allow
+
+In the Policy matrix, Push offers **Allow**, behind a confirm (`policy set <role> push allow` on the CLI). That agent may then push, publish, deploy and release on its own, for simple readable commands only; unclear commands still ask. Deleting folders (`rm -r`), secrets and claude-manager's own controls stay protected. Agents can't request it, triage never auto-allows it, and suggestions never propose it.
+
+While any row has Push = Allow, claude-manager stops writing its push-family `permissions.ask` settings rules, because Claude Code's ask rules prompt even when a hook allows ([permissions docs](https://code.claude.com/docs/en/permissions)). Other agents then rely on the policy hook alone for push, and `doctor` warns about this. Rules you wrote yourself are never removed and still prompt.
+
+#### Stopping Claude from a shell
+
+Stopping Claude, claude-manager, node or bun processes from an agent shell is host control: workers are denied and managers are asked. This covers `pkill`, `killall` and `pgrep` patterns (`-f`, `-m`, regex), a kill hidden behind `xargs`, `nice`, `sudo` and similar, `kill` of the host, manager or dashboard pids or of any claude process, `kill -1` and `kill 0`. `claude purge` is host control too, including with global flags. Since 0.9.0, `pkill -f "bun run dev"` and similar pattern kills ask. Limits: `claude --model x purge` (a flag with a value before the subcommand) isn't caught, and indirect kills through script files aren't detected.
 
 #### Manager authority
 
@@ -164,7 +174,7 @@ Managers, not you, decide their workers' permissions inside a delegation scope y
 
 #### Sleep mode
 
-While you sleep, the manager keeps working without waiting on you. It decides what it can, queues what only you may do (push, publish, deploy, recursive delete), and writes a private report you read in the morning.
+While you sleep, the manager keeps working without waiting on you. It decides what it can, queues what only you may do (push, publish, deploy, recursive delete; a row whose Push is Allow is not queued for push), and writes a private report you read in the morning.
 
 ```bash
 claude-manager sleep on --until 07:00 --yes   # one project (default: the current git root); --max-continues N sets extra turns (default 10)
@@ -373,6 +383,7 @@ Start it with `claude-manager dashboard`. It serves a single page app with these
 - **Brain** (`#/managers/brain/<key>`): the project brain with inline edit, pins, history with Undo and a weekly cost line.
 - **Live** (`#/live`): sessions active in the last 15 minutes, with a context bar and estimated context left (OK, warning or critical). It refreshes when new data is synced.
 - **Claude** (`#/claude`): what Claude Code loads on this machine and in each project, and where each item comes from. See [Claude page](#claude-page).
+- **Machine** (`#/machine`): what this computer is doing and what Claude Code and claude-manager keep on disk. See [Machine page](#machine-page).
 - **Session detail** (`#/sessions/<id>`): one session with cost, requests, tokens and context. A summary row lists the models, tools used and cost by role. Tabs hold the Requests table (agent, model, tools, stop reason, context, tokens, cost, with Agent, Model, Stop and Tool filters), a searchable, paginated Agents table, and the Prompts timeline. With `storePromptText` set to `false`, no prompt text is stored.
 
 Colours carry meaning. Opus is blue, sonnet is orange, haiku is teal and fable is plum. Each role has its own colour and icon: preset roles are solid badges, while custom roles (person icon) and external agents such as `general-purpose`, `Explore` or `fork` (bot icon) are outlined. The Kind column in By role says which is which (preset, custom or external). Status, cache hit rate, context level and stop reason have colours too.
@@ -411,12 +422,18 @@ The screenshots use generated demo data.
 `#/claude` shows what Claude Code loads and where each item comes from. Pick a project, or "All projects (user)". Seven tabs:
 
 - **Settings.** The effective value of every key with its source (Managed, Local, Project, User or claude-manager) and what it overrides. A safe allowlist is editable in one tap (`model`, `effortLevel`, `outputStyle`, `language`, `alwaysThinkingEnabled`, `spinnerTipsEnabled`, `autoMemoryEnabled`, `respectGitignore`, `prefersReducedMotion`, `cleanupPeriodDays`), saved to Local, Project (with a "shared" warning) or User. Keys set by managed settings or by claude-manager are locked. A read-only Raw view shows masked JSON. The merged view is an approximation; `/status` is authoritative.
-- **Skills.** User, project and plugin skills, with an on/off switch (`skillOverrides`).
-- **Plugins.** Installed plugins (enable, disable, uninstall; uninstall keeps data) and plugins available from known marketplaces (install), through the official `claude plugin` CLI. Plugins that need an install command are refused ("install it from a terminal"), and the built-in cm-smart mod can't be disabled. Run `/reload-plugins` in a running session, or start a new one.
-- **Commands.** List and view.
+- **Skills.** User, project and plugin skills, with an on/off switch (`skillOverrides`). User and project skills can be edited, and **New skill** creates one from a template.
+- **Plugins.** Installed plugins (enable, disable, update, uninstall; uninstall keeps data), **Update marketplace**, and plugins available from known marketplaces (install), through the official `claude plugin` CLI. Plugins that need an install command are refused ("install it from a terminal"), and the built-in cm-smart mod can't be disabled. Run `/reload-plugins` in a running session, or start a new one.
+- **Commands.** List and view. User and project commands can be edited, and **New command** creates one from a template.
 - **MCP.** Servers per scope with masked env and headers. Project `.mcp.json` servers can be approved or rejected. User and local servers are read-only; toggle them with `/mcp`.
 - **Hooks.** Configured hooks with their source. claude-manager's own hooks are badged and can't be removed; others can be removed after a confirm. Plugin and frontmatter hooks are not listed yet.
 - **CLAUDE.md.** Files in load order (managed, user, ancestors, local, rules, imports, auto memory) with lines and size. `~/.claude/CLAUDE.md`, `./CLAUDE.md`, `./.claude/CLAUDE.md` and `./CLAUDE.local.md` are editable with conflict protection. Files that look like they hold a secret are view-only.
+
+Phase 2 (0.9.0) adds:
+- **Write-only env values** on the Settings tab. A new value is never shown back. Names that run code or redirect config are refused: shell and loader hooks (`PATH`, `BASH_ENV`, `NODE_OPTIONS`, `LD_*`, `DYLD_*`), `GIT_*`, TLS off (`NODE_TLS_REJECT_UNAUTHORIZED`), language option vars (`PYTHONPATH`, `RUBYOPT` and similar) and `npm_config_*`. Redirect (`*_BASE_URL`, `*_PROXY`), CA and telemetry-endpoint names need a confirm. Secrets go in Local or User, not the shared project file. Remove works on the file that holds the value.
+- **Plugin update and marketplace update**, through the CLI with the same safety as install.
+- **Edit user and project skills, commands and rules**, and create a new skill or command from a template.
+- Not yet: MCP add/remove, health checks and marketplace add/remove.
 
 Secret values (tokens, keys, passwords, env and header values, webhook URLs, `--token=`-style flags, private key blocks and common provider tokens) are masked on the server and never sent to the browser; there is no reveal. Long hex in docs is shown only when it is clearly a hash. Under `~/.claude`, only Markdown files are read for the CLAUDE.md, skills and commands views, and agent shell commands that write anywhere under `~/.claude` or call the local dashboard's `/api` count as host control.
 
@@ -439,6 +456,22 @@ Plugins:
 - The built-in cm-smart mod can't be changed here.
 
 Known limits: extracting an archive in place without naming `.claude` isn't detected by the shell policy floor.
+
+### Machine page
+
+`#/machine` shows how loaded this computer is and what Claude Code and claude-manager keep on it. Windows isn't supported.
+
+- **Now.** Live RAM, memory pressure, swap, load and free disk per volume. Values that can't be read show "—".
+- **Processes.** Grouped as claude-manager, Managers, Your sessions (never stopped from here), Leftovers and Zombies. Only leftovers whose owner is clear get **Stop** (and **Stop all**): a host that isn't the live one and has no children, an orphaned MCP server, a leftover from an exited manager, a claude detached to init (with a scheduled-job warning), and an orphaned headless Chrome or bun process. Stopping sends SIGTERM, then SIGKILL after 3 s only if it is still the same process.
+- **Disk use.** Per area and per project. The scan runs in the background, is kept until you rescan, and refreshes after cleanups. node and bun cache sizes aren't measured (a hint row shows the commands), and the temp dir and scratchpads aren't cleaned.
+- **Cleanups.** One tap each for transcripts, file history, shell snapshots, debug logs, legacy dirs, plans, paste cache, session env, superseded plugin versions, forgotten vault copies and claude-manager leftovers.
+  - Everything goes to a trash you can restore from for 7 days (fixed). Space is freed when the trash empties, or right away with **Empty trash**.
+  - Cleanups follow Claude Code's `cleanupPeriodDays`: the largest across scopes, or the managed value. They are blocked when a settings file doesn't parse.
+  - They never touch active or recent (24 h) sessions, `memory/`, `backups/`, history or credentials.
+  - Restored files keep their content and get a fresh date, so Claude Code's own sweep doesn't remove them again. A batch interrupted by a crash or a full disk is still restorable.
+  - A cleanup is refused when the trash would be on another disk.
+
+Writes need the dashboard token and are off in `--read-only` mode.
 
 ## Usage analytics and privacy
 
