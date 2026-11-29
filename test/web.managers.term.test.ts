@@ -29,6 +29,9 @@ const run = (...frames: TermInput[]): TermState => frames.reduce(reduceTerm, emp
 const snapshot = (keyboard: string | null = null): TermInput => ({ type: "pty.snapshot", cols: 100, rows: 30, keyboard });
 const noop = () => {};
 
+// The cached /api/session is module state shared by every test file in the process; a read-only one left behind hides the card buttons.
+beforeEach(resetSession);
+
 describe("base64 framing", () => {
   test("every byte value survives the round trip", () => {
     const all = Uint8Array.from({ length: 256 }, (_, i) => i);

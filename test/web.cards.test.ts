@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
@@ -7,6 +7,10 @@ import { PolicyRequestCard } from "../src/web/components/policy.request.card.tsx
 import { PLAN_IN_CHAT, planMessageId, planOf, questionsOf, riskOf, summarizeInput, SUMMARY_MAX, whoAnswered, worstRisk } from "../src/web/lib/approval.summary.ts";
 import type { RequestView } from "../src/server/policy.requests.api.ts";
 import { revokeTemporary } from "../src/web/lib/managers.client.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+
+// The cached /api/session is module state shared by every test file in the process; a read-only one left behind hides the card buttons.
+beforeEach(resetSession);
 
 const approval = (over: Partial<Approval> = {}): Approval => ({
   id: "a1", managerId: "m1", requestId: "r1", tool: "Bash", kind: "tool", input: { command: "git status" },
@@ -124,6 +128,7 @@ test("revokeTemporary reads the etag and patches each cell back to its earlier v
     await revokeTemporary({ until: "2030-01-01T00:00:00Z", from: { "coder.shell": "ask", "coder.web": "deny" } });
   } finally {
     globalThis.fetch = real;
+    resetSession(); // the mocked session has no `write`, which reads as read-only to the next card render
   }
   const writes = calls.filter((c) => c.method === "PATCH");
   expect(calls[0]).toMatchObject({ method: "GET", url: "/api/policy" });
