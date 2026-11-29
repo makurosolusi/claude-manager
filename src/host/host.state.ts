@@ -2,6 +2,7 @@ import {
   appendFileSync, chmodSync, closeSync, copyFileSync, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync,
 } from "node:fs";
 import { basename } from "node:path";
+import { assertTestWriteSafe } from "../app.paths.ts";
 import type { HostState, ManagerRecord } from "./host.types.ts";
 import { ensureHostDir, hostLogPath, hostPidPath, hostStartsPath, hostStatePath } from "./host.paths.ts";
 
@@ -30,6 +31,7 @@ function readOrNull(path: string): string | null {
 
 /** Atomic write: tmp file (0600) then rename. */
 function writeAtomic(path: string, text: string): void {
+  assertTestWriteSafe(path);
   ensureHostDir();
   const tmp = `${path}.${process.pid}.tmp`;
   try {

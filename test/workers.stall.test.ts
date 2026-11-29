@@ -6,7 +6,7 @@ import { stallTicker } from "../src/host/workers.stall.ts";
 import { handleMessage } from "../src/mcp/mcp.server.ts";
 import { buildTools } from "../src/mcp/mcp.tools.ts";
 import { contextNudge, NUDGE_GROWTH_BYTES } from "../src/policy/context.nudge.ts";
-import { BEAT_SWEEP_MS, beatDir, beatSessions, writeBeat, type Beat } from "../src/policy/heartbeat.ts";
+import { BEAT_SWEEP_MS, beatDir, STALE_AFTER_MS, beatSessions, writeBeat, type Beat } from "../src/policy/heartbeat.ts";
 import { agentCall, answered, bash, BG, MID, result } from "./workers.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -27,6 +27,10 @@ describe("mcp status", () => {
     const s = await status(MID);
     expect(s.contextPct).toBeNull();
     expect(s.workers).toEqual([{ id: "ag1", type: "coder", state: "working", idleMin: 2, lastTool: "Edit" }]);
+  });
+  test("a 6 h old tool beat reports ended", async () => {
+    writeBeat(MID, "ag1", beat({ ts: Date.now() - STALE_AFTER_MS - MIN, tool: "Edit" }));
+    expect((await status(MID)).workers[0]!.state).toBe("ended");
   });
   test("contextPct comes from _context.json", async () => {
     writeBeat(MID, "ag1", beat({}));
@@ -64,6 +68,12 @@ describe("stall tick", () => {
     await tick();
     expect(notes).toHaveLength(2);
     expect(notes[1]).toContain("ag1");
+  });
+  test("an ended worker is never warned about", async () => {
+    writeBeat(MID, "ag1", beat({ ts: NOW - STALE_AFTER_MS - MIN, tool: "Bash" }));
+    const notes: string[] = [];
+    await stallTicker({ managers: () => [MID], live: ALL, note: async (_id, t) => void notes.push(t), log: () => {}, now: () => NOW })();
+    expect(notes).toHaveLength(0);
   });
   test("a failing note is logged, does not stop the tick, and is retried on the next one", async () => {
     mkdirSync(beatDir(MID), { recursive: true });
@@ -145,5 +155,7 @@ describe("reaper", () => {
     expect(r.busy(later, 10 * MIN)).toBe(true);
     writeBeat(MID, "ag1", beat({ ts: later - 60 * MIN, tool: "Bash", waitMs: 20 * MIN }));
     expect(r.busy(later, 10 * MIN)).toBe(false);
+    writeBeat(MID, "ag1", beat({ ts: later - STALE_AFTER_MS - MIN, tool: "Bash", waitMs: 20 * MIN }));
+    expect(r.busy(later, 10 * MIN)).toBe(false); // ended
   });
 });

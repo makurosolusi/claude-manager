@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { join } from "node:path";
 import { FATAL_EXCEPTIONS, FATAL_WINDOW_MS, guardProcess } from "../src/commands/host.command.ts";
+import { assertTestWriteSafe } from "../src/app.paths.ts";
 import { ensureHostDir, hostLogPath, hostStartsPath, hostStatePath } from "../src/host/host.paths.ts";
-import { emptyState, flushState, hostLog, LOG_ROTATE_BYTES, loadBootState, loadState, loadStateOrRecover, readStarts, saveStateDebounced } from "../src/host/host.state.ts";
+import { emptyState, flushState, hostLog, LOG_ROTATE_BYTES, loadBootState, loadState, loadStateOrRecover, readStarts, saveState, saveStateDebounced } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -62,6 +64,27 @@ describe("state.json records", () => {
     expect(corrupt).toStartWith("state.json.corrupt-");
     expect(existsSync(hostStatePath())).toBe(false);
   });
+});
+
+test("under test, a write outside the tmpdir throws and a tmp one passes", () => {
+  expect(() => assertTestWriteSafe("/Users/someone/real-home/host/state.json")).toThrow("outside");
+  expect(() => assertTestWriteSafe(hostStatePath())).not.toThrow();
+  expect(() => saveState(emptyState(), "/nonexistent-home/host/state.json")).toThrow("refusing to write");
+});
+
+test("a debounced save keeps the path of scheduling time, whatever the env says when it fires", () => {
+  ensureHostDir(); // the first app dir exists; the flush below only creates the other one
+  const first = hostStatePath();
+  const state = { ...emptyState(), pins: { k: "s2" } };
+  saveStateDebounced(state, 10_000);
+  const saved = process.env.CLAUDE_MANAGER_HOME;
+  process.env.CLAUDE_MANAGER_HOME = join(process.env.HOME!, "other-app"); // another tmp app dir: the save must still land in the first
+  try {
+    flushState();
+  } finally {
+    process.env.CLAUDE_MANAGER_HOME = saved;
+  }
+  expect(loadState(first)).toEqual(state);
 });
 
 test("a failed flush keeps the change pending until a write succeeds", () => {

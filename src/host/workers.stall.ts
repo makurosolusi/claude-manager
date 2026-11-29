@@ -40,7 +40,7 @@ export function stallTicker(d: StallDeps): () => Promise<void> {
       const fresh = [...readBeats(id)].flatMap(([agentId, b]) => {
         if (!live.has(agentId)) return [];
         const h = workerHealth(b, now);
-        if (h.state !== "done") open.add(`${id}/${agentId}`);
+        if (h.state !== "done" && h.state !== "ended") open.add(`${id}/${agentId}`);
         return h.state === "stalled" && warned.get(`${id}/${agentId}`) !== b.ts ? [{ agentId, type: b.type, idleMs: h.idleMs, ts: b.ts, ...(b.tool ? { tool: b.tool } : {}) }] : [];
       });
       if (!fresh.length) continue;

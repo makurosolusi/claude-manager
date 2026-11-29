@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { openDb } from "../src/db/db.schema.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { AgentEntry } from "../src/managers/outside.sessions.ts";
-import { STALL_AFTER_MS, writeBeat } from "../src/policy/heartbeat.ts";
+import { STALE_AFTER_MS, STALL_AFTER_MS, writeBeat } from "../src/policy/heartbeat.ts";
 import { outsideNow, resetAgentsCache, stalledWorkers } from "../src/server/managers.service.ts";
 import { WorkerRow } from "../src/web/components/manager.session.worker.row.tsx";
 import { OwnWorkSection } from "../src/web/components/managers.selfwork.section.tsx";
@@ -29,6 +29,7 @@ describe("stalledWorkers", () => {
     beat("a2", STALL_AFTER_MS + 60_000);
     beat("a3", 1_000);
     beat("a4", STALL_AFTER_MS + 60_000, "stop");
+    beat("a5", STALE_AFTER_MS + 60_000); // lost stop beat: ended, not stalled
     expect(stalledWorkers(SESSION, NOW)).toBe(2);
   });
   test("an invalid session id is 0, and one unreadable row does not break the list", async () => {

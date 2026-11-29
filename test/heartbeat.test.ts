@@ -3,7 +3,7 @@ import { agentCli } from "../src/policy/policy.cli.command.ts";
 import { existsSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BEAT_SWEEP_MS, beatKey, beatSessions, beatWaitMs, hookBeat, readBeats, STALL_AFTER_MS, stallText, workerHealth, writeBeat, type Beat,
+  BEAT_SWEEP_MS, beatKey, beatSessions, beatWaitMs, hookBeat, readBeats, STALE_AFTER_MS, STALL_AFTER_MS, stallText, workerHealth, writeBeat, type Beat,
 } from "../src/policy/heartbeat.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -23,6 +23,10 @@ describe("workerHealth stall rule", () => {
     ["foreground Bash at wait+5min-1", beat({ tool: "Bash", waitMs: WAIT }), WAIT + STALL_AFTER_MS - 1, "working"],
     ["foreground Bash at wait+5min+1", beat({ tool: "Bash", waitMs: WAIT }), WAIT + STALL_AFTER_MS + 1, "stalled"],
     ["stop is done however old", beat({ ev: "stop" }), 10 * STALL_AFTER_MS, "done"],
+    ["5 min past wait is still stalled", beat({ tool: "Bash", waitMs: WAIT }), WAIT + STALL_AFTER_MS + 1, "stalled"],
+    ["a tool beat at the stale edge is stalled", beat(), STALE_AFTER_MS, "stalled"],
+    ["a tool beat 6 h old is ended", beat(), STALE_AFTER_MS + 1, "ended"],
+    ["a start beat 6 h old is ended", beat({ ev: "start" }), STALE_AFTER_MS + 1, "ended"],
     ["start beat ages like a tool beat", beat({ ev: "start" }), STALL_AFTER_MS + 1, "stalled"],
   ] as const)("%s", (_name, b, idle, state) => {
     expect(workerHealth(b, T + idle)).toEqual({ state, idleMs: idle });
