@@ -114,7 +114,7 @@ export async function runPreToolUse(): Promise<number> {
   return 0;
 }
 
-const LIFECYCLE_EVENTS = ["session-start", "pre-compact", "stop", "session-end"] as const;
+const LIFECYCLE_EVENTS = ["session-start", "subagent-start", "pre-compact", "stop", "session-end"] as const;
 
 /**
  * Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode), a brain lifecycle event, `term` (PTY

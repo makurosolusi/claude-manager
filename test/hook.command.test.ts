@@ -15,20 +15,21 @@ const worker = (tool_name: string, tool_input: unknown) =>
   JSON.stringify({ session_id: "s-1", agent_id: "a-1", agent_type: "coder", tool_name, tool_input, cwd: e.project, permission_mode: "default" });
 
 describe("hook pre-tool-use: decisions", () => {
-  test("allow, deny, ask print the PreToolUse JSON and audit one line each", async () => {
+  test("allow, deny and a worker's Ask (sent to its manager) print the PreToolUse JSON and audit one line each", async () => {
     e = hookEnv();
     const allow = await call(worker("Edit", { file_path: join(e.project, "src/a.ts") }));
     const deny = await call(worker("Read", { file_path: join(e.project, ".env") }));
     const ask = await call(worker("WebFetch", { url: "https://example.com/secret-token" }));
-    for (const [r, d] of [[allow, "allow"], [deny, "deny"], [ask, "ask"]] as const) {
+    for (const [r, d] of [[allow, "allow"], [deny, "deny"], [ask, "deny"]] as const) {
       expect(r.code).toBe(0);
       const out = JSON.parse(r.stdout);
       expect(Object.keys(out)).toEqual(["hookSpecificOutput"]);
       expect(out.hookSpecificOutput.hookEventName).toBe("PreToolUse");
       expect(out.hookSpecificOutput.permissionDecision).toBe(d);
-      expect(out.hookSpecificOutput.permissionDecisionReason).toStartWith("claude-manager policy:");
+      expect(out.hookSpecificOutput.permissionDecisionReason).toStartWith(r === ask ? "claude-manager: coder needs its manager's OK" : "claude-manager policy:");
+      expect(out.hookSpecificOutput.permissionDecisionReason).not.toContain("secret-token");
     }
-    expect(e.auditLines().map((l) => JSON.parse(l).decision)).toEqual(["allow", "deny", "ask"]);
+    expect(e.auditLines().map((l) => JSON.parse(l).rule)).toEqual(["role:coder.edit", "role:coder.secrets", "to-manager:role:coder.web"]);
   });
 
   test("no decision: empty stdout, exit 0, no audit line", async () => {
@@ -53,7 +54,7 @@ describe("hook pre-tool-use: decisions", () => {
     e = hookEnv();
     await call(worker("mcp__github__create_issue", { title: "private" }));
     const [line] = e.auditLines();
-    expect(JSON.parse(line!)).toMatchObject({ tool: "mcp__github", cap: "mcp", decision: "ask" });
+    expect(JSON.parse(line!)).toMatchObject({ tool: "mcp__github", cap: "mcp", decision: "deny", rule: "to-manager:role:coder.mcp" });
     expect(line).not.toContain("create_issue");
   });
 });
@@ -180,8 +181,8 @@ describe("hook pre-tool-use: host-owned guard (double writer)", () => {
       JSON.stringify({ session_id: SID, ...(agent ? { agent_id: agent, agent_type: "coder" } : {}), tool_name: "mcp__cm__grant_worker", tool_input: {}, cwd: e.project });
     const env = { ...e.env, CLAUDE_MANAGER_HOST_SESSION: SID };
     expect(decision((await runHookProc(CLI, env, cm())).stdout)).toBe("allow");
-    expect(decision((await runHookProc(CLI, env, cm("a-1"))).stdout)).toBe("ask");
-    expect(e.auditLines().map((l) => JSON.parse(l)).map((l) => [l.rule, l.decision])).toEqual([["main:cm-tools", "allow"], ["role:coder.mcp", "ask"]]);
+    expect(decision((await runHookProc(CLI, env, cm("a-1"))).stdout)).toBe("deny"); // the Ask goes to its manager
+    expect(e.auditLines().map((l) => JSON.parse(l)).map((l) => [l.rule, l.decision])).toEqual([["main:cm-tools", "allow"], ["to-manager:role:coder.mcp", "deny"]]);
   });
 
   test("another session is unaffected, and without owned.json nothing changes", async () => {
