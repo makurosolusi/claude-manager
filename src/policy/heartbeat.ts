@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
+import { agentCli } from "./policy.cli.command.ts";
 import type { HookInput } from "./policy.types.ts";
 
 // Worker heartbeats (v2.1.0): the hooks write one small JSON file per worker, `heartbeat/<key>/<agentId>.json`, and the
@@ -176,12 +177,12 @@ export function beatSessions(maxAgeMs: number, now = Date.now(), sweep = false):
   return out.sort((a, b) => b.newest - a.newest);
 }
 
-const CHECK = "mcp__cm__status / `claude-manager workers status`";
+const check = () => `mcp__cm__status / \`${agentCli()} workers status\``;
 const who = (w: { agentId: string; type: string; idleMs: number; tool?: string }) =>
   `${w.type || "worker"} (${w.agentId}) has been idle ${Math.floor(w.idleMs / MIN_MS)} min${w.tool ? `, last tool ${w.tool}` : ""}`;
 
 /** The wake-up text for one or more stalled workers. */
 export function stallText(ws: { agentId: string; type: string; idleMs: number; tool?: string }[]): string {
-  if (ws.length === 1) return `Worker ${who(ws[0]!)}. Check it (${CHECK}), then TaskStop it and relaunch with a smaller brief.`;
-  return `${ws.length} workers went quiet: ${ws.map(who).join("; ")}. Check them (${CHECK}), then TaskStop each stuck one and relaunch it with a smaller brief.`;
+  if (ws.length === 1) return `Worker ${who(ws[0]!)}. Check it (${check()}), then TaskStop it and relaunch with a smaller brief.`;
+  return `${ws.length} workers went quiet: ${ws.map(who).join("; ")}. Check them (${check()}), then TaskStop each stuck one and relaunch it with a smaller brief.`;
 }
