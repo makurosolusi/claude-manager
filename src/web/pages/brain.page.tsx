@@ -2,11 +2,14 @@ import { useState } from "react";
 import { ChevronLeft, TriangleAlert } from "lucide-react";
 import type { BrainHistoryLine, BrainSectionId, BrainView } from "../../brain/brain.types.ts";
 import { BrainHistory } from "@/components/brain.history.tsx";
+import { GlobalNotes } from "@/components/brain.global.tsx";
 import { BrainSectionsList } from "@/components/brain.sections.tsx";
+import { BrainTabs, type BrainTab } from "@/components/brain.tabs.tsx";
 import { HostDown, SessionSkeleton } from "@/components/manager.session.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { brainApi, type BrainApi } from "@/lib/brain.client.ts";
+import { globalBrainApi, type GlobalBrainApi } from "@/lib/brain.global.client.ts";
 import { costLine, isEmptyBrain, saveEdit, type BrainEdit } from "@/lib/brain.model.ts";
 import { useBrain } from "@/lib/brain.use.ts";
 import { fmtProject } from "@/lib/format.ts";
@@ -18,6 +21,8 @@ export interface BrainActions {
   undo: (ts: string) => void;
   retry: () => void;
   reload: () => void;
+  /** Moves a project item to the global notes. */
+  move?: (id: string) => void;
 }
 
 interface BodyProps {
@@ -67,14 +72,23 @@ export function BrainBody({ view, history, readOnly, stale, error, busy, actions
           This brain is empty. It fills in as managers work on this project{readOnly ? "." : ", or write the first goal yourself."}
         </p>
       )}
-      <BrainSectionsList sections={view.sections} readOnly={readOnly} onEdit={actions.edit} onPin={actions.pin} />
+      <BrainSectionsList sections={view.sections} readOnly={readOnly} onEdit={actions.edit} onPin={actions.pin} {...(actions.move ? { onMove: actions.move } : {})} />
       <BrainHistory items={history} readOnly={readOnly} busy={busy} onUndo={actions.undo} />
     </div>
   );
 }
 
 /** `#/managers/brain/<key>`: one project's brain. `?m=<manager id>` lets Retry run a checkpoint for that manager. */
-export function BrainPage({ brainKey, params, api = brainApi }: { brainKey: string; params: URLSearchParams; api?: BrainApi }) {
+export function BrainPage({ brainKey, params, api = brainApi, globalApi = globalBrainApi }: { brainKey: string; params: URLSearchParams; api?: BrainApi; globalApi?: GlobalBrainApi }) {
+  const [tab, setTab] = useState<BrainTab>(params.get("tab") === "global" ? "global" : "project");
+  const readOnly = useWriteMode() === false;
+  // The project tab remounts (and refetches) when opened, so a move on the Global tab needs no reload hook.
+  if (tab === "global") return <BrainTabs tab={tab} onTab={setTab}><GlobalNotes brainKey={brainKey} readOnly={readOnly} api={globalApi} /></BrainTabs>;
+  return <BrainTabs tab={tab} onTab={setTab}><ProjectBrain brainKey={brainKey} params={params} api={api} globalApi={globalApi} /></BrainTabs>;
+}
+
+/** The "This project" tab: one project's brain. */
+function ProjectBrain({ brainKey, params, api, globalApi }: { brainKey: string; params: URLSearchParams; api: BrainApi; globalApi: GlobalBrainApi }) {
   const { load, reload, set } = useBrain(brainKey, api);
   const readOnly = useWriteMode() === false;
   const [stale, setStale] = useState(false);
@@ -115,6 +129,7 @@ export function BrainPage({ brainKey, params, api = brainApi }: { brainKey: stri
       if (!r.queued) throw new Error(r.reason ?? "Checkpoint not queued");
     }),
     reload: reloadFresh,
+    move: (id) => void guard(() => globalApi.move("project", id, view.key)),
   };
   return <BrainBody view={view} history={history} readOnly={readOnly} stale={stale} error={error} busy={busy} actions={actions} />;
 }

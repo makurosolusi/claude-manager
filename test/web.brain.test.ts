@@ -144,10 +144,12 @@ describe("brain page", () => {
 describe("session rail and header", () => {
   const panel = { brainKey: "acme-web", managerId: "m1", readOnly: false, refresh: 0, checkpointBusy: false, onCheckpoint: noop };
 
-  test("the rail has the tabs Workers and Brain", () => {
-    const html = renderToStaticMarkup(createElement(WorkersRail, { workers: [], tools: {}, brain: panel }));
+  test("the rail has the tabs Workers, Rules, Decisions and Brain, in that order", () => {
+    const html = renderToStaticMarkup(createElement(WorkersRail, { workers: [], tools: {}, brain: panel, manager: { id: "m1", agent: "manager" } }));
     expect(html).toContain('role="tablist"');
-    expect(html.indexOf(">Workers<")).toBeLessThan(html.indexOf(">Brain<"));
+    const at = ["Workers", "Rules", "Decisions", "Brain"].map((t) => html.indexOf(`>${t}<`));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(html).toContain('aria-selected="true"');
   });
 
@@ -171,12 +173,11 @@ describe("session rail and header", () => {
   const header = (over: Record<string, unknown> = {}) =>
     renderToStaticMarkup(createElement(SessionHeader, {
       manager: { id: "m1", cwd: "/a/b", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null, createdAt: "t", lastEventAt: null, pid: 1, exit: null, restarts: [] },
-      costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onCheckpoint: noop, onMode: noop, ...over,
+      costUsd: 0, running: false, readOnly: false, busy: null, onInterrupt: noop, onStop: noop, onPin: noop, onResume: noop, onRename: noop, onForget: noop, onMode: noop, ...over,
     }));
 
-  test("Checkpoint now is enabled; it is disabled only while a checkpoint is in flight", () => {
-    expect(header()).toMatch(/<button type="button"(?![^>]*disabled="")[^>]*>Checkpoint now<\/button>/);
-    expect(header({ busy: "checkpoint" })).toMatch(/<button type="button"[^>]*disabled=""[^>]*>Checkpoint now<\/button>/);
+  test("Checkpoint now lives on the Brain tab, not in the More actions menu", () => {
+    expect(header()).not.toContain("Checkpoint now");
   });
 
   test("the context meter shows once contextPct exists", () => {

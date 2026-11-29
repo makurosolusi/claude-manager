@@ -33,7 +33,7 @@ function toOp(raw: unknown): BrainOp | null {
   if (section === null) return null; // a given-but-unknown section invalidates the op
   if (o.op === "add") {
     if (!section || !nonEmpty(o.text)) return null;
-    return nonEmpty(o.why) ? { op: "add", section, text: o.text, why: o.why } : { op: "add", section, text: o.text };
+    return { op: "add", section, text: o.text, ...(nonEmpty(o.why) ? { why: o.why } : {}), ...(o.global === true ? { global: true } : {}) };
   }
   if (typeof o.op !== "string" || !ID_OPS.has(o.op) || !nonEmpty(o.id)) return null;
   const at = section ? { section } : {};

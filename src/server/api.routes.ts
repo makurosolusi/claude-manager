@@ -3,6 +3,7 @@ import { isAgentsPath, routeAgents } from "./agents.api.ts";
 import { isAgentsWriteRoute, routeAgentsWrite } from "./agents.write.api.ts";
 import { isApprovalsPath, isApprovalsWriteRoute, routeApprovalsRead, routeApprovalsWrite } from "./approvals.api.ts";
 import { brainModule } from "./brain.api.ts";
+import { globalBrainModule } from "./brain.global.api.ts";
 import { claudeExtModule } from "./claude.ext.api.ts";
 import { claudeMemoryModule } from "./claude.memory.api.ts";
 import { claudePluginsModule } from "./claude.plugins.api.ts";
@@ -70,6 +71,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   selfWorkModule, // before the managers module: exact path /api/managers/self-work
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
+  globalBrainModule, // before the brain module, whose /api/brain/ prefix would swallow /api/brain/_global
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
   modeModule, // same: /api/managers/:id/mode
   { matches: isManagersPath, isWrite: isManagersWriteRoute, read: routeManagersRead, write: routeManagersWrite },

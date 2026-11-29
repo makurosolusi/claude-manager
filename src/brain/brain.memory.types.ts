@@ -1,0 +1,49 @@
+// Global memory and the unified note view over both brain layers (v2.2.0). Node-free: shared by host, server and web.
+
+export type MemoryScope = "global" | "project";
+
+/** Who wrote a note: the owner, a manager (`manager:<host session or session id>`) or the summarizer model. */
+export interface MemorySource {
+  project?: string;
+  by: "owner" | "summarizer" | `manager:${string}`;
+}
+
+/** One note. Project notes are views of project brain items (`id` b<n>); global notes live in `_global.json` (`id` g<n>). */
+export interface MemoryItem {
+  id: string;
+  text: string;
+  scope: MemoryScope;
+  pinned: boolean;
+  createdAt: string;
+  source: MemorySource;
+  lastUsedAt?: string;
+  uses: number;
+  /** Project notes only: the brain section the item sits in. */
+  section?: string;
+}
+
+/** `brain/_global.json`. `candidates` are "Suggested for all projects": shown to the owner, never injected. */
+export interface GlobalBrain {
+  version: 1;
+  seq: number;
+  items: MemoryItem[];
+  candidates: MemoryItem[];
+}
+
+/** Usage of project notes (`brain/<key>/usage.json`), kept apart so a search never changes brain.md or its etag. */
+export type UsageMap = Record<string, { uses: number; lastUsedAt: string }>;
+
+/**
+ * Start-of-session budget in characters. Global and project are hard sub-budgets; identity is the manager identity block
+ * the hook appends after them, about 400 chars today, and takes what is left of `total`.
+ */
+export const BRAIN_BUDGET = { total: 3000, global: 1000, project: 1600 } as const;
+export const GLOBAL_ITEMS_MAX = 200;
+
+/** Used/limit per layer, for the UI line "Global 620/1000 · Project 1400/1600" and the doctor check. */
+export interface BudgetUse {
+  global: { used: number; max: number; archived: number };
+  project: { used: number; max: number; archived: number };
+}
+
+export const emptyGlobal = (): GlobalBrain => ({ version: 1, seq: 0, items: [], candidates: [] });

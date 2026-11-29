@@ -1,4 +1,5 @@
 import { attachCommand } from "./attach.command.ts";
+import { brainCommand } from "./brain.command.ts";
 import { budgetCommand } from "./budget.command.ts";
 import type { Command } from "./command.types.ts";
 import { dashboardCommand } from "./dashboard.command.ts";
@@ -26,7 +27,7 @@ import { workersCommand } from "./workers.command.ts";
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, tierCommand] },
   { title: "Permissions", commands: [policyCommand, ordersCommand, sleepCommand, decisionsCommand] },
-  { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand] },
+  { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand] },
   { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [doctorCommand, updateCommand] },
 ];

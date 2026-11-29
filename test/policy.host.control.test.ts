@@ -19,6 +19,7 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
   orders: { read: ["", "list", "--json", "list --json", "--help", "clear --help"], owner: ["clear", "sync", "list x", "--json clear", "clear --all"] },
   sleep: { read: ["status", "status --json", "report --last"], owner: ["", "on --yes", "off"] },
   projects: { read: ["list", "list --hidden"], owner: ["", "hide /x", "unhide /x"] },
+  brain: { read: ["list", "list --global --json", "search force push", "search tests --project /x", "--help"], owner: ["", "add x", "edit g1 y", "rm g1", "pin g1", "move b2", "list --all"] },
   sessions: { read: ["list", "list --archived"], owner: ["", "archive abc", "unarchive abc", "forget abc --yes"] },
   sync: { read: ["", "--help"], owner: [] },
   stats: { read: ["", "--by day --since 7d --json"], owner: [] },

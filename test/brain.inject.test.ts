@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { INJECT_MAX_CHARS, summaryFor } from "../src/brain/brain.inject.ts";
+import { summaryFor } from "../src/brain/brain.inject.ts";
+import { BRAIN_BUDGET } from "../src/brain/brain.memory.types.ts";
 import { applyOps } from "../src/brain/brain.ops.ts";
 import { BRAIN_CAPS, emptyBrain, type BrainOp } from "../src/brain/brain.types.ts";
 
@@ -34,16 +35,15 @@ describe("summaryFor framing", () => {
 });
 
 describe("summaryFor", () => {
-  test("section order, pins, last 10 decisions, footer", () => {
-    const s = summaryFor(brain(), { source: "startup", path: PATH });
-    const order = ["## Goal", "## Current state", "## Open tasks", "## Don'ts", "## Pinned", "## Last 10 decisions"].map((h) => s.indexOf(h));
+  test("sections in file order, every item when it fits, footer", () => {
+    const s = summaryFor(brain(), { source: "startup", path: PATH, global: null, now: Date.parse(owner.now) });
+    const order = ["## Goal", "## Current state", "## Decisions", "## Open tasks", "## Conventions", "## Don'ts", "## Risks"].map((h) => s.indexOf(h));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(s).toContain("- pinned risk");
-    expect(s).not.toContain("unpinned convention");
-    expect(s).not.toContain("decision 1\n");
-    expect(s).toContain("decision 2");
+    expect(s).toContain("decision 0\n");
     expect(s).toContain("decision 11");
+    expect(s).not.toContain("archive");
     expect(s).not.toContain("<!--");
     expect(s.endsWith(`Full brain: ${PATH} (read it before big decisions)`)).toBe(true);
   });
@@ -59,17 +59,17 @@ describe("summaryFor", () => {
     expect(summaryFor(emptyBrain(), { source: "startup", path: PATH })).toBe("");
   });
 
-  test("never exceeds the cap and keeps the footer", () => {
+  test("never exceeds the project budget, keeps the footer and points at the archive", () => {
     const long = (i: number) => `${i} ${"z".repeat(BRAIN_CAPS.itemChars - 4)}`;
     const ops: BrainOp[] = [
       ...Array.from({ length: 30 }, (_, i): BrainOp => ({ op: "add", section: "tasks", text: long(i) })),
       ...Array.from({ length: 15 }, (_, i): BrainOp => ({ op: "add", section: "donts", text: long(i) })),
     ];
     const b = applyOps(emptyBrain(), ops, owner).brain;
-    const s = summaryFor(b, { source: "startup", path: PATH });
-    expect(s.length).toBeLessThanOrEqual(INJECT_MAX_CHARS);
-    expect(s.length).toBeGreaterThan(INJECT_MAX_CHARS - BRAIN_CAPS.itemChars - 200);
-    expect(s).toContain("(summary truncated)");
+    const s = summaryFor(b, { source: "startup", path: PATH, global: null, now: Date.parse(owner.now) });
+    expect(s.length).toBeLessThanOrEqual(BRAIN_BUDGET.project + 300);
+    expect(s.length).toBeGreaterThan(BRAIN_BUDGET.project - BRAIN_CAPS.itemChars - 200);
+    expect(s).toContain("41 more notes in the archive");
     expect(s).toContain(`Full brain: ${PATH}`);
   });
 });

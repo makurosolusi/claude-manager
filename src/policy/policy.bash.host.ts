@@ -55,6 +55,10 @@ const sub = (...subs: string[]) => (args: string[]) => subs.includes(args[0] ?? 
 /** `workers status` reads beat files: only `--json` and `--session <id>`. */
 const statusArgs = (a: string[]) => a.at(-1) !== "--session" && a.every((w, i) => w === "--json" || w === "--session" || (a[i - 1] === "--session" && /^[\w-]+$/.test(w)));
 const onlyJson = (args: string[]) => args.every((w) => w === "--json");
+/** `brain list|search`: only `--json`, `--global`, `--project <dir>` and (search) plain words; writes stay control. */
+const brainFlags = (a: string[], words: boolean) =>
+  a.at(-1) !== "--project" && a.every((w, i) => w === "--json" || w === "--global" || w === "--project" || a[i - 1] === "--project" || (words && !w.startsWith("-")));
+const brainRead = (a: string[]) => (a[0] === "list" ? brainFlags(a.slice(1), false) : a[0] === "search" && a.length > 1 && brainFlags(a.slice(1), true));
 /** Allowlist (B1): the only `claude-manager` calls that read without changing the host, policy, config or workers. */
 const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   ["doctor", () => true],
@@ -71,6 +75,7 @@ const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   ["devices", sub("list")],
   ["projects", sub("list")],
   ["sessions", sub("list")],
+  ["brain", brainRead],
   // `add` is append-only, not read-only (the log has no edit or delete path): a main or manager session may record.
   // A worker's `decisions add` is control (isReadOnlyCall), so it can't forge its manager's decisions.
   ["decisions", sub("add", "list")],
