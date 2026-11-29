@@ -2,15 +2,15 @@
 import type { AuditFacets, AuditRow as DbAuditRow, AuditSummaryRow } from "../db/policy.repository.ts";
 import type { SleepCounts } from "../db/policy.sleep.repository.ts";
 import type { SettingsChange } from "../policy/policy.apply.ts";
-import type { Capability, Decision, PolicyConfig, PolicyRow, PresetName } from "../policy/policy.types.ts";
+import type { Capability, Decision, PolicyConfig, PolicyRow, PresetName, SleepScope } from "../policy/policy.types.ts";
 
-export type { AuditFacets, AuditSummaryRow, Capability, Decision, PolicyConfig, PolicyRow, PresetName, SettingsChange };
+export type { AuditFacets, AuditSummaryRow, Capability, Decision, PolicyConfig, PolicyRow, PresetName, SettingsChange, SleepScope };
 
 /** not_set_up: no `policy` in config.json · disabled: stored but off · drift: on but not enforced · blocked: managed settings win. */
 export type PolicyStatus = "not_set_up" | "enforced" | "disabled" | "drift" | "blocked";
 
-/** Stored policy as the API reports it: `escalate: null` = not set (a v0.4.0 policy), which an apply upgrades to on. */
-export type PolicyConfigView = Omit<PolicyConfig, "escalate"> & { escalate: boolean | null };
+/** Stored policy as the API reports it. */
+export type PolicyConfigView = PolicyConfig;
 
 /** GET /api/policy. `etag` is the If-Match for PATCH/DELETE; PUT takes the etag from its preview. */
 export interface PolicyResponse {
@@ -35,7 +35,7 @@ export interface PolicyResponse {
   /** The current sleep, or the last one when it ended under 24 h ago; null otherwise. */
   sleep: SleepView | null;
   /** Active owner orders typed in chat (v1.0.0), soonest expiry first; absent from older dashboards. */
-  orders?: { session: string; actions: string[]; until: string }[];
+  orders?: { session: string; caps: string[]; until: string }[];
   etag: string;
 }
 
@@ -54,8 +54,7 @@ export interface SleepView {
 }
 
 /** PUT /api/policy/sleep body; the project is the dashboard's git root. */
-/** PUT /api/policy/sleep. `fix`: also turn the policy on, escalation on and move to user scope, undone on wake. */
-export interface SleepInput { until?: string; maxContinues?: number; fix?: boolean; confirm: true }
+export interface SleepInput { until?: string; maxContinues?: number; scope?: SleepScope; confirm: true }
 
 /** GET /api/policy/sleep/report?since&session. `text` totals at most 256 KiB; `bytes` is the full report file size. */
 export interface SleepReport { sessions: { id: string; text: string; bytes: number }[] }
@@ -67,13 +66,13 @@ export interface PolicyInput {
   overrides?: PolicyConfig["overrides"];
   defaultMode?: "acceptEdits" | null;
   testCommands?: string[];
-  escalate?: boolean;
+  /** The `rm -r` ask rules; left out keeps the stored value (on by default). */
+  protectRecursiveDelete?: boolean;
+  /** Main session started as a role reads that role's row; left out keeps the stored value (on by default). */
+  mainUsesAgentRow?: boolean;
 }
 
 export type PolicyPutInput = PolicyInput & { confirm: true };
-
-/** PATCH /api/policy body: worker escalation on or off. */
-export interface PolicyEscalatePatch { escalate: boolean }
 
 /** PATCH /api/policy/rows/:row body. */
 export type PolicyRowPatch = Partial<Record<Capability, Decision>>;

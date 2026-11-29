@@ -3,11 +3,9 @@ import { CAPABILITIES } from "../src/policy/policy.presets.ts";
 import type { Capability, Decision } from "../src/policy/policy.types.ts";
 import type { PolicyResponse, PolicyRow } from "../src/server/policy.types.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import {
-  countLine, diffToPatches, discardStaging, effectiveLabel, isDirty, needsConfirm, newStaging, rowsForDisplay, stageCell, stagedRows, summarizeRow,
-} from "../src/web/lib/policy.matrix.ts";
+import { countLine, DECISION_LABEL, effectiveLabel, needsConfirm, rowsForDisplay, summarizeRow } from "../src/web/lib/policy.matrix.ts";
 import { DEV_HINT, driftCause, effectiveLine, SOURCE_NOTICE, needsAttention, policyBanner } from "../src/web/lib/policy.status.ts";
-import { applyPatches, applyPreset, disablePolicy, previewPolicy, setCell } from "../src/web/lib/policy.write.ts";
+import { applyPreset, disablePolicy, previewPolicy, setCell } from "../src/web/lib/policy.write.ts";
 
 const row = (name: string, kind: PolicyRow["kind"], cells: Partial<Record<Capability, Decision>> = {}, overrides: Capability[] = []): PolicyRow => ({
   row: name, kind,
@@ -17,33 +15,14 @@ const coder = row("coder", "preset", { read: "allow", edit: "allow", test: "allo
 const policy = (status: PolicyResponse["status"], reasons: string[] = []): PolicyResponse =>
   ({ status, reasons, config: null, rows: [], settings_path: null, hook_command: null, hook_source: "binary", can_apply: true, installed_scopes: [], warnings: [], audit_summary: [], sleep: null, etag: "e1" });
 
-test("staging: edits dirty, reverting clears, discard resets", () => {
-  let s = newStaging([coder]);
-  expect(isDirty(s)).toBe(false);
-  s = stageCell(s, "coder", "shell", "deny");
-  expect(isDirty(s)).toBe(true);
-  expect(stagedRows(s)[0]!.cells.shell).toEqual({ decision: "deny", source: "override" });
-  s = stageCell(s, "coder", "shell", "ask");
-  expect(isDirty(s)).toBe(false);
-  expect(isDirty(discardStaging(stageCell(s, "coder", "web", "deny")))).toBe(false);
-});
-
-test("diffToPatches emits only changed cells and rows", () => {
-  const other = row("writer", "preset", { read: "allow" });
-  let s = newStaging([coder, other]);
-  s = stageCell(s, "coder", "shell", "deny");
-  s = stageCell(s, "coder", "web", "allow");
-  expect(diffToPatches(s.initial, stagedRows(s))).toEqual([{ row: "coder", body: { shell: "deny", web: "allow" } }]);
-  expect(diffToPatches(s.initial, s.initial)).toEqual([]);
-});
-
-test("push allow needs a confirm first, then stages and diffs like any cell", () => {
+test("push allow needs a confirm; every other value and capability saves at once", () => {
   expect(needsConfirm("push", "allow")).toBe(true);
   for (const [cap, d] of [["push", "ask"], ["push", "deny"], ["push", "default"], ["shell", "allow"]] as const) expect(needsConfirm(cap, d)).toBe(false);
-  const s = stageCell(newStaging([coder]), "coder", "push", "allow"); // what the confirm's Allow does
-  expect(isDirty(s)).toBe(true);
-  expect(diffToPatches(s.initial, stagedRows(s))).toEqual([{ row: "coder", body: { push: "allow" } }]);
-  expect(isDirty(stageCell(newStaging([coder]), "ghost", "edit", "deny"))).toBe(false);
+});
+
+test("the stored deny shows as Block", () => {
+  expect(DECISION_LABEL).toEqual({ allow: "Allow", ask: "Ask", deny: "Block", default: "Default" });
+  expect(countLine(row("x", "preset", { edit: "deny", web: "deny" }))).toBe("1 ask · 2 block");
 });
 
 test("summaries and labels", () => {
@@ -51,7 +30,7 @@ test("summaries and labels", () => {
   expect(summarizeRow(row("x", "unknown"))).toBe("Asks before push");
   expect(countLine(coder)).toBe("3 allow · 4 ask");
   expect(effectiveLabel(coder, "edit")).toBe("Allow");
-  expect(effectiveLabel(row("c", "custom", { edit: "deny" }, ["edit"]), "edit")).toBe("Deny (edited)");
+  expect(effectiveLabel(row("c", "custom", { edit: "deny" }, ["edit"]), "edit")).toBe("Block (edited)");
 });
 
 test("rowsForDisplay: main, roles by tier then name, unknown last", () => {
@@ -136,14 +115,6 @@ test("write wrappers send method, path, If-Match and body", async () => {
   expect([del!.init.method, del!.url, hdr(del!, "If-Match"), del!.init.body]).toEqual(["DELETE", "/api/policy", "E3", undefined]);
   expect([patch!.init.method, patch!.url, hdr(patch!, "If-Match")]).toEqual(["PATCH", "/api/policy/rows/my%20role", "E4"]);
   expect(hdr(patch!, "X-CM-Token")).toBe("tok");
-});
-
-test("applyPatches chains the etag from each result", async () => {
-  await applyPatches([{ row: "a", body: { web: "deny" } }, { row: "b", body: { edit: "ask" } }], "E0");
-  const [first, second] = writes();
-  expect(hdr(first!, "If-Match")).toBe("E0");
-  expect(hdr(second!, "If-Match")).toMatch(/^e\d+$/);
-  expect(await applyPatches([], "E0")).toBeNull();
 });
 
 test("summaryLine names preset, scope and Accept edits for the collapsed setup row", async () => {

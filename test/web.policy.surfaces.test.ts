@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { cellsTitle, rowForAgent } from "../src/web/lib/policy.use.ts";
+import { CAPABILITIES } from "../src/policy/policy.presets.ts";
 import type { PolicyRow } from "../src/server/policy.types.ts";
 
-const cells = (d: "allow" | "ask") => Object.fromEntries(["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp"].map((c) => [c, { decision: d, source: "preset" }])) as PolicyRow["cells"];
+const cells = (d: "allow" | "ask") => Object.fromEntries(CAPABILITIES.map((c) => [c, { decision: d, source: "preset" }])) as PolicyRow["cells"];
 const rows: PolicyRow[] = [
   { row: "coder", kind: "preset", cells: { ...cells("allow"), edit: { decision: "ask", source: "override" } } },
   { row: "unknown", kind: "unknown", cells: cells("ask") },
@@ -16,9 +17,10 @@ test("rowForAgent: named row, unknown for externals and unlisted roles", () => {
   expect(rowForAgent(undefined, { name: "coder", kind: "preset" })).toBeUndefined();
 });
 
-test("cellsTitle lists all 9 cells and marks overrides", () => {
+test("cellsTitle lists all 11 cells (secrets and control last) and marks overrides", () => {
   const t = cellsTitle(rows[0]!);
-  expect(t.split(", ")).toHaveLength(9);
+  expect(t.split(", ")).toHaveLength(11);
+  expect(t).toEndWith("secrets: allow, control: allow");
   expect(t).toContain("edit: ask (edited)");
   expect(t).toContain("read: allow,");
 });

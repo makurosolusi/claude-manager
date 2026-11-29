@@ -6,7 +6,7 @@ import { ApprovalCard } from "../src/web/components/approval.card.tsx";
 import { PolicyRequestCard } from "../src/web/components/policy.request.card.tsx";
 import { PLAN_IN_CHAT, planMessageId, planOf, questionsOf, riskOf, summarizeInput, SUMMARY_MAX, whoAnswered, worstRisk } from "../src/web/lib/approval.summary.ts";
 import type { RequestView } from "../src/server/policy.requests.api.ts";
-import { revokeTemporary } from "../src/web/lib/managers.client.ts";
+import { revokeTemporary } from "../src/web/lib/authority.client.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 
 // The cached /api/session is module state shared by every test file in the process; a read-only one left behind hides the card buttons.
@@ -115,25 +115,31 @@ test("an answered temporary request shows Allowed until and Revoke now while it 
   expect(pcard(request({ status: "approved", answer: "temporary", temporary: { ...temporary, until: "2020-01-01T00:00:00Z" } }))).not.toContain("Revoke now");
 });
 
-test("revokeTemporary reads the etag and patches each cell back to its earlier value", async () => {
-  const calls: { method: string; url: string; ifMatch: string | null; body: unknown }[] = [];
+test("revokeTemporary deletes only the owner overlays that answer made, never touching the matrix", async () => {
+  const until = "2030-01-01T00:00:00.000Z";
+  const overlays = [
+    { id: "o1", row: "coder", cap: "shell", until, by: "owner" },
+    { id: "o2", row: "coder", cap: "web", until, by: "owner" },
+    { id: "o3", row: "coder", cap: "shell", until, by: "manager:m1" }, // a manager's grant on the same cell
+    { id: "o4", row: "coder", cap: "shell", until: "2030-01-02T00:00:00.000Z", by: "owner" }, // another answer's overlay
+    { id: "o5", row: "tester", cap: "shell", until, by: "owner" }, // a cell this answer did not allow
+  ];
+  const calls: { method: string; url: string }[] = [];
   const real = globalThis.fetch;
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
-    const headers = new Headers(init?.headers);
-    calls.push({ method: init?.method ?? "GET", url, ifMatch: headers.get("If-Match"), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    calls.push({ method: init?.method ?? "GET", url });
     if (url === "/api/session") return Response.json({ token: "t" });
-    return Response.json({ etag: headers.get("If-Match") ? `after-${headers.get("If-Match")}` : "e1" });
+    return Response.json(init?.method === "DELETE" ? { revoked: 1 } : { overlays });
   }) as unknown as typeof fetch;
   try {
-    await revokeTemporary({ until: "2030-01-01T00:00:00Z", from: { "coder.shell": "ask", "coder.web": "deny" } });
+    await revokeTemporary({ until, from: { "coder.shell": "ask", "coder.web": "deny" } });
   } finally {
     globalThis.fetch = real;
     resetSession(); // the mocked session has no `write`, which reads as read-only to the next card render
   }
-  const writes = calls.filter((c) => c.method === "PATCH");
-  expect(calls[0]).toMatchObject({ method: "GET", url: "/api/policy" });
-  expect(writes.map((w) => [w.url, w.body])).toEqual([["/api/policy/rows/coder", { shell: "ask" }], ["/api/policy/rows/coder", { web: "deny" }]]);
-  expect(writes.map((w) => w.ifMatch)).toEqual(["e1", "after-e1"]);
+  expect(calls[0]).toMatchObject({ method: "GET", url: "/api/authority" });
+  expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual(["/api/authority/grants/o1", "/api/authority/grants/o2"]);
+  expect(calls.some((c) => c.method === "PATCH")).toBe(false);
 });
 
 test("summary helpers", () => {

@@ -2,7 +2,7 @@ import type { PolicyInput, PolicyPreview, PolicyWriteResult, SleepInput, SleepRe
 import type { PresetName } from "../../policy/policy.types.ts";
 import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
-import type { PatchRequest } from "./policy.matrix.ts";
+import type { RowPatch } from "./policy.matrix.ts";
 
 const BASE = "/api/policy";
 
@@ -21,9 +21,6 @@ export const applyPreset = (preset: PresetName, scope: PolicyInput["scope"], eta
 /** Turns the policy off (settings reverted, matrix kept). */
 export const disablePolicy = (etag: string): Promise<PolicyWriteResult> => sendJson("DELETE", BASE, undefined, etag);
 
-/** Turns worker escalation (worker asks go to the manager) on or off without touching the rest of the policy. */
-export const setEscalate = (escalate: boolean, etag: string): Promise<PolicyWriteResult> => sendJson("PATCH", BASE, { escalate }, etag);
-
 /** Starts sleep mode in the dashboard's project (`confirm: true` is always sent; the UI confirms first). */
 export const startSleep = (input: Omit<SleepInput, "confirm">, etag: string): Promise<PolicyWriteResult> =>
   sendJson("PUT", `${BASE}/sleep`, { ...input, confirm: true }, etag);
@@ -36,14 +33,5 @@ export const fetchSleepReport = (since?: string, session?: string): Promise<Slee
   getJson(`${BASE}/sleep/report`, { since, session });
 
 /** Sets cells of one row. */
-export const setCell = (row: string, body: PatchRequest["body"], etag: string): Promise<PolicyWriteResult> =>
+export const setCell = (row: string, body: RowPatch, etag: string): Promise<PolicyWriteResult> =>
   sendJson("PATCH", `${BASE}/rows/${encodeURIComponent(row)}`, body, etag);
-
-/** Sends staged patches one by one, threading each result's etag into the next call; returns the last result. */
-export async function applyPatches(patches: PatchRequest[], etag: string): Promise<PolicyWriteResult | null> {
-  let last: PolicyWriteResult | null = null;
-  for (const p of patches) {
-    last = await setCell(p.row, p.body, last?.etag ?? etag);
-  }
-  return last;
-}

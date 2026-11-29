@@ -3,26 +3,32 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Suggestion } from "../src/policy/policy.suggest.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { applySuggestion, fileSuggestion, suggestionLine } from "../src/web/lib/policy.suggest.client.ts";
-import { SuggestionList } from "../src/web/components/policy.suggestions.tsx";
+import { dismissSuggestion, suggestionAction, suggestionLine } from "../src/web/lib/policy.suggest.client.ts";
+import { SuggestionList, SUGGESTIONS_TITLE } from "../src/web/components/policy.suggestions.tsx";
 
-const item: Suggestion = { row: "coder", cap: "shell", from: "ask", to: "allow", blocked: 12, asked: 0, lastAt: "2026-11-27T10:00:00.000Z", risk: "high", reason: "Suggested from 12 blocks in 7 days" };
-const props = { items: [item], readOnly: false, busy: false, canApply: true, onApply: () => {}, onFile: () => {} };
+const item: Suggestion = { row: "reviewer", cap: "push", from: "ask", to: "allow", blocked: 20, asked: 3, lastAt: "2026-11-27T10:00:00.000Z", risk: "high", reason: "Suggested from 23 blocks in 7 days" };
+const props = { items: [item], readOnly: false, busy: false, canApply: true, onApply: () => {}, onDismiss: () => {} };
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; resetSession(); });
 
-test("the line reads cell, step, counts and risk", () => {
-  expect(suggestionLine(item)).toBe("coder.shell: ask → allow · blocked 12× this week · risk high");
-  expect(suggestionLine({ ...item, blocked: 3, asked: 5 })).toContain("blocked 3×, asked 5×");
+test("the row reads as a sentence; the button says what happens", () => {
+  expect(SUGGESTIONS_TITLE).toBe("Agents keep getting stopped here");
+  expect(suggestionLine(item)).toBe("reviewer was stopped from pushing 23 times this week");
+  expect(suggestionLine({ ...item, blocked: 1, asked: 0 })).toBe("reviewer was stopped from pushing 1 time this week");
+  expect(suggestionAction(item)).toBe("Allow reviewer to push");
+  expect(suggestionAction({ ...item, cap: "shell", to: "ask" })).toBe("Let reviewer ask before running shell commands");
 });
 
-test("the card renders a row with both actions; read-only shows the line without buttons", () => {
+test("the card shows the bold action, a risk badge beside it, Dismiss, and no File request; read-only has no buttons", () => {
   const html = renderToStaticMarkup(SuggestionList(props));
-  expect(html).toContain("coder.shell: ask → allow · blocked 12× this week · risk high");
-  expect(html).toContain("Apply");
-  expect(html).toContain("File request");
+  expect(html).toContain("reviewer was stopped from <strong>pushing</strong> 23 times this week");
+  expect(html).toContain("High risk");
+  expect(html).not.toMatch(/risk high|· risk/);
+  expect(html).toContain(">Allow reviewer to push</button>");
+  expect(html).toContain(">Dismiss</button>");
+  expect(html).not.toContain("File request");
   const ro = renderToStaticMarkup(SuggestionList({ ...props, readOnly: true }));
-  expect(ro).toContain("coder.shell");
+  expect(ro).toContain("<strong>pushing</strong>");
   expect(ro).not.toContain("<button");
 });
 
@@ -38,31 +44,26 @@ function click(node: unknown, label: string): (() => void) | undefined {
   return undefined;
 }
 
-test("Apply and File request call their own handler with the item", () => {
+test("the action and Dismiss call their own handler with the item; the action is off when the policy can't be changed here", () => {
   const calls: string[] = [];
-  const tree = SuggestionList({ ...props, onApply: (s) => calls.push(`apply ${s.row}.${s.cap}`), onFile: (s) => calls.push(`file ${s.row}.${s.cap}`) });
-  click(tree, "Apply")!();
-  click(tree, "File request")!();
-  expect(calls).toEqual(["apply coder.shell", "file coder.shell"]);
-  const locked = SuggestionList({ ...props, canApply: false });
-  const apply = renderToStaticMarkup(locked).match(/<button[^>]*>Apply/)![0];
-  expect(apply).toContain("disabled");
+  const tree = SuggestionList({ ...props, onApply: (s) => calls.push(`apply ${s.row}.${s.cap}`), onDismiss: (s) => calls.push(`dismiss ${s.row}.${s.cap}`) });
+  click(tree, "Allow reviewer to push")!();
+  click(tree, "Dismiss")!();
+  expect(calls).toEqual(["apply reviewer.push", "dismiss reviewer.push"]);
+  const locked = renderToStaticMarkup(SuggestionList({ ...props, canApply: false })).match(/<button[^>]*>Allow reviewer/)![0];
+  expect(locked).toContain("disabled");
 });
 
-test("clients: Apply PATCHes the row with If-Match; File request POSTs the owner filing", async () => {
+test("Dismiss POSTs the cell; its Undo POSTs dismissed: false", async () => {
   const seen: Array<{ url: string; init: RequestInit }> = [];
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     seen.push({ url, init });
-    return url === "/api/session" ? Response.json({ token: "tok" }) : Response.json({ status: "filed", etag: "e2" });
+    return url === "/api/session" ? Response.json({ token: "tok" }) : Response.json({ dismissed: true });
   }) as unknown as typeof fetch;
-  await applySuggestion(item, "e1");
-  await fileSuggestion(item);
-  const [patch, post] = seen.filter((s) => s.url !== "/api/session");
-  expect(patch!.url).toBe("/api/policy/rows/coder");
-  expect(patch!.init.method).toBe("PATCH");
-  expect((patch!.init.headers as Record<string, string>)["If-Match"]).toBe("e1");
-  expect(JSON.parse(patch!.init.body as string)).toEqual({ shell: "allow" });
-  expect(post!.url).toBe("/api/policy/suggestions/file");
-  expect(post!.init.method).toBe("POST");
-  expect(JSON.parse(post!.init.body as string)).toEqual({ row: "coder", cap: "shell", decision: "allow" });
+  await dismissSuggestion(item);
+  await dismissSuggestion(item, false);
+  const [on, off] = seen.filter((s) => s.url !== "/api/session");
+  expect([on!.url, on!.init.method]).toEqual(["/api/policy/suggestions/dismiss", "POST"]);
+  expect(JSON.parse(on!.init.body as string)).toEqual({ row: "reviewer", cap: "push", dismissed: true });
+  expect(JSON.parse(off!.init.body as string)).toEqual({ row: "reviewer", cap: "push", dismissed: false });
 });

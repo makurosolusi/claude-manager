@@ -1,63 +1,52 @@
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { type DelegationPatch, SCOPE_CAPS, toggleCap } from "@/lib/authority.client.ts";
-import { riskOf } from "@/lib/approval.summary.ts";
+import { ShieldAlert } from "lucide-react";
+import { useId } from "react";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { type DelegationPatch, isHighRisk, SCOPE_CAPS, toggleCap } from "@/lib/authority.client.ts";
+import { CAP_PLAIN } from "@/lib/policy.matrix.ts";
 import type { Capability, DelegationConfig } from "../../policy/policy.types.ts";
 
-const INPUT = "h-8 w-24 rounded-md border bg-background px-2 text-sm tabular-nums";
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+/** Grant length choices in minutes (stored as minutes). */
+export const GRANT_MINUTES = [60, 240, 720, 1440] as const;
+export const grantLabel = (min: number): string => (min % 60 === 0 ? `${min / 60} h` : `${min} min`);
 
-/** One checkbox per capability; shell and mcp carry a "high risk" badge. */
+/** One checkbox per capability with its plain name; push, secrets and settings carry a "High risk" badge. */
 export function CapChecks({ caps, disabled, onChange }: { caps: readonly Capability[]; disabled: boolean; onChange: (caps: Capability[]) => void }) {
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-2">
+    <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
       {SCOPE_CAPS.map((cap) => (
-        <label key={cap} className="flex min-h-11 items-center gap-1.5 text-sm sm:min-h-0">
-          <input type="checkbox" checked={caps.includes(cap)} disabled={disabled} onChange={(e) => onChange(toggleCap(caps, cap, e.target.checked))} />
-          <span className="font-mono">{cap}</span>
-          {riskOf({ capability: cap, decision: "allow" }) === "high" && <Badge variant="destructive">high risk</Badge>}
+        <label key={cap} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
+          <input type="checkbox" className={`size-4 ${FOCUS}`} checked={caps.includes(cap)} disabled={disabled} onChange={(e) => onChange(toggleCap(caps, cap, e.target.checked))} />
+          <span>{CAP_PLAIN[cap]}</span>
+          {isHighRisk(cap) && <ToneBadge tone="danger" icon={ShieldAlert}>High risk</ToneBadge>}
         </label>
       ))}
     </div>
   );
 }
 
-interface Props { delegation: DelegationConfig; readOnly: boolean; busy: boolean; names: Record<string, string>; onSave: (patch: DelegationPatch) => void }
+interface Props { delegation: DelegationConfig; readOnly: boolean; busy: boolean; onSave: (patch: DelegationPatch) => void }
 
-/** The scope the owner sets: allowed caps, max grant length and per-manager overrides. Saves on each change. */
-export function ScopeEditor({ delegation, readOnly, busy, names, onSave }: Props) {
+/** What managers may grant: the capabilities, and under Advanced how long a grant lasts. Saves on each change. */
+export function ScopeEditor({ delegation, readOnly, busy, onSave }: Props) {
+  const id = useId();
   const off = readOnly || busy;
-  const overrides = Object.entries(delegation.managers ?? {});
-  const setOverride = (id: string, caps: Capability[] | null) => {
-    const next = { ...delegation.managers };
-    if (caps) next[id] = caps;
-    else delete next[id];
-    onSave({ managers: Object.keys(next).length ? next : null });
-  };
+  const known: readonly number[] = GRANT_MINUTES;
+  // A length set elsewhere (CLI) stays selectable, so opening Advanced never changes it.
+  const options = known.includes(delegation.maxTtlMin) ? known : [...known, delegation.maxTtlMin].sort((a, b) => a - b);
   return (
     <div className="flex flex-col gap-3">
       <CapChecks caps={delegation.caps} disabled={off} onChange={(caps) => onSave({ caps })} />
-      <label className="flex items-center gap-2 text-sm">
-        Max grant length (minutes)
-        <input key={delegation.maxTtlMin} className={INPUT} type="number" min={1} defaultValue={delegation.maxTtlMin} disabled={off}
-          onBlur={(e) => Number(e.target.value) !== delegation.maxTtlMin && onSave({ maxTtlMin: Number(e.target.value) })} />
-      </label>
-      <div className="flex flex-col gap-2">
-        <h3 className="text-xs font-medium text-muted-foreground">Per-manager overrides</h3>
-        {!overrides.length && <p className="text-sm text-muted-foreground">None: every manager gets the scope above.</p>}
-        {overrides.map(([id, caps]) => (
-          <div key={id} className="flex flex-col gap-1 rounded-md border p-2">
-            <span className="flex items-center justify-between gap-2 font-mono text-sm">{names[id] ?? id}
-              {!readOnly && <Button size="xs" variant="outline" disabled={busy} onClick={() => setOverride(id, null)}>Remove</Button>}</span>
-            <CapChecks caps={caps} disabled={off} onChange={(next) => setOverride(id, next)} />
-          </div>
-        ))}
-        {!readOnly && !!Object.keys(names).length && (
-          <select aria-label="Add an override" className="h-8 w-fit rounded-md border bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11" value="" disabled={busy} onChange={(e) => e.target.value && setOverride(e.target.value, delegation.caps)}>
-            <option value="">Add an override…</option>
-            {Object.entries(names).filter(([id]) => !(id in (delegation.managers ?? {}))).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      <details className="text-sm">
+        <summary className={`min-h-11 cursor-pointer py-2 text-muted-foreground sm:min-h-0 ${FOCUS}`}>Advanced</summary>
+        <label htmlFor={`${id}-ttl`} className="mt-2 flex flex-wrap items-center gap-2">
+          Grants last up to
+          <select id={`${id}-ttl`} className={`min-h-11 rounded-md border bg-background px-2 text-sm sm:min-h-8 ${FOCUS}`} value={delegation.maxTtlMin} disabled={off}
+            onChange={(e) => onSave({ maxTtlMin: Number(e.target.value) })}>
+            {options.map((m) => <option key={m} value={m}>{grantLabel(m)}</option>)}
           </select>
-        )}
-      </div>
+        </label>
+      </details>
     </div>
   );
 }

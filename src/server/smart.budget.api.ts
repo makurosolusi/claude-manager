@@ -13,7 +13,7 @@ export interface BudgetView {
   state: BudgetState;
   settings: SmartSettings["budget"];
   override: SmartSettings["budgetOverride"];
-  /** Full resolved settings (routing, plan guard, triage) and the config etag to send back as If-Match on PUT /api/smart. */
+  /** Full resolved settings (routing, plan guard) and the config etag to send back as If-Match on PUT /api/smart. */
   smart: SmartSettings;
   etag: string;
   warnings: string[];

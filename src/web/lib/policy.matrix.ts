@@ -1,73 +1,53 @@
-import { CAPABILITIES, OWNER_ONLY_CAPS } from "../../policy/policy.presets.ts";
+import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { Capability, Decision } from "../../policy/policy.types.ts";
 import type { PolicyRow } from "../../server/policy.types.ts";
 
 export type RowPatch = Partial<Record<Capability, Decision>>;
-/** Matrix editor staging: the server rows plus the cells the user changed so far. */
-export interface Staging { initial: PolicyRow[]; edits: Record<string, RowPatch> }
-export interface PatchRequest { row: string; body: RowPatch }
 
-export const DECISION_LABEL: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Deny", default: "Default" };
+/** UI words for the stored decisions; `deny` stays the stored value and shows as "Block". */
+export const DECISION_LABEL: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
 /** Short noun per capability, used in one-line summaries. */
 export const CAP_NOUN: Record<Capability, string> = {
-  read: "reads", edit: "edits", test: "tests", shell: "shell", web: "web", agents: "agents", git: "git", push: "push", mcp: "MCP",
+  read: "reads", edit: "edits", test: "tests", shell: "shell", web: "web", agents: "agents", git: "git", push: "push", mcp: "MCP", secrets: "secrets", control: "claude-manager settings",
+};
+/** Plain name of each capability (narrow matrix, checkboxes, temporary permissions). */
+export const CAP_PLAIN: Record<Capability, string> = {
+  read: "Read files", edit: "Edit files", test: "Run tests", shell: "Run shell commands", web: "Use the web", agents: "Start agents", git: "Use git (local)",
+  push: "Push and publish", mcp: "Use MCP tools", secrets: "Secrets (.env, keys)", control: "Change claude-manager settings",
+};
+/** Matrix column header; `control` is shortened to fit and carries CAP_PLAIN as its tooltip. */
+export const CAP_HEAD: Record<Capability, string> = {
+  read: "Read", edit: "Edit", test: "Test", shell: "Shell", web: "Web", agents: "Agents", git: "Git", push: "Push", mcp: "MCP", secrets: CAP_PLAIN.secrets, control: "Settings",
+};
+/** Infinitive after "Allow coder to …". */
+export const CAP_VERB: Record<Capability, string> = {
+  read: "read files", edit: "edit files", test: "run tests", shell: "run shell commands", web: "use the web", agents: "start agents", git: "use git",
+  push: "push", mcp: "use MCP tools", secrets: "read secrets", control: "change claude-manager settings",
+};
+/** Gerund after "was stopped from …". */
+export const CAP_DOING: Record<Capability, string> = {
+  read: "reading files", edit: "editing files", test: "running tests", shell: "running shell commands", web: "using the web", agents: "starting agents", git: "using git",
+  push: "pushing", mcp: "using MCP tools", secrets: "reading secrets", control: "changing claude-manager settings",
 };
 const SUMMARY_VERB: Record<Capability, string> = {
   read: "Reads files", edit: "Edits code", test: "runs tests", shell: "runs shell", web: "uses the web", agents: "spawns agents",
-  git: "commits locally", push: "pushes", mcp: "uses MCP tools",
+  git: "commits locally", push: "pushes", mcp: "uses MCP tools", secrets: "reads secrets", control: "changes claude-manager settings",
 };
 
-/** Picking Allow on an owner-only capability (push) waits for the owner's confirm before it is staged. */
-export const needsConfirm = (cap: Capability, d: Decision): boolean => d === "allow" && OWNER_ONLY_CAPS.includes(cap);
-/** The confirm text for push Allow on `row`. */
-export const pushAllowText = (row: string): string =>
-  `Let ${row} push, publish, deploy and release without asking you? Simple, readable commands only; anything unclear still asks you. Deleting folders (rm -r), secrets and claude-manager's own controls stay protected.`;
-
-export const newStaging = (rows: PolicyRow[]): Staging => ({ initial: rows, edits: {} });
-
-const initialDecision = (s: Staging, row: string, cap: Capability): Decision | undefined =>
-  s.initial.find((r) => r.row === row)?.cells[cap]?.decision;
-
-/** Stages one cell edit. Unknown rows and no-op edits leave the staging unchanged. */
-export function stageCell(s: Staging, row: string, cap: Capability, decision: Decision): Staging {
-  const before = initialDecision(s, row, cap);
-  if (before === undefined) return s;
-  const patch = { ...s.edits[row] };
-  if (decision === before) delete patch[cap]; else patch[cap] = decision;
-  const edits = { ...s.edits };
-  if (Object.keys(patch).length) edits[row] = patch; else delete edits[row];
-  return { ...s, edits };
-}
-
-export const isDirty = (s: Staging): boolean => Object.keys(s.edits).length > 0;
-export const discardStaging = (s: Staging): Staging => newStaging(s.initial);
-
-/** Rows with staged edits applied; an edited cell is marked as an override. */
-export const stagedRows = (s: Staging): PolicyRow[] =>
-  s.initial.map((r) => {
-    const patch = s.edits[r.row];
-    if (!patch) return r;
-    const cells = { ...r.cells };
-    for (const cap of Object.keys(patch) as Capability[]) cells[cap] = { decision: patch[cap]!, source: "override" };
-    return { ...r, cells };
-  });
-
-/** Minimal PATCH bodies (one per changed row, changed cells only) to turn `initial` into `staged`. */
-export function diffToPatches(initial: PolicyRow[], staged: PolicyRow[]): PatchRequest[] {
-  const byName = new Map(initial.map((r) => [r.row, r]));
-  const out: PatchRequest[] = [];
-  for (const row of staged) {
-    const base = byName.get(row.row);
-    if (!base) continue;
-    const body: RowPatch = {};
-    for (const cap of CAPABILITIES) {
-      const d = row.cells[cap].decision;
-      if (d !== base.cells[cap].decision) body[cap] = d;
-    }
-    if (Object.keys(body).length) out.push({ row: row.row, body });
-  }
-  return out;
-}
+/** Capabilities whose Allow is confirmed before it is saved: the ones that start as Ask or Block. */
+export const CONFIRM_ALLOW_CAPS: readonly Capability[] = ["push", "secrets", "control"];
+export const needsConfirm = (cap: Capability, d: Decision): boolean => d === "allow" && CONFIRM_ALLOW_CAPS.includes(cap);
+const ALLOW_WHAT: Partial<Record<Capability, string>> = {
+  push: "push, publish, deploy and release",
+  secrets: "read secrets such as .env files and credentials",
+  control: "change claude-manager itself (its CLI, service and policy)",
+};
+/** Confirm title, body and button label for Allow on `cap` for `row`. */
+export const allowConfirm = (row: string, cap: Capability): { title: string; body: string; confirm: string } => ({
+  title: `Allow ${row} to ${CAP_VERB[cap]}?`,
+  body: `${row} will ${ALLOW_WHAT[cap] ?? CAP_VERB[cap]} without asking you. Nothing overrides an Allow. You can set it back to Ask at any time.`,
+  confirm: `Allow ${row} to ${CAP_VERB[cap]}`,
+});
 
 /** "Allow" or "Allow (edited)": the effective decision and whether it comes from a preset or an override. */
 export function effectiveLabel(row: PolicyRow, cap: Capability): string {
@@ -89,9 +69,9 @@ export function summarizeRow(row: PolicyRow): string {
   return parts.join(", ").replace(/^./, (ch) => ch.toUpperCase());
 }
 
-/** Count line for the narrow-screen row header, e.g. "4 allow · 3 ask · 1 deny" (zero counts omitted). */
+/** Count line for the narrow-screen row header, e.g. "4 allow · 3 ask · 1 block" (zero counts omitted). */
 export function countLine(row: PolicyRow): string {
-  const parts = (["allow", "ask", "deny"] as const).map((d) => [capsWith(row, d).length, d] as const).filter(([n]) => n > 0);
+  const parts = (["allow", "ask", "deny"] as const).map((d) => [capsWith(row, d).length, DECISION_LABEL[d].toLowerCase()] as const).filter(([n]) => n > 0);
   return parts.length ? parts.map(([n, d]) => `${n} ${d}`).join(" · ") : "all default";
 }
 

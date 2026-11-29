@@ -3,7 +3,6 @@ import type { Approval } from "../../host/approvals.ts";
 import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, PlanLink, settledText, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { TriageLine } from "@/components/triage.chip.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -53,7 +52,6 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} /></span>
       </header>
       {approval.kind === "tool" && summary && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap">{summary}</pre>}
-      {approval.triage && <TriageLine triage={approval.triage} />}
       {plan && (planOf(approval) === PLAN_IN_CHAT && planId
         ? <PlanLink planId={planId} />
         : <pre className="max-h-72 overflow-auto rounded-md bg-muted/50 px-3 py-2 font-sans text-sm whitespace-pre-wrap">{planOf(approval) || "(empty plan)"}</pre>)}

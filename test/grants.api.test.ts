@@ -10,6 +10,7 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { applyPreset } from "../src/policy/policy.service.ts";
 import { delegationOf } from "../src/policy/policy.delegation.ts";
+import { writeOverlays } from "../src/policy/policy.overlays.ts";
 import { makeGrantsModule } from "../src/server/grants.api.ts";
 import type { HostCaller } from "../src/server/policy.requests.api.ts";
 import { MAX_BODY_BYTES, type WriteSession } from "../src/server/write.guard.ts";
@@ -24,11 +25,7 @@ const RO: WriteSession = { readOnly: true, token: null };
 const NOW = new Date(2026, 10, 28, 12, 0, 0); // test-only, local noon
 const HOUR = 3_600_000;
 const M1 = "11111111-1111-4111-8111-111111111111"; // test-only
-const M2 = "22222222-2222-4222-8222-222222222222"; // test-only
 const iso = (hoursAgo: number) => new Date(NOW.getTime() - hoursAgo * HOUR).toISOString();
-const grant = (managerId: string, id: string, atHoursAgo: number) => ({
-  managerId, id, agentType: "coder", caps: ["shell"], until: iso(-1), reason: "build", by: "manager", at: iso(atHoursAgo),
-});
 let n = 0;
 
 async function setup() {
@@ -52,14 +49,12 @@ async function setup() {
 }
 
 type Sent = { verb: string; args: Record<string, unknown> };
-function fakeHost(grants = [grant(M1, "g1", 2), grant(M1, "g2", 40), grant(M2, "g3", 1)], down = false) {
+function fakeHost(down = false) {
   const sent: Sent[] = [];
   const call: HostCaller = async (r) => {
     const req = r as Sent;
     sent.push(req);
     if (down) throw new HostDownError("claude-manager host is not running");
-    if (req.verb === "grants.list") return { grants };
-    if (req.verb === "list") return { managers: [{ id: M1, cwd: "/work/alpha" }, { id: M2, cwd: "/work/beta" }] };
     return { revoked: req.args.all ? 2 : 1 };
   };
   return { sent, mod: makeGrantsModule(call, () => NOW) };
@@ -78,36 +73,27 @@ const write = (mod: Mod, db: Database, method: string, path: string, body?: unkn
   );
 
 describe("GET /api/authority", () => {
-  test("returns the resolved delegation, grants with project names and today's counts; read-only included", async () => {
+  test("returns the delegation, the active overlays from the file and today's counts, without the host", async () => {
     const db = await setup();
-    const { mod } = fakeHost();
-    const body = (await (await get(mod, db)).json()) as Record<string, any>;
+    writeOverlays([
+      { id: "o1", row: "coder", cap: "shell", until: iso(-1), by: `manager:${M1}` },
+      { id: "old", row: "coder", cap: "web", until: iso(1), by: "owner" },
+    ], new Date(NOW.getTime() - 2 * HOUR));
+    const res = await get(fakeHost(true).mod, db);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, any>;
     expect(body.delegation).toEqual(delegationOf((await loadConfig()).policy));
-    expect(body.hostDown).toBe(false);
     expect(body.policyEnabled).toBe(true);
-    expect(body.grants.map((g: { project: string }) => g.project)).toEqual(["alpha", "alpha", "beta"]);
-    expect(body.managers).toEqual([{ id: M1, project: "alpha" }, { id: M2, project: "beta" }]);
+    expect(body.overlays.map((o: { id: string }) => o.id)).toEqual(["o1"]);
     expect(body.today).toEqual({ granted: 2, used: 3 }); // from the audit: the expired one counts, yesterday's and the revoke do not
     expect(delegatedUses(db, iso(48)).reduce((s, r) => s + r.count, 0)).toBe(7);
-  });
-  test("host down: 200 with no grants and hostDown", async () => {
-    const db = await setup();
-    const res = await get(fakeHost([], true).mod, db);
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ grants: [], managers: [], hostDown: true, today: { granted: 2, used: 3 } }); // the audit needs no host
-  });
-  test("managers without grants are listed for the override dropdown", async () => {
-    const db = await setup();
-    const body = (await (await get(fakeHost([]).mod, db)).json()) as { grants: unknown[]; managers: unknown[] };
-    expect([body.grants, body.managers]).toEqual([[], [{ id: M1, project: "alpha" }, { id: M2, project: "beta" }]]);
   });
   test("routing", () => {
     const { mod } = fakeHost();
     expect(mod.isWrite("PUT", "/api/authority/delegation")).toBe(true);
-    expect(mod.isWrite("DELETE", `/api/authority/grants/${M1}/g1`)).toBe(true);
+    expect(mod.isWrite("DELETE", "/api/authority/grants/o1")).toBe(true);
     expect(mod.isWrite("DELETE", "/api/authority/grants")).toBe(true);
     expect(mod.isWrite("GET", "/api/authority")).toBe(false);
-    expect(mod.isWrite("PUT", "/api/authority")).toBe(false);
   });
 });
 
@@ -121,7 +107,7 @@ describe("PUT /api/authority/delegation", () => {
     const { mod } = fakeHost();
     const res = await put(mod, db, { caps: ["read", "edit"], maxTtlMin: 30 }, await etagOf(mod, db));
     expect(res.status).toBe(200);
-    expect(((await res.json()) as { delegation: unknown }).delegation).toMatchObject({ enabled: true, caps: ["read", "edit"], maxTtlMin: 30 });
+    expect(((await res.json()) as { delegation: unknown }).delegation).toEqual({ caps: ["read", "edit"], maxTtlMin: 30 });
     expect(delegationOf((await loadConfig()).policy).caps).toEqual(["read", "edit"]);
   });
   test("needs If-Match (428) and a current etag (412)", async () => {
@@ -134,7 +120,7 @@ describe("PUT /api/authority/delegation", () => {
     const db = await setup();
     const { mod } = fakeHost();
     const etag = await etagOf(mod, db);
-    for (const b of [[], { caps: ["push"] }, { caps: ["nope"] }, { maxTtlMin: 0 }, { maxTtlMin: 99999 }, { enabled: "yes" }, { bogus: 1 }, { managers: { "../x": ["read"] } }]) {
+    for (const b of [[], { caps: ["nope"] }, { maxTtlMin: 0 }, { maxTtlMin: 1441 }, { bogus: 1 }, { managers: { m: ["read"] } }]) {
       expect((await put(mod, db, b, etag)).status).toBe(400);
     }
     expect(delegationOf((await loadConfig()).policy).maxTtlMin).toBe(720);
@@ -151,37 +137,28 @@ describe("PUT /api/authority/delegation", () => {
 });
 
 describe("DELETE /api/authority/grants", () => {
-  test("one grant goes to grants.revoke as the owner", async () => {
+  test("one overlay goes to grants.revoke as the owner", async () => {
     const db = await setup();
     const { sent, mod } = fakeHost();
-    const res = await write(mod, db, "DELETE", `/api/authority/grants/${M1}/g1`);
-    expect(await res.json()).toEqual({ revoked: 1 });
-    expect(sent).toEqual([{ verb: "grants.revoke", args: { managerId: M1, id: "g1", by: "owner:loopback" } }]);
+    expect(await (await write(mod, db, "DELETE", "/api/authority/grants/o1")).json()).toEqual({ revoked: 1 });
+    expect(sent).toEqual([{ verb: "grants.revoke", args: { id: "o1", by: "owner:loopback" } }]);
   });
-  test("all needs confirm, then revokes every manager", async () => {
+  test("all needs confirm, then revokes everything in one call", async () => {
     const db = await setup();
     const { sent, mod } = fakeHost();
     expect((await write(mod, db, "DELETE", "/api/authority/grants")).status).toBe(400);
-    expect((await write(mod, db, "DELETE", "/api/authority/grants", { confirm: false })).status).toBe(400);
-    // A body over the cap is read no further than MAX_BODY_BYTES and counts as no confirm.
     expect((await write(mod, db, "DELETE", "/api/authority/grants", { confirm: true, pad: "x".repeat(MAX_BODY_BYTES) })).status).toBe(400);
-    expect(sent).toEqual([]);
-    const res = await write(mod, db, "DELETE", "/api/authority/grants", { confirm: true });
-    expect(await res.json()).toEqual({ revoked: 4 });
-    expect(sent.filter((s) => s.verb === "grants.revoke").map((s) => s.args)).toEqual([
-      { managerId: M1, all: true, by: "owner:loopback" }, { managerId: M2, all: true, by: "owner:loopback" },
-    ]);
+    expect(await (await write(mod, db, "DELETE", "/api/authority/grants", { confirm: true })).json()).toEqual({ revoked: 2 });
+    expect(sent).toEqual([{ verb: "grants.revoke", args: { all: true, by: "owner:loopback" } }]);
   });
-  test("host down is 503 with start-host; bad manager id is 400; guards hold", async () => {
+  test("host down is 503 with start-host; guards hold", async () => {
     const db = await setup();
-    const down = await write(fakeHost([], true).mod, db, "DELETE", `/api/authority/grants/${M1}/g1`);
+    const down = await write(fakeHost(true).mod, db, "DELETE", "/api/authority/grants/o1");
     expect(down.status).toBe(503);
     expect(await down.json()).toMatchObject({ action: "start-host" });
     const { sent, mod } = fakeHost();
-    expect((await write(mod, db, "DELETE", "/api/authority/grants/bad%20id/g1")).status).toBe(400);
-    expect((await write(mod, db, "DELETE", `/api/authority/grants/${M1}/g1`, undefined, { session: RO })).status).toBe(403);
-    expect((await write(mod, db, "DELETE", `/api/authority/grants/${M1}/g1`, undefined, { headers: { origin: "http://evil.example" } })).status).toBe(403);
-    expect((await write(mod, db, "DELETE", "/api/authority/grants", { confirm: true }, { headers: { "x-cm-token": "nope" } })).status).toBe(403);
+    expect((await write(mod, db, "DELETE", "/api/authority/grants/o1", undefined, { session: RO })).status).toBe(403);
+    expect((await write(mod, db, "DELETE", "/api/authority/grants/o1", undefined, { headers: { origin: "http://evil.example" } })).status).toBe(403);
     expect(sent).toEqual([]);
   });
 });

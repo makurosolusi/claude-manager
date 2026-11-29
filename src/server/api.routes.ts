@@ -62,7 +62,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
   machineModule, // /api/machine/*
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
-  smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart, /api/triage/stats)
+  smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
   modeModule, // same: /api/managers/:id/mode

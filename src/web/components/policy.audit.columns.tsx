@@ -1,4 +1,4 @@
-import { ArrowUpRight, CircleAlert, CircleCheck, CircleHelp, CircleX, type LucideIcon } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleHelp, CircleX, type LucideIcon } from "lucide-react";
 import type { AuditRow } from "../../server/policy.types.ts";
 import type { Column } from "@/components/data.table.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -8,11 +8,13 @@ import type { RoleMeta, ToneKey } from "@/lib/color.tokens.ts";
 
 export const DECISION_TONE: Record<string, ToneKey> = { allow: "success", ask: "warning", deny: "danger", error: "neutral" };
 const DECISION_ICON: Record<string, LucideIcon> = { allow: CircleCheck, ask: CircleHelp, deny: CircleX, error: CircleAlert };
-export const ESCALATED_PREFIX = "escalated:";
-/** Rule text without the `escalated:` marker (the original rule that said ask). */
-export const originalRule = (rule: string): string => (rule.startsWith(ESCALATED_PREFIX) ? rule.slice(ESCALATED_PREFIX.length) : rule);
-const DecisionBadge = ({ r }: { r: AuditRow }) => r.rule.startsWith(ESCALATED_PREFIX)
-  ? <ToneBadge tone="info" icon={ArrowUpRight}>Escalated</ToneBadge>
+/** Rows written before v2.0.0 mark a manager's answer to an ask with this rule prefix; new rows never have it. */
+export const LEGACY_MANAGER_PREFIX = "escalated:";
+/** Rule text without the legacy marker (the original rule that said ask). */
+export const originalRule = (rule: string): string => (rule.startsWith(LEGACY_MANAGER_PREFIX) ? rule.slice(LEGACY_MANAGER_PREFIX.length) : rule);
+/** Decision badge; a legacy manager-answered row keeps a neutral "<decision> (manager)" label. */
+const DecisionBadge = ({ r }: { r: AuditRow }) => r.rule.startsWith(LEGACY_MANAGER_PREFIX)
+  ? <ToneBadge tone="neutral" icon={DECISION_ICON[r.decision] ?? CircleAlert}>{r.decision} (manager)</ToneBadge>
   : <ToneBadge tone={DECISION_TONE[r.decision] ?? "neutral"} icon={DECISION_ICON[r.decision] ?? CircleAlert}>{r.decision}</ToneBadge>;
 const Dash = () => <span className="text-fg-subtle">—</span>;
 

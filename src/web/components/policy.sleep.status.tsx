@@ -4,37 +4,41 @@ import { clockOf, SLEEP_REPORT_HREF, timeLeft } from "@/lib/policy.status.ts";
 import type { SleepView } from "../../server/policy.types.ts";
 
 const projectName = (dir: string) => dir.split("/").filter(Boolean).pop() ?? dir;
-const countsLine = ({ counts: c }: SleepView) => `${plural(c.decisions, "decision")} · ${plural(c.escalations, "escalation")} · ${c.queued} queued`;
-const LINK = buttonVariants({ variant: "outline", className: "max-sm:min-h-11 max-sm:w-full" });
+const saved = (s: SleepView) => `${plural(s.counts.queued, "thing")} saved for you`;
+const BTN = "max-sm:min-h-11 max-sm:w-full";
+const LINK = buttonVariants({ variant: "outline", className: BTN });
 
-/** Asleep or expired card: until, time left, project and counts, with Wake up / Finish wake-up (state only when read-only). */
+/** "Sleeping until 07:00 · 3 things saved for you" (or "Sleep ended at 07:00 · …" once past `until`). */
+export const asleepLine = (s: SleepView): string =>
+  s.state === "expired" ? `Sleep ended at ${clockOf(s.until)} · ${saved(s)}` : `Sleeping until ${clockOf(s.until)} · ${saved(s)}`;
+
+/** Asleep or expired: the status line with Wake now (primary) and View report; read-only shows the status only. */
 export function SleepActive({ s, writable, busy, onWake }: { s: SleepView; writable: boolean; busy: boolean; onWake: () => void }) {
-  const expired = s.state === "expired";
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1 text-sm">
-        <p className="font-medium">
-          {expired ? `Sleep ended at ${clockOf(s.until)}; prompts are still denied` : `Asleep until ${clockOf(s.until)} (${timeLeft(s.until)} left)`}
-        </p>
+        <p role="status" className="font-medium">{asleepLine(s)}</p>
         <p className="mt-1 break-words text-muted-foreground">
-          project <span title={s.projectDir} className="font-mono text-xs">{projectName(s.projectDir)}</span> · {countsLine(s)}
+          {s.state === "expired" ? "Agents still can't ask you until you wake." : `${timeLeft(s.until)} left`} · project{" "}
+          <span title={s.projectDir} className="font-mono text-xs">{projectName(s.projectDir)}</span>
         </p>
       </div>
       <a href={SLEEP_REPORT_HREF} className={LINK}>View report</a>
-      {writable && <Button disabled={busy} onClick={onWake} className="max-sm:min-h-11 max-sm:w-full">{expired ? "Finish wake-up" : "Wake up"}</Button>}
+      {writable && <Button disabled={busy} onClick={onWake} className={BTN}>{busy ? "Waking…" : "Wake now"}</Button>}
     </div>
   );
 }
 
-/** Summary of a sleep that ended in the last 24 h. */
-export function SleepEnded({ s }: { s: SleepView }) {
+/** A sleep that ended in the last 24 h whose report this viewer hasn't marked read. */
+export function SleepEnded({ s, onRead }: { s: SleepView; onRead: () => void }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center">
       <p className="min-w-0 flex-1 text-sm">
-        <span className="font-medium">While you slept ({clockOf(s.since)}–{clockOf(s.endedAt ?? s.until)})</span>
-        <span className="mt-1 block break-words text-muted-foreground">{countsLine(s)} · {plural(s.sessions.length, "session")}</span>
+        <span className="font-medium">While you slept ({clockOf(s.since)}–{clockOf(s.endedAt ?? s.until)}): {saved(s)}</span>
+        <span className="mt-1 block break-words text-muted-foreground">{plural(s.counts.decisions, "decision")} · {plural(s.sessions.length, "session")} wrote a report</span>
       </p>
-      <a href={SLEEP_REPORT_HREF} className={LINK}>Open report</a>
+      <a href={SLEEP_REPORT_HREF} className={LINK}>View report</a>
+      <Button variant="ghost" onClick={onRead} className={BTN}>Mark as read</Button>
     </div>
   );
 }
