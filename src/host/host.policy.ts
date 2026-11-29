@@ -1,7 +1,8 @@
 import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
-import { coalesce, newRequest, staleChanges, validateRequest } from "../policy/policy.request.ts";
+import { coalesce, newRequest, validateRequest } from "../policy/policy.request.ts";
+import { staleChanges } from "../policy/policy.request.review.ts";
 import { readRequests, writeRequests } from "../policy/policy.requests.store.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import { setCell, setTemporary } from "../policy/policy.service.ts";

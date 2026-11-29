@@ -2,13 +2,12 @@ import { CliError } from "../cli.error.ts";
 import { chatArgv } from "./chat.argv.ts";
 import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
-import { appendNote, RegistryDelivery } from "./manager.delivery.ts";
+import { appendNote } from "./manager.delivery.ts";
 import { checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
+import { RegistryWorkers } from "./manager.workers.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
-import type { LiveWorkers } from "./workers.control.ts";
-import type { WorkerView } from "./workers.types.ts";
 
 export type { ChildExitHook, ExitInfo, ManagerStatusView, RegistryDeps } from "./manager.types.ts";
 export { mcpConfigPath } from "./manager.spawn.ts";
@@ -27,7 +26,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * Owns every manager child of the host (PLAN/10 §4, §5): start, send/resume, stop, pins, approvals, reaping. Every
  * spawn, send, stop and drop of one manager runs under its writer lock, so a record never loses a live child.
  */
-export class ManagerRegistry extends RegistryDelivery {
+export class ManagerRegistry extends RegistryWorkers {
   /** Starts a manager, or continues the project's pinned one unless `separate`. */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string }): Promise<ManagerRecord> {
     checkCwd(o.cwd);
@@ -212,63 +211,6 @@ export class ManagerRegistry extends RegistryDelivery {
     return {
       manager: { ...rec }, events: child?.ring.snapshot().map(publicEvent) ?? [], openCalls: child?.openToolCalls() ?? [], approvals: this.pendingFor(id),
       crashMax: this.d.settings.crashMaxResumes, workers: this.workerList(id),
-    };
-  }
-
-  /** Workers of the live child, or of the last one; 404 unknown manager. */
-  workerList(id: string): WorkerView[] {
-    return this.workerControl(id).workers.list();
-  }
-
-  /**
-   * What `workers.control` drives: the current child's workers, or the last one's while suspended. `send` resumes a
-   * suspended manager first (`deliver`), and `workers` follows to the new child. A terminal manager's are its ledger
-   * workers (a stop drains through the hook) after the carried ones. Every record is host-owned: never null. 404.
-   */
-  workerControl(id: string): LiveWorkers {
-    const rec = this.get(id);
-    const chat = () => this.lastWorkers.get(id) ?? this.newWorkers(id);
-    const term = () => this.terms.get(id);
-    const t = this.terminalWorkers(id);
-    const terminal = () => rec.mode === "terminal";
-    return {
-      workers: {
-        find: (taskId) => (terminal() ? t.find(taskId) : chat().find(taskId)),
-        list: () => (terminal() ? t.list() : chat().list()),
-        brief: (taskId) => (terminal() ? t.brief(taskId) : chat().brief(taskId)),
-        markControlled: (taskId, status, by, stopTo) => void (terminal() ? t.markControlled(taskId, status, by, stopTo) : chat().markControlled(taskId, status, by, stopTo)),
-      },
-      stopTask: async (taskId) => {
-        const live = this.live.get(id);
-        if (term()) return "draining"; // the drain file lists it (markControlled); the hook stops it
-        if (!live) throw new CliError(`manager ${id} is suspended; it has no worker to stop`, 1, "conflict");
-        return live.child.stopTask(taskId);
-      },
-      send: (text) => this.send(id, text, crypto.randomUUID()),
-      // A running turn isn't cut, nor is a suspended manager woken: the note rides ahead of the next send (`deliver`).
-      note: async (text) => {
-        const idle = this.live.get(id)?.turnOpen === false || term()?.working === false;
-        if (idle) return this.send(id, text, crypto.randomUUID());
-        rec.note = appendNote(rec.note, text);
-        this.persist();
-      },
-      pid: () => this.live.get(id)?.child.pid ?? term()?.pty.pid ?? null,
-    };
-  }
-
-  /** A terminal manager's workers: the live child's ledger ones after the carried ones (first match wins). */
-  private terminalWorkers(id: string): LiveWorkers["workers"] {
-    const t = () => this.terms.get(id)?.workers;
-    const carried = () => this.lastWorkers.get(id) ?? this.newWorkers(id);
-    return {
-      find: (taskId) => t()?.find(taskId) ?? carried().find(taskId),
-      list: () => {
-        const live = t()?.list() ?? [];
-        const ids = new Set(live.map((w) => w.taskId));
-        return [...carried().list().filter((w) => !ids.has(w.taskId)), ...live];
-      },
-      brief: (taskId) => t()?.brief(taskId) ?? carried().brief(taskId),
-      markControlled: (taskId, status, by, stopTo) => void (t()?.markControlled(taskId, status, by, stopTo) || carried().markControlled(taskId, status, by, stopTo)),
     };
   }
 
