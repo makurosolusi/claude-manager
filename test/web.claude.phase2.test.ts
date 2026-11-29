@@ -24,7 +24,7 @@ describe("env rows", () => {
     const out = envTable(false);
     expect(out).toContain("[masked]");
     expect(out).toContain(SET_NEW_VALUE);
-    expect(out).toContain(">Remove<");
+    expect(out).toContain(">Remove variable<");
     expect(out).not.toContain("<input");
     const ro = envTable(true);
     expect(ro).not.toContain(SET_NEW_VALUE);

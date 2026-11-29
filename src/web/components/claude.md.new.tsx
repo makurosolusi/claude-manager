@@ -27,7 +27,7 @@ export function NewMdForm({ kind, hasProject, busy, onCreate }: {
         <option value="user">User</option>
         {hasProject && <option value="project">Project</option>}
       </select>
-      <Button type="submit" size="xs" disabled={busy} className={TAP}>Create</Button>
+      <Button type="submit" size="xs" disabled={busy} className={TAP}>Create file</Button>
       <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => setOpen(false)} className={TAP}>Cancel</Button>
     </form>
   );

@@ -66,7 +66,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
       <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">
         <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
         <span className="min-w-0 flex-1 break-words">Couldn't load this manager. {message}</span>
-        <Button size="xs" variant="outline" onClick={onRetry}>Retry</Button>
+        <Button size="xs" variant="outline" onClick={onRetry} className="max-sm:min-h-11">Try again</Button>
       </div>
     </div>
   );

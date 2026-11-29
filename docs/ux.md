@@ -43,6 +43,8 @@ Follows GOV.UK content guidance and Nielsen heuristic 2 (match the real world).
 | escalate | (removed, do not show) |
 | triage | (removed, do not show) |
 | floor | (don't use; say what is blocked and why) |
+| heartbeat | Last activity |
+| stalled | Stalled (with how long it has been idle) |
 
 Add a row here in the same change that introduces a new internal term the user could see.
 

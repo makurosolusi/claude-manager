@@ -64,7 +64,7 @@ export function GroupedRequests({ sessionId, state, go, columns, hidden, density
     footer: preview instanceof Error ? (
       <span className="inline-flex items-center gap-2 text-destructive">
         Couldn't load rows. {preview.message}
-        <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry</Button>
+        <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)} className="max-sm:min-h-11">Try again</Button>
       </span>
     ) : preview && g.count > preview.items.length ? (
       <span>

@@ -68,7 +68,7 @@ export function ProjectTree({ rows, ctx, selectAll, sort, onSort, stale, error, 
     body = (
       <tr><td colSpan={span} role="alert" className="h-30 px-3 text-center text-muted-foreground">
         <span className="inline-flex flex-col items-center gap-2">
-          <span className="inline-flex items-center gap-2"><TriangleAlert aria-hidden className="size-4 text-destructive" /><span className="text-foreground">{title}</span><Button size="xs" variant="outline" onClick={onRetry}>Retry</Button></span>
+          <span className="inline-flex items-center gap-2"><TriangleAlert aria-hidden className="size-4 text-destructive" /><span className="text-foreground">{title}</span><Button size="xs" variant="outline" onClick={onRetry} className="max-sm:min-h-11">Try again</Button></span>
           <details className="font-mono text-xs text-fg-subtle"><summary className="cursor-pointer">Details</summary>{detail}</details>
         </span>
       </td></tr>

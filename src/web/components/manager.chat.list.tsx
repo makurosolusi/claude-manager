@@ -57,7 +57,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
     <ol className="flex flex-col gap-4" aria-label="Conversation">
       {earlier.before !== null && (
         <li className="flex flex-col items-center gap-1">
-          <Button size="sm" variant="ghost" disabled={earlier.loading} onClick={onLoadEarlier}>{earlier.loading ? "Loading…" : "Load earlier"}</Button>
+          <Button size="sm" variant="ghost" className="max-sm:min-h-11" disabled={earlier.loading} onClick={onLoadEarlier}>{earlier.loading ? "Loading…" : "Load earlier"}</Button>
           {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}
         </li>
       )}

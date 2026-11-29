@@ -53,8 +53,8 @@ export function AgentActions({ agent, onNotice, onReload }: Props) {
       {agent.kind === "preset" && (agent.status === "enabled"
         ? <Button variant="outline" className={BTN} onClick={() => setPending("disable")}><Power aria-hidden />Disable</Button>
         : <Button variant="outline" className={BTN} disabled={busy} onClick={() => run("enable")}><Play aria-hidden />Enable</Button>)}
-      {agent.kind === "custom" && <Button variant="outline" className={BTN} onClick={() => setPending("delete")}><Trash2 aria-hidden />Delete</Button>}
-      {agent.kind === "custom" && <ConfirmDialog open={pending === "delete"} destructive busy={busy} title={`Delete ${agent.name}?`} confirmLabel="Delete" onCancel={() => setPending(null)} onConfirm={() => run("delete")}
+      {agent.kind === "custom" && <Button variant="outline" className={BTN} onClick={() => setPending("delete")}><Trash2 aria-hidden />Delete agent</Button>}
+      {agent.kind === "custom" && <ConfirmDialog open={pending === "delete"} destructive busy={busy} title={`Delete ${agent.name}?`} confirmLabel="Delete agent" onCancel={() => setPending(null)} onConfirm={() => run("delete")}
         body={<>Removes it from claude-manager and deletes {paths.length ? paths.map((p, i) => <span key={p}>{i > 0 && ", "}<code className="font-mono text-xs break-all">{p}</code></span>) : "its installed files"}. A file you had before claude-manager is restored from backup.</>} />}
       {agent.kind === "preset" && <ConfirmDialog open={pending === "disable"} destructive busy={busy} title={`Disable ${agent.name}?`} confirmLabel="Disable" onCancel={() => setPending(null)} onConfirm={() => run("disable")}
         body={<>Its file is removed from every install; you can re-enable it here or with <code className="font-mono text-xs">claude-manager roles enable {agent.name}</code>.</>} />}

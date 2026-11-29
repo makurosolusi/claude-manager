@@ -63,7 +63,7 @@ export function MachinePage() {
       </Async>
       <Async state={trash} what="trash" reload={bumpTrash}>
         {(t) => <TrashPanel view={t} readOnly={readOnly} busy={busy} now={now} onRestore={(id) => void act(async () => restoreSummary(await restoreBatch(id)))}
-          onEmpty={(id) => setAsk({ title: id === "all" ? "Empty the trash?" : "Delete this batch?", body: trashConfirm(id === "all" ? t.totalBytes : t.batches.find((b) => b.id === id)?.bytes ?? 0), label: "Delete", run: async () => { await emptyTrash(id); return "Trash emptied."; } })} />}
+          onEmpty={(id) => setAsk({ title: id === "all" ? "Empty the trash?" : "Delete this batch?", body: trashConfirm(id === "all" ? t.totalBytes : t.batches.find((b) => b.id === id)?.bytes ?? 0), label: id === "all" ? "Empty trash" : "Delete batch", run: async () => { await emptyTrash(id); return "Trash emptied."; } })} />}
       </Async>
       <CleanupDialog item={clean.item} older={clean.older} preview={clean.preview} loading={clean.item !== null && clean.preview === null} busy={busy} now={now} onOlder={clean.setOlder} onConfirm={clean.confirm} onCancel={clean.close} />
       <ConfirmDialog open={ask !== null} title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "OK"} destructive busy={busy} onCancel={() => setAsk(null)} onConfirm={confirmAsk} />

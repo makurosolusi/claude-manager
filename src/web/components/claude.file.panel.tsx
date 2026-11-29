@@ -27,7 +27,7 @@ export function FileBody({ file, canEdit, busy, draft: seed, kept = false, onDra
             aria-label="File text" value={draft} spellCheck={false} disabled={busy} onChange={(e) => { setDraft(e.target.value); onDraft?.(e.target.value); }}
             className="min-h-64 w-full rounded-md border border-input bg-background p-2 font-mono text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
           />
-          <Button size="sm" disabled={busy || draft === file.text} onClick={() => onSave(draft)} className={TAP}>{busy ? "Saving…" : "Save"}</Button>
+          <Button size="sm" disabled={busy || draft === file.text} onClick={() => onSave(draft)} className={TAP}>{busy ? "Saving…" : "Save file"}</Button>
         </>
       ) : (
         <pre className="max-h-[32rem] overflow-auto rounded-sm bg-muted p-2 text-xs break-words whitespace-pre-wrap">{file.text}</pre>

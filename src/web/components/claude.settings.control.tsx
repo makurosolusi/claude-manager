@@ -34,7 +34,7 @@ export function Control({ k, kind, view, busy, onSave }: { k: EffectiveKey; kind
         aria-label={k.key} value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} className="h-11 w-40 sm:h-8"
         {...(num ? { type: "number", min: kind.min, max: kind.max } : kind.type === "string" ? { maxLength: kind.max } : {})}
       />
-      <Button type="submit" size="xs" variant="outline" disabled={busy} className={TAP}>Save</Button>
+      <Button type="submit" size="xs" variant="outline" disabled={busy} className={TAP}>Save setting</Button>
     </form>
   );
 }

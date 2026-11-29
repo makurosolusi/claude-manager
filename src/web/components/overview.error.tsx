@@ -8,7 +8,7 @@ export function OverviewError({ message, onRetry }: { message: string; onRetry: 
       <TriangleAlert aria-hidden className="size-4 text-destructive" />
       <span className="font-medium text-foreground">Couldn't load overview.</span>
       <span className="min-w-0 break-words text-muted-foreground">{message}</span>
-      <Button size="xs" variant="outline" onClick={onRetry}>Retry</Button>
+      <Button size="xs" variant="outline" onClick={onRetry} className="max-sm:min-h-11">Try again</Button>
     </div>
   );
 }
