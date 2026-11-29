@@ -1,11 +1,15 @@
 import { Cpu, Gauge, Shuffle } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { offModels, offModelText, modelLabel, rateChip } from "@/lib/budget.model.ts";
 import type { ChatState } from "@/lib/managers.model.ts";
 
 /** The manager's chosen model ("Opus", "Role default"); the picker in the session menu changes it. */
-export const ModelChip = ({ model }: { model: string | undefined }) => <ToneBadge icon={Cpu}>{modelLabel(model)}</ToneBadge>;
+export function ModelChip({ model }: { model: string | undefined }) {
+  if (model) return <ToneBadge icon={Cpu}>{modelLabel(model)}</ToneBadge>;
+  return <Tooltip content="Uses the model set for this role on the Roles page." focusable><ToneBadge icon={Cpu}>Model: role default</ToneBadge></Tooltip>;
+}
 
 /** The chips under the session title: model, "ran on Sonnet · $0.08" when the last turn used another model, and the account rate limit. */
 export function UsageChips({ manager, chat }: { manager: Pick<ManagerRecord, "model" | "agent">; chat?: Pick<ChatState, "lastModels" | "rateLimit"> }) {

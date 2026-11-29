@@ -14,7 +14,7 @@ import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 
 // test-only fixtures
 const outside = (over: Partial<OutsideSession> = {}): OutsideSession => ({
-  sessionId: "s1", title: "Fix tests", cwd: "/Users/me/acme/web", source: "live", alive: false, status: "idle", agentId: null, lastTs: null, continueOptions: ["resume", "fork"], ...over,
+  sessionId: "s1", title: "Fix tests", cwd: "/Users/me/acme/web", source: "live", alive: false, status: "idle", agentId: null, lastTs: null, continueOptions: ["resume", "fork"], mainAgent: null, kind: "session", workers: 0, ...over,
 });
 const api409 = (msg: string) => new ManagersApiError("POST", "/api/managers/continue", 409, msg);
 const noop = () => {};
@@ -51,7 +51,7 @@ describe("continue here", () => {
     expect(await runContinue(outside(), {}, deps)).toEqual({ ok: true, id: "new1" });
     await runContinue(outside({ continueOptions: ["fork"] }), {}, deps);
     expect(calls).toEqual([["s1", "resume", "/Users/me/acme/web"], ["s1", "fork", "/Users/me/acme/web"]]);
-    expect(renderToStaticMarkup(createElement(OtherSessions, { others: [outside(), outside({ sessionId: "s2", continueOptions: ["fork"] })], canWrite: true, busyId: null, fail: null, onContinue: noop }))).toContain("Fork here");
+    expect(renderToStaticMarkup(createElement(OtherSessions, { others: [outside(), outside({ sessionId: "s2", continueOptions: ["fork"] })], canWrite: true, busyId: null, fail: null, onContinue: noop }))).toContain("Copy to a new manager");
   });
 
   test("a 409 use Fork shows the message next to Fork here, which forks", async () => {
@@ -62,7 +62,7 @@ describe("continue here", () => {
     expect(r.fail.fork).toBe(true);
     const html = renderToStaticMarkup(createElement(FailurePanel, { fail: r.fail, busy: false, onSuspend: noop, onFork: noop }));
     expect(html).toContain("use Fork");
-    expect(html).toContain("Fork here");
+    expect(html).toContain("Copy to a new manager");
     expect(await runContinue(outside(), { forceFork: true }, deps)).toEqual({ ok: true, id: "n" });
     expect(calls).toEqual(["resume", "fork"]);
     expect(failureOf(api409("alive")).fork).toBe(false);
@@ -93,7 +93,7 @@ describe("system rows", () => {
       manager: { id: "m", cwd: "/a/b", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null, createdAt: "t", lastEventAt: null, pid: 1, exit: null, restarts: [] },
       view, health: [], approvals: [], requests: [], deviceNames: {}, readOnly: false, reconnecting: false, pending: [],
       earlier: { items: [], before: undefined, loading: false, error: null }, busy: null, error: null,
-      actions: { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop, mode: noop },
+      actions: { send: noop, dismissPending: noop, interrupt: noop, stop: noop, pin: noop, rename: noop, forget: noop, recover: noop, continueFrom: noop, loadEarlier: noop, checkpoint: noop, mode: noop },
     }));
     expect(html).toContain("Restored from the vault");
     expect(html).toContain("text-center");

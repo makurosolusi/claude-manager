@@ -6,7 +6,8 @@ export const CLI_HINT = "claude-manager run";
 
 export function ListSkeleton() {
   return (
-    <div role="status" aria-label="Loading managers" className="flex flex-col gap-2">
+    <div role="status" className="flex flex-col gap-2">
+      <span className="sr-only">Loading managers…</span>
       {[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-lg border bg-muted/40" />)}
     </div>
   );
@@ -38,7 +39,7 @@ export function EmptyManagers({ canWrite, onNew }: { canWrite: boolean; onNew: (
   return (
     <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
       <Bot aria-hidden className="size-5" />
-      <p>No managers yet. Start one and pick it up from any device.</p>
+      <p>No managers yet. Start one to plan work and hand it to workers.</p>
       {canWrite && <Button onClick={onNew} className="min-h-11 sm:min-h-0">New manager</Button>}
     </div>
   );

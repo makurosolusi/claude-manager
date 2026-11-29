@@ -35,7 +35,7 @@ describe("host auto-start gating", () => {
     const live = { data: undefined, error: down, loading: false, connected: true, summaries: {}, health: {}, reload: noop };
     const props: ManagersViewState = {
       live, approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
-      onStartHost: noop, onNew: noop, onDevices: noop, onContinue: noop, onAnswered: noop,
+      onStartHost: noop, onNew: noop, onContinue: noop, onAnswered: noop,
     };
     const idle = renderToStaticMarkup(createElement(ManagersView, { ...props, idle: true }));
     expect(idle).toContain("No managers yet");

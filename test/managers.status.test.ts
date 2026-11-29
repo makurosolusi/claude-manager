@@ -1,0 +1,148 @@
+import { describe, expect, test } from "bun:test";
+import type { ExitReason, ManagerStatus } from "../src/host/host.types.ts";
+import { actionsFor, stopNeedsConfirm } from "../src/web/lib/managers.actions.ts";
+import { attentionItems, terminalManagers } from "../src/web/lib/managers.attention.ts";
+import { reasonOf } from "../src/web/lib/managers.reason.ts";
+import { managerStatus, terminalStatus, workersLine } from "../src/web/lib/managers.status.ts";
+
+// test-only fixtures: a fixed clock and minimal records.
+const NOW = Date.parse("2026-11-30T12:00:00.000Z");
+const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
+type Src = Parameters<typeof managerStatus>[0];
+const src = (status: ManagerStatus, over: Partial<Src> = {}): Src => ({ status, exit: null, lastEventAt: ago(5), createdAt: ago(60), ...over });
+const exit = (reason: ExitReason, over: { detail?: string; at?: string } = {}) => ({ code: 1, signal: null, at: ago(0), reason, ...over });
+
+describe("status vocabulary", () => {
+  test("starting and working are info with no reason", () => {
+    expect(managerStatus(src("starting"), NOW)).toEqual({ key: "starting", label: "Starting", tone: "info" });
+    expect(managerStatus(src("working"), NOW)).toEqual({ key: "working", label: "Working", tone: "info" });
+  });
+  test("needs you waits for an answer", () => {
+    expect(managerStatus(src("needs_you"), NOW)).toEqual({ key: "needs_you", label: "Needs you", tone: "warning", reason: "Waiting for an answer" });
+  });
+  test("waiting reads as Idle and ready", () => {
+    expect(managerStatus(src("waiting"), NOW)).toEqual({ key: "idle", label: "Idle", tone: "success", reason: "Ready for your next message" });
+  });
+  test("stuck says for how long", () => {
+    expect(managerStatus(src("stuck", { lastEventAt: ago(12) }), NOW)).toMatchObject({ label: "Stuck", tone: "warning", reason: "No progress for 12 min" });
+  });
+  test("reaped is Sleeping and a message wakes it", () => {
+    const s = managerStatus(src("suspended", { lastEventAt: ago(40), exit: exit("reaped", { at: ago(10) }) }), NOW);
+    expect(s).toMatchObject({ key: "sleeping", label: "Sleeping", tone: "neutral", reason: "Stopped after 30 min idle. A message wakes it." });
+  });
+  test("owner and host restart are Stopped with their reason", () => {
+    expect(managerStatus(src("suspended", { exit: exit("owner") }), NOW)).toMatchObject({ label: "Stopped", tone: "neutral", reason: "Stopped by you" });
+    expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: "Host restarted" });
+  });
+  test("budget is Paused", () => {
+    expect(managerStatus(src("suspended", { exit: exit("budget") }), NOW)).toMatchObject({ label: "Paused", tone: "warning", reason: "Daily budget reached" });
+  });
+  test("a crash shows its detail and the resume countdown", () => {
+    const s = managerStatus(src("exited", { exit: exit("crash", { detail: "exit code 1" }), resumeAt: new Date(NOW + 45_000).toISOString() }), NOW);
+    expect(s).toMatchObject({ key: "crashed", label: "Crashed", tone: "danger", reason: "exit code 1 · resuming in 45s" });
+  });
+  test("a crash loop is its own label", () => {
+    expect(managerStatus(src("exited", { exit: exit("crash-loop", { detail: "3 crashes in 10 min" }) }), NOW)).toMatchObject({ key: "crash-loop", label: "Crash loop", tone: "danger", reason: "3 crashes in 10 min" });
+  });
+  test("a missing transcript is a crash that says so", () => {
+    expect(managerStatus(src("exited", { exit: exit("missing-transcript") }), NOW)).toMatchObject({ label: "Crashed", reason: "Transcript missing" });
+  });
+  test("any other exit is Ended with its reason", () => {
+    expect(managerStatus(src("exited", { exit: exit("owner") }), NOW)).toMatchObject({ key: "ended", label: "Ended", tone: "neutral", reason: "Stopped by you" });
+    expect(managerStatus(src("exited"), NOW)).toEqual({ key: "ended", label: "Ended", tone: "neutral" });
+  });
+  test("a missing folder wins over every state", () => {
+    expect(managerStatus(src("working", { cwdMissing: true }), NOW)).toEqual({ key: "folder-missing", label: "Folder missing", tone: "danger", reason: "Its folder no longer exists. Forget it." });
+  });
+});
+
+describe("reason line", () => {
+  const warn = { code: "x", severity: "warn" as const, message: "Transcript will be deleted soon", primaryAction: { label: "Restore", verb: "recover", args: { how: "vault" } } };
+  const idle = managerStatus(src("waiting"), NOW);
+  test("a health warning replaces a calm reason and brings its action", () => {
+    expect(reasonOf(idle, warn)).toMatchObject({ text: "Transcript will be deleted soon", tone: "warning", action: { label: "Restore", verb: "recover" } });
+    expect(reasonOf(idle, { ...warn, severity: "error" })?.tone).toBe("danger");
+  });
+  test("a failed state keeps speaking first", () => {
+    expect(reasonOf(managerStatus(src("exited", { exit: exit("crash", { detail: "boom" }) }), NOW), warn)).toMatchObject({ text: "boom", tone: "danger" });
+  });
+  test("doing the work itself is an amber reason with its tooltip", () => {
+    const r = reasonOf(idle, undefined, { edit: 20, shell: 5, read: 3, other: 0, dispatch: 1 });
+    expect(r).toMatchObject({ text: "Doing the work itself", tone: "warning" });
+    expect(r?.tip).toContain("delegate");
+    expect(reasonOf(idle, undefined, { edit: 20, shell: 5, read: 3, other: 0, dispatch: 9 })?.text).toBe("Ready for your next message");
+  });
+  test("a sleeping row shows its reason in muted text", () => {
+    expect(reasonOf(managerStatus(src("suspended", { exit: exit("owner") }), NOW))?.tone).toBe("muted");
+  });
+});
+
+describe("actions per state", () => {
+  const m = (over: Partial<Parameters<typeof actionsFor>[0]> = {}) => ({ pinned: false, exit: null, ...over });
+  const st = (status: ManagerStatus, e: Src["exit"] = null, over: Partial<Src> = {}) => managerStatus(src(status, { exit: e, ...over }), NOW);
+  test("working, needs you and stuck: Open, then Stop, Rename, Make default, Model, Forget apart", () => {
+    for (const s of ["working", "needs_you", "stuck"] as const) {
+      expect(actionsFor(m(), st(s))).toEqual({ primary: "open", others: ["stop", "rename", "default", "model"], danger: ["forget"] });
+    }
+  });
+  test("idle adds Switch mode", () => {
+    expect(actionsFor(m(), st("waiting"))).toEqual({ primary: "open", others: ["stop", "rename", "default", "model", "mode"], danger: ["forget"] });
+  });
+  test("a pinned manager offers Remove default instead", () => {
+    expect(actionsFor(m({ pinned: true }), st("waiting")).others).toContain("undefault");
+  });
+  test("sleeping, stopped and paused: Resume leads", () => {
+    for (const e of [exit("reaped"), exit("owner"), exit("budget")]) {
+      expect(actionsFor(m(), st("suspended", e))).toEqual({ primary: "resume", others: ["open", "rename", "default", "model", "mode"], danger: ["forget"] });
+    }
+  });
+  test("crashed: Resume, or Restore from backup when the transcript is missing", () => {
+    expect(actionsFor(m(), st("exited", exit("crash")))).toEqual({ primary: "resume", others: ["fresh", "open"], danger: ["forget"] });
+    const gone = exit("missing-transcript");
+    expect(actionsFor(m({ exit: gone }), st("exited", gone)).primary).toBe("restore");
+  });
+  test("ended: Resume, Open, Forget", () => {
+    expect(actionsFor(m(), st("exited", exit("owner")))).toEqual({ primary: "resume", others: ["open"], danger: ["forget"] });
+  });
+  test("folder missing: only Forget", () => {
+    expect(actionsFor(m(), st("working", null, { cwdMissing: true }))).toEqual({ primary: "forget", others: [], danger: [] });
+  });
+  test("stop asks only mid-turn or with running workers", () => {
+    expect(stopNeedsConfirm({ status: "working" }, 0)).toBe(true);
+    expect(stopNeedsConfirm({ status: "waiting" }, 2)).toBe(true);
+    expect(stopNeedsConfirm({ status: "waiting" }, 0)).toBe(false);
+  });
+});
+
+describe("workers, terminal and attention", () => {
+  test("workers line", () => {
+    expect(workersLine(3, 1)).toBe("3 running · 1 stalled");
+    expect(workersLine(0)).toBe("None running");
+    expect(workersLine(undefined)).toBe("—");
+    expect(workersLine(0, 2)).toBe("2 stalled");
+  });
+  test("terminal status vocabulary", () => {
+    expect(["busy", "waiting", "idle", "unknown"].map((s) => terminalStatus({ status: s as never }).label)).toEqual(["Working", "Waiting for you", "Idle", "Unknown"]);
+  });
+
+  const other = (id: string, kind: "manager" | "session", stalledWorkers = 0) => ({ sessionId: id, title: null, cwd: "/x/p", source: "live", alive: true, status: "busy", agentId: null, lastTs: null, continueOptions: ["fork"], mainAgent: null, kind, workers: 0, stalledWorkers }) as never;
+  const rec = (id: string, status: ManagerStatus, e: Src["exit"] = null) => ({ id, cwd: `/x/${id}`, status, exit: e, lastEventAt: ago(1), createdAt: ago(9), pinned: false }) as never;
+  test("only manager sessions count as terminal managers, once", () => {
+    const rows = terminalManagers([other("a", "manager"), other("b", "session"), other("c", "manager")], [rec("c", "working")]);
+    expect(rows.map((o) => o.sessionId)).toEqual(["a"]);
+  });
+  test("nothing pending is an empty list", () => {
+    expect(attentionItems([], [], [rec("a", "waiting")], [], NOW)).toEqual([]);
+  });
+  test("a host manager's stalled workers join the count and link to that manager", () => {
+    const items = attentionItems([], [], [{ ...(rec("h", "working") as object), stalledWorkers: 2 } as never], [other("t", "manager", 1)], NOW);
+    expect(items.map((i) => i.text)).toEqual(["3 stalled workers"]);
+    expect(attentionItems([], [], [{ ...(rec("h", "working") as object), stalledWorkers: 2 } as never], [], NOW)[0]!.href).toBe("#/managers/h");
+  });
+  test("stalled workers and crashes are counted and linked", () => {
+    const items = attentionItems([], [], [rec("a", "exited", exit("crash"))], [other("t", "manager", 3), other("p", "session", 5)], NOW);
+    expect(items.map((i) => i.text)).toEqual(["3 stalled workers", "1 crashed"]);
+    expect(items[0]!.href).toBe("#/sessions/t");
+    expect(items[1]!.href).toBe("#/managers/a");
+  });
+});

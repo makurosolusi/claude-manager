@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { DevicesDialog } from "@/components/devices.dialog.tsx";
 import { NewManagerDialog } from "@/components/managers.new.dialog.tsx";
 import { ManagersView } from "@/components/managers.view.tsx";
 import { ViewSwitch } from "@/components/managers.switch.tsx";
@@ -15,13 +14,13 @@ import { refreshInbox, useDeviceNames, useInbox, useManagersSocket } from "@/lib
 
 const open = (id: string) => { location.hash = hashHref(`/managers/${encodeURIComponent(id)}`); };
 
-/** `#/managers`: the managers on this machine, live. Writes (start, continue, devices) need an editable dashboard. */
+/** `#/managers`: the managers on this machine, live. Writes (start, continue, row actions) need an editable dashboard. */
 export function ManagersPage({ since, range }: PageProps) {
   const live = useManagersLive(useManagersSocket());
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const write = useWriteStatus();
-  const [dialog, setDialog] = useState<"new" | "devices" | null>(null);
+  const [dialog, setDialog] = useState<"new" | null>(null);
   const [hostBusy, setHostBusy] = useState(false);
   const cont = useContinue();
   const budget = useBudgetCtl();
@@ -77,14 +76,12 @@ export function ManagersPage({ since, range }: PageProps) {
         onStartHost={() => void onStartHost()}
         idle={managerCount === 0}
         onNew={() => afterHost(() => setDialog("new"))}
-        onDevices={() => setDialog("devices")}
         onContinue={(o, opts) => afterHost(() => void cont.run(o, opts))}
         onAnswered={refreshInbox}
         onDismiss={onDismiss}
         budget={budget}
       />
       <NewManagerDialog open={dialog === "new" && canWrite} onClose={() => setDialog(null)} managers={live.data?.managers ?? []} since={since} range={range} onStarted={(m) => open(m.id)} />
-      <DevicesDialog open={dialog === "devices"} onClose={() => setDialog(null)} canWrite={canWrite} />
     </div>
   );
 }

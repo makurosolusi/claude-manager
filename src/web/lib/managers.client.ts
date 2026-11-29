@@ -73,6 +73,8 @@ export const interrupt = (id: string) => call<{ accepted: true }>("POST", `${BAS
 export const stop = (id: string) => call("POST", `${BASE}/${enc(id)}/stop`, {});
 export const pin = (id: string, on: boolean) => call("POST", `${BASE}/${enc(id)}/pin`, { on });
 export const recover = (id: string, how: RecoverHow, note?: boolean) => call("POST", `${BASE}/${enc(id)}/recover`, { how, ...(note === undefined ? {} : { note }) });
+/** Sets (null clears) the manager's display name; the record comes back. */
+export const rename = (id: string, name: string | null) => call<ManagerRecord>("POST", `${BASE}/${enc(id)}/rename`, { name });
 export const forget = (id: string) => call<{ forgotten: true }>("DELETE", `${BASE}/${enc(id)}`);
 /** One page of the saved conversation; pass the previous page's `before` for older messages. */
 export const fetchTranscript = (id: string, before?: number | null, limit?: number) =>

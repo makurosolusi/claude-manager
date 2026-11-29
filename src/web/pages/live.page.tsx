@@ -6,6 +6,7 @@ import { FAMILIES, SESSION_STATUSES, SESSION_STATUS_MIN } from "../../server/das
 import { ClientTable, type ClientGrouping } from "@/components/client.table.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { LIVE_HIDEABLE, liveColumns } from "@/components/live.columns.tsx";
+import { LiveOutside } from "@/components/live.outside.tsx";
 import { ViewSwitch } from "@/components/managers.switch.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useApi } from "@/lib/api.client.ts";
@@ -82,6 +83,7 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
         error={error && new Error(`Couldn't load live sessions. ${error.message}`)}
         onRetry={() => setRetry((x) => x + 1)}
       />
+      <LiveOutside tick={dataVersion + retry} />
     </div>
   );
 }

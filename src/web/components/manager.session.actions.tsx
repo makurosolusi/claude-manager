@@ -3,7 +3,7 @@ import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
 import { continueAs, type ContinueMode } from "@/lib/health.action.ts";
-import { fetchTranscript, interrupt, ManagersApiError, pin, recover, sendMessage, stop } from "@/lib/managers.client.ts";
+import { fetchTranscript, forget, interrupt, ManagersApiError, pin, recover, rename, sendMessage, stop } from "@/lib/managers.client.ts";
 import { setMode, type Mode } from "@/lib/managers.term.ts";
 
 /** A message sent from this tab, shown with "sending…" until the host replays it (same uuid) to every client. */
@@ -28,6 +28,10 @@ export interface SessionActions {
   interrupt: () => void;
   stop: () => void;
   pin: (on: boolean) => void;
+  /** Sets (null clears) the display name. */
+  rename: (name: string | null) => void;
+  /** Removes the manager from the list, then goes back to the Managers page. */
+  forget: () => void;
   recover: (how: RecoverHow, note?: boolean) => void;
   continueFrom: (sessionId: string, mode: ContinueMode) => void;
   loadEarlier: () => void;
@@ -106,6 +110,8 @@ export function useSessionActions(id: string) {
     interrupt: () => void run("interrupt", () => interrupt(id)),
     stop: () => void run("stop", () => stop(id)),
     pin: (on) => void run("pin", () => pin(id, on)),
+    rename: (name) => void run("rename", () => rename(id, name)),
+    forget: () => void run("forget", () => forget(id), () => { location.hash = "#/managers"; }),
     recover: (how, note) =>
       void run("recover", () => recover(id, how, note), (r) => {
         // `new` starts a different session: follow it.

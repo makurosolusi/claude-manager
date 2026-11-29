@@ -12,6 +12,7 @@ export const brainKeyOf = (m: object): string | undefined => {
 /** Props shared by the workers rail and the mobile sheet: the worker list, its refetch hook and the brain panel's inputs. */
 export function railProps(m: ManagerRecord, view: ChatView, o: { readOnly: boolean; busy: string | null; onWorkers?: (list: WorkerView[]) => void }, a: SessionActions) {
   return {
+    manager: { id: m.id, agent: m.agent },
     workers: view.workers,
     workerViews: view.workerViews,
     onWorkers: o.onWorkers,

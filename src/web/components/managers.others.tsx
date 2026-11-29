@@ -1,44 +1,59 @@
+import { AlertTriangle } from "lucide-react";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { FailurePanel, type Failure } from "@/components/managers.failure.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
+import { SelfWorkMeter } from "@/components/selfwork.meter.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
-import { fmtProject } from "@/lib/format.ts";
+import { fmtProject, plural } from "@/lib/format.ts";
 import { continueOf, outsideWhere } from "@/lib/managers.list.ts";
+import type { SelfWork } from "@/lib/selfwork.ts";
+
+/** The server adds `stalledWorkers` to each other-session row (from its workers' heartbeats). */
+export type OtherRow = OutsideSession & { stalledWorkers?: number };
 
 interface Props {
-  others: readonly OutsideSession[];
+  others: readonly OtherRow[];
+  /** Own-work counts per session id, when loaded. */
+  work?: Record<string, SelfWork>;
   /** Read-only dashboards get no buttons. */
   canWrite: boolean;
   busyId: string | null;
-  /** The last failed continue and the session it was for; a 409 offers Fork here or Suspend inline. */
+  /** The last failed continue and the session it was for; a 409 offers Copy to a new manager or Suspend inline. */
   fail: (Failure & { sessionId: string }) | null;
   onContinue: (o: OutsideSession, opts?: ContinueOpts) => void;
 }
 
-/** Sessions this host does not own; "Continue here" resumes only when allowed, otherwise "Fork here". */
-export function OtherSessions({ others, canWrite, busyId, fail, onContinue }: Props) {
+/** Plain sessions this host does not own: "Continue in dashboard" when allowed, otherwise "Copy to a new manager"; the help text is always visible. */
+export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue }: Props) {
   if (others.length === 0) return null;
   const failed = fail ? others.find((o) => o.sessionId === fail.sessionId) : undefined;
   return (
     <section aria-labelledby="others-h" className="flex flex-col gap-2">
-      <h2 id="others-h" className="text-sm font-semibold">Other live sessions</h2>
+      <h2 id="others-h" className="text-sm font-semibold">Sessions outside the dashboard</h2>
       {fail && <FailurePanel fail={fail} busy={busyId !== null} onSuspend={(id) => failed && onContinue(failed, { suspend: id })} onFork={failed && (() => onContinue(failed, { forceFork: true }))} />}
       <ul className="divide-y rounded-lg border">
-        {others.map((o) => (
-          <li key={o.sessionId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3">
-            <span className="flex min-w-0 flex-col">
-              <span className="truncate text-sm font-medium">{o.title ?? fmtProject(o.cwd)}</span>
-              <span className="truncate font-mono text-xs text-muted-foreground">{fmtProject(o.cwd)}</span>
-              <span className="text-xs text-muted-foreground">{outsideWhere(o)} · <RelativeTime iso={o.lastTs} /></span>
-            </span>
-            {canWrite && (
-              <Button size="sm" variant="outline" disabled={busyId === o.sessionId} onClick={() => onContinue(o)} className="min-h-11 w-full sm:min-h-0 sm:w-auto">
-                {busyId === o.sessionId ? "Working…" : continueOf(o).label}
-              </Button>
-            )}
-          </li>
-        ))}
+        {others.map((o) => {
+          const act = continueOf(o);
+          return (
+            <li key={o.sessionId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3">
+              <span className="flex min-w-0 flex-col">
+                <span className="truncate text-sm font-medium">{o.title ?? fmtProject(o.cwd)}</span>
+                <span className="truncate font-mono text-xs text-muted-foreground">{fmtProject(o.cwd)}</span>
+                <span className="text-xs text-muted-foreground">{outsideWhere(o)} · <RelativeTime iso={o.lastTs} /></span>
+                {work?.[o.sessionId] && <SelfWorkMeter work={work[o.sessionId]} />}
+                {!!o.stalledWorkers && <span><ToneBadge tone="warning" icon={AlertTriangle}>{plural(o.stalledWorkers, "worker")} stalled</ToneBadge></span>}
+                {canWrite && <span className="mt-1 max-w-prose text-xs text-muted-foreground">{act.help}</span>}
+              </span>
+              {canWrite && (
+                <Button size="sm" variant="outline" disabled={busyId === o.sessionId} onClick={() => onContinue(o)} className="min-h-11 w-full sm:min-h-0 sm:w-auto">
+                  {busyId === o.sessionId ? "Working…" : act.label}
+                </Button>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

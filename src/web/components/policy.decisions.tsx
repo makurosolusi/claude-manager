@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -38,7 +39,7 @@ export function DecisionsTable({ items }: { items: DecisionRecord[] }) {
               <TableCell><RelativeTime iso={r.at} /></TableCell>
               <TableCell title={r.project} className="max-w-40 truncate">{fmtProject(r.project)}</TableCell>
               <TableCell className="whitespace-nowrap">{managerLabel(r)}</TableCell>
-              <TableCell>{r.worker}</TableCell>
+              <TableCell><span className="flex items-center gap-1.5"><AgentAvatar role={r.worker} size={20} decorative />{r.worker}</span></TableCell>
               <TableCell title={r.summary} className="max-w-60 truncate font-mono text-xs">{r.summary ?? "—"}</TableCell>
               <TableCell><ToneBadge tone={b.tone} icon={b.icon}>{b.label}</ToneBadge></TableCell>
               <TableCell className="min-w-60 whitespace-normal break-words text-sm">{r.reason}</TableCell>

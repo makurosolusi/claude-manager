@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, Bot, GitBranch } from "lucide-react";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -59,11 +60,12 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct }: RowProps) 
   return (
     <li className="flex min-w-0 flex-col gap-1 px-4 py-3">
       <span className="flex items-center gap-2 text-sm font-medium">
-        <Bot aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <AgentAvatar role={w.type} size={20} decorative />
         <span className="truncate">{w.type}</span>
         <span className="ml-auto flex shrink-0 gap-1">
           {w.unsafe && live && <ToneBadge tone="warning" icon={GitBranch}>in git op</ToneBadge>}
-          <ToneBadge tone={TONE[w.status]} icon={Bot}>{w.status === "stopping" ? "stopping…" : w.status}</ToneBadge>
+          {/* An ended worker (stopped, completed, failed) is history: plain text, no badge. */}
+          {live || w.status === "stopping" ? <ToneBadge tone={TONE[w.status]} icon={Bot}>{w.status === "stopping" ? "stopping…" : w.status}</ToneBadge> : <span className="text-xs font-normal text-muted-foreground">{w.status}</span>}
         </span>
       </span>
       {w.description && <span className="truncate text-xs text-muted-foreground">{w.description}</span>}
