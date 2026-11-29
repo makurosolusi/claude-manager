@@ -4,6 +4,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-11-29
+
+Managers now notice stalled workers, and you can see what each manager is doing itself.
+
+### Added
+
+- **Stalled-worker detection.** Hooks record a heartbeat per worker. A worker is stalled after 5 minutes of silence beyond its foreground Bash timeout. Host managers get an automatic note, and interactive managers are told to set a time cap on every brief and schedule a one-shot CronCreate check after a background dispatch. Workers are told never to wait more than 2 minutes on an external condition.
+- `claude-manager workers status [--session <id>] [--json]` (read-only) and the `mcp__cm__status` tool (workers, state, idle time, context %). The dashboard shows "Stalled · idle N min" and "Last activity" badges.
+- **Context nudge.** At 60%, 75% and 90% context the manager is told once per band to delegate more, write memory out and consider a fresh session.
+- **Self-work meter.** The Managers page shows "Own work: N edits · N shell · N reads · N dispatches" and a "Doing the work itself" badge when a manager does more than it delegates.
+- The sleep report (dashboard and `sleep report`) includes "N manager decisions while you slept".
+- Hook groups `hook subagent-beat` (SubagentStart) and `hook subagent-stop` (SubagentStop), installed automatically and removed on uninstall.
+
+### Changed
+
+- The Manager decisions project filter lists all projects. "What managers may grant" now shows Saved · Undo.
+- UX sweep across pages: buttons say what they do ("Delete agent", "Remove hook", "Empty trash"), errors offer "Try again", empty states suggest next steps, and touch targets are 44 px on phones.
+- Known limit: Claude Code's `asyncRewake` did not wake an idle main session in our test (2.1.332), so interactive managers rely on the CronCreate rule, `workers status` and the dashboard.
+
+### Fixed
+
+- A silently busy worker is no longer reaped by the host.
+- A worker that stops without a type is no longer shown as stalled.
+
 ## [2.0.1] - 2026-11-29
 
 ### Fixed
