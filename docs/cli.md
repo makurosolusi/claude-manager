@@ -8,6 +8,7 @@
 claude-manager install                        # writes to ~/.claude (user scope)
 claude-manager install --scope project        # writes to ./.claude instead
 claude-manager install --main-agent manager   # also make manager the main session agent
+claude-manager install --no-link              # do not put claude-manager on PATH (~/.local/bin); update takes it too
 claude-manager install --force                # back up and overwrite files not managed by claude-manager
 claude-manager roles                          # list roles with tier, model and tools
 claude-manager roles set architect fable      # pin a model to one role

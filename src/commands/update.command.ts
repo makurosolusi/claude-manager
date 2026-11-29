@@ -12,8 +12,8 @@ import { goLive } from "./install.command.ts";
 const FINISH_FLAG = "finish";
 
 /** Runs `<target> update --finish` and fails with its exit code. */
-async function finishIn(target: string): Promise<void> {
-  const proc = Bun.spawn([target, "update", `--${FINISH_FLAG}`], { stdin: "ignore", stdout: "inherit", stderr: "inherit", env: process.env });
+async function finishIn(target: string, noLink: boolean): Promise<void> {
+  const proc = Bun.spawn([target, "update", `--${FINISH_FLAG}`, ...(noLink ? ["--no-link"] : [])], { stdin: "ignore", stdout: "inherit", stderr: "inherit", env: process.env });
   const code = await proc.exited;
   if (code !== 0) throw new CliError(`the new binary is in place, but going live failed (exit ${code}). Fix: run "claude-manager install"`);
 }
@@ -21,20 +21,22 @@ async function finishIn(target: string): Promise<void> {
 export const updateCommand: Command = {
   name: "update",
   summary: "Update the claude-manager binary to the latest release",
-  usage: `Usage: claude-manager update [--check]
+  usage: `Usage: claude-manager update [--check] [--no-link]
 
 Downloads the latest GitHub release for this OS/arch, verifies its SHA256
 checksum, replaces the running binary in place (macOS and Linux), then has the
 new binary go live: promote it, recompile the policy snapshot and restart a
-running host. Refused while sleep mode is on.
+running host, and refresh the PATH link to the live binary. Refused while sleep mode is on.
 
 Options:
-  --check  Only report whether a newer release is available`,
+  --check    Only report whether a newer release is available
+  --no-link  Do not (re)link the binary on PATH to the live binary`,
   async run(args) {
-    const { values } = parseArgs({ args, options: { check: { type: "boolean", default: false }, [FINISH_FLAG]: { type: "boolean", default: false } } });
+    const { values } = parseArgs({ args, options: { check: { type: "boolean", default: false }, "no-link": { type: "boolean", default: false }, [FINISH_FLAG]: { type: "boolean", default: false } } });
     if (values[FINISH_FLAG]) {
-      const live = await goLive(realpathSync(process.execPath));
+      const live = await goLive(realpathSync(process.execPath), { link: !values["no-link"] });
       console.log(`live binary ${live.version}${live.hostPid === null ? "" : `; host restarted (pid ${live.hostPid})`}`);
+      for (const line of live.linkLines) console.log(line);
       return 0;
     }
     if (!values.check) {
@@ -61,7 +63,7 @@ Options:
     const target = realpathSync(process.execPath);
     await installRelease(tag, target, assetName());
     // This process still runs the old code: the new binary promotes itself, recompiles the snapshot and restarts the host.
-    await finishIn(target);
+    await finishIn(target, values["no-link"]);
     console.log(`updated ${current} -> ${latest}`);
     return 0;
   },

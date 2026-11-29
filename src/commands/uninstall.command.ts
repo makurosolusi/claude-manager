@@ -7,6 +7,7 @@ import { loadConfig } from "../config/config.store.ts";
 import { refreshPolicySnapshot } from "../install/install.service.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
+import { unlinkLive } from "../install/live.link.ts";
 import { uninstall } from "../install/uninstall.service.ts";
 import { removeServiceIfInstalled } from "../service/service.manager.ts";
 import type { Command } from "./command.types.ts";
@@ -45,7 +46,11 @@ Options:
     console.log(values["dry-run"] ? "Dry run, nothing written:" : `Uninstalled (${target.scope} scope):`);
     console.log(formatOps(ops));
     // The dashboard service runs the live binary of the user install; it goes once no install is left.
-    if (!values["dry-run"] && !Object.keys((await loadManifest()).installs).length && (await removeServiceIfInstalled())) console.log("Removed the dashboard service");
+    if (!values["dry-run"] && !Object.keys((await loadManifest()).installs).length) {
+      if (await removeServiceIfInstalled()) console.log("Removed the dashboard service");
+      // The PATH link goes with the last install; a file in that spot that is not our link is never touched.
+      if (unlinkLive()) console.log("Removed the claude-manager link from PATH");
+    }
     if (values["purge-data"] && !values["dry-run"]) {
       const remaining = Object.keys((await loadManifest()).installs);
       if (remaining.length) {

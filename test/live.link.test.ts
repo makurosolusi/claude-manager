@@ -1,0 +1,142 @@
+import { expect, test } from "bun:test";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { goLive } from "../src/commands/install.command.ts";
+import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
+import { isOurLink, linkDir, linkLive, unlinkLive } from "../src/install/live.link.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+
+/** A stand-in binary that answers like claude-manager: bare semver for --version, the banner line for --help. */
+function standIn(name: string, version = "1.2.3"): string {
+  const path = join(ctx.home, "build", name, "claude-manager");
+  mkdirSync(join(path, ".."), { recursive: true });
+  const body = `if (process.argv[2] === "--help") console.log("claude-manager ${version} — stand-in"); else console.log("${version}");`;
+  writeFileSync(path, `#!${process.execPath}\n${body}\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+/** Promotes a stand-in so the live binary exists, and returns a fresh link dir under the temp HOME. */
+async function setup(): Promise<string> {
+  await promoteBinary(standIn("dist"));
+  return join(ctx.home, "linkdir");
+}
+const target = (dir: string) => join(dir, "claude-manager");
+
+test("the link dir defaults to ~/.local/bin and follows CLAUDE_MANAGER_INSTALL_DIR", () => {
+  expect(linkDir()).toBe(join(ctx.home, ".local", "bin"));
+  process.env.CLAUDE_MANAGER_INSTALL_DIR = "/somewhere/else"; // test-only; useTempHome clears it
+  expect(linkDir()).toBe("/somewhere/else");
+});
+
+test("creates the missing dir (0755) and the link to the live binary, and is idempotent", async () => {
+  const dir = await setup();
+  const lines = await linkLive({ dir, pathEnv: dir });
+  expect(lines).toEqual([`Linked ${target(dir)} -> ${liveBinPath()}`]);
+  expect(statSync(dir).mode & 0o777).toBe(0o755);
+  expect(readlinkSync(target(dir))).toBe(liveBinPath());
+  expect(isOurLink(target(dir))).toBe(true);
+  expect(await linkLive({ dir, pathEnv: dir })).toEqual([]); // second run: nothing to do, nothing printed
+  expect(readlinkSync(target(dir))).toBe(liveBinPath());
+});
+
+test("prints one copyable PATH line when the dir is off PATH, and none when it is on it", async () => {
+  const dir = await setup();
+  const lines = await linkLive({ dir, pathEnv: "/usr/bin:/bin" });
+  expect(lines.at(-1)).toBe(`Add to your shell profile: export PATH="${dir}:$PATH"`);
+  expect(lines.filter((l) => l.startsWith("Add to"))).toHaveLength(1);
+  expect(await linkLive({ dir, pathEnv: `/usr/bin:${dir}` })).toEqual([]);
+});
+
+test("replaces an old claude-manager regular file (an install.sh copy) and says so", async () => {
+  const dir = await setup();
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(target(dir), readFileSync(standIn("old", "0.9.0")), { mode: 0o755 });
+  const lines = await linkLive({ dir, pathEnv: dir });
+  expect(lines).toEqual([`Replaced the claude-manager at ${target(dir)} with a link to ${liveBinPath()}`]);
+  expect(isOurLink(target(dir))).toBe(true);
+});
+
+test("replaces a symlink to another claude-manager build", async () => {
+  const dir = await setup();
+  mkdirSync(dir, { recursive: true });
+  symlinkSync(standIn("other", "0.8.0"), target(dir));
+  await linkLive({ dir, pathEnv: dir });
+  expect(readlinkSync(target(dir))).toBe(liveBinPath());
+});
+
+test("refuses a foreign file, a dangling link and a directory: untouched, with a warning naming the path", async () => {
+  const dir = await setup();
+  mkdirSync(dir, { recursive: true });
+  const foreign = "#!/bin/sh\necho not ours\n"; // test-only
+  writeFileSync(target(dir), foreign, { mode: 0o755 });
+  const [warn] = await linkLive({ dir, pathEnv: dir });
+  expect(warn).toContain(`Warning: ${target(dir)} exists and is not claude-manager`);
+  expect(readFileSync(target(dir), "utf8")).toBe(foreign);
+  expect(unlinkLive(target(dir))).toBe(false);
+
+  const dangling = join(ctx.home, "d2");
+  mkdirSync(dangling);
+  symlinkSync("/nonexistent/claude-manager", target(dangling));
+  expect((await linkLive({ dir: dangling, pathEnv: dangling }))[0]).toContain("Warning");
+  expect(readlinkSync(target(dangling))).toBe("/nonexistent/claude-manager");
+
+  const asDir = join(ctx.home, "d3");
+  mkdirSync(target(asDir), { recursive: true });
+  expect((await linkLive({ dir: asDir, pathEnv: asDir }))[0]).toContain("Warning");
+  expect(lstatSync(target(asDir)).isDirectory()).toBe(true);
+});
+
+test("a file that hangs on --help is not claude-manager (2 s probe timeout) and is left alone", async () => {
+  const dir = await setup();
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(target(dir), "#!/bin/sh\nsleep 30\n", { mode: 0o755 }); // test-only
+  const started = Date.now();
+  expect((await linkLive({ dir, pathEnv: dir }))[0]).toContain("Warning");
+  expect(Date.now() - started).toBeLessThan(10_000);
+  expect(lstatSync(target(dir)).isSymbolicLink()).toBe(false);
+}, 20_000);
+
+test("Windows (injected platform) skips with one line and creates nothing", async () => {
+  const dir = await setup();
+  const lines = await linkLive({ dir, platform: "win32" });
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain("Windows");
+  expect(existsSync(dir)).toBe(false);
+});
+
+test("unlink removes only a symlink to the live binary", async () => {
+  const dir = await setup();
+  await linkLive({ dir, pathEnv: dir });
+  expect(unlinkLive(target(dir))).toBe(true);
+  expect(existsSync(target(dir))).toBe(false);
+  expect(unlinkLive(target(dir))).toBe(false); // already gone
+  symlinkSync(standIn("other"), target(dir));
+  expect(unlinkLive(target(dir))).toBe(false); // a link to someone else's binary stays
+  expect(lstatSync(target(dir)).isSymbolicLink()).toBe(true);
+});
+
+test("goLive links by default (install and update share it), relinks a stale link, and link:false skips", async () => {
+  const dist = standIn("dist", "2.0.0");
+  const link = target(linkDir());
+  expect((await goLive(dist, { link: false })).linkLines).toEqual([]);
+  expect(existsSync(link)).toBe(false);
+
+  const first = await goLive(dist);
+  expect(first.linkLines[0]).toContain(`Linked ${link}`);
+  expect(isOurLink(link)).toBe(true);
+
+  // update: a new build goes live; the link keeps resolving to the (new) live binary and is not rewritten.
+  const next = await goLive(standIn("next", "2.0.1"));
+  expect(next.linkLines.filter((l) => l.startsWith("Linked") || l.startsWith("Replaced"))).toEqual([]);
+  expect(isOurLink(link)).toBe(true);
+  expect(Bun.spawnSync([link, "--version"]).stdout.toString().trim()).toBe("2.0.1");
+
+  // a stale link to another build: goLive restores ours
+  expect(unlinkLive(link)).toBe(true);
+  symlinkSync(standIn("stale", "1.0.0"), link);
+  expect((await goLive(standIn("again", "2.0.2"))).linkLines[0]).toContain(`Replaced the claude-manager at ${link}`);
+  expect(isOurLink(link)).toBe(true);
+});

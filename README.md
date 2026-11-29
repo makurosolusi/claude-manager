@@ -78,6 +78,8 @@ chmod +x claude-manager-darwin-arm64 && mv claude-manager-darwin-arm64 ~/.local/
 
 Hooks run a private copy at `~/.claude-manager/bin/claude-manager`, which only `install` and `update` replace, so a dev build cannot change the live hook. `doctor` warns when the hook points elsewhere.
 
+`claude-manager install` also links `~/.local/bin/claude-manager` to that copy, so it is on your `PATH` from any terminal. Pass `--no-link` to skip it.
+
 Verify the install:
 
 ```bash
