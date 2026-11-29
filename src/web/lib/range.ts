@@ -4,6 +4,8 @@ const HOUR_MS = 3_600_000;
 export const RANGES = { "24h": 24, "7d": 7 * 24, "30d": 30 * 24, "90d": 90 * 24, all: null } as const;
 export type Range = keyof typeof RANGES;
 export const DEFAULT_RANGE: Range = "30d";
+/** Page-header text for each range. */
+export const RANGE_LABEL: Record<Range, string> = { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", all: "All time" };
 
 /** Range from a URL param; missing or unknown values fall back to the default. */
 export const parseRange = (v: string | null | undefined): Range => (v && Object.hasOwn(RANGES, v) ? (v as Range) : DEFAULT_RANGE);

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { PageProps } from "@/lib/page.props.ts";
-import { OverviewError } from "@/components/overview.error.tsx";
+import { OverviewEmpty, OverviewFailed } from "@/components/overview.empty.tsx";
 import { ProcessesCard } from "@/components/overview.processes.tsx";
 import { PolicyBannerHost } from "@/components/policy.banner.tsx";
 import { ModelDot } from "@/components/model.badge.tsx";
@@ -76,18 +76,9 @@ export function OverviewPage({ since, range, dataVersion, tiers }: PageProps) {
   const rangeParam = range === DEFAULT_RANGE ? undefined : range;
   const header = <PageHeader icon={NAV_ICON.overview} title="Overview" description={range === "all" ? PERIOD_TEXT.all : `${PERIOD_TEXT[range]} · all projects`} />;
 
-  if (ov.error && !ov.data) {
-    return (
-      <>
-        {header}
-        <OverviewError message={ov.error.message} onRetry={onRetry} />
-      </>
-    );
-  }
+  if (ov.error && !ov.data) return <OverviewFailed header={header} message={ov.error.message} onRetry={onRetry} />;
   const d = ov.data;
-  if (d && d.total.requests === 0) {
-    return <>{header}<PolicyBannerHost tick={tick} /><p className="rounded-lg border bg-card p-12 text-center text-[13px] text-muted-foreground">No usage in this range. Try a wider range.</p></>;
-  }
+  if (d && d.total.requests === 0) return <OverviewEmpty header={header} tick={tick} />;
 
   const deltas = d ? overviewDeltas(d.total, d.prev) : null;
   const delta = (r: DeltaResult | undefined, unit: KpiDelta["unit"]): KpiDelta | undefined => (r ? { ...r, unit, periodLabel: range } : undefined);

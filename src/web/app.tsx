@@ -4,50 +4,18 @@ import { RangePicker } from "@/components/range.picker.tsx";
 import { SyncIndicator } from "@/components/sync.indicator.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
 import { cn } from "@/lib/cn.ts";
-import { NAV_ICON } from "@/lib/icon.map.ts";
 import { hashHref, useHashRoute, withParams } from "@/lib/hash.route.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
-import { DEFAULT_RANGE, parseRange, sinceFor, type Range } from "@/lib/range.ts";
+import { parseRange, sinceFor } from "@/lib/range.ts";
 import type { SyncMeta } from "../server/dashboard.types.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
-import { OverviewPage } from "@/pages/overview.page.tsx";
-import { ProjectsPage } from "@/pages/projects.page.tsx";
-import { SessionsPage } from "@/pages/sessions.page.tsx";
-import { SessionDetailPage } from "@/pages/session-detail.page.tsx";
-import { AgentsPage } from "@/pages/agents.page.tsx";
-import { AgentDetailPage } from "@/pages/agent-detail.page.tsx";
-import { RolesPage } from "@/pages/roles.page.tsx";
-import { LivePage } from "@/pages/live.page.tsx";
-import { PolicyPage } from "@/pages/policy.page.tsx";
-import { PolicyAuditPage } from "@/pages/policy-audit.page.tsx";
-import { NeedsYouPage } from "@/pages/managers.needs.page.tsx";
-import { NeedsBadge } from "@/components/needs.badge.tsx";
-
-import { BrainPage } from "@/pages/brain.page.tsx";
-import { BudgetPage } from "@/pages/budget.page.tsx";
-import { ClaudePage } from "@/pages/claude.page.tsx";
-import { MachinePage } from "@/pages/machine.page.tsx";
-import { ManagersPage } from "@/pages/managers.page.tsx";
-import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
+import { AppNav, rangeParam } from "./app.nav.tsx";
+import { renderPage } from "./app.routes.tsx";
 
 /** Shared by header, main and footer so their left/right edges line up exactly. */
 const CONTAINER = "mx-auto w-full max-w-[1280px] px-4 sm:px-6";
 /** The dashboard server only binds loopback (see dashboard.command.ts). */
 const LOCAL_NOTE = "Local only · 127.0.0.1";
-
-const NAV = [
-  { path: "/", label: "Overview", icon: NAV_ICON.overview, match: (p: string) => p === "/" },
-  { path: "/projects", label: "Projects", icon: NAV_ICON.projects, match: (p: string) => p.startsWith("/projects") },
-  { path: "/sessions", label: "Sessions", icon: NAV_ICON.sessions, match: (p: string) => p.startsWith("/sessions") },
-  { path: "/agents", label: "Agents", icon: NAV_ICON.agents, match: (p: string) => p.startsWith("/agents") || p.startsWith("/policy") },
-  { path: "/roles", label: "Roles", icon: NAV_ICON.roles, match: (p: string) => p.startsWith("/roles") },
-  { path: "/managers", label: "Managers", icon: NAV_ICON.managers, match: (p: string) => p.startsWith("/managers") || p.startsWith("/live"), badge: true },
-  { path: "/claude", label: "Claude", icon: NAV_ICON.claude, match: (p: string) => p.startsWith("/claude") },
-  { path: "/machine", label: "Machine", icon: NAV_ICON.machine, match: (p: string) => p.startsWith("/machine") },
-];
-
-/** URL value for a range; the default is omitted so clean URLs stay clean. */
-const rangeParam = (r: Range) => (r === DEFAULT_RANGE ? undefined : r);
 
 /** Sync status with its own 1s clock, so "Synced Ns ago" ticks between polls without re-rendering the whole shell. */
 function HeaderSync({ meta }: { meta: SyncMeta | undefined }) {
@@ -64,30 +32,9 @@ export function App() {
   const since = useMemo(() => sinceFor(range), [range, dataVersion]);
   const { tiers, roles } = meta ?? {};
   const sessionId = path.match(/^\/sessions\/(.+)$/)?.[1];
-  const agentName = path.match(/^\/agents\/(.+)$/)?.[1];
-  const brainKey = path.match(/^\/managers\/brain\/(.+)$/)?.[1];
-  const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
   const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/managers") || path.startsWith("/agents") || path.startsWith("/policy") || path.startsWith("/claude") || path.startsWith("/machine");
 
-  let page;
-  if (sessionId) page = <SessionDetailPage id={decodeURIComponent(sessionId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/projects") page = <ProjectsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/sessions") page = <SessionsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (agentName) page = <AgentDetailPage name={decodeURIComponent(agentName)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/agents") page = <AgentsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/policy") page = <PolicyPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/policy/audit") page = <PolicyAuditPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/managers/needs-you") page = <NeedsYouPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/managers/budget") page = <BudgetPage />;
-  else if (brainKey) page = <BrainPage key={brainKey} brainKey={decodeURIComponent(brainKey)} params={params} />;
-  else if (managerId) page = <ManagerSessionPage id={decodeURIComponent(managerId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/claude") page = <ClaudePage params={params} />;
-  else if (path === "/machine") page = <MachinePage />;
-  else if (path === "/") page = <OverviewPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else page = <p className="text-sm text-muted-foreground">Page not found.</p>;
+  const page = renderPage(route, { since, range, dataVersion, tiers, roles });
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -99,26 +46,7 @@ export function App() {
             <span aria-hidden className="size-2.5 rounded-[2px] bg-brand" />
             <span className="font-mono text-[13px] font-semibold">claude-manager</span>
           </a>
-          <nav aria-label="Main" className="order-5 -mx-4 grid basis-full grid-cols-4 sm:grid-cols-8 lg:order-2 lg:mx-0 lg:flex lg:min-w-0 lg:flex-1 lg:basis-0 lg:gap-0.5">
-            {NAV.map((n) => {
-              const active = n.match(path);
-              return (
-                <a
-                  key={n.path}
-                  href={hashHref(n.path, { range: rangeParam(range) })}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "relative flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring lg:inline-flex lg:min-h-0 lg:flex-row lg:gap-1.5 lg:rounded-md lg:px-1.5 lg:py-1 xl:px-2 lg:text-[13px] lg:whitespace-nowrap",
-                    active ? "text-foreground before:absolute before:inset-x-3 before:top-0 before:h-0.5 before:bg-foreground lg:bg-surface-hover lg:before:hidden" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <n.icon aria-hidden className="size-4 lg:hidden lg:size-3.5 xl:block" />
-                  {n.label}
-                  {"badge" in n && <NeedsBadge />}
-                </a>
-              );
-            })}
-          </nav>
+          <AppNav path={path} range={range} />
           <div className="order-2 ml-auto lg:order-3">
             <HeaderSync meta={withPollError(meta, error)} />
           </div>

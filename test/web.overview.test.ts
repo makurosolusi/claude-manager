@@ -100,7 +100,7 @@ test("pivotCostByDay: per-day family sums equal raw totals for every day", () =>
 
 test("OverviewPage: the empty-state branch still renders the policy/sleep banner host", async () => {
   // Source check: useApi hooks make the empty branch unreachable under SSR without a fetch mock.
-  const src = await Bun.file(new URL("../src/web/pages/overview.page.tsx", import.meta.url)).text();
+  const src = await Bun.file(new URL("../src/web/components/overview.empty.tsx", import.meta.url)).text();
   const empty = src.split("\n").find((l) => l.includes("No usage in this range"))!;
   expect(empty).toContain("<PolicyBannerHost");
 });
