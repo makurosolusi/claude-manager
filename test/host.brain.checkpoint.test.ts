@@ -119,3 +119,17 @@ describe("checkpoint triggers", () => {
     expect(logs.filter((l) => l.includes("rejected a line"))).toHaveLength(3);
   });
 });
+
+test("forget drops the manager's context fill and its coalescing stamps", async () => {
+  const { brain, recs, idle } = setup();
+  const m = rec();
+  recs.push(m);
+  brain.onEvent(turnEnd(m.id, 10));
+  expect(brain.healthFacts(m).contextPct).toBe(10);
+  expect(brain.checkpoint(m.id).queued).toBe(true);
+  expect(brain.checkpoint(m.id)).toEqual({ queued: false, reason: "coalesced" });
+  brain.forget(m.id);
+  expect(brain.healthFacts(m).contextPct).toBeNull();
+  expect(brain.checkpoint(m.id).queued).toBe(true); // the forgotten session's stamp is gone
+  await idle();
+});

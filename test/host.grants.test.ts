@@ -5,12 +5,12 @@ import { CliError } from "../src/cli.error.ts";
 import type { Config } from "../src/config/config.store.ts";
 import { renderAuditLine, type ApprovalAuditLine } from "../src/host/approvals.audit.ts";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
-import { GRANT_REASON_MAX, GRANTS_ACTIVE_MAX, GRANTS_PER_HOUR, HostGrants, POLICY_OFF } from "../src/host/host.grants.ts";
+import { GRANT_CAPS_MAX, GRANT_REASON_MAX, GRANTS_ACTIVE_MAX, GRANTS_PER_HOUR, HostGrants, POLICY_OFF } from "../src/host/host.grants.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { GRANTS_MAX_CHARS, grantsPath, GRANTS_VERSION } from "../src/policy/policy.grants.ts";
-import type { DelegationConfig } from "../src/policy/policy.types.ts";
+import type { Capability, DelegationConfig } from "../src/policy/policy.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -107,6 +107,14 @@ describe("grants.set", () => {
     }
   });
 
+  test(`at most ${GRANT_CAPS_MAX} caps per grant, enforced by the host (not only the MCP tool)`, async () => {
+    const s = setup();
+    const five: Capability[] = ["read", "edit", "test", "shell", "web"];
+    expect(await s.set({ caps: five }).catch((e: Error) => e.message)).toBe(`caps must list 1 to ${GRANT_CAPS_MAX} capabilities`);
+    expect(existsSync(grantsPath(M1))).toBe(false);
+    expect((await s.set({ caps: five.slice(0, GRANT_CAPS_MAX) })).grant.caps).toEqual(five.slice(0, GRANT_CAPS_MAX));
+  });
+
   test("TTL: capped by maxTtlMin, a default above it falls to it", async () => {
     const s = setup({ delegation: { maxTtlMin: 60 } });
     expect(await status(s.set({ ttlMin: 61 }))).toBe("invalid");
@@ -143,7 +151,7 @@ describe("grants.set", () => {
     // One escaped quote costs 2 characters, a control character 6: the reason limit counts them as stored.
     expect(await status(s.set({ reason: '"'.repeat(GRANT_REASON_MAX / 2 + 1) }))).toBe("invalid");
     expect(await status(s.set({ reason: `${"\u0001".repeat(51)}` }))).toBe("invalid");
-    const caps = ["read", "edit", "test", "shell", "web", "mcp", "git", "agents", "push"];
+    const caps = ["agents", "shell", "read", "edit"]; // the GRANT_CAPS_MAX longest names
     const reasons = ['"'.repeat(GRANT_REASON_MAX / 2), "\u0001".repeat(GRANT_REASON_MAX / 6), "r".repeat(GRANT_REASON_MAX)];
     for (let i = 0; i < GRANTS_ACTIVE_MAX; i++) {
       await s.set({ agentType: "t".repeat(40), agentId: `${i}`.padEnd(40, "a"), caps, by: `owner:${"d".repeat(64)}`, reason: reasons[i % 3] });

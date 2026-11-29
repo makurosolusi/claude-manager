@@ -156,6 +156,11 @@ export class ManagerRegistry extends RegistryWorkers {
     return { ...rec };
   }
 
+  /** Clears a pending automatic resume (`resumeAt`) without touching the child, e.g. when the budget skipped it. */
+  dropResume(id: string): void {
+    this.cancelResume(id);
+  }
+
   /** Interrupts the running turn; no-op without a child. */
   async interrupt(id: string): Promise<void> {
     this.get(id);

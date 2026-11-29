@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHUNK_BYTES, findTranscript, MAX_PAGE_LIMIT, readPage } from "../src/managers/transcript.read.ts";
+import { CHUNK_BYTES, findTranscript, lastLineEnd, MAX_PAGE_LIMIT, readPage } from "../src/managers/transcript.read.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ID = "4b0cf840-1111-4222-8333-444455556666"; // test-only synthetic session id
@@ -80,6 +80,43 @@ describe("readPage", () => {
     const path = writeTranscript([user(1), user(2)]);
     appendFileSync(path, user(3).slice(0, 20)); // no newline, cut mid-JSON
     expect(readPage(path, { showUserText: true }).items.map((i) => i.id)).toEqual(["u1", "u2"]);
+  });
+
+  test("a partial last line longer than several chunks, or a file with no newline at all, is found chunk by chunk", () => {
+    const path = writeTranscript([user(1), user(2)]);
+    const head = Bun.file(path).size;
+    appendFileSync(path, `{"type":"user","uuid":"u3","message":{"content":"${"z".repeat(CHUNK_BYTES * 3 + 17)}`);
+    const fd = openSync(path, "r");
+    try {
+      expect(lastLineEnd(fd, statSync(path).size)).toBe(head);
+      expect(lastLineEnd(fd, head)).toBe(head); // already at a line end
+      expect(lastLineEnd(fd, 5)).toBe(0); // no newline before offset 5
+    } finally {
+      closeSync(fd);
+    }
+    expect(readPage(path, { showUserText: true }).items.map((i) => i.id)).toEqual(["u1", "u2"]);
+    const none = writeTranscript([], "-tmp-none");
+    writeFileSync(none, "x".repeat(CHUNK_BYTES * 2));
+    expect(readPage(none, { showUserText: true })).toEqual({ items: [], before: null, skipped: 0 });
+  });
+
+  test("tool-result lines are skipped before JSON.parse; the key inside a message's text is not mistaken for one", () => {
+    const result = JSON.stringify({ type: "user", uuid: "r1", toolUseResult: { stdout: "x".repeat(1000) }, message: { content: "looks like text" } });
+    const quoted = user(2, 'he wrote "toolUseResult": in a prompt');
+    const path = writeTranscript([user(1), result, quoted]);
+    const parse = JSON.parse;
+    let parsed = 0;
+    JSON.parse = ((...a: Parameters<typeof JSON.parse>) => (parsed++, parse(...a))) as typeof JSON.parse;
+    let p: ReturnType<typeof readPage>;
+    try {
+      p = readPage(path, { showUserText: true });
+    } finally {
+      JSON.parse = parse;
+    }
+    expect(p.items.map((i) => i.id)).toEqual(["u1", "u2"]);
+    expect(p.items[1]!.text).toBe('he wrote "toolUseResult": in a prompt');
+    expect(p.skipped).toBe(1);
+    expect(parsed).toBe(2); // the tool result was never parsed
   });
 
   test("unknown entry types, meta, tool results, sidechains and bad JSON are skipped and counted", () => {

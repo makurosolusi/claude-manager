@@ -21,6 +21,8 @@ export interface ResumerDeps {
   pushHealth: (rec: ManagerRecord) => void;
   notify: (kind: NotifyKind, managerId: string) => void;
   log: (line: string) => void;
+  /** True while the budget pauses this manager: no automatic resume then (it would spend past the pause). */
+  paused?: (managerId: string) => boolean;
   now?: () => number;
   timers?: ResumeTimers;
 }
@@ -82,7 +84,7 @@ export class CrashResumer {
       restarts = h.restarts;
       if (h.loop) reason = "crash-loop";
       // A terminal child has no open calls to inspect, so it gets no automatic resume: the owner taps Resume.
-      else if (reason === "crash" && m.pinned && info.turnOpen && m.mode !== "terminal") delayMs = h.delayMs;
+      else if (reason === "crash" && m.pinned && info.turnOpen && m.mode !== "terminal" && !this.d.paused?.(m.id)) delayMs = h.delayMs;
       note = crashNote(info.ring, info.openCalls, new Date(now));
     }
     const idle = reason === "crash" && !info.turnOpen;
@@ -104,6 +106,13 @@ export class CrashResumer {
     const reg = this.d.registry;
     const rec = reg.list().find((m) => m.id === id);
     if (this.disposed || !rec || !rec.pinned || rec.pid !== null || rec.exit?.at !== exitAt) return;
+    // The budget paused it during the backoff: the owner resumes by hand once the budget allows. `resumeAt` goes too, or
+    // the health card keeps showing "resuming in 0 s".
+    if (this.d.paused?.(id)) {
+      this.d.log(`manager ${id}: automatic resume skipped, the budget is paused`);
+      reg.dropResume(id);
+      return this.pushCurrent(id);
+    }
     this.d.log(`manager ${id}: resuming automatically after a crash (${rec.restarts.length}/${this.d.settings.crashMaxResumes})`);
     void reg.sendNote(id, crypto.randomUUID())
       .catch((err: unknown) => this.d.log(`manager ${id}: automatic resume failed: ${msg(err)}`))

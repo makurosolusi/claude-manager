@@ -21,7 +21,7 @@ const home = useTempHome();
 
 interface Timer { fn: () => void; ms: number; live: boolean }
 
-function setup(o: { fixture?: string; settings?: Partial<ManagersSettings> } = {}) {
+function setup(o: { fixture?: string; settings?: Partial<ManagersSettings>; paused?: () => boolean } = {}) {
   const env: Record<string, string> = { PATH: process.env.PATH ?? "", FAKE_CLAUDE_FIXTURE: o.fixture ?? "crash" };
   const sent: string[] = [];
   const children: ChatProcess[] = [];
@@ -43,6 +43,7 @@ function setup(o: { fixture?: string; settings?: Partial<ManagersSettings> } = {
   regs.push(reg);
   const resumer = new CrashResumer({
     registry: reg, settings, pushHealth: (rec) => pushed.push(rec), notify: () => undefined, log: () => undefined,
+    ...(o.paused ? { paused: o.paused } : {}),
     timers: { set: (fn, ms) => (timers.push({ fn, ms, live: true }), timers.at(-1)), clear: (h) => void ((h as Timer).live = false) },
   });
   const until = async <T>(get: () => T | undefined | false, what: string, ms = 5000): Promise<T> => {
@@ -155,6 +156,42 @@ describe("automatic crash resume", () => {
     expect(s.rec(m.id)).toMatchObject({ status: "suspended", exit: { reason: "budget" } });
     expect(s.timers).toEqual([]);
     expect(s.rec(m.id).note).toBeUndefined();
+  }, 20_000);
+
+  test("budget paused: a crash schedules no resume, and a pause during the backoff skips the send", async () => {
+    let paused = true;
+    const s = setup({ paused: () => paused });
+    const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
+    await s.exits(1);
+    expect(s.rec(m.id)).toMatchObject({ exit: { reason: "crash" } });
+    expect(s.timers).toEqual([]);
+    expect(s.rec(m.id).resumeAt).toBeUndefined();
+
+    paused = false;
+    await s.reg.forget(m.id);
+    const b = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
+    await s.exits(2);
+    expect(s.live()).toHaveLength(1);
+    paused = true; // the budget paused while the backoff ran
+    s.fire();
+    await Bun.sleep(50);
+    expect(s.children).toHaveLength(2); // no respawn for the resume
+    expect(s.sent).toEqual(["write a long essay", "write a long essay"]);
+    expect(s.rec(b.id).pid).toBeNull();
+  }, 20_000);
+
+  test("a pause during the backoff clears resumeAt and pushes the record, so health no longer says resuming", async () => {
+    let paused = false;
+    const s = setup({ paused: () => paused });
+    const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
+    await s.exits(1);
+    expect(s.rec(m.id).resumeAt).toBeDefined();
+    paused = true;
+    const before = s.pushed.length;
+    s.fire();
+    expect(s.rec(m.id).resumeAt).toBeUndefined();
+    expect(s.pushed.length).toBe(before + 1);
+    expect(s.pushed.at(-1)!.resumeAt).toBeUndefined();
   }, 20_000);
 
   test("an open git push or an owner-only call is unsafe and not resumed", async () => {

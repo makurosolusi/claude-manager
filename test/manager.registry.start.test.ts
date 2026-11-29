@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
+import { vaultDir } from "../src/host/vault.ts";
 import { readOwned } from "../src/host/host.owned.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ExitInfo } from "../src/host/manager.registry.ts";
@@ -127,6 +129,30 @@ describe("stop and resume", () => {
     expect(s.reg.list()).toEqual([]);
     expect(readOwned()).toEqual({});
     expect(() => s.reg.status(m.id)).toThrow("not found");
+  });
+
+  test("forget prunes the manager's vault copy", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project() });
+    mkdirSync(vaultDir(), { recursive: true });
+    for (const name of [`${m.id}.jsonl`, `${m.id}.meta.json`]) writeFileSync(join(vaultDir(), name), "{}\n");
+    await s.reg.forget(m.id);
+    expect(readdirSync(vaultDir())).toEqual([]);
+  });
+
+  test("forget stops the child first: a failed stop keeps the record; a failed file step is logged, not thrown", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project() });
+    const reg = s.reg as unknown as { stopLocked: () => Promise<void>; syncOwned: () => void }; // test-only: protected steps
+    const stopLocked = reg.stopLocked;
+    reg.stopLocked = async () => { throw new Error("child would not stop"); };
+    await expect(s.reg.forget(m.id)).rejects.toThrow("child would not stop");
+    expect(one(s.reg, m.id)).toBeDefined(); // still tracked, so its child is not orphaned
+    reg.stopLocked = stopLocked;
+    reg.syncOwned = () => { throw new Error("disk full"); };
+    await s.reg.forget(m.id);
+    expect(s.reg.list()).toEqual([]);
+    expect(await s.allExited()).toBe(true);
   });
 
   test("records from a previous run load as suspended, keeping their old status for recovery", () => {

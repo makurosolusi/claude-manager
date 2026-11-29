@@ -54,7 +54,7 @@ export interface DispatchDeps extends ContinueDeps {
   /** Crash note for `recover { note: true }`; null = none recorded. */
   crashNote: (id: string) => string | null;
   /** Project brain: checkpoint state for `status`, and the takeover turn of `recover { how: "brain" }`. */
-  brain?: { status: (rec: ManagerRecord) => BrainStatus; takeover: (old: ManagerRecord, newId: string) => string };
+  brain?: { status: (rec: ManagerRecord) => BrainStatus; takeover: (old: ManagerRecord, newId: string) => string; forget?: (id: string) => void };
   /** Worker-control audit; defaults to `appendApprovalAudit`. */
   workerAudit?: (line: ApprovalAuditLine) => string | null;
   /** `term.subscribe` viewers (they get `pty.keyboard`); defaults to a fresh set. */
@@ -63,6 +63,8 @@ export interface DispatchDeps extends ContinueDeps {
   budget?: Pick<HostBudget, "gate" | "handlers">;
   /** Manager grants: the `grants.*` verbs, and `forget` deletes the manager's grants file. */
   grants?: Pick<HostGrants, "handlers" | "forget">;
+  /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
+  stopping?: () => boolean;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -117,7 +119,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
   };
 
   return {
-    ...termHandlers(reg, d.termSubscribers ?? new Subscribers()),
+    ...termHandlers(reg, d.termSubscribers ?? new Subscribers(), d.stopping),
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     ...d.budget?.handlers(),
     ...modelHandlers(reg),
@@ -140,6 +142,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     forget: async (args) => {
       const id = str(args, "managerId");
       await reg.forget(id);
+      d.brain?.forget?.(id);
       await d.grants?.forget(id);
       return { forgotten: true };
     },
@@ -157,6 +160,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (warnings.length) ctx.push({ type: "health", managerId: id, health: warnings });
       const mine = held.get(ctx.conn) ?? new Map<string, () => void>();
       held.set(ctx.conn, mine);
+      mine.get(id)?.(); // a re-subscribe on the same connection replaces the old subscription, never stacks it
       const off = d.subscribers.add(id, ctx.push);
       mine.set(id, off);
       // A later unsubscribe (or re-subscribe) replaces the entry, which turns this closer into a no-op.

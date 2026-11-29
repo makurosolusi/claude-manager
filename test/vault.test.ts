@@ -203,3 +203,20 @@ test("restore writes a subagent file only when the live one is missing or smalle
   expect(readFileSync(join(subs, "agent-a.jsonl"), "utf8")).toBe(line(5) + line(8));
   expect(readFileSync(join(subs, "agent-b.jsonl"), "utf8")).toBe(line(6));
 });
+
+test("a corrupt meta is set aside and a fresh generation starts, instead of failing every copy", () => {
+  writeFileSync(src, line(1));
+  copyIncremental(ID);
+  for (const broken of ["{not json", JSON.stringify({ offset: "x" })]) {
+    writeFileSync(join(vaultDir(), `${ID}.meta.json`), broken);
+    appendFileSync(src, line(2));
+    expect(() => copyIncremental(ID)).not.toThrow();
+    expect(readFileSync(join(vaultDir(), `${ID}.jsonl`)).equals(readFileSync(src))).toBe(true); // re-copied from byte 0
+    expect(existsSync(join(vaultDir(), `${ID}.1.jsonl`))).toBe(true); // the copy the broken meta described
+  }
+  const names = readdirSync(vaultDir());
+  expect(names.filter((n) => n.includes(".meta.json.corrupt-")).length).toBeGreaterThanOrEqual(1); // same-ms names collide
+  expect(names.some((n) => n.endsWith(".tmp"))).toBe(false); // the atomic meta write leaves no tmp file
+  forgetVault(ID);
+  expect(readdirSync(vaultDir())).toEqual([]); // corrupt metas go too
+});

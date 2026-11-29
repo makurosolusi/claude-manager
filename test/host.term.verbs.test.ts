@@ -42,7 +42,7 @@ function fakeTerm() {
   return { handle, data, exit, writes };
 }
 
-function setup(o: { live?: boolean } = {}) {
+function setup(o: { live?: boolean; stopping?: () => boolean } = {}) {
   const term = fakeTerm();
   const recs: Record<string, ManagerRecord> = {
     t1: { id: "t1", mode: "terminal" } as ManagerRecord,
@@ -66,10 +66,10 @@ function setup(o: { live?: boolean } = {}) {
       const wait = new Promise<PermissionDecision>((r) => pending.set(approval.id, r));
       return { approval, wait };
     },
-    resolveTerminal: (id: string) => void resolved.push(id),
+    resolveTerminal: (id: string, shutdown?: boolean) => void resolved.push(shutdown ? `${id} (shutdown)` : id),
   } as unknown as TermRegistry;
   const subs = new Subscribers();
-  const h = termHandlers(reg, subs);
+  const h = termHandlers(reg, subs, o.stopping);
   const ctx = (got: HostEvent[] = [], closers: (() => void)[] = []): HandlerContext => ({ conn: {}, push: (e) => void got.push(e), onClose: (fn) => void closers.push(fn) });
   return { h, term, ctx, resolved, pending, modeCalls };
 }
@@ -203,6 +203,14 @@ describe("approval.request relay", () => {
     void h["approval.request"]!({ sessionId: "t1", toolName: "Bash", input: {} }, ctx([], closers));
     for (const fn of closers) fn();
     expect(resolved).toEqual(["a-Bash"]);
+  });
+
+  test("a connection the host shutdown closed is resolved as the shutdown, not as a terminal answer", async () => {
+    const { h, ctx, resolved } = setup({ stopping: () => true });
+    const closers: (() => void)[] = [];
+    void h["approval.request"]!({ sessionId: "t1", toolName: "Bash", input: {} }, ctx([], closers));
+    for (const fn of closers) fn();
+    expect(resolved).toEqual(["a-Bash (shutdown)"]);
   });
 
   test("over the socket: the reply carries the decision, and a client that hangs up resolves the terminal", async () => {

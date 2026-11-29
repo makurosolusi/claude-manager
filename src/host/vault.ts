@@ -5,6 +5,7 @@ import {
 import { dirname, join } from "node:path";
 import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts";
 import { hostDir } from "./host.paths.ts";
+import { hostLog } from "./host.state.ts";
 import { ensureDir, fsyncDir, fsyncFile, readRange, settleCopy, syncJsonlDir } from "./vault.files.ts";
 
 const HEAD_BYTES = 4096;
@@ -33,19 +34,57 @@ const oldPath = (id: string) => join(vaultDir(), `${id}.1.jsonl`);
 const metaPath = (id: string) => join(vaultDir(), `${id}.meta.json`);
 const subDir = (id: string) => join(vaultDir(), id, "subagents");
 
+const isMeta = (m: unknown): m is VaultMeta => {
+  const v = m as Partial<VaultMeta> | null;
+  return !!v && typeof v === "object" && Number.isSafeInteger(v.offset) && v.offset! >= 0 && typeof v.size === "number" &&
+    typeof v.mtimeMs === "number" && typeof v.sourcePath === "string" && v.sourcePath !== "";
+};
+
+/** The meta, or null when none. A broken one is set aside (it would fail every tick) and a fresh generation starts. */
 function readMeta(id: string): VaultMeta | null {
+  let text: string;
   try {
-    return JSON.parse(readFileSync(metaPath(id), "utf8")) as VaultMeta;
+    text = readFileSync(metaPath(id), "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     return fail("read meta", id, metaPath(id), err);
   }
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (err) {
+    v = err;
+  }
+  if (isMeta(v)) return v;
+  return freshGeneration(id, v instanceof Error ? v.message : "unexpected shape");
 }
 
+/**
+ * Moves a broken meta to `<id>.meta.json.corrupt-<ts>` and the copy it described to `<id>.1.jsonl` (its offset is
+ * unknown, so appending to it could duplicate or skip lines); the next copy starts from byte 0.
+ */
+function freshGeneration(id: string, why: string): null {
+  try {
+    renameSync(metaPath(id), `${metaPath(id)}.corrupt-${Date.now()}`);
+    if (existsSync(copyPath(id))) renameSync(copyPath(id), oldPath(id));
+  } catch (err) {
+    return fail("set aside broken meta", id, metaPath(id), err);
+  }
+  hostLog(`vault: meta of ${id} was unreadable (${why}); set aside, starting a fresh copy`);
+  return null;
+}
+
+/** Atomic: a unique tmp file (0600), fsynced, then renamed over the meta. */
 function writeMeta(id: string, meta: VaultMeta): void {
-  const tmp = `${metaPath(id)}.tmp`;
-  writeFileSync(tmp, JSON.stringify(meta), { mode: 0o600 });
-  renameSync(tmp, metaPath(id));
+  const tmp = `${metaPath(id)}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify(meta), { mode: 0o600 });
+    fsyncFile(tmp);
+    renameSync(tmp, metaPath(id));
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    fail("write meta", id, metaPath(id), err);
+  }
 }
 
 /** True when the source no longer starts with the bytes already copied (or shrank). */
@@ -177,11 +216,11 @@ export function vaultSize(): { bytes: number; sessions: number } {
   }
 }
 
-/** Removes every vault file of one session. */
+/** Removes every vault file of one session: `<id>.*` (copies, meta, truncated and corrupt files) and its `<id>/` dir. */
 export function forgetVault(sessionId: string): void {
   checkId(sessionId);
-  const truncated = existsSync(vaultDir()) ? readdirSync(vaultDir()).filter((n) => n.startsWith(`${sessionId}.truncated.`)).map((n) => join(vaultDir(), n)) : [];
-  for (const p of [copyPath(sessionId), oldPath(sessionId), metaPath(sessionId), join(vaultDir(), sessionId), ...truncated]) {
+  const names = existsSync(vaultDir()) ? readdirSync(vaultDir()).filter((n) => n === sessionId || n.startsWith(`${sessionId}.`)) : [];
+  for (const p of names.map((n) => join(vaultDir(), n))) {
     try {
       rmSync(p, { recursive: true, force: true });
     } catch (err) {

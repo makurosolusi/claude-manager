@@ -22,6 +22,8 @@ export const GRANTS_PER_HOUR = 30;
 export const GRANTS_ACTIVE_MAX = 20;
 /** A grant's reason, as the manager writes it (the MCP tool has the same limit). */
 export const GRANT_REASON_MAX = 300;
+/** Capabilities in one grant (the MCP tool has the same limit; enforced here too, since any socket client can call `grants.set`). */
+export const GRANT_CAPS_MAX = 4;
 /** Worker type and id: identifier-like and short, so a grant audit line (with its reason) fits `AUDIT_LINE_MAX_BYTES`. */
 const NAME_RE = /^[A-Za-z0-9_.:-]{1,40}$/;
 const MINUTE_MS = 60_000;
@@ -51,7 +53,7 @@ function name(v: unknown, field: string): string {
 }
 
 function capsOf(v: unknown): Capability[] {
-  if (!Array.isArray(v) || !v.length) throw new CliError("caps must list at least one capability");
+  if (!Array.isArray(v) || !v.length || v.length > GRANT_CAPS_MAX) throw new CliError(`caps must list 1 to ${GRANT_CAPS_MAX} capabilities`);
   const bad = v.find((c) => !isCapability(c));
   if (bad !== undefined) throw new CliError(`unknown capability ${JSON.stringify(bad)}; known: ${CAPABILITIES.join(", ")}`);
   if (new Set(v).size !== v.length) throw new CliError("caps lists a capability twice");

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { CrashResumer } from "../src/host/crash.resume.ts";
 import { loadState } from "../src/host/host.state.ts";
-import { MID_TURN_MESSAGE, MODE_SWITCH_NOTE, type ManagerRegistry } from "../src/host/manager.registry.ts";
+import { MID_TURN_MESSAGE, MODE_SWITCH_NOTE, SHUTTING_DOWN_MESSAGE, type ManagerRegistry } from "../src/host/manager.registry.ts";
+import { BY_SHUTDOWN } from "../src/host/manager.terminal.ledger.ts";
 import { bracketedPaste, sanitizePaste, TERMINAL_QUIET_IDLE_MS } from "../src/host/manager.terminal.ts";
 import { MIN, T0, termSetup, type TermOpts } from "./manager.terminal.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -62,6 +63,14 @@ describe("turns are never typed over the TUI", () => {
     await s.until(() => s.typed().includes("\r"), "held turn");
     expect(s.typed()).toBe("\x1b[200~after the dialog\n\nand this\x1b[201~\r");
     expect(s.rec(m.id).note).toBeUndefined();
+  });
+
+  test("a relay cut off by the host shutdown is denied by host-shutdown, not answered in the terminal", async () => {
+    const s = setup();
+    const m = await s.terminal();
+    const { approval } = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "ls" } });
+    s.reg.resolveTerminal(approval.id, true);
+    expect(s.approvals.get(approval.id)).toMatchObject({ status: "denied", resolution: "deny", by: BY_SHUTDOWN, message: SHUTTING_DOWN_MESSAGE });
   });
 
   test("a pending note is cleared only once its paste reached the PTY", async () => {

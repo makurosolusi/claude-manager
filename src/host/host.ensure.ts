@@ -62,7 +62,10 @@ function claimStart(now = Date.now()): void {
   writeStarts([...recent, new Date(now).toISOString()]);
 }
 
-/** Spawns the daemon detached (own session, survives the caller), stdout/stderr appended to host.log. */
+/**
+ * Spawns the daemon detached (own session, survives the caller), stdout/stderr appended to host.log. The fd is O_APPEND,
+ * so it stays valid across rotation: `hostLog` rotates by copy + truncate in place, never by rename.
+ */
 function spawnHost(): Bun.Subprocess {
   const argv = hostSpawnArgv();
   const fd = openSync(hostLogPath(), "a", 0o600);

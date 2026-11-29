@@ -32,8 +32,11 @@ function int(args: Record<string, unknown>, key: string, max: number): number {
   return v;
 }
 
-/** `mode`, `term.*` and `approval.request`. `subscribers` are the term viewers (they get `pty.keyboard` broadcasts). */
-export function termHandlers(reg: TermRegistry, subscribers: Subscribers): HostHandlers {
+/**
+ * `mode`, `term.*` and `approval.request`. `subscribers` are the term viewers (they get `pty.keyboard` broadcasts);
+ * `stopping` is true once the host shuts down, so a relay cut off by the socket closing is not audited as a terminal answer.
+ */
+export function termHandlers(reg: TermRegistry, subscribers: Subscribers, stopping: () => boolean = () => false): HostHandlers {
   /** 404 unknown, 409 chat mode. */
   const terminalRecord = (args: unknown): ManagerRecord => {
     const rec = reg.status(str(args, "managerId")).manager;
@@ -111,7 +114,7 @@ export function termHandlers(reg: TermRegistry, subscribers: Subscribers): HostH
       const { approval, wait } = reg.relayApproval(managerId, { toolName, input, ...(agentId ? { agentId } : {}) });
       // The hook drops the connection when the TUI's own dialog answered first: that answer wins.
       let settled = false;
-      ctx.onClose(() => !settled && reg.resolveTerminal(approval.id));
+      ctx.onClose(() => !settled && reg.resolveTerminal(approval.id, stopping()));
       relaying.set(managerId, open + 1);
       try {
         return await wait;

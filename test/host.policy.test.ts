@@ -116,4 +116,24 @@ describe("with the balanced policy", () => {
     expect((await err(s.answer("nope", "deny") as Promise<unknown>)).reason).toBe("not_found");
     expect(s.sent).toHaveLength(1);
   });
+
+  test("a manager that never takes the turn stalls no other answer; its send failure is logged", async () => {
+    const logs: string[] = [];
+    const calls: string[] = [];
+    let fail!: (e: Error) => void;
+    const h = policyHandlers({
+      loadConfig, onEvent: () => undefined, notify: () => undefined, audit: () => null, log: (l) => void logs.push(l),
+      send: (id) => (calls.push(id), id === "slow" ? new Promise<void>((_, rej) => (fail = rej)) : Promise.resolve()),
+    });
+    const file = (managerId: string, capability: string) =>
+      h["policy.request"]!({ managerId, changes: [{ row: "coder", capability, decision: "allow" }], reason: "r" }, ctx) as Promise<{ id: string }>;
+    const a = await file("slow", "shell");
+    const b = await file("fast", "web");
+    expect(await h["policy.answer"]!({ id: a.id, decision: "deny", by: "owner" }, ctx)).toMatchObject({ status: "denied" });
+    expect(await h["policy.answer"]!({ id: b.id, decision: "deny", by: "owner" }, ctx)).toMatchObject({ status: "denied" });
+    expect(calls).toEqual(["slow", "fast"]);
+    fail(new Error("spawn timed out"));
+    await Bun.sleep(1);
+    expect(logs).toEqual([`policy request ${a.id}: telling manager slow the answer failed: spawn timed out`]);
+  });
 });

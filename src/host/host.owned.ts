@@ -14,7 +14,10 @@ export const ownedPath = () => join(hostDir(), "owned.json");
 
 let cache: { path: string; key: string; map: OwnedMap } | null = null;
 
-/** Host-owned sessions; a missing file is empty. Cached by inode + mtime + size, so repeated hook calls skip the parse. */
+/**
+ * Host-owned sessions; a missing file is empty. Cached by inode + mtime + size, which helps long-running callers (the
+ * host, the dashboard) that read it repeatedly; each hook call is a new process, so the hook always parses once.
+ */
 export function readOwned(path = ownedPath()): OwnedMap {
   const st = statSync(path, { throwIfNoEntry: false });
   if (!st) return {};

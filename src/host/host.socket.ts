@@ -124,8 +124,9 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
   let server: UnixSocketListener<Conn>;
   try {
     server = listen();
-  } catch {
+  } catch (first) {
     // A leftover socket file from a dead host makes listen throw synchronously (test/bun.platform.test.ts B2).
+    log(`host socket: listen on ${path} failed (${(first as Error).message}); removing the socket file and retrying`);
     rmSync(path, { force: true });
     try {
       server = listen();

@@ -27,7 +27,7 @@ export interface RegistryDeps {
   settings: ManagersSettings;
   /** Policy snapshot for `awayDecision`; null = no policy. Must not throw: an unreadable file is null (the owner is asked). */
   loadSnapshot: () => PolicySnapshot | null;
-  /** Previous run's state; defaults to `loadState()`. */
+  /** Previous run's state; defaults to `loadBootState()` (throws on a bad record). */
   state?: HostState;
   /** Defaults to `saveStateDebounced`. */
   save?: (s: HostState) => void;

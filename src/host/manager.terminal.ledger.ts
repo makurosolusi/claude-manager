@@ -1,7 +1,7 @@
 import { awayDecision, BY_TERMINAL, toCliResult, type Approval } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { ManagerRecord, PermissionDecision } from "./host.types.ts";
-import { RegistryCore } from "./manager.lifecycle.ts";
+import { RegistryCore, SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
 import { kindOf, workerDecision } from "./manager.permission.ts";
 import { adoptTranscript } from "./manager.spawn.ts";
 import type { RelayRequest, TermLive } from "./manager.types.ts";
@@ -20,6 +20,8 @@ export const TERMINAL_LEDGER_POLL_MS = 1_000;
 export const TERMINAL_QUIET_IDLE_MS = 2 * 60_000;
 export const TERMINAL_WAITING_TEXT = "Waiting in terminal";
 export const ANSWERED_IN_TERMINAL = "answered in the terminal";
+/** `by` of a relay approval the host shutdown cut off (audited as a deny by it, not as a terminal answer). */
+export const BY_SHUTDOWN = "host-shutdown";
 const runningWorker = (t: TermLive) => t.workers.cached().some((w) => w.status === "running" || w.status === "stopping");
 
 /** The registry layer that reads terminal children's ledgers and files their approvals. */
@@ -51,10 +53,14 @@ export abstract class TerminalLedger extends RegistryCore {
     return { approval: a, wait };
   }
 
-  /** The relay hung up before an answer: the TUI dialog answered it. No-op once answered. */
-  resolveTerminal(approvalId: string): void {
+  /**
+   * The relay hung up before an answer: the TUI dialog answered it, or (`shutdown`) the host closed the socket while
+   * stopping, so nobody answered. No-op once answered.
+   */
+  resolveTerminal(approvalId: string, shutdown = false): void {
     if (this.d.approvals.get(approvalId)?.status !== "pending") return;
-    this.d.approvals.resolve(approvalId, { decision: "deny", by: BY_TERMINAL, message: ANSWERED_IN_TERMINAL }, this.now());
+    const d = shutdown ? { by: BY_SHUTDOWN, message: SHUTTING_DOWN_MESSAGE } : { by: BY_TERMINAL, message: ANSWERED_IN_TERMINAL };
+    this.d.approvals.resolve(approvalId, { decision: "deny", ...d }, this.now());
   }
 
   /** One ledger read of every live terminal child: the poll timer's body (tests call it directly). */

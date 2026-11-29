@@ -3,6 +3,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import type { Warning } from "./health.ts";
+import { within } from "./chat.lines.ts";
 import { pingHost } from "./host.client.ts";
 import { guardHandlers } from "./host.dispatch.ts";
 import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
@@ -15,6 +16,11 @@ export { REAP_INTERVAL_MS, VAULT_COPY_INTERVAL_MS, type ManagerHostOptions } fro
 
 /** How long a starting daemon probes an existing socket before treating it as dead. */
 const PROBE_TIMEOUT_MS = 1000;
+/**
+ * Longest wait for `onShutdown` (stopping every child) before the state is saved and the daemon exits anyway. A chat
+ * child's own stop escalation (SIGINT 10 s, SIGTERM 5 s, SIGKILL 3 s) ends well inside it; the children stop in parallel.
+ */
+export const SHUTDOWN_STOP_TIMEOUT_MS = 30_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface DaemonOptions {
@@ -26,15 +32,10 @@ export interface DaemonOptions {
   managers?: () => ManagerRecord[];
   /** Host-level warnings for `ping`. */
   health?: () => Warning[];
-}
-
-/** hostLog that falls back to stderr, for the shutdown path (which must finish even when the log can't be written). */
-function logAlways(line: string): void {
-  try {
-    hostLog(line);
-  } catch (err) {
-    console.error(`${line} (host.log unwritable: ${msg(err)})`);
-  }
+  /** Runs first at shutdown, before the socket closes (so close handlers can tell a shutdown from a hang-up). */
+  onStopping?: () => void;
+  /** test-only: replaces SHUTDOWN_STOP_TIMEOUT_MS. */
+  shutdownTimeoutMs?: number;
 }
 
 export interface DaemonHandle {
@@ -82,19 +83,23 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
     try {
       await fn();
     } catch (err) {
-      logAlways(`shutdown: ${what} failed: ${msg(err)}`);
+      hostLog(`shutdown: ${what} failed: ${msg(err)}`);
     }
   };
   // The listener goes first, so no new request lands while the children stop; closed always resolves.
   const shutdown = (why: string) =>
     (stopping ??= (async () => {
       try {
-        logAlways(`stopping: ${why}`);
+        hostLog(`stopping: ${why}`);
+        await step("marking the host as stopping", () => opts.onStopping?.());
         await step("closing the socket", () => server?.stop());
-        await step("stopping managers", () => opts.onShutdown?.());
+        await step("stopping managers", async () => {
+          const ms = opts.shutdownTimeoutMs ?? SHUTDOWN_STOP_TIMEOUT_MS;
+          if ((await within(Promise.resolve(opts.onShutdown?.()), ms)) === "timeout") throw new Error(`not done after ${ms} ms; saving state anyway`);
+        });
         await step("saving state", flushState);
         await step("removing host.pid", () => removePidIf(process.pid));
-        logAlways("stopped");
+        hostLog("stopped");
       } finally {
         resolveClosed();
       }

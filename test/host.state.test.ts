@@ -1,0 +1,115 @@
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { FATAL_EXCEPTIONS, FATAL_WINDOW_MS, guardProcess } from "../src/commands/host.command.ts";
+import { ensureHostDir, hostLogPath, hostStartsPath, hostStatePath } from "../src/host/host.paths.ts";
+import { emptyState, flushState, hostLog, LOG_ROTATE_BYTES, loadBootState, loadState, loadStateOrRecover, readStarts, saveStateDebounced } from "../src/host/host.state.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+const errSpy = spyOn(console, "error");
+afterEach(() => errSpy.mockReset());
+
+describe("hostLog", () => {
+  test("an unwritable log never throws: the line goes to stderr and is dropped", () => {
+    errSpy.mockImplementation(() => undefined);
+    mkdirSync(hostLogPath(), { recursive: true }); // a directory where the file should be
+    expect(() => hostLog("boom while saving")).not.toThrow();
+    expect(String(errSpy.mock.calls[0]?.[0])).toContain("dropped:");
+    expect(String(errSpy.mock.calls[0]?.[0])).toContain("boom while saving");
+  });
+
+  test("rotation keeps the host's own O_APPEND stderr fd writing into host.log", () => {
+    ensureHostDir();
+    writeFileSync(hostLogPath(), "x".repeat(LOG_ROTATE_BYTES + 1));
+    const fd = openSync(hostLogPath(), "a"); // what spawnHost hands the daemon as stdout/stderr
+    try {
+      hostLog("after rotation");
+      writeSync(fd, "stderr line\n");
+    } finally {
+      closeSync(fd);
+    }
+    const now = readFileSync(hostLogPath(), "utf8");
+    expect(now).toContain("after rotation");
+    expect(now).toContain("stderr line");
+    expect(now.length).toBeLessThan(1000);
+    expect(readFileSync(`${hostLogPath()}.1`, "utf8")).toHaveLength(LOG_ROTATE_BYTES + 1);
+  });
+});
+
+describe("state.json records", () => {
+  const write = (managers: unknown[]) => {
+    ensureHostDir();
+    writeFileSync(hostStatePath(), JSON.stringify({ version: 1, managers, pins: {} }));
+  };
+
+  test("a null or partial record is a broken file, not a boot crash", () => {
+    for (const bad of [null, 7, [], { id: "a" }, { cwd: "/x" }, { id: "", cwd: "/x" }, { id: "a", cwd: "/x", restarts: "no" }]) {
+      write([bad]);
+      expect(() => loadBootState()).toThrow("invalid host state");
+    }
+    write([{ id: "a", cwd: "/x" }]);
+    expect(loadBootState().managers).toEqual([{ id: "a", cwd: "/x", restarts: [] } as unknown as ManagerRecord]);
+    write([{ cwd: "/x" }]);
+    expect(loadState().managers).toHaveLength(1); // readers of one field stay lenient
+  });
+
+  test("the boot read routes a bad record to the rebuild", () => {
+    write([null]);
+    const rebuilt = [{ id: "r1" }] as ManagerRecord[];
+    const { state, corrupt } = loadStateOrRecover(() => rebuilt);
+    expect(state.managers).toBe(rebuilt);
+    expect(corrupt).toStartWith("state.json.corrupt-");
+    expect(existsSync(hostStatePath())).toBe(false);
+  });
+});
+
+test("a failed flush keeps the change pending until a write succeeds", () => {
+  ensureHostDir();
+  mkdirSync(hostStatePath()); // rename onto a directory fails
+  const state = { ...emptyState(), pins: { k: "s1" } };
+  saveStateDebounced(state, 10_000);
+  expect(() => flushState()).toThrow("write");
+  rmSync(hostStatePath(), { recursive: true });
+  flushState();
+  expect(loadState()).toEqual(state);
+});
+
+test("a corrupt starts file reads as no starts (logged), so auto-start is not blocked", () => {
+  ensureHostDir();
+  writeFileSync(hostStartsPath(), "{broken");
+  expect(readStarts()).toEqual([]);
+  expect(readFileSync(hostLogPath(), "utf8")).toContain("starting the restart count over");
+});
+
+describe("host serve process guards", () => {
+  test("installs both handlers and removes them", () => {
+    const g = guardProcess(async () => undefined, () => undefined);
+    expect(process.listeners("unhandledRejection")).toContain(g.onRejection);
+    expect(process.listeners("uncaughtException")).toContain(g.onException);
+    g.remove();
+    expect(process.listeners("unhandledRejection")).not.toContain(g.onRejection);
+    expect(process.listeners("uncaughtException")).not.toContain(g.onException);
+  });
+
+  test("errors are logged and the host keeps running; an exception storm shuts it down once", async () => {
+    const logs: string[] = [];
+    const stops: string[] = [];
+    const clock = { t: 0 };
+    const g = guardProcess(async (why) => void stops.push(why), (l) => logs.push(l), () => clock.t);
+    g.remove(); // the handlers are called directly: a real uncaughtException would reach bun's own listener
+    g.onRejection(new Error("side job"));
+    expect(logs[0]).toContain("unhandled rejection; the host keeps running: side job");
+    for (let i = 1; i < FATAL_EXCEPTIONS; i++) g.onException(new Error(`e${i}`));
+    clock.t += FATAL_WINDOW_MS; // the earlier ones age out of the window
+    g.onException(new Error("late"));
+    expect(stops).toEqual([]);
+    expect(g.state.fatal).toBe(false);
+    for (let i = 1; i < FATAL_EXCEPTIONS; i++) g.onException(new Error(`burst${i}`));
+    g.onException(new Error("one more"));
+    expect(stops).toEqual(["repeated uncaught exceptions"]);
+    expect(g.state.fatal).toBe(true);
+    expect(logs.filter((l) => l.includes("stopping the host"))).toHaveLength(1);
+    expect(logs.every((l) => l.startsWith("error:"))).toBe(true);
+  });
+});
