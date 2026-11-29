@@ -22,6 +22,13 @@ describe("ManagerRegistry.rename", () => {
     expect(setup({ state: saved }).reg.list()[0]).not.toHaveProperty("name");
   });
 
+  test("strips control and bidi characters host-side; a name empty after stripping is a 400", async () => {
+    const s = setup({ state: { version: 1, managers: [{ ...rec }], pins: {} } });
+    expect((await s.reg.rename("n-1", "Ship‮ping\u0000", "loopback")).name).toBe("Shipping");
+    const err = await s.reg.rename("n-1", "‮\u0007", "loopback").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+  });
+
   test("400 on an empty, blank or over-long name; 404 on an unknown id", async () => {
     const s = setup({ state: { version: 1, managers: [{ ...rec }], pins: {} } });
     for (const bad of ["", "   ", "x".repeat(MANAGER_NAME_MAX + 1)]) {

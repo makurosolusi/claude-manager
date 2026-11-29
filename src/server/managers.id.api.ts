@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { Warning } from "../host/health.ts";
+import { cleanManagerName } from "../host/manager.name.ts";
 import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } from "../host/host.types.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
@@ -75,7 +76,7 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
   if (sub === "rename") {
     const name = body.name;
     if (name !== null && typeof name !== "string") throw new CliError("name: expected a string or null");
-    if (name !== null && (name.trim().length < 1 || name.trim().length > MANAGER_NAME_MAX)) throw new CliError(`name: use 1-${MANAGER_NAME_MAX} characters`);
+    if (name !== null && (cleanManagerName(name).length < 1 || cleanManagerName(name).length > MANAGER_NAME_MAX)) throw new CliError(`name: use 1-${MANAGER_NAME_MAX} characters`);
     return Response.json(await call<ManagerRecord>({ verb: "rename", args: { managerId, name, by } }));
   }
   const how = body.how as RecoverHow;

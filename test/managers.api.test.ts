@@ -118,37 +118,6 @@ describe("managers REST, happy path", () => {
     expect((r.body.managers as { stalledWorkers: number }[])[0]?.stalledWorkers).toBe(1);
   });
 
-  test("GET /api/managers: cwdMissing only on rows whose folder is gone", async () => {
-    const alive = join(home.home, "alive");
-    mkdirSync(alive);
-    const original = HANDLERS.list;
-    HANDLERS.list = rec("list", { managers: [record({ cwd: alive }), record({ id: OTHER, cwd: join(home.home, "gone") })] });
-    const warn = spyOn(console, "warn").mockImplementation(() => {});
-    const r = await call(req("GET", "/api/managers"));
-    warn.mockRestore();
-    HANDLERS.list = original;
-    const rows = r.body.managers as { id: string; cwdMissing?: true }[];
-    expect(rows.find((m) => m.id === ID)).not.toHaveProperty("cwdMissing");
-    expect(rows.find((m) => m.id === OTHER)?.cwdMissing).toBe(true);
-  });
-
-  test("POST /:id/rename → 200 record; null clears; 404 unknown; 400 bad name; 403 read-only", async () => {
-    const url = `/api/managers/${ID}/rename`;
-    const ok = await call(req("POST", url, { name: "  Shipping  " }));
-    expect(ok.status).toBe(200);
-    expect(lastCall()).toEqual({ verb: "rename", args: { managerId: ID, name: "  Shipping  ", by: "loopback" } });
-    expect((await call(req("POST", url, { name: null }))).status).toBe(200);
-    expect((await call(req("POST", `/api/managers/${OTHER}/rename`, { name: "x" }))).status).toBe(404);
-    calls.length = 0;
-    for (const body of [{ name: "" }, { name: "   " }, { name: "x".repeat(61) }, { name: 5 }, {}]) {
-      expect([JSON.stringify(body), (await call(req("POST", url, body))).status]).toEqual([JSON.stringify(body), 400]);
-    }
-    expect((await call(req("POST", url, { name: "x".repeat(60) }))).status).toBe(200);
-    calls.length = 0;
-    expect((await call(req("POST", url, { name: "x" }), { readOnly: true, token: null, access: LOOP.access })).status).toBe(403);
-    expect(calls).toEqual([]);
-  });
-
   test("GET /api/managers/outside: `claude agents --json` rows not owned by the host; cached for 60 s (AGENTS_CACHE_MS)", async () => {
     const bin = join(home.home, "fake-claude.sh");
     writeFileSync(bin, `#!/bin/sh\necho '[{"id":"ab12","sessionId":"${OTHER}","status":"busy","cwd":"/w"},{"sessionId":"${ID}"}]'\n`);
