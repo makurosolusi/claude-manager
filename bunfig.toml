@@ -9,4 +9,6 @@ plugins = ["bun-plugin-tailwind"]
 
 # Temp HOME per test process + an orphan/timeout watchdog, so a stray run never touches ~/.claude-manager or lingers.
 [test]
+# Only scan test/: dist/qa holds untracked copies of older releases (upgrade QA) whose tests must not run here.
+root = "test"
 preload = ["./test/test.preload.ts"]
