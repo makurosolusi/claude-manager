@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { CliError, type ErrorReason } from "../cli.error.ts";
+import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { checkPolicy } from "../commands/doctor.policy.ts";
 import { parseSince } from "../commands/stats.command.ts";
 import { StaleConfigError } from "../config/config.apply.ts";
@@ -20,7 +20,6 @@ import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts
 import type { AuditResponse, PolicyResponse, PolicyStatus } from "./policy.types.ts";
 
 export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, internal: 500 } as const;
-const REASON_STATUS: Record<ErrorReason, number> = { invalid: STATUS.badRequest, not_found: STATUS.notFound, conflict: STATUS.conflict, server: STATUS.internal };
 const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
 const AUDIT_DEFAULT_SIZE = 50;
 const AUDIT_MAX_SIZE = 100;

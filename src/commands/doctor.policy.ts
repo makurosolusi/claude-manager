@@ -9,6 +9,7 @@ import { getKey } from "../install/settings.merge.ts";
 import { effectivePolicy, matrixOf } from "../policy/policy.effective.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
 import { managedSettingsPaths } from "../policy/policy.managed.ts";
+import { pushAllowRows } from "../policy/policy.presets.ts";
 import { DEV_POLICY_ENV, devHookAllowed, HOOK_MATCHER } from "../policy/policy.hook.ts";
 import type { PolicyConfig, PolicyMatrix } from "../policy/policy.types.ts";
 import { checkConflicts, checkManaged, checkModes, load, type Settings } from "./doctor.policy.settings.ts";
@@ -71,6 +72,13 @@ function checkEntries(rec: PolicyRecord, settings: Settings): RoutingCheck[] {
   return [{ ok: "warn", label: `${gone.length} policy rule(s) were removed from ${rec.settingsPath} by hand (e.g. ${gone[0]!.list} ${gone[0]!.value}). ${APPLY_FIX} to restore` }];
 }
 
+/** Push Allow drops the push-family settings ask rules (desiredSettings), so the other rows have only the hook. */
+function checkPushAllow(config: Config): RoutingCheck[] {
+  const roles = pushAllowRows(effectivePolicy(config as Config & { policy?: PolicyConfig }));
+  if (!roles.length) return [];
+  return [{ ok: "warn", label: `Push is set to Allow for ${roles.join(", ")}. Push-family settings ask rules are off, so other agents rely on the policy hook alone.` }];
+}
+
 /**
  * Project scope writes absolute paths to `<repo>/.claude/settings.local.json`; it must stay out of git.
  * `git check-ignore -q`: 0 = ignored, 1 = not ignored, other = can't tell (not a repo, git broken).
@@ -107,7 +115,7 @@ export async function checkPolicy(
     : [{ ok: false, label: `${own.error}. Fix the file, then ${APPLY_FIX.toLowerCase()}` }];
   out.push(...(await liveVersionCheck()));
   const snap = await checkSnapshot(rec, config);
-  out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []));
+  out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []), ...checkPushAllow(config));
   out.push(...(await checkLocalIgnored(rec.settingsPath)));
   out.push(...(await checkManaged(opts.managed ?? managedSettingsPaths())));
   out.push(...(await checkSleep(config, { ...opts, rec })));

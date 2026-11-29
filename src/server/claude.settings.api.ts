@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { writablePath } from "../claude/claude.paths.ts";
+import { applyEnv, parseEnvPatch } from "../claude/env.write.ts";
 import { knownProjects, projectParam } from "../claude/claude.projects.ts";
 import { listHooks, ownedGroups, removeHook } from "../claude/hooks.read.ts";
 import { assertWritableKey, ownedKeys, validateKeyValue } from "../claude/settings.keys.ts";
@@ -19,6 +20,7 @@ export const CLAUDE_API = "/api/claude";
 const PROJECTS_PATH = `${CLAUDE_API}/projects`;
 const SETTINGS_PATH = `${CLAUDE_API}/settings`;
 const HOOKS_PATH = `${CLAUDE_API}/hooks`;
+const ENV_PATH = `${SETTINGS_PATH}/env`;
 const PATHS = [PROJECTS_PATH, SETTINGS_PATH, HOOKS_PATH];
 const WRITABLE: readonly WritableScope[] = ["user", "project", "local"];
 const EVENT_RE = /^\w{1,64}$/;
@@ -59,6 +61,17 @@ async function patchSettings(body: unknown, ifMatch: string, project: ClaudeProj
   return Response.json(await readSettingsView(project, opts));
 }
 
+/** PATCH /settings/env: write-only, so the answer says what changed and never carries the value (the page reloads the view). */
+async function patchEnv(body: unknown, ifMatch: string, project: ClaudeProject | null, opts: ReadOpts): Promise<Response> {
+  if (!isObj(body)) throw bad("body must be a JSON object");
+  const { scope, path } = scopePath(body.scope, project);
+  const patch = parseEnvPatch(body, scope);
+  const [sources, manifest] = await Promise.all([readSources(project?.cwd ?? null, opts), loadManifest()]);
+  assertWritableKey(scope, `env.${patch.name}`, managedKeysOf(sources), ownedKeys(manifest, path));
+  const res = await patchSettingsFile(path, ifMatch, (obj) => applyEnv(obj, patch), { scope });
+  return Response.json({ scope, name: patch.name, changed: res.changed, etag: res.etag });
+}
+
 /** The write guard doesn't read a DELETE body, so it is read here with the guard's byte cap (stops reading past it). */
 async function deleteBody(req: Request): Promise<unknown> {
   const bytes = await readCapped(req);
@@ -97,9 +110,9 @@ async function read(db: Database, url: URL, opts: ReadOpts): Promise<Response> {
 
 /** The module, with the managed-settings paths injectable for tests. */
 export function makeClaudeSettingsModule(opts: ReadOpts = {}): ApiModule {
-  const isWrite = (m: string, p: string) => (m === "PATCH" && trim(p) === SETTINGS_PATH) || (m === "DELETE" && trim(p) === HOOKS_PATH);
+  const isWrite = (m: string, p: string) => (m === "PATCH" && [SETTINGS_PATH, ENV_PATH].includes(trim(p))) || (m === "DELETE" && trim(p) === HOOKS_PATH);
   return {
-    matches: (p) => PATHS.includes(trim(p)),
+    matches: (p) => PATHS.includes(trim(p)) || trim(p) === ENV_PATH,
     isWrite,
     read: (db, url) => (PATHS.includes(trim(url.pathname)) ? read(db, url, opts) : undefined),
     async write(req, db, pathname, session, port) {
@@ -109,6 +122,7 @@ export function makeClaudeSettingsModule(opts: ReadOpts = {}): ApiModule {
       if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
       try {
         const project = projectParam(db, new URL(req.url));
+        if (req.method === "PATCH" && trim(pathname) === ENV_PATH) return await patchEnv(checked.body, ifMatch, project, opts);
         if (req.method === "PATCH") return await patchSettings(checked.body, ifMatch, project, opts);
         return await deleteHook(req, ifMatch, project, opts);
       } catch (err) {

@@ -59,7 +59,7 @@ describe("sleep command", () => {
     await enforced();
     const dir = repo();
     const { out } = await run(...sleepOnArgs(dir));
-    expect(out).toContain("owner-only actions (push, publish, deploy, rm -r) are queued, never run");
+    expect(out).toContain("owner-only actions (push, publish, deploy, rm -r) are queued, never run, unless that row's push is allow");
     expect(out).toContain("denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
     expect(out).toContain("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
     expect(out).toContain("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.");

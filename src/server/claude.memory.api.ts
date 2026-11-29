@@ -3,13 +3,15 @@ import { CliError } from "../cli.error.ts";
 import { projectParam } from "../claude/claude.projects.ts";
 import { fileView, resolveFile } from "../claude/file.resolve.ts";
 import { listMemory } from "../claude/memory.read.ts";
+import { editMdFile } from "../claude/md.write.ts";
 import { writeMemoryFile } from "../claude/memory.write.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // CLAUDE.md, rules, imports and auto memory for the Claude page (PLAN/17 §4). GET /file?id= serves any listed file
-// (memory, skill or command) masked; PUT /memory edits only the four canonical CLAUDE.md files.
+// (memory, skill or command) masked; PUT /memory edits only the four canonical CLAUDE.md files; PUT /file edits user
+// and project skills, commands and rules (PLAN/18 §9).
 
 const CLAUDE_PATH = "/api/claude";
 const MEMORY_PATH = `${CLAUDE_PATH}/memory`;
@@ -38,12 +40,15 @@ function parseBody(body: unknown): { id: string; text: string } | string {
   return { id: b.id, text: b.text };
 }
 
-async function putMemory(req: Request, db: Database, body: unknown): Promise<Response> {
+/** PUT /memory (the four canonical CLAUDE.md files) or PUT /file (user and project skills, commands and rules). */
+async function putMemory(req: Request, db: Database, body: unknown, path: string): Promise<Response> {
   const ifMatch = req.headers.get("if-match");
   if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
   const parsed = parseBody(body);
   if (typeof parsed === "string") return fail(STATUS.badRequest, parsed);
-  const file = await resolveFile(projectParam(db, new URL(req.url)), parsed.id);
+  const project = projectParam(db, new URL(req.url));
+  if (path === FILE_PATH) return Response.json(await editMdFile(project, parsed.id, parsed.text, ifMatch));
+  const file = await resolveFile(project, parsed.id);
   if (!file) return fail(STATUS.notFound, "unknown file id for this project");
   if (!file.canonical) throw new CliError(NOT_CANONICAL, 1, "conflict");
   await writeMemoryFile(file.path, ifMatch, parsed.text, file.entry.scope);
@@ -52,19 +57,20 @@ async function putMemory(req: Request, db: Database, body: unknown): Promise<Res
 
 export const claudeMemoryModule: ApiModule = {
   matches: (p) => [MEMORY_PATH, FILE_PATH].includes(trim(p)),
-  isWrite: (m, p) => m === "PUT" && trim(p) === MEMORY_PATH,
+  isWrite: (m, p) => m === "PUT" && [MEMORY_PATH, FILE_PATH].includes(trim(p)),
   read(db, url) {
     const path = trim(url.pathname);
     if (path !== MEMORY_PATH && path !== FILE_PATH) return undefined;
     return answer(db, url, path).catch((err: unknown) => errorResponse(err, `GET ${path}`));
   },
-  async write(req, db, _pathname, session, port) {
-    const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
+  async write(req, db, pathname, session, port) {
+    const path = trim(pathname);
+    const checked = await checkWrite(req, { ...session, port, isWriteRoute: req.method === "PUT" && [MEMORY_PATH, FILE_PATH].includes(path) });
     if (!checked.ok) return checked.res;
     try {
-      return await putMemory(req, db, checked.body);
+      return await putMemory(req, db, checked.body, path);
     } catch (err) {
-      return errorResponse(err, `PUT ${MEMORY_PATH}`);
+      return errorResponse(err, `PUT ${path}`);
     }
   },
 };
