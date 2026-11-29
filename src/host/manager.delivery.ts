@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
+import { dropOrder } from "../policy/policy.orders.ts";
 import { bracketedPaste, TerminalChildren } from "./manager.terminal.ts";
 import type { LiveChild as Live, TermLive } from "./manager.types.ts";
 import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
@@ -158,6 +159,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.guard(id, "removing the MCP config", () => rmSync(mcpConfigPath(id), { force: true }));
       this.guard(id, "removing the carried workers file", () => saveCarried(id, []));
       this.guard(id, "removing the vault copy", () => forgetVault(id));
+      this.guard(id, "removing the owner order", () => dropOrder(id)); // a host order has no expiry; it ends with its manager
       this.persist();
     });
   }

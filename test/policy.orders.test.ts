@@ -92,15 +92,16 @@ describe("orderedCaps", () => {
 
 describe("pruneOrders", () => {
   const HOUR = 3600_000;
+  const PROMPT = { source: "prompt" as const, promptHash: "h" }; // test-only
   const age = (path: string, hours: number) => utimesSync(path, new Date(Date.now() - hours * HOUR), new Date(Date.now() - hours * HOUR));
 
   test("removes only orders of sessions inactive for more than 24 h; a live transcript keeps its order", () => {
     const FRESH = "33333333-2222-4333-8444-555555555555", LIVE = "44444444-2222-4333-8444-555555555555"; // test-only session ids
-    for (const sid of [S, OTHER, FRESH, LIVE]) writeOrder(sid, ["push"], { source: "host" });
+    for (const sid of [S, OTHER, FRESH, LIVE]) writeOrder(sid, ["push"], PROMPT);
     const tp = join(home.claude, "projects", "-test-project", `${LIVE}.jsonl`);
     mkdirSync(dirname(tp), { recursive: true });
     writeFileSync(tp, "");
-    writeFileSync(orderPath(LIVE)!, JSON.stringify({ caps: ["push"], at: new Date().toISOString(), source: "host", transcript_path: tp }));
+    writeFileSync(orderPath(LIVE)!, JSON.stringify({ caps: ["push"], at: new Date().toISOString(), source: "prompt", prompt_hash: "h", transcript_path: tp }));
     age(orderPath(S)!, 25); // stale, no transcript
     age(orderPath(OTHER)!, 23); // under 24 h
     age(orderPath(LIVE)!, 30); // old file but the transcript is active
@@ -109,10 +110,17 @@ describe("pruneOrders", () => {
     for (const sid of [OTHER, FRESH, LIVE]) expect(existsSync(orderPath(sid)!)).toBe(true);
   });
 
-  test("writing an order prunes other sessions' stale orders, never its own", () => {
-    writeOrder(OTHER, ["push"], { source: "host" });
-    age(orderPath(OTHER)!, 25);
+  test("a host order is kept however long it is idle, with no transcript", () => {
     writeOrder(S, ["push"], { source: "host" });
+    age(orderPath(S)!, 72);
+    expect(pruneOrders()).toBe(0);
+    expect(existsSync(orderPath(S)!)).toBe(true);
+  });
+
+  test("writing an order prunes other sessions' stale orders, never its own", () => {
+    writeOrder(OTHER, ["push"], PROMPT);
+    age(orderPath(OTHER)!, 25);
+    writeOrder(S, ["push"], PROMPT);
     expect(existsSync(orderPath(OTHER)!)).toBe(false);
     expect(existsSync(orderPath(S)!)).toBe(true);
   });
