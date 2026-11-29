@@ -164,7 +164,8 @@ export function dropOrder(sessionId: unknown): void {
 /**
  * Removes the orders of sessions with no activity for ORDER_STALE_MS (crashed or killed sessions never reach SessionEnd);
  * `keep` is spared. Activity = the newer of the order file and its transcript (touched on every turn), so a live session's order stays.
- * ponytail: host orders carry no transcript, so one idle >24 h counts as dead; a heartbeat lookup would fix that if it bites.
+ * Host orders are never pruned by time: they carry no transcript to show activity, and the host deletes one when its
+ * manager is forgotten (`drop`). ponytail: a host order of a manager removed while the host was down stays until `orders clear`.
  */
 export function pruneOrders(now = new Date(), keep?: string): number {
   let n = 0;
@@ -174,6 +175,7 @@ export function pruneOrders(now = new Date(), keep?: string): number {
     const path = join(ordersDir(), f);
     try {
       const o = parseOrder(readOrNull(path));
+      if (o?.source === "host") continue;
       const last = Math.max(mtime(path), o?.transcript_path ? mtime(o.transcript_path) : 0);
       if (now.getTime() - last > ORDER_STALE_MS) {
         rmSync(path, { force: true });

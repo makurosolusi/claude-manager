@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
+import { orderPath, writeOrder } from "../src/policy/policy.orders.ts";
 import { vaultDir } from "../src/host/vault.ts";
 import { readOwned } from "../src/host/host.owned.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
@@ -129,6 +130,14 @@ describe("stop and resume", () => {
     expect(s.reg.list()).toEqual([]);
     expect(readOwned()).toEqual({});
     expect(() => s.reg.status(m.id)).toThrow("not found");
+  });
+
+  test("forget removes the manager's host order", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project() });
+    writeOrder(m.id, ["push"], { source: "host" });
+    await s.reg.forget(m.id);
+    expect(existsSync(orderPath(m.id)!)).toBe(false);
   });
 
   test("forget prunes the manager's vault copy", async () => {
