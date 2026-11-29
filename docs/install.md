@@ -1,0 +1,44 @@
+# Install, upgrade and uninstall
+
+## Manual install
+
+Download `claude-manager-<os>-<arch>` and `SHA256SUMS` from the Releases page, then verify and install:
+
+```bash
+grep ' claude-manager-darwin-arm64$' SHA256SUMS | shasum -a 256 -c   # Linux: sha256sum -c
+mkdir -p ~/.local/bin
+chmod +x claude-manager-darwin-arm64 && mv claude-manager-darwin-arm64 ~/.local/bin/claude-manager
+```
+
+If the shell prints `Permission denied`, the file is not executable. Run `chmod +x` on it.
+
+## The live hook binary
+
+Hooks run a private copy at `~/.claude-manager/bin/claude-manager`, which only `install` and `update` replace, so a dev build cannot change the live hook. `doctor` warns when the hook points elsewhere, and `install` repoints it.
+
+`update` checks that the new binary runs before it replaces the old one.
+
+## Upgrading
+
+```bash
+claude-manager update --check         # is a newer release available?
+claude-manager update                 # download, verify SHA256, replace the binary
+```
+
+`update` verifies the SHA256 checksum, then refreshes the live copy. Run `claude-manager doctor` afterwards. If it reports a hook that points elsewhere, run `claude-manager install` once.
+
+The Windows binary has no self-update. Download the new `.exe` from the Releases page.
+
+## Uninstall
+
+```bash
+claude-manager uninstall                    # user scope (~/.claude)
+claude-manager uninstall --scope project    # project scope (./.claude)
+claude-manager uninstall --dry-run          # show what would change
+claude-manager uninstall --purge-data       # also delete ~/.claude-manager (only when no scope is still installed)
+```
+
+- `uninstall` removes the role files and settings keys that `install` wrote, and it leaves your own agents alone. Files you edited after installing are kept and reported.
+- `settings.json` is restored byte for byte only when it is unchanged since install. Otherwise only the keys `install` wrote are removed and the file is re-serialized.
+- The live copy at `~/.claude-manager/bin` stays, unless you use `--purge-data`.
+- It does not delete the binary. Remove it with `rm ~/.local/bin/claude-manager`, or from the directory you installed it to.

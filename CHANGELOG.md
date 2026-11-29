@@ -4,6 +4,59 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-11-29
+
+A polish release. No new features.
+
+### Changed
+
+- `--help` is grouped (Setup, Permissions, Managers, Analytics, Maintenance) and ends with "Start here: claude-manager
+  doctor".
+- `doctor` has section headings, prints one `Fix:` line per problem, calls `claude --version` once, and checks that the
+  lifecycle hooks point at the live binary.
+- `install` prints next steps and repairs the hooks of older installs.
+- `dashboard` says it is syncing on the first run.
+- Overview shows a getting-started checklist when there is no usage yet.
+- The header has a Read-only chip, the footer shows the real bind address, and unknown routes show a 404 page.
+- Polls pause in hidden tabs, and the inbox is shared between tabs.
+- The idle sync does no full-table work.
+- Fewer background `claude agents` spawns (cached for 60 s).
+- CLI errors use one format.
+- Settings writes are atomic and keep symlinks.
+- `update` checks that the new binary runs before it replaces the old one.
+- The README is shorter, with the details in `docs/`. The upgrade note from 0.6.1 lives in that version's entry below.
+- Release notes come from this changelog.
+- Existing databases re-price once on the first sync, because the pricing hash no longer depends on key order.
+
+### Fixed
+
+- The host no longer crashes when it can't write its log (for example, on a full disk).
+- A budget pause survives a host restart, and crash auto-resume respects it.
+- A bad record in the host state no longer stops boot.
+- Leftover children are reaped after a state rebuild.
+- A corrupt starts file or vault meta file no longer blocks the host.
+- The vault is pruned when a manager is forgotten.
+- The first install pointed the lifecycle hooks at the downloaded binary instead of the live copy.
+- `doctor` suggested `policy apply` without a preset.
+- The Claude page named the Roles page and a `policy revert` command that does not exist.
+- A slow manager no longer stalls policy answers.
+- Tier env keys you edited by hand are no longer overwritten.
+
+### Security
+
+- Host-control commands hidden behind `exec -a`, `env -S`/`-P`, a pipe into a shell, or `xargs` are now caught.
+- Workers can't launch a new `claude` session.
+- Grep and Glob patterns that target secret files are refused for workers.
+- curl and wget tricks that reach the dashboard API (`--resolve`, `-H @file`, `-K`, URL globs, odd loopback spellings)
+  count as host control.
+- The env denylist adds `EDITOR`/`VISUAL`, `GOFLAGS`, `RUSTC_WRAPPER`, `PROMPT_COMMAND` and `SSLKEYLOGFILE`. Registry
+  overrides need a confirm.
+- Grants are capped at 4 capabilities in the host.
+- `.gitignore` covers `*.p12`, `*.pfx` and credential JSON files.
+
+Known limits. See [docs/ROADMAP.md](docs/ROADMAP.md). Proxies, `.curlrc` and DNS names that resolve to loopback are not
+detected by the shell floor.
+
 ## [0.9.0] - 2026-11-29
 
 ### Added

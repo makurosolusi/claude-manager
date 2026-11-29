@@ -1,0 +1,57 @@
+# Configuration
+
+## Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CLAUDE_MANAGER_HOME` | `~/.claude-manager` | State directory: `data.db`, `config.json`, `pricing.json`, backups |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code config directory. Transcripts are read from its `projects` folder, and user-scope installs go here. |
+| `CLAUDE_MANAGER_DEBUG` | unset | Print stack traces for unexpected errors |
+| `CLAUDE_MANAGER_DEV_POLICY` | unset | Set to `1` to enable the policy apply controls when the dashboard runs from source. |
+
+## config.json
+
+`~/.claude-manager/config.json` holds your settings. The CLI also writes tier, role and install state to this file.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `storePromptText` | `true` | Store prompt text in `data.db`. `false` keeps metadata only. |
+| `dashboardPort` | `5757` | Port for `dashboard`. `--port` overrides it. |
+| `dashboardHost` | `127.0.0.1` | Address `dashboard` binds to. `--host` overrides it. |
+| `allowedHosts` | none | Extra Host header names to accept (VPN, proxy). |
+| `allowedOrigins` | none | Extra `http(s)://` origins to accept. |
+| `hiddenProjects` | none | Absolute project paths hidden from the Projects page. Each entry also hides everything under it. Managed with `projects hide` and `unhide`. |
+| `archiveEmptySessions` | `true` | Treat sessions with 0 requests as archived. |
+| `smart.routing` | `auto` | Subagent routing: `auto`, `saver` or `off`. |
+| `smart.planGuard` | `true` | Pin plan-mode turns to the manager's model. |
+| `smart.budget.enabled` | `true` | Enforce spend limits. |
+| `smart.budget.dailyUsd` | `20` | Daily limit for all managers together, in USD. |
+| `smart.budget.weeklyUsd` | none | Optional limit over the 7 local days ending today. |
+| `smart.budget.perManager` | none | Per-manager `dailyUsd` / `weeklyUsd`. |
+| `smart.budgetOverride` | `{ date: "", extraUsd: 0 }` | The "+$5 today" stack: local date and extra USD. Set by the button or `budget add`; resets at midnight. |
+| `smart.triage.mode` | `shadow` | `off`, `shadow` or `auto`. |
+| `smart.triage.dailyCap` | `200` | Triage calls per day (1-2000). |
+| `hostMaxManagers` | `4` | Managers the host runs at once (1-16). |
+| `hostIdleSuspendMin` | `30` | Minutes idle before a manager is suspended. |
+| `approvalTimeoutMin` | `60` | Minutes an approval waits before it is denied. `0` waits forever. |
+| `crashMaxResumes` | `3` | Automatic resumes after crashes within `crashWindowMin`. |
+| `crashWindowMin` | `10` | Window for counting crashes, in minutes. |
+| `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. |
+| `brainMirrorToAutoMemory` | `true` | Also write a short brain summary into Claude Code's auto memory for the project (`claude_manager_brain.md` plus one MEMORY.md index line). |
+| `brainCheckpointMinIntervalMin` | `10` | Minimum minutes between automatic brain checkpoints after turns. |
+| `terminalInput` | `loopback` | Who may type in a terminal-mode manager: `loopback` (local browser only) or `paired` (paired phones too). |
+
+## pricing.json
+
+`~/.claude-manager/pricing.json` maps a model ID to rates in USD per million tokens, in the same shape as Claude Code's price cache:
+
+```json
+{
+  "claude-sonnet-5-5": {
+    "inputTokens": 2, "outputTokens": 10,
+    "promptCacheWriteTokens": 2.5, "promptCacheWrite1hTokens": 4, "promptCacheReadTokens": 0.1
+  }
+}
+```
+
+Prices come from built-in defaults, then Claude Code's local price cache, then this file. The last source wins for each model ID. Costs are recomputed when prices change.
