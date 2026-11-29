@@ -1,6 +1,7 @@
 import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { isClaudeConfigCall, namesClaudeConfig, namesClaudeDir, normalizePaths, realPathCached } from "./policy.bash.claudecfg.ts";
+import { FETCH_HINT_RE, FETCH_WORDS, isFetchTrick, OPAQUE_CALL } from "./policy.bash.fetch.ts";
 import { isKillFloor } from "./policy.bash.kill.ts";
 
 // Host control (owner-only like a push, §3 step 2): the host socket, the app dir, `claude-manager` calls off the
@@ -25,7 +26,8 @@ const SHELL_WORDS = ["sh", "bash", "zsh", "dash"];
 const SHELL_C_RE = /^-[a-z]*c$/;
 /** Words that pass the command position on, with the options that take a separate argument. Shell keywords included (`if x; then claude-manager ...`). */
 const LAUNCHERS = new Map<string, string[]>([
-  ["env", ["-u", "-c", "-s"]], ["bunx", []], ["npx", ["-p"]], ["pnpx", []], ["nohup", []], ["time", []], ["exec", []],
+  // env -S/--split-string is not listed: its value is a command line, scanned in place (callArgs).
+  ["env", ["-u", "-c", "-p"]], ["bunx", []], ["npx", ["-p"]], ["pnpx", []], ["nohup", []], ["time", []], ["exec", ["-a"]],
   ["command", []], ["xargs", ["-i", "-n", "-p", "-l", "-s", "-d", "-e", "-a"]], ["timeout", ["-s", "-k"]], ["nice", ["-n"]],
   ["sudo", ["-u", "-g", "-h", "-p", "-c", "-d", "-r", "-t"]],
   ["watch", ["-n", "--interval"]], ["setsid", []], ["stdbuf", ["-i", "-o", "-e"]], ["caffeinate", ["-t", "-w"]],
@@ -37,44 +39,71 @@ const LAUNCHERS = new Map<string, string[]>([
   ...["if", "then", "else", "elif", "while", "until", "do", "!", "{"].map((k): [string, string[]] => [k, []]),
 ]);
 
+/** An option that is unknown to LAUNCHERS and may take a separate value (`-x`, `--long`), so the next word may be that value. */
+const BARE_OPTION_RE = /^-[a-z]$|^--[a-z][\w-]*$/;
+/** `env -S` value glued on (`-Sclaude-manager`, `--split-string=claude-manager`): the rest is the command word. */
+const ENV_SPLIT_RE = /^(?:-s|--split-string=)(.+)$/;
+
+/** What callArgs needs besides the words: the call word, where `NAME=value` words go, and when an unread script counts. */
+interface CallScan { word: RegExp; assigns: string[]; opaque: boolean }
+
 /**
- * Arguments of the `word` call (claude-manager by default) at the command position of `t`, or null when that command is
- * something else. `assigns` collects the `NAME=value` words skipped on the way (leading or after `env`).
+ * Arguments of the `scan.word` call at the command position of `t` (from `start`), [OPAQUE_CALL] when the call can't be
+ * read, or null when that command is something else. `assigns` collects the `NAME=value` words skipped on the way.
+ * After an unknown option that may take a value (`exec -a x cmd`), both readings are scanned: fails safe.
  */
-function callArgs(t: string[], word = CLI_WORD_RE, assigns: string[] = []): string[] | null {
-  let i = 0;
-  const assign = () => ASSIGN_RE.test(t[i] ?? "") && assigns.push(t[i]!) > 0;
+function callArgs(t: string[], scan: CallScan, start = 0, viaXargs = false): string[] | null {
+  let i = start;
+  let xargs = viaXargs;
+  let ambiguous = -1;
+  const assign = () => ASSIGN_RE.test(t[i] ?? "") && scan.assigns.push(t[i]!) > 0;
   for (;;) {
     while (assign()) i++;
     const w = t[i];
-    if (w === undefined) return null;
-    if (word.test(w)) return t.slice(i + 1);
+    if (w === undefined) return xargs && scan.opaque ? [OPAQUE_CALL] : null; // bare `xargs` runs what stdin names
+    if (scan.word.test(w)) return xargs ? [OPAQUE_CALL] : t.slice(i + 1);
     const base = w.slice(w.lastIndexOf("/") + 1);
     if (SHELL_WORDS.includes(base)) {
       const c = t.findIndex((x, j) => j > i && SHELL_C_RE.test(x));
-      if (c < 0) return null;
+      if (c < 0) return scan.opaque ? [OPAQUE_CALL] : null; // reads a script from stdin or a file
       i = c + 1; // the quoted script is flattened into the rest of the segment: scan it as a command line
       continue;
     }
     const two = LAUNCHERS.get(`${base} ${t[i + 1]}`);
     const withArg = two ?? LAUNCHERS.get(base);
-    if (!withArg) return null;
+    if (!withArg) return ambiguous === i ? callArgs(t, scan, i + 1, xargs) : null;
+    if (base === "xargs") xargs = true;
     i += two ? 2 : 1;
-    while (i < t.length && (t[i]!.startsWith("-") || assign())) i += withArg.includes(t[i]!) ? 2 : 1;
+    for (; i < t.length && (t[i]!.startsWith("-") || assign()); i++) {
+      const f = t[i]!;
+      if (ASSIGN_RE.test(f)) continue;
+      if (base === "env" && (f === "-s" || f === "--split-string")) { i++; break; } // the value is the command line
+      const glued = base === "env" ? ENV_SPLIT_RE.exec(f) : null;
+      if (glued) { t = [...t]; t[i] = glued[1]!; break; }
+      if (withArg.includes(f)) i++;
+      else if (BARE_OPTION_RE.test(f)) ambiguous = i + 1;
+    }
     if (base === "timeout" && /^\d/.test(t[i] ?? "")) i++;
-    // flock and script take a file before the command; never skip the claude-manager word itself (fails safe: owner-only)
-    if ((base === "flock" || base === "script") && t[i] !== undefined && !word.test(t[i]!)) i++;
+    // flock and script take a file before the command; never skip the call word itself (fails safe: owner-only)
+    if ((base === "flock" || base === "script") && t[i] !== undefined && !scan.word.test(t[i]!)) i++;
   }
 }
 
-/** Argument texts of every `word` call (claude-manager by default) at a command position in `flat`; `withAssigns` puts its `NAME=value` words first. */
-function* cliCalls(flat: string, word = CLI_WORD_RE, withAssigns = false): Generator<string> {
+/** True when some word of `flat` is the call word, so an unread script (OPAQUE_CALL) may run it. */
+const hasCallWord = (flat: string, word: RegExp) => flat.split(/[\s;&|()<>`]+/).some((w) => word.test(w));
+
+/**
+ * Argument texts of every `word` call (claude-manager by default) at a command position in `flat`; `withAssigns` puts its
+ * `NAME=value` words first. `opaqueShells`: a shell with no `-c` counts as a call (OPAQUE_CALL) when `flat` names the word.
+ */
+function* cliCalls(flat: string, word = CLI_WORD_RE, withAssigns = false, opaqueShells = true): Generator<string> {
+  const opaque = hasCallWord(flat, word);
   for (const seg of flat.split(SEGMENT_SPLIT_RE)) {
     const lines = seg.split("\n");
     for (let i = 0; i < lines.length; i++) {
-      const assigns: string[] = [];
-      const args = callArgs(lines.slice(i).join(" ").split(/\s+/).filter(Boolean), word, assigns);
-      if (args) yield (withAssigns ? [...assigns, ...args] : args).join(" ");
+      const scan: CallScan = { word, assigns: [], opaque: opaque && opaqueShells };
+      const args = callArgs(lines.slice(i).join(" ").split(/\s+/).filter(Boolean), scan);
+      if (args) yield (withAssigns ? [...scan.assigns, ...args] : args).join(" ");
     }
   }
 }
@@ -91,7 +120,11 @@ const CLAUDE_CONFIG_ASSIGN = "claude_config_dir=";
  * session), skip-permissions/permission-mode, and the config, plugin and settings overrides. `--flag=value` counts; a
  * single-dash cluster containing r or c (`-rc`) counts as -r/-c.
  */
-const CLAUDE_FLAGS = ["--resume", "--continue", "--dangerously-skip-permissions", "--permission-mode", "--mcp-config", "--plugin-dir", "--settings"];
+const CLAUDE_FLAGS = [
+  "--resume", "--continue", "--dangerously-skip-permissions", "--permission-mode", "--mcp-config", "--plugin-dir", "--settings",
+  // Lowercased like the text: --allowedTools, --disallowedTools.
+  "--allowedtools", "--allowed-tools", "--disallowedtools", "--disallowed-tools", "--add-dir",
+];
 const CLAUDE_SHORT_RE = /^-[a-z]*[rc][a-z]*$/;
 const isClaudeFlag = (w: string) => CLAUDE_FLAGS.some((f) => w === f || w.startsWith(`${f}=`)) || CLAUDE_SHORT_RE.test(w);
 /**
@@ -156,10 +189,12 @@ function namesAppDir(flat: string): boolean {
 /**
  * Host control, owner-only like a push: text that talks to the host socket or names the app dir (any read or write of
  * claude-manager's own state), a `claude-manager` call off the read-only allowlist, or a Claude Code launch that resumes
- * a session or loosens its permissions/config (CLAUDE_FLAGS).
+ * a session or loosens its permissions/config (CLAUDE_FLAGS). `worker` (any row but main): every Claude Code launch counts,
+ * since a child `claude` carries no agent_id and would run as the owner's main row. Also dashboard fetch tricks (curl/wget).
  */
-export function isHostControl(cmd: string): boolean {
-  const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
+export function isHostControl(cmd: string, worker = false): boolean {
+  const cased = unquote(stripCommitMessages(cmd));
+  const flat = cased.toLowerCase();
   if (HOST_SOCK_RE.test(flat) || APP_DIR_TOKEN_RE.test(flat) || namesAppDir(flat) || namesClaudeConfig(flat) || namesClaudeDir(flat)) return true;
   // Dot segments (`.claude//settings.json`, `/app//dir`, `x/a/../.claude`): the normalised text is matched as well.
   const norm = normalizePaths(flat);
@@ -168,9 +203,14 @@ export function isHostControl(cmd: string): boolean {
   if (flat.includes("claude")) {
     for (const args of cliCalls(flat, CLAUDE_WORD_RE, true)) {
       const ws = args.split(" ");
+      if (worker || ws.includes(OPAQUE_CALL)) return true;
       if (ws.some((w) => isClaudeFlag(w) || w.startsWith(CLAUDE_CONFIG_ASSIGN))) return true;
       if (isClaudeConfigCall(ws.filter((w) => !ASSIGN_RE.test(w)))) return true;
     }
+  }
+  if (FETCH_HINT_RE.test(flat)) {
+    // Case kept: curl -K (config) and -H (header) differ from -k and -h. An unread script is not counted here (`curl x | sh`).
+    for (const [tool, re] of FETCH_WORDS) for (const args of cliCalls(cased, re, false, false)) if (isFetchTrick(args, tool)) return true;
   }
   if (!flat.includes("claude-manager")) return false;
   for (const args of cliCalls(flat)) if (!isReadOnlyCall(args)) return true;

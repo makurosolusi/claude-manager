@@ -9,10 +9,6 @@ import type { Capability, PolicyChange, PolicyRequest } from "./policy.types.ts"
 // Policy change requests (spec PLAN/10 §8): pure logic. The host owns filing, the store and the answers.
 // Staleness, the approval preview and the watcher live in `policy.request.review`.
 
-// Re-export: src/server/policy.requests.api.ts (owned by the server split) still imports the preview from here;
-// drop it once that file imports from policy.request.review.ts.
-export { previewRequest, type RequestPreview } from "./policy.request.review.ts";
-
 export const REQUEST_CHANGES_MAX = 4;
 export const REQUEST_REASON_MAX = 500;
 /** Coalesced reasons kept per request (newest win). */

@@ -12,8 +12,9 @@ const CONFIG_FILE_RE =
 const DASHBOARD_TOKEN_RE = /\/api\/session|x-cm-token/;
 /**
  * Any local dashboard API route in shell text (`curl 127.0.0.1:5757/api/claude/file?id=x`), like isDashboardUrl for
- * WebFetch: loopback, `localhost`, `[::1]` and the wildcards, optional port. Limit: decimal/hex hosts (`2130706433`),
- * `%61pi`, `--resolve` and proxies are not read; shell=allow is still arbitrary code.
+ * WebFetch: loopback, `localhost`, `[::1]` and the wildcards, optional port. curl/wget tricks (decimal/hex hosts,
+ * `--resolve`, `-K`, `-H @file`, URL globs) are policy.bash.fetch.ts's; `%61pi` and proxies are not read here, and
+ * shell=allow is still arbitrary code.
  */
 const DASHBOARD_API_RE = /(?:^|[^\w.-])(?:localhost\.?|127(?:\.\d+){1,3}|\[::1\]|0\.0\.0\.0|\[::\])(?::\d+)?\/+api(?=$|[/?#\s;&|()<>`])/;
 /** Mutating `claude plugin(s)` / `claude mcp` / `claude config` subcommands; `list`, `get` and `validate` stay read-only. */
