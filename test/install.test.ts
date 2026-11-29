@@ -16,11 +16,11 @@ const agentsDir = () => join(ctx.claude, "agents");
 const readSettings = () => JSON.parse(readFileSync(settingsFile(), "utf8"));
 
 describe("install / uninstall", () => {
-  test("fresh install writes 6 roles + tier env, uninstall leaves nothing", async () => {
+  test("fresh install writes 7 roles + tier env, uninstall leaves nothing", async () => {
     const target = resolveTarget("user");
     await install(target, await loadConfig());
     expect(readdirSync(agentsDir()).sort()).toEqual(
-      ["architect.md", "coder.md", "manager.md", "researcher.md", "reviewer.md", "writer.md"],
+      ["architect.md", "coder.md", "manager.md", "researcher.md", "reviewer.md", "steward.md", "writer.md"],
     );
     expect(readSettings().env).toEqual({
       ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5",
@@ -30,6 +30,16 @@ describe("install / uninstall", () => {
     await uninstall(target);
     expect(readdirSync(agentsDir())).toEqual([]);
     expect(existsSync(settingsFile())).toBe(false);
+  });
+
+  test("steward.md installs with its model, tools and the backup and diff rules", async () => {
+    await install(resolveTarget("user"), await loadConfig());
+    const body = readFileSync(join(agentsDir(), "steward.md"), "utf8");
+    expect(body).toContain("name: steward\n");
+    expect(body).toContain("model: sonnet\n");
+    expect(body).toContain("tools: Read, Grep, Glob, Edit, Write, Bash\n");
+    expect(body).toContain("<file>.bak-YYYY-MM-DD");
+    expect(body).toContain("diff -u <backup> <file>");
   });
 
   test("manager.md carries the Owner asleep section and its sha matches the manifest", async () => {
@@ -99,7 +109,7 @@ describe("install / uninstall", () => {
 
   test("dry-run writes nothing", async () => {
     const ops = await install(resolveTarget("user"), await loadConfig(), { dryRun: true });
-    expect(ops.filter((o) => o.op === "create")).toHaveLength(7);
+    expect(ops.filter((o) => o.op === "create")).toHaveLength(8); // 7 roles + settings
     expect(existsSync(ctx.claude)).toBe(false);
     expect(existsSync(ctx.app)).toBe(false);
   });

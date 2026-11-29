@@ -120,11 +120,29 @@ describe("preset prompts (v2.0.0)", () => {
     const byName = Object.fromEntries(PRESET_ROLES.map((r) => [r.name, r.prompt]));
     expect(byName.manager).toContain("Do quick checks yourself when they take 1–3 steps and produce short output");
     expect(byName.manager).toContain("your context is precious");
-    for (const name of ["coder", "reviewer", "researcher", "architect", "writer"]) {
+    for (const name of ["coder", "reviewer", "researcher", "architect", "writer", "steward"]) {
       expect([name, byName[name]]).toEqual([name, expect.stringContaining("Report back in at most ~15 lines; write long details to a file and give its path.")]);
       expect([name, byName[name]]).toEqual([name, expect.stringContaining("You report to your manager, never to the owner.")]);
       expect([name, byName[name]]).toEqual([name, expect.stringContaining("write the script to a file in your scratchpad and run that file. Don't use inline heredocs")]);
     }
     expect(byName.manager).not.toContain("Report back in at most ~15 lines");
+  });
+
+  test("steward: backup and diff rules, owner-order only, never secrets or claude-manager state; manager routes config orders to it", async () => {
+    const { PRESET_ROLES, STEWARD_BACKUP_RULE, STEWARD_DIFF_RULE } = await import("../src/roles/roles.presets.ts");
+    const steward = PRESET_ROLES.find((r) => r.name === "steward")!;
+    expect(steward).toMatchObject({ model: "sonnet", color: "pink", tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"] });
+    expect(steward.description).toStartWith("Claude config steward");
+    expect(steward.prompt).toContain(STEWARD_BACKUP_RULE);
+    expect(steward.prompt).toContain("<file>.bak-YYYY-MM-DD");
+    expect(steward.prompt).toContain(STEWARD_DIFF_RULE);
+    expect(steward.prompt).toContain("Change only what was ordered");
+    expect(steward.prompt).toContain("rule numbering");
+    expect(steward.prompt).toContain("~/.claude-manager/");
+    const colors = PRESET_ROLES.map((r) => r.color);
+    expect(new Set(colors).size).toBe(colors.length);
+    expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain(
+      "Owner orders to change Claude config (CLAUDE.md, memory, agents, commands, skills) go to the steward.",
+    );
   });
 });

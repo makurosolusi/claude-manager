@@ -1,6 +1,6 @@
-import { Briefcase, Code, FlaskConical, Pencil, Search, TriangleRight, type LucideIcon } from "lucide-react";
+import { BookKey, Briefcase, Code, FlaskConical, Pencil, Search, TriangleRight, type LucideIcon } from "lucide-react";
 
-export const AVATAR_KINDS = ["manager", "architect", "coder", "reviewer", "researcher", "writer", "default"] as const;
+export const AVATAR_KINDS = ["manager", "architect", "coder", "reviewer", "researcher", "writer", "steward", "default"] as const;
 export type AvatarKind = (typeof AVATAR_KINDS)[number];
 
 /** Corner badge icon per kind (manager also gets a tie, architect a hard hat, both drawn by the component). Default has none. */
@@ -11,6 +11,7 @@ export const AVATAR_BADGE: Partial<Record<AvatarKind, LucideIcon>> = {
   reviewer: Search,
   researcher: FlaskConical,
   writer: Pencil,
+  steward: BookKey,
 };
 
 /** Avatar kind for a role or agent name (case-insensitive). `main` is a manager only when `manager` is set; anything else (custom, Explore, general-purpose) is default. */

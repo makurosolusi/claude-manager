@@ -40,10 +40,16 @@ export const SECRET_DENY_RULES: readonly string[] = [
 
 type Cells = Partial<Record<Capability, Decision>>;
 /** Preset templates; a role row is picked by preset role name, a custom role by its tier (§2.2 table). */
-type Template = "manager" | "analyst" | "coder" | "reviewer" | "writer";
+type Template = "manager" | "analyst" | "coder" | "reviewer" | "writer" | "steward";
 
 /** The manager looks itself (quick shell checks) and delegates the work: edit stays `default`, so it never edits by default. */
 const MANAGER: Cells = { read: "allow", agents: "allow", shell: "allow" };
+/**
+ * The Claude config steward, the same in every preset: it reads and edits in the project and the owner's config files
+ * (its `extraPaths`), asks its manager for shell, and never gets secrets or host control. Git, web, agents and mcp stay
+ * `default` (its manager decides), push and delete keep the owner default (ask).
+ */
+const STEWARD: Cells = { read: "allow", edit: "allow", shell: "ask", secrets: "deny", control: "deny" };
 const PRESETS: Record<PresetName, Record<Template, Cells>> = {
   strict: {
     manager: { ...MANAGER, shell: "ask" },
@@ -51,6 +57,7 @@ const PRESETS: Record<PresetName, Record<Template, Cells>> = {
     coder: { read: "allow", edit: "ask", test: "ask", shell: "ask", web: "ask", agents: "ask", git: "ask", mcp: "ask" },
     reviewer: { read: "allow", test: "ask", edit: "deny" },
     writer: { read: "allow", edit: "ask" },
+    steward: STEWARD,
   },
   balanced: {
     manager: MANAGER,
@@ -58,6 +65,7 @@ const PRESETS: Record<PresetName, Record<Template, Cells>> = {
     coder: { read: "allow", edit: "allow", test: "allow", git: "ask", shell: "ask", web: "ask" },
     reviewer: { read: "allow", test: "allow", edit: "deny", shell: "ask" },
     writer: { read: "allow", edit: "allow", shell: "deny" },
+    steward: STEWARD,
   },
   autonomous: {
     manager: MANAGER,
@@ -65,18 +73,19 @@ const PRESETS: Record<PresetName, Record<Template, Cells>> = {
     coder: { read: "allow", edit: "allow", test: "allow", git: "allow", shell: "allow", web: "allow" },
     reviewer: { read: "allow", test: "allow", shell: "allow", edit: "deny" },
     writer: { read: "allow", edit: "allow", web: "allow" },
+    steward: STEWARD,
   },
 };
 const ROLE_TEMPLATE: Record<string, Template> = {
-  manager: "manager", architect: "analyst", researcher: "analyst", coder: "coder", reviewer: "reviewer", writer: "writer",
+  manager: "manager", architect: "analyst", researcher: "analyst", coder: "coder", reviewer: "reviewer", writer: "writer", steward: "steward",
 };
 const TIER_TEMPLATE: Record<Tier, Template> = { think: "analyst", work: "coder", basic: "writer" };
 
 /** Every row's defaults for the owner caps (every preset row asks before `rm -r`); owner overrides change them like any cell. */
 const OWNER_DEFAULTS: Cells = { push: "ask", secrets: "deny", control: "ask", delete: "ask" };
-/** Full row with every capability filled: unlisted cells `default`, the owner caps from OWNER_DEFAULTS. */
+/** Full row with every capability filled: unlisted cells `default`, the owner caps from OWNER_DEFAULTS (a template may only tighten them to deny). */
 const fill = (cells: Cells): Record<Capability, Decision> =>
-  Object.fromEntries(CAPABILITIES.map((c) => [c, OWNER_DEFAULTS[c] ?? cells[c] ?? "default"])) as Record<Capability, Decision>;
+  Object.fromEntries(CAPABILITIES.map((c) => [c, cells[c] === "deny" ? "deny" : OWNER_DEFAULTS[c] ?? cells[c] ?? "default"])) as Record<Capability, Decision>;
 
 /** Preset row for main/unknown, a preset role (by name) or a custom role (by tier). */
 export function presetRow(preset: PresetName, row: string, kind: "main" | "preset" | "custom" | "unknown", tier?: Tier): Record<Capability, Decision> {
