@@ -183,7 +183,8 @@ class Lister {
       entry: {
         id: idOf(path), ...spec, path_display: display(path), bytes: exists ? Bun.file(path).size : 0, lines: countLines(text), flags,
         description: first ? maskText(first.slice(0, DESCRIPTION_CHARS), { prose: true }).text : null,
-        editable: this.canonical.has(path) && !masked && !flags.includes("too-large"),
+        // Rules are edited through PUT /file (PLAN/18 §9); the canonical CLAUDE.md files through PUT /memory.
+        editable: (this.canonical.has(path) || spec.kind === "rule") && !masked && !flags.includes("too-large"),
       },
     });
     return true;

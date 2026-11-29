@@ -9,7 +9,7 @@ import { claudePluginsModule } from "./claude.plugins.api.ts";
 import { claudeSettingsModule } from "./claude.settings.api.ts";
 import { grantsModule } from "./grants.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
-import { isMachinePath, routeMachineRead, routeMachineWrite } from "./machine.api.ts";
+import { machineModule } from "./machine.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
@@ -60,7 +60,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isPolicyPath, isWrite: isPolicyWriteRoute, read: routePolicyRead, write: routePolicyWrite },
   { matches: isProjectsPath, isWrite: isProjectsWriteRoute, read: routeProjectsRead, write: routeProjectsWrite },
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
-  { matches: isMachinePath, isWrite: () => false, read: (db, url) => routeMachineRead(db, url), write: routeMachineWrite },
+  machineModule, // /api/machine/*
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart, /api/triage/stats)
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers

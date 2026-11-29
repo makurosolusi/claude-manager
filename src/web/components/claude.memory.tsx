@@ -47,7 +47,7 @@ export function MemoryTab({ project, readOnly }: { project: string | undefined; 
       {(entries) => !entries.length ? <Empty>No CLAUDE.md files found.</Empty> : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
           <MemoryList entries={entries} readOnly={readOnly} selected={open?.id ?? null} onOpen={setOpen} />
-          {open && <FilePanel key={open.id} project={project} id={open.id} name={open.name} readOnly={readOnly} allowEdit={open.editable} onClose={() => { setOpen(null); setTick((t) => t + 1); }} />}
+          {open && <FilePanel key={open.id} project={project} id={open.id} name={open.name} readOnly={readOnly} allowEdit={open.editable} viaFile={open.kind === "rule"} onClose={() => { setOpen(null); setTick((t) => t + 1); }} />}
         </div>
       )}
     </Async>

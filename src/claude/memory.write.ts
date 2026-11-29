@@ -26,19 +26,20 @@ export class StaleMemoryError extends StaleConfigError {
 /**
  * Under the config lock: refuse a symlink to outside the project or claudeDir (409, `assertWritablePath`), compare the
  * etag (412), refuse a file that holds a secret (409), back up the old bytes under `backupSuffixFor("md", scope, path)`
- * and write atomically. A missing file has etag "none" and is created. Returns the new text's etag.
+ * and write atomically. A missing file has etag "none" and is created. Returns the new text's etag. `roots` overrides
+ * the default write roots (skills, commands and rules pass their scope's root).
  */
-export async function writeMemoryFile(path: string, expectedEtag: string, text: string, scope: string): Promise<string> {
+export async function writeMemoryFile(path: string, expectedEtag: string, text: string, scope: string, roots?: string[]): Promise<string> {
   if (Buffer.byteLength(text) > MAX_MD_EDIT_BYTES) {
     throw new HttpError(HTTP_TOO_LARGE, `text is over the ${MAX_MD_EDIT_BYTES} byte edit limit`);
   }
   return withConfigLock(async () => {
-    assertWritablePath(path);
+    assertWritablePath(path, roots);
     const before = await readTextCapped(path, MAX_MD_VIEW_BYTES);
     if (etagOf(before) !== expectedEtag) throw new StaleMemoryError(path);
     if (before !== undefined && maskText(before, { prose: true }).masked) throw new CliError(SECRET_REASON, 1, "conflict");
-    await backupFile(path, backupSuffixFor("md", scope, path));
-    await writeTextAtomic(path, text);
+    await backupFile(path, backupSuffixFor("md", scope, path), roots);
+    await writeTextAtomic(path, text, roots);
     return etagOf(text);
   });
 }

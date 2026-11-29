@@ -20,6 +20,13 @@ export interface ResolvedFile { path: string; entry: MdEntry; canonical: boolean
 const home = () => process.env.HOME || homedir();
 const VIEW_ONLY_REASON = "view only here; edit it in your editor";
 
+/** Kinds PUT /file edits (PLAN/18 §9); CLAUDE.md files go through PUT /memory, imports and auto memory are view-only. */
+export const MD_EDIT_KINDS: readonly MdEntry["kind"][] = ["skill", "command", "rule"];
+
+/** True when PUT /file may write this file: an editable user or project skill, command or rule that is served. */
+export const mdEditable = (f: ResolvedFile): boolean =>
+  MD_EDIT_KINDS.includes(f.entry.kind) && (f.entry.scope === "user" || f.entry.scope === "project") && f.entry.editable && f.servable;
+
 /** The listed file with this id, or undefined when no catalog lists it for this project. */
 export async function resolveFile(project: ClaudeProject | null, id: string): Promise<ResolvedFile | undefined> {
   const canonical = new Set(canonicalMemoryPaths(project?.cwd ?? null));
@@ -56,6 +63,6 @@ export async function fileView(file: ResolvedFile): Promise<FileView> {
   const raw = await readTextCapped(file.path, MAX_MD_VIEW_BYTES);
   const json = jsonOf(raw);
   const { text, masked } = json ? { text: `${JSON.stringify(maskDeep(json), null, 2)}\n`, masked: true } : maskText(raw ?? "", { prose: true });
-  const editable = file.canonical && !masked;
-  return { id: file.entry.id, text, etag: etagOf(raw), editable, masked, reason: masked ? SECRET_REASON : file.canonical ? null : VIEW_ONLY_REASON };
+  const editable = (file.canonical || mdEditable(file)) && !masked;
+  return { id: file.entry.id, text, etag: etagOf(raw), editable, masked, reason: masked ? SECRET_REASON : editable ? null : VIEW_ONLY_REASON };
 }

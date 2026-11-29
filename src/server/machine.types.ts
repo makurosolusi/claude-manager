@@ -1,0 +1,43 @@
+/** OS memory pressure; "unknown" when it can't be read. */
+export type Pressure = "normal" | "warning" | "critical" | "unknown";
+/** One mounted volume that holds a root we care about. */
+export interface DiskFree { mount: string /* `~/…`, `/` or a basename; never another absolute path */; totalBytes: number; freeBytes: number; roots: ("home" | "claude" | "claude-manager" | "temp")[] }
+/** GET /api/machine/system. */
+export interface SystemView { platform: "darwin" | "linux" | "other"; cpus: number; load: [number, number, number];
+  mem: { totalBytes: number; availableBytes: number | null /* null = unreadable */; pressure: Pressure; swapUsedBytes: number | null; swapTotalBytes: number | null };
+  disks: DiskFree[]; sampledAt: string; errors: string[] }
+/** Who a process belongs to (§6). Only the KILLABLE set can be stopped from the page. */
+export type ProcClass = "self" | "host" | "host-stray" | "dashboard" | "dashboard-leftover" | "mcp" | "mcp-orphan" | "manager" | "manager-child"
+  | "manager-leftover" | "interactive" | "claude-detached" | "zombie" | "chrome-headless" | "bun-orphan";
+/** The process classes the page may stop; everything else is refused. */
+export const KILLABLE: readonly ProcClass[] = ["host-stray", "dashboard-leftover", "mcp-orphan", "manager-leftover", "claude-detached", "chrome-headless", "bun-orphan"];
+/** One process row; `label` is the program plus a safe detail (port, script, manager id), never raw args. */
+export interface ProcRow { pid: number; ppid: number; cls: ProcClass; label: string; rssMb: number; cpu: number; ageSec: number;
+  startedAt: string /* scan time minus etime */; managerId: string | null; tty: boolean; killable: boolean; why: string }
+/** Catalogue ids; the browser only ever sends one of these, never a path. */
+export type CleanupId = "transcripts" | "file-history" | "shell-snapshots" | "debug-logs" | "legacy-dirs" | "plans" | "paste-cache"
+  | "session-env" | "plugin-orphans" | "vault-forgotten" | "cm-leftovers";
+/** One measured area. `cleanup` is null when the area is shown only. */
+export interface UsageRow { id: string; group: "claude" | "claude-manager" | "temp"; label: string; path_display: string; bytes: number;
+  files: number; partial: boolean; cleanup: CleanupId | null; note: string | null }
+/** Transcripts per `~/.claude/projects/<slug>`, the 50 largest. */
+export interface ProjectUsage { slug: string; path_display: string; bytes: number; sessions: number; oldestAt: string | null; newestAt: string | null }
+/** GET /api/machine/usage. */
+export interface UsageView { status: "idle" | "scanning" | "error"; scannedAt: string | null; tookMs: number | null; rows: UsageRow[];
+  projects: ProjectUsage[]; totalBytes: number; error: string | null; partialReason: string | null }
+/** POST /api/machine/cleanup/preview answer; `blocked` set = run is refused (e.g. retention unknown). */
+export interface CleanupPreview { planId: string; item: CleanupId; olderThanDays: number; retentionDays: number | null; count: number; bytes: number;
+  protectedSkipped: number; sample: string[] /* ≤20 display paths */; blocked: string | null; expiresAt: string;
+  /** Set when the time budget ran out: only the entries checked so far are in the plan. */ partialReason: string | null }
+/** POST /api/machine/cleanup/run answer: what moved to the trash and what was skipped (`partialReason` as in the preview). */
+export interface CleanupResult { batch: string; moved: number; bytes: number; skipped: { reason: string; count: number }[]; partialReason: string | null }
+/** One trash batch; `attention` set = it needs a person (never auto-purged) and Restore walks its files. */
+export interface TrashBatch { id: string; item: CleanupId; createdAt: string; expiresAt: string; count: number; bytes: number; restorable: boolean; attention?: string }
+/** GET /api/machine/trash. */
+export interface TrashView { batches: TrashBatch[]; totalBytes: number; retentionDays: number }
+/** POST /api/machine/trash/restore: the trash afterwards plus how many went back, stayed, and why. */
+export type RestoreResult = TrashView & { restored: number; kept: number; skipped: { reason: string; count: number }[] };
+/** A process the browser asks to stop; `startedAt` guards against pid reuse. */
+export interface KillTarget { pid: number; startedAt: string }
+/** Per-pid outcome of POST /api/machine/kill. */
+export interface KillResult { pid: number; outcome: "stopped" | "killed" | "gone" | "refused"; message: string }

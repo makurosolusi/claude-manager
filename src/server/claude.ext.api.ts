@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { localSettingsPath, userSettingsPath, writablePath } from "../claude/claude.paths.ts";
 import { projectParam } from "../claude/claude.projects.ts";
 import { listCommands, listSkills } from "../claude/md.catalog.ts";
+import { createMd } from "../claude/md.write.ts";
 import { projectServerNames, readMcp } from "../claude/mcp.read.ts";
 import { assertWritableKey, ownedKeys } from "../claude/settings.keys.ts";
 import { managedKeysOf, type ReadOpts, readSources } from "../claude/settings.read.ts";
@@ -20,6 +21,7 @@ import { checkWrite } from "./write.guard.ts";
 const BASE = "/api/claude";
 const SKILLS = `${BASE}/skills`;
 const OVERRIDE = `${SKILLS}/override`;
+const NEW_MD = `${SKILLS}/new`;
 const COMMANDS = `${BASE}/commands`;
 const MCP = `${BASE}/mcp`;
 const MCP_TOGGLE = `${MCP}/project-server`;
@@ -101,9 +103,10 @@ const WRITES: Record<string, (b: unknown, p: ClaudeProject | null, m: string, o:
 
 /** The module for skills, commands and MCP, with the managed-settings paths injectable for tests. */
 export function makeClaudeExtModule(opts: ReadOpts = {}): ApiModule {
+  const isWrite = (m: string, p: string) => (m === "PUT" && trim(p) in WRITES) || (m === "POST" && trim(p) === NEW_MD);
   return {
-    matches: (p) => [SKILLS, OVERRIDE, COMMANDS, MCP, MCP_TOGGLE].includes(trim(p)),
-    isWrite: (m, p) => m === "PUT" && trim(p) in WRITES,
+    matches: (p) => [SKILLS, OVERRIDE, NEW_MD, COMMANDS, MCP, MCP_TOGGLE].includes(trim(p)),
+    isWrite,
     read(db: Database, url: URL) {
       const path = trim(url.pathname);
       const view = { [SKILLS]: readSkills, [COMMANDS]: async (p: ClaudeProject | null) => Response.json(await listCommands(p)), [MCP]: (p: ClaudeProject | null) => readMcpView(p, opts) }[path];
@@ -111,9 +114,14 @@ export function makeClaudeExtModule(opts: ReadOpts = {}): ApiModule {
       return (async () => view(projectParam(db, url)))().catch((err) => errorResponse(err, `GET ${path}`));
     },
     async write(req, db, pathname, session, port) {
-      const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
-      if (!checked.ok) return checked.res;
       const path = trim(pathname);
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, path) });
+      if (!checked.ok) return checked.res;
+      if (path === NEW_MD) {
+        // A new file has no etag to match; createMd refuses an existing name (409) under the config lock.
+        return createMd(projectParam(db, new URL(req.url)), isObj(checked.body) ? checked.body : {})
+          .then((r) => Response.json(r), (err) => errorResponse(err, `POST ${path}`));
+      }
       const ifMatch = req.headers.get("if-match");
       if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
       try {

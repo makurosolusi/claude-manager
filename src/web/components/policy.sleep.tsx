@@ -48,7 +48,7 @@ export function PolicySleep({ policy, writable, reportOpen, onDone, onFailure }:
       {s && !active && <SleepEnded s={s} />}
       {!active && (writable ? (
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!blocker && turnsOk) setAsk("start"); }}>
-          <p className="text-sm text-muted-foreground">While you sleep the manager decides on its own and owner-only actions (push, publish, deploy) are queued for you.</p>
+          <p className="text-sm text-muted-foreground">While you sleep the manager decides on its own and owner-only actions (push, publish, deploy) are queued for you, except for agents whose Push you set to Allow.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-sm" htmlFor={`${id}-until`}>Wake at
               <Input id={`${id}-until`} type="time" required value={until} onChange={(e) => setUntil(e.target.value)} />
@@ -68,7 +68,7 @@ export function PolicySleep({ policy, writable, reportOpen, onDone, onFailure }:
         body={(
           <ul className="list-disc space-y-1 pl-5">
             <li>The manager decides on its own.</li>
-            <li>Owner-only actions (push, publish, deploy, recursive delete) are queued for you, never run.</li>
+            <li>Owner-only actions (push, publish, deploy, recursive delete) are queued for you, never run, unless you set that agent's Push to Allow.</li>
             <li>Every Claude Code session on this machine gets a denial instead of a permission prompt until you wake it.</li>
             <li>Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).</li>
             <li>The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.</li>

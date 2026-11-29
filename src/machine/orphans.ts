@@ -53,7 +53,7 @@ const num = (m: RegExpExecArray | null) => (m && Number(m[1]) > 0 ? Number(m[1])
 const tokens = (command: string) => command.split(/\s+/).filter(Boolean);
 
 /** Claude Code: a `claude` binary, the native installer's version-named binary (.../claude/versions/2.1.0), or node running the npm package. */
-function isClaude(command: string): boolean {
+export function isClaude(command: string): boolean {
   const first = tokens(command)[0] ?? "";
   const prog = basename(first);
   if (prog === "claude" || prog === "claude.exe") return true;
@@ -100,7 +100,9 @@ export function classify(procs: readonly ProcInfo[], ctx: ClassifyContext): Clas
     } else if (isHeadlessChrome(c)) {
       if (!parentGone && p.ageSec <= maxAge) continue;
       const port = num(DEBUG_PORT.exec(c));
-      orphans.push(make(p, "chrome-headless", `headless Chrome${port ? ` :${port}` : ""}`, port));
+      // A live parent (a test run or an agent) may still drive it, however old: no kill hint, as on the Machine page.
+      const hint = parentGone ? undefined : `Its parent (pid ${p.ppid}) still runs; stop that instead`;
+      orphans.push(make(p, "chrome-headless", `headless Chrome${port ? ` :${port}` : ""}`, port, hint));
     } else if (isClaude(c)) {
       claudeCount++;
       claudeKb += p.rssKb;

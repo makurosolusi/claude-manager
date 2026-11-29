@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { projectParam } from "../claude/claude.projects.ts";
 import { makePluginService, PluginError, type PluginService } from "../claude/plugins.cli.ts";
+import { updateMarketplace } from "../claude/plugins.update.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, STATUS, trim } from "./policy.api.ts";
 import { checkWrite } from "./write.guard.ts";
@@ -11,7 +12,8 @@ import { checkWrite } from "./write.guard.ts";
 const PLUGINS_PATH = "/api/claude/plugins";
 const ACTION_PATH = `${PLUGINS_PATH}/action`;
 const REFRESH_PATH = `${PLUGINS_PATH}/refresh`;
-const WRITE_PATHS = [ACTION_PATH, REFRESH_PATH];
+const MARKETPLACE_PATH = `${PLUGINS_PATH}/marketplace`;
+const WRITE_PATHS = [ACTION_PATH, REFRESH_PATH, MARKETPLACE_PATH];
 const obj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
 
 function failure(err: unknown, what: string): Response {
@@ -22,7 +24,7 @@ function failure(err: unknown, what: string): Response {
 /** The module, with the plugin service injectable for tests. */
 export function makeClaudePluginsModule(service: PluginService): ApiModule {
   return {
-    matches: (p) => [PLUGINS_PATH, ACTION_PATH, REFRESH_PATH].includes(trim(p)),
+    matches: (p) => [PLUGINS_PATH, ...WRITE_PATHS].includes(trim(p)),
     isWrite: (m, p) => m === "POST" && WRITE_PATHS.includes(trim(p)),
     // `read` gets no request, so no token can be checked: GET never forces a spawn (`?refresh=1` is ignored). Fresh data comes from the action answer.
     read(_db, url) {
@@ -37,6 +39,13 @@ export function makeClaudePluginsModule(service: PluginService): ApiModule {
         return service.list(true).then((view) => Response.json({ ...view, busy: service.busy() }), (err) => failure(err, `POST ${REFRESH_PATH}`));
       }
       const body = obj(checked.body);
+      if (trim(pathname) === MARKETPLACE_PATH) {
+        if (body.action !== "update") return failure(new PluginError(STATUS.badRequest, 'action: expected "update"'), `POST ${MARKETPLACE_PATH}`);
+        return updateMarketplace(service, body.name).then(
+          async (outcome) => Response.json({ ...outcome, view: { ...(await service.list(true)), busy: null } }),
+          (err) => failure(err, `POST ${MARKETPLACE_PATH}`),
+        );
+      }
       try {
         const project = projectParam(db, new URL(req.url));
         const outcome = await service.act({

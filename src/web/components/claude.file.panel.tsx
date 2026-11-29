@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { FileView } from "../../server/claude.types.ts";
 import { Async, ClaudeNotice, TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { saveMemory, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
+import { saveFile, saveMemory, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 /** Shown over a draft kept across a Reload after the file changed on disk. */
@@ -38,11 +38,13 @@ export function FileBody({ file, canEdit, busy, draft: seed, kept = false, onDra
 
 /**
  * Side panel for one listed file (`id` from a list route). Fetches `/file` when opened; saves with the etag it loaded.
- * The draft lives here, so a 412 Reload (new etag, FileBody remounts) keeps the edit for a re-save.
+ * The draft lives here, so a 412 Reload (new etag, FileBody remounts) keeps the edit for a re-save. `viaFile` saves a
+ * skill, command or rule through PUT /file; otherwise a CLAUDE.md through PUT /memory.
  */
-export function FilePanel({ project, id, name, readOnly, allowEdit = false, onClose }: {
-  project: string | undefined; id: string; name: string; readOnly: boolean; allowEdit?: boolean; onClose: () => void;
+export function FilePanel({ project, id, name, readOnly, allowEdit = false, viaFile = false, onClose }: {
+  project: string | undefined; id: string; name: string; readOnly: boolean; allowEdit?: boolean; viaFile?: boolean; onClose: () => void;
 }) {
+  const save = viaFile ? saveFile : saveMemory;
   const [tick, setTick] = useState(0);
   const reload = () => setTick((t) => t + 1);
   const [kept, setKept] = useState<{ text: string; base: string } | null>(null);
@@ -61,7 +63,7 @@ export function FilePanel({ project, id, name, readOnly, allowEdit = false, onCl
             key={file.etag} file={file} canEdit={allowEdit && !readOnly} busy={w.pending !== null}
             draft={kept?.text} kept={kept !== null && kept.base !== file.etag}
             onDraft={(text) => setKept((k) => ({ text, base: k?.base ?? file.etag }))}
-            onSave={(text) => void w.run("save", async () => { await saveMemory(project, id, text, file.etag); setKept(null); return "Saved."; })}
+            onSave={(text) => void w.run("save", async () => { await save(project, id, text, file.etag); setKept(null); return "Saved."; })}
           />
         )}
       </Async>

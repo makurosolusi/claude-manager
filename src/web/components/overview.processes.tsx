@@ -22,7 +22,7 @@ function Rows({ items }: { items: Orphan[] }) {
             {!KILL_HINT.test(o.hint) && <span className="block text-muted-foreground">{o.hint}</span>}
           </span>
           {KILL_HINT.test(o.hint) && <code className="hidden shrink-0 text-muted-foreground sm:block">{o.hint}</code>}
-          <CopyButton text={`kill ${o.pid}`} label={`Copy kill command for process ${o.pid}`} />
+          {o.hint.includes(`kill ${o.pid}`) && <CopyButton text={`kill ${o.pid}`} label={`Copy kill command for process ${o.pid}`} />}
         </li>
       ))}
       {items.length > PROCESS_ROWS && <li className="py-1.5 text-muted-foreground">and {items.length - PROCESS_ROWS} more</li>}
@@ -50,6 +50,7 @@ export function ProcessesCard({ tick }: { tick: number }) {
         </>
       )}
       {claude && <p className="text-xs text-muted-foreground">{claude}</p>}
+      <a href="#/machine" className="max-sm:flex max-sm:min-h-11 max-sm:items-center w-fit rounded-sm text-xs underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">Open Machine page</a>
     </Panel>
   );
 }

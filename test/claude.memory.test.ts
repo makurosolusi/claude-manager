@@ -187,12 +187,12 @@ describe("GET /file", () => {
     expect(readFileSync(join(cwd, "CLAUDE.md"), "utf8")).toContain(SECRET);
   });
 
-  test("resolves skill ids from the catalog as view-only, and rejects bad or unknown ids", async () => {
+  test("resolves skill ids from the catalog (a plain user skill is editable via PUT /file), and rejects bad or unknown ids", async () => {
     put(join(home.claude, "skills", "demo", "SKILL.md"), "---\ndescription: demo\n---\nbody\n");
     const project = knownProjects(db).find((p) => p.cwd === cwd)!;
     const skill = (await listSkills(project)).find((s) => s.name === "demo")!;
     const v = (await getJson<FileView>("file", cwd, `&id=${skill.id}`)).body;
-    expect(v).toMatchObject({ id: skill.id, editable: false, masked: false });
+    expect(v).toMatchObject({ id: skill.id, editable: true, masked: false });
     expect(v.text).toContain("body");
     expect((await getJson("file", cwd, `&id=${NO_ID}`)).status).toBe(404);
     expect((await getJson("file", cwd, "&id=zz")).status).toBe(400);

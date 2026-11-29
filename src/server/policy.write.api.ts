@@ -42,7 +42,7 @@ function inputBuild(body: unknown, extra: string[] = []): ConfigBuild {
   };
 }
 
-/** PATCH body → one `setCell` per capability, in order; push allow and bad cells are 400 before the row lookup. */
+/** PATCH body → one `setCell` per capability, in order; bad cells are 400 before the row lookup. */
 function rowBuild(row: string, body: unknown): ConfigBuild {
   if (!isObject(body) || !Object.keys(body).length) throw new CliError("body must be a JSON object of capability → decision");
   assertCells(body, row);

@@ -16,6 +16,7 @@ import {
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import { policySnapshotPath } from "./policy.paths.ts";
+import { pushAllowRows } from "./policy.presets.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
@@ -138,7 +139,8 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
   const moved = prior && prior.settingsPath !== path ? prior : undefined;
   const changes = moved ? revertChanges(moved, (await readSettings(moved.settingsPath)).settings) : [];
   const { raw, settings } = await readSettings(path);
-  const write = { path, desired: desiredSettings(next.policy, undefined, opts.devHook), prior: moved ? undefined : adoptEditedHook(settings, prior) };
+  const pushAllowed = pushAllowRows(base.rows).length > 0;
+  const write = { path, desired: desiredSettings(next.policy, undefined, opts.devHook, pushAllowed), prior: moved ? undefined : adoptEditedHook(settings, prior) };
   const dry = await applyPolicySettings(path, write.desired, write.prior, { dryRun: true });
   changes.push(...dry.changes.map((c) => ({ path, ...c })));
   const plan = {

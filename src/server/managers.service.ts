@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { CliError } from "../cli.error.ts";
+import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { liveSessions } from "../db/dashboard.repository.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import { clearStoppedByOwner } from "../host/host.ensure.ts";
@@ -18,7 +18,6 @@ import type { HealthItem, HealthLink } from "./managers.types.ts";
 // Shared by managers.api.ts and approvals.api.ts: host error mapping, body helpers, and the outside-sessions list.
 
 const HTTP = { badRequest: 400, internal: 500 } as const;
-const CLI_STATUS: Record<CliError["reason"], number> = { invalid: 400, not_found: 404, conflict: 409, server: 500 };
 /** `claude agents --json` is cached this long; the list polls, the CLI is not free. */
 export const AGENTS_CACHE_MS = 5000;
 const MAX_TEXT = 100_000;
@@ -40,7 +39,7 @@ export function hostErrorResponse(err: unknown, what: string): Response {
   if (err instanceof HostDownError) return hostDownResponse(err.message);
   if (err instanceof HostCallError) return Response.json({ error: err.message }, { status: err.status });
   if (err instanceof HttpError) return Response.json({ error: err.message }, { status: err.status });
-  if (err instanceof CliError) return Response.json({ error: err.message }, { status: CLI_STATUS[err.reason] });
+  if (err instanceof CliError) return Response.json({ error: err.message }, { status: REASON_STATUS[err.reason] });
   console.error(`dashboard: ${what} failed: ${(err as Error)?.message ?? String(err)}`);
   return Response.json({ error: `${what}: ${(err as Error)?.message ?? String(err)}` }, { status: HTTP.internal });
 }

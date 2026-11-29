@@ -131,7 +131,7 @@ describe("POST /api/policy/preview", () => {
       [{ ...BALANCED, preset: "yolo" }, 'unknown preset "yolo"'],
       [{ ...BALANCED, scope: "global" }, 'invalid scope "global"'],
       [{ ...BALANCED, testCommands: ["bun test; rm -rf /"] }, "shell metacharacters"],
-      [{ ...BALANCED, overrides: { coder: { push: "allow" } } }, "push is owner-only"],
+      [{ ...BALANCED, overrides: { coder: { push: "always" } } }, 'bad decision "always"'],
       [[1], "body must be a JSON object"],
     ] as const;
     for (const [input, msg] of cases) {
@@ -235,10 +235,18 @@ describe("PATCH /api/policy/rows/:row", () => {
     expect(JSON.parse(text(configPath())).policy.overrides).toEqual({ coder: { shell: "allow", git: "allow" } });
   });
 
-  test("400 push allow / bad capability / bad decision / empty body; 404 unknown row", async () => {
+  test("200 owner push allow: stored as an override and compiled into the snapshot", async () => {
+    await put();
+    const res = await send("PATCH", "/api/policy/rows/coder", { push: "allow" });
+    expect(res.status).toBe(200);
+    const r = (await res.json()) as PolicyWriteResult;
+    expect(r.policy.rows.find((x) => x.row === "coder")!.cells.push).toEqual({ decision: "allow", source: "override" });
+    expect(JSON.parse(text(policySnapshotPath())).matrix.coder.push).toBe("allow");
+  });
+
+  test("400 bad capability / bad decision / empty body; 404 unknown row", async () => {
     await put();
     const cases = [
-      [{ push: "allow" }, "push is owner-only; use ask or deny"],
       [{ fly: "allow" }, 'unknown capability "fly"'],
       [{ edit: "maybe" }, 'bad decision "maybe"'],
       [{}, "capability → decision"],

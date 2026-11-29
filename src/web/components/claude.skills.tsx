@@ -1,15 +1,18 @@
 import { useState, type ReactNode } from "react";
 import type { MdEntry } from "../../server/claude.types.ts";
 import { FilePanel } from "@/components/claude.file.panel.tsx";
+import { NewMdForm } from "@/components/claude.md.new.tsx";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { Async, ClaudeNotice, Empty, Scroll, Switch, TABLE, TAP, TD, TH } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { setSkill, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
+import { newMdFile, setSkill, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
 
 export const PLUGIN_MANAGED = "managed by plugin";
 
-/** Skills and commands share this row shape: name, source, description, flags and a View button. */
-export function MdRows({ entries, selected, onView, children }: { entries: MdEntry[]; selected: string | null; onView: (e: MdEntry) => void; children?: (e: MdEntry) => ReactNode }) {
+/** Skills and commands share this row shape: name, source, description, flags and a View (or Edit, when editable) button. */
+export function MdRows({ entries, selected, readOnly = true, onView, children }: {
+  entries: MdEntry[]; selected: string | null; readOnly?: boolean; onView: (e: MdEntry) => void; children?: (e: MdEntry) => ReactNode;
+}) {
   return (
     <>
       {entries.map((e) => (
@@ -18,7 +21,7 @@ export function MdRows({ entries, selected, onView, children }: { entries: MdEnt
           <td className={TD}><SourceBadge scope={e.scope} />{e.plugin && <span className="ml-1.5 text-xs text-muted-foreground">{e.plugin}</span>}</td>
           <td className={`${TD} max-w-64 text-xs text-muted-foreground`}>{e.description ?? ""}{e.flags.length > 0 && <span className="ml-1 text-fg-subtle">{e.flags.join(" · ")}</span>}</td>
           {children && <td className={TD}>{children(e)}</td>}
-          <td className={TD}><Button size="xs" variant="outline" onClick={() => onView(e)} className={TAP}>View</Button></td>
+          <td className={TD}><Button size="xs" variant="outline" onClick={() => onView(e)} className={TAP}>{e.editable && !readOnly ? "Edit" : "View"}</Button></td>
         </tr>
       ))}
     </>
@@ -48,6 +51,7 @@ export function SkillsTab({ project, readOnly }: { project: string | undefined; 
   return (
     <div className="flex flex-col gap-3">
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
+      {!readOnly && <NewMdForm kind="skill" hasProject={!!project} busy={w.pending !== null} onCreate={(scope, name) => void w.run("new", async () => { await newMdFile(project, "skill", scope, name); return `Created skill ${name}.`; })} />}
       <Async state={state} what="skills" reload={reload}>
         {(entries) => !entries.length ? <Empty>No skills found.</Empty> : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
@@ -55,13 +59,13 @@ export function SkillsTab({ project, readOnly }: { project: string | undefined; 
               <table className={TABLE}>
                 <thead><tr><th className={TH}>Name</th><th className={TH}>Source</th><th className={TH}>Description</th><th className={TH}>Status</th><th className={TH}><span className="sr-only">Open</span></th></tr></thead>
                 <tbody className="divide-y">
-                  <MdRows entries={entries} selected={open?.id ?? null} onView={setOpen}>
+                  <MdRows entries={entries} selected={open?.id ?? null} readOnly={readOnly} onView={setOpen}>
                     {(e) => <SkillState e={e} readOnly={readOnly} busy={w.pending !== null} onToggle={(on) => void w.run(e.name, async () => { await setSkill(project, e.name, on); })} />}
                   </MdRows>
                 </tbody>
               </table>
             </Scroll>
-            {open && <FilePanel key={open.id} project={project} id={open.id} name={open.name} readOnly={readOnly} onClose={() => setOpen(null)} />}
+            {open && <FilePanel key={open.id} project={project} id={open.id} name={open.name} readOnly={readOnly} allowEdit={open.editable} viaFile onClose={() => { setOpen(null); reload(); }} />}
           </div>
         )}
       </Async>

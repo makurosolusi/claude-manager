@@ -1,38 +1,42 @@
 import { join } from "node:path";
-import { claudeDir } from "../app.paths.ts";
+import { pluginsRoot } from "../app.paths.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { MOD_PLUGIN_NAME } from "../mod/mod.manifest.ts";
 import type { PluginRow, PluginsView } from "../server/claude.types.ts";
 import { HttpError } from "../server/filter.params.ts";
+import { cliFailure, readTail } from "./plugins.stderr.ts";
 import { maskDeep } from "./secret.mask.ts";
 
 // Plugin list and actions through the `claude plugin` CLI (PLAN/17 §5, §6). The CLI owns dependency checks, precedence and
 // cache cleanup, so enabledPlugins is never edited here. Logs and errors carry the verb and id only, never a value.
 
-export type PluginVerb = "enable" | "disable" | "install" | "uninstall";
+export type PluginVerb = "enable" | "disable" | "install" | "uninstall" | "update";
 export type PluginScope = "user" | "project" | "local";
-export interface RunResult { code: number | null; stdout: string; timedOut: boolean }
+export interface RunResult { code: number | null; stdout: string; stderr?: string; timedOut: boolean }
 export type Runner = (argv: string[], opts: { cwd: string; timeoutMs: number }) => Promise<RunResult>;
+/** The running CLI call: a plugin verb, or a marketplace update (plugins.update.ts). */
+export interface Busy { action: PluginVerb | "marketplace-update"; id: string }
 /** The list answer: the shared view plus an optional failure reason and the running action (busy is never cached). */
-export type PluginsResponse = PluginsView & { message?: string; busy?: { action: PluginVerb; id: string } | null };
+export type PluginsResponse = PluginsView & { message?: string; busy?: Busy | null };
 export interface PluginDeps { runner: Runner; which: () => string | null; now: () => number; pluginsDir: () => string; home: () => string }
 
-export const PLUGIN_VERBS: readonly PluginVerb[] = ["enable", "disable", "install", "uninstall"];
+export const PLUGIN_VERBS: readonly PluginVerb[] = ["enable", "disable", "install", "uninstall", "update"];
 export const PLUGIN_SCOPES: readonly PluginScope[] = ["user", "project", "local"];
 /** `<name>@<marketplace>`; the CLI argument, so it is validated before it reaches argv (no leading `-`). */
 export const PLUGIN_ID_RE = /^\w[\w.-]{0,63}@\w[\w.-]{0,63}$/;
 const LIST_TIMEOUT_MS = 30_000;
 const ACTION_TIMEOUT_MS = 60_000;
-const INSTALL_TIMEOUT_MS = 180_000;
+/** Install, update and marketplace update fetch code, so they get the long timeout. */
+export const INSTALL_TIMEOUT_MS = 180_000;
 export const LIST_CACHE_MS = 60_000;
 export const FAIL_CACHE_MS = 15_000;
 export const OLD_CLI_MESSAGE = "Needs Claude Code 2.1.268 or newer (run `claude update`)";
 const KILL_GRACE_MS = 3_000;
 const MAX_STDOUT_BYTES = 4 * 1024 * 1024;
 const MAX_PLUGINS = 100;
-const HTTP = { badRequest: 400, conflict: 409, internal: 500, unavailable: 503, gatewayTimeout: 504 } as const;
+export const HTTP = { badRequest: 400, notFound: 404, conflict: 409, internal: 500, unavailable: 503, gatewayTimeout: 504 } as const;
 const ALREADY_IN_GOAL_STATE = "already_in_goal_state";
-const TERMINAL_HINT = "this plugin runs an install command; install it from a terminal";
+const terminalHint = (verb: string) => `this plugin runs an install command; ${verb === "update" ? "update" : "install"} it from a terminal`;
 
 /** An HttpError that can carry extra JSON fields (503 adds `action: "install-claude"`). */
 export class PluginError extends HttpError {
@@ -42,12 +46,13 @@ export class PluginError extends HttpError {
 }
 
 /**
- * Runner: stdout captured (capped), stderr dropped (it can echo env). On timeout or overflow the child gets SIGTERM, then
+ * Runner: stdout captured (capped), stderr kept as its last 4 KiB (callers mask and shorten it). On timeout or overflow the child gets SIGTERM, then
  * SIGKILL after `graceMs`, so a CLI that ignores TERM cannot outlive the request.
  */
 export function makeSpawnRunner({ graceMs = KILL_GRACE_MS, maxBytes = MAX_STDOUT_BYTES } = {}): Runner {
   return async (argv, { cwd, timeoutMs }) => {
-    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const errTail = readTail(proc.stderr).catch(() => ""); // only a masked 200-char tail ever leaves plugins.stderr.ts
     let timedOut = false;
     let hard: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
@@ -68,7 +73,7 @@ export function makeSpawnRunner({ graceMs = KILL_GRACE_MS, maxBytes = MAX_STDOUT
         chunks.push(chunk);
       }
       await proc.exited;
-      return { code: proc.exitCode, stdout: Buffer.concat(chunks).toString("utf8"), timedOut };
+      return { code: proc.exitCode, stdout: Buffer.concat(chunks).toString("utf8"), stderr: await errTail, timedOut };
     } finally {
       clearTimeout(timer);
     }
@@ -80,7 +85,7 @@ export const defaultDeps = (): PluginDeps => ({
   runner: spawnRunner,
   which: () => Bun.which("claude"),
   now: () => Date.now(),
-  pluginsDir: () => process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR || join(claudeDir(), "plugins"),
+  pluginsDir: pluginsRoot,
   home: () => process.env.HOME ?? "/",
 });
 
@@ -126,7 +131,7 @@ function parseJson(stdout: string): unknown {
 }
 
 /** The marketplaces claude knows, masked; a missing or broken file is an empty list (the page shows plugins either way). */
-async function readMarketplaces(dir: string): Promise<PluginsView["marketplaces"]> {
+export async function readMarketplaces(dir: string): Promise<PluginsView["marketplaces"]> {
   try {
     const raw: unknown = await Bun.file(join(dir, "known_marketplaces.json")).json();
     if (!isObj(raw)) return [];
@@ -145,7 +150,7 @@ export function makePluginService(deps: PluginDeps = defaultDeps()) {
   let cache: { at: number; ttl: number; view: PluginsResponse } | null = null;
   let inflight: { p: Promise<PluginsResponse>; gen: number } | null = null;
   let gen = 0; // bumped by every action so a list that started before it never fills the cache
-  let busy: { action: PluginVerb; id: string } | null = null;
+  let busy: Busy | null = null;
 
   async function load(): Promise<PluginsResponse> {
     const started = gen;
@@ -160,7 +165,7 @@ export function makePluginService(deps: PluginDeps = defaultDeps()) {
       if (isObj(doc) && res.code === 0) {
         view = { cli: "ok", installed: parseInstalled(doc.installed), available: parseAvailable(doc.available), marketplaces: base.marketplaces, cachedAt: new Date(deps.now()).toISOString() };
       } else {
-        view = failed(!res.timedOut && res.code !== 0 && !isObj(doc) ? OLD_CLI_MESSAGE : undefined);
+        view = failed(!res.timedOut && res.code !== 0 && !isObj(doc) ? cliFailure(res, OLD_CLI_MESSAGE) : undefined);
       }
     } catch (err) {
       view = failed(err instanceof PluginError ? err.message : "could not run the Claude Code CLI");
@@ -202,22 +207,14 @@ export function makePluginService(deps: PluginDeps = defaultDeps()) {
     return rows[0].projectPath;
   }
 
-  /** Runs `claude plugin <verb> <id> -s <scope> --json`; the config lock is held around the CLI call only. The list cache is dropped either way. */
-  async function act(req: ActionRequest): Promise<ActionOutcome> {
-    validate(req);
+  /** One CLI call at a time (409 while another runs); the list cache is dropped either way. 503 when the CLI is missing. */
+  async function exclusive<T>(what: Busy, fn: (bin: string) => Promise<T>): Promise<T> {
     const bin = deps.which();
     if (!bin) throw new PluginError(HTTP.unavailable, "Claude Code CLI not found on PATH", { action: "install-claude" });
     if (busy) throw new PluginError(HTTP.conflict, `plugin ${busy.action} ${busy.id} is still running`);
-    busy = { action: req.action, id: req.id };
-    const what = `plugin ${req.action} ${req.id}`;
-    // Never -y or --accept-command: a plugin that wants to run an install command must be installed from a terminal.
-    const argv = [bin, "plugin", req.action, req.id, "-s", req.scope, ...(req.action === "uninstall" ? ["--keep-data"] : []), "--json"];
-    const timeoutMs = req.action === "install" ? INSTALL_TIMEOUT_MS : ACTION_TIMEOUT_MS;
+    busy = what;
     try {
-      const cwd = await cwdFor(req);
-      // The CLI writes the same settings files our writers touch, so it shares their lock (an install can hold it up to 180 s).
-      const res = await withConfigLock(() => deps.runner(argv, { cwd, timeoutMs }));
-      return interpret(what, res, timeoutMs);
+      return await fn(bin);
     } finally {
       busy = null;
       cache = null;
@@ -225,19 +222,34 @@ export function makePluginService(deps: PluginDeps = defaultDeps()) {
     }
   }
 
-  return { list, act, busy: () => busy };
+  /** Runs `claude plugin <verb> <id> -s <scope> --json`; the config lock is held around the CLI call only. */
+  async function act(req: ActionRequest): Promise<ActionOutcome> {
+    validate(req);
+    const what = `plugin ${req.action} ${req.id}`;
+    const timeoutMs = req.action === "install" || req.action === "update" ? INSTALL_TIMEOUT_MS : ACTION_TIMEOUT_MS;
+    return exclusive({ action: req.action, id: req.id }, async (bin) => {
+      // Never -y or --accept-command: a plugin that wants to run an install command must be installed from a terminal.
+      const argv = [bin, "plugin", req.action, req.id, "-s", req.scope, ...(req.action === "uninstall" ? ["--keep-data"] : []), "--json"];
+      const cwd = await cwdFor(req);
+      // The CLI writes the same settings files our writers touch, so it shares their lock (an install can hold it up to 180 s).
+      return interpret(what, await withConfigLock(() => deps.runner(argv, { cwd, timeoutMs })), timeoutMs, OLD_CLI_MESSAGE, req.action);
+    });
+  }
+
+  return { list, act, exclusive, deps, busy: () => busy };
 }
 
-function interpret(what: string, res: RunResult, timeoutMs: number): ActionOutcome {
+/** Maps a CLI `--json` answer; `oldCli` is the 409 text for a non-zero exit without JSON (an option the CLI doesn't know). */
+export function interpret(what: string, res: RunResult, timeoutMs: number, oldCli = OLD_CLI_MESSAGE, verb = ""): ActionOutcome {
   if (res.timedOut) throw new PluginError(HTTP.gatewayTimeout, `${what}: timed out after ${timeoutMs / 1000}s`);
   const lines = res.stdout.trim().split("\n");
   const last = parseJson(lines[lines.length - 1] ?? "");
   if (!isObj(last)) {
     if (res.code === 0) return { outcome: "ok", message: `${what}: done` };
-    throw new PluginError(HTTP.conflict, `${what}: ${OLD_CLI_MESSAGE}`);
+    throw new PluginError(HTTP.conflict, `${what}: ${cliFailure(res, oldCli)}`);
   }
   const message = String(maskDeep(str(last.message) || what));
-  if (last.shownCommand) throw new PluginError(HTTP.conflict, TERMINAL_HINT);
+  if (last.shownCommand) throw new PluginError(HTTP.conflict, terminalHint(verb));
   if (last.failureCode === ALREADY_IN_GOAL_STATE || last.outcome === "ok") return { outcome: "ok", message };
   throw new PluginError(HTTP.conflict, `${what}: ${message}`);
 }

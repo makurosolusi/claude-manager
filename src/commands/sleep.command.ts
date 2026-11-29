@@ -44,7 +44,7 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
   const plan = await previewPolicy(next, { devHook });
   console.log(`asleep until ${clockOf(sleep.until)} (${((Date.parse(sleep.until) - now.getTime()) / HOUR_MS).toFixed(1)} h from now)`);
   console.log(`project: ${projectDir}`);
-  console.log("the manager decides; owner-only actions (push, publish, deploy, rm -r) are queued, never run");
+  console.log("the manager decides; owner-only actions (push, publish, deploy, rm -r) are queued, never run, unless that row's push is allow");
   console.log("while asleep, every Claude Code session on this machine denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
   console.log("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
   console.log("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.");

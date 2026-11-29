@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Socket, UnixSocketListener } from "bun";
-import { CliError } from "../cli.error.ts";
+import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { HOST_VERBS, type HostArgs, type HostEvent, type HostResult, type HostVerb, type HostWireMessage } from "./host.types.ts";
 
@@ -70,7 +70,6 @@ export interface HandlerContext {
 export type HostHandler<V extends HostVerb> = (args: HostArgs<V>, ctx: HandlerContext) => HostResult<V> | Promise<HostResult<V>>;
 export type HostHandlers = { [V in HostVerb]?: HostHandler<V> };
 
-const STATUS: Record<CliError["reason"], number> = { invalid: 400, not_found: 404, conflict: 409, server: 500 };
 const VERBS = new Set<string>(HOST_VERBS);
 
 interface Conn {
@@ -135,7 +134,7 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
     } catch (err) {
       // A stale brain etag carries 412 as its exit code (brain.store BRAIN_STALE_CODE) and a terminal-mode manager 501 (not
       // host-owned); every other CliError maps by reason.
-      const status = err instanceof CliError ? (err.exitCode === 412 || err.exitCode === 429 || err.exitCode === 501 ? err.exitCode : STATUS[err.reason]) : 500;
+      const status = err instanceof CliError ? (err.exitCode === 412 || err.exitCode === 429 || err.exitCode === 501 ? err.exitCode : REASON_STATUS[err.reason]) : 500;
       if (status === 500) log(`host socket: ${verb} failed: ${(err as Error).message}`);
       fail(c, id, status, (err as Error)?.message ?? String(err));
     }

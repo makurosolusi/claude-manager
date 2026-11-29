@@ -1,6 +1,7 @@
 import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { isClaudeConfigCall, namesClaudeConfig, namesClaudeDir, normalizePaths, realPathCached } from "./policy.bash.claudecfg.ts";
+import { isKillFloor } from "./policy.bash.kill.ts";
 
 // Host control (owner-only like a push, §3 step 2): the host socket, the app dir, `claude-manager` calls off the
 // read-only allowlist and session-taking Claude Code launches. Hook fast path: light imports only.
@@ -163,6 +164,7 @@ export function isHostControl(cmd: string): boolean {
   // Dot segments (`.claude//settings.json`, `/app//dir`, `x/a/../.claude`): the normalised text is matched as well.
   const norm = normalizePaths(flat);
   if (norm !== flat && (APP_DIR_TOKEN_RE.test(norm) || namesAppDir(norm) || namesClaudeConfig(norm) || namesClaudeDir(norm))) return true;
+  if (flat.includes("kill") && isKillFloor(stripCommitMessages(cmd).toLowerCase())) return true; // quotes kept: `pkill -f "bun run dev"` is one pattern
   if (flat.includes("claude")) {
     for (const args of cliCalls(flat, CLAUDE_WORD_RE, true)) {
       const ws = args.split(" ");

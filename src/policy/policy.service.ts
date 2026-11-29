@@ -5,7 +5,7 @@ import { assertDelegation, delegationOf } from "./policy.delegation.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import {
   assertCells, assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision,
-  isPresetName, PRESET_NAMES,
+  isPresetName, OWNER_ONLY_CAPS, PRESET_NAMES,
 } from "./policy.presets.ts";
 import { assertSleep, clockOf, parseUntil, SLEEP_DEFAULT_CONTINUES } from "./policy.sleep.ts";
 import type { Capability, Decision, PolicyConfig, PresetName, TemporaryCell } from "./policy.types.ts";
@@ -15,6 +15,7 @@ const POLICY_KEYS = new Set([
   "delegation",
 ]);
 const SLEEP_ENDS = new Set(["off", "auto"]);
+export const TEMPORARY_PUSH_ALLOW_ERROR = "push is owner-only; push allow can't be temporary. The owner sets it on the Policy page";
 const SLEEP_NEEDS_POLICY = 'sleep mode needs the permission policy on. Run "claude-manager policy apply balanced"';
 
 /** Throws the 409 CliError used for state conflicts (no policy yet, source-run hook). */
@@ -65,6 +66,8 @@ function assertTemporary(v: unknown): asserts v is TemporaryCell[] {
   for (const t of v) {
     if (!t || typeof t !== "object" || typeof t.row !== "string" || !t.row) throw new CliError("policy.temporary: each entry needs a row");
     assertCells({ [String(t.cap)]: t.decision }, `policy.temporary ${t.row}`);
+    // Temporary cells come from approved agent requests, which never carry push allow; `from` may (the owner's own value).
+    if (t.decision === "allow" && OWNER_ONLY_CAPS.includes(t.cap)) throw new CliError(TEMPORARY_PUSH_ALLOW_ERROR);
     assertCells({ [String(t.cap)]: t.from }, `policy.temporary ${t.row} (from)`);
     if (typeof t.until !== "string" || Number.isNaN(Date.parse(t.until))) throw new CliError("policy.temporary.until: expected an ISO time");
     const key = `${t.row}.${t.cap}`;

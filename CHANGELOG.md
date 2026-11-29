@@ -4,6 +4,71 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-11-29
+
+### Added
+
+- A **Machine** page (`#/machine`, the 8th nav item; on phones the nav is two rows of four):
+  - **Now:** live RAM, memory pressure, swap, load and free disk per volume. Values that can't be read show "—".
+  - **Processes**, grouped as claude-manager, Managers, Your sessions (never stopped from here), Leftovers (Stop, Stop
+    all) and Zombies.
+  - **Disk use** per area and per project. The scan runs in the background, is kept until you rescan, and refreshes
+    after cleanups.
+  - **One-tap cleanups** of transcripts, file history, shell snapshots, debug logs, legacy dirs, plans, paste cache,
+    session env, superseded plugin versions, forgotten vault copies and claude-manager leftovers:
+    - Everything goes to a trash you can restore from for 7 days. Space is freed when the trash empties, or right away
+      with Empty trash.
+    - Cleanups follow Claude Code's `cleanupPeriodDays`: the largest across scopes, or the managed value. They are
+      blocked when a settings file doesn't parse.
+    - They never touch active or recent (24 h) sessions, `memory/`, `backups/`, history or credentials.
+    - Restored files keep their content and get a fresh date, so Claude Code's own sweep doesn't remove them again.
+    - A batch interrupted by a crash or a full disk is still restorable.
+    - A cleanup is refused when the trash would be on another disk.
+  - **Stopping processes.** Only leftovers whose owner is clear can be stopped: a host that isn't the live one and has
+    no children, an orphaned MCP server, a leftover from an exited manager, a claude detached to init (with a
+    scheduled-job warning), and an orphaned headless Chrome or bun process. Stopping sends SIGTERM, then SIGKILL after
+    3 s only if it is still the same process. Your own sessions are never stoppable.
+- **Claude page, phase 2:**
+  - Write-only env values. A new value is never shown back. Names that run code or redirect config are refused: shell
+    and loader hooks (`PATH`, `BASH_ENV`, `NODE_OPTIONS`, `LD_*`, `DYLD_*`), `GIT_*`, TLS off
+    (`NODE_TLS_REJECT_UNAUTHORIZED`), language option vars (`PYTHONPATH`, `RUBYOPT`, `PERL5OPT`, `JAVA_TOOL_OPTIONS`)
+    and `npm_config_*`. Redirect (`*_BASE_URL`, `*_PROXY`), provider switches (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`), custom headers, CA and telemetry-endpoint names need a confirm. Loader paths (`NODE_PATH`, `PYTHONHOME`), password helpers (`SSH_ASKPASS`, `SUDO_ASKPASS`) and `TMPDIR` are refused. Secrets go
+    in Local or User, not the shared project file. Remove works on the file that holds the value.
+  - Plugin update and marketplace update, through the CLI with the same safety as install.
+  - Edit user and project skills, commands and rules, and create a new skill or command from a template.
+- **Push can be set to Allow** in the Policy matrix, behind a confirm. That agent may then push, publish, deploy and
+  release on its own, for simple readable commands only; unclear commands still ask. Deleting folders (`rm -r`),
+  secrets and claude-manager's own controls stay protected. Agents can't request it, triage never auto-allows it, and
+  suggestions never propose it.
+
+### Changed
+
+- While any row has Push = Allow, claude-manager stops writing its push-family `permissions.ask` settings rules. Claude
+  Code's ask rules prompt even when a hook allows, so they would void the Allow. Other agents then rely on the policy
+  hook alone for push, and `doctor` warns about this. Rules you wrote yourself are never removed and still prompt.
+- `pkill -f "bun run dev"` and similar pattern kills now hit the shell floor: a manager is asked, a worker is denied (see Security).
+
+### Security
+
+- The shell floor (workers are denied, managers are asked) now covers stopping Claude, claude-manager, node or bun
+  processes:
+  - `pkill`, `killall` and `pgrep` patterns (`-f`, `-m`, regex);
+  - a kill hidden behind `xargs`, `nice`, `sudo` and similar;
+  - `kill` of the host, manager or dashboard pids, or of any claude process; `kill -1` and `kill 0`.
+- `claude purge` is host control, including with global flags such as `claude --verbose purge`.
+- `pkill`/`killall` accept only name matching and signal flags; any other selector (parent pid, user, group, session,
+  terminal, inverted match, pid file) counts as host control.
+- Splitting the word with quotes or a backslash (`ki''ll`) is still caught.
+
+### Known limits
+
+- Windows isn't supported on the Machine page.
+- node and bun cache sizes aren't measured (there is a hint row). The temp dir and scratchpads aren't cleaned.
+- The trash retention is fixed at 7 days.
+- `claude --model x purge` (a flag with a value before the subcommand) isn't caught by the shell floor, and neither
+  are indirect kills through script files.
+- MCP add/remove, health checks and marketplace add/remove are deferred.
+
 ## [0.8.0] - 2026-11-29
 
 ### Added
@@ -459,7 +524,7 @@ Audit-based permission suggestions moved to a later version.
     without asking. The capabilities are read, edit, test, shell, web, agents, git, push and mcp. Balanced is
     recommended because shell still asks there; Autonomous lets workers run any shell command without asking.
   - Owner floors are written to your settings and cannot be switched off from the UI. Push, publish, deploy
-    and recursive delete ask you, and push can never be set to allow. These checks read the command text, so
+    and recursive delete ask you, and push can't be set to allow (until 0.9.0). These checks read the command text, so
     unusual forms may not be caught. Secrets (`.env*`, keys,
     credentials) are always denied.
   - The policy runs as a PreToolUse hook, `claude-manager hook pre-tool-use`, in the same binary. The hook

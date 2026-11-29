@@ -1,11 +1,11 @@
 import type { Config } from "../config/config.store.ts";
 import { ownValue, resolveRoles } from "../roles/roles.registry.ts";
-import { CAPABILITIES, isCellAllowed, isDecision, isPresetName, MAIN_ROW, presetRow, RECOMMENDED_PRESET, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
+import { CAPABILITIES, isDecision, isPresetName, MAIN_ROW, presetRow, RECOMMENDED_PRESET, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { PolicyMatrix, PolicyRow } from "./policy.types.ts";
 
 // Kept out of policy.eval.ts so the hook's fast path never loads roles, config or role prompts.
 
-/** Effective matrix rows: main, every enabled role, unknown (§2.2). `push` is never `allow`, whatever config.json says. */
+/** Effective matrix rows: main, every enabled role, unknown (§2.2). Presets keep `push` at ask; an owner override may set allow. */
 export function effectivePolicy(config: Config): PolicyRow[] {
   const policy = config.policy;
   // Absent policy previews the recommended preset; a present but invalid preset name falls back to the strictest.
@@ -16,7 +16,7 @@ export function effectivePolicy(config: Config): PolicyRow[] {
     const patch = ownValue(overrides, name);
     const cells = Object.fromEntries(CAPABILITIES.map((cap) => {
       const o = patch && typeof patch === "object" && Object.hasOwn(patch, cap) ? patch[cap] : undefined;
-      return [cap, isDecision(o) && isCellAllowed(cap, o) ? { decision: o, source: "override" } : { decision: base[cap], source: "preset" }];
+      return [cap, isDecision(o) ? { decision: o, source: "override" } : { decision: base[cap], source: "preset" }];
     })) as PolicyRow["cells"];
     return { row: name, kind, cells };
   };

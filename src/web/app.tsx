@@ -26,6 +26,7 @@ import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { BrainPage } from "@/pages/brain.page.tsx";
 import { BudgetPage } from "@/pages/budget.page.tsx";
 import { ClaudePage } from "@/pages/claude.page.tsx";
+import { MachinePage } from "@/pages/machine.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 
@@ -42,6 +43,7 @@ const NAV = [
   { path: "/roles", label: "Roles", icon: NAV_ICON.roles, match: (p: string) => p.startsWith("/roles") },
   { path: "/managers", label: "Managers", icon: NAV_ICON.managers, match: (p: string) => p.startsWith("/managers") || p.startsWith("/live"), badge: true },
   { path: "/claude", label: "Claude", icon: NAV_ICON.claude, match: (p: string) => p.startsWith("/claude") },
+  { path: "/machine", label: "Machine", icon: NAV_ICON.machine, match: (p: string) => p.startsWith("/machine") },
 ];
 
 /** URL value for a range; the default is omitted so clean URLs stay clean. */
@@ -65,7 +67,7 @@ export function App() {
   const agentName = path.match(/^\/agents\/(.+)$/)?.[1];
   const brainKey = path.match(/^\/managers\/brain\/(.+)$/)?.[1];
   const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
-  const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/managers") || path.startsWith("/agents") || path.startsWith("/policy") || path.startsWith("/claude");
+  const timeless = !!sessionId || path.startsWith("/live") || path.startsWith("/managers") || path.startsWith("/agents") || path.startsWith("/policy") || path.startsWith("/claude") || path.startsWith("/machine");
 
   let page;
   if (sessionId) page = <SessionDetailPage id={decodeURIComponent(sessionId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
@@ -83,6 +85,7 @@ export function App() {
   else if (managerId) page = <ManagerSessionPage id={decodeURIComponent(managerId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/claude") page = <ClaudePage params={params} />;
+  else if (path === "/machine") page = <MachinePage />;
   else if (path === "/") page = <OverviewPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else page = <p className="text-sm text-muted-foreground">Page not found.</p>;
 
@@ -90,13 +93,13 @@ export function App() {
     <div className="flex min-h-dvh flex-col">
       <a href="#main" className="sr-only z-30 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring">Skip to content</a>
       <header className="sticky top-0 z-20 border-b bg-background/80 backdrop-blur">
-        {/* <1024: row 1 = logo · sync · range · theme, row 2 = 7-column nav (all links visible, 48px targets). ≥1024: one h-12 row. */}
+        {/* <1024: row 1 = logo · sync · range · theme, row 2 = nav (4 columns, 2 rows below 640px; 8 columns up to 1023px; all links visible, tiles ≥80x48px). ≥1024: one h-12 row. */}
         <div className={cn(CONTAINER, "flex flex-wrap items-center gap-x-3 gap-y-0 lg:h-12 lg:flex-nowrap lg:gap-x-4")}>
           <a href={hashHref("/", { range: rangeParam(range) })} className="order-1 flex min-h-11 shrink-0 items-center gap-2 rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring lg:min-h-0">
             <span aria-hidden className="size-2.5 rounded-[2px] bg-brand" />
             <span className="font-mono text-[13px] font-semibold">claude-manager</span>
           </a>
-          <nav aria-label="Main" className="order-5 -mx-4 grid basis-full grid-cols-7 lg:order-2 lg:mx-0 lg:flex lg:min-w-0 lg:flex-1 lg:basis-0 lg:gap-0.5">
+          <nav aria-label="Main" className="order-5 -mx-4 grid basis-full grid-cols-4 sm:grid-cols-8 lg:order-2 lg:mx-0 lg:flex lg:min-w-0 lg:flex-1 lg:basis-0 lg:gap-0.5">
             {NAV.map((n) => {
               const active = n.match(path);
               return (
@@ -105,11 +108,11 @@ export function App() {
                   href={hashHref(n.path, { range: rangeParam(range) })}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring lg:inline-flex lg:min-h-0 lg:flex-row lg:gap-1.5 lg:rounded-md lg:px-2.5 lg:py-1 lg:text-[13px] lg:whitespace-nowrap",
+                    "relative flex min-h-12 flex-col items-center justify-center gap-0.5 text-[11px] outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring lg:inline-flex lg:min-h-0 lg:flex-row lg:gap-1.5 lg:rounded-md lg:px-1.5 lg:py-1 xl:px-2 lg:text-[13px] lg:whitespace-nowrap",
                     active ? "text-foreground before:absolute before:inset-x-3 before:top-0 before:h-0.5 before:bg-foreground lg:bg-surface-hover lg:before:hidden" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <n.icon aria-hidden className="size-4 lg:size-3.5" />
+                  <n.icon aria-hidden className="size-4 lg:hidden lg:size-3.5 xl:block" />
                   {n.label}
                   {"badge" in n && <NeedsBadge />}
                 </a>

@@ -15,7 +15,9 @@ export interface SettingsSource { scope: ClaudeScope; path: string; exists: bool
 export interface EffectiveKey { key: string /* dot path */; value: unknown /* masked */; source: ClaudeScope | null /* null: unset */;
   overridden: { scope: ClaudeScope; value: unknown }[]; editable: EditableKind | null; lockedBy: "managed" | "claude-manager" | null }
 /** How an allowlisted key is edited in the UI and validated on the server. */
-export type EditableKind = { type: "bool" } | { type: "enum"; values: string[] } | { type: "string"; max: number } | { type: "int"; min: number; max: number };
+export type EditableKind = { type: "bool" } | { type: "enum"; values: string[] } | { type: "string"; max: number } | { type: "int"; min: number; max: number }
+  /** Write-only env value: set or removed from the UI, and its value is never returned. */
+  | { type: "env" };
 /** GET/PATCH /api/claude/settings answer. */
 export interface SettingsView { project: string | null; sources: SettingsSource[]; effective: EffectiveKey[]; warnings: string[];
   /** ETag of the exact file the server writes per scope; `sources` may list a read-only legacy file first. */

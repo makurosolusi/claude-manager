@@ -1,7 +1,8 @@
 import { ArrowUpRight } from "lucide-react";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { DECISION_LABEL, decisionOptions } from "@/lib/policy.matrix.ts";
+import { DECISION_LABEL } from "@/lib/policy.matrix.ts";
+import { DECISIONS } from "../../policy/policy.presets.ts";
 import type { Capability, Decision, PolicyRow } from "../../server/policy.types.ts";
 
 export const ESCALATED_TITLE = "Escalated: the worker reports to the manager instead of prompting you";
@@ -23,7 +24,7 @@ interface Props {
   lockTitle?: string;
 }
 
-/** One matrix cell: a tone dot plus a native select (never offers Allow on push), or a plain label in read-only mode. */
+/** One matrix cell: a tone dot plus a native select (push Allow is confirmed by the matrix first), or a plain label in read-only mode. */
 export function PolicyCell({ row, cap, staged, editable, onChange, preset, escalated, lockTitle }: Props) {
   const c = row.cells[cap];
   const edited = c.source === "override";
@@ -41,7 +42,7 @@ export function PolicyCell({ row, cap, staged, editable, onChange, preset, escal
           onChange={(e) => onChange(e.target.value as Decision)}
           className={cn("min-h-11 rounded-md border bg-background px-1.5 py-1 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-8", edited && "font-semibold")}
         >
-          {decisionOptions(cap).map((d) => <option key={d} value={d}>{DECISION_LABEL[d]}</option>)}
+          {DECISIONS.map((d) => <option key={d} value={d}>{DECISION_LABEL[d]}</option>)}
         </select>
         {viaManager && <ArrowUpRight aria-hidden className="pointer-events-none absolute right-6 size-3 text-muted-foreground" />}
         </span>
