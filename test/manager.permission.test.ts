@@ -28,14 +28,14 @@ function setup() {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("worker prompts", () => {
-  test("a worker's tool prompt goes to the owner's approvals, not denied by the host", async () => {
+  test("a worker's tool prompt is denied at once: no approval event, nothing pending", async () => {
     const s = setup();
     s.bridge({ agentId: "agent-7" });
     await settle();
-    const [pending] = s.approvals.pending();
-    expect(pending).toMatchObject({ agentId: "agent-7", tool: "Bash", status: "pending" });
-    expect(s.events.map((e) => e.type)).toEqual(["approval"]);
-    expect(s.answers).toEqual([]);
+    expect(s.approvals.pending()).toEqual([]);
+    expect(s.events.map((e) => e.type)).toEqual(["resolved"]);
+    expect(s.answers).toEqual([{ behavior: "deny", message: WORKER_QUESTION_DENY }]);
+    expect(s.audits.map((l) => [l.kind, l.by])).toEqual([["tool", BY_HOST]]);
   });
 
   test("a worker's AskUserQuestion and ExitPlanMode are routed to the manager (denied with a report-it message)", async () => {
@@ -48,8 +48,9 @@ describe("worker prompts", () => {
     expect(s.audits.map((l) => [l.kind, l.by])).toEqual([["question", BY_HOST], ["plan", BY_HOST]]);
   });
 
-  test("workerDecision: null for a tool, a host deny for a question or plan", () => {
-    expect(workerDecision("Bash")).toBeNull();
+  test("workerDecision: a host deny for every kind, with the report-to-manager text", () => {
+    expect(workerDecision("Bash")).toEqual({ decision: "deny", by: BY_HOST, message: WORKER_QUESTION_DENY });
+    expect(WORKER_QUESTION_DENY).toStartWith("claude-manager: workers don't ask the owner. Stop this step and report to your manager");
     expect(workerDecision("AskUserQuestion")).toEqual({ decision: "deny", by: BY_HOST, message: WORKER_QUESTION_DENY });
     expect(workerDecision("ExitPlanMode")).toEqual({ decision: "deny", by: BY_HOST, message: WORKER_QUESTION_DENY });
   });

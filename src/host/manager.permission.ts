@@ -3,6 +3,7 @@ import type { PermissionRequest } from "./chat.permission.ts";
 import type { ChatProcess } from "./chat.process.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { RegistryDeps } from "./manager.types.ts";
+import { WORKER_PROMPT_DENY } from "./worker.deny.ts";
 
 // A child's stdio `can_use_tool` request → an Approval (PLAN/10 §6.2), and the answer back to the child once it settles.
 
@@ -11,18 +12,18 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 /** `by` of a worker's prompt the host denied itself (audited like any answer). */
 export const BY_HOST = "host";
-export const WORKER_QUESTION_DENY = "claude-manager: workers don't ask the owner. Don't ask here: put it in your report to the manager.";
+export const WORKER_QUESTION_DENY = WORKER_PROMPT_DENY;
 
 /**
- * The host's own answer to a worker's prompt, or null to file it for the owner. A question or plan is denied (the worker
- * reports it to its manager); a tool prompt always goes to the owner's approvals. Shared by chat and terminal mode.
+ * The host's own answer to a worker's prompt, of any kind (tool, question, plan): always a deny, so a worker never
+ * reaches the owner; it reports to its manager. Shared by chat and terminal mode. Resolved at once: no approval event.
  */
-export function workerDecision(tool: string): ApprovalDecision | null {
-  return kindOf(tool) === "tool" ? null : { decision: "deny", by: BY_HOST, message: WORKER_QUESTION_DENY };
+export function workerDecision(_tool: string): ApprovalDecision {
+  return { decision: "deny", by: BY_HOST, message: WORKER_PROMPT_DENY };
 }
 
 /**
- * Files the approval (a worker's question or plan, or any prompt while asleep, is answered at once, without asking),
+ * Files the approval (a worker's prompt, or any prompt while asleep, is answered at once, without asking),
  * broadcasts it, and answers the child when it is resolved. `changed` runs after each step that can move the status.
  */
 export function bridgePermission(o: {

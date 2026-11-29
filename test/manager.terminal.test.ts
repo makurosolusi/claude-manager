@@ -43,7 +43,7 @@ describe("terminal children", () => {
     const cmd = s.ptyCmds[0]!;
     expect(cmd.slice(0, 6)).toEqual(["bun", FAKE_CLAUDE, "--session-id", m.id, "--agent", "manager"]);
     expect(cmd.slice(6, 8)).toEqual(["--permission-mode", "default"]);
-    expect(JSON.parse(cmd[cmd.indexOf("--settings") + 1]!).hooks.PermissionRequest).toHaveLength(1);
+    expect(JSON.parse(cmd[cmd.indexOf("--settings") + 1]!).hooks.PermissionRequest).toHaveLength(2); // workers-only + the relay
     expect(s.rec(m.id).pid).toBe(s.ptys[0]!.pid);
     expect(s.reg.status(m.id).manager.pid).not.toBeNull();
   });
@@ -146,7 +146,7 @@ describe("ledger", () => {
     expect(s.rec(m.id).status).toBe("waiting");
   });
 
-  test("relayed worker prompts get the chat-mode rule: a question is denied to the manager, a tool prompt is filed for the owner", async () => {
+  test("every relayed worker prompt is denied to the manager at once: no approval event, nothing pending", async () => {
     const s = setup();
     const m = await s.terminal();
     s.ledger(m.id, { ev: "subagent_start", agent_id: "ag1", agent_type: "coder" });
@@ -154,16 +154,18 @@ describe("ledger", () => {
     expect(await question.wait).toEqual({ behavior: "deny", message: WORKER_QUESTION_DENY });
     expect(question.approval).toMatchObject({ status: "denied", by: BY_HOST });
     const shell = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" }, agentId: "ag1" });
-    expect(s.pending().map((a: Approval) => a.id)).toEqual([shell.approval.id]);
-    expect(s.rec(m.id).status).toBe("needs_you");
+    expect(await shell.wait).toEqual({ behavior: "deny", message: WORKER_QUESTION_DENY });
+    expect(shell.approval).toMatchObject({ status: "denied", by: BY_HOST });
+    expect(s.pending()).toEqual([]);
+    expect(s.events.filter((e) => e.type === "approval")).toEqual([]);
   });
 
-  test("policy off: a relayed worker tool prompt passes through to the owner", async () => {
+  test("the manager's own relayed prompt is still filed for the owner", async () => {
     const s = setup();
     const m = await s.terminal();
-    const { approval } = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" }, agentId: "ag1" });
+    const { approval } = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" } });
     expect(s.pending().map((a: Approval) => a.id)).toEqual([approval.id]);
-    expect(s.events.find((e) => e.type === "approval")).toMatchObject({ approval: { id: approval.id, agentId: "ag1" } });
+    expect(s.events.find((e) => e.type === "approval")).toMatchObject({ approval: { id: approval.id } });
   });
 });
 

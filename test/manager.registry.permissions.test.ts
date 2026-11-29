@@ -45,7 +45,7 @@ describe("permissions", () => {
     expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "away", by: "away" });
   });
 
-  test("a chat-mode worker's tool prompt is filed for the owner like any other (the manager grants nothing)", async () => {
+  test("a chat-mode worker's tool prompt is denied at once, never filed for the owner", async () => {
     const fixture = join(home.home, "worker-prompt.jsonl");
     const cwd = project();
     writeFileSync(fixture, [
@@ -53,16 +53,14 @@ describe("permissions", () => {
       { type: "assistant", parent_tool_use_id: null, message: { id: "msg_a", content: [{ type: "tool_use", id: "toolu_a", name: "Agent", input: { subagent_type: "coder", run_in_background: true, description: "d", prompt: "p" } }] } },
       { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_a", content: "async_launched agentId: ag1", is_error: false }] } },
       { type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "curl example.test" }, agent_id: "ag1", tool_use_id: "toolu_b" } },
-      { __cue: "wait_control_response", request_id: "p1", expect: "allow" },
+      { __cue: "wait_control_response", request_id: "p1", expect: "deny" },
       { type: "result", subtype: "success", is_error: false, user_message_uuid: "{{USER_UUID}}" },
     ].map((l) => JSON.stringify(l)).join("\n"));
     const s = setup({ fixture, snapshot: snapshotFor("balanced") });
     await s.reg.start({ cwd, prompt: "go" });
-    const a = await s.approval();
-    expect(a).toMatchObject({ agentId: "ag1", tool: "Bash" });
-    s.approvals.answer(a.id, "loopback", "allow");
-    await s.turnEnd(); // the fake exits 2 unless the owner's allow reached the child
-    expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "allow", by: "loopback" });
+    await s.turnEnd(); // the fake exits 2 unless the deny reached the child
+    expect(s.events.filter((e) => e.type === "approval")).toEqual([]);
+    expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "deny", by: "host" });
   });
 
   test("approvals still pending when the child exits are denied", async () => {
