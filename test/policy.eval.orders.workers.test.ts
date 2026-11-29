@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
-import { writeOrder } from "../src/policy/policy.orders.ts";
+import { revokeOrder, writeOrder } from "../src/policy/policy.orders.ts";
 import type { HookInput, PolicySnapshot } from "../src/policy/policy.types.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
-// v2.1.1: an owner order also covers the workers sent in that session (same session_id), for the order's 60 min.
+// v2.1.1: an owner order also covers the workers sent in that session (same session_id), for the rest of that session (no timer).
 const home = useTempHome();
 const SID = "11111111-2222-4333-8444-555555555555", OTHER = "99999999-2222-4333-8444-555555555555"; // test-only session ids
 const snap = (overrides = {}): PolicySnapshot =>
@@ -39,8 +39,10 @@ describe("an owner order covers its session's workers", () => {
     order(["push", "control"], OTHER);
     expect(worker(PUSH).rule).toBe("to-manager:role:coder.push");
   });
-  test("an expired order doesn't lift anything", () => {
-    order(["push"], SID, Date.now() - 61 * 60_000);
+  test("an order still lifts the worker 10 h later; revoking it ends that", () => {
+    order(["push"], SID, Date.now() - 10 * 3600_000);
+    expect(worker(PUSH)).toMatchObject({ decision: "allow", rule: "order-worker:push" });
+    revokeOrder(SID, ["push"]);
     expect(worker(PUSH).rule).toBe("to-manager:role:coder.push");
   });
   test("an owner Block still denies", () => {

@@ -81,7 +81,7 @@ export async function policyResponse(db: Database): Promise<PolicyResponse> {
     installed_scopes: [...new Set(Object.values(manifest.installs).map((i) => i.scope))],
     audit_summary: auditSummary(db, since30d()),
     sleep: sleepView(db, config.policy),
-    orders: listOrders().map(({ session, order }) => ({ session, caps: order.caps, until: order.until })),
+    orders: listOrders().map(({ session, order }) => ({ session, caps: order.caps, at: order.at })),
     etag: await currentEtag(config, manifest),
   };
 }

@@ -51,7 +51,7 @@ Workers answer to their manager, and only the manager answers to you. A worker's
 - **Quick checks.** The manager has Bash and does quick checks itself instead of delegating them. Workers keep their reports to about 15 lines and don't use inline heredocs.
 - **Switch.** `claude-manager policy set-flag workers-ask-manager off` sends worker asks to you again.
 
-**Your orders cover the workers.** When you type an order in a manager's chat ("update claude-manager and run QA", "push to origin"), the push and/or control it names are allowed for that manager and for the workers it sends in that session, for 60 minutes. Workers of other sessions are not covered, a Block still holds, and each worker use is logged as "allow (your order)". See [Owner orders](policy.md#owner-orders).
+**Your orders cover the workers.** When you type an order in a manager's chat ("update claude-manager and run QA", "push to origin"), the push and/or control it names are allowed for that manager and for the workers it sends in that session, until that session ends or you revoke the order. Workers of other sessions are not covered, a Block still holds, and each worker use is logged as "allow (your order)". See [Owner orders](policy.md#owner-orders).
 
 ```bash
 claude-manager decisions list --project   # this project's decisions, newest first

@@ -5,7 +5,7 @@ import { appendAudit, safe } from "./hook.audit.ts";
 import { readStdin } from "./hook.command.ts";
 
 // `claude-manager hook user-prompt-submit` (v2.0.0 owner orders). Claude Code runs it for each prompt the owner submits;
-// an explicit order ("push dan buat release", "izinkan ...") becomes `orders/<session_id>.json` for 60 min. Fast path:
+// an explicit order ("push dan buat release", "izinkan ...") becomes `orders/<session_id>.json` until that session ends or you revoke it. Fast path:
 // no config, no sqlite, stdin capped like every hook. It never prints and always exits 0, so the prompt is never blocked.
 
 /**
