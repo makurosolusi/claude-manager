@@ -178,6 +178,23 @@ describe("policy command", () => {
     expect((await run("audit", "--since", "1h", "--role", "nobody")).out).toContain("no policy decisions");
   });
 
+  test("set-paths stores a row's extraPaths and compiles them; default drops the override; bad globs are refused", async () => {
+    await installUser();
+    await run("apply", "balanced", "--yes");
+    expect(snapshot().extraPaths.steward.map((e: { glob: string }) => e.glob)).toContain("~/.claude/CLAUDE.md");
+    expect((await run("set-paths", "steward", "~/.claude/CLAUDE.md,~/.claude/agents/**")).code).toBe(0);
+    expect((await loadConfig()).policy!.extraPaths).toEqual({ steward: ["~/.claude/CLAUDE.md", "~/.claude/agents/**"] });
+    expect(snapshot().extraPaths.steward).toEqual([
+      { glob: "~/.claude/CLAUDE.md", re: "^~/\\.claude/CLAUDE\\.md$" }, { glob: "~/.claude/agents/**", re: "^~/\\.claude/agents(?:/.*)?$" },
+    ]);
+    await run("set-paths", "coder", "none");
+    await run("set-paths", "steward", "default");
+    expect((await loadConfig()).policy!.extraPaths).toEqual({ coder: [] });
+    expect(snapshot().extraPaths.steward).toHaveLength(7);
+    expect(await fail("set-paths", "steward", "relative/x")).toContain("must start with");
+    expect(await fail("set-paths", "ghost", "~/x")).toContain('unknown policy row "ghost"');
+  });
+
   test("apply from a source run needs --dev-hook or the env opt-in", async () => {
     delete process.env.CLAUDE_MANAGER_DEV_POLICY; // useTempHome restores it after the test
     await installUser();

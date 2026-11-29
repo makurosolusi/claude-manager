@@ -9,8 +9,11 @@ import { ORDER_WORKER_PREFIX, OUTSIDE_RULE, toManager } from "./policy.eval.mana
 import { orderedCaps } from "./policy.orders.ts";
 import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.overlays.ts";
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
-import { applySleep, overlaysFor, parseSleep, sleepView } from "./policy.sleep.ts";
-import { isCapability, isDecision, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
+import { applySleep, overlaysFor, sleepView } from "./policy.sleep.ts";
+import { isDecision, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
+import { inExtraPaths } from "./policy.eval.extra.ts";
+/** Re-exported: callers parse the snapshot from here. */
+export { parseSnapshot } from "./policy.eval.snapshot.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 
 // Hook fast path (§3), v2.0.0 "simple policy": the matrix is the truth. A call touches a set of caps; each reads its
@@ -19,24 +22,6 @@ import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult
 /** `map[key]` only for an own property, so "__proto__"/"constructor" never resolve to Object.prototype. */
 const ownValue = <T>(map: Record<string, T>, key: string): T | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
-
-/** Parses policy.compiled.json text; throws with the failing field so the hook can fail open (§3). */
-export function parseSnapshot(text: string): PolicySnapshot {
-  const s: unknown = JSON.parse(text);
-  if (!isRecord(s) || s.version !== 2) throw new Error("policy snapshot: unsupported version");
-  if (typeof s.compiledBy !== "string" || typeof s.configSha !== "string") throw new Error("policy snapshot: bad compiledBy/configSha");
-  if (!isRecord(s.matrix) || !Object.values(s.matrix).every(isRecord)) throw new Error("policy snapshot: bad matrix");
-  if (!isStrings(s.testCommands)) throw new Error("policy snapshot: bad testCommands");
-  if (s.projectDir !== undefined && typeof s.projectDir !== "string") throw new Error("policy snapshot: bad projectDir");
-  if (s.mainUsesAgentRow !== undefined && typeof s.mainUsesAgentRow !== "boolean") throw new Error("policy snapshot: bad mainUsesAgentRow");
-  if (s.workersAskManager !== undefined && typeof s.workersAskManager !== "boolean") throw new Error("policy snapshot: bad workersAskManager");
-  const d = s.delegate;
-  if (!isRecord(d) || !Array.isArray(d.caps) || !d.caps.every(isCapability) || typeof d.maxTtlMin !== "number") {
-    throw new Error("policy snapshot: bad delegate");
-  }
-  return { ...s, sleep: parseSleep(s.sleep) } as unknown as PolicySnapshot;
-}
 
 const AGENT_NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const BYPASS_MODE = "bypassPermissions";
@@ -173,7 +158,7 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
     const lifted = decision === "ask" || decision === "default" ? lift(cap, decision) : null;
     if (lifted) [decision, rule] = lifted;
     // A worker's `default` read/edit is checked too: outside the project it must not run unchecked in bypass.
-    if ((decision === "allow" || (!main && decision === "default")) && (cap === "read" || cap === "edit") && !inScope(cap, t, input, snap, env, cwd, fs)) {
+    if ((decision === "allow" || (!main && decision === "default")) && (cap === "read" || cap === "edit") && !inScope(cap, t, input, snap, env, cwd, fs, row)) {
       [decision, rule] = ["default", OUTSIDE_RULE];
     }
     // A worker's `default` goes to its manager as an Ask: outside the project (it would prompt the owner, or in bypass
@@ -191,9 +176,14 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   return applySleep({ decision, row, cap, rule, reason }, ctx);
 }
 
-/** Read/edit target inside the project, this session's scratchpad or a Claude Code worktree; Grep/Glob without a path search cwd. */
-function inScope(cap: Capability, t: Touch, input: HookInput, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs): boolean {
+/**
+ * Read/edit target inside the project, this session's scratchpad, a Claude Code worktree or one of the row's
+ * `extraPaths` (hard exclusions in policy.eval.extra.ts); Grep/Glob without a path search cwd.
+ */
+function inScope(cap: Capability, t: Touch, input: HookInput, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs, row: string): boolean {
   if (t.paths.length && insideScratch(t.resolved, scratchRoot(input, env, fs))) return true;
   const target = t.resolved[0] ?? (cap === "read" && !t.paths.length && cwd ? canonical(cwd, fs) : null);
-  return insideProject(target, scopeRoot(snap, env, cwd, fs), cap);
+  if (insideProject(target, scopeRoot(snap, env, cwd, fs), cap)) return true;
+  const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
+  return inExtraPaths(target, extra, extra && absDir(env.HOME) ? fs.realpath(env.HOME!) : null, fs);
 }

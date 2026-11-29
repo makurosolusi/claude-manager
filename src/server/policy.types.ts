@@ -74,8 +74,8 @@ export interface PolicyInput {
 
 export type PolicyPutInput = PolicyInput & { confirm: true };
 
-/** PATCH /api/policy/rows/:row body. */
-export type PolicyRowPatch = Partial<Record<Capability, Decision>>;
+/** PATCH /api/policy/rows/:row body: cells, and/or `extraPaths` (globs; [] = none, null = back to the row's default). */
+export type PolicyRowPatch = Partial<Record<Capability, Decision>> & { extraPaths?: string[] | null };
 
 /** POST /api/policy/preview; writes nothing. `etag` is the If-Match for the PUT. */
 export interface PolicyPreview { changes: SettingsChange[]; settings_path: string; rows: PolicyRow[]; etag: string }

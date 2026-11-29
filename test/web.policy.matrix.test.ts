@@ -49,6 +49,14 @@ describe("matrix UI", () => {
     expect(out).not.toContain(">Deny<");
   });
 
+  test("a row with extraPaths shows them under its name; a row without shows nothing", () => {
+    const steward = { ...row("steward", "preset"), extraPaths: { globs: ["~/.claude/CLAUDE.md", "~/.claude/agents/**"], source: "preset" as const } };
+    const out = renderToStaticMarkup(createElement(PolicyMatrix, { policy: { ...policy, rows: [row("coder", "preset"), steward] }, editable: true, onChanged: () => {}, onFailure: () => {} }));
+    expect(out).toContain("Also allowed outside the project: <code>~/.claude/CLAUDE.md, ~/.claude/agents/**</code>");
+    expect(out).toContain("policy set-paths steward");
+    expect(html(true)).not.toContain("Also allowed outside the project");
+  });
+
   test("Secrets keeps the stored deny (shown as Block) and Settings shows Ask", () => {
     const out = html(true);
     expect(selectOf(out, "coder.secrets")).toContain('<option value="deny" selected="">Block</option>');

@@ -262,6 +262,22 @@ describe("PATCH /api/policy/rows/:row", () => {
     expect(JSON.parse(text(policySnapshotPath())).matrix.coder.push).toBe("allow");
   });
 
+  test("200 extraPaths: stored, shown on the row and compiled; null goes back to the default; a bad glob is 400", async () => {
+    await put();
+    const steward = (p: PolicyResponse) => p.rows.find((x) => x.row === "steward")!;
+    expect(steward((await get()).body).extraPaths).toMatchObject({ source: "preset", globs: expect.arrayContaining(["~/.claude/CLAUDE.md"]) });
+    const res = await send("PATCH", "/api/policy/rows/steward", { extraPaths: ["~/.claude/CLAUDE.md"], shell: "deny" });
+    expect(res.status).toBe(200);
+    const r = (await res.json()) as PolicyWriteResult;
+    expect(steward(r.policy).extraPaths).toEqual({ globs: ["~/.claude/CLAUDE.md"], source: "override" });
+    expect(steward(r.policy).cells.shell.decision).toBe("deny");
+    expect(JSON.parse(text(policySnapshotPath())).extraPaths.steward).toEqual([{ glob: "~/.claude/CLAUDE.md", re: "^~/\\.claude/CLAUDE\\.md$" }]);
+    expect((await send("PATCH", "/api/policy/rows/steward", { extraPaths: null })).status).toBe(200);
+    expect(JSON.parse(text(configPath())).policy.extraPaths).toBeUndefined();
+    const bad = await send("PATCH", "/api/policy/rows/steward", { extraPaths: ["x/**"] });
+    expect(bad.status).toBe(400);
+  });
+
   test("400 bad capability / bad decision / empty body; 404 unknown row", async () => {
     await put();
     const cases = [

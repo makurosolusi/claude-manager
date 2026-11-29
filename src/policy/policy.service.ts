@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import { assertDelegation, delegationOf } from "./policy.delegation.ts";
 import { effectivePolicy } from "./policy.effective.ts";
+import { assertExtraPaths, assertExtraPathsMap } from "./policy.extrapaths.ts";
 import { OWNER_BY, type Overlay } from "./policy.overlays.ts";
 import {
   assertCells, assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision, isPresetName, PRESET_NAMES,
@@ -13,7 +14,7 @@ import type { Capability, Decision, PolicyConfig, PresetName, SleepScope } from 
 
 const POLICY_KEYS = new Set([
   "enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "sleep", "lastSleep", "delegation",
-  "workersAskManager", "mainUsesAgentRow",
+  "workersAskManager", "mainUsesAgentRow", "extraPaths",
 ]);
 /** v1 fields v2 drops on read (`migratePolicy`). */
 const DROPPED_KEYS = ["escalate", "temporary", "triage", "triageModel", "triageEnabled"];
@@ -68,6 +69,7 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
     if (!SLEEP_ENDS.has(last.how as string)) throw new CliError('policy.lastSleep.how: expected "off" or "auto"');
   }
   if (p.delegation !== undefined) assertDelegation(p.delegation);
+  if (p.extraPaths !== undefined) assertExtraPathsMap(p.extraPaths);
 }
 
 /** A stored window is checked against its own start, so it stays valid after `since`; `restore` only holds a project scope. */
@@ -187,6 +189,7 @@ export function applyPreset(
   if (prev?.delegation) policy.delegation = structuredClone(prev.delegation);
   if (prev?.mainUsesAgentRow !== undefined) policy.mainUsesAgentRow = prev.mainUsesAgentRow;
   if (prev?.workersAskManager !== undefined) policy.workersAskManager = prev.workersAskManager;
+  if (prev?.extraPaths) policy.extraPaths = structuredClone(prev.extraPaths);
   return withPolicy(config, policy);
 }
 
@@ -235,6 +238,20 @@ export function setTestCommands(config: Config, testCommands: unknown): Config {
   if (testCommands === null) return withPolicy(config, policy);
   assertTestCommands(testCommands);
   return withPolicy(config, { ...policy, testCommands: [...testCommands] });
+}
+
+/** Sets one row's `extraPaths` globs ([] = none); null drops the override, back to the row's default. 404 for an unknown row. */
+export function setExtraPaths(config: Config, row: string, globs: unknown): Config {
+  const policy = requirePolicy(config);
+  assertRow(config, row);
+  const extraPaths = structuredClone(policy.extraPaths ?? {});
+  if (globs === null) delete extraPaths[row];
+  else {
+    assertExtraPaths(globs, row);
+    extraPaths[row] = [...globs];
+  }
+  const { extraPaths: _old, ...rest } = policy;
+  return withPolicy(config, Object.keys(extraPaths).length ? { ...rest, extraPaths } : rest);
 }
 
 /**

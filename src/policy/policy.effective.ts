@@ -1,7 +1,8 @@
 import type { Config } from "../config/config.store.ts";
 import { ownValue, resolveRoles } from "../roles/roles.registry.ts";
 import { CAPABILITIES, isDecision, isPresetName, MAIN_ROW, presetRow, RECOMMENDED_PRESET, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
-import type { PolicyMatrix, PolicyRow } from "./policy.types.ts";
+import { compileExtraPaths, extraPathsOf } from "./policy.extrapaths.ts";
+import type { ExtraPath, PolicyMatrix, PolicyRow } from "./policy.types.ts";
 
 // Kept out of policy.eval.ts so the hook's fast path never loads roles, config or role prompts.
 
@@ -18,11 +19,18 @@ export function effectivePolicy(config: Config): PolicyRow[] {
       const o = patch && typeof patch === "object" && Object.hasOwn(patch, cap) ? patch[cap] : undefined;
       return [cap, isDecision(o) ? { decision: o, source: "override" } : { decision: base[cap], source: "preset" }];
     })) as PolicyRow["cells"];
-    return { row: name, kind, cells };
+    const extra = extraPathsOf(policy, name);
+    return extra ? { row: name, kind, cells, extraPaths: extra } : { row: name, kind, cells };
   };
   // A role named "main"/"unknown" would collide with a reserved row, so it gets no row and runs as `unknown`.
   const roles = resolveRoles(config).filter((r) => !RESERVED_ROWS.includes(r.name));
   return [row(MAIN_ROW, "main"), ...roles.map((r) => row(r.name, r.source, r.tier)), row(UNKNOWN_ROW, "unknown")];
+}
+
+/** Snapshot `extraPaths` from effective rows: globs precompiled to regex sources; undefined when no row has any. */
+export function extraPathsSnapshot(rows: PolicyRow[]): Record<string, ExtraPath[]> | undefined {
+  const withPaths = rows.filter((r) => r.extraPaths);
+  return withPaths.length ? Object.fromEntries(withPaths.map((r) => [r.row, compileExtraPaths(r.extraPaths!.globs)])) : undefined;
 }
 
 /** Snapshot `matrix` from effective rows. */

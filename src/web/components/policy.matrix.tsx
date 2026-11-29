@@ -20,6 +20,16 @@ const KIND_NOTE: Record<string, string> = { main: "your own session", unknown: "
 export const MAIN_AGENT_NOTE = "Your own session: uses the manager row when started as the manager";
 const noteOf = (p: PolicyResponse, kind: string): string | undefined =>
   kind === "main" && p.config?.mainUsesAgentRow !== false ? MAIN_AGENT_NOTE : KIND_NOTE[kind];
+/** Row-header note listing a row's extraPaths; changed with the CLI only (`policy set-paths`). */
+export const EXTRA_PATHS_NOTE = "Also allowed outside the project:";
+function ExtraNote({ r }: { r: PolicyRow }) {
+  if (!r.extraPaths) return null;
+  return (
+    <span className="mt-0.5 block max-w-48 break-words text-[11px] text-muted-foreground" title={`Change it: claude-manager policy set-paths ${r.row} <glob,...|none|default>`}>
+      {EXTRA_PATHS_NOTE} <code>{r.extraPaths.globs.join(", ")}</code>
+    </span>
+  );
+}
 
 /** Column header: the short name; Settings carries its full name as a tooltip. */
 function Head({ cap }: { cap: Capability }) {
@@ -64,6 +74,7 @@ export function PolicyMatrix({ policy, editable, roles, onChanged, onFailure, ti
                 <th scope="row" className="border-t px-2 py-1.5 text-left font-normal">
                   <RoleBadge role={r.row} roles={roles} />
                   {noteOf(policy, r.kind) && <span className="mt-0.5 block max-w-40 text-[11px] text-muted-foreground">{noteOf(policy, r.kind)}</span>}
+                  <ExtraNote r={r} />
                 </th>
                 {CAPABILITIES.map((c) => <td key={c} className="border-t px-1 py-1.5">{cell(r, c)}</td>)}
               </tr>
@@ -79,6 +90,7 @@ export function PolicyMatrix({ policy, editable, roles, onChanged, onFailure, ti
               <span className="text-xs text-muted-foreground">{countLine(r)}</span>
               <span className="basis-full text-[11px] text-muted-foreground">{summarizeRow(r)}</span>
               {r.kind === "main" && noteOf(policy, r.kind) === MAIN_AGENT_NOTE && <span className="basis-full text-[11px] text-muted-foreground">{MAIN_AGENT_NOTE}</span>}
+              {r.extraPaths && <span className="basis-full"><ExtraNote r={r} /></span>}
             </summary>
             <ul className="flex flex-col divide-y border-t">
               {CAPABILITIES.map((c) => (

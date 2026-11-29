@@ -3,7 +3,7 @@ import type { Config } from "../config/config.store.ts";
 import type { PolicyDesired } from "../install/settings.lists.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { delegationOf } from "./policy.delegation.ts";
-import { effectivePolicy, matrixOf } from "./policy.effective.ts";
+import { effectivePolicy, extraPathsSnapshot, matrixOf } from "./policy.effective.ts";
 import { hookGroup, sleepHooks } from "./policy.hook.ts";
 import { DEFAULT_TEST_COMMANDS, SECRET_DENY_RULES } from "./policy.presets.ts";
 import { requirePolicy } from "./policy.service.ts";
@@ -39,16 +39,19 @@ export function desiredSettings(policy: PolicyConfig, rows: readonly PolicyRow[]
 export function compileSnapshot(config: Config, _manifest?: unknown): PolicySnapshot {
   const policy = requirePolicy(config);
   const { caps, maxTtlMin } = delegationOf(policy);
+  const rows = effectivePolicy(config);
   const snapshot: PolicySnapshot = {
     version: 2,
     compiledBy: pkg.version,
     configSha: sha256(JSON.stringify(policy)),
-    matrix: matrixOf(effectivePolicy(config)),
+    matrix: matrixOf(rows),
     testCommands: [...(policy.testCommands ?? DEFAULT_TEST_COMMANDS)],
     delegate: { caps, maxTtlMin },
     mainUsesAgentRow: policy.mainUsesAgentRow !== false,
     workersAskManager: policy.workersAskManager !== false,
   };
+  const extraPaths = extraPathsSnapshot(rows);
+  if (extraPaths) snapshot.extraPaths = extraPaths;
   if (policy.scope === "project" && policy.projectDir) snapshot.projectDir = policy.projectDir;
   if (policy.sleep) {
     const { since, until, projectDir, maxContinues, scope } = policy.sleep;
