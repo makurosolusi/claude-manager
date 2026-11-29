@@ -174,14 +174,14 @@ describe("hook pre-tool-use: host-owned guard (double writer)", () => {
     expect(JSON.parse(e.auditLines()[0]!).rule).toBe("role:coder.edit");
   });
 
-  test("the host env reaches decide: the main row may use mcp__cm__ tools, a worker row may not", async () => {
+  test("the host env reaches decide: the main row may use mcp__cm__ tools, a worker row reads its control cell", async () => {
     e = hookEnv();
     const cm = (agent?: string) =>
       JSON.stringify({ session_id: SID, ...(agent ? { agent_id: agent, agent_type: "coder" } : {}), tool_name: "mcp__cm__grant_worker", tool_input: {}, cwd: e.project });
     const env = { ...e.env, CLAUDE_MANAGER_HOST_SESSION: SID };
     expect(decision((await runHookProc(CLI, env, cm())).stdout)).toBe("allow");
-    expect(decision((await runHookProc(CLI, env, cm("a-1"))).stdout)).toBe("deny");
-    expect(e.auditLines().map((l) => JSON.parse(l).rule)).toEqual(["main:cm-tools", "worker:cm-tools"]);
+    expect(decision((await runHookProc(CLI, env, cm("a-1"))).stdout)).toBe("ask");
+    expect(e.auditLines().map((l) => JSON.parse(l)).map((l) => [l.rule, l.decision])).toEqual([["main:cm-tools", "allow"], ["role:coder.mcp", "ask"]]);
   });
 
   test("another session is unaffected, and without owned.json nothing changes", async () => {
@@ -201,7 +201,7 @@ describe("hook pre-tool-use: host-owned guard (double writer)", () => {
     const owner = await call(JSON.stringify({ session_id: SID, tool_name: "Bash", tool_input: { command: "git -C . push" }, cwd: e.project }));
     expect(decision(owner.stdout)).toBe("ask");
     expect(e.auditLines().map((l) => JSON.parse(l)).map((l) => [l.decision, l.rule])).toEqual([
-      ["error", "hook-error:owned"], ["deny", "secret"], ["error", "hook-error:owned"], ["ask", "owner-only:push"],
+      ["error", "hook-error:owned"], ["deny", "role:coder.secrets"], ["error", "hook-error:owned"], ["ask", "role:main.push"],
     ]);
   });
 });

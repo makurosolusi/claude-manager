@@ -86,7 +86,7 @@ function spendLine(label, spent, limit) {
   return `${label}: ${a || '?'}${b ? ` of ${b}` : ''}`
 }
 
-/** The /cm text: spend versus limit, routing, model and triage, from the state file only (never /cost output). */
+/** The /cm text: spend versus limit, routing and model, from the state file only (never /cost output). */
 async function cmText($) {
   const s = state
   if (!s) return 'claude-manager: no state yet (the host has not written it, or it is unreadable).'
@@ -108,7 +108,6 @@ async function cmText($) {
     `routing: ${s.routing}${saver && s.routing !== 'saver' ? ' (saver forced by budget)' : ''}`,
     `plan guard: ${s.planGuard ? 'on' : 'off'}`,
     `model: ${model}`,
-    `triage: ${s.triage || 'unknown'}`,
     m.dropPrompts ? 'budget: used up, prompts are paused' : null,
   ]
   return lines.filter(Boolean).join('\n')

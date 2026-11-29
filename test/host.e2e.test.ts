@@ -6,7 +6,6 @@ import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { DEFAULT_TIER_MODELS } from "../src/config/config.store.ts";
 import type { ApprovalAuditLine } from "../src/host/approvals.audit.ts";
 import type { Approval } from "../src/host/approvals.ts";
-import { triageStats } from "../src/host/approvals.triage.ts";
 import type { ModState } from "../src/mod/mod.state.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
@@ -100,20 +99,16 @@ describe("host end to end", () => {
     expect((await hostCall<HostResult<"status">>({ verb: "status", args: { managerId: m.id } })).manager.status).toBe("waiting");
   }, 20_000);
 
-  test("the host wires triage (audited, triage.stats served) and writes the mod state with a model before the spawn", async () => {
+  test("the host writes the mod state with a model before the spawn", async () => {
     process.env.FAKE_CLAUDE_FIXTURE = "permission-allow";
-    const audit: ApprovalAuditLine[] = [];
     const mods: ModState[] = [];
-    await boot({ triage: { audit: (l) => (audit.push(l), null), call: async () => Promise.reject(new Error("no model in tests")) }, writeModState: (s) => void mods.push(s) });
-    // process-wide agreement (other test files may have counted) plus this host's triager day counter
-    expect(await hostCall({ verb: "triage.stats", args: {} })).toEqual({ ...triageStats(), today: { calls: 0, spentUsd: 0 } });
+    await boot({ writeModState: (s) => void mods.push(s) });
+    await expect(hostCall({ verb: "triage.stats", args: {} } as never)).rejects.toMatchObject({ status: 400 }); // the verb is gone
     const m = await start();
     expect(mods.at(-1)?.perManager[m.id]?.model).toBe(DEFAULT_TIER_MODELS.think); // no explicit model: the role default, as a full id
     const sub = await subscribe(m.id);
     await send(m.id, "u-1", "run git status");
     const approval = await until(() => sub.events.find((e) => e.type === "approval")?.approval as Approval | undefined, "approval");
-    await until(() => audit.find((l) => l.approval_id === approval.id), "triage audit line");
-    expect(audit[0]).toMatchObject({ decision: "triage", by: "triage", rule: "triage:ineligible:no-policy" }); // no policy here: never sent to the model
     await hostCall({ verb: "approval.answer", args: { approvalId: approval.id, decision: "allow", by: "loopback" } });
     await sub.turnEnd("u-1");
   }, 20_000);

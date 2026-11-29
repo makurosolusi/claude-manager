@@ -36,8 +36,8 @@ describe("permissions", () => {
   test("away denies at once without asking the owner", async () => {
     const cwd = project();
     const until = new Date(T0 + 8 * 60 * MIN).toISOString();
-    const snapshot = { version: 1, matrix: {}, testCommands: [], ownerOnly: [], owned: {}, escalate: false,
-      sleep: { since: new Date(T0).toISOString(), until, projectDir: cwd, maxContinues: 5, mainRow: {} as never } } as PolicySnapshot;
+    const snapshot: PolicySnapshot = { version: 2, compiledBy: "test", configSha: "test", matrix: {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
+      sleep: { since: new Date(T0).toISOString(), until, projectDir: cwd, maxContinues: 5 } };
     const s = setup({ fixture: "permission-deny", snapshot });
     await s.reg.start({ cwd, prompt: "run git status" });
     await s.turnEnd();
@@ -45,7 +45,7 @@ describe("permissions", () => {
     expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "away", by: "away" });
   });
 
-  test("a chat-mode worker's prompt is evaluated against its own row (its agent type), not `unknown`", async () => {
+  test("a chat-mode worker's tool prompt is filed for the owner like any other (the manager grants nothing)", async () => {
     const fixture = join(home.home, "worker-prompt.jsonl");
     const cwd = project();
     writeFileSync(fixture, [
@@ -53,19 +53,16 @@ describe("permissions", () => {
       { type: "assistant", parent_tool_use_id: null, message: { id: "msg_a", content: [{ type: "tool_use", id: "toolu_a", name: "Agent", input: { subagent_type: "coder", run_in_background: true, description: "d", prompt: "p" } }] } },
       { type: "user", parent_tool_use_id: null, message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_a", content: "async_launched agentId: ag1", is_error: false }] } },
       { type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "curl example.test" }, agent_id: "ag1", tool_use_id: "toolu_b" } },
-      { __cue: "wait_control_response", request_id: "p1", expect: "deny" },
+      { __cue: "wait_control_response", request_id: "p1", expect: "allow" },
       { type: "result", subtype: "success", is_error: false, user_message_uuid: "{{USER_UUID}}" },
     ].map((l) => JSON.stringify(l)).join("\n"));
-    const base = snapshotFor("balanced");
-    // Only the `coder` row asks on shell; the `unknown` row's default would go to the owner instead of a host deny.
-    const snapshot: PolicySnapshot = {
-      ...base, escalate: false, delegate: { enabled: true, caps: ["shell"] }, matrix: { ...base.matrix, coder: { ...base.matrix.unknown!, shell: "ask" } },
-    };
-    const s = setup({ fixture, snapshot });
+    const s = setup({ fixture, snapshot: snapshotFor("balanced") });
     await s.reg.start({ cwd, prompt: "go" });
-    await s.turnEnd(); // the fake exits 2 unless the host denied
-    expect(s.events.some((e) => e.type === "approval")).toBe(false);
-    expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "deny", by: "host" });
+    const a = await s.approval();
+    expect(a).toMatchObject({ agentId: "ag1", tool: "Bash" });
+    s.approvals.answer(a.id, "loopback", "allow");
+    await s.turnEnd(); // the fake exits 2 unless the owner's allow reached the child
+    expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "allow", by: "loopback" });
   });
 
   test("approvals still pending when the child exits are denied", async () => {

@@ -21,7 +21,7 @@ function host(statePath: string, now = () => NOW) {
   };
   const budget = new HostBudget({
     reg, log: (l) => void logs.push(l), onEvent: () => undefined, writeModState: (s) => void mods.push(s), statePath, now,
-    modBase: () => ({ routing: "auto", planGuard: true, tiers: { basic: "b", work: "w", think: "t" }, triage: "shadow" }),
+    modBase: () => ({ routing: "auto", planGuard: true, tiers: { basic: "b", work: "w", think: "t" } }),
   });
   return { budget, mods, logs };
 }

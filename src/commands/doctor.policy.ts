@@ -1,15 +1,16 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import pkg from "../../package.json" with { type: "json" };
 import { claudeDir } from "../app.paths.ts";
 import type { Config } from "../config/config.store.ts";
 import type { PolicyRecord } from "../install/install.manifest.ts";
-import { liveHookCheck, liveVersionCheck } from "../install/live.binary.ts";
+import { liveHookCheck, liveInfo, liveVersionCheck } from "../install/live.binary.ts";
 import { readText } from "../install/install.target.ts";
 import { getKey } from "../install/settings.merge.ts";
 import { effectivePolicy, matrixOf } from "../policy/policy.effective.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
 import { managedSettingsPaths } from "../policy/policy.managed.ts";
-import { pushAllowRows } from "../policy/policy.presets.ts";
+import { sha256 } from "../storage/json.file.ts";
 import { DEV_POLICY_ENV, devHookAllowed, HOOK_MATCHER } from "../policy/policy.hook.ts";
 import type { PolicyConfig, PolicyMatrix } from "../policy/policy.types.ts";
 import { checkConflicts, checkManaged, checkModes, load, type Settings } from "./doctor.policy.settings.ts";
@@ -59,6 +60,13 @@ async function checkSnapshot(rec: PolicyRecord, config: Config): Promise<{ check
   try {
     const snap = parseSnapshot(raw);
     const current = matrixOf(effectivePolicy(config as Config & { policy?: PolicyConfig }));
+    const binary = (await liveInfo())?.version ?? pkg.version;
+    if (snap.compiledBy !== binary) {
+      return { check: { ok: false, label: `policy compiled by ${snap.compiledBy}, binary is ${binary}: ${fixRun("claude-manager install")}` }, matrix: current };
+    }
+    if (snap.configSha !== sha256(JSON.stringify(config.policy ?? null))) {
+      return { check: { ok: false, label: `policy snapshot is stale: config.json changed since it was compiled. ${fix}` }, matrix: current };
+    }
     if (!Bun.deepEquals(snap.matrix, current)) {
       return { check: { ok: false, label: `policy snapshot is stale: config.json changed since it was compiled. ${fix}` }, matrix: current };
     }
@@ -72,22 +80,6 @@ function checkEntries(rec: PolicyRecord, settings: Settings): DoctorCheck[] {
   const gone = rec.entries.filter((e) => !((getKey(settings, e.list) as unknown[] | undefined) ?? []).includes(e.value));
   if (!gone.length) return [];
   return [{ ok: "warn", label: `${gone.length} policy rule(s) were removed from ${rec.settingsPath} by hand (e.g. ${gone[0]!.list} ${gone[0]!.value}). ${APPLY_FIX}` }];
-}
-
-/**
- * Push Allow drops the push-family settings ask rules (desiredSettings), so the other rows have only the hook. Explicit
- * ask rules still prompt in bypassPermissions ("Actions no mode auto-approves", permission-modes docs, checked
- * 2026-11-29), and the hook lifts the push floor in bypass for main and delegated-push workers, so those lose their last prompt.
- */
-function checkPushAllow(config: Config): DoctorCheck[] {
-  const roles = pushAllowRows(effectivePolicy(config as Config & { policy?: PolicyConfig }));
-  if (!roles.length) return [];
-  return [{
-    ok: "warn",
-    label: `Push is set to Allow for ${roles.join(", ")}. Push-family settings ask rules are off, so other agents rely on the policy hook alone. ` +
-      "In bypassPermissions mode that removes the last push prompt for main and for workers holding a delegated push grant. " +
-      `If you did not mean it, ${fixRun(`claude-manager policy set ${roles[0]} push default`)}`,
-  }];
 }
 
 /**
@@ -129,7 +121,7 @@ export async function checkPolicy(
     : [{ ok: false, label: `${own.error}. Fix: correct the file, then run "claude-manager policy apply balanced"` }];
   out.push(...(await liveVersionCheck()));
   const snap = await checkSnapshot(rec, config);
-  out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []), ...checkPushAllow(config));
+  out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []));
   out.push(...(await checkLocalIgnored(rec.settingsPath)));
   out.push(...(await checkManaged(opts.managed ?? managedSettingsPaths())));
   out.push(...(await checkSleep(config, { ...opts, rec })));

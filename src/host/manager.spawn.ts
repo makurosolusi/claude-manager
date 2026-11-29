@@ -102,10 +102,12 @@ export function childLaunch(
   o: {
     claudeBin: string[]; id: string; agent: string; mode: LaunchMode; mcpConfig: string; env: Record<string, string | undefined>; addDirs?: string[];
     model?: string; mod?: ModLaunch | null; maxBudgetUsd?: number | null;
+    /** `--settings` JSON for this spawn (sleep scope "managers": `sleepSpawnSettings`). */
+    settingsJson?: string;
   },
 ): { cmd: string[]; env: Record<string, string | undefined> } {
   if (o.maxBudgetUsd != null && o.maxBudgetUsd <= 0) throw new CliError(`manager ${o.id} has no budget left today`, 1, "conflict");
-  const base = { agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir };
+  const base = { agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir, settingsJson: o.settingsJson };
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
   return { cmd: [...o.claudeBin, ...argv], env: { ...o.env, ...o.mod?.env, [HOST_SESSION_ENV]: o.id } };

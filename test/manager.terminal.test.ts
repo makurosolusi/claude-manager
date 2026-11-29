@@ -8,7 +8,7 @@ import { CrashResumer } from "../src/host/crash.resume.ts";
 import { policyHandlers } from "../src/host/host.policy.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import { SWITCHING_MODE_MESSAGE, type ManagerRegistry } from "../src/host/manager.registry.ts";
-import { BY_HOST, WORKER_ASK_DENY, WORKER_QUESTION_DENY } from "../src/host/manager.permission.ts";
+import { BY_HOST, WORKER_QUESTION_DENY } from "../src/host/manager.permission.ts";
 import { bracketedPaste } from "../src/host/manager.terminal.ts";
 import { canResume, workersHandlers } from "../src/host/workers.control.ts";
 import { workersUnsafePath } from "../src/host/workers.registry.ts";
@@ -146,19 +146,15 @@ describe("ledger", () => {
     expect(s.rec(m.id).status).toBe("waiting");
   });
 
-  test("relayed worker prompts get the chat-mode rule: denied when the manager can grant, else filed for the owner", async () => {
-    const snapshot = { ...snapshotFor("balanced"), escalate: true, delegate: { enabled: true, caps: ["shell" as const] } };
-    const s = setup({ snapshot });
+  test("relayed worker prompts get the chat-mode rule: a question is denied to the manager, a tool prompt is filed for the owner", async () => {
+    const s = setup();
     const m = await s.terminal();
     s.ledger(m.id, { ev: "subagent_start", agent_id: "ag1", agent_type: "coder" });
-    const shell = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" }, agentId: "ag1" });
-    expect(await shell.wait).toEqual({ behavior: "deny", message: WORKER_ASK_DENY });
-    expect(shell.approval).toMatchObject({ status: "denied", by: BY_HOST });
     const question = s.reg.relayApproval(m.id, { toolName: "AskUserQuestion", input: {}, agentId: "ag1" });
     expect(await question.wait).toEqual({ behavior: "deny", message: WORKER_QUESTION_DENY });
-    // web is outside the delegated scope: no grant clears it, so the owner sees it instead of the worker looping
-    const web = s.reg.relayApproval(m.id, { toolName: "WebFetch", input: { url: "https://example.test" }, agentId: "ag1" });
-    expect(s.pending().map((a: Approval) => a.id)).toEqual([web.approval.id]);
+    expect(question.approval).toMatchObject({ status: "denied", by: BY_HOST });
+    const shell = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" }, agentId: "ag1" });
+    expect(s.pending().map((a: Approval) => a.id)).toEqual([shell.approval.id]);
     expect(s.rec(m.id).status).toBe("needs_you");
   });
 

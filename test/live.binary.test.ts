@@ -114,7 +114,7 @@ test("an old install whose hooks run another binary: doctor warns, goLive (updat
 
 test("install (goLive) promotes, and every hook it writes points at the live path", async () => {
   const dist = standIn("dist", "1.2.3");
-  expect((await goLive(dist)).version).toBe("1.2.3");
+  expect(await goLive(dist)).toMatchObject({ version: "1.2.3", hostPid: null }); // no host running: nothing to restart
   expect(hookGroup(dist).hooks[0]!.command).toBe(liveBinPath());
   for (const h of sleepHooks(dist)) expect(h.group.hooks[0]!.command).toBe(liveBinPath());
 });

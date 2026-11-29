@@ -33,7 +33,7 @@ function setup(records: Partial<ManagerRecord>[], now = () => NOW) {
   };
   const budget = new HostBudget({
     reg, log: () => undefined, onEvent: (e) => void events.push(e), writeModState: (s) => void mods.push(s),
-    modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS, triage: "shadow" }), now,
+    modBase: () => ({ routing: "auto", planGuard: true, tiers: TIERS }), now,
   });
   return { recs, calls, events, mods, budget, busy };
 }

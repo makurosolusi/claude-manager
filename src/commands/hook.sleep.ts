@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
-import { asleepAt, clockOf, sleepContext, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
+import { readModState } from "../mod/mod.state.ts";
+import { asleepAt, clockOf, sleepContext, sleepCovers, sleepRoots, stopDecision } from "../policy/policy.sleep.ts";
 import { appendReport, readState, SLEEP_SESSION_RE, writeState } from "../policy/sleep.store.ts";
 import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
 import { appendAudit, type AuditLine, readStdin, safe } from "./hook.command.ts";
@@ -30,16 +31,20 @@ function auditLine(input: SleepHookInput, o: Pick<Outcome, "decision" | "rule">)
 }
 
 const roots = (input: SleepHookInput) => sleepRoots(input, { CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, HOME: process.env.HOME }, nodePolicyFs);
+/** Sleep scope "managers" covers host children only (sleep hooks left in a settings file must not reach other sessions). */
+const covered = (snap: PolicySnapshot) => !!snap.sleep && sleepCovers(snap.sleep, process.env.CLAUDE_MANAGER_HOST_SESSION);
+/** The host paused this session's manager for the budget; a missing mod state means no pause. A bad one throws (no continuation). */
+const budgetPaused = (sessionId: string) => readModState()?.perManager?.[sessionId]?.dropPrompts === true;
 
 function askUser(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
-  if (input.tool_name !== ASK_USER_TOOL || !snap.sleep || !asleepAt(snap, now, roots(input))) return null;
-  const reason = `The owner is asleep until ${clockOf(snap.sleep.until)}. Decide yourself, log the decision in your sleep report and continue.`;
+  if (input.tool_name !== ASK_USER_TOOL || !covered(snap) || !asleepAt(snap, now, roots(input))) return null;
+  const reason = `The owner is asleep until ${clockOf(snap.sleep!.until)}. Decide yourself, log the decision in your sleep report and continue.`;
   const out = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
   return { out, decision: "deny", rule: "asleep:ask-user" };
 }
 
 function context(input: SleepHookInput, snap: PolicySnapshot, now: Date, event: string): Outcome | null {
-  const text = sleepContext(snap, now, roots(input));
+  const text = covered(snap) ? sleepContext(snap, now, roots(input)) : null;
   if (text === null) return null;
   const additionalContext = text.slice(0, CONTEXT_MAX_CHARS);
   return { out: JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext } }), decision: "context", rule: "sleep:context" };
@@ -48,7 +53,7 @@ function context(input: SleepHookInput, snap: PolicySnapshot, now: Date, event: 
 function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
   const sleep = snap.sleep;
   if (!sleep || (input.agent_id !== undefined && input.agent_id !== null)) return null; // main session only
-  if (!asleepAt(snap, now, roots(input))) return null;
+  if (!covered(snap) || !asleepAt(snap, now, roots(input))) return null;
   const sessionId = typeof input.session_id === "string" && SLEEP_SESSION_RE.test(input.session_id) ? input.session_id : null;
   if (!sessionId) return null;
   const message = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";
@@ -56,8 +61,9 @@ function stop(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome |
   const state = readState(sleep.since, sessionId);
   const d = stopDecision({
     asleep: true, sessionOk: true, until: sleep.until, maxContinues: sleep.maxContinues, count: state.count, lastHash: state.lastHash,
-    message, stopHookActive: input.stop_hook_active === true, permissionMode: input.permission_mode,
+    message, stopHookActive: input.stop_hook_active === true, permissionMode: input.permission_mode, budgetPaused: budgetPaused(sessionId),
   });
+  if (d.decision === "allow" && d.rule === "sleep:budget") process.stderr.write("claude-manager hook sleep: budget paused, not continuing\n");
   if (d.decision === "allow") return { out: "", decision: "allow", rule: d.rule };
   writeState(sleep.since, sessionId, { count: d.nextCount, lastHash: d.hash });
   return { out: JSON.stringify({ decision: "block", reason: d.reason }), decision: "block", rule: "sleep:continue" };

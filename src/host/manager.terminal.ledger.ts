@@ -39,15 +39,11 @@ export abstract class TerminalLedger extends RegistryCore {
       ...(req.agentId ? { agentId: req.agentId } : {}),
     }, now);
     const snapshot = this.d.loadSnapshot();
-    // Same worker rule as chat mode (manager.permission.ts): deny only what the manager can grant, else file it.
-    const agentType = req.agentId ? this.terms.get(managerId)?.workers.cached().find((w) => w.agentId === req.agentId)?.type : undefined;
-    const worker = req.agentId
-      ? workerDecision({ managerId, cwd: rec.cwd, tool: req.toolName, input: req.input, agentId: req.agentId, snapshot, now, log: this.log, ...(agentType ? { agentType } : {}) })
-      : null;
+    // Same worker rule as chat mode (manager.permission.ts): a worker's question or plan is denied, a tool prompt is filed.
+    const worker = req.agentId ? workerDecision(req.toolName) : null;
     const away = worker ?? awayDecision(a, snapshot, rec.cwd, now);
     if (away) this.d.approvals.resolve(a.id, away, now);
     else this.d.onEvent({ type: "approval", managerId, approval: a });
-    if (!away) this.d.approvals.onPending(a, rec.cwd);
     const wait = this.settled(rec, a).then(toCliResult);
     this.termRefresh(rec);
     return { approval: a, wait };

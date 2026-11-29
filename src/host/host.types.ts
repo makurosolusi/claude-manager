@@ -1,12 +1,13 @@
 import type { BrainHistoryLine, BrainView } from "../brain/brain.types.ts";
-import type { Capability, Grant, PolicyRequest } from "../policy/policy.types.ts";
+import type { Overlay } from "../policy/policy.overlays.ts";
+import type { Capability, PolicyRequest } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
-import type { BudgetState, TriageStatsResult } from "./host.smart.types.ts";
+import type { BudgetState } from "./host.smart.types.ts";
 
-export type { ApprovalTriage, BudgetLevel, BudgetState, TriageStatsResult } from "./host.smart.types.ts";
+export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
 /** Manager lifecycle status (PLAN/10 §4.2). */
 export type ManagerStatus = "starting" | "working" | "needs_you" | "waiting" | "suspended" | "stuck" | "exited";
@@ -184,14 +185,12 @@ export interface HostVerbs {
   "budget.state": { args: { state: BudgetState }; result: { accepted: true } };
   /** Sets the manager's model (applies from its next turn); `null` clears it back to the role default. 400 bad model, 404. */
   model: { args: ById & { model: string | null; by: string }; result: ManagerRecord };
-  /** Shadow triage verdicts the owner answered since the host started, and the share that matched (`triageStats`). */
-  "triage.stats": { args: Empty; result: TriageStatsResult };
-  /** A manager grants a worker type caps for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off, rate limit, max active or file full. */
-  "grants.set": { args: ById & { agentType: string; agentId?: string; caps: Capability[]; ttlMin?: number; reason: string; by?: string }; result: { grant: Grant } };
-  /** Active grants of one manager, or of every manager when `managerId` is omitted. */
-  "grants.list": { args: { managerId?: string }; result: { grants: (Grant & { managerId: string })[] } };
-  /** Revokes one grant (`id`, 404 unknown) or every one (`all`). */
-  "grants.revoke": { args: ById & { id?: string; all?: true; by?: string }; result: { revoked: number } };
+  /** A manager adds overlays (one per cap) on a worker row for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off. */
+  "grants.set": { args: ById & { agentType: string; caps: Capability[]; ttlMin?: number; reason?: string }; result: { overlays: Overlay[] } };
+  /** Active overlays: one manager's own with `managerId`, else every source. */
+  "grants.list": { args: { managerId?: string }; result: { overlays: Overlay[] } };
+  /** Revokes one overlay (`id`, 404 unknown or expired) or every one (`all`); with `managerId` only that manager's. */
+  "grants.revoke": { args: { managerId?: string; id?: string; all?: true; by?: string }; result: { revoked: number } };
 }
 
 /** What the owner can do to a worker. */
@@ -213,13 +212,13 @@ export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "triage.stats",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model",
   "grants.set", "grants.list", "grants.revoke",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
-  "workers.list", "shutdown", "term.subscribe", "triage.stats", "grants.list",
+  "workers.list", "shutdown", "term.subscribe", "grants.list",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

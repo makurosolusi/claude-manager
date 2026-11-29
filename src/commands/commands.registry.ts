@@ -16,7 +16,6 @@ import { sleepCommand } from "./sleep.command.ts";
 import { statsCommand } from "./stats.command.ts";
 import { syncCommand } from "./sync.command.ts";
 import { tierCommand } from "./tier.command.ts";
-import { triageCommand } from "./triage.command.ts";
 import { uninstallCommand } from "./uninstall.command.ts";
 import { updateCommand } from "./update.command.ts";
 import { workersCommand } from "./workers.command.ts";
@@ -24,7 +23,7 @@ import { workersCommand } from "./workers.command.ts";
 /** The `--help` sections, in order; every command is in exactly one. */
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, tierCommand] },
-  { title: "Permissions", commands: [policyCommand, ordersCommand, sleepCommand, triageCommand] },
+  { title: "Permissions", commands: [policyCommand, ordersCommand, sleepCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand] },
   { title: "Analytics", commands: [dashboardCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [doctorCommand, updateCommand] },

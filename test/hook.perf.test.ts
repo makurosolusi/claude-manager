@@ -70,9 +70,9 @@ test(`hook sleep (Stop) p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async
 }, 60_000);
 
 test(`hook user-prompt-submit p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
-  // test-only: "merge" writes an order and an audit line but needs no settings sync, so no `orders sync` child is spawned.
+  // test-only: a push order writes the order and an audit line; with no transcript the check rejects at once (no wait).
   const session = "11111111-2222-4333-8444-555555555555";
-  const stdin = JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: session, cwd: e.project, permission_mode: "default", prompt: "merge sekarang" });
+  const stdin = JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: session, cwd: e.project, permission_mode: "default", prompt: "push dan buat release" });
   const run = async () => {
     const proc = Bun.spawn([bin, "hook", "user-prompt-submit"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
     const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -86,7 +86,7 @@ test(`hook user-prompt-submit p95 <= ${P95_LIMIT_MS} ms on the compiled binary`,
     times.push(performance.now() - t0);
     expect(r).toEqual({ stdout: "", code: 0 });
   }
-  expect(JSON.parse(readFileSync(join(e.app, "orders", `${session}.json`), "utf8")).actions).toEqual(["merge"]);
+  expect(JSON.parse(readFileSync(join(e.app, "orders", `${session}.json`), "utf8")).caps).toEqual(["push"]);
   times.sort((a, b) => a - b);
   const p50 = times[Math.floor(RUNS * 0.5)]!;
   const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;

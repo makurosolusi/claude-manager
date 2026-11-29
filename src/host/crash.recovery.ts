@@ -1,7 +1,6 @@
 import { isClaude } from "../machine/orphans.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
-import { isHostControl, isOwnerOnly } from "../policy/policy.bash.ts";
-import { OWNER_ONLY_TOKENS } from "../policy/policy.presets.ts";
+import { isHostControl, touchesPush } from "../policy/policy.bash.ts";
 import type { ExitReason, ManagerRecord } from "./host.types.ts";
 import type { Exit } from "./chat.process.ts";
 import { signalGroup } from "./chat.lines.ts";
@@ -33,17 +32,14 @@ export interface ClassifyContext {
   authFailure?: boolean;
 }
 
-// ponytail: the built-in owner-only words only; a policy's extra `ownerOnly` tokens are not read here.
-const OWNER_TOKENS = new Set(OWNER_ONLY_TOKENS);
-
 /**
- * A Bash call that touches git, is owner-only (push, publish, `rm -r`, ...) or controls the host: an open one at crash
- * time needs the owner's tap (§7.3). Uses the policy's own classifiers, so both agree on what is owner-only.
+ * A Bash call that touches git, pushes (push, publish, deploy, ...) or controls the host: an open one at crash time
+ * needs the owner's tap (§7.3). Uses the policy's own classifiers, so both agree on what pushes.
  */
 export const isUnsafeCall = (c: ToolUse): boolean => {
   if (c.name !== "Bash") return false;
   const cmd = (c.input as { command?: unknown } | null)?.command;
-  return typeof cmd === "string" && (/\bgit\b/.test(cmd) || isOwnerOnly(cmd, OWNER_TOKENS) || isHostControl(cmd));
+  return typeof cmd === "string" && (/\bgit\b/.test(cmd) || touchesPush(cmd) || isHostControl(cmd));
 };
 
 /**

@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
-import { applyPreset, disablePolicy, enablePolicy, setCell, setEscalate } from "../policy/policy.service.ts";
+import { applyPreset, disablePolicy, enablePolicy, setCell, setMainUsesAgentRow, setProtectRecursiveDelete } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { auditPolicy } from "./policy.command.audit.ts";
@@ -11,20 +11,27 @@ import { showPolicy } from "./policy.command.show.ts";
 const USAGE = `Usage: claude-manager policy <subcommand>
 
   policy show [--json]                 Status, target settings file, hook state and the matrix
-  policy apply <${PRESET_NAMES.join("|")}> [--scope user|project] [--accept-edits] [--no-escalate] [--dry-run] [--yes] [--dev-hook]
+  policy apply <${PRESET_NAMES.join("|")}> [--scope user|project] [--accept-edits] [--dry-run] [--yes] [--dev-hook]
                                        Write the preset (resets overrides). Prompts on a terminal;
                                        without a terminal --yes is required.
-                                       --no-escalate: worker asks stay prompts instead of going to the manager
                                        --dev-hook: development only, allow a hook that runs from a source checkout
   policy set <row> <capability> <allow|ask|deny|default>
                                        Override one matrix cell (push allow: the agent pushes,
                                        publishes, deploys and releases on its own; recursive rm still asks)
-  policy escalate <on|off>             Send worker asks back to the manager (on, default) or keep prompting
+  policy set-flag protect-recursive-delete <on|off>
+                                       Keep (on, the default) or drop the settings ask rules for rm -r / rm -rf
+  policy set-flag main-uses-agent-row <on|off>
+                                       Your own session started as a role (claude --agent manager) uses that
+                                       role's row (on, the default), or always the main row (off)
   policy enable | disable [--dry-run]  Turn the stored policy on or off (disable reverts settings)
   policy audit [--since 7d] [--role <r>] [--decision <d>] [--limit 20]
                                        Recent hook decisions
 
 Scope: user = ~/.claude/settings.json (default), project = <git root>/.claude/settings.local.json.`;
+
+const PROTECT_RM_FLAG = "protect-recursive-delete";
+const MAIN_AGENT_FLAG = "main-uses-agent-row";
+const FLAGS = { [PROTECT_RM_FLAG]: setProtectRecursiveDelete, [MAIN_AGENT_FLAG]: setMainUsesAgentRow } as const;
 
 const opts = (args: string[], options: Record<string, { type: "string" | "boolean"; default?: string | boolean }>, positionals = true) =>
   parseArgs({ args, options, allowPositionals: positionals });
@@ -41,7 +48,7 @@ export const policyCommand: Command = {
         return showPolicy(opts(rest, { json: { type: "boolean", default: false } }, false).values.json as boolean);
       case "apply": {
         const { values: v, positionals: [preset, extra] } = opts(rest, {
-          ...flags, scope: { type: "string", default: "user" }, "accept-edits": { type: "boolean", default: false }, "no-escalate": { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
+          ...flags, scope: { type: "string", default: "user" }, "accept-edits": { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
         });
         if (!preset) throw usageError("policy apply", `missing preset: use ${PRESET_NAMES.join(", ")}`, USAGE);
         if (!isPresetName(preset)) throw usageError("policy apply", `unknown preset "${preset}": use ${PRESET_NAMES.join(", ")}`, USAGE);
@@ -49,7 +56,7 @@ export const policyCommand: Command = {
         if (v.scope !== "user" && v.scope !== "project") throw new CliError(`policy apply: invalid --scope "${v.scope}". Use user or project`);
         const projectDir = v.scope === "project" ? gitRoot() : undefined;
         const defaultMode = v["accept-edits"] ? ("acceptEdits" as const) : undefined;
-        return runPolicyChange((c) => applyPreset(c, preset, v.scope as "user" | "project", { projectDir, defaultMode, escalate: v["no-escalate"] ? false : undefined }), {
+        return runPolicyChange((c) => applyPreset(c, preset, v.scope as "user" | "project", { projectDir, defaultMode }), {
           dryRun: v["dry-run"] as boolean, yes: v.yes as boolean, confirm: true, devHook: v["dev-hook"] as boolean, done: `Applied ${preset} policy (${v.scope} scope).`,
         });
       }
@@ -58,10 +65,13 @@ export const policyCommand: Command = {
         if (!row || !cap || !decision || more.length) throw usageError("policy set", "expected <row> <capability> <allow|ask|deny|default>", USAGE);
         return runPolicyChange((c) => setCell(c, row, cap, decision), { dryRun: false, yes: true, confirm: false, done: `Set ${row}.${cap} = ${decision}.` });
       }
-      case "escalate": {
-        const [state, ...more] = opts(rest, {}).positionals;
-        if ((state !== "on" && state !== "off") || more.length) throw usageError("policy escalate", "expected on or off", USAGE);
-        return runPolicyChange((c) => setEscalate(c, state === "on"), { dryRun: false, yes: true, confirm: false, done: `Escalation turned ${state}.` });
+      case "set-flag": {
+        const [name, value, ...more] = opts(rest, {}).positionals;
+        const set = name && Object.hasOwn(FLAGS, name) ? FLAGS[name as keyof typeof FLAGS] : undefined;
+        if (!set || (value !== "on" && value !== "off") || more.length) {
+          throw usageError("policy set-flag", `expected ${PROTECT_RM_FLAG} <on|off> or ${MAIN_AGENT_FLAG} <on|off>`, USAGE);
+        }
+        return runPolicyChange((c) => set(c, value === "on"), { dryRun: false, yes: true, confirm: false, done: `Set ${name} = ${value}.` });
       }
       case "enable":
       case "disable": {
