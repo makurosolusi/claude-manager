@@ -28,11 +28,17 @@ const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const fail = (status: number, error: string, extra: object = {}) => Response.json({ error, ...extra }, { status });
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Every stored request; pending ones carry a `preview` (or `previewError` when their cells no longer apply). */
-async function listView(): Promise<RequestView[]> {
-  const requests = readRequests();
+/** The newest requests returned by the list; the host already caps pending at REQUESTS_PENDING_MAX, this bounds a hand-edited file. */
+export const MAX_PENDING_LIST = 200;
+
+export interface RequestsList { requests: RequestView[]; total: number; truncated: boolean }
+
+/** The newest MAX_PENDING_LIST stored requests with `total` and `truncated`; pending ones carry a `preview` (or `previewError` when their cells no longer apply). */
+async function listView(): Promise<RequestsList> {
+  const all = readRequests(); // oldest first
+  const requests = all.slice(-MAX_PENDING_LIST);
   const config = requests.some((r) => r.status === "pending") ? await loadConfig() : undefined;
-  return Promise.all(requests.map(async (r): Promise<RequestView> => {
+  const views = await Promise.all(requests.map(async (r): Promise<RequestView> => {
     if (r.status !== "pending" || !config) return r;
     try {
       return { ...r, preview: await previewRequest(config, r) };
@@ -40,6 +46,7 @@ async function listView(): Promise<RequestView[]> {
       return { ...r, previewError: (err as Error).message };
     }
   }));
+  return { requests: views, total: all.length, truncated: all.length > requests.length };
 }
 
 /** 400 text for a bad POST body, else the validated answer. */
@@ -65,7 +72,7 @@ export function makePolicyRequestsModule(call: HostCaller): ApiModule {
   return {
     matches: (p) => clean(p) === REQUESTS_PATH || ID_RE.test(clean(p)),
     isWrite: (method, p) => method === "POST" && ID_RE.test(clean(p)),
-    read: (_db, url) => (clean(url.pathname) === REQUESTS_PATH ? listView().then((requests) => Response.json({ requests })) : undefined),
+    read: (_db, url) => (clean(url.pathname) === REQUESTS_PATH ? listView().then((list) => Response.json(list)) : undefined),
     async write(req, _db, pathname, session, port) {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: ID_RE.test(clean(pathname)) });
       if (!checked.ok) return checked.res;
