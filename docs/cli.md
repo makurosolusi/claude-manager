@@ -104,6 +104,20 @@ claude-manager workers status [--session <id>] [--json]   # state, idle time and
 
 The hooks that `install` writes into Claude Code settings are internal: `claude-manager hook <name>`. Two groups are new in 2.1.0: `hook subagent-beat` (SubagentStart) and `hook subagent-stop` (SubagentStop). They record worker heartbeats, are installed automatically and are removed by `uninstall`.
 
+## Brain notes
+
+```bash
+claude-manager brain list [--json]                 # every project's notes, then this project's
+claude-manager brain search <words...> [--json]    # notes holding every word, archive included
+claude-manager brain add "<text>" [--section <s>] [--pin]
+claude-manager brain edit <id> "<text>"            # g<n> = global note, b<n> = project note
+claude-manager brain rm <id>
+claude-manager brain pin <id> [--off]
+claude-manager brain move <id> [--section <s>]     # between global and this project
+```
+
+`--global` limits `list`, `search` and `add` to notes for every project; `--project <dir>` picks the project (default: this directory). Notes are loaded at the start of a session within a budget (Global 1000 and Project 1600 characters); pinned notes always load, and the rest wait in the archive, where `search` finds them. Managers use the same command, and each note records who wrote it. `doctor` warns when a project's notes no longer fit the budget. See [Project brain](managers.md#project-brain).
+
 ## Maintenance
 
 ```bash

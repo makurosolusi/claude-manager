@@ -9,7 +9,24 @@ claude-manager run "fix the failing tests"   # start a manager in this project a
 claude-manager run --attach <id>             # reattach to a running manager
 ```
 
-Or open the **Managers** page in the dashboard, start a manager (one is pinned per project), and chat there. Ctrl-C interrupts the turn, and pressing it twice detaches while the manager keeps running. Approvals and questions appear in the terminal (y/N), in the session chat and in the **Needs you** inbox; the first answer from any device wins. Managers file policy changes with the `request_policy_change` MCP tool, and you approve or deny them in the inbox. Other live sessions offer **Continue here**, which resumes when safe and forks otherwise. A private transcript vault restores a session before a resume if Claude Code removed its file, and the policy hook denies a terminal `claude --resume` into a session the host owns.
+Or open the **Managers** page in the dashboard, start a manager (one is pinned per project), and chat there. Ctrl-C interrupts the turn, and pressing it twice detaches while the manager keeps running. Approvals and questions appear in the terminal (y/N), in the session chat and in the **Needs you** inbox; the first answer from any device wins. Managers file policy changes with the `request_policy_change` MCP tool, and you approve or deny them in the inbox. Plain Claude sessions running outside the host are listed on the **Live** page. **Continue in dashboard** moves one to the host (close it in the terminal first); when it is still open in a terminal, **Copy to a new manager** starts a new manager with a copy of its conversation and leaves the terminal one running. Stalled workers of those sessions show as "N workers stalled". A private transcript backup restores a session before a resume if Claude Code removed its file, and the policy hook denies a terminal `claude --resume` into a session the host owns.
+
+## The manager page
+
+Open a manager from the Managers page to chat with it. The header shows:
+
+- **Name.** Click the pencil (or **More actions → Rename**) to name it. An empty name goes back to the project folder. Renaming shows "Renamed · Undo" for about 8 seconds.
+- **Status**, **Runs in: Chat** or **Terminal** (hover for what that means), the model, this manager's cost and the context used. A "Default for this project" badge shows when it is the one pinned for its folder, and "Role: manager (preset)" links to Agents. The global budget bar is on the Managers page, not here.
+- **Stop** (or **Resume** when it is not running) is always in view. **More actions** holds Rename, Make default, Model, Switch mode, and, in its own section, **Forget**, which asks first because it removes the manager from your list (Claude Code keeps the conversation).
+
+A new manager has no messages yet, so the chat shows an empty state with example prompts; a click fills the message box and never sends. The chips above the box ("Delegate a task", "Ask for a status update", "Wrap up and report") insert text and say so on hover.
+
+The right rail has four tabs:
+
+- **Workers.** The manager's background workers. A stalled one shows how long it has been idle; an ended worker (stopped, completed or failed) has no badge.
+- **Rules.** Its role, what its workers may do (Allowed, Ask the manager or Blocked, per worker role, from the Policy page), what it may grant and for how many minutes, the temporary permissions it gave, and what only you can do (`push, publish, deploy, release, recursive delete`). It ends with the own-work meter, hidden while every count is zero, and links to change the policy and what managers may grant.
+- **Decisions.** Its last 20 decisions, newest first, each with the decision, the reason and when. **See all on the Policy page** opens the full log.
+- **Brain.** The project brain.
 
 ## Phone access
 
@@ -86,6 +103,8 @@ Each project has a small memory at `~/.claude-manager/brain/<key>/brain.md`, so 
 - New and resumed managers get a summary of up to 6,000 characters, through the SessionStart hook or prepended to the first turn.
 - A cheap haiku pass (at most $0.05 per run) updates it after a turn that changed something (rate-limited), at 80% context, on compaction, at exit and at session end. A manager's own `BRAIN-UPDATE` block applies without a model call.
 - Pinned items cannot be changed by models, and models can only add decisions. Every change goes into history with Undo, and secret-looking text is rejected.
+- Global notes apply to every project and are managed from the Brain page (Global tab) or `claude-manager brain` ([cli.md](cli.md#brain-notes)). Start-of-session context has a budget (Global 1000, Project 1600 characters); pinned notes always load, the rest sit in the archive and are found with `brain search`.
+- Plain Claude sessions are not managers: they get no manager identity and no brain at start.
 - `brainMirrorToAutoMemory` optionally mirrors the brain into Claude Code's auto memory. It honours `storePromptText: false`.
 - The dashboard has a Brain page, a Brain tab in the session rail, **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
 - `claude-manager install` also installs the SessionStart, PreCompact, Stop and SessionEnd hooks. `uninstall` restores settings byte for byte when they are unchanged since install.
