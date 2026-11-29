@@ -1,7 +1,10 @@
 import { CliError } from "../cli.error.ts";
 import { type Config, isTier } from "../config/config.store.ts";
 import { BUILTIN_AGENT_INFO } from "./roles.builtins.ts";
-import { KNOWN_TOOLS, PRESET_ROLES, type Role } from "./roles.presets.ts";
+import { applyOverride } from "../config/config.roles.ts";
+import { PRESET_ROLES, type Role } from "./roles.presets.ts";
+
+export { assertTools } from "../config/config.roles.ts";
 
 const ROLE_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 /** Permission policy row names (PLAN/08 §2.2); a role with one of these names would collide with that row. */
@@ -20,32 +23,34 @@ export function assertRoleName(name: unknown): asserts name is string {
 /** `map[key]` only when `key` is an own property, so "__proto__"/"constructor" never resolve to Object.prototype. */
 export const ownValue = <T>(map: Record<string, T>, key: string): T | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
 
-export function assertTools(tools: string[]): void {
-  for (const tool of tools) {
-    const base = tool.replace(/\(.*\)$/, "");
-    if (!KNOWN_TOOLS.includes(base) && !base.startsWith("mcp__")) {
-      throw new CliError(`unknown tool "${tool}". Known: ${KNOWN_TOOLS.join(", ")} (or mcp__*)`);
-    }
-  }
-}
+/** Default blocked tools of a custom role without an allowlist; overridable per role (`roleOverrides.<name>.disallowedTools`). */
+export const CUSTOM_DEFAULT_DISALLOWED = ["Agent"];
 
 /** Claude Code's built-in subagents (docs verified 2026-11-27); listed read-only on the Agents page. */
 export const BUILTIN_AGENTS = Object.keys(BUILTIN_AGENT_INFO);
 
 export type RoleEntry = Role & { disabled: boolean };
 
-/** Presets + custom roles with config overrides applied; disabled roles are included and flagged. */
-export function allRoles(config: Config): RoleEntry[] {
+/** Presets + custom roles as defined, before `roleOverrides` and `roleModels`: the values a reset returns to. */
+export function defaultRoles(config: Config): Role[] {
   const custom: Role[] = Object.entries(config.customRoles).map(([name, r]) => ({
     name,
     tier: r.tier,
     description: r.description,
     tools: r.tools,
-    disallowedTools: r.tools ? undefined : ["Agent"],
+    disallowedTools: r.tools ? undefined : [...CUSTOM_DEFAULT_DISALLOWED],
     prompt: r.prompt ?? `You are the ${name} specialist. ${r.description}`,
     source: "custom",
   }));
-  return [...PRESET_ROLES, ...custom].map((role) => {
+  return [...PRESET_ROLES, ...custom];
+}
+
+export const defaultRole = (config: Config, name: string): Role | undefined => defaultRoles(config).find((r) => r.name === name);
+
+/** Presets + custom roles with config overrides applied; disabled roles are included and flagged. */
+export function allRoles(config: Config): RoleEntry[] {
+  return defaultRoles(config).map((preset) => {
+    const role = applyOverride(preset, ownValue(config.roleOverrides ?? {}, preset.name));
     const override = ownValue(config.roleModels, role.name);
     const disabled = config.disabledRoles.includes(role.name);
     if (!override) return { ...role, disabled };

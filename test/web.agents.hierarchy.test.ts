@@ -5,7 +5,7 @@ import { affectedBy, buildHierarchy, pinTier } from "../src/web/lib/agents.hiera
 
 const row = (o: Partial<AgentRow> & { name: string }): AgentRow => ({
   kind: "preset", source: null, status: "enabled", description: null, color: null, tier: "work", pin: null, alias: "sonnet",
-  model_id: "claude-sonnet-5-5", tools: null, disallowed_tools: null, scopes: [], main_agent: false,
+  model_id: "claude-sonnet-5-5", tools: null, disallowed_tools: null, scopes: [], main_agent: false, customized: [],
   usage: { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null }, ...o,
 });
 const ext = (name: string, alias: string | null) => row({ name, kind: "external", tier: null, alias, model_id: null });

@@ -7,7 +7,7 @@ import { runClientTable, type ClientTableState } from "../src/web/lib/table.clie
 const usage = { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null };
 const mk = (o: Partial<AgentRow> & { name: string }): AgentRow => ({
   kind: "preset", source: null, status: "enabled", description: null, color: null, tier: "work", pin: null,
-  alias: "sonnet", model_id: "claude-sonnet-5-5", tools: null, disallowed_tools: null, scopes: [], main_agent: false, usage, ...o,
+  alias: "sonnet", model_id: "claude-sonnet-5-5", tools: null, disallowed_tools: null, scopes: [], main_agent: false, usage, customized: [], ...o,
 });
 const rows: AgentRow[] = [
   mk({ name: "coder", description: "Writes code", tools: ["Read", "Edit"], scopes: [{ scope: "user", path: "/u", state: "installed" }] }),

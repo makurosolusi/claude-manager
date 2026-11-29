@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
-import type { AgentDetail } from "../../server/agents.types.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { PROMPT_MAX, PROMPT_WARN_RATIO } from "@/lib/agent.form.ts";
 import { cn } from "@/lib/cn.ts";
-import { toolIcon } from "@/lib/icon.map.ts";
 
 export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 /** Text control look shared by textarea (Input covers `<input>`). */
@@ -37,36 +35,15 @@ export function Field({ id, label, hint, error, counter, children }: { id: strin
   );
 }
 
-/** Fieldset with a legend, optional hint and an error line (ids derive from `id`). */
-export function Group({ id, legend, hint, error, children }: { id: string; legend: string; hint?: ReactNode; error?: string; children: ReactNode }) {
+/** Fieldset with a legend, optional action (e.g. a Reset mark), hint and an error line (ids derive from `id`). */
+export function Group({ id, legend, hint, error, action, children }: { id: string; legend: string; hint?: ReactNode; error?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <fieldset aria-describedby={describe(id, error)} className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
       <legend className="px-1 text-sm font-medium">{legend}</legend>
+      {action && <div className="-mt-2 flex justify-end">{action}</div>}
       {hint && <Hint id={id}>{hint}</Hint>}
       {children}
       <ErrorText id={id} error={error} />
     </fieldset>
-  );
-}
-
-/** Preset agents: every field except Model and Enabled is fixed, so show it as plain read-only content. */
-export function PresetFixed({ agent }: { agent: AgentDetail }) {
-  return (
-    <div className="flex flex-col gap-4 rounded-lg border p-4 text-sm">
-      <p className="text-xs text-muted-foreground">Preset agents only allow changing the model and enabling or disabling them.</p>
-      <div><div className="text-xs font-medium text-muted-foreground">When to use</div><p>{agent.description}</p></div>
-      <div>
-        <div className="mb-1 text-xs font-medium text-muted-foreground">Tools</div>
-        {agent.tools ? (
-          <ul className="flex flex-wrap gap-1.5">
-            {agent.tools.map((t) => { const Icon = toolIcon(t); return <li key={t} className="inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 font-mono text-xs"><Icon aria-hidden className="size-3" />{t}</li>; })}
-          </ul>
-        ) : "All tools except Agent"}
-      </div>
-      <div>
-        <div id="preset-prompt-label" className="mb-1 text-xs font-medium text-muted-foreground">System prompt (read-only)</div>
-        <pre tabIndex={0} aria-labelledby="preset-prompt-label" className={cn("max-h-80 overflow-auto rounded-md border bg-muted/30 p-3 font-mono text-[12.5px] whitespace-pre-wrap break-words", FOCUS)}>{agent.prompt || "No prompt available."}</pre>
-      </div>
-    </div>
   );
 }

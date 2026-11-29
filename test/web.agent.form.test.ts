@@ -7,7 +7,7 @@ const detail = (o: Partial<AgentDetail> = {}): AgentDetail => ({
   name: "ui-ux", kind: "custom", source: null, status: "enabled", description: "UI work", color: null,
   tier: "work", pin: null, alias: "sonnet", model_id: "claude-sonnet-5-5", tools: ["Read", "mcp__gh__issues"], disallowed_tools: null,
   scopes: [], main_agent: false, usage: { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null },
-  prompt: "Be nice", prompt_source: "config", file_path: null, warnings: [], etag: "e1", ...o,
+  prompt: "Be nice", prompt_source: "config", file_path: null, warnings: [], etag: "e1", customized: [], defaults: null, ...o,
 });
 const valid = (o: Partial<FormState> = {}): FormState => ({ ...emptyForm(), name: "ok", description: "does things", ...o });
 const create = { isCreate: true, kind: "custom" as const };
@@ -44,9 +44,9 @@ describe("validate", () => {
     expect(validate(valid({ prompt: "x".repeat(20001) }), create).prompt).toBeDefined();
     expect(validate(valid({ prompt: "x".repeat(20000) }), create).prompt).toBeUndefined();
   });
-  test("presets skip non-model fields", () => {
+  test("presets validate their editable fields; the name stays fixed", () => {
     const bad = valid({ name: "BAD", description: "", prompt: "x".repeat(30000) });
-    expect(validate(bad, { isCreate: false, kind: "preset" })).toEqual({});
+    expect(Object.keys(validate(bad, { isCreate: false, kind: "preset" })).sort()).toEqual(["description", "prompt"]);
   });
 });
 
@@ -85,11 +85,12 @@ describe("form <-> api shapes", () => {
     expect(toPatch(a, { ...a, toolsMode: "all" }, "custom")).toEqual({ tools: null });
     expect(toPatch(a, { ...a, prompt: "" }, "custom")).toEqual({ prompt: "" });
   });
-  test("preset patch only has model and enabled", () => {
+  test("preset patch carries every edited field; blocked tools map to disallowed_tools", () => {
     const a = fromDetail(detail({ kind: "preset" }));
-    const p = toPatch(a, { ...a, description: "edited", prompt: "x", modelMode: "default", enabled: false }, "preset");
-    expect(p).toEqual({ model: { default: true }, enabled: false });
-    expect("description" in toPatch(a, { ...a, description: "edited" }, "preset")).toBe(false);
+    const p = toPatch(a, { ...a, description: "edited", prompt: "x", modelMode: "default", enabled: false, blocked: ["Agent"] }, "preset");
+    expect(p).toEqual({ model: { default: true }, enabled: false, description: "edited", prompt: "x", disallowed_tools: ["Agent"] });
+    expect(toPatch({ ...a, blocked: ["Agent"] }, { ...a, blocked: [] }, "custom")).toEqual({ disallowed_tools: null });
+    expect("enabled" in toPatch(a, { ...a, enabled: false }, "custom")).toBe(false);
   });
   test("isDirty", () => {
     const a = fromDetail(detail());
@@ -115,7 +116,8 @@ describe("fieldForError", () => {
     ['unknown tool "Foo". Known: Bash (or mcp__*)', "tools"],
     ["prompt is too long", "prompt"],
     ['unknown field "x"', null],
-    ["preset agents only allow model and enabled", null],
+    ["disallowed_tools must have 1-64 entries (or null for all)", "blocked"],
+    ["custom agents have no enabled state; delete it instead", null],
   ] as const)("%s -> %s", (msg, field) => expect(fieldForError(msg)).toBe(field));
 });
 

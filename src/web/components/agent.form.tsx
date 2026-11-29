@@ -1,21 +1,21 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { LoaderCircle, Save, TriangleAlert } from "lucide-react";
+import { LoaderCircle, RotateCcw, Save, TriangleAlert } from "lucide-react";
 import type { Tier } from "../../config/config.store.ts";
 import type { AgentDetail, AgentWriteResult } from "../../server/agents.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { Counter, CONTROL, Field, PROMPT_WARN_AT, PresetFixed, describe } from "@/components/agent.form.fields.tsx";
 import { ModelFields } from "@/components/agent.form.model.tsx";
+import { ResetMark } from "@/components/agent.form.reset.tsx";
+import { TextFields } from "@/components/agent.form.text.tsx";
 import { ToolFields } from "@/components/agent.form.tools.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
-import { DESCRIPTION_MAX, PROMPT_MAX, emptyForm, fromDetail, isDirty, toInput, toPatch, validate, type FormErrors, type FormState } from "@/lib/agent.form.ts";
+import {
+  customizedOf, emptyForm, fromDefaults, fromDetail, isDirty, resetFields, toInput, toPatch, validate, type FormErrors, type FormState, type ResettableField,
+} from "@/lib/agent.form.ts";
 import { appliedText, holdNotice, toFailure, useFrozenEtag, type WriteFailure } from "@/lib/agent.write.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
-
-const DEFAULT_PROMPT = "Leave empty to use the default prompt for this agent.";
 
 interface Props {
   /** Agent to edit; absent = create. */
@@ -53,6 +53,10 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload }
   const touch = (f: keyof FormErrors) => setTouched((t) => new Set(t).add(f));
   const set = (patch: Partial<FormState>) => { setCur((s) => ({ ...s, ...patch })); setServerField(null); };
   const shown = (f: keyof FormErrors) => (touched.has(f) ? errors[f] : undefined) ?? (serverField?.field === f ? serverField.text : undefined);
+  // Defaults the Reset buttons return to; the "edited" dot follows the live form, so a reset field loses it at once.
+  const [base] = useState(() => (agent ? fromDefaults(agent) : undefined));
+  const customized = base ? customizedOf(cur, base, kind) : [];
+  const mark = (f: ResettableField, label: string) => base && <ResetMark edited={customized.includes(f)} label={label} onReset={() => set(resetFields(cur, base, [f]))} />;
 
   useEffect(() => {
     if (!done) return;
@@ -94,34 +98,20 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload }
         </div>
       )}
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        {agent && isPreset ? <PresetFixed agent={agent} /> : (
-          <div className="flex min-w-0 flex-col gap-4">
-            <Field id={`${id}-name`} label="Name" hint="lowercase, digits, dashes" error={shown("name")}>
-              {isCreate
-                ? <Input id={`${id}-name`} value={cur.name} maxLength={40} pattern="[a-z][a-z0-9\-]*" required spellCheck={false} autoComplete="off" className="font-mono"
-                    aria-invalid={!!shown("name")} aria-describedby={describe(`${id}-name`, shown("name"))} onBlur={() => touch("name")} onChange={(e) => { touch("name"); set({ name: e.target.value }); }} />
-                : <p className="font-mono text-sm">{agent.name}</p>}
-            </Field>
-            <Field id={`${id}-desc`} label="When to use" hint="Claude reads this to decide when to delegate." error={shown("description")} counter={<Counter n={cur.description.length} max={DESCRIPTION_MAX} />}>
-              <textarea id={`${id}-desc`} rows={3} required value={cur.description} className={CONTROL} aria-invalid={!!shown("description")} aria-describedby={describe(`${id}-desc`, shown("description"))}
-                onBlur={() => touch("description")} onChange={(e) => { touch("description"); set({ description: e.target.value }); }} />
-            </Field>
-            <Field id={`${id}-prompt`} label="System prompt" error={shown("prompt")} counter={<Counter n={cur.prompt.length} max={PROMPT_MAX} warn={PROMPT_WARN_AT} />}>
-              <textarea id={`${id}-prompt`} rows={16} spellCheck={false} value={cur.prompt} placeholder={DEFAULT_PROMPT} className={cn(CONTROL, "resize-y font-mono text-[12.5px]")}
-                aria-invalid={!!shown("prompt")} aria-describedby={shown("prompt") ? `${id}-prompt-err` : undefined} onChange={(e) => { touch("prompt"); set({ prompt: e.target.value }); }} />
-            </Field>
-          </div>
-        )}
+        <TextFields id={id} name={agent?.name} cur={cur} set={set} touch={touch} shown={shown} descriptionMark={mark("description", "description")} promptMark={mark("prompt", "system prompt")} />
         <div className="flex min-w-0 flex-col gap-4">
-          <ModelFields state={cur} set={set} tiers={tiers} isPreset={isPreset} error={shown("model")} onTouch={() => touch("model")} />
-          {isPreset ? (
+          <ModelFields state={cur} set={set} tiers={tiers} isPreset={isPreset} error={shown("model")} onTouch={() => touch("model")} mark={mark("model", "model")} />
+          <ToolFields state={cur} set={set} knownTools={knownTools} error={shown("tools") ?? shown("blocked")} mcpError={shown("mcp")} onTouch={() => { touch("tools"); touch("mcp"); touch("blocked"); }}
+            showBlocked={!isCreate} toolsMark={mark("tools", "tools")} blockedMark={mark("blocked", "blocked tools")} />
+          {isPreset && (
             <label className="inline-flex items-center gap-2 text-sm">
               <input type="checkbox" checked={cur.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="accent-primary" />Enabled
             </label>
-          ) : <ToolFields state={cur} set={set} knownTools={knownTools} error={shown("tools")} mcpError={shown("mcp")} onTouch={() => { touch("tools"); touch("mcp"); }} />}
+          )}
         </div>
       </div>
       <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t bg-background px-1 py-3">
+        {base && customized.length > 0 && <Button type="button" variant="ghost" onClick={() => set(resetFields(cur, base))} className="mr-auto max-sm:min-h-11"><RotateCcw aria-hidden />Reset all to default</Button>}
         <Button type="button" variant="outline" onClick={() => guard(back)} className="max-sm:min-h-11">Cancel</Button>
         <Button type="submit" disabled={saving || invalid || (!isCreate && !dirty)} className="max-sm:min-h-11">
           {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? "Saving…" : "Save"}

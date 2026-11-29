@@ -14,11 +14,21 @@ export interface AgentRow {
   tools: string[] | null;       // null = inherit all
   disallowed_tools: string[] | null;
   scopes: AgentScope[]; main_agent: boolean; usage: AgentUsage;
+  /** Fields that differ from the role's default (owner overrides, plus `model` for a preset routed off its tier); [] for externals. */
+  customized: ResetField[];
 }
+/** A managed role's values before owner overrides: what a reset returns to. */
+export interface AgentDefaults { description: string; tools: string[] | null; disallowed_tools: string[] | null; color: string | null; prompt: string; tier: Tier }
 export interface AgentsResponse { items: AgentRow[]; truncated: boolean; etag: string; tiers: Record<Tier, string>; known_tools: string[]; warnings: string[]; installed: boolean }
-export interface AgentDetail extends AgentRow { prompt: string | null; prompt_source: "config" | "file" | "default" | null; file_path: string | null; warnings: string[]; etag: string }
+export interface AgentDetail extends AgentRow { prompt: string | null; prompt_source: "config" | "file" | "default" | null; file_path: string | null; warnings: string[]; etag: string; defaults: AgentDefaults | null }
 export type ModelChoice = { tier: Tier } | { pin: string } | { default: true }; // default: presets only
 export interface AgentInput { name: string; description: string; model: { tier: Tier } | { pin: string }; tools: string[] | null; prompt?: string }
-export type AgentPatch = Partial<Omit<AgentInput, "name" | "model">> & { model?: ModelChoice; enabled?: boolean };
+/** Field names a PATCH `reset` list (and `customized`) uses. */
+export type ResetField = "description" | "tools" | "disallowed_tools" | "color" | "prompt" | "model";
+export type AgentPatch = Partial<Omit<AgentInput, "name" | "model">> & {
+  model?: ModelChoice; enabled?: boolean; disallowed_tools?: string[] | null; color?: string;
+  /** Back to the default first: true = every field, or a list. */
+  reset?: true | ResetField[];
+};
 export interface AgentWriteResult { agent: AgentDetail; applied: number /* installs re-applied */; etag: string }
 export interface SessionInfo { write: boolean; token: string | null }

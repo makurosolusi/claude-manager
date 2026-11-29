@@ -63,11 +63,11 @@ describe("service transforms", () => {
     expect(next.customRoles["ui-ux"]!.tools).toBeUndefined();
   });
 
-  test("400 messages: unknown field, preset restriction, enabled on a custom", async () => {
+  test("400 messages: unknown field, bad override value, enabled on a custom", async () => {
     const config = addRole(await loadConfig(), input());
     expect(await reason(() => updateRole(config, "ui-ux", { bogus: 1 } as AgentPatch))).toEqual({ message: 'unknown field "bogus"', reason: "invalid" });
-    expect(await reason(() => updateRole(config, "coder", { description: "x" }))).toEqual({
-      message: "preset agents only allow model and enabled",
+    expect(await reason(() => updateRole(config, "coder", { color: "mauve" }))).toEqual({
+      message: "color must be one of red, blue, green, yellow, purple, orange, pink, cyan",
       reason: "invalid",
     });
     expect(await reason(() => updateRole(config, "ui-ux", { enabled: false }))).toEqual({

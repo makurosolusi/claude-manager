@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { Tier } from "../../config/config.store.ts";
 import { Input } from "@/components/ui/input.tsx";
 import { ModelChain } from "@/components/model.chain.tsx";
@@ -18,15 +18,17 @@ interface Props {
   isPreset: boolean;
   error?: string;
   onTouch: () => void;
+  /** Reset mark beside the legend (presets routed off their default tier). */
+  mark?: ReactNode;
 }
 
 /** Model fieldset: tier cards, pin input or (presets) default, plus a live chain preview. */
-export function ModelFields({ state, set, tiers, isPreset, error, onTouch }: Props) {
+export function ModelFields({ state, set, tiers, isPreset, error, onTouch, mark }: Props) {
   const id = useId();
   const modes: [ModelMode, string][] = [["tier", "Tier"], ["pin", "Pin a model"], ...(isPreset ? [["default", "Default"] as [ModelMode, string]] : [])];
   const setMode = (m: ModelMode) => { onTouch(); set({ modelMode: m, modelValue: m === "tier" ? "work" : "" }); };
   return (
-    <Group id={id} legend="Model" error={error} hint="Which model this agent runs on.">
+    <Group id={id} legend="Model" error={error} hint="Which model this agent runs on." action={mark}>
       <div role="radiogroup" aria-label="Model mode" className="flex flex-wrap gap-x-4 gap-y-2">
         {modes.map(([m, label]) => (
           <label key={m} className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-sm">

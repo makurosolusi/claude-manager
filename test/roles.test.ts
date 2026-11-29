@@ -20,14 +20,16 @@ const quiet = async (argv: string[]) => {
 };
 
 describe("role rendering", () => {
-  test("manager cannot write and lists the team", async () => {
+  test("manager cannot write by default (Bash for checks) and lists the team", async () => {
     const roles = resolveRoles(await loadConfig());
     const manager = renderRole(roles.find((r) => r.name === "manager")!, roles);
     const frontmatter = manager.split("---")[1]!;
     expect(frontmatter).toContain("model: opus");
-    expect(frontmatter).toMatch(/tools: Agent, Read, Grep, Glob/);
+    expect(frontmatter).toMatch(/tools: Agent, Read, Grep, Glob, Bash/);
     const tools = frontmatter.match(/^tools: (.*)$/m)![1]!.split(", ");
-    for (const banned of ["Edit", "Write", "NotebookEdit", "Bash"]) expect(tools).not.toContain(banned);
+    for (const banned of ["Edit", "Write", "NotebookEdit"]) expect(tools).not.toContain(banned);
+    expect(manager).toContain("You don't edit files; delegate changes to workers.");
+    expect(manager).not.toContain("{{EDIT_RULE}}");
     expect(manager).toContain("- **coder** (model: sonnet)");
     expect(manager).not.toContain("{{ROSTER}}");
   });
@@ -104,5 +106,18 @@ describe("roles / tier commands", () => {
   test("main agent role cannot be removed", async () => {
     await quiet(["install", "--main-agent", "manager"]);
     await expect(run(["roles", "rm", "manager"])).rejects.toThrow("main agent");
+  });
+});
+
+describe("preset prompts (v2.0.0)", () => {
+  test("the manager does 1-3 step checks itself and delegates the rest; every worker reports in ~15 lines", async () => {
+    const { PRESET_ROLES } = await import("../src/roles/roles.presets.ts");
+    const byName = Object.fromEntries(PRESET_ROLES.map((r) => [r.name, r.prompt]));
+    expect(byName.manager).toContain("Do quick checks yourself when they take 1–3 steps and produce short output");
+    expect(byName.manager).toContain("your context is precious");
+    for (const name of ["coder", "reviewer", "researcher", "architect", "writer"]) {
+      expect([name, byName[name]]).toEqual([name, expect.stringContaining("Report back in at most ~15 lines; write long details to a file and give its path.")]);
+    }
+    expect(byName.manager).not.toContain("Report back in at most ~15 lines");
   });
 });

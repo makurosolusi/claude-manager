@@ -3,14 +3,18 @@ import { CliError } from "../cli.error.ts";
 import { applyConfig } from "../config/config.apply.ts";
 import type { Tier } from "../config/config.store.ts";
 import { updateRole } from "../roles/roles.service.ts";
-import type { AgentPatch } from "../server/agents.types.ts";
+import type { AgentPatch, ResetField } from "../server/agents.types.ts";
 import { usageError } from "./command.usage.ts";
 
 export const EDIT_USAGE = `Usage: claude-manager roles edit <name> [flags]
   --description <text>   "When to use" text
   --tier <think|work|basic> | --pin <model> | --default   (choose one) model routing
-  --tools <A,B,...|all>  Tool allowlist; "all" = all except Agent
+  --tools <A,B,...|all>  Tool allowlist; "all" = no allowlist
+  --disallowed-tools <A,B,...|none>   Blocked tools; "none" = block nothing
+  --color <name>         red, blue, green, yellow, purple, orange, pink or cyan
   --prompt-file <path>   System prompt from a file (empty file = default prompt)
+  --reset [all|field,...]   Back to the default first: all, or description, tools,
+                         disallowed-tools, color, prompt, model
   --enable | --disable   Presets only`;
 
 async function readPrompt(path: string): Promise<string> {
@@ -19,17 +23,30 @@ async function readPrompt(path: string): Promise<string> {
   return file.text();
 }
 
+const list = (text: string) => text.split(",").map((t) => t.trim()).filter(Boolean);
+
+/** A bare `--reset` (last, or followed by another flag) means `--reset all`. */
+function withResetValue(rest: string[]): string[] {
+  return rest.flatMap((arg, i) => (arg === "--reset" && (rest[i + 1] === undefined || rest[i + 1]!.startsWith("--")) ? [arg, "all"] : [arg]));
+}
+
+/** "all" = every field; otherwise a comma list, dashes accepted for underscores (the service validates the names). */
+const toReset = (value: string): AgentPatch["reset"] => (value.trim() === "all" ? true : (list(value).map((f) => f.replaceAll("-", "_")) as ResetField[]));
+
 /** Builds the same AgentPatch that PATCH /api/agents/:name receives. */
 async function buildPatch(rest: string[]): Promise<AgentPatch> {
   const { values: v } = parseArgs({
-    args: rest,
+    args: withResetValue(rest),
     options: {
       description: { type: "string" },
       tier: { type: "string" },
       pin: { type: "string" },
       default: { type: "boolean" },
       tools: { type: "string" },
+      "disallowed-tools": { type: "string" },
+      color: { type: "string" },
       "prompt-file": { type: "string" },
+      reset: { type: "string" },
       enable: { type: "boolean" },
       disable: { type: "boolean" },
     },
@@ -37,11 +54,15 @@ async function buildPatch(rest: string[]): Promise<AgentPatch> {
   if ([v.tier, v.pin, v.default].filter((x) => x !== undefined).length > 1) throw new CliError("--tier, --pin and --default are mutually exclusive");
   if (v.enable && v.disable) throw new CliError("--enable and --disable are mutually exclusive");
   const patch: AgentPatch = {};
+  if (v.reset !== undefined) patch.reset = toReset(v.reset);
   if (v.description !== undefined) patch.description = v.description;
   if (v.tier !== undefined) patch.model = { tier: v.tier as Tier }; // the service validates the tier
   if (v.pin !== undefined) patch.model = { pin: v.pin };
   if (v.default) patch.model = { default: true };
-  if (v.tools !== undefined) patch.tools = v.tools.trim() === "all" ? null : v.tools.split(",").map((t) => t.trim()).filter(Boolean);
+  if (v.tools !== undefined) patch.tools = v.tools.trim() === "all" ? null : list(v.tools);
+  const blocked = v["disallowed-tools"];
+  if (blocked !== undefined) patch.disallowed_tools = blocked.trim() === "none" ? null : list(blocked);
+  if (v.color !== undefined) patch.color = v.color;
   if (v["prompt-file"] !== undefined) patch.prompt = await readPrompt(v["prompt-file"]);
   if (v.enable) patch.enabled = true;
   if (v.disable) patch.enabled = false;

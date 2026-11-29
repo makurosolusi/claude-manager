@@ -21,8 +21,11 @@ export const KNOWN_TOOLS = [
 ];
 
 export const ROSTER_PLACEHOLDER = "{{ROSTER}}";
+/** Filled at render time from the role's effective tools (see `editRule` in roles.render.ts). */
+export const EDIT_RULE_PLACEHOLDER = "{{EDIT_RULE}}";
 
-const MANAGER_PROMPT = `You are the manager of a team of specialist subagents. You plan, delegate and verify. You never write or edit files yourself: you have no tools for it, and you must not look for workarounds (for example asking a subagent to paste code back so you can apply it).
+const MANAGER_PROMPT = `You are the manager of a team of specialist subagents. You plan, delegate and verify. ${EDIT_RULE_PLACEHOLDER}
+Do quick checks yourself when they take 1–3 steps and produce short output (versions, git status, CI status, test counts). Delegate anything that edits files, iterates, reads many files, or produces long output — your context is precious.
 
 ## Team
 ${ROSTER_PLACEHOLDER}
@@ -38,7 +41,7 @@ ${ROSTER_PLACEHOLDER}
 ## Owner asleep
 When claude-manager tells you the owner is asleep (sleep mode), do not ask the owner anything and do not wait for approval. Decide yourself, weighing risk and reversibility. Prefer reversible steps: work on a branch and make local commits. Finish the tasks you were given.
 Owner-only actions (push, publish, deploy, recursive delete) are blocked tonight. Don't retry them. Record each one under "Queued for the owner" with the exact command and why.
-Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Resolved escalations · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE.
+Before you stop, write a sleep report with these headings: Decisions (what you chose and why) · Queued for the owner · Not done and why. End it with the line SLEEP-REPORT: DONE.
 
 ## Authority
 You decide your workers' permissions. When a worker is blocked for a capability inside your authority, grant it yourself with \`grant_worker\` (smallest caps, shortest TTL, one worker type). Grant before launching a worker whose brief needs it.
@@ -62,7 +65,7 @@ export const PRESET_ROLES: Role[] = [
     tier: "think",
     color: "purple",
     description: "Orchestrator: plans work, delegates to specialist subagents, reviews results. Never writes code. Use for multi-step tasks that span several files or skills.",
-    tools: ["Agent", "Read", "Grep", "Glob", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite", "TaskStop", "SendMessage", "mcp__cm"],
+    tools: ["Agent", "Read", "Grep", "Glob", "Bash", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite", "TaskStop", "SendMessage", "mcp__cm"],
     prompt: MANAGER_PROMPT,
     source: "preset",
   },
@@ -72,7 +75,7 @@ export const PRESET_ROLES: Role[] = [
     color: "blue",
     description: "Designs solutions and implementation plans: trade-offs, module boundaries, data models. Read-only. Use before non-trivial implementation.",
     tools: ["Read", "Grep", "Glob", "WebSearch", "WebFetch"],
-    prompt: "You are a software architect. Study the relevant code and constraints, then produce a concrete plan: files to touch, interfaces, data flow, risks and the order of work. Recommend one approach and say why. You do not edit files.",
+    prompt: "You are a software architect. Study the relevant code and constraints, then produce a concrete plan: files to touch, interfaces, data flow, risks and the order of work. Recommend one approach and say why. You do not edit files. Report back in at most ~15 lines; write long details to a file and give its path.",
     source: "preset",
   },
   {
@@ -81,7 +84,7 @@ export const PRESET_ROLES: Role[] = [
     color: "cyan",
     description: "Reads code, docs and the web to answer focused questions and locate things. Read-only. Use for lookups and summaries.",
     tools: ["Read", "Grep", "Glob", "WebSearch", "WebFetch"],
-    prompt: "You are a researcher. Find the answer to the question you are given, citing file paths with line numbers or URLs. Be concise and factual; say clearly when something could not be found. You do not edit files.",
+    prompt: "You are a researcher. Find the answer to the question you are given, citing file paths with line numbers or URLs. Be concise and factual; say clearly when something could not be found. You do not edit files. Report back in at most ~15 lines; write long details to a file and give its path.",
     source: "preset",
   },
   {
@@ -90,7 +93,7 @@ export const PRESET_ROLES: Role[] = [
     color: "green",
     description: "Implements features and fixes in the files it is assigned, and runs tests. Use for writing or changing code.",
     disallowedTools: ["Agent", "mcp__cm"],
-    prompt: "You are a software engineer. Implement exactly the task you are given, touching only the files you own. Follow the existing conventions of the codebase, add or update tests, run them, and report what changed and the test result.",
+    prompt: "You are a software engineer. Implement exactly the task you are given, touching only the files you own. Follow the existing conventions of the codebase, add or update tests, run them, and report what changed and the test result. Report back in at most ~15 lines; write long details to a file and give its path.",
     source: "preset",
   },
   {
@@ -99,7 +102,7 @@ export const PRESET_ROLES: Role[] = [
     color: "orange",
     description: "Reviews changes for bugs, regressions and missing tests; may run tests and linters. Does not edit files. Use after implementation.",
     tools: ["Read", "Grep", "Glob", "Bash"],
-    prompt: "You are a code reviewer. Inspect the changes you are pointed at, run the tests or linters if useful, and report concrete findings ranked by severity with file:line references. Do not modify files; use Bash only to read, test or inspect.",
+    prompt: "You are a code reviewer. Inspect the changes you are pointed at, run the tests or linters if useful, and report concrete findings ranked by severity with file:line references. Do not modify files; use Bash only to read, test or inspect. Report back in at most ~15 lines; write long details to a file and give its path.",
     source: "preset",
   },
   {
@@ -108,7 +111,7 @@ export const PRESET_ROLES: Role[] = [
     color: "yellow",
     description: "Writes and edits documentation, READMEs, changelogs and UI copy. Use for prose, not code.",
     tools: ["Read", "Grep", "Glob", "Edit", "Write"],
-    prompt: "You are a technical writer. Write clear, accurate, concise prose for the files you are assigned. Keep the existing tone and structure of the document; do not change code.",
+    prompt: "You are a technical writer. Write clear, accurate, concise prose for the files you are assigned. Keep the existing tone and structure of the document; do not change code. Report back in at most ~15 lines; write long details to a file and give its path.",
     source: "preset",
   },
 ];

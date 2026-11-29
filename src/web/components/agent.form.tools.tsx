@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input.tsx";
 import { FOCUS, Group, ErrorText, Hint, describe } from "@/components/agent.form.fields.tsx";
@@ -13,15 +13,34 @@ interface Props {
   error?: string;
   mcpError?: string;
   onTouch: () => void;
+  /** Edit only: show the blocked-tools picker in "all" mode (create always blocks Agent). */
+  showBlocked?: boolean;
+  toolsMark?: ReactNode;
+  blockedMark?: ReactNode;
 }
 
-/** Tools fieldset: all-but-Agent or an explicit checkbox grid plus MCP chips. */
-export function ToolFields({ state, set, knownTools, error, mcpError, onTouch }: Props) {
+/** Checkbox grid of tool names; checked names outside `known` (e.g. mcp__cm) are listed after them. */
+function ToolGrid({ known, checked, onToggle }: { known: string[]; checked: string[]; onToggle: (t: string) => void }) {
+  const all = [...known, ...checked.filter((t) => !known.includes(t))];
+  return (
+    <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
+      {all.map((t) => { const Icon = toolIcon(t); return (
+        <label key={t} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-sm has-checked:border-ring has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring">
+          <input type="checkbox" checked={checked.includes(t)} onChange={() => onToggle(t)} className="sr-only" />
+          <Icon aria-hidden className="size-3.5 shrink-0" /><span className="truncate font-mono text-xs">{t}</span>
+        </label>
+      ); })}
+    </div>
+  );
+}
+
+const flip = (list: string[], t: string) => (list.includes(t) ? list.filter((x) => x !== t) : [...list, t]);
+
+/** Tools fieldset: all tools (minus the blocked ones) or an explicit checkbox grid plus MCP chips. */
+export function ToolFields({ state, set, knownTools, error, mcpError, onTouch, showBlocked, toolsMark, blockedMark }: Props) {
   const id = useId();
   const [draft, setDraft] = useState("");
-  const all = [...knownTools, ...state.tools.filter((t) => !knownTools.includes(t))];
-  const modes: [ToolsMode, string][] = [["all", "All tools except Agent"], ["only", "Only these"]];
-  const toggle = (t: string) => { onTouch(); set({ tools: state.tools.includes(t) ? state.tools.filter((x) => x !== t) : [...state.tools, t] }); };
+  const modes: [ToolsMode, string][] = [["all", showBlocked ? "All tools except the blocked ones" : "All tools except Agent"], ["only", "Only these"]];
   const commit = () => {
     const add = parseMcpList(draft);
     if (add.length) set({ mcp: [...new Set([...state.mcp, ...add])] });
@@ -29,7 +48,7 @@ export function ToolFields({ state, set, knownTools, error, mcpError, onTouch }:
     onTouch();
   };
   return (
-    <Group id={id} legend="Tools" error={error}>
+    <Group id={id} legend="Tools" error={error} action={toolsMark}>
       <div role="radiogroup" aria-label="Tools mode" className="flex flex-wrap gap-x-4 gap-y-2">
         {modes.map(([m, label]) => (
           <label key={m} className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-sm">
@@ -37,16 +56,15 @@ export function ToolFields({ state, set, knownTools, error, mcpError, onTouch }:
           </label>
         ))}
       </div>
+      {state.toolsMode === "all" && showBlocked && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">Blocked tools</span>{blockedMark}</div>
+          <ToolGrid known={knownTools} checked={state.blocked} onToggle={(t) => { onTouch(); set({ blocked: flip(state.blocked, t) }); }} />
+        </div>
+      )}
       {state.toolsMode === "only" && (
         <>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
-            {all.map((t) => { const Icon = toolIcon(t); return (
-              <label key={t} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-sm has-checked:border-ring has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring">
-                <input type="checkbox" checked={state.tools.includes(t)} onChange={() => toggle(t)} className="sr-only" />
-                <Icon aria-hidden className="size-3.5 shrink-0" /><span className="truncate font-mono text-xs">{t}</span>
-              </label>
-            ); })}
-          </div>
+          <ToolGrid known={knownTools} checked={state.tools} onToggle={(t) => { onTouch(); set({ tools: flip(state.tools, t) }); }} />
           <div className="flex flex-col gap-1.5">
             <label htmlFor={`${id}-mcp`} className="text-xs font-medium">MCP tools</label>
             <Input id={`${id}-mcp`} value={draft} placeholder="mcp__github__create_issue" spellCheck={false} autoComplete="off" className="font-mono"
