@@ -61,13 +61,15 @@ describe("pure transforms", () => {
       [disablePolicy(balanced(base)), "sleep mode needs the permission policy on"],
       [setEscalate(balanced(base), false), 'Run "claude-manager policy escalate on"'],
       [applyPreset(base, "balanced", "project", { projectDir: dir }), "sleep mode needs a user-scope policy"],
-      [applyPreset(base, "autonomous", "user"), "sleep mode needs the Strict or Balanced preset"],
     ];
     for (const [config, message] of cases) {
       const err = await errorOf(() => setSleep(config, { projectDir: dir }, now));
       expect(err.reason).toBe("conflict");
       expect(err.message).toContain(message);
       expect(err.message).toContain('Run "claude-manager');
+      // A stored policy can be fixed in one step; no policy at all can't.
+      if (config.policy) expect(err.message).toContain('"claude-manager sleep on --fix"');
+      else expect(err.message).not.toContain("--fix");
     }
     const asleep = setSleep(balanced(base), { projectDir: dir }, now);
     const again = await errorOf(() => setSleep(asleep, { projectDir: dir }, now));
@@ -118,7 +120,8 @@ describe("pure transforms", () => {
   test("sleep survives applyPreset; a write that breaks it is a 409; disable ends it", async () => {
     const asleep = setSleep(balanced(await loadConfig()), { projectDir: dir }, now);
     expect(strict(asleep).policy!.sleep).toEqual(asleep.policy!.sleep);
-    for (const write of [() => applyPreset(asleep, "autonomous", "user"), () => setEscalate(asleep, false)]) {
+    expect(applyPreset(asleep, "autonomous", "user").policy!.sleep).toEqual(asleep.policy!.sleep);
+    for (const write of [() => applyPreset(asleep, "balanced", "project", { projectDir: dir }), () => setEscalate(asleep, false)]) {
       const err = await errorOf(write);
       expect(err).toMatchObject({ reason: "conflict" });
       expect(err.message).toContain('run "claude-manager sleep off" first');
@@ -201,10 +204,9 @@ describe("sleepOn / sleepOff", () => {
     expect(read(configPath())).toBe(cfg);
   });
 
-  test("409s from the stored policy reach sleepOn: autonomous, escalate off", async () => {
+  test("409s from the stored policy reach sleepOn: escalate off", async () => {
     const dir = repo();
-    await enforced((c) => applyPreset(c, "autonomous", "user"));
-    expect((await errorOf(() => sleepOn({ projectDir: dir }, NO_MANAGED))).message).toContain("Strict or Balanced");
+    await enforced();
     await applyPolicy((c) => setEscalate(balanced(c), false));
     expect((await errorOf(() => sleepOn({ projectDir: dir }, NO_MANAGED))).message).toContain("escalate on");
     expect((await errorOf(() => sleepOff(NO_MANAGED))).reason).toBe("conflict"); // nothing to end

@@ -54,7 +54,8 @@ export interface SleepView {
 }
 
 /** PUT /api/policy/sleep body; the project is the dashboard's git root. */
-export interface SleepInput { until?: string; maxContinues?: number; confirm: true }
+/** PUT /api/policy/sleep. `fix`: also turn the policy on, escalation on and move to user scope, undone on wake. */
+export interface SleepInput { until?: string; maxContinues?: number; fix?: boolean; confirm: true }
 
 /** GET /api/policy/sleep/report?since&session. `text` totals at most 256 KiB; `bytes` is the full report file size. */
 export interface SleepReport { sessions: { id: string; text: string; bytes: number }[] }

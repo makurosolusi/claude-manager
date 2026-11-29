@@ -8,7 +8,7 @@ import { openDb } from "../src/db/db.schema.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy, sleepOn } from "../src/policy/policy.apply.ts";
-import { applyPreset, setEscalate } from "../src/policy/policy.service.ts";
+import { applyPreset, disablePolicy, setEscalate, setOverrides } from "../src/policy/policy.service.ts";
 import { appendReport, REPORT_READ_MAX } from "../src/policy/sleep.store.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { sleepView } from "../src/server/policy.sleep.api.ts";
@@ -87,7 +87,7 @@ describe("PUT /api/policy/sleep", () => {
     expect(state()).toEqual(before);
   });
 
-  test("409 preconditions: already asleep, autonomous, escalate off; messages come from the service", async () => {
+  test("409 preconditions: already asleep, escalate off; Autonomous is allowed; messages come from the service", async () => {
     expect((await put()).status).toBe(200);
     const again = await put();
     expect(again.status).toBe(409);
@@ -95,9 +95,9 @@ describe("PUT /api/policy/sleep", () => {
     await send("DELETE");
 
     await applyPolicy((c) => applyPreset(c, "autonomous", "user"));
-    const auto = await put();
-    expect(auto.status).toBe(409);
-    expect(await error(auto)).toContain("Strict or Balanced");
+    expect((await put()).status).toBe(200);
+    expect((await loadConfig()).policy!.preset).toBe("autonomous");
+    await send("DELETE");
 
     await applyPolicy((c) => setEscalate(applyPreset(c, "balanced", "user"), false));
     const before = state();
@@ -107,12 +107,46 @@ describe("PUT /api/policy/sleep", () => {
     expect(state()).toEqual(before);
   });
 
-  test("428 without If-Match, 412 with a stale one", async () => {
+  test("fix: true moves a project-scope policy with escalation off to user scope, and wake puts both back", async () => {
+    const overrides = { coder: { shell: "allow" as const } };
+    await install(resolveTarget("project", repo), await loadConfig());
+    await applyPolicy((c) => setEscalate(setOverrides(applyPreset(c, "balanced", "project", { projectDir: repo }), overrides), false));
+    const awake = (await loadConfig()).policy!;
+    const fix = await put({ until: ahead(2 * HOUR), fix: true, confirm: true });
+    expect(fix.status).toBe(200);
+    const asleep = (await loadConfig()).policy!;
+    expect(asleep).toMatchObject({ scope: "user", escalate: true, overrides, sleep: { restore: { escalate: false, scope: { projectDir: repo } } } });
+    expect(asleep.projectDir).toBeUndefined();
+    expect(JSON.parse(text(settingsFile())).permissions.denyInsteadOfPrompting).toBe(true);
+    expect((await send("DELETE")).status).toBe(200);
+    const { lastSleep, ...back } = (await loadConfig()).policy!;
+    expect(back).toEqual(awake);
+    expect(lastSleep!.restore).toBeUndefined();
+  });
+
+  test("fix: true turns a disabled policy on for the night and off again on wake", async () => {
+    await applyPolicy((c) => disablePolicy(c));
+    const before = text(settingsFile());
+    expect((await put({ until: ahead(2 * HOUR), fix: true, confirm: true })).status).toBe(200);
+    expect((await loadConfig()).policy).toMatchObject({ enabled: true, sleep: { restore: { enabled: false } } });
+    expect((await send("DELETE")).status).toBe(200);
+    expect((await loadConfig()).policy!.enabled).toBe(false);
+    expect(text(settingsFile())).toBe(before);
+  });
+
+  test("428 without If-Match, 412 with a stale one (also when fix has something to change)", async () => {
     const before = state();
     expect((await put(undefined, { match: null })).status).toBe(428);
     expect((await put(undefined, { match: "0".repeat(64) })).status).toBe(412);
-    expect((await send("DELETE", undefined, { match: null })).status).toBe(428);
+    expect((await put({ fix: "yes", confirm: true })).status).toBe(400);
     expect(state()).toEqual(before);
+    await applyPolicy((c) => setEscalate(c, false));
+    const off = state();
+    expect((await put({ fix: true, confirm: true }, { match: "0".repeat(64) })).status).toBe(412);
+    expect(state()).toEqual(off);
+    expect(before).not.toEqual(off);
+    expect((await send("DELETE", undefined, { match: null })).status).toBe(428);
+    expect(state()).toEqual(off);
   });
 
   test("CSRF set and read-only: 403/415, nothing written", async () => {

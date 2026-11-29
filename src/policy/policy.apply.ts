@@ -255,7 +255,8 @@ function gitRootOf(dir: string): string {
   return realpathSync(dir);
 }
 
-export interface SleepOnInput { until?: string; maxContinues?: number; projectDir: string }
+/** `fix`: apply `sleepFixes` in the same locked write (undone on wake). */
+export interface SleepOnInput { until?: string; maxContinues?: number; projectDir: string; fix?: boolean }
 type SleepWriteOpts = PolicyWriteOpts & { expectedEtag?: string; now?: Date; /** test-only override */ managed?: string[] };
 
 /**

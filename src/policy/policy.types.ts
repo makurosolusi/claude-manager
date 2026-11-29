@@ -105,7 +105,12 @@ export interface SleepConfig {
   until: string;
   projectDir: string;
   maxContinues: number;
+  /** What `sleep on --fix` changed, undone on wake (policy.sleep.fix.ts). Never copied to `lastSleep`. */
+  restore?: SleepRestore;
 }
+
+/** Owner settings `sleep on --fix` changed: off before (`enabled: false`), escalate before (`null` = unset), project scope before. */
+export interface SleepRestore { enabled?: false; escalate?: false | null; scope?: { projectDir: string } }
 
 export type PolicyMatrix = Record<string, Record<Capability, Decision>>;
 
