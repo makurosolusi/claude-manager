@@ -26,16 +26,18 @@ const CD_RE = /(?:^|[\s;&|(`])cd\s/;
 /**
  * Call word for a `src/cli.ts` that belongs to a claude-manager checkout (one stat: `policy/policy.compile.ts` beside it),
  * so another project's `bun src/cli.ts` stays plain shell. A relative path resolves against the hook `cwd`; with a `cd` in
- * the command it can't be told, so it counts. ponytail: the path is lowercased with the rest of the command, so on a
- * case-sensitive disk a mixed-case checkout path is not found; add a case-preserving lookup if that bites.
+ * the command it can't be told, so it counts. `cmd` is the unquoted command in its original case: the lookup needs the real
+ * path on a case-sensitive disk, while the word `test` receives is lowercased (matched back to its original spelling).
  */
 function srcCliWord(cmd: string, cwd: string | undefined): Pick<RegExp, "test"> {
-  const moved = CD_RE.test(cmd);
+  const moved = CD_RE.test(cmd.toLowerCase());
+  const originals = cmd.split(/[\s;&|()`<>]+/);
   return {
     test(w) {
       if (!SRC_CLI_RE.test(w)) return false;
       if (moved && !w.startsWith("/")) return true;
-      return existsSync(join(dirname(resolve(cwd ?? process.cwd(), w)), "policy", "policy.compile.ts"));
+      const spellings = originals.filter((o) => o.toLowerCase() === w);
+      return (spellings.length ? spellings : [w]).some((o) => existsSync(join(dirname(resolve(cwd ?? process.cwd(), o)), "policy", "policy.compile.ts")));
     },
   };
 }
@@ -103,7 +105,8 @@ const namesControl = (flat: string) => HOST_SOCK_RE.test(flat) || APP_DIR_PATH_R
  * `fromWorker` (a subagent's call): `decisions add` is control too. `cwd` resolves a relative `src/cli.ts`.
  */
 export function isHostControl(cmd: string, fromWorker = false, cwd?: string): boolean {
-  const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
+  const plain = unquote(stripCommitMessages(cmd));
+  const flat = plain.toLowerCase();
   if (namesControl(flat)) return true;
   const norm = normalizePaths(flat); // `.claude//settings.json`, `x/a/../.claude-manager`
   if (norm !== flat && namesControl(norm)) return true;
@@ -111,7 +114,7 @@ export function isHostControl(cmd: string, fromWorker = false, cwd?: string): bo
     for (const args of cliCalls(flat, CLAUDE_WORD_RE, false, false)) if (isClaudeConfigCall(args.split(" "))) return true;
   }
   if (CLI_ALIAS_RE.test(flat)) return true;
-  if (flat.includes("cli.ts")) for (const args of cliCalls(flat, srcCliWord(flat, cwd))) if (!isReadOnlyCall(args, fromWorker)) return true;
+  if (flat.includes("cli.ts")) for (const args of cliCalls(flat, srcCliWord(plain, cwd))) if (!isReadOnlyCall(args, fromWorker)) return true;
   if (!flat.includes("claude-manager")) return false;
   for (const args of cliCalls(flat)) if (!isReadOnlyCall(args, fromWorker)) return true;
   return false;

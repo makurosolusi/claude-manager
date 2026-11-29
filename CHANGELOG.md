@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.1] - 2026-11-29
+
+### Fixed
+
+- A claude-manager checkout under a mixed-case path on Linux is now treated as claude-manager control (the check lowercased the path). 2.0.0 was tagged but never released because CI caught this; 2.0.1 is the first 2.x release.
+
 ## [2.0.0] - 2026-11-29
 
 The permission model is rebuilt around one matrix and a clear chain of command: worker, manager, owner.
