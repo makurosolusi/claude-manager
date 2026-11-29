@@ -10,18 +10,30 @@ const asset = assetName(); // the script picks the host's asset via uname
 const sha = (s: string) => new Bun.CryptoHasher("sha256").update(s).digest("hex");
 
 let files: Record<string, string> = {};
+let latestTag: string | undefined; // test-only: the tag `/releases/latest` redirects to
+let seen: string[] = [];
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
-    const body = files[new URL(req.url).pathname];
+    const path = new URL(req.url).pathname;
+    seen.push(path);
+    if (path === `/${REPO}/releases/latest` && latestTag) {
+      return new Response(null, { status: 302, headers: { location: `/${REPO}/releases/tag/${latestTag}` } });
+    }
+    if (path.startsWith(`/${REPO}/releases/tag/`)) return new Response("page");
+    const body = files[path];
     return body === undefined ? new Response("not found", { status: 404 }) : new Response(body);
   },
 });
 afterAll(() => server.stop(true));
 
 let dir: string;
-beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "cm-install-sh-"))));
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "cm-install-sh-"));
+  latestTag = "v1.2.3";
+  seen = [];
+});
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 function serve(prefix: string, sums: string) {
@@ -46,12 +58,30 @@ async function install(env: Record<string, string> = {}) {
 }
 
 test("installs latest verified binary with mode 755 and warns about PATH", async () => {
-  serve("latest/download", `${sha(BIN)}  ${asset}\n`);
+  serve("download/v1.2.3", `${sha(BIN)}  ${asset}\n`);
   const r = await install();
   expect(r.code).toBe(0);
   expect(readFileSync(r.bin, "utf8")).toBe(BIN);
   expect(statSync(r.bin).mode & 0o777).toBe(0o755);
   expect(r.err).toContain("is not in PATH");
+});
+
+test("latest is resolved once: asset and SHA256SUMS both come from that tag, never from latest/download", async () => {
+  serve("download/v1.2.3", `${sha(BIN)}  ${asset}\n`);
+  const r = await install();
+  expect(r.code).toBe(0);
+  expect(seen.filter((p) => p === `/${REPO}/releases/latest`)).toHaveLength(1);
+  expect(seen.some((p) => p.includes("/latest/download/"))).toBe(false);
+  expect(seen).toContain(`/${REPO}/releases/download/v1.2.3/${asset}`);
+  expect(seen).toContain(`/${REPO}/releases/download/v1.2.3/SHA256SUMS`);
+});
+
+test("fails clearly when latest cannot be resolved", async () => {
+  latestTag = undefined;
+  files = {};
+  const r = await install();
+  expect(r.code).not.toBe(0);
+  expect(r.err).toContain("could not resolve the latest release");
 });
 
 test("pinned version uses /download/vX", async () => {
@@ -62,7 +92,7 @@ test("pinned version uses /download/vX", async () => {
 });
 
 test("checksum mismatch fails and installs nothing", async () => {
-  serve("latest/download", `${sha("tampered")}  ${asset}\n`);
+  serve("download/v1.2.3", `${sha("tampered")}  ${asset}\n`);
   const r = await install();
   expect(r.code).not.toBe(0);
   expect(r.err).toContain("checksum mismatch");
@@ -73,5 +103,5 @@ test("missing release fails with the URL", async () => {
   files = {};
   const r = await install();
   expect(r.code).not.toBe(0);
-  expect(r.err).toContain(`/${REPO}/releases/latest/download/${asset}`);
+  expect(r.err).toContain(`/${REPO}/releases/download/v1.2.3/${asset}`);
 });
