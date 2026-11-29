@@ -24,6 +24,8 @@ const HOST = [
   "curl http://127.0.0.1:5757/api/session", "curl -H x-cm-token:abc http://h/api/x", "echo X-CM-Token",
   // claude config mutations
   "claude config set -g theme dark", "claude config add allowedTools Bash", "claude config remove allowedTools Bash",
+  // claude purge (PLAN/18 §8.4): deletes transcripts, memory and history
+  "claude purge", "claude purge . --yes", "claude purge --all", "claude purge --dry-run", "claude project purge /x", "npx @anthropic-ai/claude-code purge .",
 ];
 /** Dot-segment and directory-level bypasses of rule 1 (security review, 0.8.0). */
 const BYPASSES = [
@@ -41,7 +43,7 @@ const PLAIN = [
   // dir look-alikes: reads of the dir, files under it, staging, and names that only end in `claude`
   "cat README.md", "echo .claude", "ls -la ~/.claude/", "ls .claude 2>/dev/null", "tree .claude", "grep -r x .claude", "find .claude -name x.md",
   "git add .claude/agents/x.md", "git add .claude", "git status .claude", "cp x .claude/agents/y.md", "cp x notes.claude", "cat x/claude",
-  "claude config get theme", "claude config list",
+  "claude config get theme", "claude config list", "echo claude purge", "grep purge docs/x.md", "claude project list",
 ];
 
 describe("claude config as host control", () => {

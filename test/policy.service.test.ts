@@ -9,7 +9,8 @@ import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, previewPolicy } from "../src/policy/policy.apply.ts";
-import { OWNER_ASK_RULES, PUSH_ALLOW_ERROR, SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
+import { effectivePolicy } from "../src/policy/policy.effective.ts";
+import { OWNER_ASK_RULES, SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
 import { canApplyHook, DEV_POLICY_ENV, HOOK_MATCHER, hookCommand, hookSource, SOURCE_HOOK_ERROR } from "../src/policy/policy.hook.ts";
 import {
   applyPreset, disablePolicy, enablePolicy, setCell, setEscalate, setOverrides, setTestCommands,
@@ -35,14 +36,17 @@ const reasonOf = async (fn: () => unknown) => {
 };
 
 describe("pure transforms", () => {
-  test("push allow is always rejected", async () => {
+  test("owner push allow is stored and effective honours it; presets keep push at ask", async () => {
     const config = balanced(await loadConfig());
-    expect(await reasonOf(() => setCell(config, "coder", "push", "allow"))).toEqual({ reason: "invalid", message: PUSH_ALLOW_ERROR });
-    expect((await reasonOf(() => setOverrides(config, { coder: { push: "allow" } }))).message).toBe(PUSH_ALLOW_ERROR);
-    const forged = (c: Config) => ({ ...balanced(c), policy: { ...balanced(c).policy!, overrides: { main: { push: "allow" as const } } } });
-    await installUser();
-    expect((await reasonOf(() => applyPolicy(forged))).message).toBe(PUSH_ALLOW_ERROR);
-    expect(existsSync(configPath())).toBe(false);
+    const pushOf = (c: Config, row: string) => effectivePolicy(c).find((r) => r.row === row)!.cells.push;
+    expect(pushOf(config, "coder")).toEqual({ decision: "ask", source: "preset" });
+    const set = setCell(config, "coder", "push", "allow");
+    expect(set.policy!.overrides).toEqual({ coder: { push: "allow" } });
+    expect(pushOf(set, "coder")).toEqual({ decision: "allow", source: "override" });
+    expect(pushOf(setOverrides(config, { main: { push: "allow" } }), "main").decision).toBe("allow");
+    // A decision outside allow|ask|deny|default is still refused.
+    expect((await reasonOf(() => setCell(config, "coder", "push", "always"))).reason).toBe("invalid");
+    expect((await reasonOf(() => setOverrides(config, { coder: { push: "yes" } }))).reason).toBe("invalid");
   });
 
   test("setCell: a value equal to the preset drops the override; unknown row is 404", async () => {
@@ -140,6 +144,18 @@ describe("applyPolicy", () => {
     expect(manifest.policy!.hook).toEqual({ group: preview.hook });
     expect(Date.parse(manifest.policy!.appliedAt)).toBeGreaterThan(0);
     expect(result.etag).not.toBe(preview.etag);
+  });
+
+  test("push allow on a row drops our push-family ask rules (they beat a hook allow); rm -r and the owner's own rules stay", async () => {
+    await installUser();
+    const s0 = json(userSettings());
+    writeFileSync(userSettings(), JSON.stringify({ ...s0, permissions: { ...s0.permissions, ask: ["Bash(docker push *)"] } })); // the owner's own rule
+    await applyPolicy(balanced);
+    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)", ...OWNER_ASK_RULES.filter((r) => r !== "Bash(docker push *)")]);
+    await applyPolicy((c) => setCell(c, "coder", "push", "allow"));
+    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)", "Bash(rm -rf *)", "Bash(rm -r *)"]);
+    await applyPolicy((c) => setCell(c, "coder", "push", "ask"));
+    expect(json(userSettings()).permissions.ask).toContain("Bash(git push *)");
   });
 
   test("re-apply replaces a hook group with an older matcher or older args instead of adding a second one", async () => {

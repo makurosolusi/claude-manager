@@ -28,10 +28,18 @@ describe("owner-only floor (§3 step 2)", () => {
     });
   }
 
-  test("a tampered snapshot with push allow still asks", () => {
-    const snap = snapshotFor("autonomous");
-    snap.matrix.coder!.push = "allow";
-    expect(bash(snap, "coder", "git push").decision).toBe("ask");
+  test("owner push allow: each push variant is allowed when simple, compounds ask as uncertain; recursive rm keeps the owner-only ask", () => {
+    const snap = snapshotFor("autonomous", { coder: { push: "allow" } });
+    const compound = new Set(["echo ok && git push", "true; git push", "(git push)"]);
+    for (const c of variants) {
+      const r = bash(snap, "coder", c);
+      // Push Allow lifts push and ship words only; recursive rm falls back to the normal owner-only ask.
+      const want = /\brm\b/.test(c) ? ["ask", "owner-only:push"] : compound.has(c) ? ["ask", "owner-check-uncertain"] : ["allow", "owner-only:allowed"];
+      expect([c, r.decision, r.rule]).toEqual([c, ...want]);
+    }
+    expect(bash(snap, "coder", "git push").decision).toBe("allow");
+    expect(bash(snap, "coder", "echo ok && git push").decision).toBe("ask");
+    expect(bash(snap, "reviewer", "git push").decision).toBe("ask"); // only the row the owner set
   });
   test("an empty ownerOnly list in the snapshot doesn't drop the floor; extra tokens add to it", () => {
     expect(bash(snapshotFor("autonomous", {}, { ownerOnly: [] }), "coder", "git push").decision).toBe("ask");

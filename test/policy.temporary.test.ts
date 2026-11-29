@@ -89,11 +89,17 @@ describe("snapshot and hook", () => {
     expect(bash({ ...expired, escalate: true }, "coder", "ls")).toMatchObject({ decision: "deny", rule: "escalated:role:coder.shell" });
     expect(snap.matrix.coder!.shell).toBe("allow"); // the snapshot itself is never mutated
   });
-  test("a fallback can't produce push allow, and junk keys are ignored", () => {
+  test("a fallback restores the owner's push allow; junk keys are ignored", () => {
     const snap = snapshotFor("balanced", {}, {
       temporary: { "coder.push": { until: "2000-01-01T00:00:00.000Z", fallback: "allow" }, "__proto__.shell": { until: "2000-01-01T00:00:00.000Z", fallback: "allow" }, nodot: { until: "2000-01-01T00:00:00.000Z", fallback: "allow" } },
     });
-    expect(bash(snap, "coder", "git push origin main").decision).toBe("ask");
+    expect(bash(snap, "coder", "git push origin main")).toMatchObject({ decision: "allow", rule: "owner-only:allowed" });
     expect(bash(snap, "coder", "ls").decision).toBe("ask");
+  });
+  test("a temporary push ask over the owner's allow is fine; a temporary push allow never is", () => {
+    const owner = setCell(balanced(), "coder", "push", "allow");
+    const c = setTemporary(owner, "coder", "push", "ask", UNTIL, NOW);
+    expect(c.policy!.temporary).toEqual([{ row: "coder", cap: "push", decision: "ask", from: "allow", until: UNTIL }]);
+    expect(cellValue(finalizeExpiredTemporary(c, at(25)), "coder", "push")).toBe("allow");
   });
 });

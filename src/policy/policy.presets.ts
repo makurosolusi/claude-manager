@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { Tier } from "../config/config.store.ts";
-import type { Capability, Decision, PolicyConfig, PresetName } from "./policy.types.ts";
+import type { Capability, Decision, PolicyConfig, PolicyRow, PresetName } from "./policy.types.ts";
 
 export const CAPABILITIES: readonly Capability[] = ["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp"];
 export const DECISIONS: readonly Decision[] = ["allow", "ask", "deny", "default"];
@@ -14,9 +14,11 @@ export const MAIN_ROW = "main";
 export const UNKNOWN_ROW = "unknown";
 export const RESERVED_ROWS: readonly string[] = [MAIN_ROW, UNKNOWN_ROW];
 
-/** Capabilities that can never be `allow` (§4.4). */
+/**
+ * Capabilities only the owner may set to `allow` (Policy page, PATCH /api/policy, `policy set`): agents can't request
+ * it, triage never judges it, suggestions never propose it and presets never give it (§4.4).
+ */
 export const OWNER_ONLY_CAPS: readonly Capability[] = ["push"];
-export const PUSH_ALLOW_ERROR = "push is owner-only; use ask or deny";
 
 /**
  * Bash words that make a command owner-only (§3 step 2). `vercel` deploys with no subcommand; `send-pack` and `dcommit`
@@ -40,6 +42,12 @@ export const OWNER_ASK_RULES: readonly string[] = [
   "Bash(git push *)", "Bash(git push)", "Bash(npm publish *)", "Bash(bun publish *)", "Bash(gh release *)",
   "Bash(rm -rf *)", "Bash(rm -r *)", "Bash(vercel *)", "Bash(fly deploy *)", "Bash(docker push *)",
 ];
+/** Rows whose push the owner set to Allow. */
+export const pushAllowRows = (rows: readonly Pick<PolicyRow, "row" | "cells">[]): string[] =>
+  rows.filter((r) => r.cells.push?.decision === "allow").map((r) => r.row);
+/** The OWNER_ASK_RULES written to settings: while some row allows push, only the `rm -r` ones (see desiredSettings). */
+export const ownerAskRules = (pushAllowed: boolean): readonly string[] =>
+  pushAllowed ? OWNER_ASK_RULES.filter((r) => r.startsWith("Bash(rm ")) : OWNER_ASK_RULES;
 export const SECRET_DENY_RULES: readonly string[] = [
   "Read(**/.env)", "Read(**/.env.*)", "Edit(**/.env)", "Edit(**/.env.*)", "Read(**/*.pem)", "Read(**/*.key)",
   "Read(**/*.p12)", "Read(**/*.pfx)", "Read(**/.envrc)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(**/credentials.json)",
@@ -80,7 +88,7 @@ const ROLE_TEMPLATE: Record<string, Template> = {
 };
 const TIER_TEMPLATE: Record<Tier, Template> = { think: "analyst", work: "coder", basic: "writer" };
 
-/** Full row with every capability filled: unlisted cells `default`, `push` always `ask`. */
+/** Full row with every capability filled: unlisted cells `default`, `push` always `ask` (only an owner override allows it). */
 const fill = (cells: Cells): Record<Capability, Decision> =>
   Object.fromEntries(CAPABILITIES.map((c) => [c, c === "push" ? "ask" : (cells[c] ?? "default")])) as Record<Capability, Decision>;
 
@@ -94,16 +102,12 @@ export function presetRow(preset: PresetName, row: string, kind: "main" | "prese
 export const isCapability = (v: unknown): v is Capability => typeof v === "string" && (CAPABILITIES as string[]).includes(v);
 export const isDecision = (v: unknown): v is Decision => typeof v === "string" && (DECISIONS as string[]).includes(v);
 export const isPresetName = (v: unknown): v is PresetName => typeof v === "string" && (PRESET_NAMES as string[]).includes(v);
-/** False for `allow` on an owner-only capability; every caller that stores or serves a cell checks this. */
-export const isCellAllowed = (cap: Capability, d: Decision) => !(d === "allow" && OWNER_ONLY_CAPS.includes(cap));
-
-/** Throws a 400 CliError unless `cells` is a valid row patch (known capabilities and decisions, no push allow). */
+/** Throws a 400 CliError unless `cells` is a valid row patch (known capabilities and decisions). */
 export function assertCells(cells: unknown, row = "row"): asserts cells is Cells {
   if (!cells || typeof cells !== "object" || Array.isArray(cells)) throw new CliError(`${row}: expected an object of capability → decision`);
   for (const [cap, decision] of Object.entries(cells)) {
     if (!isCapability(cap)) throw new CliError(`${row}: unknown capability "${cap}". Known: ${CAPABILITIES.join(", ")}`);
     if (!isDecision(decision)) throw new CliError(`${row}.${cap}: bad decision "${String(decision)}". Use ${DECISIONS.join(", ")}`);
-    if (!isCellAllowed(cap, decision)) throw new CliError(PUSH_ALLOW_ERROR);
   }
 }
 

@@ -51,8 +51,12 @@ export function isOwnerOnly(cmd: string, tokens: Set<string>): boolean {
   if (ws.some((w) => tokens.has(w) || tokens.has(tail(w)))) return true;
   if (ws.includes("gh") && ws.some((w) => GH_REMOTE_SUBCOMMANDS.includes(w))) return true;
   if (ws.includes("npm") && ws.some((w) => NPM_ABBREV.some(([full, min]) => w.length >= min && full.startsWith(w)))) return true;
-  return ws.includes("rm") && ws.some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w));
+  return recursiveRm(ws);
 }
+
+const recursiveRm = (ws: string[]) => ws.includes("rm") && ws.some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w));
+/** `rm` with `-r`/`-R`/`-rf`/`--recursive`: owner-only, and never lifted by a push Allow. */
+export const isRecursiveRm = (cmd: string) => recursiveRm(words(stripCommitMessages(cmd)));
 
 /** Shell glob (`*`, `?`, `[..]`) → regex; a leading wildcard doesn't match a dotfile, as in bash without dotglob. */
 function globRe(glob: string): RegExp {

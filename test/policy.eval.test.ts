@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
 import {
-  assertCells, assertOverrides, assertTestCommands, CAPABILITIES, PRESET_NAMES, PUSH_ALLOW_ERROR,
+  assertCells, assertOverrides, assertTestCommands, CAPABILITIES, PRESET_NAMES,
 } from "../src/policy/policy.presets.ts";
 import type { Capability, Decision, PolicyFs, PresetName } from "../src/policy/policy.types.ts";
 import { sha256 } from "../src/storage/json.file.ts";
@@ -47,7 +47,7 @@ describe("effectivePolicy: presets (§2.2)", () => {
     expect(matrixOf(effectivePolicy({ ...baseConfig(), policy: bad })).coder).toEqual(row(SPEC.strict.coder!));
   });
 
-  test("overrides apply with source; push allow and junk are ignored; disabled and reserved-name roles get no row", () => {
+  test("overrides apply with source (owner push allow included); junk is ignored; disabled and reserved-name roles get no row", () => {
     const overrides = { coder: { shell: "allow", push: "allow", web: "nope" }, ghost: { read: "deny" }, unknown: { read: "deny" } } as never;
     const rows = effectivePolicy({
       ...baseConfig({ disabledRoles: ["writer"], customRoles: { main: { tier: "work", description: "x" } } }),
@@ -55,7 +55,7 @@ describe("effectivePolicy: presets (§2.2)", () => {
     });
     const coder = rows.find((r) => r.row === "coder")!;
     expect(coder.cells.shell).toEqual({ decision: "allow", source: "override" });
-    expect(coder.cells.push).toEqual({ decision: "ask", source: "preset" });
+    expect(coder.cells.push).toEqual({ decision: "allow", source: "override" });
     expect(coder.cells.web).toEqual({ decision: "ask", source: "preset" });
     expect(rows.find((r) => r.row === "unknown")!.cells.read.decision).toBe("deny");
     expect(rows.map((r) => r.row)).not.toContain("writer");
@@ -65,10 +65,10 @@ describe("effectivePolicy: presets (§2.2)", () => {
 });
 
 describe("validation (§4.4)", () => {
-  test("push can never be set to allow", () => {
-    expect(() => assertCells({ push: "allow" })).toThrow(PUSH_ALLOW_ERROR);
-    expect(() => assertOverrides({ coder: { push: "allow" } })).toThrow(PUSH_ALLOW_ERROR);
-    expect(() => assertCells({ push: "deny", edit: "allow" })).not.toThrow();
+  test("push accepts every decision, including the owner's allow", () => {
+    for (const d of ["allow", "ask", "deny", "default"]) expect(() => assertCells({ push: d })).not.toThrow();
+    expect(() => assertOverrides({ coder: { push: "allow" } })).not.toThrow();
+    expect(() => assertCells({ push: "always" })).toThrow(/bad decision/);
   });
   test("bad capability, decision or shape is rejected", () => {
     expect(() => assertCells({ sudo: "allow" })).toThrow(/unknown capability/);

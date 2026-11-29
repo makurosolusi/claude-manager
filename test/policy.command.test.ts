@@ -7,7 +7,6 @@ import { policyCommand } from "../src/commands/policy.command.ts";
 import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
-import { PUSH_ALLOW_ERROR } from "../src/policy/policy.presets.ts";
 import { policyAuditFilePath, policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -69,14 +68,17 @@ describe("policy command", () => {
     expect((await loadConfig()).policy).toBeUndefined();
   });
 
-  test("set coder edit deny changes the snapshot; push allow exits 1", async () => {
+  test("set coder edit deny changes the snapshot; the owner may set push allow", async () => {
     await installUser();
     await run("apply", "balanced", "--yes");
     await run("set", "coder", "edit", "deny");
     expect(snapshot().matrix.coder.edit).toBe("deny");
     expect((await loadConfig()).policy!.overrides).toEqual({ coder: { edit: "deny" } });
-    expect(await fail("set", "coder", "push", "allow")).toBe(PUSH_ALLOW_ERROR);
-    expect(snapshot().matrix.coder.push).not.toBe("allow");
+    const { code } = await run("set", "coder", "push", "allow");
+    expect(code).toBe(0);
+    expect(snapshot().matrix.coder.push).toBe("allow");
+    expect((await loadConfig()).policy!.overrides).toEqual({ coder: { edit: "deny", push: "allow" } });
+    expect(await fail("set", "coder", "push", "sometimes")).toContain("bad decision");
   });
 
   test("disable reverts the settings bytes, enable restores the policy", async () => {

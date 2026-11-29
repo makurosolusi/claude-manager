@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { agentBlock, CM_TOOLS_REASON, CM_TOOLS_RULE, cmToolsDecision, MAIN_CM_TOOLS_RULE } from "./policy.agents.ts";
-import { bashCap, isHostControl, isOwnerOnly, isSimple, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
+import { bashCap, isHostControl, isOwnerOnly, isRecursiveRm, isSimple, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { isDashboardUrl } from "./policy.bash.claudecfg.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
 import { canonical, DOTDOT_RE, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
@@ -10,7 +10,7 @@ import { BYPASS_MODE, findGrant, grantScope, parseDelegate } from "./policy.gran
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
 import { absDir, isShadowed } from "./policy.shadow.ts";
 import { applySleep, parseSleep, sleepView } from "./policy.sleep.ts";
-import { isCellAllowed, isDecision, MAIN_ROW, OWNER_ONLY_TOKENS, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
+import { isDecision, MAIN_ROW, OWNER_ONLY_TOKENS, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 
 // Hook fast path (§3): imports stay minimal (no roles registry, config store or role prompts).
@@ -94,7 +94,7 @@ function insideProject(target: string | null, root: string | null, cap: Capabili
 const cellOf = (snap: PolicySnapshot, row: string, cap: Capability): Decision => {
   const cells = ownValue(snap.matrix, row) as Record<string, unknown> | undefined;
   const d = cells && typeof cells === "object" ? ownValue(cells, cap) : undefined;
-  return isDecision(d) && isCellAllowed(cap, d) ? d : d === "allow" ? "ask" : "default";
+  return isDecision(d) ? d : "default";
 };
 
 const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the owner for", deny: "may not use", default: "" };
@@ -106,6 +106,8 @@ const APP_DIR_REASON = "claude-manager policy: this path is claude-manager's own
 const BYPASS_OUTSIDE_RULE = "bypass:outside-project";
 const BYPASS_MAIN_REASON = "claude-manager policy: the owner runs in bypassPermissions mode, so owner-only actions are the session's call.";
 const DELEGATED_PUSH_REASON = "claude-manager policy: bypassPermissions mode, and the manager granted this owner-only action.";
+const OWNER_ALLOWED_REASON = (row: string) =>
+  `claude-manager policy: the owner set ${row}'s push to allow, so this push, publish, deploy or release runs without asking.`;
 const UNCERTAIN_REASON = (row: string, cap: Capability) =>
   `claude-manager policy: ${row} must ask the owner for ${cap}: ${UNCERTAIN_CAUSE}, so it is never auto-allowed.`;
 
@@ -158,17 +160,26 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
     return row === MAIN_ROW ? out("ask", "edit", APP_DIR_RULE, APP_DIR_REASON) : out("deny", toolCap, APP_DIR_RULE, APP_DIR_REASON);
   }
 
-  // 2. Owner-only floor: ask, or deny when the row's push cell says deny. Never allow.
+  // 2. Owner-only floor: ask, or deny when the row's push cell says deny. The push cell governs the whole owner-only
+  // bundle isOwnerOnly matches: the OWNER_ONLY_TOKENS words (push, publish, deploy, release, vercel, send-pack,
+  // dcommit, `-push`/`-release` suffixes), the snapshot's extra ownerOnly words, `gh … merge|sync`, `npm pub…`
+  // abbreviations and recursive `rm`. An owner-set push `allow` lifts the push family only (every form above except
+  // recursive `rm`, which keeps ask/deny: owner decision, v0.9.0), for simple, certain commands.
   const tokens = new Set([...OWNER_ONLY_TOKENS, ...snapshot.ownerOnly.map((t) => t.toLowerCase())]);
   // Host control rides the same rule, so sleep queues it and workers escalate it exactly like a push.
   // A WebFetch/MCP `url` at the local dashboard API is the same host control as `curl` there.
   const fetchesDashboard = (tool === "WebFetch" || tool.startsWith(MCP_PREFIX)) && typeof ti.url === "string" && isDashboardUrl(ti.url);
   const hostControl = cmd !== null ? isHostControl(cmd) : fetchesDashboard;
   if (hostControl || (cmd !== null && isOwnerOnly(cmd, tokens))) {
-    const denied = cellOf(snapshot, row, "push") === "deny";
+    const pushCell = cellOf(snapshot, row, "push");
+    const denied = pushCell === "deny";
+    const certain = cmd !== null && isSimple(cmd) && !isUncertain(cmd, tokens);
+    // Owner allow: never host control (claude-manager's own controls stay ask/deny) or recursive rm; unclear text still asks.
+    if (pushCell === "allow" && !hostControl && !isRecursiveRm(cmd ?? "")) {
+      return certain ? out("allow", "push", "owner-only:allowed", OWNER_ALLOWED_REASON(row)) : out("ask", "push", "owner-check-uncertain", UNCERTAIN_REASON(row, "push"));
+    }
     // Bypass: host control and the owner's push deny stay; only a simple command the floor can read literally is lifted.
     if (bypass && !hostControl && !denied) {
-      const certain = cmd !== null && isSimple(cmd) && !isUncertain(cmd, tokens);
       if (row === MAIN_ROW) return out(certain ? "allow" : "default", "push", "owner-only:bypass", BYPASS_MAIN_REASON);
       const g = grantFor("push");
       if (g) return certain ? out("allow", "push", `delegated:${g.id}`, DELEGATED_PUSH_REASON) : out("ask", "push", "owner-check-uncertain", UNCERTAIN_REASON(row, "push"));

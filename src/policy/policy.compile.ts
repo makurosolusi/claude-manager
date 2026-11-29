@@ -4,7 +4,7 @@ import type { PolicyDesired } from "../install/settings.lists.ts";
 import { delegateScope } from "./policy.delegation.ts";
 import { effectivePolicy, matrixOf } from "./policy.effective.ts";
 import { hookGroup, sleepHooks } from "./policy.hook.ts";
-import { DEFAULT_TEST_COMMANDS, MAIN_ROW, OWNER_ASK_RULES, OWNER_ONLY_TOKENS, SECRET_DENY_RULES } from "./policy.presets.ts";
+import { DEFAULT_TEST_COMMANDS, MAIN_ROW, OWNER_ONLY_TOKENS, ownerAskRules, SECRET_DENY_RULES } from "./policy.presets.ts";
 import { requirePolicy } from "./policy.service.ts";
 import { SLEEP_MAIN_ROW, sleepMainRow } from "./policy.sleep.ts";
 import type { PolicyConfig, PolicySnapshot } from "./policy.types.ts";
@@ -15,10 +15,14 @@ export const DENY_INSTEAD_KEY = "permissions.denyInsteadOfPrompting";
 /**
  * What an enabled policy wants in its settings file: the owner mandate (§2.4), the hook, and opt-in defaultMode (§2.5).
  * While a sleep is set (v0.5.0): also `denyInsteadOfPrompting` and the sleep hook groups; the main group never changes.
+ * `pushAllowed` (some row's push is allow): the push-family ask rules are left out, because Claude Code applies a settings
+ * ask rule even over a hook `allow` (permissions docs, checked 2026-11-29), so they would void the owner's Allow. The hook
+ * still asks for every other row; the `rm -r` rules stay. An identical rule the owner wrote is never ours, so it stays too.
  */
-export function desiredSettings(policy: PolicyConfig, execPath?: string, devHook?: boolean): PolicyDesired {
+export function desiredSettings(policy: PolicyConfig, execPath?: string, devHook?: boolean, pushAllowed = false): PolicyDesired {
+  const ask = ownerAskRules(pushAllowed);
   const entries = [
-    ...OWNER_ASK_RULES.map((value) => ({ list: "permissions.ask" as const, value })),
+    ...ask.map((value) => ({ list: "permissions.ask" as const, value })),
     ...SECRET_DENY_RULES.map((value) => ({ list: "permissions.deny" as const, value })),
   ];
   const keys: Record<string, unknown> = policy.defaultMode === "acceptEdits" ? { [DEFAULT_MODE_KEY]: "acceptEdits" } : {};

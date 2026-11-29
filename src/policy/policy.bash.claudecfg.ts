@@ -23,8 +23,16 @@ const CONFIG_SUBS = ["set", "add", "remove"];
 /** True when `flat` (unquoted, lowercased) names a Claude Code config file, the dashboard token or a local dashboard API route. */
 export const namesClaudeConfig = (flat: string) => CONFIG_FILE_RE.test(flat) || DASHBOARD_TOKEN_RE.test(flat) || DASHBOARD_API_RE.test(flat);
 
-/** True when a `claude` launch's argument words (leading env assignments already dropped) are a mutating plugin/mcp/config call. */
-export const isClaudeConfigCall = (ws: string[]) =>
+/**
+ * True when a `claude` launch's argument words (leading env assignments already dropped) are a mutating plugin/mcp/config
+ * call or a purge. Global flags before the subcommand are skipped (`claude --verbose purge`); `--help`/`-h` only prints.
+ * Limit: a value flag's value (`--model x purge`) reads as the subcommand, so that form is not seen.
+ */
+export const isClaudeConfigCall = (all: string[]) =>
+  !all.some((w) => w === "--help" || w === "-h") && isConfigSub(all.filter((w) => !w.startsWith("-")));
+
+const isConfigSub = (ws: string[]) =>
+  ws[0] === "purge" || (ws[0] === "project" && ws[1] === "purge") || // deletes transcripts, memory and history (PLAN/18 §8.4)
   (["plugin", "plugins", "mcp"].includes(ws[0] ?? "") && MUTATING_SUBS.includes(ws[1] ?? "")) ||
   (ws[0] === "config" && CONFIG_SUBS.includes(ws[1] ?? ""));
 

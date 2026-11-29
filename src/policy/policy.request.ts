@@ -4,7 +4,7 @@ import type { EscalateDenyCount } from "../db/policy.repository.ts";
 import { previewPolicy, type SettingsChange } from "./policy.apply.ts";
 import { delegatedCaps } from "./policy.delegation.ts";
 import { effectivePolicy, matrixOf } from "./policy.effective.ts";
-import { CAPABILITIES, DECISIONS, isCapability, isCellAllowed, isDecision, MAIN_ROW, OWNER_ONLY_CAPS } from "./policy.presets.ts";
+import { CAPABILITIES, DECISIONS, isCapability, isDecision, MAIN_ROW, OWNER_ONLY_CAPS } from "./policy.presets.ts";
 import { cellValue, setCell } from "./policy.service.ts";
 import type { Capability, Decision, PolicyChange, PolicyRequest } from "./policy.types.ts";
 
@@ -67,7 +67,8 @@ export function validateRequest(config: Config, changes: unknown, opts: Validate
     if (typeof row !== "string" || !rows.includes(row)) return fail(`unknown row "${String(row)}". Use the worker's role name: ${rows.join(", ")}.`);
     if (!isCapability(cap)) return fail(`unknown capability "${String(cap)}". Use one of: ${CAPABILITIES.join(", ")}.`);
     if (!isDecision(decision)) return fail(`unknown decision "${String(decision)}". Use one of: ${DECISIONS.join(", ")}.`);
-    if (!isCellAllowed(cap, decision)) return fail(PUSH_REQUEST_ERROR);
+    // Owner-only allow is the owner's own call (Policy page or `policy set`); an agent can never request it.
+    if (decision === "allow" && OWNER_ONLY_CAPS.includes(cap)) return fail(PUSH_REQUEST_ERROR);
     if (scope.includes(cap)) return fail(inScopeRedirect(row, cap));
     if (seen.has(`${row}.${cap}`)) return fail(`${row}.${cap} is listed twice; send each cell once.`);
     seen.add(`${row}.${cap}`);
