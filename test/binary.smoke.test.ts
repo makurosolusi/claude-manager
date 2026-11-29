@@ -1,6 +1,6 @@
 import type { Subprocess } from "bun";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
@@ -21,6 +21,47 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 test("compiled binary prints version and help", () => {
   expect(Bun.spawnSync([bin, "-v"]).stdout.toString().trim()).toBe(pkg.version);
   expect(Bun.spawnSync([bin, "--help"]).stdout.toString()).toContain("Usage:");
+});
+
+// The install lifecycle runs the compiled binary against a throwaway HOME and a stub `claude` (never the real one, never real dotfiles).
+describe.skipIf(process.platform === "win32")("compiled install, doctor, uninstall", () => {
+  test("round-trips settings.json byte for byte", async () => {
+    const home = mkdtempSync(join(tmpdir(), "cm-life-home-"));
+    try {
+      const stubDir = join(home, "stub");
+      mkdirSync(stubDir);
+      const stub = join(stubDir, "claude");
+      writeFileSync(stub, '#!/bin/sh\necho "2.1.332 (Claude Code)"\n', { mode: 0o755 });
+      const claude = join(home, ".claude");
+      mkdirSync(claude);
+      // test-only: odd formatting on purpose; a parse-and-rewrite would not give these bytes back.
+      const settingsPath = join(claude, "settings.json");
+      writeFileSync(settingsPath, '{\n    "theme":   "dark",\n\t"env": { "KEEP": "1" }\n}\n');
+      const snapshot = readFileSync(settingsPath);
+
+      const env = {
+        ...(process.env as Record<string, string>),
+        HOME: home,
+        CLAUDE_CONFIG_DIR: claude,
+        CLAUDE_MANAGER_HOME: join(home, ".claude-manager"),
+        PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+      };
+      const run = (...args: string[]) => Bun.spawnSync([bin, ...args], { env, cwd: home, timeout: 30_000 });
+
+      const installed = run("install");
+      expect(installed.exitCode, installed.stderr.toString()).toBe(0);
+      expect(readFileSync(settingsPath).equals(snapshot)).toBe(false); // install did write the tier env
+
+      const doctor = run("doctor");
+      expect(doctor.exitCode, doctor.stdout.toString() + doctor.stderr.toString()).toBe(0);
+
+      const removed = run("uninstall");
+      expect(removed.exitCode, removed.stderr.toString()).toBe(0);
+      expect(readFileSync(settingsPath).equals(snapshot)).toBe(true);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 // test-only: synthetic transcript shaped like Claude Code's JSONL (see test/dashboard.test.ts), never real logs.

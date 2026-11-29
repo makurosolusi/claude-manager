@@ -3,7 +3,7 @@ import { agentBlock, CM_TOOLS_REASON, CM_TOOLS_RULE, cmToolsDecision, MAIN_CM_TO
 import { bashCap, isHostControl, isOwnerOnly, isRecursiveRm, isSimple, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
 import { isDashboardUrl } from "./policy.bash.claudecfg.ts";
 import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
-import { canonical, DOTDOT_RE, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
+import { canonical, DOTDOT_RE, isSecretGlob, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
 /** Re-exported: the hook and tests take the real PolicyFs from here. */
 export { nodePolicyFs } from "./policy.eval.paths.ts";
 import { BYPASS_MODE, findGrant, grantScope, parseDelegate } from "./policy.grants.ts";
@@ -29,7 +29,9 @@ export function parseSnapshot(text: string): PolicySnapshot {
   if (!isRecord(s.owned) || !Object.values(s.owned).every((v) => typeof v === "string")) throw new Error("policy snapshot: bad owned");
   if (s.projectDir !== undefined && typeof s.projectDir !== "string") throw new Error("policy snapshot: bad projectDir");
   if (s.escalate !== undefined && typeof s.escalate !== "boolean") throw new Error("policy snapshot: bad escalate");
-  return { ...s, escalate: s.escalate === true, sleep: parseSleep(s.sleep), temporary: parseTemporary(s.temporary), delegate: parseDelegate(s.delegate) } as unknown as PolicySnapshot;
+  // ownedStat only skips hashing: a bad one is dropped (every file hashed), not a reason to fail open.
+  const ownedStat = isRecord(s.ownedStat) && Object.values(s.ownedStat).every((v) => typeof v === "string") ? s.ownedStat : undefined;
+  return { ...s, ownedStat, escalate: s.escalate === true, sleep: parseSleep(s.sleep), temporary: parseTemporary(s.temporary), delegate: parseDelegate(s.delegate) } as unknown as PolicySnapshot;
 }
 
 const isTemporary = (t: unknown) => isRecord(t) && typeof t.until === "string" && !Number.isNaN(Date.parse(t.until)) && isDecision(t.fallback);
@@ -63,6 +65,8 @@ const MCP_PREFIX = "mcp__";
 /** Never "project" for edit: git internals, Claude Code config (incl. the project's MCP servers), and direnv's `.envrc` (it runs on cd). */
 const PROTECTED_NAMES = [".git", ".claude", ".mcp.json", ".envrc"];
 const PATH_FIELDS = ["file_path", "notebook_path", "path"];
+/** WebFetch/MCP input fields that may hold a URL the tool opens. */
+const URL_FIELDS = ["url", "uri", "endpoint", "href"];
 
 function selectRow(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, cwd: string | undefined) {
   if (input.agent_id === undefined || input.agent_id === null) return { row: MAIN_ROW, shadowed: false };
@@ -150,7 +154,10 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   const resolved = paths.map((p) => (isAbsolute(p) ? canonical(p, fs) : base ? canonical(`${base}${sep}${p}`, fs) : null));
 
   // 1. Secret floor. Main is covered by the settings deny rules, so the hook stays out of its way.
-  const secret = cmd !== null ? SECRET_CMD_RE.test(unquote(cmd).toLowerCase()) : [...paths, ...resolved].some((p) => p && isSecretPath(p));
+  // Grep's `glob` and Glob's `pattern` filter files by name: one aimed at secrets (`.env*`, `**/*.pem`) reads them too.
+  const globs = [tool === "Grep" ? ti.glob : undefined, tool === "Glob" ? ti.pattern : undefined].filter((g): g is string => typeof g === "string");
+  const secret = cmd !== null ? SECRET_CMD_RE.test(unquote(cmd).toLowerCase())
+    : [...paths, ...resolved].some((p) => p && isSecretPath(p)) || globs.some(isSecretGlob);
   if (secret) return row === MAIN_ROW ? out("default", null, "secret") : out("deny", null, "secret", SECRET_REASON);
   // 1b. App-dir floor: config, compiled policy, grants, mods, vault and audit are host state. Workers never read or edit
   // it (no grant lifts it); main asks for edits, bypass included, and reads as before. Runs before the scratchpad
@@ -168,8 +175,10 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   const tokens = new Set([...OWNER_ONLY_TOKENS, ...snapshot.ownerOnly.map((t) => t.toLowerCase())]);
   // Host control rides the same rule, so sleep queues it and workers escalate it exactly like a push.
   // A WebFetch/MCP `url` at the local dashboard API is the same host control as `curl` there.
-  const fetchesDashboard = (tool === "WebFetch" || tool.startsWith(MCP_PREFIX)) && typeof ti.url === "string" && isDashboardUrl(ti.url);
-  const hostControl = cmd !== null ? isHostControl(cmd) : fetchesDashboard;
+  const fetchesDashboard = (tool === "WebFetch" || tool.startsWith(MCP_PREFIX)) &&
+    URL_FIELDS.map((k) => ti[k]).some((u) => typeof u === "string" && isDashboardUrl(u));
+  // A worker's `claude` launch is host control: the child has no agent_id, so it would run as main.
+  const hostControl = cmd !== null ? isHostControl(cmd, row !== MAIN_ROW) : fetchesDashboard;
   if (hostControl || (cmd !== null && isOwnerOnly(cmd, tokens))) {
     const pushCell = cellOf(snapshot, row, "push");
     const denied = pushCell === "deny";

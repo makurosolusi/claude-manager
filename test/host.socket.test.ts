@@ -7,7 +7,8 @@ import { relayTimeoutMs } from "../src/commands/hook.permission.ts";
 import { MANAGERS_RANGES } from "../src/config/config.managers.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "../src/host/chat.process.ts";
 import { HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS, HostCallError, HostDownError, hostCall, hostSubscribe } from "../src/host/host.client.ts";
-import { lineReader, MAX_LINE_BYTES, serveHost, type HostHandlers } from "../src/host/host.socket.ts";
+import { lineReader, MAX_LINE_BYTES } from "../src/host/host.socket.io.ts";
+import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { HostEvent, HostWireMessage, ManagerRecord } from "../src/host/host.types.ts";
 
 const root = mkdtempSync(join(tmpdir(), "hs-"));

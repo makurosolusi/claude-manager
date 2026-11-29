@@ -52,7 +52,7 @@ export function ScopeEditor({ delegation, readOnly, busy, names, onSave }: Props
           </div>
         ))}
         {!readOnly && !!Object.keys(names).length && (
-          <select className="h-8 w-fit rounded-md border bg-background px-2 text-sm" value="" disabled={busy} onChange={(e) => e.target.value && setOverride(e.target.value, delegation.caps)}>
+          <select aria-label="Add an override" className="h-8 w-fit rounded-md border bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11" value="" disabled={busy} onChange={(e) => e.target.value && setOverride(e.target.value, delegation.caps)}>
             <option value="">Add an override…</option>
             {Object.entries(names).filter(([id]) => !(id in (delegation.managers ?? {}))).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>

@@ -6,14 +6,14 @@ import type { TriageStatsResult } from "../host/host.types.ts";
 import { checkMod, MOD_MIN_CLAUDE_VERSION } from "../mod/mod.install.ts";
 import { claudeVersionAtLeast } from "../policy/policy.hook.ts";
 import { budgetManagerIds, budgetSpend } from "./dashboard.budget.tick.ts";
-import type { RoutingCheck } from "./doctor.routing.ts";
+import { type ClaudeVersion, type DoctorCheck, fixRun } from "./doctor.types.ts";
 import { fetchTriageStats } from "./triage.command.ts";
 
-/** Seams for tests. */
+/** Seams for tests; `runVersion` is the doctor run's shared `claude --version` read. */
 export interface SmartCheckDeps {
   now?: Date;
   mod?: () => string | null;
-  runVersion?: () => Promise<string | null>;
+  runVersion?: ClaudeVersion;
   /** Today's budget level; defaults to the database. */
   level?: () => string;
   stats?: () => Promise<TriageStatsResult | null>;
@@ -29,25 +29,25 @@ const dbLevel = (config: Partial<Config>, now: Date) => () => {
   }
 };
 
-/** The v0.7.0 Smart section of `doctor`: mod, claude version, plan guard, budget, triage and the security-guard note. */
-export async function checkSmart(config: Partial<Config>, deps: SmartCheckDeps = {}): Promise<RoutingCheck[]> {
+/** The v0.7.0 Smart section of `doctor`: mod, claude version, plan guard, budget and triage. */
+export async function checkSmart(config: Partial<Config>, deps: SmartCheckDeps = {}): Promise<DoctorCheck[]> {
   const now = deps.now ?? new Date();
   const { settings } = smartSettings(config, now);
-  const out: RoutingCheck[] = [];
+  const out: DoctorCheck[] = [];
 
   const modProblem = (deps.mod ?? checkMod)();
   out.push(modProblem === null
     ? { ok: true, label: "mod: installed, hash and file modes match" }
-    : { ok: "warn", label: `mod: ${modProblem}; it is reinstalled when the host next starts a manager (or run "claude-manager host start")` });
+    : { ok: "warn", label: `mod: ${modProblem}; it is reinstalled when the host next starts a manager. ${fixRun("claude-manager host start")}` });
 
   const v = await claudeVersionAtLeast(MOD_MIN_CLAUDE_VERSION, deps.runVersion);
   out.push(v.ok === true
     ? { ok: true, label: `claude ${v.version} supports mods (>= ${MOD_MIN_CLAUDE_VERSION})` }
-    : { ok: "warn", label: `claude ${v.version ?? "(version unknown)"}: mods need >= ${MOD_MIN_CLAUDE_VERSION}; managers start without the mod (update claude)` });
+    : { ok: "warn", label: `claude ${v.version ?? "(version unknown)"}: mods need >= ${MOD_MIN_CLAUDE_VERSION}; managers start without the mod. ${fixRun("claude update")}` });
 
   out.push(settings.planGuard
     ? { ok: true, label: "plan guard: on" }
-    : { ok: "warn", label: "plan guard: off (plan mode can run on an expensive model)" });
+    : { ok: "warn", label: `plan guard: off (plan mode can run on an expensive model); turn it on in the dashboard's Smart settings. ${fixRun("claude-manager dashboard")}` });
 
   if (settings.budget.enabled) {
     out.push({ ok: true, label: `budget: on, today ${(deps.level ?? dbLevel(config, now))()}` });
@@ -59,9 +59,7 @@ export async function checkSmart(config: Partial<Config>, deps: SmartCheckDeps =
     const s = await (deps.stats ?? fetchTriageStats)();
     out.push(s && triageAutoEligible(s.decisions, s.agreement)
       ? { ok: true, label: `triage: auto (${s.decisions} shadow decisions, ${Math.round(s.agreement * 100)}% agreement)` }
-      : { ok: "warn", label: `triage: auto but ${s ? "the shadow stats no longer qualify" : "the host is not running, so eligibility cannot be checked"}; set "claude-manager triage mode shadow"` });
+      : { ok: "warn", label: `triage: auto but ${s ? "the shadow stats no longer qualify" : "the host is not running, so eligibility cannot be checked"}. ${fixRun("claude-manager triage mode shadow")}` });
   } else out.push({ ok: true, label: `triage: ${settings.triage.mode}` });
-
-  out.push({ ok: true, label: "Plugin security guard not active on this account: claude-manager's mod never registers permission hooks" });
   return out;
 }

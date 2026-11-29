@@ -1,6 +1,6 @@
 import { useId } from "react";
 import type { RoutingMode } from "../../config/config.smart.ts";
-import { FIELD_ROW, Panel, SELECT } from "@/components/budget.panel.tsx";
+import { CHECK_BOX, CHECK_ROW, FIELD_ROW, Panel, SELECT } from "@/components/budget.panel.tsx";
 import type { SmartPatch } from "@/lib/smart.client.ts";
 
 const MODES: { value: RoutingMode; label: string; text: string }[] = [
@@ -31,8 +31,8 @@ export function RoutingSettings({ routing, planGuard, readOnly, busy, onSave }: 
         </select>
       </label>
       <p id={`${id}-r`} className="text-xs text-muted-foreground">{mode.text}</p>
-      <label className={FIELD_ROW}>
-        <input type="checkbox" checked={planGuard} disabled={readOnly || busy} aria-describedby={`${id}-g`} className="size-4" onChange={(e) => void onSave({ planGuard: e.target.checked })} />
+      <label className={CHECK_ROW}>
+        <input type="checkbox" checked={planGuard} disabled={readOnly || busy} aria-describedby={`${id}-g`} className={CHECK_BOX} onChange={(e) => void onSave({ planGuard: e.target.checked })} />
         Plan guard
       </label>
       <p id={`${id}-g`} className="text-xs text-muted-foreground">{PLAN_GUARD_TEXT}</p>

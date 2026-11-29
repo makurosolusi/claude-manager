@@ -3,7 +3,7 @@ import { escalateDenyCounts } from "../db/policy.repository.ts";
 import { HostDownError } from "../host/host.client.ts";
 import { loadConfig, type Config } from "../config/config.store.ts";
 import { delegatedCaps } from "../policy/policy.delegation.ts";
-import { watcherCandidates, WATCH_WINDOW_MS } from "../policy/policy.request.ts";
+import { watcherCandidates, WATCH_WINDOW_MS } from "../policy/policy.request.review.ts";
 import { readRequests } from "../policy/policy.requests.store.ts";
 import { defaultCall, type HostCaller } from "../server/policy.requests.api.ts";
 

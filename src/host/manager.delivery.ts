@@ -6,6 +6,7 @@ import { findTranscript } from "../managers/transcript.read.ts";
 import { bracketedPaste, TerminalChildren } from "./manager.terminal.ts";
 import type { LiveChild as Live, TermLive } from "./manager.types.ts";
 import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
+import { forgetVault } from "./vault.ts";
 import { saveCarried } from "./workers.carry.ts";
 
 /** Characters a pending note keeps; older text is cut first, so the newest note always survives. */
@@ -134,7 +135,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
         if (prompt) this.sendLive(rec, live, prompt, crypto.randomUUID());
       });
     } catch (err) {
-      await this.drop(rec.id);
+      await this.drop(rec.id).catch((dropErr: unknown) => this.log(`manager ${rec.id}: cleanup after a failed start failed: ${msg(dropErr)}`));
       throw err instanceof CliError ? err : new Error(`start manager in ${o.cwd}: ${msg(err)}`, { cause: err });
     } finally {
       release();
@@ -142,17 +143,22 @@ export abstract class RegistryDelivery extends TerminalChildren {
     return rec;
   }
 
-  /** Under the lock: removes the record, its pin, owned.json entry and MCP config, then stops any child it had. */
+  /**
+   * Under the lock: stops any child first (a failed stop throws and keeps the record, so the child stays tracked), then
+   * removes the record, its pin, owned.json entry, MCP config, carried workers and vault copy. The file steps are
+   * guarded: a failure there is logged, never thrown over the caller's own error (`launch`).
+   */
   protected drop(id: string): Promise<void> {
     return this.locks.withWriter(id, async () => {
+      await this.stopLocked(id, "owner");
       this.state.managers = this.state.managers.filter((m) => m.id !== id);
       this.lastWorkers.delete(id);
       reconcilePins(this.state);
-      this.syncOwned();
-      rmSync(mcpConfigPath(id), { force: true });
-      saveCarried(id, []); // removes the carried workers file
+      this.guard(id, "updating owned.json", () => this.syncOwned());
+      this.guard(id, "removing the MCP config", () => rmSync(mcpConfigPath(id), { force: true }));
+      this.guard(id, "removing the carried workers file", () => saveCarried(id, []));
+      this.guard(id, "removing the vault copy", () => forgetVault(id));
       this.persist();
-      await this.stopLocked(id, "owner");
     });
   }
 }

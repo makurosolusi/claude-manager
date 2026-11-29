@@ -2,7 +2,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, renameSync, rmSync } fr
 import { join } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { appDir } from "../app.paths.ts";
-import type { RoutingCheck } from "../commands/doctor.routing.ts";
+import { type DoctorCheck, fixRun } from "../commands/doctor.types.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 
@@ -30,7 +30,7 @@ export function liveExecPath(execPath: string): string {
 export const liveInfo = (): Promise<LiveInfo | undefined> => readJson<LiveInfo>(liveInfoPath());
 
 /** Runs `<bin> --version`; returns the semver it prints, or throws with what it printed instead. */
-async function probeVersion(bin: string): Promise<string> {
+export async function probeVersion(bin: string): Promise<string> {
   const proc = Bun.spawn([bin, "--version"], { stdout: "pipe", stderr: "pipe", stdin: "ignore", timeout: VERSION_TIMEOUT_MS });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   const version = code === 0 ? SEMVER_RE.exec(out.trim())?.[1] : undefined;
@@ -64,13 +64,13 @@ export async function promoteBinary(src: string): Promise<LiveInfo> {
 }
 
 /** Doctor: a policy hook must run the live binary, or a rebuild of whatever it points at changes the owner's hook. */
-export function liveHookCheck(hookBin: string): RoutingCheck {
+export function liveHookCheck(hookBin: string): DoctorCheck {
   if (hookBin === liveBinPath()) return { ok: true, label: "policy hook installed and runnable (live binary)" };
-  return { ok: "warn", label: `policy hook runs ${hookBin}, not the live binary ${liveBinPath()}: rebuilding it changes the hook. Fix: claude-manager install` };
+  return { ok: "warn", label: `policy hook runs ${hookBin}, not the live binary ${liveBinPath()}: rebuilding it changes the hook. ${fixRun("claude-manager install")}` };
 }
 
 /** Doctor info line when the live binary is a different version from the one running. */
-export async function liveVersionCheck(running: string = pkg.version): Promise<RoutingCheck[]> {
+export async function liveVersionCheck(running: string = pkg.version): Promise<DoctorCheck[]> {
   const info = await liveInfo();
   if (!info || info.version === running) return [];
   return [{ ok: true, label: `live binary is ${info.version}, this one is ${running} (promoted ${info.at} from ${info.from})` }];

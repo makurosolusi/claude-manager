@@ -107,8 +107,8 @@ describe("sessions CLI", () => {
       Object.defineProperty(process.stdin, "isTTY", { value: tty, configurable: true });
     }
     expect(rowsOf(["a1"])).toEqual([1, 2, 0]);
-    await expect(cli("archive")).rejects.toThrow("usage: claude-manager sessions archive <id...>");
-    await expect(cli("bogus")).rejects.toThrow('unknown subcommand "sessions bogus"');
+    await expect(cli("archive")).rejects.toThrow("sessions archive: missing session ids.\n\nUsage: claude-manager sessions");
+    await expect(cli("bogus")).rejects.toThrow('sessions: unknown subcommand "bogus".');
     await expect(cli("archive", "a1", "--yes")).rejects.toThrow("--yes only applies");
     await expect(cli("archive", "x".repeat(201))).rejects.toThrow("at most 200 characters");
   });

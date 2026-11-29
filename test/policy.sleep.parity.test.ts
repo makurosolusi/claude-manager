@@ -51,10 +51,10 @@ async function api(home: string, method: string, body?: unknown) {
   const res = (await handleRequest(req, db, PORT, undefined, RW))!;
   expect(res.status).toBe(200);
 }
-/** config.json, settings.json and snapshot bytes, with the home path replaced (snapshot `owned` keys are absolute). */
+/** config.json, settings.json and snapshot bytes, with the home path replaced (snapshot `owned` keys are absolute) and the per-home `ownedStat` keys masked. */
 function files(home: string) {
   useHome(home);
-  const read = (p: string) => (existsSync(p) ? readFileSync(p, "utf8").replaceAll(home, "<HOME>") : "none");
+  const read = (p: string) => (existsSync(p) ? readFileSync(p, "utf8").replaceAll(home, "<HOME>").replace(/"\d+:[\d.]+:[\d.]+:\d+"/g, '"<STAT>"') : "none");
   return { config: read(configPath()), settings: read(join(home, ".claude", "settings.json")), snapshot: read(policySnapshotPath()) };
 }
 

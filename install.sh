@@ -1,10 +1,9 @@
 #!/bin/sh
 # Installs the claude-manager binary from GitHub Releases (macOS and Linux).
-#   curl -fsSL https://github.com/<owner>/claude-manager/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh
 # Env: CLAUDE_MANAGER_VERSION (default latest), CLAUDE_MANAGER_INSTALL_DIR (default ~/.local/bin).
 set -eu
 
-# TODO(release): set real owner/repo before first release (pending user)
 DEFAULT_REPO="makurosolusi/claude-manager"
 REPO="${CLAUDE_MANAGER_REPO:-$DEFAULT_REPO}"
 DOWNLOAD_BASE="${CLAUDE_MANAGER_RELEASE_DOWNLOAD:-https://github.com}"
@@ -31,11 +30,14 @@ esac
 asset="$BIN-$os-$arch"
 
 if [ "$VERSION" = latest ]; then
-  url="$DOWNLOAD_BASE/$REPO/releases/latest/download"
+  # Resolve the tag once, so the binary and SHA256SUMS can't come from two different releases if one lands in between.
+  final="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "$DOWNLOAD_BASE/$REPO/releases/latest")" || die "could not resolve the latest release of $REPO"
+  tag="${final##*/}"
+  case "$final" in */releases/tag/?*) ;; *) die "could not resolve the latest release of $REPO (got $final)" ;; esac
 else
   case "$VERSION" in v*) tag="$VERSION" ;; *) tag="v$VERSION" ;; esac
-  url="$DOWNLOAD_BASE/$REPO/releases/download/$tag"
 fi
+url="$DOWNLOAD_BASE/$REPO/releases/download/$tag"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

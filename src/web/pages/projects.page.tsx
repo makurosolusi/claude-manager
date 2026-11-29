@@ -16,7 +16,6 @@ import { ProjectsModeBar } from "@/components/project.tree.toolbar.tsx";
 import { ProjectTreeView } from "@/components/project.tree.view.tsx";
 import { PROJECT_HIDEABLE, projectColumns } from "@/components/projects.columns.tsx";
 import { TableToolbar } from "@/components/table.toolbar.tsx";
-import { RANGE_LABEL } from "@/pages/sessions.page.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -26,7 +25,7 @@ import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { hiddenVia, viaLabel } from "@/lib/projects.hidden.ts";
 import { groupFromUrl, groupToUrl, orderBuckets, orderGroups, parseProjectsMode, PROJECTS_FETCH_LIMIT, PROJECTS_PATH, PROJECTS_SPEC, projectsModeParams, projectTableOptions, type ProjectsMode } from "@/lib/projects.table.ts";
 import { buildTree, checkState, homeOf, selectionPaths } from "@/lib/projects.tree.ts";
-import { DEFAULT_RANGE } from "@/lib/range.ts";
+import { DEFAULT_RANGE, RANGE_LABEL } from "@/lib/range.ts";
 import { NO_GROUP } from "@/lib/table.query.ts";
 import { runClientTable } from "@/lib/table.client.ts";
 import { useTableView } from "@/lib/use.table.view.ts";
@@ -88,7 +87,7 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const total = data?.total ?? 0;
   const summary = error ? undefined : `${fmtInt(result?.filtered.length ?? 0)} of ${fmtInt(total)} ${mode.hidden ? "hidden " : ""}projects${total > PROJECTS_FETCH_LIMIT ? ` · Top ${PROJECTS_FETCH_LIMIT} projects by cost` : ""}`;
   const filtering = state.q !== "" || Object.values(state.filters).some((v) => v.length);
-  const noData = <span className="inline-flex flex-col items-center gap-2"><Inbox aria-hidden className="size-5" />{mode.hidden ? "No hidden projects in this range." : "No projects in this range."}</span>;
+  const noData = <span className="inline-flex flex-col items-center gap-2"><Inbox aria-hidden className="size-5" />{mode.hidden ? "No hidden projects in this range. Try a longer range." : "No projects in this range. Try a longer range."}</span>;
   const status = write.status === "read-only" ? <ReadOnlyBadge /> : write.status === "error" ? <PermissionError onRetry={write.retry} />
     : write.status === "write" && flow.loadError ? <span role="alert" className="text-xs text-muted-foreground">Couldn't load the hidden list, so Hide is off.</span> : undefined;
   const loadError = error && new Error(`Couldn't load projects. ${error.message}`);

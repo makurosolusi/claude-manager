@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { startVisiblePoll } from "./poll.visible.ts";
 
 /** Refresh period for relative timestamps ("5m ago"). */
 export const NOW_TICK_MS = 30_000;
@@ -7,7 +8,8 @@ export const SECOND_TICK_MS = 1_000;
 
 interface Clock {
   now: number;
-  timer: ReturnType<typeof setInterval> | undefined;
+  /** Stops the shared timer; set while at least one subscriber exists. */
+  timer: (() => void) | undefined;
   listeners: Set<() => void>;
   subscribe: (listener: () => void) => () => void;
 }
@@ -25,14 +27,15 @@ function clockFor(tickMs: number): Clock {
     subscribe(listener) {
       clock.listeners.add(listener);
       if (!clock.timer) clock.now = Date.now(); // idle since last unsubscribe: don't start from a stale value
-      clock.timer ??= setInterval(() => {
+      // Paused while the tab is hidden; one tick on return brings "5m ago" up to date.
+      clock.timer ??= startVisiblePoll(() => {
         clock.now = Date.now();
         for (const l of clock.listeners) l();
       }, tickMs);
       return () => {
         clock.listeners.delete(listener);
         if (clock.listeners.size === 0) {
-          clearInterval(clock.timer);
+          clock.timer?.();
           clock.timer = undefined;
         }
       };

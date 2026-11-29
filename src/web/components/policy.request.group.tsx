@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BTN, ReadOnlyHint, useAnswer } from "@/components/approval.parts.tsx";
+import { ApprovalReadOnlyHint, BTN, useAnswer } from "@/components/approval.parts.tsx";
 import { PolicyRequestCard } from "@/components/policy.request.card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -50,7 +50,7 @@ export function PolicyRequestGroup({ requests, goneIds, project, deviceNames, re
           </div>
         )}
       </header>
-      {ro && <ReadOnlyHint />}
+      {ro && <ApprovalReadOnlyHint />}
       {handled && <p role="status" className="text-xs text-muted-foreground">{handled}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       {requests.map((r) => <PolicyRequestCard key={r.id} request={r} gone={goneIds?.has(r.id)} deviceNames={deviceNames} readOnly={ro} />)}

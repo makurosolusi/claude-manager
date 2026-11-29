@@ -186,6 +186,35 @@ describe("usageJob", () => {
     usageJob.reset();
   });
 
+  test("the watchdog aborts the walk's signal, and a start() after it waits for that walk to really end", async () => {
+    let active = 0, maxActive = 0, calls = 0;
+    let finish: () => void = () => {};
+    const signals: AbortSignal[] = [];
+    usageJob.reset({
+      watchdogMs: 20,
+      scan: (signal) => {
+        calls++; signals.push(signal);
+        active++; maxActive = Math.max(maxActive, active);
+        // test-only: a walk that ignores the abort until released, like a syscall stuck in the kernel
+        return new Promise((resolve) => { finish = () => { active--; resolve({ rows: [], projects: [], partialReason: null }); }; });
+      },
+    });
+    usageJob.start();
+    await usageJob.idle();
+    expect(signals[0]!.aborted).toBe(true);
+    expect(usageJob.view().error).toContain("gave up after 20 ms");
+    usageJob.start(); // the first walk is still stuck: this one must not walk beside it
+    await new Promise((r) => setTimeout(r, 5));
+    expect(calls).toBe(1);
+    finish();
+    await usageJob.idle();
+    expect(calls).toBe(2);
+    expect(maxActive).toBe(1);
+    finish();
+    await usageJob.idle();
+    usageJob.reset();
+  });
+
   test("start() during a scan queues one more scan, since the running one predates the change", async () => {
     let n = 0;
     usageJob.reset({ scan: async () => { n++; return { rows: [], projects: [], partialReason: null }; } });

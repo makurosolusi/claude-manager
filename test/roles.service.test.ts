@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { run } from "../src/cli.ts";
 import { CliError } from "../src/cli.error.ts";
 import { applyConfig, assertEtag, configEtag, StaleConfigError } from "../src/config/config.apply.ts";
-import { configPath, loadConfig, saveConfig } from "../src/config/config.store.ts";
+import { configPath, loadConfig, saveConfig, TIER_ENV } from "../src/config/config.store.ts";
 import { addRole, enableRole, removeRole, setTierModel, updateRole } from "../src/roles/roles.service.ts";
 import type { AgentInput, AgentPatch } from "../src/server/agents.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -144,12 +144,24 @@ describe("applyConfig", () => {
     const baseline = backups().length;
     const err = await reason(async () => applyConfig((c) => addRole(c, input())));
     expect(err.reason).toBe("conflict");
-    expect(err.message).toContain("these files were edited by hand");
-    expect(err.message).toContain(agent("coder"));
+    expect(err.message).toBe(`${agent("coder")} was edited by hand; rerun with --force ("claude-manager install --force") to overwrite (a backup is kept).`);
     expect(readFileSync(configPath(), "utf8")).toBe(configBefore);
     expect(readFileSync(agent("coder"), "utf8")).toBe("my edits\n");
     expect(existsSync(agent("ui-ux"))).toBe(false);
     expect(backups().length).toBe(baseline);
+  });
+
+  test("a tier env key edited by hand is reported as edited, not as unmanaged", async () => {
+    await seed();
+    const settings = join(ctx.claude, "settings.json");
+    const json = JSON.parse(readFileSync(settings, "utf8"));
+    const key = TIER_ENV.work;
+    json.env[key] = "my-own-model";
+    writeFileSync(settings, JSON.stringify(json));
+    const err = await reason(async () => applyConfig((c) => setTierModel(c, "work", "claude-x-2")));
+    expect(err.reason).toBe("conflict");
+    expect(err.message).toStartWith(`${settings} (env.${key}) was edited by hand; rerun with --force`);
+    expect(err.message).not.toContain("isn't managed");
   });
 
   test("a foreign file with a new role's name is reported as unmanaged", async () => {

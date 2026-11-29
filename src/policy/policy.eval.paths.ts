@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
 import type { PolicyFs } from "./policy.types.ts";
@@ -13,6 +13,54 @@ export const DOTDOT_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
 export function isSecretPath(p: string): boolean {
   const parts = p.toLowerCase().split(/[\\/]+/);
   return parts.some((s) => s === ".ssh" || s === ".aws") || SECRET_BASE_RE.test(parts.at(-1) ?? "");
+}
+
+/** Names a glob aimed at secrets reaches; PLAIN_PROBES tell it from a broad one (`*`, `**`, `*.json`) that reaches everything. */
+const SECRET_PROBES = [".env", ".env.local", ".envrc", "x.pem", "x.key", "x.p12", "x.pfx", "id_rsa", "id_ed25519", "credentials.json", "service-account.json", ".ssh", ".aws"];
+const PLAIN_PROBES = ["x.ts", "x.json", "readme.md", "src"];
+/** More brace alternatives than this: treat the glob as aimed at secrets rather than expand it. */
+const BRACE_MAX = 64;
+
+/** `a{b,c}d` → [abd, acd], innermost first; null when it grows past BRACE_MAX. An unclosed `{` stays literal. */
+function expandBraces(glob: string): string[] | null {
+  const out: string[] = [];
+  const queue = [glob];
+  for (let g = queue.pop(); g !== undefined; g = queue.pop()) {
+    const m = /\{([^{}]*)\}/.exec(g);
+    if (!m) out.push(g);
+    else for (const alt of m[1]!.split(",")) queue.push(g.slice(0, m.index) + alt + g.slice(m.index + m[0].length));
+    if (out.length + queue.length > BRACE_MAX) return null;
+  }
+  return out;
+}
+
+/** One glob path segment (`*`, `?`, `[..]`, `[!..]`) → regex; `*` matches dotfiles too, as in ripgrep globs. */
+const segmentRe = (seg: string) =>
+  new RegExp(`^${seg.replace(/[.+^$()|\\]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".").replace(/\[!/g, "[^")}$`);
+
+/**
+ * True when a file-name glob (Grep `glob`, Glob `pattern`) is aimed at secrets: a segment that names one literally
+ * (`.env`, `.ssh`) or a wildcard segment that reaches a secret name but not a plain one (`.env*`, `*.pem`, `.e[n]v`).
+ * A glob that can't be read (bad class, too many braces) counts.
+ */
+export function isSecretGlob(glob: string): boolean {
+  const alts = expandBraces(glob.toLowerCase());
+  if (!alts) return true;
+  for (const seg of alts.flatMap((a) => a.split(/[\\/]+/))) {
+    if (!/[*?[]/.test(seg)) {
+      if (isSecretPath(seg)) return true;
+      continue;
+    }
+    let re: RegExp;
+    try {
+      re = segmentRe(seg);
+    } catch (err) {
+      if (err instanceof SyntaxError) return true;
+      throw err;
+    }
+    if (SECRET_PROBES.some((p) => re.test(p)) && !PLAIN_PROBES.some((p) => re.test(p))) return true;
+  }
+  return false;
 }
 
 /**
@@ -75,4 +123,11 @@ export const nodePolicyFs: PolicyFs = {
   lexists: (p) => orNull("lstat", p, () => lstatSync(p)) !== null,
   readText: (p) => orNull("read", p, () => readFileSync(p, "utf8")),
   listDir: (p) => orNull("readdir", p, () => readdirSync(p)),
+  statKey: (p) => orNull("stat", p, () => fileStatKey(statSync(p))),
 };
+
+/**
+ * `size:mtime:ctime:ino` of a file (symlinks followed, like readText): equal keys mean unchanged content for the shadow
+ * check. ctime and ino are in it because mtime alone can be set back (`touch -r`) after an edit of the same size.
+ */
+export const fileStatKey = (s: { size: number; mtimeMs: number; ctimeMs: number; ino: number }) => `${s.size}:${s.mtimeMs}:${s.ctimeMs}:${s.ino}`;

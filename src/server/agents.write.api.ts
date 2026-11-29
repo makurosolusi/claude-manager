@@ -52,7 +52,7 @@ function buildFor(method: string, body: unknown, name: string | undefined, usage
 
 /** Handles POST/PATCH/DELETE on /api/agents (Host check already done): guard, then If-Match + transform + write under the config lock. */
 export async function routeAgentsWrite(req: Request, db: Database, pathname: string, session: WriteSession, port: number): Promise<Response> {
-  const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
+  const checked = await checkWrite(req, { ...session, port, isWriteRoute: isAgentsWriteRoute(req.method, pathname) });
   if (!checked.ok) return checked.res;
   const ifMatch = req.headers.get("if-match");
   if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");

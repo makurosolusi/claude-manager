@@ -14,7 +14,7 @@ import { fmtInt } from "@/lib/format.ts";
 import { withParams } from "@/lib/hash.route.ts";
 import { CUSTOM_ROLE_ICON, FAMILY_ICON, KPI_ICON, NAV_ICON, ROLE_ICON, TIER_ICON } from "@/lib/icon.map.ts";
 import { FAMILY_LABEL, TIER_ORDER, modelFamily } from "@/lib/model.tier.ts";
-import type { Range } from "@/lib/range.ts";
+import { RANGE_LABEL } from "@/lib/range.ts";
 import { ROLE_KINDS, roleKind, sumUsage, withTier, type TieredRow } from "@/lib/roles.aggregate.ts";
 import { DEFAULT_VIEW, flipsFor, groupKeyOf, parseView, type RolesView } from "@/lib/roles.view.ts";
 import { runClientTable } from "@/lib/table.client.ts";
@@ -25,7 +25,6 @@ import { useViewPrefs } from "@/lib/use.view.prefs.ts";
 const ROLES_FETCH_SIZE = 200;
 const Layers = KPI_ICON.tokens;
 const TABLE_ID = "roles";
-const RANGE_LABEL: Record<Range, string> = { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", all: "All time" };
 const EXTERNAL_HINT = "Claude Code built-in, plugin or ~/.claude/agents agent, not managed by claude-manager";
 /** Group sets larger than this start collapsed; the subtotal row is the summary. */
 const GROUP_AUTO_COLLAPSE = 6;
@@ -111,7 +110,7 @@ export function RolesPage({ since, range, dataVersion, params, tiers, roles }: P
         label="Usage by role and model" rows={data ? t.filtered : undefined} groups={data && groups.length ? groups : undefined} columns={columns} rowKey={(r) => `${r.role}\u0000${r.model}`} hidden={hidden} density={density}
         sort={{ key: state.sort, dir: state.dir }} onSort={(s) => go({ sort: s.key, dir: s.dir })}
         loading={loading} stale={stale} error={error && new Error(`Couldn't load roles. ${error.message}`)} onRetry={() => setRetry((n) => n + 1)}
-        empty={filtered ? <NoMatchState noun="roles" onReset={reset} /> : "No role usage in this range."}
+        empty={filtered ? <NoMatchState noun="roles" onReset={reset} /> : "No role usage in this range. Try a longer range."}
       />
     </div>
   );

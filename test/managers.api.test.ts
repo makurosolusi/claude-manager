@@ -103,7 +103,7 @@ describe("managers REST, happy path", () => {
     expect(r.body).toEqual({ managers: [record()], others: [], max: 4, hostHealth: [] });
   });
 
-  test("GET /api/managers/outside: `claude agents --json` rows not owned by the host; cached for 5 s", async () => {
+  test("GET /api/managers/outside: `claude agents --json` rows not owned by the host; cached for 60 s (AGENTS_CACHE_MS)", async () => {
     const bin = join(home.home, "fake-claude.sh");
     writeFileSync(bin, `#!/bin/sh\necho '[{"id":"ab12","sessionId":"${OTHER}","status":"busy","cwd":"/w"},{"sessionId":"${ID}"}]'\n`);
     chmodSync(bin, 0o755);

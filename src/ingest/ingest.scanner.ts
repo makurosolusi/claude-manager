@@ -1,4 +1,5 @@
-import { basename, join } from "node:path";
+import { statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 export interface LogFile {
   path: string;
@@ -7,20 +8,43 @@ export interface LogFile {
   agentId: string | null;
 }
 
-/** Every transcript under ~/.claude/projects: <project>/<session>.jsonl plus nested subagent files. */
-export function listLogFiles(root: string): LogFile[] {
+/** Backstop: a full re-glob at least this often, for a file added between a directory's readdir and its stat. */
+export const REGLOB_MS = 60_000;
+const ABSENT = -1;
+const listings = new Map<string, { at: number; dirs: Map<string, number>; files: LogFile[] }>();
+const mtimeOf = (dir: string) => statSync(dir, { throwIfNoEntry: false })?.mtimeMs ?? ABSENT;
+
+/**
+ * Every transcript under ~/.claude/projects: <project>/<session>.jsonl plus nested subagent files. The sync tick calls this
+ * every 5 s, so the last listing is reused while no directory a new transcript could land in changed its mtime (a new
+ * entry always bumps its parent's mtime); appends to known files are caught by ingest's own per-file stat.
+ */
+export async function listLogFiles(root: string, now = Date.now()): Promise<LogFile[]> {
+  const prev = listings.get(root);
+  if (prev && now - prev.at < REGLOB_MS && [...prev.dirs].every(([d, m]) => mtimeOf(d) === m)) return prev.files;
+  const dirs = new Map([[root, mtimeOf(root)]]);
+  const watch = (dir: string) => dirs.has(dir) || dirs.set(dir, mtimeOf(dir));
   const files: LogFile[] = [];
-  for (const rel of new Bun.Glob("**/*.jsonl").scanSync({ cwd: root, onlyFiles: true })) {
+  for await (const rel of new Bun.Glob("**/*.jsonl").scan({ cwd: root, onlyFiles: true })) {
     const parts = rel.split("/");
+    const path = join(root, rel);
     if (parts.length === 2) {
-      files.push({ path: join(root, rel), sessionId: basename(rel, ".jsonl"), agentId: null });
+      files.push({ path, sessionId: basename(rel, ".jsonl"), agentId: null });
+      // The project dir, and the session dir chain its subagent transcripts appear in (ABSENT until created).
+      const session = join(root, parts[0]!, basename(rel, ".jsonl"));
+      for (const d of [dirname(path), session, join(session, "subagents"), join(session, "subagents", "workflows")]) watch(d);
       continue;
     }
     const agent = /^agent-(.+)\.jsonl$/.exec(parts.at(-1)!);
-    if (agent && parts[2] === "subagents") files.push({ path: join(root, rel), sessionId: parts[1]!, agentId: agent[1]! });
+    if (agent && parts[2] === "subagents") {
+      files.push({ path, sessionId: parts[1]!, agentId: agent[1]! });
+      watch(dirname(path));
+    }
   }
   // Main files first, so a session's cwd comes from its own transcript rather than a subagent worktree.
-  return files.sort((a, b) => Number(a.agentId !== null) - Number(b.agentId !== null));
+  files.sort((a, b) => Number(a.agentId !== null) - Number(b.agentId !== null));
+  listings.set(root, { at: now, dirs, files });
+  return files;
 }
 
 const CHUNK_BYTES = 8 * 1024 * 1024;

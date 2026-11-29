@@ -1,4 +1,6 @@
-import { appendFileSync, chmodSync, closeSync, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync, chmodSync, closeSync, copyFileSync, fstatSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, truncateSync, writeFileSync,
+} from "node:fs";
 import { basename } from "node:path";
 import type { HostState, ManagerRecord } from "./host.types.ts";
 import { ensureHostDir, hostLogPath, hostPidPath, hostStartsPath, hostStatePath } from "./host.paths.ts";
@@ -50,20 +52,40 @@ export function loadState(path = hostStatePath()): HostState {
     throw new Error(`invalid host state JSON in ${path}: ${msg(err)}`, { cause: err });
   }
   if (v?.version !== 1) throw new Error(`unsupported host state version in ${path}: ${JSON.stringify(v?.version)}`);
-  if (!Array.isArray(v.managers) || typeof v.pins !== "object" || v.pins === null) {
+  if (!Array.isArray(v.managers) || typeof v.pins !== "object" || v.pins === null || Array.isArray(v.pins)) {
     throw new Error(`invalid host state in ${path}: expected managers[] and pins{}`);
   }
   return { version: 1, managers: v.managers, pins: v.pins };
 }
 
 /**
- * The host's boot read: like `loadState`, but a broken or unknown-version file is moved aside as
+ * What the registry constructor needs of each record (it runs outside recovery, so a bad one must fail here): an
+ * object with an id and a cwd, `restarts` an array when set. `loadState` stays lenient: readers that need one field
+ * (the dashboard reads only cwds or ids) must not lose every manager over a partial record.
+ */
+function isBootRecord(m: unknown): m is ManagerRecord {
+  const r = m as Partial<ManagerRecord> | null;
+  return !!r && typeof r === "object" && !Array.isArray(r) && typeof r.id === "string" && r.id !== "" && typeof r.cwd === "string" &&
+    (r.restarts === undefined || Array.isArray(r.restarts));
+}
+
+/** `loadState` plus a per-record check; a missing `restarts` defaults to []. Throws on a bad record or pin. */
+export function loadBootState(path = hostStatePath()): HostState {
+  const s = loadState(path);
+  const bad = s.managers.findIndex((m) => !isBootRecord(m));
+  if (bad >= 0) throw new Error(`invalid host state in ${path}: manager #${bad} needs an id, a cwd and restarts[]`);
+  if (Object.values(s.pins).some((id) => typeof id !== "string")) throw new Error(`invalid host state in ${path}: pins must map to session ids`);
+  return { ...s, managers: s.managers.map((m) => ({ ...m, restarts: m.restarts ?? [] })) };
+}
+
+/**
+ * The host's boot read: like `loadBootState`, but a broken, unknown-version or bad-record file is moved aside as
  * `state.json.corrupt-<ts>` (0600, kept for the owner) and `rebuild()` supplies the managers. Never throws on the file.
  * `corrupt` names the saved copy for the host warning; null when the file was fine.
  */
 export function loadStateOrRecover(rebuild: () => ManagerRecord[], path = hostStatePath(), now = new Date()): { state: HostState; corrupt: string | null } {
   try {
-    return { state: loadState(path), corrupt: null };
+    return { state: loadBootState(path), corrupt: null };
   } catch (err) {
     const saved = `${path}.corrupt-${now.toISOString().replace(/[:.]/g, "-")}`;
     let corrupt = basename(saved);
@@ -101,13 +123,14 @@ export function saveStateDebounced(state: HostState, delayMs = STATE_DEBOUNCE_MS
   }, delayMs);
 }
 
-/** Writes any pending debounced state now (call on shutdown). */
+/** Writes any pending debounced state now (call on shutdown). A failed write keeps it pending for the next flush. */
 export function flushState(): void {
   clearTimeout(timer);
   timer = undefined;
   const s = pending;
+  if (!s) return;
+  saveState(s.state, s.path);
   pending = null;
-  if (s) saveState(s.state, s.path);
 }
 
 /** Pid recorded in host.pid; null when missing or unreadable (an unreadable file is stale). */
@@ -123,15 +146,26 @@ export function removePidIf(pid: number): void {
   if (readPid() === pid) rmSync(hostPidPath(), { force: true });
 }
 
-/** Appends one timestamped line to host.log (0600), rotating at LOG_ROTATE_BYTES. Never pass prompt text or tool input. */
+/**
+ * Appends one timestamped line to host.log (0600), rotating at LOG_ROTATE_BYTES. Never throws: most catch paths log,
+ * so a full disk must not turn the first error into a host crash; a failed line goes to stderr and is dropped.
+ * Rotation copies then truncates in place: the host's own stdout/stderr are an O_APPEND fd on host.log (`spawnHost`),
+ * and a rename would leave them writing into host.log.1 (then a deleted file after the next rotation).
+ * Never pass prompt text or tool input.
+ */
 export function hostLog(line: string): void {
-  ensureHostDir();
-  const path = hostLogPath();
+  const text = `${new Date().toISOString()} ${line}\n`;
   try {
-    if ((statSync(path, { throwIfNoEntry: false })?.size ?? 0) > LOG_ROTATE_BYTES) renameSync(path, `${path}.1`);
-    appendFileSync(path, `${new Date().toISOString()} ${line}\n`, { mode: FILE_MODE });
+    ensureHostDir();
+    const path = hostLogPath();
+    if ((statSync(path, { throwIfNoEntry: false })?.size ?? 0) > LOG_ROTATE_BYTES) {
+      copyFileSync(path, `${path}.1`);
+      chmodSync(`${path}.1`, FILE_MODE);
+      truncateSync(path, 0);
+    }
+    appendFileSync(path, text, { mode: FILE_MODE });
   } catch (err) {
-    throw new Error(`write host log ${path}: ${msg(err)}`, { cause: err });
+    console.error(`host log write failed (${msg(err)}); dropped: ${text.trimEnd()}`);
   }
 }
 
@@ -156,7 +190,7 @@ export function logTail(): string {
   }
 }
 
-/** Recent host spawn times (ISO), newest last. */
+/** Recent host spawn times (ISO), newest last. A broken file reads as none (logged): it must never block auto-start for good. */
 export function readStarts(): string[] {
   const text = readOrNull(hostStartsPath());
   if (text === null) return [];
@@ -164,7 +198,8 @@ export function readStarts(): string[] {
     const v = JSON.parse(text) as unknown;
     return Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : [];
   } catch (err) {
-    throw new Error(`invalid JSON in ${hostStartsPath()}: ${msg(err)}`, { cause: err });
+    hostLog(`invalid JSON in ${hostStartsPath()}, starting the restart count over: ${msg(err)}`);
+    return [];
   }
 }
 

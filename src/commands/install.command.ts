@@ -1,21 +1,39 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { CliError } from "../cli.error.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { loadManifest } from "../install/install.manifest.ts";
-import { install, refreshPolicySnapshot } from "../install/install.service.ts";
+import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { type LiveInfo, promoteBinary } from "../install/live.binary.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 
+/** What `install` prints when it is done: one recommendation, then the two ways in. */
+export const INSTALL_NEXT_STEPS = `
+Next steps:
+  claude-manager policy apply balanced   Recommended: per-role permissions, so agents stop prompting for every tool
+  claude-manager dashboard               Usage, cost and agents in the browser
+  claude --agent manager                 Start a swarm session`;
+
 /**
- * Promotes `src` to the live binary, then re-applies an enabled policy so its hooks point at the live path; the manifest
- * holds the old hook group, so it is replaced, not duplicated. Only install and update call this: builds never go live.
+ * Promotes `src` to the live binary, then re-renders every recorded install and re-applies an enabled policy so all their
+ * hooks point at the live path. An install written before this binary was live (the first install, or an older release)
+ * has its lifecycle hooks on the downloaded file, and a terminal manager would then run them twice. The manifest holds the
+ * old hook groups, so they are replaced, not duplicated. Only install and update call this: builds never go live.
  */
 export async function goLive(src: string): Promise<LiveInfo> {
   const info = await promoteBinary(src);
+  await withConfigLock(async () => {
+    try {
+      await reapplyAll(await loadConfig(), src);
+    } catch (err) {
+      const problem = `${info.version} is the live binary, but pointing the installed hooks at it failed: ${(err as Error).message}`;
+      throw Object.assign(new CliError(`${problem}. Fix: run "claude-manager install --force"`), { cause: err });
+    }
+  });
   const config = await loadConfig();
   if (config.policy?.enabled && (await loadManifest()).policy) await applyPolicy((c) => c);
   return info;
@@ -36,7 +54,8 @@ Options:
   --scope <user|project>  user = ~/.claude (default), project = ./.claude
   --main-agent <role>     Also make <role> the main session agent (e.g. manager).
                           Without it, start a swarm with: claude --agent manager
-  --force                 Back up and overwrite files not managed by claude-manager
+  --force                 Back up and overwrite files and settings keys not managed by
+                          claude-manager, or edited since it wrote them
   --dry-run               Show what would change without writing`,
   async run(args) {
     const { values } = parseArgs({
@@ -60,12 +79,13 @@ Options:
     const ops = values["dry-run"] ? await write() : await withConfigLock(write);
     console.log(values["dry-run"] ? "Dry run, nothing written:" : `Installed (${target.scope} scope):`);
     console.log(formatOps(ops));
-    // After the lock is released: applyPolicy takes the config lock itself. Source runs keep the dev hook path.
-    if (!values["dry-run"] && isCompiledBinary()) {
+    if (values["dry-run"]) return 0;
+    // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
+    if (isCompiledBinary()) {
       const live = await goLive(realpathSync(process.execPath));
       console.log(`\nLive binary ${live.version}: hooks now run it, not ${live.from}`);
     }
-    if (!values["dry-run"] && !values["main-agent"]) console.log("\nStart a swarm session with: claude --agent manager");
+    console.log(INSTALL_NEXT_STEPS);
     return 0;
   },
 };

@@ -18,8 +18,11 @@ import type { HealthItem, HealthLink } from "./managers.types.ts";
 // Shared by managers.api.ts and approvals.api.ts: host error mapping, body helpers, and the outside-sessions list.
 
 const HTTP = { badRequest: 400, internal: 500 } as const;
-/** `claude agents --json` is cached this long; the list polls, the CLI is not free. */
-export const AGENTS_CACHE_MS = 5000;
+/**
+ * `claude agents --json` is cached this long: the Managers page polls every 5-10 s and each call spawns a claude process.
+ * Sessions live in the db still show at once; what only `claude agents` reports can lag by up to this.
+ */
+export const AGENTS_CACHE_MS = 60_000;
 const MAX_TEXT = 100_000;
 const MINUTE_MS = 60_000;
 
@@ -72,18 +75,22 @@ export function str(body: Record<string, unknown>, key: string, allowEmpty = fal
   return v;
 }
 
-let agents: { at: number; value: AgentEntry[] | null } | null = null;
+/** The promise, not the list, is cached: concurrent polls while one spawn is in flight share it. */
+let agents: { at: number; value: Promise<AgentEntry[] | null> } | null = null;
 let lastAgentsError = "";
+const spawnAgents = () => runAgents([process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN]);
+let agentsRunner = spawnAgents;
 
-/** Clears the `claude agents` cache (tests). */
-export const resetAgentsCache = () => {
+/** Clears the `claude agents` cache; tests may swap the runner (default: spawn the claude binary). */
+export const resetAgentsCache = (runner: () => Promise<AgentEntry[]> = spawnAgents) => {
   agents = null;
+  agentsRunner = runner;
 };
 
 /** `claude agents --json` (binary from CLAUDE_MANAGER_CLAUDE_BIN, else DEFAULT_CLAUDE_BIN), or null when it is missing, slow or fails. */
 async function agentsOrNull(): Promise<AgentEntry[] | null> {
   try {
-    const list = await runAgents([process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN]);
+    const list = await agentsRunner();
     lastAgentsError = "";
     return list;
   } catch (err) {
@@ -97,11 +104,12 @@ async function agentsOrNull(): Promise<AgentEntry[] | null> {
 
 /** Sessions the host doesn't own (live in the db or listed by `claude agents`), for "Other live sessions". */
 export async function outsideNow(db: Database, now = Date.now()): Promise<OutsideSession[]> {
-  if (!agents || now - agents.at >= AGENTS_CACHE_MS) agents = { at: now, value: await agentsOrNull() };
+  if (!agents || now - agents.at >= AGENTS_CACHE_MS) agents = { at: now, value: agentsOrNull() };
+  const list = await agents.value;
   const cutoff = new Date(now - LIVE_WINDOW_MIN * MINUTE_MS).toISOString();
   const live = liveSessions(db, cutoff, LIVE_LIMIT).map(({ max_context, ...s }) => {
     const window = contextWindow(s.model, max_context);
     return { ...s, context_window: window, context_left_pct: Math.max(0, Math.round((1 - s.context_used / window) * 100)) };
   });
-  return outsideSessions(live, agents.value, Object.keys(readOwned()), now);
+  return outsideSessions(live, list, Object.keys(readOwned()), now);
 }

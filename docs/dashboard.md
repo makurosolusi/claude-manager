@@ -1,0 +1,119 @@
+# Dashboard
+
+Start it with `claude-manager dashboard`. It serves a single page app with these views. Analytics pages are for reading. The write actions are hiding projects, archiving or deleting sessions, and changing Agents, Policy or Claude settings; start with `--read-only` to turn all of these off. A Read-only chip in the header shows when writes are off, and the footer shows the real bind address.
+
+## Pages
+
+- **Overview** (`#/`): four KPI cards (estimated cost, requests, sessions, cache hit rate), each with its change against the previous window of the same length when there is one (not for `all`). It also shows daily cost stacked by model family, top projects, top sessions, and cost by tier. With no usage yet, a getting-started checklist replaces the charts. A read-only "Leftover processes" card flags claude-manager dashboards whose parent process is gone, headless Chrome left over from automation, and orphaned bun processes. Each entry shows its memory use and a `kill <pid>` hint. Dashboards that still have a parent are listed separately under "Other dashboards".
+- **Sessions** (`#/sessions`): every session with status, model, role, agents, requests, tokens, cache hit rate, cost, started, duration and last active (with an absolute date underneath). Facet filters cover project, model, role and status. Sessions are grouped by day (Today, Yesterday, then dates, newest first), and phones get a compact layout.
+  - **Archive**: select sessions and archive them, with Undo. The Archived (N) view lists them, and new activity brings a session back. Sessions with 0 requests are archived automatically while `archiveEmptySessions` is on (the default; there is a checkbox for it). Unarchive does not apply to those "Empty" rows while it is on.
+  - **Delete permanently**: in the Archived view, this removes the selected sessions from claude-manager's database, and sync does not import them again. Claude Code transcripts are not touched, so `claude --resume` still works. It cannot be undone. Empty sessions that were active in the last 15 minutes are refused. See [Privacy](privacy.md).
+- **Projects** (`#/projects`): usage per project, with the full working directory (`~`-relative) under each name and a copy button. A Tree | List switch picks the view. Tree is the default: folder chains are compacted, each folder shows totals, arrow keys move between rows, and search opens the folders that contain a match. Temporary directories are hidden behind "Show temporary (N)". Rows carry a Kind (Project, Worktree, Temp dir, Home or Other), and a row opens Sessions filtered to that project.
+  - **Hide**: select one project, several, or a whole folder and hide them. They leave this page only, and their data is kept. An Undo notice follows, and the Hidden (N) view lets you unhide them and shows "Hidden via", the entry that hides each project. Hiding is by path prefix, so a folder entry also hides projects added under it later. The dialog lists any extra projects that a parent or `~` entry would hide. Hiding your home folder needs an explicit "I understand", and `/` is refused. Invalid hand-edited entries in `hiddenProjects` are ignored, and "Clean up" removes them.
+- **Roles** (`#/roles`): usage per role and model in one table. A switch picks By role, By model or By tier, and each role links to the Agents page.
+- **Agents** (`#/agents`): every agent (preset, custom and external), grouped by level, with its prompt, tools, install files and state, 30-day usage and warnings. A hierarchy panel shows You, the main agent and the Think, Work and Basic tier cards with model, price per MTok and 30-day cost. From here you can create, edit, delete, disable and enable managed agents, and change the model behind a tier. The tier picker shows prices and a 30-day cost estimate, and warns about the affected agents and cross-family changes. Writes need a per-process token and a same-origin request. Every save backs up `config.json` and rolls back if applying fails. Changes apply to new Claude Code sessions. Running sessions reload settings and may switch on their next request, so restart them to be sure.
+- **Permission policy** (`#/policy`, linked from Agents): pick a preset and scope, review the diff, then confirm. A per-role matrix editor changes single cells (edited cells are marked), and the owner floors are shown read-only. An Escalation switch sends worker asks to the manager. When the dashboard runs from source, a banner explains that applying needs the installed binary and the apply controls are disabled; set `CLAUDE_MANAGER_DEV_POLICY=1` to enable them for development. A "Set up policy" banner on Overview, Agents and agent detail stays until a policy is enforced. Agents also gets an "Effective permission" column on wide screens, and agent detail has a Permissions panel. A Sleep panel here turns sleep on and off, and a "While you slept" banner on Overview, Agents and Policy summarizes the night. See [policy.md](policy.md).
+- **Policy audit** (`#/policy/audit`): every allow, ask and deny the hook decided, with filters.
+- **Managers** (`#/managers`): start and chat with managers, see status, health, workers and cost, and open the **Needs you** inbox. A switch inside shows Live sessions with **Continue here**. See [managers.md](managers.md).
+- **Brain** (`#/managers/brain/<key>`): the project brain with inline edit, pins, history with Undo and a weekly cost line.
+- **Live** (`#/live`): sessions active in the last 15 minutes, with a context bar and estimated context left (OK, warning or critical). It refreshes when new data is synced.
+- **Claude** (`#/claude`): what Claude Code loads on this machine and in each project, and where each item comes from. See [The Claude page](#the-claude-page).
+- **Machine** (`#/machine`): what this computer is doing and what Claude Code and claude-manager keep on disk. See [The Machine page](#the-machine-page).
+- **Session detail** (`#/sessions/<id>`): one session with cost, requests, tokens and context. A summary row lists the models, tools used and cost by role. Tabs hold the Requests table (agent, model, tools, stop reason, context, tokens, cost, with Agent, Model, Stop and Tool filters), a searchable, paginated Agents table, and the Prompts timeline. With `storePromptText` set to `false`, no prompt text is stored.
+
+Unknown routes show a 404 page. Polls pause while the tab is hidden, and the inbox is shared between tabs.
+
+## Colours
+
+Colours carry meaning. Opus is blue, sonnet is orange, haiku is teal and fable is plum. Each role has its own colour and icon: preset roles are solid badges, while custom roles (person icon) and external agents such as `general-purpose`, `Explore` or `fork` (bot icon) are outlined. The Kind column in By role says which is which (preset, custom or external). Status, cache hit rate, context level and stop reason have colours too.
+
+## Rerouted requests
+
+A request is **rerouted** when the model that answered is not the model that was asked for, usually because a gateway behind `ANTHROPIC_BASE_URL` remaps models. Rerouted requests are flagged with a warning badge in the session's request table (with a Rerouted filter), a chip in the session header, a marker beside the model on Sessions, a Rerouted column on Roles, and a count under the Requests card on Overview. Hover any of them for the requested and served models. See [Troubleshooting](troubleshooting.md).
+
+## Table toolkit
+
+The tables share one toolkit:
+
+- **Search** over titles, ids and projects (Sessions and Live), roles and models (Roles), or models, agents, tools and stop reasons (session requests). Press `/` to focus the search box.
+- **Facet filters** list their values with counts.
+- **Group by** shows a subtotal per group. Sessions group by project, model family or status.
+- **View** menu: show or hide columns and choose compact or comfortable row density. These two settings are stored in your browser, not in the URL.
+- **Pagination** with 25, 50 or 100 rows per page.
+- **Sorting** by clicking a column header.
+
+The range picker sets the time window for each page: `24h`, `7d`, `30d` (default), `90d` or `all`. The picker is disabled on Live and session detail, which do not filter by time.
+
+Page state lives in the URL hash, so a reload or a shared link keeps the same view: range, search, filters, group, sort, page and page size. Default values are left out of the URL.
+
+## Screenshots
+
+| Overview, dark | Overview, light |
+|---|---|
+| ![Overview page in dark theme](../README_ASSETS/overview-dark.png) | ![Overview page in light theme](../README_ASSETS/overview-light.png) |
+| **Sessions, dark** | **Sessions with the Role filter open** |
+| ![Sessions page in dark theme](../README_ASSETS/sessions-dark.png) | ![Sessions page with the Role facet open](../README_ASSETS/sessions-filter.png) |
+| **Roles, grouped by role** | **Live** |
+| ![Roles page grouped by role, with rerouted requests](../README_ASSETS/roles.png) | ![Live page showing context use per session](../README_ASSETS/live.png) |
+| **Session detail** | **Sessions, mobile** |
+| ![Session detail page in dark theme](../README_ASSETS/session-detail.png) | ![Sessions page on a phone-sized screen](../README_ASSETS/sessions-mobile.png) |
+| **Agents, hierarchy and agent list** | |
+| ![Agents page with the tier hierarchy and agent list](../README_ASSETS/agents.png) | |
+
+The screenshots use generated demo data.
+
+## The Claude page
+
+`#/claude` shows what Claude Code loads and where each item comes from. Pick a project, or "All projects (user)". Seven tabs:
+
+- **Settings.** The effective value of every key with its source (Managed, Local, Project, User or claude-manager) and what it overrides. A safe allowlist is editable in one tap (`model`, `effortLevel`, `outputStyle`, `language`, `alwaysThinkingEnabled`, `spinnerTipsEnabled`, `autoMemoryEnabled`, `respectGitignore`, `prefersReducedMotion`, `cleanupPeriodDays`), saved to Local, Project (with a "shared" warning) or User. Keys set by managed settings or by claude-manager are locked. A read-only Raw view shows masked JSON. The merged view is an approximation; `/status` is authoritative.
+- **Skills.** User, project and plugin skills, with an on/off switch (`skillOverrides`). User and project skills can be edited, and **New skill** creates one from a template.
+- **Plugins.** Installed plugins (enable, disable, update, uninstall; uninstall keeps data), **Update marketplace**, and plugins available from known marketplaces (install), through the official `claude plugin` CLI. Plugins that need an install command are refused ("install it from a terminal"), and the built-in cm-smart mod can't be disabled. Run `/reload-plugins` in a running session, or start a new one.
+- **Commands.** List and view. User and project commands can be edited, and **New command** creates one from a template.
+- **MCP.** Servers per scope with masked env and headers. Project `.mcp.json` servers can be approved or rejected. User and local servers are read-only; toggle them with `/mcp`.
+- **Hooks.** Configured hooks with their source. claude-manager's own hooks are badged and can't be removed; others can be removed after a confirm. Plugin and frontmatter hooks are not listed.
+- **CLAUDE.md.** Files in load order (managed, user, ancestors, local, rules, imports, auto memory) with lines and size. `~/.claude/CLAUDE.md`, `./CLAUDE.md`, `./.claude/CLAUDE.md` and `./CLAUDE.local.md` are editable with conflict protection. Files that look like they hold a secret are view-only.
+
+Env values, plugins and skills:
+- **Write-only env values** on the Settings tab. A new value is never shown back. Names that run code or redirect config are refused: shell and loader hooks (`PATH`, `BASH_ENV`, `NODE_OPTIONS`, `LD_*`, `DYLD_*`, `PROMPT_COMMAND`), editors (`EDITOR`, `VISUAL`), `GIT_*`, TLS off (`NODE_TLS_REJECT_UNAUTHORIZED`), language and toolchain option vars (`PYTHONPATH`, `RUBYOPT`, `GOFLAGS`, `RUSTC_WRAPPER`, `CARGO_BUILD_RUSTC_WRAPPER` and similar) and `npm_config_*`. Redirect (`*_BASE_URL`, `*_PROXY`), provider switches (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`), package registry overrides (`PIP_INDEX_URL`, `UV_INDEX_URL`, `BUN_CONFIG_REGISTRY`, `YARN_NPM_REGISTRY_SERVER`), custom headers, CA and telemetry-endpoint names need a confirm. Loader paths (`NODE_PATH`, `PYTHONHOME`), password helpers (`SSH_ASKPASS`, `SUDO_ASKPASS`), `TMPDIR` and `SSLKEYLOGFILE` are refused. Secrets go in Local or User, not the shared project file. Remove works on the file that holds the value.
+- **Plugin update and marketplace update**, through the CLI with the same safety as install.
+- **Edit user and project skills, commands and rules**, and create a new skill or command from a template.
+- Not available: MCP add/remove, health checks and marketplace add/remove. See the [roadmap](ROADMAP.md).
+
+Secret values (tokens, keys, passwords, env and header values, webhook URLs, `--token=`-style flags, private key blocks and common provider tokens) are masked on the server and never sent to the browser; there is no reveal. Long hex in docs is shown only when it is clearly a hash. Under `~/.claude`, only Markdown files are read for the CLAUDE.md, skills and commands views, and agent shell commands that write anywhere under `~/.claude` or call the local dashboard's `/api` count as host control.
+
+Writes:
+- Every write changes one key or one file, with conflict protection ("Changed on disk", then Reload) and an atomic write that keeps file modes and symlinks. Settings files that use CRLF keep it.
+- Settings and CLAUDE.md edits back up the previous file to `~/.claude-manager/backups/`, newest 20 per file, each with a `.source` note naming the file it came from. Creating a new CLAUDE.md has nothing to back up.
+- Plugin actions go through the `claude plugin` CLI, which writes `enabledPlugins` itself. Uninstall keeps plugin data. The MCP approve/reject moves one server name between two lists.
+- `~/.claude.json` is never written. Read-only mode and device auth apply.
+- Unset allowlisted keys show "not set" and can be set. Saving a value that comes from another scope says "Nothing changed".
+
+Links and imports:
+- Links pointing outside the project and `~/.claude` are view-blocked and write-refused ("this file is a link to somewhere else; edit it in your editor"). The Settings tab reads and writes user-scope `~/.claude/settings.json` directly, so a link into your dotfiles still works there, and the same exemption applies to `~/.claude/CLAUDE.md`.
+- Skills, commands or rules symlinked from outside `~/.claude` (for example into a dotfiles repo) are listed as outside, without a description, and can't be opened here. Only `~/.claude/settings.json`, `settings.local.json` and `CLAUDE.md` links into your home folder are followed.
+- CLAUDE.md `@imports` are followed only inside the project and `~/.claude`. Imports of secret-looking or dot files are never read or shown, though Claude Code itself may still load them. Settings and config files (`settings*.json`, `.claude.json`, `.mcp.json`) are never served through imports, and plugin install paths outside the plugins folder are ignored.
+
+Plugins:
+- Plugin rows from another project are shown read-only under "All projects"; changes run in the plugin's own project.
+- Installs show "Installing…", and other Claude settings saves wait until they finish.
+- Claude Code before 2.1.268 shows "Needs Claude Code 2.1.268 or newer".
+- The built-in cm-smart mod can't be changed here.
+
+Known limits: extracting an archive in place without naming `.claude` isn't detected by the shell policy floor.
+
+## The Machine page
+
+`#/machine` shows how loaded this computer is and what Claude Code and claude-manager keep on it. Windows isn't supported.
+
+- **Now.** Live RAM, memory pressure, swap, load and free disk per volume. Values that can't be read show "—".
+- **Processes.** Grouped as claude-manager, Managers, Your sessions (never stopped from here), Leftovers and Zombies. Only leftovers whose owner is clear get **Stop** (and **Stop all**): a host that isn't the live one and has no children, an orphaned MCP server, a leftover from an exited manager, a claude detached to init (with a scheduled-job warning), and an orphaned headless Chrome or bun process. Stopping sends SIGTERM, then SIGKILL after 3 s only if it is still the same process.
+- **Disk use.** Per area and per project. The scan runs in the background, is kept until you rescan, and refreshes after cleanups. node and bun cache sizes aren't measured (a hint row shows the commands), and the temp dir and scratchpads aren't cleaned.
+- **Cleanups.** One tap each for transcripts, file history, shell snapshots, debug logs, legacy dirs, plans, paste cache, session env, superseded plugin versions, forgotten vault copies and claude-manager leftovers.
+  - Everything goes to a trash you can restore from for 7 days (fixed). Space is freed when the trash empties, or right away with **Empty trash**.
+  - Cleanups follow Claude Code's `cleanupPeriodDays`: the largest across scopes, or the managed value. They are blocked when a settings file doesn't parse.
+  - They never touch active or recent (24 h) sessions, `memory/`, `backups/`, history or credentials.
+  - Restored files keep their content and get a fresh date, so Claude Code's own sweep doesn't remove them again. A batch interrupted by a crash or a full disk is still restorable.
+  - A cleanup is refused when the trash would be on another disk.
+
+Writes need the dashboard token and are off in `--read-only` mode.

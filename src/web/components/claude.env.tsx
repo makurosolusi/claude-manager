@@ -25,7 +25,7 @@ export type RemoveTarget = { scope: WritableScope; label: string; path: string |
 /** Remove targets the scope that actually holds `k` (not "Save to"); managed, claude-manager-owned and read-only files give a reason. */
 export function removeTarget(view: SettingsView, k: EffectiveKey): RemoveTarget {
   if (k.source === null) return { reason: "not set in any file" };
-  if (k.lockedBy === "claude-manager") return { reason: "set by claude-manager; change it on the Roles or Policy page" };
+  if (k.lockedBy === "claude-manager") return { reason: "set by claude-manager; change it on the Agents or Policy page" };
   if (k.source === "managed" || k.lockedBy === "managed") return { reason: "set by managed settings; it can't be removed here" };
   const files = view.sources.filter((s) => s.scope === k.source);
   const file = files.find((s) => !s.readOnly);

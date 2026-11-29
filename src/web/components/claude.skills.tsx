@@ -53,7 +53,7 @@ export function SkillsTab({ project, readOnly }: { project: string | undefined; 
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
       {!readOnly && <NewMdForm kind="skill" hasProject={!!project} busy={w.pending !== null} onCreate={(scope, name) => void w.run("new", async () => { await newMdFile(project, "skill", scope, name); return `Created skill ${name}.`; })} />}
       <Async state={state} what="skills" reload={reload}>
-        {(entries) => !entries.length ? <Empty>No skills found.</Empty> : (
+        {(entries) => !entries.length ? <Empty>No skills yet. Add a folder with a SKILL.md under .claude/skills.</Empty> : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
             <Scroll>
               <table className={TABLE}>

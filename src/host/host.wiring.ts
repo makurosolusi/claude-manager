@@ -17,7 +17,7 @@ import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, readClaudeVersion, readPolicyInstalled, type HostFacts } from "./health.context.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
-import { budgetHealth, HostBudget } from "./host.budget.ts";
+import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
 import type { DaemonOptions } from "./host.daemon.ts";
 import { buildHandlers, Subscribers } from "./host.dispatch.ts";
@@ -167,7 +167,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
   budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase,
-    defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec),
+    defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
   });
   budget.writeMod();
   // Triage (PLAN/15 §5.1) hooks `approvals.onPending`; settings are re-read per step, so `off` stops it at once.
@@ -186,7 +186,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   reg.onChildExit((m) => (vaultCopy(m.id), brain.onExit(m)));
   brain.start();
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
-  const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log });
+  const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused: (id) => budget?.paused(id) ?? false });
 
   const timers = [
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
@@ -199,10 +199,12 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // The owner's policy answer skips the budget gate: it is the owner's own turn. A budget-paused manager gets only that
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
+  let shuttingDown = false;
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
-    brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id) }, budget, grants,
+    brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants,
+    stopping: () => shuttingDown,
   });
   const dismiss: HostHandler<"health.dismiss"> = (args) => {
     const i = hostWarnings.findIndex((w) => w.code === args.code);
@@ -213,6 +215,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "triage.stats": () => ({ ...triageStats(), today: triager.today() }) },
     managers: () => reg.list(),
     health: () => hostWarnings,
+    onStopping: () => void (shuttingDown = true),
     // Closing first: the children stopped below must start no crash resume and no exit checkpoint. The brain's timers
     // go last, once no exit can queue anything.
     onShutdown: async () => {

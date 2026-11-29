@@ -1,19 +1,10 @@
 // Kill floor (PLAN/18 §8.4): stopping the host, a manager, a dashboard or any Claude Code process from the shell is host
 // control. Hook fast path: no `kill` word means no file read and no `ps` spawn.
-import { readdirSync, readFileSync } from "node:fs";
-import { hostPidPath, hostStatePath } from "../host/host.paths.ts";
-import { dashboardsDir } from "../server/dashboard.registry.ts";
+import { commandOf, KILLERS, segments } from "./policy.bash.segments.ts";
+import { pgrepLookup, protectedPids, psLookup, type PgrepLookup, type PsLookup } from "./policy.kill.pids.ts";
 
-/** `ps` lookups are bounded so a hung `ps` can't stall the hook; a timeout fails safe. */
-export const KILL_PS_TIMEOUT_MS = 300;
 /** Process names a pattern kill must not target: they match the host, managers, dashboards and MCP servers. */
 const RUNTIME_NAMES = ["node", "bun", "bunx"];
-/** Words that pass the command position on; a kill word anywhere after one is the command (`sudo -u x kill`, `xargs -n 1 kill`). */
-const PREFIXES = new Set([
-  "sudo", "doas", "env", "nohup", "command", "exec", "builtin", "xargs", "nice", "ionice", "stdbuf", "chrt", "taskset", "time", "timeout",
-  "setsid", "then", "do", "else", "!", "{",
-]);
-const KILLERS = ["kill", "pkill", "killall"];
 /** Commands that pick processes by name: `pkill`/`killall`, and `pgrep` as a kill feeder. */
 const MATCHERS = ["pkill", "killall", "pgrep"];
 /** Signal names (`-term`, `-sigusr1`), lowercased like the command. */
@@ -26,72 +17,8 @@ const SAFE_FLAGS_RE = /^-[xnoilaceq]+$/;
 const REGEX_META_RE = /[.*+?^$|()[\]{}\\]/;
 /** A `kill` pid: digits, an optional `+`, surrounding blanks allowed (a quoted `" 123 "`). */
 const PID_RE = /^\s*\+?\d+\s*$/;
-const baseName = (w: string) => w.slice(w.lastIndexOf("/") + 1);
-const SEPARATORS = new Set([";", "&", "|", "(", ")", "<", ">", "`", "\n"]);
-const ASSIGN_RE = /^[a-z_]\w*=/;
 /** `claude`, `claude-manager`, the native installer's `.../claude/versions/<v>`, or a script of the npm package. */
 const CLAUDE_CMD_RE = /^(?:\S*\/)?claude(?:-manager)?(?:\s|$)|\/claude\/versions\/|@anthropic-ai\/claude-code|claude-manager/;
-
-/** Shell-ish split of `cmd` into command segments of words; quotes group words, a quoted word with spaces is re-read as a command (`sh -c '...'`). */
-export function segments(cmd: string): string[][] {
-  const out: string[][] = [];
-  let seg: string[] = [];
-  let word = "";
-  let quote: string | null = null;
-  let inWord = false;
-  const endWord = () => {
-    if (inWord) {
-      seg.push(word);
-      if (/\s/.test(word)) out.push(...segments(word));
-    }
-    word = "";
-    inWord = false;
-  };
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i]!;
-    if (quote) {
-      if (c === quote) quote = null;
-      else word += c;
-    } else if (c === "'" || c === '"') {
-      quote = c;
-      inWord = true;
-    } else if (c === "\\" && i + 1 < cmd.length) {
-      word += cmd[++i];
-      inWord = true;
-    } else if (SEPARATORS.has(c) || /\s/.test(c)) {
-      endWord();
-      if (SEPARATORS.has(c) && seg.length) (out.push(seg), (seg = []));
-    } else {
-      word += c;
-      inWord = true;
-    }
-  }
-  endWord();
-  if (seg.length) out.push(seg);
-  return out;
-}
-
-type Call = { base: string; args: string[]; fed: boolean };
-
-/**
- * The program name and its arguments, after env assignments and launcher words; null for an empty segment. Behind a
- * launcher word any later kill word is the command, since launcher flags may take a value (`nice -n 5 kill`, `xargs -I {}
- * kill {}`); `fed` = an `xargs` hands it its arguments. A non-kill command behind a launcher may be misread; harmless here.
- */
-function commandOf(ws: string[]): Call | null {
-  const lead = ws.findIndex((w) => !ASSIGN_RE.test(w));
-  if (lead >= 0 && PREFIXES.has(baseName(ws[lead]!))) {
-    const k = ws.findIndex((w, j) => j > lead && (KILLERS.includes(baseName(w)) || baseName(w) === "pgrep"));
-    if (k >= 0) return { base: baseName(ws[k]!), args: ws.slice(k + 1), fed: ws.slice(lead, k).some((w) => baseName(w) === "xargs") };
-  }
-  for (let i = 0; i < ws.length; i++) {
-    const w = ws[i]!;
-    const base = baseName(w);
-    if (ASSIGN_RE.test(w) || w.startsWith("-") || PREFIXES.has(base) || (/^\d/.test(w) && ws[i - 1] === "timeout")) continue;
-    return { base, args: ws.slice(i + 1), fed: false };
-  }
-  return null;
-}
 
 const namesClaudeOrRuntime = (args: string[]) => args.some((a) => a.includes("claude") || RUNTIME_NAMES.includes(a));
 
@@ -133,54 +60,6 @@ function killPids(args: string[]): number[] | "all" | "unknown" {
   }
   return pids;
 }
-
-const readOr = <T>(read: () => T, fallback: T): T => {
-  try {
-    return read();
-  } catch {
-    return fallback; // missing or broken state: the `ps` check below still sees Claude processes
-  }
-};
-
-/** Host pid, manager record pids and dashboard registry pids; never throws. */
-export function protectedPids(): Set<number> {
-  const out = new Set<number>();
-  out.add(Number(readOr(() => readFileSync(hostPidPath(), "utf8").trim(), "")));
-  const managers = readOr(() => (JSON.parse(readFileSync(hostStatePath(), "utf8")) as { managers?: { pid?: unknown }[] }).managers ?? [], []);
-  for (const m of Array.isArray(managers) ? managers : []) if (typeof m?.pid === "number") out.add(m.pid);
-  for (const name of readOr(() => readdirSync(dashboardsDir()), [] as string[])) if (/^\d+\.json$/.test(name)) out.add(Number.parseInt(name, 10));
-  return out;
-}
-
-/** Commands of `pids` (pid -> command line), or null when `ps` failed or timed out. */
-export type PsLookup = (pids: number[]) => Map<number, string> | null;
-
-export const psLookup: PsLookup = (pids) => {
-  const r = readOr(
-    () => Bun.spawnSync(["ps", "-o", "pid=,command=", "-p", pids.join(",")], { stdout: "pipe", stderr: "ignore", timeout: KILL_PS_TIMEOUT_MS, env: { PATH: "/usr/bin:/bin", LC_ALL: "C" } }),
-    null,
-  );
-  // `ps -p` exits 1 when a pid is gone and still prints the others; anything else (spawn error, timeout, signal) fails safe.
-  if (!r || (r.exitCode !== 0 && r.exitCode !== 1)) return null;
-  const out = new Map<number, string>();
-  for (const line of r.stdout.toString().split("\n")) {
-    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
-    if (m) out.set(Number(m[1]), m[2]!);
-  }
-  return out;
-};
-
-/** Pids whose process name matches `pattern` (case-insensitive), or null when `pgrep` failed or timed out. */
-export type PgrepLookup = (pattern: string) => number[] | null;
-
-export const pgrepLookup: PgrepLookup = (pattern) => {
-  const r = readOr(
-    () => Bun.spawnSync(["pgrep", "-i", "--", pattern], { stdout: "pipe", stderr: "ignore", timeout: KILL_PS_TIMEOUT_MS, env: { PATH: "/usr/bin:/bin", LC_ALL: "C" } }),
-    null,
-  );
-  if (!r || (r.exitCode !== 0 && r.exitCode !== 1)) return null; // 1 = no match; anything else fails safe
-  return r.stdout.toString().split("\n").filter((l) => /^\d+$/.test(l.trim())).map(Number);
-};
 
 /**
  * True when `cmd` (commit messages stripped, lowercased, quotes kept) stops Claude Code or claude-manager:

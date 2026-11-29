@@ -40,13 +40,15 @@ async function listItems(db: Database, at: Date): Promise<Response> {
 }
 
 /** The module, with the host caller and clock injectable for tests. */
+const isWrite = (method: string, p: string) => method === "POST" && clean(p) === SUGGESTIONS_FILE_PATH;
+
 export function makePolicySuggestModule(call: HostCaller, now: () => Date = () => new Date()): ApiModule {
   return {
     matches: (p) => clean(p) === SUGGESTIONS_PATH || clean(p) === SUGGESTIONS_FILE_PATH,
-    isWrite: (method, p) => method === "POST" && clean(p) === SUGGESTIONS_FILE_PATH,
+    isWrite,
     read: (db, url) => (clean(url.pathname) === SUGGESTIONS_PATH ? listItems(db, now()) : undefined),
-    async write(req, db, _pathname, session, port) {
-      const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
+    async write(req, db, pathname, session, port) {
+      const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
       if (!checked.ok) return checked.res;
       const b = checked.body as { row?: unknown; cap?: unknown; decision?: unknown } | null;
       if (!b || typeof b !== "object" || typeof b.row !== "string" || !b.row) return fail(HTTP.badRequest, "row: expected a role name");

@@ -1,6 +1,7 @@
 import { chmodSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { probeVersion } from "../install/live.binary.ts";
 import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO, SUMS_ASSET } from "./update.config.ts";
 
 const BIN = "claude-manager";
@@ -66,7 +67,7 @@ function expectedSha(sums: string, asset: string, url: string): string {
   throw new CliError(`${asset} is not listed in ${url}`);
 }
 
-/** Downloads `asset` of release `tag`, verifies its sha256 and atomically replaces `target`. */
+/** Downloads `asset` of release `tag`, verifies its sha256, checks `--version` prints `tag`, then atomically replaces `target`. */
 export async function installRelease(tag: string, target: string, asset: string, src: ReleaseSource = defaultSource()): Promise<void> {
   const base = `${src.download}/${src.repo}/releases/download/${tag}`;
   const sumsUrl = `${base}/${SUMS_ASSET}`;
@@ -80,9 +81,12 @@ export async function installRelease(tag: string, target: string, asset: string,
   try {
     await Bun.write(tmp, bytes);
     chmodSync(tmp, EXEC_MODE);
+    // Run it before it replaces anything: a release that can't start (wrong arch, broken build) must leave the old binary.
+    const version = await probeVersion(tmp);
+    if (compareVersions(version, tag) !== 0) throw new Error(`${asset} reports version ${version}, not ${tag}`);
     renameSync(tmp, target);
   } catch (err) {
     rmSync(tmp, { force: true });
-    throw new CliError(`could not replace ${target}: ${(err as Error).message}`);
+    throw new CliError(`could not replace ${target}: ${(err as Error).message}; the old binary was kept`);
   }
 }

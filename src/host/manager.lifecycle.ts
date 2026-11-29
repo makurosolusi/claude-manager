@@ -5,7 +5,7 @@ import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
 import { reapOrphans } from "./crash.recovery.ts";
 import { writeOwned } from "./host.owned.ts";
-import { flushState, hostLog, loadState, saveStateDebounced } from "./host.state.ts";
+import { flushState, hostLog, loadBootState, saveStateDebounced } from "./host.state.ts";
 import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import { WriterLocks } from "./host.writer.ts";
 import { bridgePermission } from "./manager.permission.ts";
@@ -61,7 +61,7 @@ export abstract class RegistryCore {
   constructor(protected readonly d: RegistryDeps) {
     this.now = d.now ?? (() => new Date());
     this.log = d.log ?? hostLog;
-    this.state = d.state ?? loadState();
+    this.state = d.state ?? loadBootState();
     this.bootOrphans = reapOrphans(this.state.managers, { log: this.log, waitMs: d.orphanWaitMs });
     for (const m of this.state.managers) {
       this.bootStatus.set(m.id, m.status ?? "suspended");

@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, claudeStateFile } from "../app.paths.ts";
 import { readJson, sha256 } from "../storage/json.file.ts";
@@ -77,16 +78,37 @@ export interface Pricing {
 
 export const pricingPath = () => join(appDir(), "pricing.json");
 
+/** Object keys sorted at every level, so the version hash ignores key order (Claude Code may rewrite its cache reordered). */
+const sortedKeys = (_k: string, v: unknown) =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v;
+
+/** Stable 12-hex version of a pricing table: equal rates give an equal version whatever the key order. */
+export const pricingVersion = (table: PricingTable) => sha256(JSON.stringify(table, sortedKeys)).slice(0, 12);
+
+// The sync tick calls loadPricing every 5 s and ~/.claude.json can be large: a source is re-read only when its
+// mtime or size moved. Keyed by path, so a test's temp HOME never sees another's cache.
+const sources = new Map<string, { stamp: string; value: unknown }>();
+
+async function readCached<T>(path: string, read: (p: string) => Promise<T | undefined>): Promise<T | undefined> {
+  const st = statSync(path, { throwIfNoEntry: false });
+  const stamp = st ? `${st.mtimeMs}:${st.size}` : "absent";
+  const hit = sources.get(path);
+  if (hit?.stamp === stamp) return hit.value as T | undefined;
+  const value = st ? await read(path) : undefined;
+  sources.set(path, { stamp, value });
+  return value;
+}
+
 /** Resolution order (last wins per model): built-in defaults → Claude Code's local cache → ~/.claude-manager/pricing.json. */
 export async function loadPricing(): Promise<Pricing> {
   // Claude Code rewrites this file constantly; a torn/invalid read just means "use the other sources".
-  const state = await readJson<{ additionalModelCostsCache?: PricingTable }>(claudeStateFile()).catch(() => undefined);
+  const state = await readCached(claudeStateFile(), (p) => readJson<{ additionalModelCostsCache?: PricingTable }>(p).catch(() => undefined));
   const table = {
     ...DEFAULT_PRICING,
     ...state?.additionalModelCostsCache,
-    ...(await readJson<PricingTable>(pricingPath())),
+    ...(await readCached(pricingPath(), (p) => readJson<PricingTable>(p))),
   };
-  return { table, version: sha256(JSON.stringify(table)).slice(0, 12) };
+  return { table, version: pricingVersion(table) };
 }
 
 /** Exact id, else without the date / [1m] suffix. No fuzzy match: an unknown model is reported, not mispriced. */

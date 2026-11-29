@@ -2,7 +2,7 @@ import type { Socket } from "bun";
 import { MANAGERS_RANGES } from "../config/config.managers.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
-import { lineReader, socketWriter } from "./host.socket.ts";
+import { lineReader, socketWriter } from "./host.socket.io.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
 
 export const HOST_CALL_TIMEOUT_MS = 5000;

@@ -61,10 +61,24 @@ export async function budgetTick(db: Database, readOnly: boolean, now = new Date
     const { settings } = smartSettings(await d.loadConfig(), now);
     const ids = [...new Set([...d.managerIds(), ...Object.keys(settings.budget.perManager)])];
     const state = hostBudgetState(budgetStateOf(db, settings, now, ids), settings);
+    // `at` moves every tick; the rest only when spend, limits or managers do.
+    const key = JSON.stringify({ ...state, at: undefined });
+    const last = lastPush.get(d.call);
+    if (last?.key === key && now.getTime() - last.at < BUDGET_REPUSH_MS) return null;
+    lastPush.delete(d.call); // a failed push is retried next tick
     await d.call({ verb: "budget.state", args: { state } });
+    lastPush.set(d.call, { key, at: now.getTime() });
     return null;
   } catch (err) {
     if (err instanceof HostDownError) return null;
     return `budget: ${(err as Error).message}`;
   }
 }
+
+/**
+ * An unchanged state is re-pushed at most this often: it refreshes `at`, which the host drops once it predates today, and
+ * heals a host whose copy another pusher (CLI, override) replaced.
+ */
+export const BUDGET_REPUSH_MS = 60_000;
+/** Last state pushed through each `call` (keyed by it, so injected test callers never share it). */
+const lastPush = new WeakMap<BudgetTickDeps["call"], { key: string; at: number }>();

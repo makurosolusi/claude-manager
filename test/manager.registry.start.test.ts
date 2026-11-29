@@ -1,0 +1,167 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import { vaultDir } from "../src/host/vault.ts";
+import { readOwned } from "../src/host/host.owned.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import type { ExitInfo } from "../src/host/manager.registry.ts";
+import { MIN, one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+afterEach(async () => {
+  await Promise.all(regs.splice(0).map((r) => r.stopAll()));
+});
+const home = useTempHome();
+const project = (name = "proj") => projectIn(home.home, name);
+
+describe("start and send", () => {
+  test("one child carries several turns; the record is pinned and host-owned", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project(), prompt: "the codeword is PELICAN" });
+    expect(m.pinned).toBe(true);
+    expect(s.cmds[0]).toContain("--session-id");
+    expect(s.cmds[0]).toContain(m.id);
+    expect(Object.keys(readOwned())).toEqual([m.id]);
+    await s.turnEnd();
+    await s.reg.send(m.id, "what is the codeword?", "u-2");
+    await s.turnEnd("u-2");
+    expect(s.cmds).toHaveLength(1);
+    expect(s.evs().some((e) => e.type === "message" && e.text === "PELICAN")).toBe(true);
+    expect(one(s.reg, m.id).status).toBe("waiting");
+    expect(s.reg.status(m.id).workers).toEqual([]); // no Agent call, no workers
+    const statuses = s.events.flatMap((e) => (e.type === "status" ? [e.status] : []));
+    expect(statuses).toContain("working");
+  });
+
+  test("the transcript path is recorded once Claude Code has written the session", async () => {
+    const found = join(home.home, "session.jsonl"); // test-only
+    const s = setup({ find: () => found });
+    const m = await s.reg.start({ cwd: project(), prompt: "hi" });
+    await s.turnEnd();
+    expect(one(s.reg, m.id).transcriptPath).toBe(found);
+  });
+
+  test("a transcript that is not on disk yet leaves the path null", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project(), prompt: "hi" });
+    await s.turnEnd();
+    expect(one(s.reg, m.id).transcriptPath).toBeNull();
+  });
+
+  test("a relative or missing cwd is a 400", async () => {
+    const s = setup();
+    await expect(s.reg.start({ cwd: "relative/dir" })).rejects.toThrow("absolute path");
+    await expect(s.reg.start({ cwd: join(home.home, "nope") })).rejects.toThrow("existing directory");
+  });
+
+  test("the cap is a 409 naming the oldest idle manager", async () => {
+    const s = setup({ settings: { hostMaxManagers: 2 } });
+    const a = await s.reg.start({ cwd: project("a") });
+    s.clock.t += MIN;
+    await s.reg.start({ cwd: project("b") });
+    const err = await s.reg.start({ cwd: project("c") }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect((err as CliError).reason).toBe("conflict");
+    expect((err as CliError).message).toBe(`manager cap reached (2). Stop or suspend one: ${a.id}`);
+  });
+
+  test("a pinned project continues; separate starts an unpinned one; pin moves", async () => {
+    const s = setup();
+    const cwd = project();
+    const a = await s.reg.start({ cwd });
+    expect((await s.reg.start({ cwd })).id).toBe(a.id);
+    expect(s.cmds).toHaveLength(1);
+    const b = await s.reg.start({ cwd, separate: true });
+    expect(b.id).not.toBe(a.id);
+    expect(b.pinned).toBe(false);
+    s.reg.pin(b.id, true);
+    expect(one(s.reg, a.id).pinned).toBe(false);
+    expect(one(s.reg, b.id).pinned).toBe(true);
+    expect((await s.reg.start({ cwd })).id).toBe(b.id);
+  });
+});
+
+describe("stop and resume", () => {
+  test("stop suspends; the next send restores first, then resumes", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project(), prompt: "hi" });
+    await s.turnEnd();
+    const stopped = await s.reg.stop(m.id);
+    expect(stopped.status).toBe("suspended");
+    expect(stopped.exit?.reason).toBe("owner");
+    expect(stopped.pid).toBeNull();
+    await s.reg.send(m.id, "back", "u-3");
+    await s.turnEnd("u-3");
+    expect(s.order).toEqual(["spawn", `restore ${m.id}`, "spawn"]);
+    expect(s.cmds[1]).toContain("--resume");
+    expect(s.cmds[1]).toContain(m.id);
+  });
+
+  test("resume restores and spawns without a turn; a live manager is left alone", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project() });
+    await s.reg.resume(m.id);
+    expect(s.order).toEqual(["spawn"]);
+    await s.reg.stop(m.id);
+    expect(one(s.reg, m.id).pid).toBeNull();
+    expect((await s.reg.resume(m.id)).pid).toBeNumber();
+    expect(s.order).toEqual(["spawn", `restore ${m.id}`, "spawn"]);
+  });
+
+  test("the exit hook sees the turn, open calls and the ring; recordExit updates the record and emits status", async () => {
+    const s = setup({ fixture: "crash" });
+    const infos: ExitInfo[] = [];
+    s.reg.onChildExit((_m, _exit, info) => infos.push(info));
+    const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });
+    await s.until(() => infos[0], "exit hook");
+    expect(infos[0]).toMatchObject({ turnOpen: true, pendingApprovals: 0 });
+    expect(infos[0]!.ring.snapshot().some((e) => e.type === "meta")).toBe(true);
+    const exit = { code: 1, signal: null, at: new Date(T0).toISOString(), reason: "crash-loop" as const };
+    expect(s.reg.recordExit(m.id, { exit, restarts: ["x"], status: "exited" })).toMatchObject({ exit, restarts: ["x"], status: "exited" });
+    expect(s.events.at(-1)).toMatchObject({ type: "status", managerId: m.id, status: "exited" });
+  });
+
+  test("forget removes the record, its pin and its owned.json entry", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project() });
+    await s.reg.forget(m.id);
+    expect(s.reg.list()).toEqual([]);
+    expect(readOwned()).toEqual({});
+    expect(() => s.reg.status(m.id)).toThrow("not found");
+  });
+
+  test("forget prunes the manager's vault copy", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project() });
+    mkdirSync(vaultDir(), { recursive: true });
+    for (const name of [`${m.id}.jsonl`, `${m.id}.meta.json`]) writeFileSync(join(vaultDir(), name), "{}\n");
+    await s.reg.forget(m.id);
+    expect(readdirSync(vaultDir())).toEqual([]);
+  });
+
+  test("forget stops the child first: a failed stop keeps the record; a failed file step is logged, not thrown", async () => {
+    const s = setup();
+    const m = await s.reg.start({ cwd: project() });
+    const reg = s.reg as unknown as { stopLocked: () => Promise<void>; syncOwned: () => void }; // test-only: protected steps
+    const stopLocked = reg.stopLocked;
+    reg.stopLocked = async () => { throw new Error("child would not stop"); };
+    await expect(s.reg.forget(m.id)).rejects.toThrow("child would not stop");
+    expect(one(s.reg, m.id)).toBeDefined(); // still tracked, so its child is not orphaned
+    reg.stopLocked = stopLocked;
+    reg.syncOwned = () => { throw new Error("disk full"); };
+    await s.reg.forget(m.id);
+    expect(s.reg.list()).toEqual([]);
+    expect(await s.allExited()).toBe(true);
+  });
+
+  test("records from a previous run load as suspended, keeping their old status for recovery", () => {
+    // saved before v0.6.1: no brainKey, which boot fills in from projectKey
+    const rec = { id: "old-1", cwd: "/x", projectKey: "-x", agent: "manager", mode: "chat", pinned: true, transcriptPath: null,
+      createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: 999, exit: null, restarts: [], status: "working" } as unknown as ManagerRecord;
+    const s = setup({ state: { version: 1, managers: [rec], pins: { "-x": "old-1", "-gone": "missing" } } });
+    expect(one(s.reg, "old-1")).toMatchObject({ status: "suspended", pid: null, pinned: true, brainKey: "-x" });
+    expect(s.reg.bootStatus.get("old-1")).toBe("working");
+    expect(readOwned()).toEqual({ "old-1": process.pid });
+  });
+});

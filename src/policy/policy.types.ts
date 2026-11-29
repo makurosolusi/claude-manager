@@ -125,6 +125,8 @@ export interface PolicySnapshot {
   ownerOnly: string[];
   /** Managed agent file path (absolute) → sha256 hex of its content. */
   owned: Record<string, string>;
+  /** Owned path → its fileStatKey when compiled, recorded only while the content still matched `owned`; missing = hash every file. */
+  ownedStat?: Record<string, string>;
   projectDir?: string;
   /** Copied from `PolicyConfig.escalate`; `parseSnapshot` reads a missing field as false. */
   escalate: boolean;
@@ -159,6 +161,8 @@ export interface PolicyFs {
   readText(path: string): string | null;
   /** Entry names in a directory; null when it doesn't exist. */
   listDir(path: string): string[] | null;
+  /** `size:mtime:ctime:ino` of the file (policy.eval.paths.ts fileStatKey); null when missing. Optional: without it the shadow check hashes. */
+  statKey?(path: string): string | null;
 }
 
 /** Process env values `decide` may consult; passed in so `decide` stays pure. */

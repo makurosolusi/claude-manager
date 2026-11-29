@@ -45,12 +45,13 @@ async function findOrphanVersions(cache: string): Promise<string[]> {
   return found;
 }
 
-/** One scan: walks every fixed root in turn (gentle on the disk) under a shared 60 s budget. */
-async function scan(): Promise<Scan> {
+/** One scan: walks every fixed root in turn (gentle on the disk) under a shared 60 s budget; `signal` ends it early. */
+async function scan(signal?: AbortSignal): Promise<Scan> {
   const deadline = performance.now() + DEFAULT_WALK_CAPS.maxMs;
   const reasons: string[] = [];
   const walk = async (path: string): Promise<WalkResult> => {
-    const r = await walkSize(path, { ...DEFAULT_WALK_CAPS, maxMs: Math.max(1, deadline - performance.now()) });
+    signal?.throwIfAborted(); // between walks; walkSize itself checks the signal per entry
+    const r = await walkSize(path, { ...DEFAULT_WALK_CAPS, maxMs: Math.max(1, deadline - performance.now()) }, signal);
     if (r.reason) reasons.push(`${displayPath(path)}: ${r.reason}`);
     return r;
   };
@@ -125,8 +126,10 @@ let loaded = false;
 let running: Promise<void> | null = null;
 let generation = 0;
 let rescan = false;
-let scanner = scan;
+let scanner: (signal: AbortSignal) => Promise<Scan> = scan;
 let watchdogMs = DEFAULT_WALK_CAPS.maxMs + WATCHDOG_MARGIN_MS;
+/** A scan the watchdog gave up on, until it has really ended; the next scan waits for it, so two walks never overlap. */
+let abandoned: Promise<unknown> | null = null;
 
 /** Last scan from disk; null when absent or unreadable (the job then rescans). */
 function loadFromDisk(): UsageView | null {
@@ -152,24 +155,41 @@ async function persist(v: UsageView): Promise<void> {
   }
 }
 
-/** Rejects after `ms`, so a hung syscall can't hold `running` forever; `clear` stops the timer. */
-function watchdog(ms: number): { timeout: Promise<never>; clear: () => void } {
+/** Rejects after `ms` and aborts `ctrl`, so a hung syscall can't hold `running` forever and the walk stops; `clear` stops the timer. */
+function watchdog(ms: number, ctrl: AbortController): { timeout: Promise<never>; clear: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`gave up after ${ms} ms`)), ms); });
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(`gave up after ${ms} ms`);
+      ctrl.abort(err);
+      reject(err);
+    }, ms);
+  });
   return { timeout, clear: () => clearTimeout(timer) };
 }
 
 function begin(): void {
   const gen = generation;
   const started = Date.now();
-  const dog = watchdog(watchdogMs);
+  const ctrl = new AbortController();
+  const dog = watchdog(watchdogMs, ctrl);
+  // Waits for an abandoned walk first (the watchdog covers that wait too): a hung disk fails scans, never stacks them.
+  const work = (abandoned ?? Promise.resolve()).then(() => scanner(ctrl.signal));
   running = (async () => {
     let next: UsageView;
     try {
-      const s = await Promise.race([scanner(), dog.timeout]);
+      const s = await Promise.race([work, dog.timeout]);
       next = { status: "idle", scannedAt: new Date().toISOString(), tookMs: Date.now() - started, rows: s.rows, projects: s.projects, totalBytes: s.rows.reduce((n, r) => n + r.bytes, 0), error: null, partialReason: s.partialReason };
     } catch (e) {
       next = { ...(cache ?? emptyView("error")), status: "error", error: maskHome(`usage scan failed: ${(e as Error).message}`) };
+      if (ctrl.signal.aborted) {
+        // Its outcome was already reported above; this only marks when the walk has really stopped.
+        const ended: Promise<unknown> = work.then(
+          () => { if (abandoned === ended) abandoned = null; },
+          () => { if (abandoned === ended) abandoned = null; },
+        );
+        abandoned = ended;
+      }
     } finally {
       dog.clear();
     }
@@ -197,8 +217,8 @@ export const usageJob = {
     return usageJob.view();
   },
   /** Forgets all state; tests may swap the scan and the watchdog limit. */
-  reset(o: { scan?: () => Promise<Scan>; watchdogMs?: number } = {}): void {
-    generation++; cache = null; loaded = false; running = null; rescan = false;
+  reset(o: { scan?: (signal: AbortSignal) => Promise<Scan>; watchdogMs?: number } = {}): void {
+    generation++; cache = null; loaded = false; running = null; rescan = false; abandoned = null;
     scanner = o.scan ?? scan;
     watchdogMs = o.watchdogMs ?? DEFAULT_WALK_CAPS.maxMs + WATCHDOG_MARGIN_MS;
   },

@@ -125,7 +125,7 @@ describe("policy command", () => {
   test("apply --no-escalate starts with escalation off; escalate needs a policy and on|off", async () => {
     await installUser();
     expect(await fail("escalate", "off")).toContain("policy apply balanced");
-    expect(await fail("escalate", "maybe")).toContain("usage");
+    expect(await fail("escalate", "maybe")).toContain("policy escalate: expected on or off.\n\nUsage: claude-manager policy");
     await run("apply", "balanced", "--yes", "--no-escalate");
     expect(snapshot().escalate).toBe(false);
     expect(JSON.parse((await run("show", "--json")).out).policy.escalate).toBe(false);
@@ -159,13 +159,14 @@ describe("policy command", () => {
   });
 
   test("bad subcommand and bad arguments are usage errors", async () => {
-    expect(await fail("frobnicate")).toContain("unknown policy subcommand");
-    expect(await fail()).toContain("Usage: claude-manager policy");
+    expect(await fail("frobnicate")).toContain('policy: unknown subcommand "frobnicate".\n\nUsage: claude-manager policy');
+    expect(await fail()).toContain("policy: missing subcommand.\n\nUsage: claude-manager policy");
     // Push Allow keeps the recursive-rm ask rules, so the usage text must not promise it (minor 4).
     expect(policyCommand.usage).toContain("recursive rm still asks");
     expect(policyCommand.usage).not.toMatch(/runs rm/);
-    expect(await fail("apply", "loud", "--yes")).toContain("usage: claude-manager policy apply");
-    expect(await fail("set", "coder")).toContain("usage: claude-manager policy set");
+    expect(await fail("apply", "loud", "--yes")).toContain('policy apply: unknown preset "loud": use ');
+    expect(await fail("apply", "--yes")).toContain("policy apply: missing preset");
+    expect(await fail("set", "coder")).toContain("policy set: expected <row> <capability> <allow|ask|deny|default>.\n\nUsage: claude-manager policy");
   });
 
   test("without an install, apply tells the user to install", async () => {

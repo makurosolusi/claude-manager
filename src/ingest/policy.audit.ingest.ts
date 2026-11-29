@@ -148,6 +148,20 @@ async function ingestNow(db: Database, opts: PolicyAuditOptions): Promise<Policy
     take(await ingestFile(db, old, cutoff));
   }
 
-  res.pruned = db.query(SQL.byAge).run({ cutoff }).changes + db.query(SQL.byCap).run({ max: opts.maxRows ?? POLICY_AUDIT_MAX_ROWS }).changes;
+  res.pruned = db.query(SQL.byAge).run({ cutoff }).changes + pruneByCap(db, opts.maxRows ?? POLICY_AUDIT_MAX_ROWS, res.added > 0);
   return res;
+}
+
+/** Last full cap check per connection; rows only grow by inserts, so between inserts the cap needs no re-check. */
+const capChecked = new WeakMap<Database, number>();
+
+/**
+ * The cap delete sorts the whole table, so it runs only when the count is over `max`; the count itself only after this
+ * call added rows, or on the first call of a connection (a lowered cap, rows another process added).
+ */
+function pruneByCap(db: Database, max: number, added: boolean): number {
+  if (!added && capChecked.get(db) === max) return 0;
+  capChecked.set(db, max);
+  const n = db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM policy_decisions").get()!.n;
+  return n > max ? db.query(SQL.byCap).run({ max }).changes : 0;
 }

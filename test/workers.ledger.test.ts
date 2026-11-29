@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import { termLedgerPath } from "../src/host/term.paths.ts";
 import { STOP_NOT_CONFIRMED, STOPPING_TIMEOUT_MS, workersHandlers } from "../src/host/workers.control.ts";
-import { TerminalWorkers, type LedgerLine } from "../src/host/workers.ledger.ts";
+import { subagentTranscripts, TerminalWorkers, TRANSCRIPT_EAGER_MS, TRANSCRIPT_RETRY_MS, type LedgerLine } from "../src/host/workers.ledger.ts";
+import { WORKERS_KEEP_FINISHED } from "../src/host/workers.registry.ts";
 import { workersUnsafePath, type WorkersFile } from "../src/host/workers.unsafe.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -157,7 +158,36 @@ describe("TerminalWorkers", () => {
     expect(delays).toEqual([STOPPING_TIMEOUT_MS, STOPPING_TIMEOUT_MS]);
   });
 
+  test(`keeps the newest ${WORKERS_KEEP_FINISHED} ended workers; running and paused ones are never dropped`, () => {
+    const s = setup();
+    s.add(start("live"), start("held"));
+    s.w.markControlled("held", "stopping", "owner", "paused");
+    s.add(stop("held"));
+    for (let i = 0; i < WORKERS_KEEP_FINISHED + 5; i++) s.add(start(`d${i}`), stop(`d${i}`));
+    const ids = s.w.list().map((w) => w.agentId);
+    expect(ids).toHaveLength(WORKERS_KEEP_FINISHED + 2);
+    expect(ids.slice(0, 3)).toEqual(["live", "held", "d5"]);
+    expect(ids.at(-1)).toBe(`d${WORKERS_KEEP_FINISHED + 4}`);
+  });
+
   test("rejects a manager id that is not a plain id", () => {
     expect(() => new TerminalWorkers({ managerId: "../x" })).toThrow("invalid manager id");
   });
+});
+
+test("subagentTranscripts: the main transcript lookup runs every call for 10 s after the first miss, then every 5 s", () => {
+  let t = 0;
+  let lookups = 0;
+  let main: string | null = null;
+  const of = subagentTranscripts(() => (lookups++, main), MID, () => t);
+  for (; t < TRANSCRIPT_EAGER_MS; t += 1_000) of("ag1");
+  expect(lookups).toBe(10);
+  for (; t < TRANSCRIPT_EAGER_MS + 10_000; t += 1_000) of("ag1"); // ticks at 10..19 s: 5 s after the last try (9 s), so 14 and 19
+  expect(lookups).toBe(12);
+  main = join(home.home, "proj", `${MID}.jsonl`);
+  t = 24_000;
+  expect(of("ag1")).toBeNull(); // found now; the agent file just doesn't exist
+  of("ag1");
+  expect(lookups).toBe(13); // the dir is cached once found
+  expect(TRANSCRIPT_RETRY_MS).toBe(5_000);
 });

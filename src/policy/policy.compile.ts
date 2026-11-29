@@ -7,7 +7,9 @@ import { hookGroup, sleepHooks } from "./policy.hook.ts";
 import { DEFAULT_TEST_COMMANDS, MAIN_ROW, OWNER_ONLY_TOKENS, ownerAskRules, SECRET_DENY_RULES } from "./policy.presets.ts";
 import { requirePolicy } from "./policy.service.ts";
 import { SLEEP_MAIN_ROW, sleepMainRow } from "./policy.sleep.ts";
-import type { PolicyConfig, PolicySnapshot } from "./policy.types.ts";
+import type { PolicyConfig, PolicyFs, PolicySnapshot } from "./policy.types.ts";
+import { nodePolicyFs } from "./policy.eval.paths.ts";
+import { sha256 } from "../storage/json.file.ts";
 
 const DEFAULT_MODE_KEY = "permissions.defaultMode";
 export const DENY_INSTEAD_KEY = "permissions.denyInsteadOfPrompting";
@@ -34,11 +36,32 @@ export function desiredSettings(policy: PolicyConfig, execPath?: string, devHook
   return desired;
 }
 
+/**
+ * fileStatKey of each owned file whose content still hashes to its owned sha256 (stat taken before and after the read,
+ * so a write during it is not recorded). The shadow check skips reading a file whose stat still matches (M6).
+ */
+function ownedStats(owned: Record<string, string>, fs: PolicyFs): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!fs.statKey) return out;
+  for (const [path, sha] of Object.entries(owned)) {
+    try {
+      const before = fs.statKey(path);
+      const text = before === null ? null : fs.readText(path);
+      if (text !== null && sha256(text) === sha && fs.statKey(path) === before) out[path] = before!;
+    } catch (err) {
+      // Not recorded is the safe default (the hook hashes that file); an unreadable agent file must not block a compile.
+      if (!(err instanceof Error && err.message.startsWith("policy "))) throw err;
+    }
+  }
+  return out;
+}
+
 /** The compiled snapshot (§2.6). `owned` = every managed agent file → the sha256 the installer recorded for it. */
-export function compileSnapshot(config: Config, manifest: Manifest): PolicySnapshot {
+export function compileSnapshot(config: Config, manifest: Manifest, fs: PolicyFs = nodePolicyFs): PolicySnapshot {
   const policy = requirePolicy(config);
   const owned: Record<string, string> = {};
   for (const rec of Object.values(manifest.installs)) for (const [path, file] of Object.entries(rec.files)) owned[path] = file.sha256;
+  const ownedStat = ownedStats(owned, fs);
   const matrix = matrixOf(effectivePolicy(config));
   const snapshot: PolicySnapshot = {
     version: 1,
@@ -49,6 +72,7 @@ export function compileSnapshot(config: Config, manifest: Manifest): PolicySnaps
     escalate: policy.escalate === true,
     delegate: delegateScope(policy),
   };
+  if (Object.keys(ownedStat).length) snapshot.ownedStat = ownedStat;
   if (policy.scope === "project" && policy.projectDir) snapshot.projectDir = policy.projectDir;
   // Autonomous can't hold a sleep (service 409), so the preset always has a sleep row here.
   if (policy.sleep) {

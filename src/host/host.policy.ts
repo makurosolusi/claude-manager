@@ -1,7 +1,8 @@
 import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
-import { coalesce, newRequest, staleChanges, validateRequest } from "../policy/policy.request.ts";
+import { coalesce, newRequest, validateRequest } from "../policy/policy.request.ts";
+import { staleChanges } from "../policy/policy.request.review.ts";
 import { readRequests, writeRequests } from "../policy/policy.requests.store.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import { setCell, setTemporary } from "../policy/policy.service.ts";
@@ -39,6 +40,7 @@ export interface PolicyDeps {
 
 type PolicyVerbs = Pick<HostHandlers, "policy.request" | "policy.requests.list" | "policy.answer">;
 
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const cells = (changes: PolicyChange[]) => changes.map((c) => `${c.row}.${c.capability} = ${c.decision}`).join(", ");
 const bad = (msg: string): never => {
   throw new CliError(msg);
@@ -102,7 +104,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
     if (decision !== "approve" && decision !== "deny" && decision !== "temporary") bad('decision must be "approve", "temporary" or "deny".');
     if (typeof by !== "string" || !by) bad("by must name who answered.");
     const note = typeof args.note === "string" && args.note.trim() ? args.note.trim().slice(0, NOTE_MAX) : undefined;
-    return serial(async () => {
+    const out = await serial(async () => {
       const req = readRequests().find((r) => r.id === id); // re-read: the first answer has been written by now
       if (!req) throw new CliError(`policy request ${id} not found`, 1, "not_found");
       if (req.status !== "pending") conflict(`policy request ${id} is already ${req.status}`);
@@ -132,12 +134,14 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
       });
       if (failure) log(`policy request ${id}: ${failure}`);
       d.onEvent({ type: "resolved", managerId: req.managerId ?? "", approvalId: id, decision, by, kind: "policy" });
-      if (req.managerId && !NOT_A_MANAGER.has(req.managerId)) {
-        await d.send(req.managerId, answerMessage(decision, req.changes, note, until)).catch((err: unknown) =>
-          log(`policy request ${id}: telling manager ${req.managerId} the answer failed: ${(err as Error).message}`));
-      }
-      return { status, request: done };
+      return { status, request: done, turn: answerMessage(decision, req.changes, note, until) };
     });
+    // Outside the queue and not awaited: a slow manager (spawn, writer lock) must not stall every other policy answer.
+    const managerId = out.request.managerId;
+    if (managerId && !NOT_A_MANAGER.has(managerId)) {
+      void d.send(managerId, out.turn).catch((err: unknown) => log(`policy request ${id}: telling manager ${managerId} the answer failed: ${msg(err)}`));
+    }
+    return { status: out.status, request: out.request };
   }
 
   return {

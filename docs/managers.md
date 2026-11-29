@@ -1,0 +1,106 @@
+# Managers
+
+A manager is a long-lived Claude Code session that plans and delegates to workers. A background host daemon owns these sessions, so the terminal, the dashboard and your phone are all clients of the same session. The dashboard starts the host on demand, or run `claude-manager host start|stop|status` yourself.
+
+Quick start:
+
+```bash
+claude-manager run "fix the failing tests"   # start a manager in this project and chat in the terminal
+claude-manager run --attach <id>             # reattach to a running manager
+```
+
+Or open the **Managers** page in the dashboard, start a manager (one is pinned per project), and chat there. Ctrl-C interrupts the turn, and pressing it twice detaches while the manager keeps running. Approvals and questions appear in the terminal (y/N), in the session chat and in the **Needs you** inbox; the first answer from any device wins. Managers file policy changes with the `request_policy_change` MCP tool, and you approve or deny them in the inbox. Other live sessions offer **Continue here**, which resumes when safe and forks otherwise. A private transcript vault restores a session before a resume if Claude Code removed its file, and the policy hook denies a terminal `claude --resume` into a session the host owns.
+
+## Phone access
+
+1. Run `claude-manager dashboard --host 0.0.0.0` (or set `dashboardHost`), on a trusted network or VPN.
+2. Run `claude-manager devices pair` and enter the 8-character code on the phone. It is valid 10 minutes and works once.
+3. Revoke with `claude-manager devices revoke <id>` (or `--all`). The device's live sockets close within a second.
+
+Loopback needs no pairing. If you reach the dashboard through a VPN or proxy name, add it to `allowedHosts` and `allowedOrigins`. TLS is not built in, so use your VPN or a reverse proxy.
+
+- If you put the dashboard behind a reverse proxy on the same machine, don't let the proxy rewrite the Host header to 127.0.0.1. Requests with proxy headers are never treated as loopback.
+- The manager chat always shows your own messages, read from Claude Code's transcript. `storePromptText` only controls what the analytics database keeps.
+
+## Smart routing and budgets
+
+A built-in mod, `cm-smart` (a Claude Code plugin loaded only into manager sessions the host starts), makes managers cheaper without watching them. It registers no permission hooks.
+
+- **Routing.** Explore runs on the basic tier (haiku) and general-purpose on the work tier (sonnet), unless the Agent call names a model. `smart.routing` is `auto` (default), `saver` (also refuses upgrades) or `off`.
+- **Plan guard.** Entering plan mode would otherwise switch a haiku manager to Sonnet (about $0.12 against $0.0027 for one turn). Plan turns are pinned to the manager's model (`smart.planGuard`).
+- **Model picker.** Haiku, Sonnet, Opus or the role default (the manager role's own tier, so a coder manager runs on the work tier), each with a cost hint. Chat managers switch at once. Terminal-mode managers switch within a few seconds while the mod and plan guard are active, otherwise on restart; the TUI status line keeps showing the start model. The picker wins over `/model` typed in the TUI. The default stays Opus.
+- **Budgets.** $20/day for all managers together by default, plus optional weekly (the 7 local days ending today) and per-manager limits. Only manager sessions count (ids in `host/state.json` plus ids with their own `budget.perManager` limit), including their workers and subagents. Your own interactive Claude sessions never count, unpriced requests count as $0, and the day starts at local midnight. A forgotten manager without its own limit drops out of the totals. At 80% you get a warning and saver routing. At 100% the manager pauses once it is quiet (no open turn, running workers or agents, or pending approvals), so background work is not cut. At 150% the turn is interrupted at once. **+$5 today** adds to the limit until midnight. A budget pause is never auto-resumed, and your answer to a paused manager's policy request is delivered as exactly one turn. A budget pause survives a host restart, and crash auto-resume respects it. Chat managers also get `--max-budget-usd` as a backstop; if it ends a turn, the manager stops and the next message restarts it with a fresh cap. Terminal managers get prompts dropped by the mod. Spend is a list-price estimate from transcripts.
+- **Enforcement needs the dashboard.** The dashboard pushes spend to the host about every 5 s. With it closed, the last pushed state applies only for the rest of that day; a pause from yesterday never blocks today. A terminal manager's pause may wait for the next push. Limit: `/clear` in a terminal-mode manager starts a new Claude session that claude-manager does not track, so its spend drops out of the budget.
+- **Chips.** A budget bar on Managers and in sessions, a "ran on Sonnet · $0.08" chip when a turn used another model, and a 5-hour rate-limit chip. The Budget page is `#/managers/budget`.
+- **`/cm`** inside a manager session shows spend, budget, model and routing at no token cost.
+
+```bash
+claude-manager budget                                   # today and this week against the limits
+claude-manager budget set --daily 30 --weekly 150       # global limits; --manager <id> for one manager; --off/--on
+claude-manager budget add                               # +$5 on today's limit, until midnight
+```
+
+The `smart.*`, host and dashboard settings are listed in [configuration.md](configuration.md).
+
+## Permission triage
+
+A haiku pre-screen of the manager's own permission prompts (about $0.00025 per prompt, `smart.triage.dailyCap` 200 per day). It **starts in shadow mode**: it only shows "Triage: looks safe/ask" on the card. You can switch to `auto` after 50+ decisions with 95%+ agreement with you. Auto only allows reads, project edits, tests and simple shell. It never allows owner-only actions, secrets, cells you set to `ask`, web, mcp, agents or git, and never acts while you are asleep. Everything else goes to you. It never pre-screens worker prompts or over-long or masked input, and auto mode re-checks its proof itself, so editing the config cannot switch it on. Shadow stats reset when the host restarts, and after a restart `auto` acts as shadow until 50 new answered decisions rebuild its proof (the host log notes this once a day). Triage spend is not counted in the budget (about $0.05/day at the cap).
+
+```bash
+claude-manager triage                   # mode, daily cap and shadow stats
+claude-manager triage mode auto --yes   # refused until the shadow stats qualify
+claude-manager triage mode off          # or shadow
+```
+
+## Terminal mode
+
+A manager can run as the real interactive Claude Code TUI inside the host (a PTY) instead of the chat view.
+
+```bash
+claude-manager attach <id> [--switch] [--take]   # --switch changes the mode first; --take takes the keyboard
+```
+
+- Switch from the session menu (**Switch to terminal** / **Switch to chat**) or with `attach --switch`. Pending approvals are denied and the manager restarts in the other mode.
+- `attach` puts your terminal in raw mode and follows resizes. **Ctrl-]** detaches and the manager keeps running. `attach` is owner-only for agents.
+- The dashboard shows a live terminal (xterm.js, loaded only on that view). **Take keyboard** gives one holder at a time. Each local browser tab is its own holder; a paired phone is one holder for all its tabs.
+- Paired phones can watch but not type unless `terminalInput` is `paired`. The default is `loopback` because the TUI's `!` bash mode makes typing equal to a shell. Read-only dashboards are view-only.
+- Permission prompts in the TUI are relayed to **Needs you**, and the first answer wins (Needs you, the phone or the TUI). A prompt only waiting in the TUI shows "Waiting in terminal" with **Open terminal**.
+- Terminal-mode managers start in the `default` permission mode, so prompts are not skipped.
+- Messages while busy: chat messages sent to a terminal-mode manager are held while someone holds the keyboard or a prompt is waiting, then delivered once the keyboard is released or the turn ends. A holder that has not typed for one idle window (`hostIdleSuspendMin`) no longer holds messages back. A message starting with `!` is sent as text, not as a bash command.
+- Keyboard release: the keyboard is released automatically when the holder's device disconnects, or for a local browser, when the holding tab closes.
+- Mode switch while working: switching mode while the manager is working asks first. **Switch anyway** restarts it and adds a note to check the last step.
+- `terminalInput` and proxies: on a loopback bind behind a local proxy (for example `tailscale serve` or `ssh -L`), every request counts as loopback, so `terminalInput: "loopback"` does not stop a proxied phone from typing. Bind to a LAN or VPN address and pair devices if you want the setting to apply.
+- Limits: the PTY write path works around a Bun 1.4.2 drain issue, and a crash shows one-tap Resume (no automatic resume).
+
+## Project brain
+
+Each project has a small memory at `~/.claude-manager/brain/<key>/brain.md`, so a lost or compacted session does not lose the plan. It has eight sections: goal, current state, decisions, roadmap, open tasks, conventions, don'ts and risks.
+
+- New and resumed managers get a summary of up to 6,000 characters, through the SessionStart hook or prepended to the first turn.
+- A cheap haiku pass (at most $0.05 per run) updates it after a turn that changed something (rate-limited), at 80% context, on compaction, at exit and at session end. A manager's own `BRAIN-UPDATE` block applies without a model call.
+- Pinned items cannot be changed by models, and models can only add decisions. Every change goes into history with Undo, and secret-looking text is rejected.
+- `brainMirrorToAutoMemory` optionally mirrors the brain into Claude Code's auto memory. It honours `storePromptText: false`.
+- The dashboard has a Brain page, a Brain tab in the session rail, **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
+- `claude-manager install` also installs the SessionStart, PreCompact, Stop and SessionEnd hooks. `uninstall` restores settings byte for byte when they are unchanged since install.
+
+## Automatic resume
+
+After a mid-turn crash, a pinned manager resumes on its own after 10 s, then 60 s, then 5 min. The 4th crash in the window is a crash loop and stops it. It never resumes during an unsafe git or owner-only step. The health strip shows a countdown and **Resume now**.
+
+## Controlling workers
+
+The manager can stop and message its workers (`TaskStop`, `SendMessage` and the `list_workers` tool). Pause means stop and note it, resume means SendMessage, and it never stops a worker that is running git. Workers can never stop, pause or message other agents or the manager (policy floor `worker:agent-control`, not overridable).
+
+```bash
+claude-manager workers [<manager>] [--json]                  # list workers
+claude-manager workers stop|pause|resume <manager> <task> [--force]
+claude-manager workers stop <manager> --all --yes
+```
+
+The Workers rail in the dashboard has the same actions: Pause, Resume, Stop, Force stop and Stop all (both confirm). The API is `/api/managers/:id/workers*`. Every action is audited. Claude Code has no real pause, so a pause is a stop that keeps the transcript, and resume continues it. A manager cannot stop a worker in the middle of a git or owner-only command (`worker:unsafe-stop`).
+
+Terminal-mode managers use the same controls. Subagent start and stop hooks keep a ledger, and stop and pause use a "drain": the stopped worker's next tool call is denied with "end now with a short report". Terminal-mode worker stops use the same timeout and retry as chat mode.
+
+In chat mode (verified against Claude Code 2.1.332), a stop is confirmed by the worker's own task event, not by the acknowledgement, which is always "success". A worker revived with SendMessage reopens. Resume continues the same worker with SendMessage when it is still in the same process, otherwise it starts a new one with the transcript (SendMessage across a restart is not used). Stopped workers survive host restarts.
+
+Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; QR pairing and Take over are not available.

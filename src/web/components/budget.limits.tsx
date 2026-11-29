@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { SmartSettings } from "../../config/config.smart.ts";
-import { FIELD_ROW, Panel } from "@/components/budget.panel.tsx";
+import { CHECK_BOX, CHECK_ROW, Panel } from "@/components/budget.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { draftOf, limitsPatch, type LimitsDraft } from "@/lib/budget.model.ts";
@@ -36,8 +36,8 @@ export function BudgetLimits({ budget, managers, readOnly, busy, onSave }: Props
   };
   return (
     <Panel title="Limits" hint="Spend is counted per local day; the weekly window is the last 7 days. At 80% the budget warns, at 100% a manager stops after its turn, at 150% it is interrupted.">
-      <label className={FIELD_ROW}>
-        <input type="checkbox" checked={budget.enabled} disabled={off} className="size-4" onChange={(e) => void onSave({ budget: { enabled: e.target.checked } })} />
+      <label className={CHECK_ROW}>
+        <input type="checkbox" checked={budget.enabled} disabled={off} className={CHECK_BOX} onChange={(e) => void onSave({ budget: { enabled: e.target.checked } })} />
         Budget on
       </label>
       <form onSubmit={submit} className="flex flex-col gap-3">

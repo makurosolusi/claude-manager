@@ -2,7 +2,8 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { parsePsRows, type PsRow, type RowsResult } from "../src/machine/process.scan.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
-import { createMachineScanner, MACHINE_CACHE_MS, type MachineResponse } from "../src/server/machine.api.ts";
+import type { MachineResponse } from "../src/server/machine.api.ts";
+import { createMachineScanner, MACHINE_CACHE_MS } from "../src/server/machine.scanner.ts";
 import type { ProcClass, ProcRow } from "../src/server/machine.types.ts";
 
 const PORT = 5757;

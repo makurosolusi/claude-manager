@@ -115,7 +115,7 @@ export function AgentsPage({ dataVersion, params, tiers, roles }: PageProps) {
         ? <AgentForm tiers={data.tiers} knownTools={data.known_tools} etag={data.etag} onReload={() => setRetry((n) => n + 1)} />
         : <p role="status" className="text-sm text-muted-foreground">Loading…</p>
       ) : <ClientTable
-        label="Agents" noun="agents" empty="No agents." view={view} columns={columns}
+        label="Agents" noun="agents" empty={<>No agents yet. Run <code className="font-mono">claude-manager install</code>.</>} view={view} columns={columns}
         facets={[
           facet("kind", "Kind", NAV_ICON.roles, opts(KIND_OPTS)),
           facet("tier", "Tier", UI_ICON.tier, opts(TIER_OPTS)),

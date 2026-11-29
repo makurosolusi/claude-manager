@@ -1,0 +1,135 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { appendFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import * as store from "../src/brain/brain.store.ts";
+import { CONTEXT_CHECKPOINT_PCT } from "../src/host/host.brain.ts";
+import { brainFixture, disposers, KEY, message, T0, turnEnd } from "./host.brain.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+// Before useTempHome: afterEach hooks run in registration order, so disposers run while this test's HOME exists.
+afterEach(async () => {
+  for (const d of disposers.splice(0).reverse()) await d();
+});
+const home = useTempHome();
+const { projectTranscript, rec, setup, transcript } = brainFixture(home);
+
+describe("checkpoint triggers", () => {
+  test("a turn that changed something checkpoints at its end and emits the brain system event", async () => {
+    const { brain, recs, idle, calls, brainEvents } = setup();
+    const m = rec();
+    recs.push(m);
+    brain.onEvent(turnEnd(m.id)); // nothing changed: no checkpoint
+    await idle();
+    expect(calls.summarize).toBe(0);
+    brain.onEvent(message(m.id, "Edit"));
+    brain.onEvent(turnEnd(m.id, 10));
+    await idle();
+    expect(calls.summarize).toBe(1);
+    expect(brainEvents()).toEqual([{ type: "system", kind: "brain", text: "Brain updated · 1 changes" }]);
+    expect(store.readBrain(KEY).sections.state.map((i) => i.text)).toEqual(["on step 2"]);
+    expect(brain.healthFacts(m).contextPct).toBe(10);
+  });
+
+  test(`a turn ending at ${CONTEXT_CHECKPOINT_PCT}% context forces a checkpoint even without changes`, async () => {
+    const { brain, recs, idle, calls } = setup();
+    const m = rec();
+    recs.push(m);
+    brain.onEvent(turnEnd(m.id, CONTEXT_CHECKPOINT_PCT - 1));
+    await idle();
+    expect(calls.summarize).toBe(0);
+    brain.onEvent(turnEnd(m.id, CONTEXT_CHECKPOINT_PCT));
+    await idle();
+    expect(calls.summarize).toBe(1);
+    expect(store.readHistory(KEY)[0]).toMatchObject({ source: "checkpoint", trigger: "context" });
+  });
+
+  test("the context checkpoint fires once per crossing and re-arms when the fill drops or on compact", async () => {
+    let t = T0;
+    const { brain, recs, idle, calls } = setup({ now: () => t });
+    const m = rec();
+    recs.push(m);
+    const fire = async (pct: number) => {
+      t += 31_000; // past the 30 s coalescing window of forced triggers
+      appendFileSync(m.transcriptPath!, JSON.stringify({ type: "assistant", uuid: `a${t}`, message: { content: [{ type: "text", text: "more work" }] } }) + "\n"); // a non-empty delta
+      brain.onEvent(turnEnd(m.id, pct));
+      await idle();
+    };
+    await fire(85);
+    await fire(90);
+    await fire(95);
+    expect(calls.summarize).toBe(1); // still above 80: no storm
+    await fire(40); // dropped: re-armed
+    await fire(85);
+    expect(calls.summarize).toBe(2);
+    await fire(88);
+    expect(calls.summarize).toBe(2);
+    brain.onEvent({ type: "ev", managerId: m.id, ev: { type: "system", kind: "compact", text: "Context compacted" } });
+    await fire(86);
+    expect(calls.summarize).toBe(3);
+  });
+
+  test("exit checkpoints run normally but are skipped once beginClose() was called", async () => {
+    const { brain, recs, idle, calls } = setup();
+    const m = rec();
+    recs.push(m);
+    brain.onExit(m);
+    await idle();
+    expect(calls.summarize).toBe(1);
+    brain.beginClose();
+    brain.onExit(rec({ id: "22222222-2222-4333-8444-555555555555" }));
+    await idle();
+    expect(calls.summarize).toBe(1);
+  });
+
+  test("the hook queue drains on start and on demand; bad lines are skipped with a log", async () => {
+    const { brain, idle, calls, logs } = setup();
+    const S1 = "aaaaaaaa-2222-4333-8444-555555555555";
+    const S2 = "bbbbbbbb-2222-4333-8444-555555555555";
+    const line = (trigger: string, key: unknown = KEY, session = S1) =>
+      JSON.stringify({ ts: "2026-11-25T10:00:00Z", session, transcript_path: projectTranscript(session), trigger, key });
+    writeFileSync(join(home.home, "queue.jsonl"), `${line("pre-compact")}\n${line("stop", "bad key!")}\n`);
+    brain.start();
+    await idle();
+    expect(calls.summarize).toBe(1);
+    expect(logs.some((l) => l.includes(`skipped a line for session ${S1}`))).toBe(true);
+    writeFileSync(join(home.home, "queue.jsonl"), `${line("session-end", KEY, S2)}\n${line("nonsense", KEY, S2)}\n`);
+    expect(brain.drain()).toBe(1);
+    await idle();
+    expect(calls.summarize).toBe(2);
+    expect(brain.drain()).toBe(0);
+  });
+
+  test("a queue line with a transcript outside claude projects, a traversal or a non-UUID session is rejected and logged", async () => {
+    const { brain, idle, calls, logs } = setup();
+    const S = "cccccccc-2222-4333-8444-555555555555";
+    const base = { ts: "2026-11-25T10:00:00Z", trigger: "stop", key: KEY };
+    const outside = transcript(`${S}.jsonl`); // exists, but not under projects/
+    projectTranscript("dddddddd-2222-4333-8444-555555555555"); // makes projects/-p exist
+    writeFileSync(join(home.claude, `${S}.jsonl`), "{}\n");
+    const traversal = `${home.claude}/projects/-p/../../${S}.jsonl`; // test-only: a raw string, not normalised
+    const lines = [
+      { ...base, session: S, transcript_path: outside },
+      { ...base, session: S, transcript_path: traversal },
+      { ...base, session: "not-a-uuid", transcript_path: projectTranscript("not-a-uuid") },
+    ];
+    writeFileSync(join(home.home, "queue.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    expect(brain.drain()).toBe(0);
+    await idle();
+    expect(calls.summarize).toBe(0);
+    expect(logs.filter((l) => l.includes("rejected a line"))).toHaveLength(3);
+  });
+});
+
+test("forget drops the manager's context fill and its coalescing stamps", async () => {
+  const { brain, recs, idle } = setup();
+  const m = rec();
+  recs.push(m);
+  brain.onEvent(turnEnd(m.id, 10));
+  expect(brain.healthFacts(m).contextPct).toBe(10);
+  expect(brain.checkpoint(m.id).queued).toBe(true);
+  expect(brain.checkpoint(m.id)).toEqual({ queued: false, reason: "coalesced" });
+  brain.forget(m.id);
+  expect(brain.healthFacts(m).contextPct).toBeNull();
+  expect(brain.checkpoint(m.id).queued).toBe(true); // the forgotten session's stamp is gone
+  await idle();
+});

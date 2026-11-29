@@ -18,7 +18,7 @@ export function CommandsTab({ project, readOnly }: { project: string | undefined
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
       {!readOnly && <NewMdForm kind="command" hasProject={!!project} busy={w.pending !== null} onCreate={(scope, name) => void w.run("new", async () => { await newMdFile(project, "command", scope, name); return `Created command ${name}.`; })} />}
       <Async state={state} what="commands" reload={reload}>
-        {(entries) => !entries.length ? <Empty>No commands found.</Empty> : (
+        {(entries) => !entries.length ? <Empty>No commands yet. Add a .md file under .claude/commands.</Empty> : (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
             <Scroll>
               <table className={TABLE}>

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { summaryFor } from "../brain/brain.inject.ts";
-import { brainFile } from "../brain/brain.paths.ts";
+import { brainFile, ensureBrainDir } from "../brain/brain.paths.ts";
 import * as store from "../brain/brain.store.ts";
 import type { InstallRecord } from "../install/install.manifest.ts";
 import { readPage } from "../managers/transcript.read.ts";
@@ -10,7 +10,8 @@ import type { ManagerRecord } from "./host.types.ts";
 import { projectRootOf } from "./pins.ts";
 import { vaultDir } from "./vault.ts";
 
-// What the host puts into a manager's first turn: the brain summary (no lifecycle hooks) and the takeover turn.
+// What the host puts into a manager's first turn (the brain summary without lifecycle hooks, the takeover turn), the
+// record of that injection, and the brain dir a child reads.
 
 export const TAKEOVER_MESSAGES = 20;
 export const TAKEOVER_MESSAGES_MAX_BYTES = 4096;
@@ -46,6 +47,20 @@ export function withSummary(rec: ManagerRecord, text: string): { text: string; e
   if (!summary) return null;
   const out = `${summary}\n\n${text}`;
   return bytes(out) > USER_MESSAGE_MAX_BYTES ? null : { text: out, etag: view.etag };
+}
+
+/** The child's brain dir (created 0700, `meta.cwd` filled once), for `--add-dir`. Throws when it can't be made. */
+export function brainDirFor(rec: ManagerRecord): string {
+  const dir = ensureBrainDir(rec.brainKey);
+  const meta = store.readMeta(rec.brainKey);
+  if (!meta.cwd) store.writeMeta(rec.brainKey, { ...meta, cwd: projectRootOf(rec.cwd) });
+  return dir;
+}
+
+/** Records `meta.injected` for project `key` (the current brain etag when none is given). Throws on a broken meta.json. */
+export function recordInjected(key: string, at: Date, etag?: string): void {
+  const meta = store.readMeta(key);
+  store.writeMeta(key, { ...meta, injected: { etag: etag ?? store.readBrain(key).etag, at: at.toISOString() } });
 }
 
 /** The takeover turn for a manager replacing `old` (§7.5 one-tap recovery 2); `etag` is set when it carries the summary. */

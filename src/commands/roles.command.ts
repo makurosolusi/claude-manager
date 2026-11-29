@@ -7,6 +7,7 @@ import { roleModel } from "../roles/roles.render.ts";
 import { addRole, disableRole, enableRole, setRoleModel } from "../roles/roles.service.ts";
 import type { ModelChoice } from "../server/agents.types.ts";
 import type { Command } from "./command.types.ts";
+import { usageError } from "./command.usage.ts";
 import { editRole } from "./roles.edit.ts";
 
 function list(config: Config): void {
@@ -31,10 +32,7 @@ function toChoice(value: string): ModelChoice {
   return isTier(value) ? { tier: value } : { pin: value };
 }
 
-export const rolesCommand: Command = {
-  name: "roles",
-  summary: "List, tune, add or remove roles",
-  usage: `Usage: claude-manager roles [subcommand]
+const USAGE = `Usage: claude-manager roles [subcommand]
 
   roles                                   List roles with tier, model and tools
   roles set <role> <tier|model>           Move a role to a tier (think|work|basic) or pin
@@ -52,7 +50,12 @@ Changes are applied to every scope where claude-manager is installed.
 
 Example:
   claude-manager roles add ui-ux --tier work --tools Read,Grep,Glob,Edit,Write \\
-    --description "Designs UI layouts, accessibility and visual polish"`,
+    --description "Designs UI layouts, accessibility and visual polish"`;
+
+export const rolesCommand: Command = {
+  name: "roles",
+  summary: "List, tune, add or remove roles",
+  usage: USAGE,
   async run(args) {
     const config = await loadConfig();
     const [sub, name, ...rest] = args;
@@ -60,11 +63,11 @@ Example:
       list(config);
       return 0;
     }
-    if (!name) throw new CliError(`missing role name. Run "claude-manager help roles".`);
+    if (!name) throw usageError(`roles ${sub}`, "missing role name", USAGE);
     switch (sub) {
       case "set": {
         const value = rest[0];
-        if (!value) throw new CliError("usage: claude-manager roles set <role> <tier|model>");
+        if (!value) throw usageError("roles set", "missing <tier|model>", USAGE);
         return save((c) => setRoleModel(c, name, toChoice(value)), `${name} -> ${value}`);
       }
       case "add": {
@@ -90,7 +93,7 @@ Example:
       case "enable":
         return save((c) => enableRole(c, name), `enabled ${name}`);
       default:
-        throw new CliError(`unknown subcommand "roles ${sub}". Run "claude-manager help roles".`);
+        throw usageError("roles", `unknown subcommand "${sub}"`, USAGE);
     }
   },
 };

@@ -49,6 +49,26 @@ describe("host dispatch", () => {
     expect(got.filter((e) => e.type === "status")).toHaveLength(1);
   });
 
+  test("subscribing twice on one connection replaces the subscription: one event per tick, none after unsubscribe", async () => {
+    const { handlers, ctx, got, tick } = setup();
+    await handlers.subscribe!({ managerId: "m1" }, ctx);
+    await handlers.subscribe!({ managerId: "m1" }, { ...ctx, push: (e) => void got.push(e) }); // a new request = a new push
+    tick();
+    expect(got.filter((e) => e.type === "status")).toHaveLength(1);
+    await handlers.unsubscribe!({ managerId: "m1" }, ctx);
+    tick();
+    expect(got.filter((e) => e.type === "status")).toHaveLength(1);
+  });
+
+  test("forget drops the manager's brain state", async () => {
+    const forgot: string[] = [];
+    const reg = { ...registry, forget: async () => undefined } as unknown as ManagerRegistry;
+    const brain = { status: () => ({}) as never, takeover: () => "", forget: (id: string) => void forgot.push(id) };
+    const h = buildHandlers({ registry: reg, approvals: {} as never, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null, brain });
+    expect(await h.forget!({ managerId: "m1" }, {} as HandlerContext)).toEqual({ forgotten: true });
+    expect(forgot).toEqual(["m1"]);
+  });
+
   test("approvals: pending by default, the answered history with history: true", async () => {
     const approvals = { pending: () => [{ id: "p" }], history: () => [{ id: "h2" }, { id: "h1" }] } as never;
     const h = buildHandlers({ registry, approvals, subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });

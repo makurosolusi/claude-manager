@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { PageProps } from "@/lib/page.props.ts";
-import { FAMILIES, type Page, type SessionGroups, type SessionListRow, type SessionRow, type SessionsResponse } from "../../server/dashboard.types.ts";
+import { type Page, type SessionGroups, type SessionListRow, type SessionRow, type SessionsResponse } from "../../server/dashboard.types.ts";
 import { NoMatchState } from "@/components/client.table.tsx";
 import { DataTable } from "@/components/data.table.tsx";
 import type { FacetDef, FacetOption } from "@/components/facet.filter.tsx";
@@ -9,12 +9,12 @@ import { TablePagination } from "@/components/table.pagination.tsx";
 import { TableToolbar } from "@/components/table.toolbar.tsx";
 import { useApi, useApiMany } from "@/lib/api.client.ts";
 import { fmtProject } from "@/lib/format.ts";
-import { FAMILY_ICON, NAV_ICON, STATUS_ICON, UI_ICON } from "@/lib/icon.map.ts";
+import { FAMILY_ICON, NAV_ICON, STATUS_ICON } from "@/lib/icon.map.ts";
 import type { RoleMeta } from "@/lib/color.tokens.ts";
 import { roleIcon } from "@/lib/role.icon.ts";
 import { FAMILY_LABEL, type ModelFamily } from "@/lib/model.tier.ts";
 import { useNow } from "@/lib/now.ts";
-import type { Range } from "@/lib/range.ts";
+import { RANGE_LABEL } from "@/lib/range.ts";
 import { STATUS_TONE } from "@/lib/status.level.ts";
 import { DAY_GROUP, DAY_SORT_HINT, DEFAULT_SESSIONS_GROUP, SESSIONS_PATH, SESSION_FACET_IDS, isServerGroup, parseSessionsQuery, patchSessions, sessionsApi, sessionsApiPath, sessionsCountLabel, sessionsHref, type GroupRef, type SessionsState } from "@/lib/sessions.query.ts";
 import { groupByDay, type DayGroup } from "@/lib/sessions.day.ts";
@@ -29,15 +29,7 @@ import { useViewPrefs } from "@/lib/use.view.prefs.ts";
 import { GROUP_PREVIEW_ROWS, NO_GROUP } from "@/lib/table.query.ts";
 import { HEADER_LABEL, sessionColumns, sessionSelectColumn } from "./sessions.columns.tsx";
 import { daySpecs, groupSpecs } from "./sessions.groups.tsx";
-
-const TABLE_ID = "sessions";
-export const RANGE_LABEL: Record<Range, string> = { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", all: "All time" };
-// The first option is the default: the toolbar shows Reset whenever the group differs from it.
-const GROUP_OPTIONS = [{ value: DAY_GROUP, label: "Day" }, { value: "project", label: "Project" }, { value: "family", label: "Model family" }, { value: "status", label: "Status" }, { value: NO_GROUP, label: "No grouping" }];
-const GROUP_NOUN: Record<string, string> = { project: "projects", family: "families", status: "statuses" };
-const FACET_LABEL = { project: "Project", family: "Model", role: "Role", status: "Status" } as const;
-const FACET_ICON = { project: UI_ICON.project, family: UI_ICON.model, role: NAV_ICON.roles, status: STATUS_ICON.live };
-const FIXED_FACETS: Record<string, readonly string[]> = { family: FAMILIES, status: ["live", "idle", "ended"] };
+import { FACET_ICON, FACET_LABEL, FIXED_FACETS, GROUP_NOUN, GROUP_OPTIONS, TABLE_ID } from "./sessions.page.config.ts";
 
 function facetOptions(id: (typeof SESSION_FACET_IDS)[number], counts: { value: string; count: number }[] = [], roles?: readonly RoleMeta[]): FacetOption[] {
   const byValue = new Map(counts.map((c) => [c.value, c.count]));

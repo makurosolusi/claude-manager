@@ -64,7 +64,12 @@ function bind(f: SessionFilter, q: string | undefined, now: number, skip?: Dim):
 /** Sessions matching the filters, sorted by `q.sort` (id breaks ties), with whole-session totals; `now` drives `status`. */
 export function sessionsPage(db: Database, f: SessionFilter, p: PageQuery, q: SessionQuery = { sort: "last", dir: "desc" }, now = Date.now()): SessionsPage {
   const order = `${SORT_SQL[q.sort]} ${q.dir}, id`;
-  const limited = withModel(`SELECT * FROM (${SESSION_GROUPED} WHERE ${WHERE} GROUP BY s.id) ORDER BY ${order} LIMIT $limit OFFSET $offset`, order);
+  // WHERE only reads sessions columns, so sort=last can pick the page's ids off the sessions_last_ts index and join
+  // requests for those rows only; the aggregate sorts need every row's totals before LIMIT.
+  const rows = q.sort === "last"
+    ? `${SESSION_GROUPED} WHERE s.id IN (SELECT s.id FROM sessions s WHERE ${WHERE} ORDER BY s.last_ts ${q.dir}, s.id LIMIT $limit OFFSET $offset) GROUP BY s.id`
+    : `SELECT * FROM (${SESSION_GROUPED} WHERE ${WHERE} GROUP BY s.id) ORDER BY ${order} LIMIT $limit OFFSET $offset`;
+  const limited = withModel(rows, order);
   const page = paged<SessionRow & { archived_reason: ArchivedReason | null }>(
     db,
     p,

@@ -168,9 +168,41 @@ describe("host boot recovery", () => {
     writeFileSync(join(dir, "b.jsonl"), `${JSON.stringify({ type: "user" })}\n`);
     const find = (id: string) => (id === "c" ? null : join(dir, `${id}.jsonl`));
     const logs: string[] = [];
-    const recs = rebuildFromOwned({ now: new Date(0), log: (l) => logs.push(l), owned: () => ({ a: 1, b: 1, c: 1 }), find });
+    const recs = rebuildFromOwned({ now: new Date(0), log: (l) => logs.push(l), owned: () => ({ a: 1, b: 1, c: 1 }), find, scan: () => [] });
     expect(recs).toEqual([expect.objectContaining({ id: "a", cwd: "/work/a", status: "suspended", pinned: false, transcriptPath: join(dir, "a.jsonl") })]);
     expect(logs).toHaveLength(2);
     expect(rebuildFromOwned({ now: new Date(0), log: () => undefined, owned: () => { throw new Error("broken"); } })).toEqual([]);
+  });
+
+  test("several orphans share one grace period instead of waiting per orphan", async () => {
+    const ids = ["cccccccc-1111-4222-8333-444444444444", "dddddddd-1111-4222-8333-444444444444"]; // test-only
+    // Ignores SIGTERM, so each one needs the full wait before its SIGKILL.
+    const stubborn = (id: string) => Bun.spawn(["bun", "-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)", "claude", id], { detached: true, stdout: "ignore", stderr: "ignore" });
+    const kids = ids.map(stubborn);
+    await Bun.sleep(300);
+    const t0 = Date.now();
+    const killed = reapOrphans(ids.map((id, i) => ({ id, pid: kids[i]!.pid })), { log: () => undefined, waitMs: 400 });
+    expect(Date.now() - t0).toBeLessThan(750); // one wait, not two
+    expect(killed).toEqual(ids);
+    await Promise.all(kids.map((k) => k.exited));
+    expect(kids.map((k) => k.signalCode)).toEqual(["SIGKILL", "SIGKILL"]);
+  });
+
+  test("a rebuilt record gets the pid of its leftover child: a claude process naming it whose parent is init", () => {
+    const dir = join(home.home, "t");
+    mkdirSync(dir, { recursive: true });
+    for (const id of ["a", "b", "c"]) writeFileSync(join(dir, `${id}.jsonl`), `${JSON.stringify({ type: "user", cwd: "/work" })}\n`);
+    const find = (id: string) => join(dir, `${id}.jsonl`);
+    const scan = () => [
+      { pid: 101, ppid: 1, command: "/usr/local/bin/claude --resume a --output-format stream-json" },
+      { pid: 102, ppid: 4242, command: "claude --resume b" }, // the owner's terminal: its shell is the parent
+      { pid: 103, ppid: 1, command: "bun -e x claude c" }, // not Claude Code
+    ];
+    const recs = rebuildFromOwned({ now: new Date(0), log: () => undefined, owned: () => ({ a: 1, b: 1, c: 1 }), find, scan });
+    expect(recs.map((r) => [r.id, r.pid])).toEqual([["a", 101], ["b", null], ["c", null]]);
+    const logs: string[] = [];
+    const failed = rebuildFromOwned({ now: new Date(0), log: (l) => logs.push(l), owned: () => ({ a: 1 }), find, scan: () => { throw new Error("no ps"); } });
+    expect(failed.map((r) => r.pid)).toEqual([null]); // fail safe: nothing to kill
+    expect(logs[0]).toContain("listing processes failed");
   });
 });

@@ -10,6 +10,7 @@ import { sha256, writeJson } from "../storage/json.file.ts";
 import { backupPath, type InstallRecord, loadManifest, type Manifest, saveManifest } from "./install.manifest.ts";
 import { canApplyHook, SOURCE_HOOK_ERROR } from "../policy/policy.hook.ts";
 import { lifecycleHooks } from "./lifecycle.hooks.ts";
+import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { planExtraHooks } from "./settings.hooks.ts";
 import { getKey, revertKey, setKey } from "./settings.merge.ts";
 import { type FileOp, parseSettings, readText, type Target } from "./install.target.ts";
@@ -18,6 +19,8 @@ export interface InstallOptions {
   mainAgent?: string;
   force?: boolean;
   dryRun?: boolean;
+  /** The binary the lifecycle hooks run (mapped to the live copy once one exists); defaults to this process. */
+  execPath?: string;
 }
 
 /** One planned change: `run` touches disk (absent = nothing to write), `done` records it in the manifest once it succeeded. */
@@ -98,6 +101,18 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     });
   }
 
+  const raw = await readText(target.settingsPath);
+  const settings = parseSettings(raw, target.settingsPath);
+  const desired = desiredKeys(config, opts.mainAgent);
+  // A key the owner changed since we wrote it is a conflict like an edited agent file (uninstall's revertKey keeps it too).
+  for (const [key, value] of Object.entries(desired)) {
+    const rec = prior?.settings.keys[key];
+    const current = getKey(settings, key);
+    if (rec && !Bun.deepEquals(current, rec.written) && !Bun.deepEquals(current, value)) {
+      ops.push({ path: `${target.settingsPath} (${key})`, op: "conflict" });
+    }
+  }
+
   const conflicts = ops.filter((o) => o.op === "conflict").map((o) => o.path);
   if (conflicts.length && !opts.force && !opts.dryRun) {
     throw new CliError(
@@ -125,15 +140,13 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     });
   }
 
-  const raw = await readText(target.settingsPath);
-  const settings = parseSettings(raw, target.settingsPath);
   const before = JSON.stringify(settings);
   if (!prior && raw !== undefined) {
     const backup = backupPath(`${target.scope}-settings.json`);
     record.settings.backup = backup;
     steps.push({ run: () => Bun.write(backup, raw), done: (r) => void (r.settings.backup = backup) });
   }
-  for (const [key, value] of Object.entries(desiredKeys(config, opts.mainAgent))) {
+  for (const [key, value] of Object.entries(desired)) {
     const priorKey = prior?.settings.keys[key];
     record.settings.keys[key] = { prev: priorKey ? priorKey.prev : getKey(settings, key), written: value };
     setKey(settings, key, value);
@@ -144,7 +157,7 @@ export async function install(target: Target, config: Config, opts: InstallOptio
   // Brain lifecycle hooks; from source without the dev opt-in they are skipped (like the policy hook) and any earlier ones removed.
   const canHook = canApplyHook();
   if (!canHook && !opts.dryRun) process.stderr.write(`claude-manager: brain lifecycle hooks skipped: ${SOURCE_HOOK_ERROR}\n`);
-  const lifecycle = planExtraHooks(settings, canHook ? lifecycleHooks(process.execPath, opts.mainAgent) : [], prior?.hooks);
+  const lifecycle = planExtraHooks(settings, canHook ? lifecycleHooks(opts.execPath ?? process.execPath, opts.mainAgent) : [], prior?.hooks);
   if (lifecycle.extraHooks.length) record.hooks = lifecycle.extraHooks;
   const keysDone = (r: InstallRecord) => {
     r.settings.keys = record.settings.keys;
@@ -154,7 +167,7 @@ export async function install(target: Target, config: Config, opts: InstallOptio
   };
   if (JSON.stringify(settings) !== before || raw === undefined) {
     ops.push({ path: target.settingsPath, op: raw === undefined ? "create" : "update" });
-    steps.push({ run: () => Bun.write(target.settingsPath, `${JSON.stringify(settings, null, 2)}\n`), done: keysDone });
+    steps.push({ run: () => writeSettingsAtomic(target.settingsPath, `${JSON.stringify(settings, null, 2)}\n`), done: keysDone });
   } else {
     ops.push({ path: target.settingsPath, op: "unchanged" });
     steps.push({ done: keysDone });
@@ -191,12 +204,12 @@ async function runSteps(steps: Step[], manifest: Manifest, key: string, base: In
   }
 }
 
-/** Re-renders every recorded install with the current config (after roles/tier changes). */
-export async function reapplyAll(config: Config): Promise<InstallRecord[]> {
+/** Re-renders every recorded install with the current config (after roles/tier changes, or a new live binary: `execPath`). */
+export async function reapplyAll(config: Config, execPath?: string): Promise<InstallRecord[]> {
   const records = Object.values((await loadManifest()).installs);
   for (const rec of records) {
     const target = { scope: rec.scope, agentsDir: rec.agentsDir, settingsPath: rec.settingsPath };
-    await install(target, config, { mainAgent: rec.mainAgent });
+    await install(target, config, { mainAgent: rec.mainAgent, execPath });
   }
   return records;
 }

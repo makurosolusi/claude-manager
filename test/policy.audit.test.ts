@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { dbPath } from "../src/app.paths.ts";
@@ -139,6 +139,23 @@ describe("retention", () => {
     const r = await run(db, { maxRows: 2 });
     expect(r.pruned).toBe(3);
     expect(db.query<{ rule: string }, []>("SELECT rule FROM policy_decisions ORDER BY ts").all().map((x) => x.rule)).toEqual(["r2", "r1"]);
+  });
+
+  test("the cap delete runs only over the cap, and an idle call does not even count", async () => {
+    const db = openDb();
+    append(policyAuditPath(), ...[3, 2, 1].map((m) => ev({ ts: iso(m), rule: `r${m}` })));
+    const sqls: string[] = [];
+    const query = db.query.bind(db);
+    const spy = spyOn(db, "query").mockImplementation(((sql: string) => (sqls.push(sql), query(sql))) as never);
+    await run(db, { maxRows: 5 });
+    expect(sqls.some((s) => s.includes("COUNT(*)"))).toBe(true);
+    expect(sqls.some((s) => s.includes("OFFSET $max"))).toBe(false);
+    sqls.length = 0;
+    await run(db, { maxRows: 5 });
+    expect(sqls.filter((s) => s.includes("COUNT(*)") || s.includes("OFFSET $max"))).toEqual([]);
+    spy.mockRestore();
+    // A lowered cap is still applied on the next call.
+    expect((await run(db, { maxRows: 1 })).pruned).toBe(2);
   });
 });
 

@@ -47,12 +47,19 @@ function agentFiles(dir: string, fs: PolicyFs): string[] | null {
   return out;
 }
 
+/** An owned file whose stat still equals the one compiled with its hash: its content is the owned one, so it can't shadow. */
+function unchangedOwned(file: string, snap: PolicySnapshot, fs: PolicyFs): boolean {
+  const want = snap.ownedStat ? ownValue(snap.ownedStat, file) : undefined;
+  return want !== undefined && fs.statKey !== undefined && fs.statKey(file) === want;
+}
+
 /** §3 row step 3: an unowned project agent file whose stem or frontmatter `name` is this role. */
 export function isShadowed(name: string, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, cwd: string | undefined): boolean {
   for (const dir of agentDirs(snap, env, cwd, fs)) {
     const files = agentFiles(dir, fs);
     if (files === null) return true;
     for (const file of files) {
+      if (unchangedOwned(file, snap, fs)) continue; // M6: no read or hash for a managed file nobody touched
       const stem = basename(file).slice(0, -".md".length) === name;
       const text = fs.readText(file);
       if (text === null) {

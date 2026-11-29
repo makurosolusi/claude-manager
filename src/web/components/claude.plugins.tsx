@@ -6,6 +6,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { MarketplaceList } from "@/components/claude.marketplaces.tsx";
 import { pluginAction, refreshPlugins, updateMarketplace, useClaude, useClaudeWrite, type PluginAction } from "@/lib/claude.api.ts";
+import { couldnt } from "@/lib/error.copy.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 export const CLI_MISSING = "Claude Code CLI not found on PATH";
@@ -29,7 +30,7 @@ const isSelected = (project: string | undefined, path: string) => project === pa
 
 /** Installed plugins (switch, badges, Uninstall) and the marketplace list (Install). Hook-free; the tab owns state. */
 export function PluginsPanel({ view, project, readOnly, pending, onAction, onAskUninstall, onUpdateMarketplace = () => {} }: PanelProps) {
-  if (view.cli !== "ok") return <Empty>{view.cli === "missing" ? CLI_MISSING : view.message ?? "The Claude Code CLI failed to list plugins. Try again."}</Empty>;
+  if (view.cli !== "ok") return <Empty>{view.cli === "missing" ? CLI_MISSING : couldnt("list plugins", view.message ?? "The Claude Code CLI returned an error")}</Empty>;
   const groups = Map.groupBy(view.available, (a) => a.marketplace);
   const running = view.busy ?? null;
   const locked = pending !== null || running !== null;

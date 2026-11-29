@@ -63,12 +63,14 @@ async function assertNoConflicts(next: Config): Promise<void> {
   for (const rec of Object.values(installs)) {
     const target = { scope: rec.scope, agentsDir: rec.agentsDir, settingsPath: rec.settingsPath };
     const ops = await install(target, next, { dryRun: true, mainAgent: rec.mainAgent });
-    for (const op of ops) if (op.op === "conflict") (rec.files[op.path] ? edited : foreign).push(op.path);
+    // A settings key conflict (`<settings.json> (<key>)`) is only reported for a key we wrote, so it was edited by hand.
+    const keyConflict = (path: string) => path.startsWith(`${rec.settingsPath} (`);
+    for (const op of ops) if (op.op === "conflict") (rec.files[op.path] || keyConflict(op.path) ? edited : foreign).push(op.path);
   }
   if (foreign.length) throw new CliError(`${foreign.join(", ")} exists and isn't managed by claude-manager`, 1, "conflict");
   if (edited.length) {
     throw new CliError(
-      `these files were edited by hand: ${edited.join(", ")}. Run "claude-manager install --force" to overwrite (a backup is kept).`,
+      `${edited.join(", ")} ${edited.length === 1 ? "was" : "were"} edited by hand; rerun with --force ("claude-manager install --force") to overwrite (a backup is kept).`,
       1,
       "conflict",
     );

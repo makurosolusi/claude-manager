@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
 import { ensureHost, markStoppedByOwner } from "../host/host.ensure.ts";
+import { hostLog } from "../host/host.state.ts";
 import type { Command } from "./command.types.ts";
 
 const USAGE = `Usage: claude-manager host <subcommand>
@@ -72,14 +73,55 @@ async function status(json: boolean): Promise<number> {
   return 0;
 }
 
-/** Foreground daemon; SIGTERM/SIGINT stop it gracefully. */
+/** Uncaught exceptions within FATAL_WINDOW_MS that make the host give up (graceful shutdown, exit 1). */
+export const FATAL_EXCEPTIONS = 5;
+export const FATAL_WINDOW_MS = 60_000;
+
+const describe = (err: unknown) => {
+  if (!(err instanceof Error)) return String(err);
+  const frame = err.stack?.split("\n")[1]?.trim();
+  return frame ? `${err.message} (${frame})` : err.message;
+};
+
+/**
+ * Process-level guards of `host serve`. Policy: the host owns every manager child, so one stray error must not take
+ * them all down. An unhandled rejection is logged and the host keeps running (a fire-and-forget side job failed). An
+ * uncaught exception is logged and the host keeps running too, unless FATAL_EXCEPTIONS of them land within
+ * FATAL_WINDOW_MS: then the host is wedged, so it shuts down gracefully (children suspended, state flushed) and `serve`
+ * exits 1; the next auto-start, under the restart cap, brings it back clean. `remove` uninstalls both.
+ */
+export function guardProcess(shutdown: (why: string) => Promise<void>, log: (line: string) => void = hostLog, now: () => number = Date.now) {
+  const recent: number[] = [];
+  const state = { fatal: false };
+  const onRejection = (reason: unknown) => log(`error: unhandled rejection; the host keeps running: ${describe(reason)}`);
+  const onException = (err: unknown) => {
+    const t = now();
+    recent.push(t);
+    while (recent[0]! <= t - FATAL_WINDOW_MS) recent.shift();
+    if (state.fatal || recent.length < FATAL_EXCEPTIONS) return log(`error: uncaught exception; the host keeps running: ${describe(err)}`);
+    state.fatal = true;
+    log(`error: ${recent.length} uncaught exceptions within ${FATAL_WINDOW_MS / 1000} s; stopping the host: ${describe(err)}`);
+    void shutdown("repeated uncaught exceptions").catch((e: unknown) => log(`error: host shutdown failed: ${describe(e)}`));
+  };
+  process.on("unhandledRejection", onRejection);
+  process.on("uncaughtException", onException);
+  const remove = () => {
+    process.off("unhandledRejection", onRejection);
+    process.off("uncaughtException", onException);
+  };
+  return { state, onRejection, onException, remove };
+}
+
+/** Foreground daemon; SIGTERM/SIGINT stop it gracefully. Exit 1 when it stopped on repeated uncaught exceptions. */
 async function serve(): Promise<number> {
   const daemon = await startManagerHost();
+  const guard = guardProcess((why) => daemon.shutdown(why));
   const onSignal = (sig: NodeJS.Signals) => void daemon.shutdown(sig).catch((err: unknown) => console.error(`host shutdown: ${(err as Error).message}`));
   process.once("SIGTERM", onSignal);
   process.once("SIGINT", onSignal);
   await daemon.closed;
-  return 0;
+  guard.remove();
+  return guard.state.fatal ? 1 : 0;
 }
 
 export const hostCommand: Command = {

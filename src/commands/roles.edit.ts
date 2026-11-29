@@ -4,8 +4,9 @@ import { applyConfig } from "../config/config.apply.ts";
 import type { Tier } from "../config/config.store.ts";
 import { updateRole } from "../roles/roles.service.ts";
 import type { AgentPatch } from "../server/agents.types.ts";
+import { usageError } from "./command.usage.ts";
 
-export const EDIT_USAGE = `usage: claude-manager roles edit <name> [flags]
+export const EDIT_USAGE = `Usage: claude-manager roles edit <name> [flags]
   --description <text>   "When to use" text
   --tier <think|work|basic> | --pin <model> | --default   (choose one) model routing
   --tools <A,B,...|all>  Tool allowlist; "all" = all except Agent
@@ -50,7 +51,7 @@ async function buildPatch(rest: string[]): Promise<AgentPatch> {
 /** `roles edit <name> [flags]`: same service path as the PATCH handler; writes only when the config changed. */
 export async function editRole(name: string, rest: string[]): Promise<number> {
   const patch = await buildPatch(rest);
-  if (Object.keys(patch).length === 0) throw new CliError(EDIT_USAGE);
+  if (Object.keys(patch).length === 0) throw usageError("roles edit", "nothing to change; pass at least one flag", EDIT_USAGE);
   const { applied } = await applyConfig((c, m) => updateRole(c, name, patch, m), { skipUnchanged: true });
   console.log(`updated ${name}; re-applied ${applied} install(s)`);
   return 0;

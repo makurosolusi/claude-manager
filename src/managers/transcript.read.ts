@@ -11,6 +11,8 @@ export const DEFAULT_PAGE_LIMIT = 30;
 export const MAX_TEXT_CHARS = 20_000;
 
 const NEWLINE = 0x0a;
+/** Raw key of a tool-result entry; inside JSON strings quotes are escaped, so it only matches the key (as ingest's isCandidate). */
+const TOOL_RESULT_KEY = '"toolUseResult":';
 // Session ids are UUIDs; anything else never reaches the filesystem.
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -52,7 +54,7 @@ export function findTranscript(sessionId: string): string | null {
     dirs = readdirSync(root);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error(`list ${root}: ${(err as Error).message}`);
+    throw new Error(`list ${root}: ${(err as Error).message}`, { cause: err });
   }
   let best: { path: string; mtime: number } | null = null;
   for (const dir of dirs) {
@@ -62,7 +64,7 @@ export function findTranscript(sessionId: string): string | null {
       if (st.isFile() && (!best || st.mtimeMs > best.mtime)) best = { path, mtime: st.mtimeMs };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT" && (err as NodeJS.ErrnoException).code !== "ENOTDIR") {
-        throw new Error(`stat ${path}: ${(err as Error).message}`);
+        throw new Error(`stat ${path}: ${(err as Error).message}`, { cause: err });
       }
     }
   }
@@ -106,6 +108,17 @@ function readAt(fd: number, start: number, length: number): Buffer {
   return n === length ? buf : buf.subarray(0, n);
 }
 
+/** File offset just past the last newline before `end` (0 when there is none), reading backwards CHUNK_BYTES at a time. */
+export function lastLineEnd(fd: number, end: number): number {
+  for (let pos = end; pos > 0; ) {
+    const start = Math.max(0, pos - CHUNK_BYTES);
+    const i = readAt(fd, start, pos - start).lastIndexOf(NEWLINE);
+    if (i >= 0) return start + i + 1;
+    pos = start;
+  }
+  return 0;
+}
+
 /**
  * Newest-first paging over a transcript: `limit` messages ending before byte offset `before` (default: the last complete line).
  * Offsets of earlier bytes never change when the file is appended, so a cursor stays valid.
@@ -117,12 +130,8 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
   try {
     const size = statSync(path).size;
     let end = Math.min(opts.before ?? size, size);
-    // A line still being written has no newline yet; leave it for the next fetch.
-    if (opts.before == null && end > 0 && readAt(fd, end - 1, 1)[0] !== NEWLINE) {
-      let p = end;
-      while (p > 0 && readAt(fd, p - 1, 1)[0] !== NEWLINE) p--;
-      end = p;
-    }
+    // A line still being written has no newline yet; leave it for the next fetch (found chunk by chunk, not byte by byte).
+    if (opts.before == null) end = lastLineEnd(fd, end);
     const found: UiMessage[] = [];
     let skipped = 0;
     let cursor: number | null = end;
@@ -132,7 +141,8 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
       if (!line.length) return false;
       let msg: UiMessage | null = null;
       try {
-        msg = toMessage(JSON.parse(line.toString("utf8")), offset, showUserText);
+        // A tool result never becomes a message (userText) and is often huge: skip it before parsing.
+        if (!line.includes(TOOL_RESULT_KEY)) msg = toMessage(JSON.parse(line.toString("utf8")), offset, showUserText);
       } catch {
         msg = null; // a bad line is counted in `skipped`, not fatal
       }

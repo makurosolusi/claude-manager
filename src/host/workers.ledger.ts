@@ -4,6 +4,8 @@ import { findTranscript } from "../managers/transcript.read.ts";
 import { termLedgerPath } from "./term.paths.ts";
 import { WORKER_PROMPT_MAX_BYTES, capBytes } from "./workers.carry.ts";
 import { STOP_NOT_CONFIRMED, StopTimeouts } from "./workers.control.ts";
+// Circular with workers.registry.ts (it imports `subagentTranscripts`); safe, the constant is read only at call time.
+import { WORKERS_KEEP_FINISHED } from "./workers.registry.ts";
 import type { WorkerBrief, WorkerStatus, WorkerView } from "./workers.types.ts";
 import { WorkersFileSync, writeUnsafeFile, type WorkersFile } from "./workers.unsafe.ts";
 
@@ -27,15 +29,31 @@ export const ledgerTime = (l: LedgerLine) => (typeof l.ts === "number" ? l.ts : 
 
 const SAFE_ID = /^[\w-]+$/;
 const LIVE = new Set<WorkerStatus>(["running", "stopping"]);
+const FINAL = new Set<WorkerStatus>(["stopped", "completed", "failed"]);
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** The main transcript is looked up on every call for this long after the first miss... */
+export const TRANSCRIPT_EAGER_MS = 10_000;
+/** ...then at most this often (the lookup scans the projects dir; views are built on every 1 s ledger tick). */
+export const TRANSCRIPT_RETRY_MS = 5_000;
+
 /** `agentId => <project>/<sessionId>/subagents/agent-<id>.jsonl` next to the session's main transcript, when it exists. */
-export function subagentTranscripts(transcriptOf: (sessionId: string) => string | null, sessionId: string): (agentId: string) => string | null {
+export function subagentTranscripts(
+  transcriptOf: (sessionId: string) => string | null, sessionId: string, now: () => number = Date.now,
+): (agentId: string) => string | null {
   let dir: string | null = null;
+  let firstMiss: number | null = null;
+  let lastTry = 0;
   return (agentId) => {
     if (!dir) {
+      const t = now();
+      if (firstMiss !== null && t - firstMiss >= TRANSCRIPT_EAGER_MS && t - lastTry < TRANSCRIPT_RETRY_MS) return null;
+      lastTry = t;
       const main = transcriptOf(sessionId);
-      if (!main) return null;
+      if (!main) {
+        firstMiss ??= t;
+        return null;
+      }
       dir = join(dirname(main), sessionId, "subagents");
     }
     const path = join(dir, `agent-${agentId}.jsonl`);
@@ -174,7 +192,14 @@ export class TerminalWorkers {
       this.apply(l);
       this.unseen.push(l);
     }
+    this.prune();
     this.sync();
+  }
+
+  /** Keeps the newest WORKERS_KEEP_FINISHED ended workers (chat mode's cap); running, stopping and paused ones stay. */
+  private prune(): void {
+    const finished = [...this.recs.values()].filter((r) => FINAL.has(r.status));
+    for (const r of finished.slice(0, Math.max(0, finished.length - WORKERS_KEEP_FINISHED))) this.recs.delete(r.agentId);
   }
 
   /** The complete lines after `offset`; a line still being written waits for the next read. */

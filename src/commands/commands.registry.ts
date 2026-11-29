@@ -20,25 +20,13 @@ import { uninstallCommand } from "./uninstall.command.ts";
 import { updateCommand } from "./update.command.ts";
 import { workersCommand } from "./workers.command.ts";
 
-export const commands: Command[] = [
-  installCommand,
-  uninstallCommand,
-  rolesCommand,
-  tierCommand,
-  policyCommand,
-  sleepCommand,
-  projectsCommand,
-  sessionsCommand,
-  syncCommand,
-  statsCommand,
-  dashboardCommand,
-  devicesCommand,
-  hostCommand,
-  runCommand,
-  attachCommand,
-  workersCommand,
-  budgetCommand,
-  triageCommand,
-  doctorCommand,
-  updateCommand,
+/** The `--help` sections, in order; every command is in exactly one. */
+export const commandGroups: { title: string; commands: Command[] }[] = [
+  { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, tierCommand] },
+  { title: "Permissions", commands: [policyCommand, sleepCommand, triageCommand] },
+  { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand] },
+  { title: "Analytics", commands: [dashboardCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
+  { title: "Maintenance", commands: [doctorCommand, updateCommand] },
 ];
+
+export const commands: Command[] = commandGroups.flatMap((g) => g.commands);

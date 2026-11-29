@@ -79,6 +79,11 @@ export class Checkpointer {
     return this.enqueue({ key, session, transcriptPath, trigger: "manual", forced: true });
   }
 
+  /** Drops a forgotten session's coalescing stamps from every key (a pending retry still runs and clears itself). */
+  forgetSession(session: string): void {
+    for (const s of this.states.values()) for (const tag of s.forcedAt.keys()) if (tag.startsWith(`${session}:`)) s.forcedAt.delete(tag);
+  }
+
   /** Resolves when everything queued for `key` so far has run. */
   whenIdle(key: string): Promise<void> {
     return this.state(key).chain;

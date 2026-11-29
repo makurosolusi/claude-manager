@@ -1,8 +1,8 @@
 import { Checkpointer, type CheckpointDeps, type CheckpointTrigger } from "../brain/brain.checkpoint.ts";
 import { readDelta } from "../brain/brain.delta.ts";
 import { writeMirror } from "../brain/brain.mirror.ts";
-import { BRAIN_KEY_RE, brainQueueFile, ensureBrainDir } from "../brain/brain.paths.ts";
-import { checkQueueLine, drainQueue, type QueueLine } from "../brain/brain.queue.ts";
+import { brainQueueFile } from "../brain/brain.paths.ts";
+import { drainQueue, type QueueLine } from "../brain/brain.queue.ts";
 import * as store from "../brain/brain.store.ts";
 import { summarize } from "../brain/brain.summarize.ts";
 import { parseBrainUpdate } from "../brain/brain.update.ts";
@@ -10,12 +10,12 @@ import { CliError } from "../cli.error.ts";
 import type { ManagersSettings } from "../config/config.managers.ts";
 import type { InstallRecord } from "../install/install.manifest.ts";
 import type { UiEvent } from "./chat.events.ts";
-import { hooksCover, takeoverTurn, withSummary } from "./host.brain.inject.ts";
+import { brainDirFor, hooksCover, recordInjected, takeoverTurn, withSummary } from "./host.brain.inject.ts";
+import { hookRequest } from "./host.brain.queue.ts";
 import { brainHandlers } from "./host.brain.verbs.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import type { BrainStatus } from "./manager.types.ts";
-import { projectRootOf } from "./pins.ts";
 
 // The project brain inside the host (PLAN/10 §7.4, fallbacks of PLAN/12 §6): checkpoints, injection, takeover, verbs.
 
@@ -25,7 +25,6 @@ export const QUEUE_DRAIN_INTERVAL_MS = 15_000;
 export const CONTEXT_CHECKPOINT_PCT = 80;
 /** Tools whose use means the turn may have changed the plan or the project. */
 const CHANGE_TOOLS = new Set(["Agent", "Task", "Edit", "Write", "NotebookEdit", "Bash", "TaskCreate", "TaskUpdate", "TodoWrite"]);
-const HOOK_TRIGGERS: Record<string, CheckpointTrigger> = { "pre-compact": "compact", stop: "stop", "session-end": "session_end" };
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface HostBrainDeps {
@@ -133,20 +132,12 @@ export class HostBrain {
     return queued;
   }
 
-  /** Validates one hook line (it is outside input) and enqueues it; true when the checkpointer accepted it. */
-  private acceptLine(l: QueueLine & { key?: unknown }): boolean {
-    const trigger = HOOK_TRIGGERS[l.trigger];
-    if (typeof l.key !== "string" || !BRAIN_KEY_RE.test(l.key) || !trigger) {
-      this.d.log(`brain queue: skipped a line for session ${l.session} (bad key or trigger ${JSON.stringify(l.trigger)})`);
-      return false;
-    }
-    const checked = checkQueueLine(l);
-    if ("reason" in checked) {
-      this.d.log(`brain queue: rejected a line for session ${JSON.stringify(l.session).slice(0, 60)}: ${checked.reason}`);
-      return false;
-    }
-    if (trigger === "compact") this.contextFired.delete(l.session);
-    return this.checkpointer.enqueue({ key: l.key, session: l.session, transcriptPath: checked.path, trigger, forced: trigger !== "stop" }).queued;
+  /** Validates one hook line (`hookRequest`) and enqueues it; true when the checkpointer accepted it. */
+  private acceptLine(l: QueueLine): boolean {
+    const req = hookRequest(l, this.d.log);
+    if (!req) return false;
+    if (req.trigger === "compact") this.contextFired.delete(req.session);
+    return this.checkpointer.enqueue(req).queued;
   }
 
   /** Host event tap: tracks change, context fill and auto memory dir, and triggers turn-end / context checkpoints. */
@@ -187,6 +178,13 @@ export class HostBrain {
     this.request(rec.id, "exit");
   }
 
+  /** A forgotten manager: drops everything kept per manager id, so these maps shrink back. */
+  forget(id: string): void {
+    for (const m of [this.contextPct, this.memoryDirs, this.changed]) m.delete(id);
+    for (const s of [this.contextFired, this.awaitInit, this.preInjected]) s.delete(id);
+    this.checkpointer.forgetSession(id);
+  }
+
   /** The `checkpoint` verb: a forced run for the manager's project. */
   checkpoint(managerId: string): { queued: boolean; reason?: string } {
     const rec = this.find(managerId);
@@ -212,10 +210,7 @@ export class HostBrain {
   /** `--add-dir` for a child: its brain dir (created 0700), so the manager can read brain.md in full. */
   addDirs(rec: ManagerRecord): string[] {
     try {
-      const dir = ensureBrainDir(rec.brainKey);
-      const meta = store.readMeta(rec.brainKey);
-      if (!meta.cwd) store.writeMeta(rec.brainKey, { ...meta, cwd: projectRootOf(rec.cwd) });
-      return [dir];
+      return [brainDirFor(rec)];
     } catch (err) {
       this.d.log(`brain dir for ${rec.id} unavailable, no --add-dir: ${msg(err)}`);
       return [];
@@ -268,8 +263,7 @@ export class HostBrain {
 
   private recordInjected(key: string, etag?: string): void {
     try {
-      const meta = store.readMeta(key);
-      store.writeMeta(key, { ...meta, injected: { etag: etag ?? store.readBrain(key).etag, at: new Date(this.now()).toISOString() } });
+      recordInjected(key, new Date(this.now()), etag);
     } catch (err) {
       this.d.log(`brain ${key}: could not record the injection: ${msg(err)}`);
     }

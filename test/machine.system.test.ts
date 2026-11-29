@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
-  diskLabel, getSystem, groupDisks, parseDarwinPressure, parseDf, parseMeminfo, parsePressure, parseSwapUsage, parseVmStat, resetSystemCache, SYSTEM_CACHE_MS, type Runner,
+  diskLabel, getSystem, groupDisks, resetSystemCache, SYSTEM_CACHE_MS, type Runner,
 } from "../src/machine/system.stats.ts";
+import { parseDarwinPressure, parseDf, parseMeminfo, parsePressure, parseSwapUsage, parseVmStat } from "../src/machine/system.parse.ts";
 import { useTempHome } from "./test.home.ts";
 
 const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)

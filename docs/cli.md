@@ -1,0 +1,72 @@
+# CLI reference
+
+`claude-manager --help` groups the commands as Setup, Permissions, Managers, Analytics and Maintenance. `claude-manager <command> --help` (or `help <command>`) shows the options of one command. Permissions are in [policy.md](policy.md) and managers in [managers.md](managers.md).
+
+## Role setup
+
+```bash
+claude-manager install                        # writes to ~/.claude (user scope)
+claude-manager install --scope project        # writes to ./.claude instead
+claude-manager install --main-agent manager   # also make manager the main session agent
+claude-manager install --force                # back up and overwrite files not managed by claude-manager
+claude-manager roles                          # list roles with tier, model and tools
+claude-manager roles set architect fable      # pin a model to one role
+claude-manager roles set architect default    # remove that override
+claude-manager roles add ui-ux --tier work --tools Read,Grep,Glob,Edit,Write \
+  --description "Designs UI layouts, accessibility and visual polish"
+claude-manager roles rm ui-ux                 # delete a custom role, or disable a preset
+claude-manager roles enable writer            # re-enable a preset disabled with roles rm
+claude-manager tier                           # show the model behind each tier
+claude-manager tier set think claude-opus-5-5 # full model id only; aliases are refused
+claude-manager roles edit coder --tier basic  # edit a role (same result as the dashboard)
+claude-manager uninstall                      # revert what install wrote (user scope)
+```
+
+`tier set` needs a full model id, because Claude Code requires one in `ANTHROPIC_DEFAULT_*_MODEL`. It refuses aliases (`opus`, `sonnet`, `haiku`, `fable`, `best`, `opusplan`, `default`, `inherit`) and ids longer than 128 characters. The change applies to new Claude Code sessions. Running sessions reload settings and may switch on their next request, so restart them to be sure.
+
+`roles edit <name>` takes `--description`, `--tier`, `--pin <model>`, `--default`, `--tools <A,B|all>`, `--prompt-file <path>`, `--enable` and `--disable`. `--tier`, `--pin` and `--default` are mutually exclusive, and so are `--enable` and `--disable`. Preset roles only accept the model flags (`--tier`, `--pin`, `--default`) and `--enable`/`--disable`; their description, tools and prompt are fixed.
+
+`install` and `uninstall` accept `--dry-run` to show changes without writing. `uninstall --scope project` reverts the project install. Files you edited after installing are kept and reported.
+
+## Analytics
+
+```bash
+claude-manager sync                                       # import new transcript lines into the local DB
+claude-manager stats                                      # by model, last 30 days
+claude-manager stats --by role --since 7d
+claude-manager stats --by day --since 2026-11-01 --project my-app --json
+claude-manager dashboard                                  # http://127.0.0.1:5757
+claude-manager dashboard --port 8080
+claude-manager dashboard --read-only                      # disable all writes (UI hides controls, API returns 403)
+```
+
+- `stats --by` takes `model`, `role`, `project` or `day` (default `model`).
+- `--since` takes `7d`, `24h` or a date (default `30d`). `--limit` caps rows (default 20).
+- `--project` matches projects whose path contains the text.
+- `stats` syncs first, so a separate `sync` is optional.
+
+## Projects and sessions
+
+```bash
+claude-manager projects list                  # projects with usage, hidden ones left out
+claude-manager projects list --hidden         # the hidden list
+claude-manager projects hide ~/old-work /tmp  # hide a project and everything under it
+claude-manager projects unhide ~/old-work     # show it again (a path under a hidden parent stays hidden)
+claude-manager sessions list --archived       # archived sessions; drop --archived for the active ones
+claude-manager sessions archive <id...>       # hide sessions from the dashboard (reversible)
+claude-manager sessions unarchive <id...>
+claude-manager sessions forget <id...> --yes  # delete archived sessions from the database; transcripts are kept
+```
+
+Hiding and archiving change only what the dashboard lists. `sessions forget` is permanent and needs `--yes` when not on a terminal. See [Privacy](privacy.md).
+
+## Maintenance
+
+```bash
+claude-manager doctor                 # health checks; exits 1 if any check fails
+claude-manager update --check         # is a newer release available?
+claude-manager update                 # download, verify SHA256, replace the binary
+claude-manager help stats             # show the options for one command
+```
+
+`claude-manager <command> --help` shows the same options.

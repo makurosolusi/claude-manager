@@ -52,8 +52,8 @@ describe("projects hide / unhide / list", () => {
     await run("hide", "/w/a");
     expect(config()).toBe(text);
     await expect(projectsCommand.run(["hide", "/"])).rejects.toThrow(/"\/"/);
-    await expect(projectsCommand.run(["hide"])).rejects.toThrow(/usage/);
-    await expect(projectsCommand.run(["nope"])).rejects.toThrow(/unknown subcommand/);
+    await expect(projectsCommand.run(["hide"])).rejects.toThrow("projects hide: missing paths.\n\nUsage: claude-manager projects");
+    await expect(projectsCommand.run(["nope"])).rejects.toThrow('projects: unknown subcommand "nope".');
     await expect(projectsCommand.run(["hide", "--hidden", "/w/a"])).rejects.toThrow(/--hidden/);
     expect(config()).toBe(text);
   });

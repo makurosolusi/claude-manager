@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
 import { applyPreset, disablePolicy, enablePolicy, setCell, setEscalate } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
+import { usageError } from "./command.usage.ts";
 import { auditPolicy } from "./policy.command.audit.ts";
 import { DEV_HOOK_OPTION, gitRoot, runPolicyChange } from "./policy.command.apply.ts";
 import { showPolicy } from "./policy.command.show.ts";
@@ -42,8 +43,10 @@ export const policyCommand: Command = {
         const { values: v, positionals: [preset, extra] } = opts(rest, {
           ...flags, scope: { type: "string", default: "user" }, "accept-edits": { type: "boolean", default: false }, "no-escalate": { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
         });
-        if (!isPresetName(preset) || extra) throw new CliError(`usage: claude-manager policy apply <${PRESET_NAMES.join("|")}> [options]`);
-        if (v.scope !== "user" && v.scope !== "project") throw new CliError(`invalid --scope "${v.scope}": use user or project`);
+        if (!preset) throw usageError("policy apply", `missing preset: use ${PRESET_NAMES.join(", ")}`, USAGE);
+        if (!isPresetName(preset)) throw usageError("policy apply", `unknown preset "${preset}": use ${PRESET_NAMES.join(", ")}`, USAGE);
+        if (extra) throw usageError("policy apply", `unexpected argument "${extra}"`, USAGE);
+        if (v.scope !== "user" && v.scope !== "project") throw new CliError(`policy apply: invalid --scope "${v.scope}". Use user or project`);
         const projectDir = v.scope === "project" ? gitRoot() : undefined;
         const defaultMode = v["accept-edits"] ? ("acceptEdits" as const) : undefined;
         return runPolicyChange((c) => applyPreset(c, preset, v.scope as "user" | "project", { projectDir, defaultMode, escalate: v["no-escalate"] ? false : undefined }), {
@@ -52,12 +55,12 @@ export const policyCommand: Command = {
       }
       case "set": {
         const [row, cap, decision, ...more] = opts(rest, {}).positionals;
-        if (!row || !cap || !decision || more.length) throw new CliError("usage: claude-manager policy set <row> <capability> <allow|ask|deny|default>");
+        if (!row || !cap || !decision || more.length) throw usageError("policy set", "expected <row> <capability> <allow|ask|deny|default>", USAGE);
         return runPolicyChange((c) => setCell(c, row, cap, decision), { dryRun: false, yes: true, confirm: false, done: `Set ${row}.${cap} = ${decision}.` });
       }
       case "escalate": {
         const [state, ...more] = opts(rest, {}).positionals;
-        if ((state !== "on" && state !== "off") || more.length) throw new CliError("usage: claude-manager policy escalate <on|off>");
+        if ((state !== "on" && state !== "off") || more.length) throw usageError("policy escalate", "expected on or off", USAGE);
         return runPolicyChange((c) => setEscalate(c, state === "on"), { dryRun: false, yes: true, confirm: false, done: `Escalation turned ${state}.` });
       }
       case "enable":
@@ -75,7 +78,7 @@ export const policyCommand: Command = {
         return auditPolicy({ since: v.since as string, role: v.role as string | undefined, decision: v.decision as string | undefined, limit: v.limit as string });
       }
       default:
-        throw new CliError(sub ? `unknown policy subcommand "${sub}"\n${USAGE}` : USAGE);
+        throw usageError("policy", sub ? `unknown subcommand "${sub}"` : "missing subcommand", USAGE);
     }
   },
 };

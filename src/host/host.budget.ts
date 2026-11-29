@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { dayStart, levelOf } from "../budget/budget.eval.ts";
 import { CliError } from "../cli.error.ts";
 import { BUDGET_RUNAWAY_RATIO } from "../config/config.smart.ts";
@@ -7,9 +9,11 @@ import type { Warning } from "./health.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { BudgetLevel, BudgetState, HostEvent, ManagerRecord } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
+import { hostDir } from "./host.paths.ts";
+import { writeWorkersJson } from "./workers.unsafe.ts";
 
 // Budget enforcement in the host (PLAN/15 §4.3). The dashboard computes spend and pushes a `BudgetState`; the host keeps
-// the last one (a down dashboard never drops it to ok, until local midnight makes it stale), gates new turns, pauses
+// the last one, also on disk (a down dashboard or a host restart never drops it to ok, until local midnight makes it stale), gates new turns, pauses
 // once a manager is quiet and interrupts on runaway.
 
 /** The `result` subtype of a chat turn stopped by `--max-budget-usd` (PLAN/13 §2: `is_error`, `terminal_reason: budget_exhausted`). */
@@ -37,7 +41,15 @@ export interface HostBudgetDeps {
   defaultModel?: (rec: ManagerRecord, tiers: ModState["tiers"]) => string;
   /** test-only: the clock that dates a pushed state (stale before today's local midnight). */
   now?: () => Date;
+  /**
+   * Where the last pushed state survives a host restart (`budgetStatePath()`), so a restart never lifts a pause.
+   * Omitted = memory only (tests).
+   */
+  statePath?: string;
 }
+
+/** The host's copy of the last pushed budget state. */
+export const budgetStatePath = () => join(hostDir(), "budget.json");
 
 /** Health action for a manager the budget stopped; the dashboard maps it to its budget page (not a host verb). */
 export const BUDGET_PAGE_VERB = "budget.page";
@@ -51,7 +63,21 @@ export class HostBudget {
   /** `rec.model` per manager as last written to the mod state, to rewrite it when one changes. */
   private readonly models = new Map<string, string | undefined>();
 
-  constructor(private readonly d: HostBudgetDeps) {}
+  constructor(private readonly d: HostBudgetDeps) {
+    this.state = this.load();
+  }
+
+  /** The persisted state (before the first `writeMod`); a missing or broken file is no state, the latter logged. */
+  private load(): BudgetState | null {
+    const path = this.d.statePath;
+    if (!path) return null;
+    try {
+      return checkState(JSON.parse(readFileSync(path, "utf8")));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") this.d.log(`budget: ignoring the saved state ${path}: ${msg(err)}`);
+      return null;
+    }
+  }
 
   /** The last state received; null until the dashboard pushed one. */
   current(): BudgetState | null {
@@ -87,6 +113,11 @@ export class HostBudget {
   }
 
   /** 409 when the manager (or, for `null`, the global budget) is paused or runaway. Owner policy turns don't come through here. */
+  /** True while the manager (or, for `null`, the global budget) is paused or runaway. */
+  paused(managerId: string | null): boolean {
+    return at(this.level(managerId), "paused");
+  }
+
   gate(managerId: string | null, action: "send" | "start"): void {
     const level = this.level(managerId);
     if (!at(level, "paused")) return;
@@ -102,6 +133,11 @@ export class HostBudget {
   /** Enforces a new state: warn = saver routing, paused = stop once quiet, runaway = interrupt and stop now. */
   apply(state: BudgetState): void {
     this.state = state;
+    try {
+      if (this.d.statePath) writeWorkersJson(this.d.statePath, state);
+    } catch (err) {
+      this.d.log(`budget: saving the state failed (a host restart would forget it): ${msg(err)}`);
+    }
     for (const m of this.d.reg.list()) {
       const level = this.level(m.id);
       if (level === "runaway") this.halt(m.id, true);

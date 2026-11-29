@@ -8,7 +8,7 @@ import { vaultSize } from "../host/vault.ts";
 import { isLoopbackBind } from "../server/access.guard.ts";
 import { listDevices } from "../server/devices.store.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
-import type { RoutingCheck } from "./doctor.routing.ts";
+import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 
 const MIB = 1024 * 1024;
 const MODE_MASK = 0o777;
@@ -19,42 +19,44 @@ const modeOf = (path: string): number | null => {
   return st ? st.mode & MODE_MASK : null;
 };
 
-function checkModes(): RoutingCheck[] {
-  const out: RoutingCheck[] = [];
+function checkModes(): DoctorCheck[] {
+  const out: DoctorCheck[] = [];
   const dir = modeOf(hostDir());
-  if (dir !== null && dir !== 0o700) out.push({ ok: false, label: `host dir ${hostDir()} is mode ${dir.toString(8)}, expected 700. Fix: chmod 700 ${hostDir()}` });
+  if (dir !== null && dir !== 0o700) out.push({ ok: false, label: `host dir ${hostDir()} is mode ${dir.toString(8)}, expected 700. ${fixRun(`chmod 700 ${hostDir()}`)}` });
   const sock = modeOf(hostSockPath());
-  if (sock !== null && sock !== 0o600) out.push({ ok: false, label: `host socket ${hostSockPath()} is mode ${sock.toString(8)}, expected 600. Fix: stop the host (claude-manager host stop) and start it again` });
+  if (sock !== null && sock !== 0o600) {
+    out.push({ ok: false, label: `host socket ${hostSockPath()} is mode ${sock.toString(8)}, expected 600; the host recreates it on its next start. ${fixRun("claude-manager host stop")}` });
+  }
   return out;
 }
 
-const CORRUPT_STATE = "host state is corrupt: the host renames it to state.json.corrupt-<ts> on next start; run claude-manager host start";
+const CORRUPT_STATE = "host state is corrupt: the host renames it to state.json.corrupt-<ts> on next start";
 
 /**
- * Doctor section for the manager host: running or not, private modes, stale pid, vault size, the double-writer guard
+ * Doctor section for the manager host: running or not, private modes, stale pid, vault size, the policy guard
  * and the phone hint. With no managers it is the host line plus any failures. Never throws: a failure is a FAIL line.
  */
-export async function checkHost(config: Config, policyInstalled: boolean): Promise<RoutingCheck[]> {
+export async function checkHost(config: Config, policyInstalled: boolean): Promise<DoctorCheck[]> {
   try {
     return await hostChecks(config, policyInstalled);
   } catch (err) {
-    return [{ ok: false, label: `host check failed: ${(err as Error).message}` }];
+    return [{ ok: false, label: `host check failed: ${(err as Error).message}. ${fixRun("CLAUDE_MANAGER_DEBUG=1 claude-manager doctor")}` }];
   }
 }
 
 /** Host managers count; a corrupt state file is a FAIL line with the fix instead of a throw. */
-function stateManagers(out: RoutingCheck[]): number {
+function stateManagers(out: DoctorCheck[]): number {
   try {
     return loadState().managers.length;
   } catch (err) {
-    out.push({ ok: false, label: `${CORRUPT_STATE} (${(err as Error).message})` });
+    out.push({ ok: false, label: `${CORRUPT_STATE} (${(err as Error).message}). ${fixRun("claude-manager host start")}` });
     return 0;
   }
 }
 
-async function hostChecks(config: Config, policyInstalled: boolean): Promise<RoutingCheck[]> {
+async function hostChecks(config: Config, policyInstalled: boolean): Promise<DoctorCheck[]> {
   const live = await pingHost({ timeoutMs: 1000 });
-  const out: RoutingCheck[] = [
+  const out: DoctorCheck[] = [
     live
       ? { ok: true, label: `host running (pid ${live.pid}, ${live.managers} manager${live.managers === 1 ? "" : "s"})` }
       : { ok: true, label: "host not running (starts on demand with claude-manager run)" },
@@ -62,16 +64,21 @@ async function hostChecks(config: Config, policyInstalled: boolean): Promise<Rou
   ];
   const pid = readPid();
   if (!live && pid !== null && !pidAlive(pid)) {
-    out.push({ ok: "warn", label: `stale host.pid (pid ${pid} is gone). Fix: claude-manager host start (cleans it up)` });
+    out.push({ ok: "warn", label: `stale host.pid (pid ${pid} is gone); starting the host cleans it up. ${fixRun("claude-manager host start")}` });
   }
   const managers = stateManagers(out);
   if (managers === 0) return out;
   const vault = vaultSize();
   if (vault.sessions > 0) out.push({ ok: true, label: `vault: ${vault.sessions} session${vault.sessions === 1 ? "" : "s"}, ${(vault.bytes / MIB).toFixed(1)} MiB` });
-  if (!policyInstalled) out.push({ ok: "warn", label: "double-writer guard is off: run claude-manager policy apply" });
+  if (!policyInstalled) {
+    out.push({
+      ok: "warn",
+      label: `policy guard is off: agents will prompt for every tool, and a host-owned session resumed from a terminal is not blocked. ${fixRun("claude-manager policy apply balanced")}`,
+    });
+  }
   const bind = managersSettings(config).settings.dashboardHost;
   if (!isLoopbackBind(bind) && listDevices().length === 0) {
-    out.push({ ok: true, label: `dashboard binds ${bind} but no phone is paired: run claude-manager devices pair` });
+    out.push({ ok: true, label: `dashboard binds ${bind} but no phone is paired; to pair one, run "claude-manager devices pair"` });
   }
   return out;
 }

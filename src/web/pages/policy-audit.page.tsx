@@ -51,7 +51,7 @@ export function PolicyAuditPage({ since, range, dataVersion, params, roles }: Pa
       <DataTable
         label="Policy decisions" rows={data?.items} columns={columns} rowKey={(r) => r.id}
         loading={loading} stale={stale} error={error && new Error(`Couldn't load the audit. ${error.message}`)} onRetry={() => setRetry((n) => n + 1)}
-        empty={filtered ? <NoMatchState noun="decisions" onReset={reset} /> : "No decisions yet. They appear here after workers run with the policy on."}
+        empty={filtered ? <NoMatchState noun="decisions" onReset={reset} /> : "No decisions yet. They appear here after agents run with the policy on."}
       />
       {!error && <TablePagination label="Policy decisions" noun="decisions" page={state.page} pageSize={state.size} total={data?.total ?? 0} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />}
     </div>
