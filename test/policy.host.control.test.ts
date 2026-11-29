@@ -3,9 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commands } from "../src/commands/commands.registry.ts";
-import { isHostControl, isOwnerOnly } from "../src/policy/policy.bash.ts";
+import { isHostControl, touchesPush } from "../src/policy/policy.bash.ts";
 import { stripCommitMessages } from "../src/policy/policy.bash.commit.ts";
-import { OWNER_ONLY_TOKENS } from "../src/policy/policy.presets.ts";
 
 const MID = "11111111-2222-4333-8444-555555555555"; // test-only manager id
 const cm = (args: string) => `claude-manager ${args}`.trim();
@@ -33,7 +32,6 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
       `stop abc --all --force --yes`, `kill ${MID}`, `${MID} t1`, `${MID} --all`, "--force", `${MID} ${MID}`],
   },
   budget: { read: ["", "--json", "--help", "set --help"], owner: ["set --daily 30", "set --off", "add", "--json add", "add --json", "set --manager x --daily 5", "bogus"] },
-  triage: { read: ["", "--json", "--help"], owner: ["mode auto --yes", "mode off", "mode shadow", "--json mode off", "bogus"] },
   doctor: { read: ["", "--help"], owner: [] },
   update: { read: ["--help"], owner: ["", "--check"] },
   attach: { read: ["--help", "-h"], owner: ["", MID, `${MID} --read-only`] },
@@ -142,12 +140,11 @@ describe("claude-manager read-only allowlist", () => {
   });
 });
 
-describe("the app dir and session-taking claude launches are host control (M2)", () => {
+describe("the app dir is host control; look-alike launches are not (M2)", () => {
   test.each([
     "ls ~/.claude-manager",
     "cat x > ~/.claude-manager/host/grants/a.json",
     "cp a.json $HOME/.claude-manager/config.json",
-    "cd .claude-manager",
     "tee /Users/u/.claude-manager/policy.compiled.json",
   ])("app dir path token: %p", (cmd) => expect(isHostControl(cmd)).toBe(true));
 
@@ -163,18 +160,6 @@ describe("the app dir and session-taking claude launches are host control (M2)",
       else process.env.CLAUDE_MANAGER_HOME = saved;
     }
   });
-
-  test.each([
-    "claude --resume 1234", "claude -r 1234", "claude --continue", "claude -c", "claude --dangerously-skip-permissions",
-    "claude --permission-mode=bypassPermissions", "claude --mcp-config x.json", "claude --plugin-dir ./p", "claude --settings s.json",
-    "npx @anthropic-ai/claude-code --resume x", "/usr/local/bin/claude -p hi --resume x", "nohup claude -rc", "cd x && claude --continue",
-    "sh -c 'claude --resume x'",
-    "pnpm dlx @anthropic-ai/claude-code --resume x", "yarn dlx @anthropic-ai/claude-code -c", "npm exec @anthropic-ai/claude-code --continue",
-    "npm exec -- @anthropic-ai/claude-code --dangerously-skip-permissions", "npm exec --yes -- @anthropic-ai/claude-code@latest -r x",
-    "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js --resume x", "node ./node_modules/@anthropic-ai/claude-code/cli.mjs --settings s.json",
-    "bun node_modules/@anthropic-ai/claude-code/cli.js --continue",
-    "CLAUDE_CONFIG_DIR=/tmp/other claude", "CLAUDE_CONFIG_DIR=/tmp/other claude -p hi", "env CLAUDE_CONFIG_DIR=/tmp/o npx @anthropic-ai/claude-code",
-  ])("claude launcher with a session or permission flag: %p", (cmd) => expect(isHostControl(cmd)).toBe(true));
 
   test.each([
     "pnpm dlx prettier --check .", "yarn dlx create-vite --continue", "npm exec -- eslint -c x.json", "node scripts/build.js --resume",
@@ -201,7 +186,7 @@ describe("the app dir and session-taking claude launches are host control (M2)",
 });
 
 describe("heredoc commit messages end at the first delimiter line (M1)", () => {
-  const ownerOnly = (cmd: string) => isOwnerOnly(cmd, new Set(OWNER_ONLY_TOKENS));
+  const ownerOnly = touchesPush;
   const early = (hidden: string) => `git commit -m "$(cat <<'EOF'\nmsg\nEOF\n${hidden}\nEOF\n)"`;
 
   test("an early delimiter line hiding a push is not stripped", () => {

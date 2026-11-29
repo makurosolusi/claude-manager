@@ -1,7 +1,11 @@
-import { OPAQUE_CALL } from "./policy.bash.fetch.ts";
+// Launcher scanning for the control and push caps (policy.bash.host.ts, policy.bash.ts): finds a call word at a command
+// position through env/sudo/xargs/npx/shell -c and similar launchers. Hook fast path: no imports.
 
-// Launcher scanning for the host-control floor (policy.bash.host.ts): finds a call word at a command position through
-// env/sudo/xargs/npx/shell -c and similar launchers. Hook fast path: no imports beyond the bash helpers.
+/**
+ * The argument text of a call that can't be read: run by `xargs` (stdin adds arguments) or a script fed to a shell with
+ * no `-c` (`echo claude-manager host stop | bash`).
+ */
+export const OPAQUE_CALL = "\0opaque";
 
 /**
  * A `claude-manager` call counts only as the command word of a shell segment (bare name or a path ending in

@@ -1,8 +1,8 @@
 import { CliError } from "../cli.error.ts";
 import type { Tier } from "../config/config.store.ts";
-import type { Capability, Decision, PolicyConfig, PolicyRow, PresetName } from "./policy.types.ts";
+import type { Capability, Decision, PolicyConfig, PresetName } from "./policy.types.ts";
 
-export const CAPABILITIES: readonly Capability[] = ["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp"];
+export const CAPABILITIES: readonly Capability[] = ["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp", "secrets", "control"];
 export const DECISIONS: readonly Decision[] = ["allow", "ask", "deny", "default"];
 export const PRESET_NAMES: readonly PresetName[] = ["strict", "balanced", "autonomous"];
 export const RECOMMENDED_PRESET: PresetName = "balanced";
@@ -16,16 +16,10 @@ export const RESERVED_ROWS: readonly string[] = [MAIN_ROW, UNKNOWN_ROW];
 
 /**
  * Capabilities only the owner may set to `allow` (Policy page, PATCH /api/policy, `policy set`): agents can't request
- * it, triage never judges it, suggestions never propose it and presets never give it (§4.4).
+ * it, triage never judges it, suggestions never propose it and presets never give it (§4.4). `decide` treats them like
+ * any other cell.
  */
-export const OWNER_ONLY_CAPS: readonly Capability[] = ["push"];
-
-/**
- * Bash words that make a command owner-only (§3 step 2). `vercel` deploys with no subcommand; `send-pack` and `dcommit`
- * (git-svn) push without the word. `http-push` is caught as a `-push` suffix, `gh pr merge` / `gh repo sync` and npm
- * abbreviations (`npm pub`) in policy.bash.ts.
- */
-export const OWNER_ONLY_TOKENS: readonly string[] = ["push", "publish", "deploy", "release", "vercel", "send-pack", "dcommit"];
+export const OWNER_ONLY_CAPS: readonly Capability[] = ["push", "secrets", "control"];
 
 /** `bunx --no-install`: plain `bunx tsc` without typescript installed downloads and runs the unrelated npm package `tsc`. */
 export const DEFAULT_TEST_COMMANDS: readonly string[] = [
@@ -37,17 +31,6 @@ export const TEST_COMMAND_MAX_CHARS = 80;
 /** Characters that make a Bash command compound (§3 step 4); also refused in `testCommands`. */
 export const SHELL_META_RE = /[;&|<>$`()\n\r]/;
 
-/** Owner mandate written to settings (§2.4); constants, not config, in v0.4.0. */
-export const OWNER_ASK_RULES: readonly string[] = [
-  "Bash(git push *)", "Bash(git push)", "Bash(npm publish *)", "Bash(bun publish *)", "Bash(gh release *)",
-  "Bash(rm -rf *)", "Bash(rm -r *)", "Bash(vercel *)", "Bash(fly deploy *)", "Bash(docker push *)",
-];
-/** Rows whose push the owner set to Allow. */
-export const pushAllowRows = (rows: readonly Pick<PolicyRow, "row" | "cells">[]): string[] =>
-  rows.filter((r) => r.cells.push?.decision === "allow").map((r) => r.row);
-/** The OWNER_ASK_RULES written to settings: while some row allows push, only the `rm -r` ones (see desiredSettings). */
-export const ownerAskRules = (pushAllowed: boolean): readonly string[] =>
-  pushAllowed ? OWNER_ASK_RULES.filter((r) => r.startsWith("Bash(rm ")) : OWNER_ASK_RULES;
 export const SECRET_DENY_RULES: readonly string[] = [
   "Read(**/.env)", "Read(**/.env.*)", "Edit(**/.env)", "Edit(**/.env.*)", "Read(**/*.pem)", "Read(**/*.key)",
   "Read(**/*.p12)", "Read(**/*.pfx)", "Read(**/.envrc)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(**/credentials.json)",
@@ -59,10 +42,11 @@ type Cells = Partial<Record<Capability, Decision>>;
 /** Preset templates; a role row is picked by preset role name, a custom role by its tier (§2.2 table). */
 type Template = "manager" | "analyst" | "coder" | "reviewer" | "writer";
 
-const MANAGER: Cells = { read: "allow", agents: "allow" };
+/** The manager looks itself (quick shell checks) and delegates the work: edit stays `default`, so it never edits by default. */
+const MANAGER: Cells = { read: "allow", agents: "allow", shell: "allow" };
 const PRESETS: Record<PresetName, Record<Template, Cells>> = {
   strict: {
-    manager: MANAGER,
+    manager: { ...MANAGER, shell: "ask" },
     analyst: { read: "allow", web: "ask", edit: "deny", shell: "deny" },
     coder: { read: "allow", edit: "ask", test: "ask", shell: "ask", web: "ask", agents: "ask", git: "ask", mcp: "ask" },
     reviewer: { read: "allow", test: "ask", edit: "deny" },
@@ -88,9 +72,11 @@ const ROLE_TEMPLATE: Record<string, Template> = {
 };
 const TIER_TEMPLATE: Record<Tier, Template> = { think: "analyst", work: "coder", basic: "writer" };
 
-/** Full row with every capability filled: unlisted cells `default`, `push` always `ask` (only an owner override allows it). */
+/** Every row's defaults for the owner caps; owner overrides change them like any cell. */
+const OWNER_DEFAULTS: Cells = { push: "ask", secrets: "deny", control: "ask" };
+/** Full row with every capability filled: unlisted cells `default`, the owner caps from OWNER_DEFAULTS. */
 const fill = (cells: Cells): Record<Capability, Decision> =>
-  Object.fromEntries(CAPABILITIES.map((c) => [c, c === "push" ? "ask" : (cells[c] ?? "default")])) as Record<Capability, Decision>;
+  Object.fromEntries(CAPABILITIES.map((c) => [c, OWNER_DEFAULTS[c] ?? cells[c] ?? "default"])) as Record<Capability, Decision>;
 
 /** Preset row for main/unknown, a preset role (by name) or a custom role (by tier). */
 export function presetRow(preset: PresetName, row: string, kind: "main" | "preset" | "custom" | "unknown", tier?: Tier): Record<Capability, Decision> {

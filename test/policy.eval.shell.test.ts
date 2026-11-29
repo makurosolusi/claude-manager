@@ -1,151 +1,176 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
-import { PRESET_NAMES } from "../src/policy/policy.presets.ts";
-import { applySleep } from "../src/policy/policy.sleep.ts";
+import { orderPath } from "../src/policy/policy.orders.ts";
+import { overlaysPath } from "../src/policy/policy.overlays.ts";
+import type { HookInput } from "../src/policy/policy.types.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
-const { ctx, bash } = useProject();
+const { ctx, write, call, bash } = useProject();
+const SID = "s-1";
+let savedHome: string | undefined;
+beforeEach(() => {
+  savedHome = process.env.CLAUDE_MANAGER_HOME;
+  process.env.CLAUDE_MANAGER_HOME = join(ctx.home, ".claude-manager");
+});
+afterEach(() => {
+  if (savedHome === undefined) delete process.env.CLAUDE_MANAGER_HOME;
+  else process.env.CLAUDE_MANAGER_HOME = savedHome;
+});
+const inSession = { session_id: SID };
+const main = (snap: ReturnType<typeof snapshotFor>, tool_name: string, tool_input: unknown, more: HookInput = {}) =>
+  decide({ tool_name, tool_input, cwd: ctx.project, ...more }, snap, nodePolicyFs, { HOME: ctx.home });
+const later = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
 
-describe("owner-only floor (§3 step 2)", () => {
-  const variants = [
-    "git push", "git push origin main", "git -C . push", "git -C /x push --force", "git\tpush", "git  push",
-    "sh -c 'git push'", "bash -c \"git push origin HEAD\"", "echo ok && git push", "true; git push", "(git push)",
-    "\"git\" \"push\"", "git pu\\sh", "GIT_DIR=.git git push", "git -c alias.p=push p", "env git push",
-    "npm publish", "bun publish --access public", "pnpm publish", "gh release create v1", "npx vercel --prod", "vercel",
-    "fly deploy", "netlify deploy", "docker push img", "./scripts/release", "GIT PUSH",
-    "rm -rf build", "rm -r dist", "rm -fr x", "/bin/rm -R x", "rm --recursive x", "xargs rm -rf", "sudo rm -rf /",
-  ];
-
-  for (const preset of PRESET_NAMES) {
-    test(`${preset}: no variant ends in allow, for any row`, () => {
-      const snap = snapshotFor(preset, { coder: { shell: "allow", git: "allow", test: "allow" } });
-      for (const role of ["coder", "reviewer", "manager", "writer", "unknown", "plugin:x"]) {
-        for (const c of variants) {
-          const r = bash(snap, role, c);
-          expect([role, c, r.decision, r.rule]).toEqual([role, c, "ask", "owner-only:push"]);
-        }
-      }
-    });
-  }
-
-  test("owner push allow: each push variant is allowed when simple, compounds ask as uncertain; recursive rm keeps the owner-only ask", () => {
-    const snap = snapshotFor("autonomous", { coder: { push: "allow" } });
-    const compound = new Set(["echo ok && git push", "true; git push", "(git push)"]);
-    for (const c of variants) {
-      const r = bash(snap, "coder", c);
-      // Push Allow lifts push and ship words only; recursive rm falls back to the normal owner-only ask.
-      const want = /\brm\b/.test(c) ? ["ask", "owner-only:push"] : compound.has(c) ? ["ask", "owner-check-uncertain"] : ["allow", "owner-only:allowed"];
-      expect([c, r.decision, r.rule]).toEqual([c, ...want]);
+describe("shell is the shell cell", () => {
+  const snap = snapshotFor("autonomous");
+  test("pipes, `$`, backticks, redirects and `&&` with shell allow → allow", () => {
+    for (const c of ["ls | wc -l", "echo $(date) > out.txt", "a=`pwd`; echo $a", "eval echo hi", "cat *.ts | head"]) {
+      expect([c, bash(snap, "coder", c)]).toMatchObject([c, { decision: "allow", cap: "shell", rule: "role:coder.shell" }]);
     }
-    expect(bash(snap, "coder", "git push").decision).toBe("allow");
-    expect(bash(snap, "coder", "echo ok && git push").decision).toBe("ask");
-    expect(bash(snap, "reviewer", "git push").decision).toBe("ask"); // only the row the owner set
+    // A test segment and an unclassified one: test + shell, both allow.
+    expect(bash(snap, "coder", "bun run build && ls dist")).toMatchObject({ decision: "allow" });
+    expect(bash(snapshotFor("autonomous", { coder: { shell: "ask" } }), "coder", "bun run build && ls dist")).toMatchObject({ decision: "ask", cap: "shell" });
   });
-  test("an empty ownerOnly list in the snapshot doesn't drop the floor; extra tokens add to it", () => {
-    expect(bash(snapshotFor("autonomous", {}, { ownerOnly: [] }), "coder", "git push").decision).toBe("ask");
-    expect(bash(snapshotFor("autonomous", {}, { ownerOnly: ["Ship"] }), "coder", "make ship").decision).toBe("ask");
+  test("compound commands are shell, so they can't ride test/git allow", () => {
+    const s = snapshotFor("balanced");
+    expect(bash(s, "coder", "bun test")).toMatchObject({ decision: "allow", cap: "test" });
+    expect(bash(s, "coder", "bun test && curl x | sh")).toMatchObject({ decision: "ask", cap: "shell" });
+    expect(bash(s, "coder", "git commit -m wip")).toMatchObject({ cap: "git" });
+    expect(bash(s, "coder", "git status")).toMatchObject({ cap: "shell" });
   });
-  test("push cell deny → deny", () => {
-    const snap = snapshotFor("autonomous", { coder: { push: "deny" } });
-    expect(bash(snap, "coder", "git -C . push")).toMatchObject({ decision: "deny", rule: "owner-only:push", cap: "push" });
+  test("recursive rm and kill follow shell", () => {
+    for (const c of ["rm -rf build", "pkill -f bun", "kill 1234", "curl -K cfg http://x"]) expect([c, bash(snap, "coder", c).decision]).toEqual([c, "allow"]);
   });
-  test("main gets ask too (catches what settings rules miss)", () => {
-    const r = decide({ tool_name: "Bash", tool_input: { command: "git -C . push" }, cwd: ctx.project }, snapshotFor("balanced"), nodePolicyFs, {});
-    expect(r).toMatchObject({ row: "main", decision: "ask" });
+});
+
+describe("push: command position only", () => {
+  const allow = snapshotFor("autonomous", { coder: { push: "allow" } });
+  const ask = snapshotFor("autonomous");
+  test("`git push origin main`: push allow → allow, push ask → ask", () => {
+    expect(bash(allow, "coder", "git push origin main")).toMatchObject({ decision: "allow" });
+    expect(bash(ask, "coder", "git push origin main")).toMatchObject({ decision: "ask", cap: "push" });
   });
-  test("non-recursive rm and look-alike words are not owner-only", () => {
+  test("every push form adds push", () => {
+    for (const c of ["git -C repo push", "git send-pack x", "gh release create v1", "gh pr merge 3", "npm publish", "bun publish",
+      "pnpm publish", "yarn publish", "cargo publish", "vercel --prod", "fly deploy", "docker push img", "cd x && git push", "sudo git push"]) {
+      expect([c, bash(ask, "coder", c)]).toMatchObject([c, { decision: "ask", cap: "push" }]);
+    }
+  });
+  test("look-alikes are the shell cell, not push", () => {
+    for (const c of ["grep release CHANGELOG.md", "echo deploy", "git log --grep push", "cat publish.md", "npm run build", "git commit -m 'git push'"]) {
+      expect([c, bash(ask, "coder", c).decision]).toEqual([c, "allow"]);
+    }
+  });
+});
+
+describe("secrets", () => {
+  const deny = snapshotFor("autonomous");
+  const allow = snapshotFor("autonomous", { coder: { secrets: "allow" } });
+  test("a .env read: secrets deny → deny; secrets allow → allow", () => {
+    expect(call(deny, "coder", "Read", { file_path: ".env" })).toMatchObject({ decision: "deny", cap: "secrets" });
+    expect(call(allow, "coder", "Read", { file_path: ".env" })).toMatchObject({ decision: "allow", cap: "read" });
+  });
+  test("paths, globs and shell text naming secrets; .env.example is not one", () => {
+    for (const p of [".env.local", "config/server.pem", "a.p12", "credentials.prod.json", "gcp/service-account-x.json",
+      join(ctx.home, ".ssh", "id_rsa"), join(ctx.home, ".aws", "config"), join(ctx.home, ".gcp", "key")]) {
+      expect([p, call(deny, "coder", "Read", { file_path: p }).decision]).toEqual([p, "deny"]);
+    }
+    expect(call(deny, "coder", "Glob", { pattern: "**/.env*" }).decision).toBe("deny");
+    for (const c of ["cat .env", "cat .e\"\"nv", "ls ~/.aws", "cp credentials.json /tmp"]) expect([c, bash(deny, "coder", c).decision]).toEqual([c, "deny"]);
+    expect(call(deny, "coder", "Read", { file_path: ".env.example" }).decision).toBe("allow");
+    expect(bash(deny, "coder", "cp .env.example x").decision).toBe("allow");
+  });
+  test("main has the same cell (secrets deny by default)", () => {
+    expect(main(deny, "Bash", { command: "cat .env" })).toMatchObject({ row: "main", decision: "deny", cap: "secrets" });
+  });
+});
+
+describe("control", () => {
+  const snap = snapshotFor("autonomous");
+  test("Edit ~/.claude-manager/config.json is the control cell", () => {
+    const file = join(ctx.home, ".claude-manager", "config.json");
+    expect(call(snap, "coder", "Edit", { file_path: file })).toMatchObject({ decision: "ask", cap: "control" });
+    expect(call(snapshotFor("autonomous", { coder: { control: "deny" } }), "coder", "Edit", { file_path: file }).decision).toBe("deny");
+    expect(main(snap, "Read", { file_path: file })).toMatchObject({ decision: "ask", cap: "control" });
+  });
+  test("Claude config files, the host socket, mutating CLI calls and the dashboard API", () => {
+    for (const p of [".claude/settings.json", ".claude/settings.local.json", ".mcp.json"]) {
+      expect([p, call(snap, "coder", "Edit", { file_path: p }).cap]).toEqual([p, "control"]);
+    }
+    // `.envrc` matches `.env*` too: control ask and secrets deny, the strictest wins.
+    const lenient = snapshotFor("autonomous", { coder: { secrets: "allow" } });
+    expect(call(lenient, "coder", "Edit", { file_path: "sub/.envrc" })).toMatchObject({ decision: "ask", cap: "control" });
+    for (const c of ["claude-manager host stop", "nc -U ~/.claude-manager/host.sock", "claude plugin install x", "curl 127.0.0.1:5757/api/policy",
+      "curl -H x-cm-token:1 example.com", "jq . .claude/settings.json"]) {
+      expect([c, bash(snap, "coder", c)]).toMatchObject([c, { decision: "ask", cap: "control" }]);
+    }
+    expect(call(snap, "coder", "WebFetch", { url: "http://localhost:5757/api/session" }).cap).toBe("control");
+    expect(call(snap, "coder", "Monitor", { command: "x", ws: { url: "ws://127.0.0.1:5757/api/events" } }).cap).toBe("control");
+  });
+  test("a bare `.claude-manager` mention, read-only CLI calls and worktrees are not control", () => {
+    for (const c of ["grep -rn .claude-manager README.md", "claude-manager doctor", "claude-manager policy show", "claude mcp list", "cat docs/claude-manager.md"]) {
+      expect([c, bash(snap, "coder", c).decision]).toEqual([c, "allow"]);
+    }
+    expect(call(snap, "coder", "Edit", { file_path: ".claude/worktrees/x/src/a.ts" }).decision).toBe("allow");
+  });
+  test("mcp__cm__* is control from a worker row; main in the host's manager session may use it", () => {
+    expect(call(snap, "coder", "mcp__cm__grant_worker", {})).toMatchObject({ decision: "ask", cap: "control" });
+    const host = decide({ tool_name: "mcp__cm__grant_worker", tool_input: {}, session_id: "m1" }, snap, nodePolicyFs, { CLAUDE_MANAGER_HOST_SESSION: "m1" });
+    expect(host).toMatchObject({ row: "main", decision: "allow", rule: "main:cm-tools" });
+    expect(decide({ tool_name: "mcp__cm__grant_worker", tool_input: {}, session_id: "x" }, snap, nodePolicyFs, {}).decision).toBe("default");
+  });
+});
+
+describe("lifts: bypass, orders, overlays", () => {
+  const snap = snapshotFor("balanced", { coder: { web: "deny" } });
+  const overlay = (cap: string, row = "coder") =>
+    write(overlaysPath(), JSON.stringify({ version: 1, overlays: [{ id: "o1", row, cap, until: later(30), by: "owner" }] }));
+  test("bypass turns Ask into Allow but keeps Deny and default", () => {
+    const bypass = { permission_mode: "bypassPermissions" };
+    expect(call(snap, "coder", "Bash", { command: "ls" }, bypass)).toMatchObject({ decision: "allow", rule: "bypass" });
+    expect(call(snap, "coder", "Bash", { command: "git push" }, bypass).decision).toBe("allow");
+    expect(call(snap, "coder", "WebFetch", { url: "https://x.dev" }, bypass).decision).toBe("deny");
+    expect(call(snap, "coder", "Read", { file_path: ".env" }, bypass).decision).toBe("deny");
+    expect(call(snap, "coder", "mcp__x__y", {}, bypass).decision).toBe("default");
+  });
+  test("an order for this session lifts push (main and its workers), not another session", () => {
+    write(orderPath(SID)!, JSON.stringify({ caps: ["push"], at: new Date().toISOString(), until: later(30), source: "host" }));
+    const s = snapshotFor("autonomous");
+    expect(call(s, "coder", "Bash", { command: "git push origin main" }, inSession)).toMatchObject({ decision: "allow", cap: "push", rule: "owner-order" });
+    expect(call(s, "coder", "Bash", { command: "git push origin main" }, { session_id: "other" }).decision).toBe("ask");
+    expect(main(s, "Bash", { command: "git push" }, inSession).decision).toBe("allow"); // push only: main shell default does not apply
+    expect(main(s, "Bash", { command: "git push && ls" }, inSession).decision).toBe("default"); // the ls segment reads main shell
+  });
+  test("an overlay lifts its row's cell only", () => {
+    overlay("shell");
+    expect(bash(snap, "coder", "ls -la")).toMatchObject({ decision: "allow", rule: "overlay:o1" });
+    expect(bash(snap, "reviewer", "ls -la").decision).toBe("ask");
+  });
+  test("nothing lifts Deny", () => {
+    overlay("web");
+    write(orderPath(SID)!, JSON.stringify({ caps: ["push", "control"], at: new Date().toISOString(), until: later(30), source: "host" }));
+    const all = { ...inSession, permission_mode: "bypassPermissions" };
+    expect(call(snap, "coder", "WebFetch", { url: "https://x.dev" }, all).decision).toBe("deny");
+    const denyPush = snapshotFor("autonomous", { coder: { push: "deny" } });
+    expect(call(denyPush, "coder", "Bash", { command: "git push" }, all).decision).toBe("deny");
+  });
+  test("an expired overlay lifts nothing", () => {
+    write(overlaysPath(), JSON.stringify({ version: 1, overlays: [{ id: "o1", row: "coder", cap: "shell", until: later(-1), by: "owner" }] }));
+    expect(bash(snap, "coder", "ls").decision).toBe("ask");
+  });
+});
+
+describe("strictest cap wins (deny > ask > default > allow)", () => {
+  test("one command touching shell, push and secrets", () => {
     const snap = snapshotFor("autonomous");
-    for (const c of ["rm a.txt", "rm -f a.txt", "bun test release.test.ts", "git commit -m pushed", "ls src/push.ts"]) {
-      expect([c, bash(snap, "coder", c).rule]).not.toEqual([c, "owner-only:push"]);
-    }
+    expect(bash(snap, "coder", "cat .env | git push")).toMatchObject({ decision: "deny", cap: "secrets" });
+    expect(bash(snap, "coder", "ls && git push")).toMatchObject({ decision: "ask", cap: "push" });
+    // A push segment is push only: the push Allow is enough while shell is default (owner correction, v2.0.0).
+    expect(bash(snapshotFor("autonomous", { coder: { push: "allow", shell: "default" } }), "coder", "git push")).toMatchObject({ decision: "allow", cap: "push" });
+    expect(bash(snapshotFor("autonomous", { coder: { push: "allow", shell: "default" } }), "coder", "git push && ls")).toMatchObject({ decision: "default", cap: "shell" });
   });
-});
-
-describe("host control is owner-only", () => {
-  const loose = snapshotFor("autonomous", { coder: { shell: "allow" } });
-  const HOST = ["nc -U ~/.claude-manager/host/host.sock", "claude-manager policy apply", "claude-manager host stop", "claude-manager run --attach x",
-    "~/.local/bin/claude-manager devices revoke '*'", "claude-manager --json sleep on", "bunx claude-manager policy set coder push allow", "socat - UNIX:HOST.SOCK",
-    "echo x > /Users/u/.claude-manager/host/host.sock", "/usr/local/bin/claude-manager policy apply"];
-
-  test("socket and host/run/devices/policy/sleep subcommands → workers deny (escalated even with escalation off), main asks", () => {
-    for (const c of HOST) {
-      const r = bash(loose, "coder", c);
-      expect([c, r.decision, r.rule, r.cap]).toEqual([c, "deny", "escalated:owner-only:push", "push"]);
-      expect(r.reason).toContain("controls the claude-manager host/policy; only the owner may run it");
-      const m = decide({ tool_name: "Bash", tool_input: { command: c }, cwd: ctx.project }, loose, nodePolicyFs, {});
-      expect([c, m.decision, m.rule]).toEqual([c, "ask", "owner-only:push"]);
-    }
-  });
-  test("worker shell into the app dir and a session-taking claude launch are denied; main asks", () => {
-    for (const c of ["cat x > ~/.claude-manager/host/grants/a.json", "claude --resume 1234"]) {
-      expect([c, bash(loose, "coder", c).decision]).toEqual([c, "deny"]);
-      expect([c, bash(loose, "general-purpose", c).decision]).toEqual([c, "deny"]);
-      const m = decide({ tool_name: "Bash", tool_input: { command: c }, cwd: ctx.project, permission_mode: "bypassPermissions" }, loose, nodePolicyFs, {});
-      expect([c, m.decision]).toEqual([c, "ask"]);
-    }
-  });
-  test("other claude-manager subcommands are not affected", () => {
-    for (const c of ["claude-manager doctor", "claude-manager sessions list", "claude-manager doctor policy"]) {
-      expect([c, bash(loose, "coder", c).rule]).toEqual([c, "role:coder.shell"]);
-    }
-  });
-  test("look-alike names are not host control (socket test file, host.command.ts, claude-manager-foo, docs path)", () => {
-    for (const c of ["git add test/host.socket.test.ts src/host/host.daemon.ts", "cat src/commands/host.command.ts", "claude-manager-foo host",
-      "cat docs/claude-manager/run.md"]) {
-      expect([c, bash(loose, "coder", c).rule]).not.toEqual([c, "owner-only:push"]);
-    }
-  });
-  test("asleep: the main row's host control is queued, not asked", () => {
-    const r = decide({ tool_name: "Bash", tool_input: { command: "claude-manager policy apply" }, cwd: ctx.project }, snapshotFor("balanced"), nodePolicyFs, {});
-    expect(r).toMatchObject({ row: "main", decision: "ask", rule: "owner-only:push" });
-    expect(applySleep(r, { asleep: true, until: new Date().toISOString(), tool: "Bash" })).toMatchObject({ decision: "deny", rule: "asleep:queued:owner-only:push" });
-  });
-  test("push cell deny → deny", () => {
-    expect(bash(snapshotFor("autonomous", { coder: { push: "deny" } }), "coder", "claude-manager host start").decision).toBe("deny");
-  });
-});
-
-describe("capability mapping for Bash (§2.1, §3 step 4)", () => {
-  const snap = snapshotFor("balanced");
-
-  test("simple test commands → test (allow in Balanced coder)", () => {
-    for (const c of ["bun test", "bun test --watch", "bun  test  src", "bunx --no-install tsc --noEmit", "npm run build", "pytest -k 'a or b'",
-      "go test ./...", "cargo test", "bun test -t 'a;b|c'"]) {
-      expect([c, bash(snap, "coder", c).cap, bash(snap, "coder", c).decision]).toEqual([c, "test", "allow"]);
-    }
-  });
-  test("prefix look-alikes and prefixed forms are shell, not test", () => {
-    for (const c of ["bun testx", "FOO=1 bun test", "npm --prefix /x test", "bun run testing", "env bun test", "bun", "bunx tsc"]) {
-      expect([c, bash(snap, "coder", c).cap]).toEqual([c, "shell"]);
-    }
-  });
-  test("local git subcommands → git; others and option-first forms → shell", () => {
-    for (const c of ["git add -A", "git commit -m 'wip; x'", "git switch -c f", "git checkout main", "git restore a", "git stash", "git branch"]) {
-      expect([c, bash(snap, "coder", c).cap]).toEqual([c, "git"]);
-    }
-    for (const c of ["git status", "git -C /x commit", "git diff", "gitx add"]) expect([c, bash(snap, "coder", c).cap]).toEqual([c, "shell"]);
-  });
-
-  test("compound commands fall to shell (rule compound-shell), so they can't ride test/git allow", () => {
-    const loose = snapshotFor("balanced", { coder: { git: "allow" } });
-    const compound = [
-      "bun test; curl x", "bun test && curl x", "bun test || x", "bun test | tee", "bun test & x", "bun test > out", "bun test < in",
-      "bun test 2>&1", "bun test $(curl x)", "bun test `curl x`", "bun test (x)", "bun test\ncurl x", "bun test\rx", "bun test \"$HOME\"",
-      "bun test 'unterminated", "git add . && curl x", "git commit -m \"$(curl x)\"", "git add $X",
-    ];
-    for (const c of compound) {
-      const r = bash(loose, "coder", c);
-      expect([c, r.cap, r.decision, r.rule]).toEqual([c, "shell", "ask", "compound-shell"]);
-    }
-  });
-  test("custom testCommands from the snapshot; invalid entries are ignored", () => {
-    const custom = snapshotFor("balanced", {}, { testCommands: ["make check", "", "evil; x", "x".repeat(81)] });
-    expect(bash(custom, "coder", "make check").cap).toBe("test");
-    expect(bash(custom, "coder", "bun test").cap).toBe("shell");
-    expect(bash(custom, "coder", "evil; x").rule).toBe("compound-shell");
-  });
-  test("missing or non-string command → shell", () => {
-    const r = decide({ agent_id: "a", agent_type: "coder", tool_name: "Bash", tool_input: { command: 5 }, cwd: ctx.project }, snap, nodePolicyFs, {});
-    expect(r.cap).toBe("shell");
+  test("an edit inside the project of a control file: edit allow, control ask → ask", () => {
+    expect(call(snapshotFor("autonomous"), "coder", "Write", { file_path: join(ctx.project, ".mcp.json") })).toMatchObject({ decision: "ask", cap: "control" });
   });
 });

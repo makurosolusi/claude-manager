@@ -1,7 +1,7 @@
 /** Permission policy data model (spec PLAN/08 §2). Pure types; no runtime code. */
 
-/** What a tool call does, as the policy sees it (§2.1). */
-export type Capability = "read" | "edit" | "test" | "shell" | "web" | "agents" | "git" | "push" | "mcp";
+/** What a tool call touches, as the policy sees it (§2.1); one call may touch several (v2.0.0). */
+export type Capability = "read" | "edit" | "test" | "shell" | "web" | "agents" | "git" | "push" | "mcp" | "secrets" | "control";
 /** Cell value; `default` = no hook decision, Claude Code's own mode and rules decide. */
 export type Decision = "allow" | "ask" | "deny" | "default";
 export type PresetName = "strict" | "balanced" | "autonomous";
@@ -17,6 +17,10 @@ export interface PolicyConfig {
   overrides: Record<string, Partial<Record<Capability, Decision>>>;
   defaultMode?: "acceptEdits" | null;
   testCommands?: string[];
+  /** Write the `rm -r` settings ask rules (v2.0.0 owner switch); absent = true. */
+  protectRecursiveDelete?: boolean;
+  /** A main session started as a known role (`claude --agent manager`) reads that role's row (v2.0.0 owner switch); absent = true. */
+  mainUsesAgentRow?: boolean;
   /** Worker `ask` outcomes become `deny` with "report to the manager" (v0.4.1); absent = false. */
   escalate?: boolean;
   /** Owner sleep mode (v0.5.0); absent = awake. */
@@ -31,7 +35,8 @@ export interface PolicyConfig {
 
 /** `policy.delegation`: the capabilities a manager may grant its workers, and the longest grant it may give. */
 export interface DelegationConfig {
-  enabled: boolean;
+  /** Legacy (v0.7.0); v2.0.0 delegates whatever `caps` lists. */
+  enabled?: boolean;
   /** Never `push`: owner-only actions are grantable only in bypassPermissions mode, implicitly (policy.grants.ts). */
   caps: Capability[];
   maxTtlMin: number;
@@ -105,9 +110,14 @@ export interface SleepConfig {
   until: string;
   projectDir: string;
   maxContinues: number;
+  /** Who sleep applies to; absent = "all" (a sleep stored before v2.0.0 wrote denyInsteadOfPrompting machine-wide). */
+  scope?: SleepScope;
   /** What `sleep on --fix` changed, undone on wake (policy.sleep.fix.ts). Never copied to `lastSleep`. */
   restore?: SleepRestore;
 }
+
+/** "managers": only host-started manager sessions (per-spawn settings) · "all": every Claude Code session on this machine. */
+export type SleepScope = "managers" | "all";
 
 /** Owner settings `sleep on --fix` changed: off before (`enabled: false`), escalate before (`null` = unset), project scope before. */
 export interface SleepRestore { enabled?: false; escalate?: false | null; scope?: { projectDir: string } }
@@ -121,26 +131,22 @@ export interface PolicyRow {
   cells: Record<Capability, { decision: Decision; source: "preset" | "override" }>;
 }
 
-/** `~/.claude-manager/policy.compiled.json`, the only file the hook reads (§2.6). */
+/** `~/.claude-manager/policy.compiled.json`, the only file the hook reads (§2.6). v2.0.0: the matrix is the whole policy. */
 export interface PolicySnapshot {
-  version: 1;
+  version: 2;
+  /** claude-manager version that compiled it. */
+  compiledBy: string;
+  /** sha256 of the config the snapshot was compiled from. */
+  configSha: string;
   matrix: PolicyMatrix;
   testCommands: string[];
-  /** Hook-side owner-only tokens; unioned with OWNER_ONLY_TOKENS so a bad snapshot can't drop the floor. */
-  ownerOnly: string[];
-  /** Managed agent file path (absolute) → sha256 hex of its content. */
-  owned: Record<string, string>;
-  /** Owned path → its fileStatKey when compiled, recorded only while the content still matched `owned`; missing = hash every file. */
-  ownedStat?: Record<string, string>;
   projectDir?: string;
-  /** Copied from `PolicyConfig.escalate`; `parseSnapshot` reads a missing field as false. */
-  escalate: boolean;
-  /** Active sleep window plus the main row to use while asleep; `parseSnapshot` reads a missing field as undefined. */
-  sleep?: SleepConfig & { mainRow: Record<Capability, Decision> };
-  /** "row.cap" → the cell to use from `until` on, so a temporary cell reverts even when nothing else runs; missing = none. */
-  temporary?: Record<string, { until: string; fallback: Decision }>;
-  /** What managers may grant (v0.7.0); `parseSnapshot` reads a missing field as undefined = no grant ever applies. */
-  delegate?: DelegateScope;
+  /** What managers may delegate to workers (overlays). */
+  delegate: { caps: Capability[]; maxTtlMin: number };
+  /** `policy.mainUsesAgentRow`; missing = true. */
+  mainUsesAgentRow?: boolean;
+  /** Active owner sleep window; missing = awake. A missing `scope` reads as "all". */
+  sleep?: { since: string; until: string; projectDir: string; maxContinues: number; scope?: SleepScope };
 }
 
 /** PreToolUse stdin fields the policy reads (§3); everything else is ignored. All untrusted. */
@@ -166,8 +172,6 @@ export interface PolicyFs {
   readText(path: string): string | null;
   /** Entry names in a directory; null when it doesn't exist. */
   listDir(path: string): string[] | null;
-  /** `size:mtime:ctime:ino` of the file (policy.eval.paths.ts fileStatKey); null when missing. Optional: without it the shadow check hashes. */
-  statKey?(path: string): string | null;
 }
 
 /** Process env values `decide` may consult; passed in so `decide` stays pure. */

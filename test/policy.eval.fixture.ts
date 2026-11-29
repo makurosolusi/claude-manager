@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { DEFAULT_TIER_MODELS, type Config } from "../src/config/config.store.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
-import { DEFAULT_TEST_COMMANDS, OWNER_ONLY_TOKENS } from "../src/policy/policy.presets.ts";
+import { DEFAULT_TEST_COMMANDS } from "../src/policy/policy.presets.ts";
 import type { HookInput, PolicyConfig, PolicySnapshot, PresetName } from "../src/policy/policy.types.ts";
 
 // test-only: a config with no customisations, as withDefaults({}) would build it.
@@ -18,7 +18,10 @@ export const policyConfig = (preset: PresetName, overrides: PolicyConfig["overri
 
 export function snapshotFor(preset: PresetName, overrides: PolicyConfig["overrides"] = {}, extra: Partial<PolicySnapshot> = {}): PolicySnapshot {
   const matrix = matrixOf(effectivePolicy({ ...baseConfig(), policy: policyConfig(preset, overrides) }));
-  return { version: 1, matrix, testCommands: [...DEFAULT_TEST_COMMANDS], ownerOnly: [...OWNER_ONLY_TOKENS], owned: {}, escalate: false, ...extra };
+  return {
+    version: 2, compiledBy: "test", configSha: "test", matrix, testCommands: [...DEFAULT_TEST_COMMANDS],
+    delegate: { caps: [], maxTtlMin: 120 }, ...extra,
+  };
 }
 
 /** Temp project + HOME per test under `base`, realpath'd (macOS /var → /private/var). */
