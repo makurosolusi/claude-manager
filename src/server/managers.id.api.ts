@@ -1,0 +1,85 @@
+import { CliError } from "../cli.error.ts";
+import type { Warning } from "../host/health.ts";
+import type { HostCall, ManagerRecord, RecoverHow } from "../host/host.types.ts";
+import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
+import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
+import type { ManagerDetail } from "./managers.types.ts";
+
+// The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
+
+const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z]+))?$/;
+const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover"] as const;
+const READ_SUBS = ["transcript", "messages"];
+const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
+export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, notFound: 404 } as const;
+
+export const trim = (p: string) => p.replace(/\/+$/, "") || "/";
+export const fail = (status: number, error: string) => Response.json({ error }, { status });
+export const bad = (error: string) => fail(HTTP.badRequest, error);
+type Action = (typeof ACTIONS)[number];
+
+/** `{ id, sub }` for /api/managers/:id[/sub], or null (reserved names and non-UUIDs are not ids). */
+export function idPath(pathname: string): { id: string; sub: string | undefined } | null {
+  const m = ID.exec(trim(pathname));
+  return m && isSafeSessionId(m[1]) ? { id: m[1]!, sub: m[2] } : null;
+}
+
+/** True for DELETE /:id and POST /:id/<action>. */
+export function isIdWriteRoute(method: string, path: string): boolean {
+  const m = idPath(path);
+  if (!m) return false;
+  return m.sub === undefined ? method === "DELETE" : method === "POST" && (ACTIONS as readonly string[]).includes(m.sub);
+}
+
+export const call = <T>(req: HostCall) => hostCallAs<T>(req);
+function transcript(id: string, url: URL): Response {
+  const path = findTranscript(id);
+  if (!path) return fail(HTTP.notFound, `no transcript for session ${id}`);
+  const raw = { before: url.searchParams.get("before"), limit: url.searchParams.get("limit") };
+  const before = raw.before === null ? undefined : Number(raw.before);
+  const limit = raw.limit === null ? undefined : Number(raw.limit);
+  if (before !== undefined && !(Number.isInteger(before) && before >= 0)) return bad(`invalid before "${raw.before}": use a byte offset from a previous page`);
+  if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_PAGE_LIMIT)) return bad(`invalid limit "${raw.limit}": use 1-${MAX_PAGE_LIMIT}`);
+  // Always show the user's text: this is the owner's own conversation, read from Claude's transcript.
+  // `storePromptText` only governs what the analytics DB keeps.
+  return Response.json(readPage(path, { before, limit, showUserText: true }));
+}
+
+/** The host's `status` view (with its health warnings) plus health links. */
+async function detail(id: string): Promise<ManagerDetail> {
+  const view = await call<Omit<ManagerDetail, "health"> & { health?: Warning[] }>({ verb: "status", args: { managerId: id } });
+  return { ...view, health: withHealthLinks(view.health ?? []) };
+}
+
+/** GET /:id, /:id/transcript (alias /:id/messages); undefined when the path is not one of them. */
+export async function routeIdRead(path: string, url: URL): Promise<Response | undefined> {
+  const m = idPath(path);
+  if (m && m.sub === undefined) return Response.json(await detail(m.id));
+  if (m && READ_SUBS.includes(m.sub!)) return transcript(m.id, url);
+  return undefined;
+}
+
+async function action(id: string, sub: Action, body: Record<string, unknown>): Promise<Response> {
+  const managerId = id;
+  if (sub === "messages") {
+    const uuid = str(body, "uuid");
+    if (!isSafeSessionId(uuid)) throw new CliError("uuid: must be a UUID");
+    return Response.json(await call({ verb: "send", args: { managerId, text: str(body, "text"), uuid } }), { status: HTTP.accepted });
+  }
+  if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
+  if (sub === "stop") return Response.json(await call<ManagerRecord>({ verb: "stop", args: { managerId } }));
+  if (sub === "pin") {
+    if (typeof body.on !== "boolean") throw new CliError("on: expected true or false");
+    return Response.json(await call<ManagerRecord>({ verb: "pin", args: { managerId, pinned: body.on } }));
+  }
+  const how = body.how as RecoverHow;
+  if (!RECOVER_HOW.includes(how)) throw new CliError(`how: use one of ${RECOVER_HOW.join(", ")}`);
+  if (body.note !== undefined && typeof body.note !== "boolean") throw new CliError("note: expected true or false");
+  return Response.json(await call<ManagerRecord>({ verb: "recover", args: { managerId, how, note: body.note as boolean | undefined } }), { status: HTTP.created });
+}
+
+/** POST /:id/<action> (the path was checked by isManagersWriteRoute). */
+export async function routeIdAction(path: string, body: Record<string, unknown>): Promise<Response> {
+  const m = idPath(path)!;
+  return await action(m.id, m.sub as Action, body);
+}

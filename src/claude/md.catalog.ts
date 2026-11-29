@@ -1,23 +1,22 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { frontmatterMap } from "../agents/agent.frontmatter.ts";
-import { claudeDir, pluginsRoot } from "../app.paths.ts";
+import { claudeDir } from "../app.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
 import type { ClaudeProject, MdEntry } from "../server/claude.types.ts";
-import { MAX_ANCESTOR_LEVELS, localSettingsPath, projectSettingsPath, userSettingsPath } from "./claude.paths.ts";
+import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
 import { OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
 import { MAX_MD_EDIT_BYTES } from "./memory.write.ts";
+import { enabledPluginRoots, isObj, settingsObjects } from "./md.plugins.ts";
 import { maskText } from "./secret.mask.ts";
-import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
-import { countLines, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
+import { countLines } from "./text.file.ts";
 
 // Skills and commands Claude Code would load (PLAN/17 §2, §5): user, project (cwd and parents up to the repo root) and
 // enabled plugins. Writes: skillOverrides (claude.ext.api.ts) and user/project file edits (md.write.ts).
 
 /** Entries per tab; the walk stops here. */
 export const MAX_MD_ENTRIES = 500;
-export const MAX_PLUGINS = 100;
 const SKILL_DEPTH = 1;
 const COMMAND_DEPTH = 3;
 const HEAD_BYTES = 4096;
@@ -26,60 +25,6 @@ const MAX_LINES_BYTES = 256 * 1024;
 const ID_CHARS = 16;
 const SKILL_FILE = "SKILL.md";
 const home = () => process.env.HOME || homedir();
-
-export interface PluginRoot { id: string; name: string; installPath: string }
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-
-/** The file's parsed JSON object; {} when it is missing, too large or not an object (the Settings tab shows those errors). */
-export async function readJsonObject(path: string, maxBytes = MAX_SETTINGS_BYTES): Promise<Obj> {
-  try {
-    const text = await readTextCapped(path, maxBytes);
-    const parsed: unknown = text === undefined ? {} : JSON.parse(text);
-    return isObj(parsed) ? parsed : {};
-  } catch {
-    return {}; // unreadable or broken JSON: this tab lists what it can; /api/claude/settings reports the error row
-  }
-}
-
-/** user, project and local settings objects, lowest precedence first (managed files are not needed here). */
-export async function settingsObjects(project: ClaudeProject | null): Promise<Obj[]> {
-  const paths = [userSettingsPath(), ...(project ? [projectSettingsPath(project.root), localSettingsPath(project.root)] : [])];
-  return Promise.all(paths.map((p) => readJsonObject(p)));
-}
-
-/** Enabled plugins (merged `enabledPlugins`, a later file wins) with the installPath of the entry for this project; shape read defensively. */
-export async function enabledPluginRoots(project: ClaudeProject | null): Promise<PluginRoot[]> {
-  const enabled = new Map<string, boolean>();
-  for (const s of await settingsObjects(project)) {
-    if (isObj(s.enabledPlugins)) for (const [id, v] of Object.entries(s.enabledPlugins)) if (typeof v === "boolean") enabled.set(id, v);
-  }
-  const plugins = (await readJsonObject(join(pluginsRoot(), "installed_plugins.json"))).plugins;
-  const out: PluginRoot[] = [];
-  for (const [id, v] of Object.entries(isObj(plugins) ? plugins : {})) {
-    if (!enabled.get(id) || out.length >= MAX_PLUGINS) continue;
-    const entries = (Array.isArray(v) ? v : [v]).filter(isObj).filter((e) => typeof e.installPath === "string");
-    const fit = entries.find((e) => e.scope === "user" || (project && e.projectPath === project.root)) ?? entries[0];
-    if (!fit) continue;
-    const installPath = fit.installPath as string;
-    if (!insidePluginsRoot(installPath)) {
-      console.warn(`dashboard: claude plugins: ${id} has an installPath outside the plugins dir; ignored`);
-      continue;
-    }
-    out.push({ id, name: id.split("@")[0]!, installPath });
-  }
-  return out;
-}
-
-/** installPath becomes a read root, so it must really be under pluginsRoot() (`"/"` or a link out would serve anything). */
-function insidePluginsRoot(installPath: string): boolean {
-  try {
-    return isAbsolute(installPath) && isWithin(pluginsRoot(), realPathOf(installPath));
-  } catch (err) {
-    if (err instanceof Error) return false; // a link loop or unreadable path can't be checked, so it is not a root
-    throw err;
-  }
-}
 
 const display = (p: string) => (p.startsWith(`${home()}/`) ? `~${p.slice(home().length)}` : p);
 const idOf = (path: string) => sha256(path).slice(0, ID_CHARS);
