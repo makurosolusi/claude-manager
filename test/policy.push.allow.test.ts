@@ -50,10 +50,10 @@ describe("decide: owner push allow", () => {
     expect(bash(allowed(), "coder", "bash -c 'git push; rm -rf x'")).toMatchObject({ decision: "ask", cap: "shell" });
   });
 
-  test("recursive rm is not a push: the push allow never runs it", () => {
+  test("recursive rm is not a push: the push allow never runs it, the delete cell asks", () => {
     for (const cmd of ["rm -rf x", "rm -r x"]) {
-      expect([cmd, main(allowed("main"), cmd)]).toMatchObject([cmd, { decision: "default", cap: "shell" }]);
-      expect([cmd, bash(allowed(), "coder", cmd)]).toMatchObject([cmd, { decision: "ask", cap: "shell" }]);
+      expect([cmd, main(allowed("main"), cmd)]).toMatchObject([cmd, { decision: "ask", cap: "delete" }]);
+      expect([cmd, bash(allowed(), "coder", cmd)]).toMatchObject([cmd, { decision: "ask", cap: "delete" }]);
     }
   });
 

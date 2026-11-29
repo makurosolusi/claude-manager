@@ -13,7 +13,7 @@ import type { Capability, Decision, PolicyConfig, PresetName, SleepScope } from 
 
 const POLICY_KEYS = new Set([
   "enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "sleep", "lastSleep", "delegation",
-  "protectRecursiveDelete", "mainUsesAgentRow",
+  "workersAskManager", "mainUsesAgentRow",
 ]);
 /** v1 fields v2 drops on read (`migratePolicy`). */
 const DROPPED_KEYS = ["escalate", "temporary", "triage", "triageModel", "triageEnabled"];
@@ -54,8 +54,8 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
     throw new CliError('defaultMode: only "acceptEdits" (or null) can be written');
   }
   if (p.testCommands !== undefined) assertTestCommands(p.testCommands);
-  if (p.protectRecursiveDelete !== undefined && typeof p.protectRecursiveDelete !== "boolean") {
-    throw new CliError("policy.protectRecursiveDelete: expected true or false");
+  if (p.workersAskManager !== undefined && typeof p.workersAskManager !== "boolean") {
+    throw new CliError("policy.workersAskManager: expected true or false");
   }
   if (p.mainUsesAgentRow !== undefined && typeof p.mainUsesAgentRow !== "boolean") {
     throw new CliError("policy.mainUsesAgentRow: expected true or false");
@@ -83,7 +83,8 @@ function assertStoredSleep(v: unknown): void {
 
 /**
  * v1 → v2 (idempotent): drops escalate, triage fields, `delegation.managers`/`enabled` (off = no caps) and the sleep
- * restore's enabled/escalate; sets `protectRecursiveDelete: true`; turns each unexpired temporary allow into an owner
+ * restore's enabled/escalate; turns `protectRecursiveDelete: false` (no `rm -r` settings ask rules) into `delete: "allow"`
+ * overrides on every row and drops the key; turns each unexpired temporary allow into an owner
  * overlay, putting its cell back to the value it had before. `overlays` = the ones to add (empty when nothing changed).
  */
 export function migratePolicy(config: Config, now: Date): { config: Config; overlays: Overlay[] } {
@@ -92,7 +93,12 @@ export function migratePolicy(config: Config, now: Date): { config: Config; over
   const temporary = Array.isArray(raw.temporary) ? (raw.temporary as unknown as Array<Record<string, unknown>>) : [];
   const policy = structuredClone(raw) as PolicyConfig & Record<string, unknown>;
   for (const k of DROPPED_KEYS) delete policy[k];
-  policy.protectRecursiveDelete ??= true;
+  const rmAskOff = policy.protectRecursiveDelete === false;
+  delete policy.protectRecursiveDelete;
+  if (rmAskOff) {
+    const overrides = (policy.overrides = structuredClone(policy.overrides ?? {}));
+    for (const { row } of effectivePolicy({ ...config, policy })) (overrides[row] ??= {}).delete ??= "allow";
+  }
   const d = policy.delegation as Record<string, unknown> | undefined;
   if (d) {
     if (d.enabled === false) d.caps = [];
@@ -163,14 +169,14 @@ export const finalizeExpiredSleep = (config: Config, now: Date): Config =>
 
 /**
  * Sets the preset and scope and turns the policy on. Resets overrides (§7). `defaultMode`/`testCommands` left out keep
- * their stored value; `projectDir` is required for project scope. Sleep, delegation and the rm switch survive.
+ * their stored value; `projectDir` is required for project scope. Sleep, delegation and the owner switches survive.
  */
 export function applyPreset(
   config: Config, preset: PresetName, scope: "user" | "project",
   extra: { projectDir?: string; defaultMode?: "acceptEdits" | null; testCommands?: string[] } = {},
 ): Config {
   const prev = config.policy;
-  const policy: PolicyConfig = { enabled: true, preset, scope, overrides: {}, protectRecursiveDelete: prev?.protectRecursiveDelete ?? true };
+  const policy: PolicyConfig = { enabled: true, preset, scope, overrides: {} };
   if (scope === "project") policy.projectDir = extra.projectDir;
   const defaultMode = extra.defaultMode !== undefined ? extra.defaultMode : prev?.defaultMode;
   if (defaultMode !== undefined) policy.defaultMode = defaultMode;
@@ -180,6 +186,7 @@ export function applyPreset(
   if (prev?.lastSleep) policy.lastSleep = structuredClone(prev.lastSleep);
   if (prev?.delegation) policy.delegation = structuredClone(prev.delegation);
   if (prev?.mainUsesAgentRow !== undefined) policy.mainUsesAgentRow = prev.mainUsesAgentRow;
+  if (prev?.workersAskManager !== undefined) policy.workersAskManager = prev.workersAskManager;
   return withPolicy(config, policy);
 }
 
@@ -230,9 +237,9 @@ export function setTestCommands(config: Config, testCommands: unknown): Config {
   return withPolicy(config, { ...policy, testCommands: [...testCommands] });
 }
 
-/** Turns the `rm -r` settings ask rules on or off (`policy.protectRecursiveDelete`). */
-export const setProtectRecursiveDelete = (config: Config, on: boolean): Config =>
-  withPolicy(config, { ...requirePolicy(config), protectRecursiveDelete: on });
+/** Turns `policy.workersAskManager` on or off: a worker's Ask goes to its manager, or prompts the owner. */
+export const setWorkersAskManager = (config: Config, on: boolean): Config =>
+  withPolicy(config, { ...requirePolicy(config), workersAskManager: on });
 
 /** Turns `policy.mainUsesAgentRow` on or off: a main session started as a role reads that role's row, or always main. */
 export const setMainUsesAgentRow = (config: Config, on: boolean): Config =>

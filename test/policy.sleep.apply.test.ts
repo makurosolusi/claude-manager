@@ -2,16 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Config, configPath, loadConfig } from "../src/config/config.store.ts";
+import { loadManifest, saveManifest } from "../src/install/install.manifest.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, sleepOff, sleepOn } from "../src/policy/policy.apply.ts";
-import { RECURSIVE_DELETE_ASK_RULES } from "../src/policy/policy.compile.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { readOverlays } from "../src/policy/policy.overlays.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
-import { applyPreset, setCell, setProtectRecursiveDelete } from "../src/policy/policy.service.ts";
+import { applyPreset, setCell } from "../src/policy/policy.service.ts";
 import { SLEEP_KEEP } from "../src/policy/policy.sleep.constants.ts";
 import { listSleeps, sleepDir } from "../src/policy/sleep.store.ts";
 import { useTempHome } from "./test.home.ts";
@@ -20,7 +20,7 @@ const ctx = useTempHome();
 const NO_MANAGED = { managed: [] as string[] }; // test-only: never read the machine's managed settings
 const HOUR = 3_600_000;
 const json = (p: string) => JSON.parse(readFileSync(p, "utf8"));
-const perms = () => json(join(ctx.claude, "settings.json")).permissions as { ask?: string[]; deny?: string[]; denyInsteadOfPrompting?: boolean };
+const perms = () => (json(join(ctx.claude, "settings.json")).permissions ?? {}) as { ask?: string[]; deny?: string[]; denyInsteadOfPrompting?: boolean };
 const balanced = (c: Config) => applyPreset(c, "balanced", "user");
 const night = () => readOverlays(nodePolicyFs).filter((o) => o.by === "sleep").map((o) => `${o.row}.${o.cap}`).sort();
 
@@ -44,13 +44,21 @@ describe("compile and apply (v2)", () => {
     expect((perms().ask ?? []).filter((r) => /push|publish|release|deploy/.test(r))).toEqual([]);
   });
 
-  test("protectRecursiveDelete writes the rm ask rules, and turning it off removes them", async () => {
+  test("no permissions.ask is written; a re-apply removes the rm -r ask rules an earlier version recorded", async () => {
     await enforced();
-    expect(perms().ask).toEqual(expect.arrayContaining([...RECURSIVE_DELETE_ASK_RULES]));
-    await applyPolicy((c) => setProtectRecursiveDelete(c, false));
-    expect((perms().ask ?? []).filter((r) => r.startsWith("Bash(rm "))).toEqual([]);
-    await applyPolicy((c) => setProtectRecursiveDelete(c, true));
-    expect(perms().ask).toEqual(expect.arrayContaining([...RECURSIVE_DELETE_ASK_RULES]));
+    expect(perms().ask ?? []).toEqual([]);
+    // What a pre-delete-cell apply left behind: the rules in settings, owned by the policy record.
+    const old = ["Bash(rm -rf *)", "Bash(rm -r *)"];
+    const path = join(ctx.claude, "settings.json");
+    const settings = json(path);
+    settings.permissions.ask = [...old, "Bash(docker push *)"];
+    writeFileSync(path, JSON.stringify(settings));
+    const m = await loadManifest();
+    m.policy!.entries.push(...old.map((value) => ({ list: "permissions.ask" as const, value })));
+    await saveManifest(m);
+    await applyPolicy((c) => c);
+    expect(perms().ask).toEqual(["Bash(docker push *)"]);
+    expect((await loadManifest()).policy!.entries.filter((e) => e.list === "permissions.ask")).toEqual([]);
   });
 
   test("the secret deny rules are written only while no row allows secrets", async () => {
@@ -69,11 +77,12 @@ describe("compile and apply (v2)", () => {
     const cfg = json(configPath());
     cfg.policy.escalate = true;
     cfg.policy.temporary = [{ row: "coder", cap: "web", decision: "allow", from: "ask", until: new Date(Date.now() + HOUR).toISOString() }];
-    delete cfg.policy.protectRecursiveDelete;
+    cfg.policy.protectRecursiveDelete = false;
     writeFileSync(configPath(), JSON.stringify(cfg));
     const { config } = await applyPolicy((c) => c);
     expect(config.policy).not.toHaveProperty("temporary");
-    expect(config.policy!.protectRecursiveDelete).toBe(true);
+    expect(config.policy).not.toHaveProperty("protectRecursiveDelete");
+    expect(config.policy!.overrides.coder).toEqual({ delete: "allow" });
     expect(readOverlays(nodePolicyFs)).toMatchObject([{ row: "coder", cap: "web", by: "owner" }]);
     expect(existsSync(lifted) || existsSync(join(ctx.app, "host", "grants"))).toBe(false);
   });

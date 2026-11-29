@@ -11,25 +11,20 @@ import type { PolicyConfig, PolicyRow, PolicySnapshot } from "./policy.types.ts"
 
 const DEFAULT_MODE_KEY = "permissions.defaultMode";
 export const DENY_INSTEAD_KEY = "permissions.denyInsteadOfPrompting";
-/** Settings ask rules while `policy.protectRecursiveDelete` is on (the default). */
-export const RECURSIVE_DELETE_ASK_RULES: readonly string[] = ["Bash(rm -rf *)", "Bash(rm -r *)"];
 
 /** True when some row allows `secrets`: Claude Code applies a settings deny over a hook allow, so the deny rules must go. */
 export const secretsAllowed = (rows: readonly PolicyRow[]): boolean => rows.some((r) => r.cells.secrets?.decision === "allow");
 
 /**
  * What an enabled policy wants in its settings file: the hook, the secret deny rules (only while no row allows
- * secrets), the `rm -r` ask rules (only while `protectRecursiveDelete` is on) and opt-in defaultMode. While asleep, also
+ * secrets) and opt-in defaultMode. Never `permissions.ask`: a settings ask prompts even over a hook allow, so `rm -r`
+ * is the `delete` matrix cell instead; a re-apply removes the ask rules earlier versions recorded. While asleep, also
  * `denyInsteadOfPrompting` and the sleep hook groups (sleep scope "all" only). Push is enforced by the hook alone. Written only on an explicit
  * apply or sleep on/off, never at runtime.
  */
 export function desiredSettings(policy: PolicyConfig, rows: readonly PolicyRow[], execPath?: string, devHook?: boolean): PolicyDesired {
-  const ask = policy.protectRecursiveDelete === false ? [] : RECURSIVE_DELETE_ASK_RULES;
   const deny = secretsAllowed(rows) ? [] : SECRET_DENY_RULES;
-  const entries = [
-    ...ask.map((value) => ({ list: "permissions.ask" as const, value })),
-    ...deny.map((value) => ({ list: "permissions.deny" as const, value })),
-  ];
+  const entries = deny.map((value) => ({ list: "permissions.deny" as const, value }));
   const keys: Record<string, unknown> = policy.defaultMode === "acceptEdits" ? { [DEFAULT_MODE_KEY]: "acceptEdits" } : {};
   const desired: PolicyDesired = { entries, hook: hookGroup(execPath, devHook), keys };
   // Scope "managers" writes nothing here: the host passes the key and the sleep hooks to its managers per spawn.
@@ -52,6 +47,7 @@ export function compileSnapshot(config: Config, _manifest?: unknown): PolicySnap
     testCommands: [...(policy.testCommands ?? DEFAULT_TEST_COMMANDS)],
     delegate: { caps, maxTtlMin },
     mainUsesAgentRow: policy.mainUsesAgentRow !== false,
+    workersAskManager: policy.workersAskManager !== false,
   };
   if (policy.scope === "project" && policy.projectDir) snapshot.projectDir = policy.projectDir;
   if (policy.sleep) {

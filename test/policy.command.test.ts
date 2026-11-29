@@ -44,7 +44,8 @@ describe("policy command", () => {
     await installUser();
     const { out, code } = await run("apply", "balanced", "--yes");
     expect(code).toBe(0);
-    expect(out).toContain("+ permissions.ask");
+    expect(out).toContain("+ permissions.deny");
+    expect(out).not.toContain("permissions.ask");
     expect(out).toContain(`snapshot: ${policySnapshotPath()}`);
     expect(read(settings())).toContain("hook");
     expect(snapshot().matrix.coder.edit).toBeDefined();
@@ -62,7 +63,7 @@ describe("policy command", () => {
     const before = read(settings());
     const { out } = await run("apply", "strict", "--dry-run");
     expect(out).toContain("Dry run, nothing written.");
-    expect(out).toContain("+ permissions.ask");
+    expect(out).toContain("+ permissions.deny");
     expect(read(settings())).toBe(before);
     expect(existsSync(policySnapshotPath())).toBe(false);
     expect((await loadConfig()).policy).toBeUndefined();
@@ -81,17 +82,18 @@ describe("policy command", () => {
     expect(await fail("set", "coder", "push", "sometimes")).toContain("bad decision");
   });
 
-  test("set-flag protect-recursive-delete off drops the rm -r ask rules from settings; on puts them back", async () => {
+  test("set-flag workers-ask-manager off/on lands in the snapshot; no rm -r settings rule is ever written", async () => {
     await installUser();
     await run("apply", "balanced", "--yes");
-    expect(read(settings())).toContain("Bash(rm -rf *)");
-    expect((await run("set-flag", "protect-recursive-delete", "off")).code).toBe(0);
-    expect((await loadConfig()).policy!.protectRecursiveDelete).toBe(false);
     expect(read(settings())).not.toContain("Bash(rm -r");
-    await run("set-flag", "protect-recursive-delete", "on");
-    expect(read(settings())).toContain("Bash(rm -rf *)");
-    expect(await fail("set-flag", "protect-recursive-delete", "maybe")).toContain("policy set-flag: expected protect-recursive-delete <on|off>");
-    expect(await fail("set-flag", "other", "on")).toContain("policy set-flag");
+    expect(snapshot().workersAskManager).toBe(true);
+    expect((await run("set-flag", "workers-ask-manager", "off")).code).toBe(0);
+    expect((await loadConfig()).policy!.workersAskManager).toBe(false);
+    expect(snapshot().workersAskManager).toBe(false);
+    await run("set-flag", "workers-ask-manager", "on");
+    expect(snapshot().workersAskManager).toBe(true);
+    expect(await fail("set-flag", "workers-ask-manager", "maybe")).toContain("policy set-flag: expected workers-ask-manager <on|off>");
+    expect(await fail("set-flag", "protect-recursive-delete", "on")).toContain("policy set-flag");
   });
 
   test("set-flag main-uses-agent-row off makes a --agent manager session read the main row; on brings it back", async () => {
@@ -148,8 +150,8 @@ describe("policy command", () => {
   test("bad subcommand and bad arguments are usage errors", async () => {
     expect(await fail("frobnicate")).toContain('policy: unknown subcommand "frobnicate".\n\nUsage: claude-manager policy');
     expect(await fail()).toContain("policy: missing subcommand.\n\nUsage: claude-manager policy");
-    // Push Allow keeps the recursive-rm ask rules, so the usage text must not promise it (minor 4).
-    expect(policyCommand.usage).toContain("recursive rm still asks");
+    // Push Allow never covers rm -r, so the usage text must not promise it (minor 4).
+    expect(policyCommand.usage).toContain("rm -r is the delete cell");
     expect(policyCommand.usage).not.toMatch(/runs rm/);
     expect(await fail("apply", "loud", "--yes")).toContain('policy apply: unknown preset "loud": use ');
     expect(await fail("apply", "--yes")).toContain("policy apply: missing preset");

@@ -2,7 +2,7 @@ import { CliError } from "../cli.error.ts";
 import type { Tier } from "../config/config.store.ts";
 import type { Capability, Decision, PolicyConfig, PresetName } from "./policy.types.ts";
 
-export const CAPABILITIES: readonly Capability[] = ["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp", "secrets", "control"];
+export const CAPABILITIES: readonly Capability[] = ["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp", "secrets", "control", "delete"];
 export const DECISIONS: readonly Decision[] = ["allow", "ask", "deny", "default"];
 export const PRESET_NAMES: readonly PresetName[] = ["strict", "balanced", "autonomous"];
 export const RECOMMENDED_PRESET: PresetName = "balanced";
@@ -19,7 +19,7 @@ export const RESERVED_ROWS: readonly string[] = [MAIN_ROW, UNKNOWN_ROW];
  * it, triage never judges it, suggestions never propose it and presets never give it (§4.4). `decide` treats them like
  * any other cell.
  */
-export const OWNER_ONLY_CAPS: readonly Capability[] = ["push", "secrets", "control"];
+export const OWNER_ONLY_CAPS: readonly Capability[] = ["push", "secrets", "control", "delete"];
 
 /** `bunx --no-install`: plain `bunx tsc` without typescript installed downloads and runs the unrelated npm package `tsc`. */
 export const DEFAULT_TEST_COMMANDS: readonly string[] = [
@@ -72,8 +72,8 @@ const ROLE_TEMPLATE: Record<string, Template> = {
 };
 const TIER_TEMPLATE: Record<Tier, Template> = { think: "analyst", work: "coder", basic: "writer" };
 
-/** Every row's defaults for the owner caps; owner overrides change them like any cell. */
-const OWNER_DEFAULTS: Cells = { push: "ask", secrets: "deny", control: "ask" };
+/** Every row's defaults for the owner caps (every preset row asks before `rm -r`); owner overrides change them like any cell. */
+const OWNER_DEFAULTS: Cells = { push: "ask", secrets: "deny", control: "ask", delete: "ask" };
 /** Full row with every capability filled: unlisted cells `default`, the owner caps from OWNER_DEFAULTS. */
 const fill = (cells: Cells): Record<Capability, Decision> =>
   Object.fromEntries(CAPABILITIES.map((c) => [c, OWNER_DEFAULTS[c] ?? cells[c] ?? "default"])) as Record<Capability, Decision>;

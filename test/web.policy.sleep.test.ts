@@ -81,7 +81,7 @@ test("read-only hides the start button", () => {
 });
 
 test("before starting: plain copy, wake at 07:00 with quick chips, a preview of the night, extra rounds under Advanced", () => {
-  const html = render(policy({ rows: [{ row: "coder", kind: "preset", cells: Object.fromEntries(["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp", "secrets", "control"].map((c) => [c, { decision: c === "push" ? "ask" : "allow", source: "preset" }])) } as never] })).replaceAll("&#x27;", "'");
+  const html = render(policy({ rows: [{ row: "coder", kind: "preset", cells: Object.fromEntries(["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp", "secrets", "control", "delete"].map((c) => [c, { decision: c === "push" ? "ask" : "allow", source: "preset" }])) } as never] })).replaceAll("&#x27;", "'");
   expect(html).toContain("While you're away, agents keep working. Anything that would ask you is skipped and saved for the morning report.");
   expect(html).toMatch(/type="time"[^>]*value="07:00"/);
   for (const chip of [">6 h<", ">8 h<", " 07:00</button>"]) expect(html).toContain(chip);

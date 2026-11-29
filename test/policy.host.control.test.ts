@@ -23,6 +23,7 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
   sync: { read: ["", "--help"], owner: [] },
   stats: { read: ["", "--by day --since 7d --json"], owner: [] },
   dashboard: { read: ["--help"], owner: ["", "--port 9000", "--read-only"] },
+  decisions: { read: ["list", "list --project --limit 50", "add --worker coder --decision declined --reason not-in-brief --risk low", "--help"], owner: ["", "rm x", "edit x", "clear"] },
   devices: { read: ["list"], owner: ["", "pair", `revoke ${MID}`, "revoke --all"] },
   host: { read: ["status", "status --json"], owner: ["", "start", "stop", "serve"] },
   run: { read: ["--help"], owner: ["", "--continue", MID] },

@@ -66,8 +66,8 @@ export interface PolicyInput {
   overrides?: PolicyConfig["overrides"];
   defaultMode?: "acceptEdits" | null;
   testCommands?: string[];
-  /** The `rm -r` ask rules; left out keeps the stored value (on by default). */
-  protectRecursiveDelete?: boolean;
+  /** A worker's Ask goes to its manager; left out keeps the stored value (on by default). */
+  workersAskManager?: boolean;
   /** Main session started as a role reads that role's row; left out keeps the stored value (on by default). */
   mainUsesAgentRow?: boolean;
 }

@@ -97,10 +97,28 @@ function pushSegment(ws: string[]): boolean {
   return PUSH_CALLS.some(([re, hit]) => re.test(lower[0] ?? "") && hit(lower.slice(1)));
 }
 
+/** Words before the program that still run it: `sudo rm`, `command rm`, `env X=1 rm`. */
+const RUN_PREFIXES = ["sudo", "command", "env"];
+const RM_RE = /^(?:.*\/)?rm$/;
+/** A short-option cluster with r or R (`-r`, `-rf`, `-fR`). */
+const RECURSIVE_FLAG_RE = /^-[A-Za-z]*[rR][A-Za-z]*$/;
+
+/**
+ * True when the segment's program is `rm` with a recursive flag. ponytail: program position only; `find -delete`,
+ * `git rm -r`, `xargs rm -r`, `sudo -u x rm -r` and `rm` inside `$(...)` or `sh -c` are not detected.
+ */
+export function recursiveRm(ws: string[]): boolean {
+  let i = 0;
+  while (i < ws.length && (RUN_PREFIXES.includes(ws[i]!) || /^\w+=/.test(ws[i]!))) i++;
+  if (!RM_RE.test(ws[i] ?? "")) return false;
+  return ws.slice(i + 1).some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w));
+}
+
 /**
  * The caps of a shell command's segments: `test` for a configured test command, `git` for local git, `push` for a push
  * call, `shell` for anything else (a segment with `$`, a backtick, `()`, a redirect or `&` too). A command whose
- * segments are all classified never touches `shell`, so a push Allow alone runs `git push origin main`.
+ * segments are all classified never touches `shell`, so a push Allow alone runs `git push origin main`. A recursive
+ * `rm` adds `delete` and `shell`, whatever else the segment holds (`rm -rf $DIR`).
  * ponytail: text heuristics; `git push --receive-pack=...` still runs what the owner's push Allow trusts.
  */
 export function bashCaps(cmd: string, testCommands: string[]): Capability[] {
@@ -109,7 +127,8 @@ export function bashCaps(cmd: string, testCommands: string[]): Capability[] {
   for (const seg of splitSegments(cmd)) {
     const ws = squash(seg).split(" ");
     const line = ws.join(" ");
-    if (!isSimple(seg)) caps.add("shell");
+    if (recursiveRm(ws)) caps.add("delete").add("shell");
+    else if (!isSimple(seg)) caps.add("shell");
     else if (tests.some((t) => line === t || line.startsWith(`${t} `))) caps.add("test");
     else if (ws[0] === "git" && GIT_LOCAL.includes(ws[1] ?? "")) caps.add("git");
     else if (pushSegment(ws)) caps.add("push");

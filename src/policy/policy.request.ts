@@ -69,9 +69,9 @@ export function validateRequest(stored: Config, changes: unknown): ValidateResul
   };
 }
 
-const HIGH_RISK: readonly Capability[] = ["shell", "web", "mcp", "push", "secrets", "control"];
+const HIGH_RISK: readonly Capability[] = ["shell", "web", "mcp", "push", "secrets", "control", "delete"];
 
-/** Card badge: high = allow on shell, web, mcp, push, secrets or control; medium = any other allow; low = ask, deny or default. */
+/** Card badge: high = allow on shell, web, mcp, push, secrets, control or delete; medium = any other allow; low = ask, deny or default. */
 export function riskOf(change: Pick<PolicyChange, "capability" | "decision">): "low" | "medium" | "high" {
   if (change.decision !== "allow") return "low";
   return HIGH_RISK.includes(change.capability) ? "high" : "medium";

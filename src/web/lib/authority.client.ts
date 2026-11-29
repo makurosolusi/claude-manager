@@ -8,7 +8,7 @@ import { sendJson } from "./api.write.ts";
 export const AUTHORITY_PATH = "/api/authority";
 /** Every capability the owner can delegate, in display order. */
 export const SCOPE_CAPS: readonly Capability[] = CAPABILITIES;
-/** Push, secrets and control: delegable, marked high risk. */
+/** Push, secrets, control and delete: delegable, marked high risk. */
 export const isHighRisk = (cap: Capability) => HIGH_RISK_CAPS.includes(cap);
 const MINUTE_MS = 60_000;
 

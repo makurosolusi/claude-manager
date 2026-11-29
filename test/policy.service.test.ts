@@ -10,11 +10,10 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, previewPolicy } from "../src/policy/policy.apply.ts";
 import { effectivePolicy } from "../src/policy/policy.effective.ts";
-import { RECURSIVE_DELETE_ASK_RULES } from "../src/policy/policy.compile.ts";
 import { SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
 import { canApplyHook, DEV_POLICY_ENV, HOOK_MATCHER, hookCommand, hookSource, SOURCE_HOOK_ERROR } from "../src/policy/policy.hook.ts";
 import {
-  applyPreset, disablePolicy, enablePolicy, setCell, setOverrides, setProtectRecursiveDelete, setTestCommands,
+  applyPreset, disablePolicy, enablePolicy, setCell, setOverrides, setWorkersAskManager, setTestCommands,
 } from "../src/policy/policy.service.ts";
 import { policySnapshotPath as compiledPolicyPath } from "../src/policy/policy.paths.ts";
 import { sha256 } from "../src/storage/json.file.ts";
@@ -66,15 +65,15 @@ describe("pure transforms", () => {
     expect((await reasonOf(() => disablePolicy(base))).reason).toBe("conflict");
     const custom = setTestCommands(setCell(balanced(base), "coder", "shell", "allow"), ["make check"]);
     const reset = applyPreset(custom, "strict", "user");
-    expect(reset.policy).toEqual({ enabled: true, preset: "strict", scope: "user", overrides: {}, protectRecursiveDelete: true, testCommands: ["make check"] });
+    expect(reset.policy).toEqual({ enabled: true, preset: "strict", scope: "user", overrides: {}, testCommands: ["make check"] });
     expect((await reasonOf(() => setTestCommands(reset, ["bun test; rm x"]))).reason).toBe("invalid");
     expect(enablePolicy(disablePolicy(reset)).policy).toEqual(reset.policy);
   });
 
-  test("protectRecursiveDelete defaults on, survives a preset change and refuses junk", async () => {
-    const off = setProtectRecursiveDelete(balanced(await loadConfig()), false);
-    expect(applyPreset(off, "strict", "user").policy!.protectRecursiveDelete).toBe(false);
-    expect((await reasonOf(() => setCell({ ...off, policy: { ...off.policy!, protectRecursiveDelete: "yes" as never } }, "coder", "shell", "ask"))).reason).toBe("invalid");
+  test("workersAskManager survives a preset change and refuses junk", async () => {
+    const off = setWorkersAskManager(balanced(await loadConfig()), false);
+    expect(applyPreset(off, "strict", "user").policy!.workersAskManager).toBe(false);
+    expect((await reasonOf(() => setCell({ ...off, policy: { ...off.policy!, workersAskManager: "yes" as never } }, "coder", "shell", "ask"))).reason).toBe("invalid");
   });
 
   test("hookSource and canApplyHook agree with what hookCommand enforces", () => {
@@ -129,7 +128,7 @@ describe("applyPolicy", () => {
     expect(result.plan.changes).toEqual(preview.changes);
     expect(json(compiledPolicyPath())).toEqual(preview.snapshot!);
     const settings = json(userSettings());
-    expect(settings.permissions.ask).toEqual([...RECURSIVE_DELETE_ASK_RULES]);
+    expect(settings.permissions.ask).toBeUndefined();
     expect(settings.permissions.deny).toEqual([...SECRET_DENY_RULES]);
     expect(settings.permissions.defaultMode).toBeUndefined();
     expect(settings.hooks.PreToolUse).toEqual([preview.hook]);
@@ -147,9 +146,9 @@ describe("applyPolicy", () => {
     const s0 = json(userSettings());
     writeFileSync(userSettings(), JSON.stringify({ ...s0, permissions: { ...s0.permissions, ask: ["Bash(docker push *)"] } })); // the owner's own rule
     await applyPolicy(balanced);
-    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)", ...RECURSIVE_DELETE_ASK_RULES]);
+    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)"]);
     await applyPolicy((c) => setCell(c, "coder", "push", "allow"));
-    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)", ...RECURSIVE_DELETE_ASK_RULES]);
+    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)"]);
   });
 
   test("re-apply replaces a hook group with an older matcher or older args instead of adding a second one", async () => {
@@ -245,7 +244,7 @@ describe("applyPolicy", () => {
     const { plan } = await applyPolicy(project);
     const local = join(repo, ".claude", "settings.local.json");
     expect(plan.settingsPath).toBe(local);
-    expect(json(local).permissions.ask).toEqual([...RECURSIVE_DELETE_ASK_RULES]);
+    expect(json(local).permissions.ask).toBeUndefined();
     expect(read(committed)).toBe(before);
     expect(existsSync(userSettings())).toBe(false);
     expect(json(compiledPolicyPath()).projectDir).toBe(repo);

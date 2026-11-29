@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
-import { applyPreset, disablePolicy, enablePolicy, setCell, setMainUsesAgentRow, setProtectRecursiveDelete } from "../policy/policy.service.ts";
+import { applyPreset, disablePolicy, enablePolicy, setCell, setMainUsesAgentRow, setWorkersAskManager } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { auditPolicy } from "./policy.command.audit.ts";
@@ -17,9 +17,10 @@ const USAGE = `Usage: claude-manager policy <subcommand>
                                        --dev-hook: development only, allow a hook that runs from a source checkout
   policy set <row> <capability> <allow|ask|deny|default>
                                        Override one matrix cell (push allow: the agent pushes,
-                                       publishes, deploys and releases on its own; recursive rm still asks)
-  policy set-flag protect-recursive-delete <on|off>
-                                       Keep (on, the default) or drop the settings ask rules for rm -r / rm -rf
+                                       publishes, deploys and releases on its own; rm -r is the delete cell)
+  policy set-flag workers-ask-manager <on|off>
+                                       A worker's Ask goes to its manager (on, the default), or
+                                       prompts you directly (off)
   policy set-flag main-uses-agent-row <on|off>
                                        Your own session started as a role (claude --agent manager) uses that
                                        role's row (on, the default), or always the main row (off)
@@ -29,9 +30,9 @@ const USAGE = `Usage: claude-manager policy <subcommand>
 
 Scope: user = ~/.claude/settings.json (default), project = <git root>/.claude/settings.local.json.`;
 
-const PROTECT_RM_FLAG = "protect-recursive-delete";
+const WORKERS_FLAG = "workers-ask-manager";
 const MAIN_AGENT_FLAG = "main-uses-agent-row";
-const FLAGS = { [PROTECT_RM_FLAG]: setProtectRecursiveDelete, [MAIN_AGENT_FLAG]: setMainUsesAgentRow } as const;
+const FLAGS = { [WORKERS_FLAG]: setWorkersAskManager, [MAIN_AGENT_FLAG]: setMainUsesAgentRow } as const;
 
 const opts = (args: string[], options: Record<string, { type: "string" | "boolean"; default?: string | boolean }>, positionals = true) =>
   parseArgs({ args, options, allowPositionals: positionals });
@@ -69,7 +70,7 @@ export const policyCommand: Command = {
         const [name, value, ...more] = opts(rest, {}).positionals;
         const set = name && Object.hasOwn(FLAGS, name) ? FLAGS[name as keyof typeof FLAGS] : undefined;
         if (!set || (value !== "on" && value !== "off") || more.length) {
-          throw usageError("policy set-flag", `expected ${PROTECT_RM_FLAG} <on|off> or ${MAIN_AGENT_FLAG} <on|off>`, USAGE);
+          throw usageError("policy set-flag", `expected ${WORKERS_FLAG} <on|off> or ${MAIN_AGENT_FLAG} <on|off>`, USAGE);
         }
         return runPolicyChange((c) => set(c, value === "on"), { dryRun: false, yes: true, confirm: false, done: `Set ${name} = ${value}.` });
       }

@@ -66,13 +66,13 @@ describe("delegation", () => {
 });
 
 describe("migratePolicy (v1 → v2)", () => {
-  test("drops escalate and managers, sets protectRecursiveDelete, turns temporary cells into owner overlays", () => {
+  test("drops escalate, managers and protectRecursiveDelete, turns temporary cells into owner overlays", () => {
     const base = applyPreset(baseConfig(), "balanced", "user");
     const lifted = setCell(base, "coder", "shell", "allow");
     const v1 = {
       ...lifted,
       policy: {
-        ...lifted.policy!, escalate: true, delegation: { enabled: false, caps: ["read"], maxTtlMin: 60, managers: { m: ["read"] } },
+        ...lifted.policy!, escalate: true, protectRecursiveDelete: true, delegation: { enabled: false, caps: ["read"], maxTtlMin: 60, managers: { m: ["read"] } },
         temporary: [{ row: "coder", cap: "shell", decision: "allow", from: "ask", until: later(30) }],
       },
     } as unknown as Config;
@@ -80,10 +80,22 @@ describe("migratePolicy (v1 → v2)", () => {
     const p = config.policy as unknown as Record<string, unknown>;
     expect(p.escalate).toBeUndefined();
     expect(p.temporary).toBeUndefined();
-    expect(p.protectRecursiveDelete).toBe(true);
+    expect(p).not.toHaveProperty("protectRecursiveDelete");
+    expect(cellValue(config, "coder", "delete")).toBe("ask"); // on (the old default): delete keeps its Ask
     expect(delegationOf(config.policy)).toEqual({ caps: [], maxTtlMin: 60 });
     expect(cellValue(config, "coder", "shell")).toBe("ask");
     expect(overlays).toMatchObject([{ row: "coder", cap: "shell", until: later(30), by: "owner" }]);
     expect(migratePolicy(config, NOW).overlays).toEqual([]);
+  });
+
+  test("protectRecursiveDelete: false becomes delete Allow on main and every role row, keeps an owner cell, and is idempotent", () => {
+    const base = setCell(applyPreset(baseConfig(), "balanced", "user"), "coder", "delete", "deny");
+    const v1 = { ...base, policy: { ...base.policy!, protectRecursiveDelete: false } } as unknown as Config;
+    const { config } = migratePolicy(v1, NOW);
+    expect(config.policy).not.toHaveProperty("protectRecursiveDelete");
+    for (const row of ["main", "manager", "reviewer", "writer", "unknown"]) expect([row, cellValue(config, row, "delete")]).toEqual([row, "allow"]);
+    expect(cellValue(config, "coder", "delete")).toBe("deny");
+    expect(config.policy!.overrides.coder).toEqual({ delete: "deny" });
+    expect(migratePolicy(config, NOW).config).toEqual(config);
   });
 });

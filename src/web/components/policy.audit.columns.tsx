@@ -12,9 +12,14 @@ const DECISION_ICON: Record<string, LucideIcon> = { allow: CircleCheck, ask: Cir
 export const LEGACY_MANAGER_PREFIX = "escalated:";
 /** Rule text without the legacy marker (the original rule that said ask). */
 export const originalRule = (rule: string): string => (rule.startsWith(LEGACY_MANAGER_PREFIX) ? rule.slice(LEGACY_MANAGER_PREFIX.length) : rule);
-/** Decision badge; a legacy manager-answered row keeps a neutral "<decision> (manager)" label. */
-const DecisionBadge = ({ r }: { r: AuditRow }) => r.rule.startsWith(LEGACY_MANAGER_PREFIX)
-  ? <ToneBadge tone="neutral" icon={DECISION_ICON[r.decision] ?? CircleAlert}>{r.decision} (manager)</ToneBadge>
+/** A worker's Ask sent to its manager (v2.0.0): stored as deny, shown as "deny (to manager)". */
+export const TO_MANAGER_PREFIX = "to-manager:";
+/** Neutral label for a row the manager handles: legacy "<decision> (manager)", or "<decision> (to manager)"; else null. */
+export const managerLabel = (r: Pick<AuditRow, "rule" | "decision">): string | null =>
+  r.rule.startsWith(LEGACY_MANAGER_PREFIX) ? `${r.decision} (manager)` : r.rule.startsWith(TO_MANAGER_PREFIX) ? `${r.decision} (to manager)` : null;
+/** Decision badge; a row the manager handles keeps a neutral label. */
+const DecisionBadge = ({ r }: { r: AuditRow }) => managerLabel(r)
+  ? <ToneBadge tone="neutral" icon={DECISION_ICON[r.decision] ?? CircleAlert}>{managerLabel(r)}</ToneBadge>
   : <ToneBadge tone={DECISION_TONE[r.decision] ?? "neutral"} icon={DECISION_ICON[r.decision] ?? CircleAlert}>{r.decision}</ToneBadge>;
 const Dash = () => <span className="text-fg-subtle">—</span>;
 

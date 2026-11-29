@@ -6,14 +6,14 @@ import { type Config, loadConfig } from "../config/config.store.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { applyPolicy, previewPolicy } from "../policy/policy.apply.ts";
 import { assertCells, isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
-import { applyPreset, disablePolicy, setCell, setMainUsesAgentRow, setOverrides, setProtectRecursiveDelete } from "../policy/policy.service.ts";
+import { applyPreset, disablePolicy, setCell, setMainUsesAgentRow, setOverrides, setWorkersAskManager } from "../policy/policy.service.ts";
 import { errorResponse, fail, managedBlocks, policyResponse, STATUS, trim } from "./policy.api.ts";
 import { SLEEP_PATH, sleepWrite } from "./policy.sleep.api.ts";
 import type { PolicyInput, PolicyPreview, PolicyWriteResult } from "./policy.types.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ROW_PATH = /^\/api\/policy\/rows\/([^/]+)$/;
-const INPUT_KEYS = new Set(["preset", "scope", "overrides", "defaultMode", "testCommands", "protectRecursiveDelete", "mainUsesAgentRow"]);
+const INPUT_KEYS = new Set(["preset", "scope", "overrides", "defaultMode", "testCommands", "workersAskManager", "mainUsesAgentRow"]);
 
 /** True for POST /api/policy/preview, PUT|DELETE /api/policy, PUT|DELETE /api/policy/sleep, PATCH /api/policy/rows/:row (§4.2 `isPolicyWriteRoute`). */
 export function isPolicyWriteRoute(method: string, pathname: string): boolean {
@@ -34,15 +34,15 @@ function inputBuild(body: unknown, extra: string[] = []): ConfigBuild {
   const input = body as unknown as PolicyInput;
   if (!isPresetName(input.preset)) throw new CliError(`unknown preset "${String(input.preset)}". Use ${PRESET_NAMES.join(", ")}`);
   if (input.scope !== "user" && input.scope !== "project") throw new CliError(`invalid scope "${String(input.scope)}": use "user" or "project"`);
-  const rm = input.protectRecursiveDelete;
-  if (rm !== undefined && typeof rm !== "boolean") throw new CliError("protectRecursiveDelete: expected true or false");
+  const workers = input.workersAskManager;
+  if (workers !== undefined && typeof workers !== "boolean") throw new CliError("workersAskManager: expected true or false");
   const mainRow = input.mainUsesAgentRow;
   if (mainRow !== undefined && typeof mainRow !== "boolean") throw new CliError("mainUsesAgentRow: expected true or false");
   const projectDir = input.scope === "project" ? gitRoot() : undefined;
   return (config: Config) => {
     const next = applyPreset(config, input.preset, input.scope, { projectDir, defaultMode: input.defaultMode, testCommands: input.testCommands });
-    const withRm = rm === undefined ? next : setProtectRecursiveDelete(next, rm);
-    const withFlags = mainRow === undefined ? withRm : setMainUsesAgentRow(withRm, mainRow);
+    const withWorkers = workers === undefined ? next : setWorkersAskManager(next, workers);
+    const withFlags = mainRow === undefined ? withWorkers : setMainUsesAgentRow(withWorkers, mainRow);
     return input.overrides === undefined ? withFlags : setOverrides(withFlags, input.overrides);
   };
 }

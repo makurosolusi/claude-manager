@@ -29,16 +29,17 @@ const selectOf = (out: string, cell: string) => {
 };
 
 describe("matrix UI", () => {
-  test("11 capability columns; Secrets and Settings (with its full name as a tooltip) at the end", () => {
-    expect(CAPABILITIES).toHaveLength(11);
+  test("12 capability columns; Secrets, Settings and Delete (with their full names as tooltips) at the end", () => {
+    expect(CAPABILITIES).toHaveLength(12);
     const head = html(true).match(/<thead>.*?<\/thead>/s)![0];
-    expect(head.match(/<th /g)).toHaveLength(12); // Agent + 11
+    expect(head.match(/<th /g)).toHaveLength(13); // Agent + 12
     expect(head).toContain(">Secrets (.env, keys)</th>");
     expect(head).toMatch(/>Settings<\/span><span[^>]*role="tooltip"[^>]*>Change claude-manager settings</);
+    expect(head).toMatch(/>Delete<\/span><span[^>]*role="tooltip"[^>]*>Delete folders \(rm -r\)</);
     expect(head).not.toContain("Control");
   });
 
-  test("all 11 cells of a row are editable selects with Allow / Ask / Block / Default, labelled in plain words", () => {
+  test("all 12 cells of a row are editable selects with Allow / Ask / Block / Default, labelled in plain words", () => {
     const out = html(true);
     for (const cap of CAPABILITIES) {
       const select = selectOf(out, `coder.${cap}`);
@@ -158,5 +159,8 @@ describe("audit decision badge", () => {
     const legacy = badge("escalated:role:coder.shell");
     expect(legacy).toContain("deny (manager)");
     expect(legacy).not.toMatch(/escalat/i);
+  });
+  test("a worker Ask sent to its manager reads \"deny (to manager)\"", () => {
+    expect(badge("to-manager:role:coder.shell")).toContain("deny (to manager)");
   });
 });

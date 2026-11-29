@@ -8,39 +8,44 @@ export type RowPatch = Partial<Record<Capability, Decision>>;
 export const DECISION_LABEL: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
 /** Short noun per capability, used in one-line summaries. */
 export const CAP_NOUN: Record<Capability, string> = {
-  read: "reads", edit: "edits", test: "tests", shell: "shell", web: "web", agents: "agents", git: "git", push: "push", mcp: "MCP", secrets: "secrets", control: "claude-manager settings",
+  read: "reads", edit: "edits", test: "tests", shell: "shell", web: "web", agents: "agents", git: "git", push: "push", mcp: "MCP", secrets: "secrets", control: "claude-manager settings", delete: "folder deletes",
 };
 /** Plain name of each capability (narrow matrix, checkboxes, temporary permissions). */
 export const CAP_PLAIN: Record<Capability, string> = {
   read: "Read files", edit: "Edit files", test: "Run tests", shell: "Run shell commands", web: "Use the web", agents: "Start agents", git: "Use git (local)",
   push: "Push and publish", mcp: "Use MCP tools", secrets: "Secrets (.env, keys)", control: "Change claude-manager settings",
+  delete: "Delete folders",
 };
-/** Matrix column header; `control` is shortened to fit and carries CAP_PLAIN as its tooltip. */
+/** Matrix column header; `control` and `delete` are shortened to fit and carry CAP_TIP as their tooltip. */
 export const CAP_HEAD: Record<Capability, string> = {
   read: "Read", edit: "Edit", test: "Test", shell: "Shell", web: "Web", agents: "Agents", git: "Git", push: "Push", mcp: "MCP", secrets: CAP_PLAIN.secrets, control: "Settings",
+  delete: "Delete",
 };
+/** Tooltip for the shortened column headers. */
+export const CAP_TIP: Partial<Record<Capability, string>> = { control: CAP_PLAIN.control, delete: "Delete folders (rm -r)" };
 /** Infinitive after "Allow coder to …". */
 export const CAP_VERB: Record<Capability, string> = {
   read: "read files", edit: "edit files", test: "run tests", shell: "run shell commands", web: "use the web", agents: "start agents", git: "use git",
-  push: "push", mcp: "use MCP tools", secrets: "read secrets", control: "change claude-manager settings",
+  push: "push", mcp: "use MCP tools", secrets: "read secrets", control: "change claude-manager settings", delete: "delete folders",
 };
 /** Gerund after "was stopped from …". */
 export const CAP_DOING: Record<Capability, string> = {
   read: "reading files", edit: "editing files", test: "running tests", shell: "running shell commands", web: "using the web", agents: "starting agents", git: "using git",
-  push: "pushing", mcp: "using MCP tools", secrets: "reading secrets", control: "changing claude-manager settings",
+  push: "pushing", mcp: "using MCP tools", secrets: "reading secrets", control: "changing claude-manager settings", delete: "deleting folders",
 };
 const SUMMARY_VERB: Record<Capability, string> = {
   read: "Reads files", edit: "Edits code", test: "runs tests", shell: "runs shell", web: "uses the web", agents: "spawns agents",
-  git: "commits locally", push: "pushes", mcp: "uses MCP tools", secrets: "reads secrets", control: "changes claude-manager settings",
+  git: "commits locally", push: "pushes", mcp: "uses MCP tools", secrets: "reads secrets", control: "changes claude-manager settings", delete: "deletes folders",
 };
 
 /** Capabilities whose Allow is confirmed before it is saved: the ones that start as Ask or Block. */
-export const CONFIRM_ALLOW_CAPS: readonly Capability[] = ["push", "secrets", "control"];
+export const CONFIRM_ALLOW_CAPS: readonly Capability[] = ["push", "secrets", "control", "delete"];
 export const needsConfirm = (cap: Capability, d: Decision): boolean => d === "allow" && CONFIRM_ALLOW_CAPS.includes(cap);
 const ALLOW_WHAT: Partial<Record<Capability, string>> = {
   push: "push, publish, deploy and release",
   secrets: "read secrets such as .env files and credentials",
   control: "change claude-manager itself (its CLI, service and policy)",
+  delete: "delete whole folders (rm -r)",
 };
 /** Confirm title, body and button label for Allow on `cap` for `row`. */
 export const allowConfirm = (row: string, cap: Capability): { title: string; body: string; confirm: string } => ({

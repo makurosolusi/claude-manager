@@ -20,7 +20,8 @@ export function snapshotFor(preset: PresetName, overrides: PolicyConfig["overrid
   const matrix = matrixOf(effectivePolicy({ ...baseConfig(), policy: policyConfig(preset, overrides) }));
   return {
     version: 2, compiledBy: "test", configSha: "test", matrix, testCommands: [...DEFAULT_TEST_COMMANDS],
-    delegate: { caps: [], maxTtlMin: 120 }, ...extra,
+    // Off so matrix tests read a worker's raw Ask; policy.eval.manager.test.ts turns it on (the compiled default).
+    delegate: { caps: [], maxTtlMin: 120 }, workersAskManager: false, ...extra,
   };
 }
 

@@ -6,9 +6,9 @@ import { absDir, canonical, isControlPath, isSecretGlob, isSecretPath, underAppD
 /** Re-exported: the hook and tests take the real PolicyFs from here. */
 export { nodePolicyFs } from "./policy.eval.paths.ts";
 import { orderedCaps } from "./policy.orders.ts";
-import { activeOverlays, type Overlay } from "./policy.overlays.ts";
+import { activeOverlays, managerOf, type Overlay } from "./policy.overlays.ts";
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
-import { applySleep, overlaysFor, parseSleep, sleepView } from "./policy.sleep.ts";
+import { applySleep, CAP_NOUN, overlaysFor, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isCapability, isDecision, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 
@@ -29,6 +29,7 @@ export function parseSnapshot(text: string): PolicySnapshot {
   if (!isStrings(s.testCommands)) throw new Error("policy snapshot: bad testCommands");
   if (s.projectDir !== undefined && typeof s.projectDir !== "string") throw new Error("policy snapshot: bad projectDir");
   if (s.mainUsesAgentRow !== undefined && typeof s.mainUsesAgentRow !== "boolean") throw new Error("policy snapshot: bad mainUsesAgentRow");
+  if (s.workersAskManager !== undefined && typeof s.workersAskManager !== "boolean") throw new Error("policy snapshot: bad workersAskManager");
   const d = s.delegate;
   if (!isRecord(d) || !Array.isArray(d.caps) || !d.caps.every(isCapability) || typeof d.maxTtlMin !== "number") {
     throw new Error("policy snapshot: bad delegate");
@@ -130,9 +131,11 @@ function touches(input: HookInput, snap: PolicySnapshot, row: string, fs: Policy
 
 /**
  * PreToolUse decision for one hook input (§3, v2.0.0). No I/O except through `fs`. `default` = no hook output.
- * Each touched cap reads its cell; bypass lifts ask, an order or overlay lifts ask/default; none lifts deny. Read/edit
+ * Each touched cap reads its cell; bypass lifts ask, an order or overlay lifts ask/default (a worker: only its manager's
+ * grant); none lifts deny. Read/edit
  * in this session's scratchpad is allowed unless denied; elsewhere a read/edit allow holds only in the project and
- * `.claude/worktrees/**`. The strictest cap wins. `reason` never echoes input.
+ * `.claude/worktrees/**`. The strictest cap wins; a worker's Ask then goes to its manager (`workersAskManager`, default on).
+ * `reason` never echoes input.
  */
 export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): PolicyResult {
   const { ctx } = sleepView(input, snap, fs, env, now);
@@ -142,11 +145,14 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   if (!t.caps.length) return applySleep({ decision: "default", row, cap: null, rule: "unknown-tool", reason: "" }, ctx);
   let orders: Capability[] | undefined;
   let overlays: Overlay[] | undefined;
+  const main = isMainSession(input);
+  // Bypass, owner orders and owner "Allow 24 h" overlays are the owner's trust in the main/manager session, not leave
+  // for its workers to skip the manager: a worker's Ask is lifted only by its manager's grant (in delegation scope).
   const lift = (cap: Capability, cell: Decision): [Decision, string] | null => {
-    if (cell === "ask" && input.permission_mode === BYPASS_MODE) return ["allow", "bypass"];
-    if ((orders ??= orderedCaps(fs, input.session_id, now)).includes(cap)) return ["allow", "owner-order"];
+    if (main && cell === "ask" && input.permission_mode === BYPASS_MODE) return ["allow", "bypass"];
+    if (main && (orders ??= orderedCaps(fs, input.session_id, now)).includes(cap)) return ["allow", "owner-order"];
     overlays ??= overlaysFor(activeOverlays(fs, input.session_id, now, snap.delegate), ctx.asleep);
-    const o = overlays.find((x) => x.row === row && x.cap === cap);
+    const o = overlays.find((x) => x.row === row && x.cap === cap && (main || managerOf(x) !== null));
     return o ? ["allow", `overlay:${o.id}`] : null;
   };
   let best: { decision: Decision; cap: Capability; rule: string } | null = null;
@@ -165,9 +171,20 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
     if (!best || RANK[decision] > RANK[best.decision]) best = { decision, cap, rule };
   }
   const { decision, cap, rule } = best!;
+  if (decision === "ask" && !main && snap.workersAskManager !== false) return applySleep(toManager(row, cap, rule, snap), ctx);
   const reason = decision === "default" ? ""
     : `claude-manager policy: ${row} ${VERB[decision]} ${cap} (${rule}). Change it: claude-manager policy set ${row} ${cap} <allow|ask|deny|default>`;
   return applySleep({ decision, row, cap, rule, reason }, ctx);
+}
+
+/** A worker's Ask as a deny that sends it to its manager: a hook "ask" would prompt the owner and skip the manager. */
+function toManager(row: string, cap: Capability, rule: string, snap: PolicySnapshot): PolicyResult {
+  const noun = CAP_NOUN[cap].toLowerCase();
+  const next = snap.delegate.caps.includes(cap) ? `Your manager can grant it: grant_worker agentType=${row} caps=[${cap}] with a reason.`
+    : `Only the owner can allow ${noun}. Your manager will run it or take it to the owner.`;
+  const reason = `claude-manager: ${row} needs its manager's OK for ${noun}. Stop this step. Report to your manager the exact command and why. ` +
+    `Never ask the owner, and don't retry until your manager says it is granted. ${next}`;
+  return { decision: "deny", row, cap, rule: `to-manager:${rule}`, reason };
 }
 
 /** Read/edit target inside the project, this session's scratchpad or a Claude Code worktree; Grep/Glob without a path search cwd. */

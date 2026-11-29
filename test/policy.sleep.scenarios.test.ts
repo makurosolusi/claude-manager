@@ -10,7 +10,6 @@ import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { writeModState } from "../src/mod/mod.state.ts";
 import { applyPolicy, sleepOff, sleepOn } from "../src/policy/policy.apply.ts";
-import { RECURSIVE_DELETE_ASK_RULES } from "../src/policy/policy.compile.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
 import { writeOrder } from "../src/policy/policy.orders.ts";
 import { readOverlays, writeOverlays } from "../src/policy/policy.overlays.ts";
@@ -94,7 +93,8 @@ describe("sleep scenarios: the matrix still decides", () => {
     writeOverlays([...readOverlays(nodePolicyFs), { id: "g1", row: "coder", cap: "web", until, by: `manager:${SID}`, reason: "docs lookup" }], new Date());
     const worker = { agent_id: "w1", agent_type: "coder" };
     expect(call("WebFetch", { url: "https://example.com" }, worker)).toMatchObject({ row: "coder", decision: "allow", rule: "overlay:g1" });
-    expect(call("WebFetch", { url: "https://example.com" }, { ...worker, session_id: "other-session" }).decision).toBe("ask");
+    // Another session: no grant, so the worker's Ask goes to its manager, asleep or not.
+    expect(call("WebFetch", { url: "https://example.com" }, { ...worker, session_id: "other-session" })).toMatchObject({ decision: "deny", rule: "to-manager:role:coder.web" });
   });
 
   test("bypassPermissions: no sleep denies", async () => {
@@ -102,10 +102,11 @@ describe("sleep scenarios: the matrix still decides", () => {
     expect(push({ permission_mode: "bypassPermissions" })).toMatchObject({ decision: "allow", rule: "asleep:role:manager.push" });
   });
 
-  test("rm -r with protectRecursiveDelete: the settings ask rule holds and the host denies the prompt", async () => {
+  test("rm -r: the delete cell queues it for the owner, and the host denies any prompt", async () => {
     await asleep();
-    const settings = JSON.parse(read(settingsFile())) as { permissions: { ask: string[] } };
-    expect(settings.permissions.ask).toEqual(expect.arrayContaining([...RECURSIVE_DELETE_ASK_RULES]));
+    const settings = JSON.parse(read(settingsFile())) as { permissions: { ask?: string[] } };
+    expect(settings.permissions.ask).toBeUndefined();
+    expect(call("Bash", { command: "rm -rf build" })).toMatchObject({ decision: "deny", cap: "delete", rule: "asleep:queued:role:manager.delete" });
     const snap = parseSnapshot(read(policySnapshotPath()));
     // The prompt Claude Code raises for the ask rule: a new manager denies it itself, a running one through the host.
     expect(sleepSpawnSettings(snap, repo, new Date(), () => {})?.permissions).toEqual({ denyInsteadOfPrompting: true });

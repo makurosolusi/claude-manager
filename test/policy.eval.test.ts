@@ -11,27 +11,27 @@ import { baseConfig, policyConfig, snapshotFor, useProject } from "./policy.eval
 
 const { ctx, write, call, bash } = useProject();
 const LETTER: Record<string, Decision> = { A: "allow", K: "ask", D: "deny", "-": "default" };
-/** Cells in CAPABILITIES order: read edit test shell web agents git push mcp secrets control (spec §2.2 table). */
+/** Cells in CAPABILITIES order: read edit test shell web agents git push mcp secrets control delete (spec §2.2 table). */
 const row = (s: string) => Object.fromEntries(CAPABILITIES.map((c, i) => [c, LETTER[s[i]!]!])) as Record<Capability, Decision>;
 const SPEC: Record<PresetName, Record<string, string>> = {
   strict: {
-    main: "-------K-DK", unknown: "-------K-DK", manager: "A--K-A-K-DK", architect: "AD-DK--K-DK", researcher: "AD-DK--K-DK",
-    coder: "AKKKKKKKKDK", reviewer: "ADK----K-DK", writer: "AK-----K-DK", deep: "AD-DK--K-DK", impl: "AKKKKKKKKDK", docs: "AK-----K-DK",
+    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--K-A-K-DKK", architect: "AD-DK--K-DKK", researcher: "AD-DK--K-DKK",
+    coder: "AKKKKKKKKDKK", reviewer: "ADK----K-DKK", writer: "AK-----K-DKK", deep: "AD-DK--K-DKK", impl: "AKKKKKKKKDKK", docs: "AK-----K-DKK",
   },
   balanced: {
-    main: "-------K-DK", unknown: "-------K-DK", manager: "A--A-A-K-DK", architect: "AD-DA--K-DK", researcher: "AD-DA--K-DK",
-    coder: "AAAKK-KK-DK", reviewer: "ADAK---K-DK", writer: "AA-D---K-DK", deep: "AD-DA--K-DK", impl: "AAAKK-KK-DK", docs: "AA-D---K-DK",
+    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--A-A-K-DKK", architect: "AD-DA--K-DKK", researcher: "AD-DA--K-DKK",
+    coder: "AAAKK-KK-DKK", reviewer: "ADAK---K-DKK", writer: "AA-D---K-DKK", deep: "AD-DA--K-DKK", impl: "AAAKK-KK-DKK", docs: "AA-D---K-DKK",
   },
   autonomous: {
-    main: "-------K-DK", unknown: "-------K-DK", manager: "A--A-A-K-DK", architect: "A---A--K-DK", researcher: "A---A--K-DK",
-    coder: "AAAAA-AK-DK", reviewer: "ADAA---K-DK", writer: "AA--A--K-DK", deep: "A---A--K-DK", impl: "AAAAA-AK-DK", docs: "AA--A--K-DK",
+    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--A-A-K-DKK", architect: "A---A--K-DKK", researcher: "A---A--K-DKK",
+    coder: "AAAAA-AK-DKK", reviewer: "ADAA---K-DKK", writer: "AA--A--K-DKK", deep: "A---A--K-DKK", impl: "AAAAA-AK-DKK", docs: "AA--A--K-DKK",
   },
 };
 const customs = { deep: { tier: "think", description: "d" }, impl: { tier: "work", description: "i" }, docs: { tier: "basic", description: "w" } } as const;
 
 describe("effectivePolicy: presets (§2.2)", () => {
   for (const preset of PRESET_NAMES) {
-    test(`${preset} matches the spec table (push ask, secrets deny, control ask on every row), customs by tier`, () => {
+    test(`${preset} matches the spec table (push ask, secrets deny, control and delete ask on every row), customs by tier`, () => {
       const rows = effectivePolicy({ ...baseConfig({ customRoles: customs }), policy: policyConfig(preset) });
       expect(rows.map((r) => r.row)).toEqual(["main", "manager", "architect", "researcher", "coder", "reviewer", "writer", "deep", "impl", "docs", "unknown"]);
       const matrix = matrixOf(rows);

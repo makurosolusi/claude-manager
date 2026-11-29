@@ -3,10 +3,10 @@ import { CAPABILITIES, isCapability } from "./policy.presets.ts";
 import type { Capability, DelegationConfig, PolicyConfig } from "./policy.types.ts";
 
 // `policy.delegation` (v2.0.0): what the owner lets managers grant their workers. Delegation transfers responsibility:
-// a cap listed here is the manager's call, push, secrets and control included once the owner adds them.
+// a cap listed here is the manager's call, push, secrets, control and delete included once the owner adds them.
 
 /** High-risk caps: left out of the default scope; the owner may add them. */
-export const HIGH_RISK_CAPS: readonly Capability[] = ["push", "secrets", "control"];
+export const HIGH_RISK_CAPS: readonly Capability[] = ["push", "secrets", "control", "delete"];
 export const DEFAULT_DELEGATE_CAPS: readonly Capability[] = CAPABILITIES.filter((c) => !HIGH_RISK_CAPS.includes(c));
 export const DEFAULT_MAX_TTL_MIN = 720;
 /** Validation bound for `maxTtlMin` (one day). */

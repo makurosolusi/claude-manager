@@ -1,7 +1,7 @@
 /** Permission policy data model (spec PLAN/08 §2). Pure types; no runtime code. */
 
 /** What a tool call touches, as the policy sees it (§2.1); one call may touch several (v2.0.0). */
-export type Capability = "read" | "edit" | "test" | "shell" | "web" | "agents" | "git" | "push" | "mcp" | "secrets" | "control";
+export type Capability = "read" | "edit" | "test" | "shell" | "web" | "agents" | "git" | "push" | "mcp" | "secrets" | "control" | "delete";
 /** Cell value; `default` = no hook decision, Claude Code's own mode and rules decide. */
 export type Decision = "allow" | "ask" | "deny" | "default";
 export type PresetName = "strict" | "balanced" | "autonomous";
@@ -17,8 +17,8 @@ export interface PolicyConfig {
   overrides: Record<string, Partial<Record<Capability, Decision>>>;
   defaultMode?: "acceptEdits" | null;
   testCommands?: string[];
-  /** Write the `rm -r` settings ask rules (v2.0.0 owner switch); absent = true. */
-  protectRecursiveDelete?: boolean;
+  /** A worker's Ask goes to its manager (a deny saying "ask your manager"), never the owner (v2.0.0 owner switch); absent = true. */
+  workersAskManager?: boolean;
   /** A main session started as a known role (`claude --agent manager`) reads that role's row (v2.0.0 owner switch); absent = true. */
   mainUsesAgentRow?: boolean;
   /** Worker `ask` outcomes become `deny` with "report to the manager" (v0.4.1); absent = false. */
@@ -145,6 +145,8 @@ export interface PolicySnapshot {
   delegate: { caps: Capability[]; maxTtlMin: number };
   /** `policy.mainUsesAgentRow`; missing = true. */
   mainUsesAgentRow?: boolean;
+  /** `policy.workersAskManager`; missing = true. */
+  workersAskManager?: boolean;
   /** Active owner sleep window; missing = awake. A missing `scope` reads as "all". */
   sleep?: { since: string; until: string; projectDir: string; maxContinues: number; scope?: SleepScope };
 }

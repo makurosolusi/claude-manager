@@ -26,11 +26,11 @@ export function nightOverlays(preset: PresetName, main: PolicyRow, sleep: Pick<S
 /** Overlays for a hook call: the night ones only while asleep in the sleep project. */
 export const overlaysFor = (list: Overlay[], asleep: boolean): Overlay[] => (asleep ? list : list.filter((o) => o.by !== SLEEP_BY));
 
-/** Sentence-start noun per capability for the queued reason. */
-const CAP_NOUN: Record<Capability, string> = {
+/** Sentence-start noun per capability for the queued and to-manager reasons. */
+export const CAP_NOUN: Record<Capability, string> = {
   read: "Reading files", edit: "Editing files", test: "Running tests", shell: "Running shell commands", web: "Web access",
   agents: "Managing agents", git: "Changing git history", push: "Push", mcp: "Using MCP tools", secrets: "Reading secrets",
-  control: "Controlling the claude-manager host",
+  control: "Controlling the claude-manager host", delete: "Deleting folders",
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");

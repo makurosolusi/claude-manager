@@ -7,7 +7,7 @@ import type { RoleMeta } from "@/lib/color.tokens.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { AUTHORITY_PATH, type AuthorityResponse, cellOverlay } from "@/lib/authority.client.ts";
 import { cellKey, useCellWrite } from "@/lib/policy.cell.write.ts";
-import { CAP_HEAD, CAP_PLAIN, countLine, rowsForDisplay, summarizeRow } from "@/lib/policy.matrix.ts";
+import { CAP_HEAD, CAP_PLAIN, CAP_TIP, countLine, rowsForDisplay, summarizeRow } from "@/lib/policy.matrix.ts";
 import { NO_APPLY_TITLE } from "@/lib/policy.status.ts";
 import { CAPABILITIES, PRESET_LABEL, presetRow } from "../../policy/policy.presets.ts";
 import type { Capability, Decision, PolicyResponse, PolicyRow } from "../../server/policy.types.ts";
@@ -23,8 +23,9 @@ const noteOf = (p: PolicyResponse, kind: string): string | undefined =>
 
 /** Column header: the short name; Settings carries its full name as a tooltip. */
 function Head({ cap }: { cap: Capability }) {
-  if (cap !== "control") return <>{CAP_HEAD[cap]}</>;
-  return <Tooltip focusable className="outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" content={CAP_PLAIN[cap]}><span className="underline decoration-dotted underline-offset-2">{CAP_HEAD[cap]}</span></Tooltip>;
+  const tip = CAP_TIP[cap];
+  if (!tip) return <>{CAP_HEAD[cap]}</>;
+  return <Tooltip focusable className="outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" content={tip}><span className="underline decoration-dotted underline-offset-2">{CAP_HEAD[cap]}</span></Tooltip>;
 }
 
 interface Props {

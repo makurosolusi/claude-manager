@@ -10,7 +10,7 @@ const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-soli
 export const GRANT_MINUTES = [60, 240, 720, 1440] as const;
 export const grantLabel = (min: number): string => (min % 60 === 0 ? `${min / 60} h` : `${min} min`);
 
-/** One checkbox per capability with its plain name; push, secrets and settings carry a "High risk" badge. */
+/** One checkbox per capability with its plain name; push, secrets, settings and delete carry a "High risk" badge. */
 export function CapChecks({ caps, disabled, onChange }: { caps: readonly Capability[]; disabled: boolean; onChange: (caps: Capability[]) => void }) {
   return (
     <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">

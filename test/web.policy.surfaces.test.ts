@@ -17,10 +17,10 @@ test("rowForAgent: named row, unknown for externals and unlisted roles", () => {
   expect(rowForAgent(undefined, { name: "coder", kind: "preset" })).toBeUndefined();
 });
 
-test("cellsTitle lists all 11 cells (secrets and control last) and marks overrides", () => {
+test("cellsTitle lists all 12 cells (secrets, control and delete last) and marks overrides", () => {
   const t = cellsTitle(rows[0]!);
-  expect(t.split(", ")).toHaveLength(11);
-  expect(t).toEndWith("secrets: allow, control: allow");
+  expect(t.split(", ")).toHaveLength(12);
+  expect(t).toEndWith("secrets: allow, control: allow, delete: allow");
   expect(t).toContain("edit: ask (edited)");
   expect(t).toContain("read: allow,");
 });
