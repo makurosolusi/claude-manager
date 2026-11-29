@@ -87,6 +87,7 @@ describe("write guard on every /api/claude write route", () => {
 
   for (const w of WRITES) {
     test(`${w.method} ${w.path}: 403 without the token, with a foreign Origin and in read-only mode; nothing changes`, async () => {
+      calls.length = 0; // later tests in this file run the CLI for real; only this test's calls count
       const { db, cwd, user } = plant(ctx.home);
       const before = readFileSync(user, "utf8");
       const path = `${w.path}${projectQuery(cwd)}`;
