@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import { brainApi } from "./brain.client.ts";
 import { continueAs, runHealthAction, type ContinueMode } from "./health.action.ts";
-import { call, forget, ManagersApiError, pin, recover, stop } from "./managers.client.ts";
+import { call, forget, listManagers, ManagersApiError, pin, recover, stop } from "./managers.client.ts";
 import { managerHash } from "./continue.session.ts";
 import { otherMode, setMode } from "./managers.term.ts";
 import { setManagerModel } from "./smart.client.ts";
@@ -19,11 +19,19 @@ export const renameManager = (id: string, name: string | null) => call<ManagerRe
 
 /** A change with the call that reverts it ("Done · Undo" restores exactly the previous value). */
 export interface Change { what: string; doIt: () => Promise<unknown>; back: () => Promise<unknown> }
-interface Api { pin: typeof pin; rename: typeof renameManager; model: typeof setManagerModel }
-const API: Api = { pin, rename: renameManager, model: setManagerModel };
+interface Api { pin: typeof pin; /** Id of the project's current default other than `m`, if any. */ prevDefault: (m: ManagerRecord) => Promise<string | undefined>; rename: typeof renameManager; model: typeof setManagerModel }
+const prevDefault = async (m: ManagerRecord) => (await listManagers()).managers.find((x) => x.pinned && x.id !== m.id && x.projectKey === m.projectKey)?.id;
+const API: Api = { pin, prevDefault, rename: renameManager, model: setManagerModel };
 
-export const pinChange = (m: ManagerRecord, on: boolean, api: Api = API): Change =>
-  ({ what: on ? "make it the default" : "remove the default", doIt: () => api.pin(m.id, on), back: () => api.pin(m.id, m.pinned) });
+/** Making `m` the default unpins the project's old default, so Undo re-pins that one (which moves the default back). */
+export const pinChange = (m: ManagerRecord, on: boolean, api: Api = API): Change => {
+  let prev: string | undefined;
+  return {
+    what: on ? "make it the default" : "remove the default",
+    doIt: async () => { prev = on ? await api.prevDefault(m) : undefined; return api.pin(m.id, on); },
+    back: () => (prev ? api.pin(prev, true) : api.pin(m.id, m.pinned)),
+  };
+};
 export const renameChange = (m: ManagerRecord, name: string | null, api: Api = API): Change =>
   ({ what: "rename the manager", doIt: () => api.rename(m.id, name), back: () => api.rename(m.id, m.name ?? null) });
 export const modelChange = (m: ManagerRecord, model: string | null, api: Api = API): Change =>

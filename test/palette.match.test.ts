@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { closeWhenWide } from "../src/web/components/shell.drawer.tsx";
 import { fuzzyScore } from "../src/web/lib/palette.match.ts";
-import { groupItems, mergeItems, PALETTE_INIT, paletteReducer } from "../src/web/lib/palette.sources.ts";
+import { failReducer, groupItems, mergeItems, PALETTE_INIT, paletteReducer } from "../src/web/lib/palette.sources.ts";
 
 const mgr = (id: string, cwd: string, name?: string) => ({ id, cwd, name }) as never;
 const ses = (id: string, title: string | null) => ({ id, title, project_cwd: "/work/app" }) as never;
@@ -58,4 +58,11 @@ test("drawer closes only when the media query starts matching", () => {
   expect(closed).toBe(0);
   h({ matches: true });
   expect(closed).toBe(1);
+});
+
+test("a session search success does not hide a managers load failure", () => {
+  let f = failReducer({ managers: false, sessions: false }, { src: "managers", failed: true });
+  f = failReducer(f, { src: "sessions", failed: false });
+  expect(f.managers).toBe(true);
+  expect(failReducer(f, { src: "sessions", failed: true })).toEqual({ managers: true, sessions: true });
 });

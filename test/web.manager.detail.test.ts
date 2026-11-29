@@ -83,6 +83,13 @@ describe("session header", () => {
     }
   });
 
+  test("header tap targets are 44px on phones; the Stop confirm is closed until clicked", () => {
+    const html = header({ status: "working" });
+    expect(html).toMatch(/<button[^>]*(?:aria-label="Rename manager"[^>]*max-sm:size-11|max-sm:size-11[^>]*aria-label="Rename manager")/);
+    expect(html).toMatch(/<a href="[^"]*agents"[^>]*inline-flex[^>]*max-sm:min-h-11/);
+    expect(html).toMatch(/<dialog(?![^>]*open)[^>]*>(?:(?!<\/dialog>).)*Stop this manager\?/);
+  });
+
   test("the badge uses the shared status vocabulary", () => {
     expect(header({ status: "needs_you" })).toContain("Needs you");
     expect(header({ status: "waiting" })).toContain("Idle");

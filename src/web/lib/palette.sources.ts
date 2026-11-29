@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import type { Page, SessionRow } from "../../server/dashboard.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { getJson } from "./api.client.ts";
@@ -62,14 +62,18 @@ export function paletteReducer(s: PaletteState, a: PaletteAction): PaletteState 
   }
 }
 
+export type FailState = Record<"managers" | "sessions", boolean>;
+/** Tracks a load failure per source, so a later success of one source never hides the other's failure. */
+export const failReducer = (s: FailState, a: { src: keyof FailState; failed: boolean }): FailState => ({ ...s, [a.src]: a.failed });
+
 /** Managers (once, on mount) and sessions (debounced, stale requests aborted) for the palette; `failed` is true when either request errored. */
 export function usePaletteData(query: string) {
   const [managers, setManagers] = useState<ManagerRow[]>([]);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
-  const [failed, setFailed] = useState(false);
+  const [fail, setFail] = useReducer(failReducer, { managers: false, sessions: false });
   useEffect(() => {
     let live = true;
-    listManagers().then((r) => { if (live) setManagers(r.managers); }, () => { if (live) setFailed(true); });
+    listManagers().then((r) => { if (live) setManagers(r.managers); }, () => { if (live) setFail({ src: "managers", failed: true }); });
     return () => { live = false; };
   }, []);
   useEffect(() => {
@@ -77,11 +81,11 @@ export function usePaletteData(query: string) {
     const q = query.trim().slice(0, TABLE_SEARCH_MAX_CHARS);
     const timer = setTimeout(() => {
       getJson<Page<SessionRow>>("/api/sessions", { q, pageSize: 8 }, ctl.signal).then(
-        (r) => { setSessions(r.items); setFailed(false); },
-        (e) => { if (!ctl.signal.aborted) { console.warn("palette: session search failed", e); setFailed(true); } },
+        (r) => { setSessions(r.items); setFail({ src: "sessions", failed: false }); },
+        (e) => { if (!ctl.signal.aborted) { console.warn("palette: session search failed", e); setFail({ src: "sessions", failed: true }); } },
       );
     }, SESSION_DEBOUNCE_MS);
     return () => { clearTimeout(timer); ctl.abort(); };
   }, [query]);
-  return { managers, sessions, failed };
+  return { managers, sessions, failed: fail.managers || fail.sessions };
 }

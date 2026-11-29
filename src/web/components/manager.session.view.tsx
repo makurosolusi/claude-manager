@@ -100,7 +100,7 @@ export function ManagerSessionView(p: SessionViewProps) {
         running={running}
         readOnly={p.readOnly}
         busy={p.busy}
-        onInterrupt={a.interrupt} onStop={a.stop} onResume={() => a.recover("resume")} onPin={a.pin} onRename={a.rename} onForget={a.forget} onMode={a.mode}
+        onInterrupt={a.interrupt} onStop={a.stop} workers={view.workerViews?.filter((w) => w.status === "running").length ?? 0} onResume={() => a.recover("resume")} onPin={a.pin} onRename={a.rename} onForget={a.forget} onMode={a.mode}
         extra={<WorkersSheet {...workers} />}
       />
       <div className="flex min-h-0 flex-1">

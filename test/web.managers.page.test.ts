@@ -174,6 +174,7 @@ describe("managers page", () => {
     const calls: string[] = [];
     const api = {
       pin: async (id: string, on: boolean) => { calls.push(`pin ${id} ${on}`); return {}; },
+      prevDefault: async () => undefined,
       rename: async (id: string, n: string | null) => { calls.push(`rename ${id} ${n}`); return {} as never; },
       model: async (id: string, mo: string | null) => { calls.push(`model ${id} ${mo}`); return {} as never; },
     };
@@ -182,6 +183,20 @@ describe("managers page", () => {
     expect(calls).toEqual(["pin a true", "pin a false", "rename a New", "rename a Old", "model a null", "model a sonnet"]);
     await renameChange(rec("b"), "X", api).back();
     expect(calls.at(-1)).toBe("rename b null");
+  });
+
+  test("Undo of Make default re-pins the previous default", async () => {
+    const calls: string[] = [];
+    const api = {
+      pin: async (id: string, on: boolean) => { calls.push(`pin ${id} ${on}`); return {}; },
+      prevDefault: async () => "old",
+      rename: async () => ({}) as never,
+      model: async () => ({}) as never,
+    };
+    const c = pinChange(rec("new"), true, api);
+    await c.doIt();
+    await c.back();
+    expect(calls).toEqual(["pin new true", "pin old true"]);
   });
 
   test("a notice shows Done with Undo", () => {
