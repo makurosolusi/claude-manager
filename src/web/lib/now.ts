@@ -48,5 +48,11 @@ function clockFor(tickMs: number): Clock {
 /** Current epoch ms, re-rendering every `tickMs` via one interval shared by all callers of that period. */
 export function useNow(tickMs: number = NOW_TICK_MS): number {
   const clock = clockFor(tickMs);
-  return useSyncExternalStore(clock.subscribe, () => clock.now, () => clock.now); // server snapshot: lets components render with react-dom/server (tests)
+  return useSyncExternalStore(clock.subscribe, () => clock.now, () => serverNow(clock)); // server snapshot: lets components render with react-dom/server (tests)
+}
+
+/** A server render never subscribes, so an idle clock would keep the time it was created; read the current time instead. */
+function serverNow(clock: Clock): number {
+  if (!clock.timer) clock.now = Date.now();
+  return clock.now;
 }
