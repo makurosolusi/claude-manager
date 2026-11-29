@@ -84,6 +84,12 @@ const MIGRATIONS: Migration[] = [
     if (!has) db.run("ALTER TABLE sessions ADD COLUMN archived_at TEXT");
     db.run("CREATE TABLE IF NOT EXISTS forgotten_sessions (id TEXT PRIMARY KEY, forgotten_at TEXT NOT NULL)");
   },
+  `
+  -- v1.0.0: the session detail count and forget's delete look up compactions by session_id; without this each was a full
+  -- scan. Index only, no data change. Rollback: binaries older than 1.0.0 refuse a schema v6 DB (guard in openDb);
+  -- DROP INDEX compactions_session plus PRAGMA user_version = 5 downgrades without losing data.
+  CREATE INDEX IF NOT EXISTS compactions_session ON compactions(session_id);
+  `,
 ];
 /** Latest `user_version` after all migrations; tests use it instead of hardcoding a number. */
 export const SCHEMA_VERSION = MIGRATIONS.length;

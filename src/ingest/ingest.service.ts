@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
-import { loadConfig } from "../config/config.store.ts";
+import { loadConfig, type Config } from "../config/config.store.ts";
 import { forgottenIds } from "../db/sessions.archive.repository.ts";
 import { readJson } from "../storage/json.file.ts";
 import { withWriteLock } from "./ingest.lock.ts";
@@ -173,20 +173,58 @@ async function saveAgent(db: Database, f: LogFile) {
   });
 }
 
-/** Re-prices rows stored under an older pricing table. */
+/** Rows re-priced per transaction: bounds memory on a pricing change over millions of rows. */
+const RECOMPUTE_BATCH = 2000;
+type StaleRow = Pick<RequestRow, "model" | "input" | "cache_5m" | "cache_1h" | "cache_read" | "output" | "web_search" | "speed" | "geo"> & { rid: number };
+
+/** Re-prices rows stored under an older pricing table, one rowid-ordered batch per transaction; call it under withWriteLock. */
 function recompute(db: Database, pricing: Pricing): number {
-  const stale = db.query<RequestRow, [string]>("SELECT * FROM requests WHERE pricing_version != ?").all(pricing.version);
-  const update = db.query("UPDATE requests SET cost_usd = $cost_usd, pricing_version = $pricing_version WHERE message_id = $message_id");
-  db.transaction(() => {
-    for (const r of stale) {
-      const { cost_usd, pricing_version } = priced(r, pricing);
-      update.run({ cost_usd, pricing_version, message_id: r.message_id });
-    }
-  })();
-  return stale.length;
+  const stale = db.query<StaleRow, { version: string; after: number; limit: number }>(
+    `SELECT rowid AS rid, model, input, cache_5m, cache_1h, cache_read, output, web_search, speed, geo FROM requests
+      WHERE pricing_version != $version AND rowid > $after ORDER BY rowid LIMIT $limit`,
+  );
+  const update = db.query("UPDATE requests SET cost_usd = $cost_usd, pricing_version = $version WHERE rowid = $rid");
+  let total = 0;
+  for (let after = 0; ; ) {
+    const batch = stale.all({ version: pricing.version, after, limit: RECOMPUTE_BATCH });
+    if (!batch.length) return total;
+    db.transaction(() => {
+      for (const r of batch) update.run({ cost_usd: requestCost(r, ratesFor(pricing.table, r.model)) ?? null, version: pricing.version, rid: r.rid });
+    })();
+    total += batch.length;
+    after = batch.at(-1)!.rid;
+  }
 }
 
-const countRequests = (db: Database) => db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM requests").get()!.n;
+// requests has no INTEGER PRIMARY KEY, so a new row always gets rowid MAX(rowid)+1: rows above the pre-sync max are exactly
+// this sync's inserts (an upsert of a streaming copy keeps its rowid). O(log n + new) instead of COUNT(*) twice.
+const maxRowid = (db: Database) => db.query<{ m: number | null }, []>("SELECT MAX(rowid) AS m FROM requests").get()!.m ?? 0;
+const insertedSince = (db: Database, rowid: number) => db.query<{ n: number }, [number]>("SELECT COUNT(*) AS n FROM requests WHERE rowid > ?").get(rowid)!.n;
+
+/** Per connection: the pricing version every row is priced under, and the unpriced models then; both survive idle ticks. */
+const priceState = new WeakMap<Database, { version: string; unpriced: string[] }>();
+
+const UNPRICED = "SELECT DISTINCT model FROM requests WHERE cost_usd IS NULL AND rowid > ? ORDER BY model";
+
+/**
+ * Re-prices and re-lists unpriced models only when the pricing changed (full pass) or rows were added (only rows above
+ * `before`, merged into the last list: an upsert never changes a row's model, so older rows' status cannot move). An idle
+ * tick reuses the last answer. ponytail: a forgotten session's model stays listed until the next pricing change or restart.
+ */
+async function repriceIfNeeded(db: Database, pricing: Pricing, added: number, before: number): Promise<{ recomputed: number; unpriced: string[] }> {
+  const prev = priceState.get(db);
+  if (prev && prev.version === pricing.version) {
+    if (added === 0) return { recomputed: 0, unpriced: prev.unpriced };
+    const fresh = db.query<{ model: string }, [number]>(UNPRICED).all(before).map((r) => r.model);
+    const unpriced = [...new Set([...prev.unpriced, ...fresh])].sort();
+    priceState.set(db, { version: pricing.version, unpriced });
+    return { recomputed: 0, unpriced };
+  }
+  const recomputed = await withWriteLock(db, () => recompute(db, pricing));
+  const unpriced = db.query<{ model: string }, [number]>(UNPRICED).all(0).map((r) => r.model);
+  priceState.set(db, { version: pricing.version, unpriced });
+  return { recomputed, unpriced };
+}
 
 /** Audit ingest for sync: a failure there becomes a warning, so it never fails transcript sync. */
 async function syncPolicyAudit(db: Database, warnings: string[]): Promise<PolicyAuditResult | null> {
@@ -201,13 +239,13 @@ async function syncPolicyAudit(db: Database, warnings: string[]): Promise<Policy
   }
 }
 
-/** Incrementally ingests every Claude Code transcript, then the policy audit, into the analytics DB. */
-export async function sync(db: Database): Promise<SyncResult> {
+/** Incrementally ingests every Claude Code transcript, then the policy audit, into the analytics DB; `config` spares a re-read. */
+export async function sync(db: Database, opts: { config?: Config } = {}): Promise<SyncResult> {
   const t0 = performance.now();
-  const [pricing, config] = await Promise.all([loadPricing(), loadConfig()]);
+  const [pricing, config] = await Promise.all([loadPricing(), opts.config ?? loadConfig()]);
   const root = join(claudeDir(), "projects");
-  const files = existsSync(root) ? listLogFiles(root) : [];
-  const before = countRequests(db);
+  const files = existsSync(root) ? await listLogFiles(root) : [];
+  const before = maxRowid(db);
   let changed = 0;
   let badLines = 0;
   for (const f of files) {
@@ -216,12 +254,9 @@ export async function sync(db: Database): Promise<SyncResult> {
     if (r.changed) changed++;
     badLines += r.bad;
   }
-  const recomputed = recompute(db, pricing);
-  const unpriced = db
-    .query<{ model: string }, []>("SELECT DISTINCT model FROM requests WHERE cost_usd IS NULL ORDER BY model")
-    .all()
-    .map((r) => r.model);
-  const newRequests = countRequests(db) - before;
+  // Nothing changed means nothing inserted: skip even the rowid range count.
+  const newRequests = changed ? insertedSince(db, before) : 0;
+  const { recomputed, unpriced } = await repriceIfNeeded(db, pricing, newRequests, before);
   const warnings: string[] = [];
   const policyAudit = await syncPolicyAudit(db, warnings);
   return { files: files.length, changed, newRequests, badLines, recomputed, unpriced, policyAudit, warnings, ms: Math.round(performance.now() - t0) };
