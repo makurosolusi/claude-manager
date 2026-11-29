@@ -34,6 +34,8 @@ export interface PolicyResponse {
   audit_summary: AuditSummaryRow[];
   /** The current sleep, or the last one when it ended under 24 h ago; null otherwise. */
   sleep: SleepView | null;
+  /** Active owner orders typed in chat (v1.0.0), soonest expiry first; absent from older dashboards. */
+  orders?: { session: string; actions: string[]; until: string }[];
   etag: string;
 }
 

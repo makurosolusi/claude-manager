@@ -59,12 +59,12 @@ export async function routeIdRead(path: string, url: URL): Promise<Response | un
   return undefined;
 }
 
-async function action(id: string, sub: Action, body: Record<string, unknown>): Promise<Response> {
+async function action(id: string, sub: Action, body: Record<string, unknown>, by: string): Promise<Response> {
   const managerId = id;
   if (sub === "messages") {
     const uuid = str(body, "uuid");
     if (!isSafeSessionId(uuid)) throw new CliError("uuid: must be a UUID");
-    return Response.json(await call({ verb: "send", args: { managerId, text: str(body, "text"), uuid } }), { status: HTTP.accepted });
+    return Response.json(await call({ verb: "send", args: { managerId, text: str(body, "text"), uuid, by } }), { status: HTTP.accepted });
   }
   if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
   if (sub === "stop") return Response.json(await call<ManagerRecord>({ verb: "stop", args: { managerId } }));
@@ -78,8 +78,8 @@ async function action(id: string, sub: Action, body: Record<string, unknown>): P
   return Response.json(await call<ManagerRecord>({ verb: "recover", args: { managerId, how, note: body.note as boolean | undefined } }), { status: HTTP.created });
 }
 
-/** POST /:id/<action> (the path was checked by isManagersWriteRoute). */
-export async function routeIdAction(path: string, body: Record<string, unknown>): Promise<Response> {
+/** POST /:id/<action> (the path was checked by isManagersWriteRoute). `by` = "loopback" or the paired device id. */
+export async function routeIdAction(path: string, body: Record<string, unknown>, by: string): Promise<Response> {
   const m = idPath(path)!;
-  return await action(m.id, m.sub as Action, body);
+  return await action(m.id, m.sub as Action, body, by);
 }

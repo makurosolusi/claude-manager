@@ -85,7 +85,7 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
         onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
       {data && <PolicyAuthority readOnly={write !== true} tick={dataVersion + retry}
         onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
-      <PolicyFloors escalate={!!stored?.escalate} pushRoles={pushAllowRows(data?.rows ?? [])} />
+      <PolicyFloors escalate={!!stored?.escalate} pushRoles={pushAllowRows(data?.rows ?? [])} orders={data?.orders ?? []} />
       <ConfirmDialog open={flow.ask === "apply"} busy={flow.busy} title="Apply policy?" confirmLabel="Apply"
         body={flow.pending && `Apply ${PRESET_LABEL[flow.pending.input.preset]} to ${flow.pending.data.settings_path}? Running sessions pick it up within seconds.`}
         onConfirm={flow.apply} onCancel={() => flow.setAsk(null)} />

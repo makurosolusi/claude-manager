@@ -118,16 +118,17 @@ const LIFECYCLE_EVENTS = ["session-start", "pre-compact", "stop", "session-end"]
 
 /**
  * Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode), a brain lifecycle event, `term` (PTY
- * ledger) or `permission-request` (PTY approval relay).
+ * ledger), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
+  if (args[0] === "user-prompt-submit") return (await import("./hook.prompt.ts")).runPromptHook();
   if (args[0] === "term") return (await import("./hook.term.ts")).runTermHook();
   if (args[0] === "permission-request") return (await import("./hook.permission.ts")).runPermissionHook(args.slice(1));
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (args[0] !== "pre-tool-use") {
-    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, permission-request, ${LIFECYCLE_EVENTS.join(", ")}.`);
+    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, permission-request, user-prompt-submit, ${LIFECYCLE_EVENTS.join(", ")}.`);
   }
   return runPreToolUse();
 }

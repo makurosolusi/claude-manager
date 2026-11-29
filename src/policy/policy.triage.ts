@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { decide, nodePolicyFs } from "./policy.eval.ts";
-import { isHostControl, isOwnerOnly, isSimple, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
+import { isHostControl, isOwnerOnly, isSimple, isUncertain, SECRET_CMD_RE, SHELL_TOOLS, unquote } from "./policy.bash.ts";
 import { OWNER_ONLY_TOKENS } from "./policy.presets.ts";
 import { asleepAt, sleepRoots } from "./policy.sleep.ts";
 import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicySnapshot } from "./policy.types.ts";
@@ -69,7 +69,7 @@ export function eligible(a: TriageSubject, snapshot: PolicySnapshot | null, env:
   if (r.decision !== "default") return no(`decision-${r.decision}`);
   if (!r.cap || r.rule !== `role:${r.row}.${r.cap}`) return no(`rule-${r.rule}`);
   if (!TRIAGE_CAPS.includes(r.cap)) return no(`cap-${r.cap}`);
-  if (a.tool === "Bash") {
+  if (SHELL_TOOLS.includes(a.tool)) {
     const cmd = typeof a.input.command === "string" ? a.input.command : "";
     const tokens = new Set([...OWNER_ONLY_TOKENS, ...snapshot.ownerOnly.map((t) => t.toLowerCase())]);
     if (!cmd || !isSimple(cmd)) return no("compound-shell");

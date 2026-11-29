@@ -12,6 +12,7 @@ import { parseSettings, readText } from "../install/install.target.ts";
 import { currentEtag } from "../policy/policy.apply.ts";
 import { canApplyHook, hookSource } from "../policy/policy.hook.ts";
 import { effectivePolicy } from "../policy/policy.effective.ts";
+import { listOrders } from "../policy/policy.orders.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
 import type { HookGroup } from "../install/settings.hooks.ts";
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
@@ -80,6 +81,7 @@ export async function policyResponse(db: Database): Promise<PolicyResponse> {
     installed_scopes: [...new Set(Object.values(manifest.installs).map((i) => i.scope))],
     audit_summary: auditSummary(db, since30d()),
     sleep: sleepView(db, config.policy),
+    orders: listOrders().map(({ session, order }) => ({ session, actions: order.actions, until: order.until })),
     etag: await currentEtag(config, manifest),
   };
 }

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
@@ -66,5 +66,30 @@ test(`hook sleep (Stop) p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async
   const p50 = times[Math.floor(RUNS * 0.5)]!;
   const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
   console.log(`hook sleep perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
+  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+}, 60_000);
+
+test(`hook user-prompt-submit p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
+  // test-only: "merge" writes an order and an audit line but needs no settings sync, so no `orders sync` child is spawned.
+  const session = "11111111-2222-4333-8444-555555555555";
+  const stdin = JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: session, cwd: e.project, permission_mode: "default", prompt: "merge sekarang" });
+  const run = async () => {
+    const proc = Bun.spawn([bin, "hook", "user-prompt-submit"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return { stdout, code };
+  };
+  await run();
+  const times: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const t0 = performance.now();
+    const r = await run();
+    times.push(performance.now() - t0);
+    expect(r).toEqual({ stdout: "", code: 0 });
+  }
+  expect(JSON.parse(readFileSync(join(e.app, "orders", `${session}.json`), "utf8")).actions).toEqual(["merge"]);
+  times.sort((a, b) => a - b);
+  const p50 = times[Math.floor(RUNS * 0.5)]!;
+  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
+  console.log(`hook user-prompt-submit perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
   expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);

@@ -15,8 +15,14 @@ const Rules = ({ title, rules }: { title: string; rules: readonly string[] }) =>
 export const pushOffNote = (roles: readonly string[]): string =>
   `Push-family settings rules are off because ${roles.join(", ")} may push on their own; the policy hook still asks for the other agents.`;
 
+type OrderView = { session: string; actions: readonly string[]; until: string };
+
+/** One line per active owner order: "Owner orders: push, release until 14:32 (session 1a2b3c4d)". */
+export const orderLine = (o: OrderView): string =>
+  `Owner orders: ${o.actions.join(", ")} until ${new Date(o.until).toTimeString().slice(0, 5)} (session ${o.session.slice(0, 8)})`;
+
 /** Read-only list of the rules the policy writes: owner-only asks (as written now, see `pushRoles`) and secret denies. */
-export function PolicyFloors({ escalate = false, pushRoles = [] }: { escalate?: boolean; pushRoles?: readonly string[] }) {
+export function PolicyFloors({ escalate = false, pushRoles = [], orders = [] }: { escalate?: boolean; pushRoles?: readonly string[]; orders?: readonly OrderView[] }) {
   return (
     <Panel title="Owner floors" action={<Lock aria-hidden className="size-3.5 text-muted-foreground" />}>
       <p className="text-sm text-muted-foreground">
@@ -26,6 +32,7 @@ export function PolicyFloors({ escalate = false, pushRoles = [] }: { escalate?: 
         <code className="mx-1 font-mono text-xs">.env.example</code>is covered too: read it yourself or through the owner.
       </p>
       {pushRoles.length > 0 && <p className="text-sm text-tone-warning-fg">{pushOffNote(pushRoles)}</p>}
+      {orders.map((o) => <p key={o.session} className="text-sm text-tone-warning-fg">{orderLine(o)}. Revoke: claude-manager orders clear</p>)}
       <div className="grid gap-4 lg:grid-cols-2">
         <Rules title="Always ask the owner" rules={ownerAskRules(pushRoles.length > 0)} />
         <Rules title="Always denied (secrets)" rules={SECRET_DENY_RULES} />

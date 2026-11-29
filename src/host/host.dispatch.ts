@@ -13,6 +13,8 @@ import { workersHandlers } from "./workers.control.ts";
 import type { HostBudget } from "./host.budget.ts";
 import { modelHandlers } from "./host.model.verbs.ts";
 import type { HostGrants } from "./host.grants.ts";
+import { recordHostOrder } from "./host.orders.ts";
+import { hostLog } from "./host.state.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -65,6 +67,8 @@ export interface DispatchDeps extends ContinueDeps {
   grants?: Pick<HostGrants, "handlers" | "forget">;
   /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
   stopping?: () => boolean;
+  /** Host log for owner-order write failures; defaults to `hostLog`. */
+  log?: (m: string) => void;
 }
 
 /** While `stopping()`, every verb outside `SHUTDOWN_SAFE_VERBS` is a 409, so nothing starts work the shutdown would cut. */
@@ -133,7 +137,11 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     },
     send: async (args) => {
       const [id, text, uuid] = [str(args, "managerId"), str(args, "text"), str(args, "uuid")];
+      const by = optStr(args as Record<string, unknown>, "by") ?? "loopback";
       gate(id, "send");
+      const { manager } = reg.status(id); // 404 before any order is written for an unknown id
+      // Written before the turn is delivered, so the manager's first tool call already sees it.
+      recordHostOrder(id, manager.cwd, text, by, d.log ?? hostLog);
       await reg.send(id, text, uuid);
       return { accepted: true };
     },

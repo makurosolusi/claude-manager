@@ -7,8 +7,14 @@ import { conflict } from "./policy.service.ts";
  * Tools the hook sees (§2.4). Read tools are included so read cells (and the secret floor on Read) are enforced.
  * `mcp__.*` puts the matcher on Claude Code's regex path, which is unanchored (`RegExp.test`), so it is wrapped in
  * `^(…)$`: unanchored, `Write` would also spawn the hook for `TodoWrite` (code.claude.com/docs/en/hooks, Matcher patterns).
+ * The scheduling tools (code.claude.com/docs/en/tools-reference, checked 2026-11-29: `CronCreate` schedules a prompt in
+ * the session, `ScheduleWakeup` the next `/loop` iteration's prompt, `RemoteTrigger` a cloud scheduled task) are in it
+ * because a scheduled prompt fires UserPromptSubmit like a typed one (policy.eval.owner.ts `scheduleFloor`).
+ * `Monitor` and `PowerShell` run a `command` like Bash (policy.bash.ts SHELL_TOOLS); a `Bash` matcher alone does not
+ * decide a Monitor call (hooks docs, checked 2026-11-29: its allow has no effect there; match Monitor itself).
  */
-export const HOOK_MATCHER = "^(Read|Grep|Glob|LSP|Edit|Write|NotebookEdit|Bash|WebFetch|WebSearch|Agent|SendMessage|TaskStop|mcp__.*)$";
+export const HOOK_MATCHER =
+  "^(Read|Grep|Glob|LSP|Edit|Write|NotebookEdit|Bash|Monitor|PowerShell|WebFetch|WebSearch|Agent|SendMessage|TaskStop|CronCreate|ScheduleWakeup|RemoteTrigger|mcp__.*)$";
 export const HOOK_ARGS: readonly string[] = ["hook", "pre-tool-use"];
 export const HOOK_TIMEOUT_SECONDS = 5;
 

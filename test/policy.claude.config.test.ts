@@ -164,6 +164,14 @@ describe("web/MCP fetch of the dashboard API as host control", () => {
   test("an MCP tool with a dashboard url is denied for a worker", () => {
     expect(call(web(), "coder", "mcp__browser__navigate", { url: DASH[0] }).decision).toBe("deny");
   });
+  test("a Monitor ws.url at the dashboard API is host control: worker denied, main asks", () => {
+    for (const url of ["ws://127.0.0.1:5757/api/managers/ws", "wss://localhost/api/x"]) {
+      expect([url, call(web(), "coder", "Monitor", { ws: { url }, description: "d", timeout_ms: 1000 }).decision]).toEqual([url, "deny"]);
+    }
+    const m = decide({ tool_name: "Monitor", tool_input: { ws: { url: "ws://127.0.0.1:5757/api/x" }, description: "d", timeout_ms: 1000 }, cwd: ctx.project, session_id: MGR }, web(), nodePolicyFs, { HOME: ctx.home });
+    expect(m).toMatchObject({ decision: "ask", rule: "owner-only:push" });
+    expect(call(web(), "coder", "Monitor", { ws: { url: "wss://events.example.com/api/stream" }, description: "d", timeout_ms: 1000 }).rule).not.toBe("owner-only:push");
+  });
   test("other URLs keep the web cell", () => {
     for (const url of ["https://example.com", "http://127.0.0.1:5757/", "http://127.0.0.1:5757/apix", "https://example.com/api/session", "not a url"]) {
       const r = call(web(), "coder", "WebFetch", { url, prompt: "p" });

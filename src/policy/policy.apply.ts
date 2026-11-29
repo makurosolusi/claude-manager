@@ -16,6 +16,7 @@ import {
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import { policySnapshotPath } from "./policy.paths.ts";
+import { askLiftUntil, writeLiftMarker } from "./policy.orders.ts";
 import { pushAllowRows } from "./policy.presets.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
@@ -139,7 +140,9 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
   const moved = prior && prior.settingsPath !== path ? prior : undefined;
   const changes = moved ? revertChanges(moved, (await readSettings(moved.settingsPath)).settings) : [];
   const { raw, settings } = await readSettings(path);
-  const pushAllowed = pushAllowRows(base.rows).length > 0;
+  // An active owner order for push/release/publish/deploy also drops the push-family ask rules: Claude Code applies a
+  // settings ask rule over a hook allow, to subagents too (they inherit the parent's rules), so the order would void.
+  const pushAllowed = pushAllowRows(base.rows).length > 0 || askLiftUntil() !== null;
   const write = { path, desired: desiredSettings(next.policy, undefined, opts.devHook, pushAllowed), prior: moved ? undefined : adoptEditedHook(settings, prior) };
   const dry = await applyPolicySettings(path, write.desired, write.prior, { dryRun: true });
   changes.push(...dry.changes.map((c) => ({ path, ...c })));
@@ -221,6 +224,13 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
       if (write || revert) await saveManifest(manifest);
     } catch (err) {
       throw await rollback(err, before);
+    }
+    // Lift marker: the UserPromptSubmit hook re-syncs settings once it expires. Settings are already right here, so a
+    // marker failure is a warning only.
+    try {
+      writeLiftMarker(write ? askLiftUntil() : null);
+    } catch (err) {
+      process.stderr.write(`claude-manager: warning: policy applied, but recording the owner-order lift failed: ${message(err)}\n`);
     }
     const etag = await currentEtag(next, manifest);
     return { config: next, plan: { ...plan, changes, etag }, etag };

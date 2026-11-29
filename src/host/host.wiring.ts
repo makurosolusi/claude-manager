@@ -22,6 +22,7 @@ import { roleDefaultModel } from "./host.model.verbs.ts";
 import type { DaemonOptions } from "./host.daemon.ts";
 import { buildHandlers, Subscribers } from "./host.dispatch.ts";
 import { HostGrants } from "./host.grants.ts";
+import { liftRestoreTick } from "./host.orders.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import type { HostHandler } from "./host.socket.ts";
 import { hostLog, loadStateOrRecover } from "./host.state.ts";
@@ -188,11 +189,13 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
   const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused: (id) => budget?.paused(id) ?? false });
 
+  const restoreLift = liftRestoreTick({ log });
   const timers = [
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
       void refreshPolicy();
+      void restoreLift();
       void refreshInstalls();
     }, VAULT_COPY_INTERVAL_MS),
   ];
@@ -204,7 +207,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
     brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants,
-    stopping: () => shuttingDown,
+    stopping: () => shuttingDown, log,
   });
   const dismiss: HostHandler<"health.dismiss"> = (args) => {
     const i = hostWarnings.findIndex((w) => w.code === args.code);

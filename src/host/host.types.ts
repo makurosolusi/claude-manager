@@ -98,8 +98,11 @@ export interface HostVerbs {
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Continues the project's pinned manager unless `separate`; `model` is stored on a new record only. 400 bad cwd or model, 409 cap. */
   start: { args: { cwd: string; prompt?: string; agent?: string; separate?: boolean; model?: string }; result: ManagerRecord };
-  /** Restores and resumes a manager without a child first. 404, 409 cap. */
-  send: { args: ById & { text: string; uuid: string }; result: { accepted: true } };
+  /**
+   * Restores and resumes a manager without a child first. 404, 409 cap. `by` = who typed it ("loopback" or a device
+   * id, default "loopback"); an explicit order in `text` becomes the session's owner order.
+   */
+  send: { args: ById & { text: string; uuid: string; by?: string }; result: { accepted: true } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */

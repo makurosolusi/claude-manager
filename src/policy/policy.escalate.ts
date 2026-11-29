@@ -12,6 +12,7 @@ const CAP_NEED: Record<Capability, string> = {
 export const UNCERTAIN_CAUSE =
   "the command contains `$`, a backtick, `eval`, a `{a,b}` list or a glob, which could hide a push or a secret read";
 const HOST_CONTROL_MARK = "controls the claude-manager host/policy";
+const REMOTE_CHANGED_MARK = "the remote URL changed since your order"; // policy.orders.ts REMOTE_CHANGED_REASON
 const REASON_PREFIX = "claude-manager policy: ";
 const TAIL = "Stop and report to the manager what you need and why; the manager asks the owner (the manager can file `request_policy_change`).";
 /** bypassPermissions: the owner handed responsibility to the manager, so no escalation text mentions the owner. */
@@ -54,8 +55,8 @@ function bypassCause(result: PolicyResult): string {
 /** The original rule's cause plus one concrete fix, from rule, row and capability only. */
 function cause({ rule, row, cap, reason }: PolicyResult): string {
   const need = cap ? CAP_NEED[cap] : "this tool";
-  // Host control rides owner-only:push; keep eval's own reason (minus its prefix) instead of the generic push text.
-  if (rule === "owner-only:push" && reason.includes(HOST_CONTROL_MARK)) {
+  // Host control and a changed order remote ride owner-only:push; keep eval's own reason (minus its prefix).
+  if (rule === "owner-only:push" && (reason.includes(HOST_CONTROL_MARK) || reason.includes(REMOTE_CHANGED_MARK))) {
     return `${reason.replace(REASON_PREFIX, "")} Finish the rest of your task without this step.`;
   }
   if (rule === "owner-check-uncertain") {
