@@ -93,6 +93,16 @@ claude-manager service logs [-n 50] [-f]
 
 Runs the dashboard under launchd or systemd. See [service.md](service.md).
 
+## Workers status and hooks
+
+```bash
+claude-manager workers status [--session <id>] [--json]   # state, idle time and last tool per worker
+```
+
+`workers status` is read-only and reads the worker heartbeat files, so it needs no host. Managers with shell may run it. States are `working`, `waiting-shell` (inside a foreground Bash call), `stalled` and `done`. See [Stalled workers](managers.md#stalled-workers).
+
+The hooks that `install` writes into Claude Code settings are internal: `claude-manager hook <name>`. Two groups are new in 2.1.0: `hook subagent-beat` (SubagentStart) and `hook subagent-stop` (SubagentStop). They record worker heartbeats, are installed automatically and are removed by `uninstall`.
+
 ## Maintenance
 
 ```bash

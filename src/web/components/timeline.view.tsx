@@ -44,7 +44,7 @@ export function Timeline({ sessionId, tick = 0 }: { sessionId: string; tick?: nu
       <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">
         <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
         <span className="min-w-0 break-words">Couldn't load prompts. {error.message}</span>
-        <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry</Button>
+        <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)} className="max-sm:min-h-11">Try again</Button>
       </div>
     ) : (
       loading && (
@@ -54,7 +54,7 @@ export function Timeline({ sessionId, tick = 0 }: { sessionId: string; tick?: nu
       )
     );
   }
-  if (d.items.length === 0) return <p className="p-6 text-center text-sm text-muted-foreground">No prompts recorded.</p>;
+  if (d.items.length === 0) return <p className="p-6 text-center text-sm text-muted-foreground">No prompts yet. They appear after you send one in this session.</p>;
   return (
     <>
       <ol className="flex flex-col divide-y">

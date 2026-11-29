@@ -48,7 +48,7 @@ export function EnvValueForm({ name, busy, onSave, onCancel }: { name?: string; 
         onChange={(e) => setValue(e.target.value)} className="h-11 w-44 sm:h-8"
       />
       {redirect && <p role="note" className="w-full text-xs text-tone-warning-fg">{REDIRECT_WARNING}</p>}
-      <Button type="submit" size="xs" variant="outline" disabled={busy} className={TAP}>{redirect ? "Save anyway" : "Save"}</Button>
+      <Button type="submit" size="xs" variant="outline" disabled={busy} className={TAP}>{redirect ? "Save anyway" : "Save variable"}</Button>
       {onCancel && <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={onCancel} className={TAP}>Cancel</Button>}
     </form>
   );
@@ -67,9 +67,9 @@ export function EnvControl({ name, target, busy, onSave }: { name: string; targe
       <Button size="xs" variant="outline" disabled={busy} onClick={() => setOpen(true)} className={TAP}>{SET_NEW_VALUE}</Button>
       {"scope" in target ? (
         <>
-          <Button size="xs" variant="outline" disabled={busy} onClick={() => setAsk(true)} className={TAP}>Remove</Button>
+          <Button size="xs" variant="outline" disabled={busy} onClick={() => setAsk(true)} className={TAP}>Remove variable</Button>
           <ConfirmDialog
-            open={ask} title={removeTitle(name, target)} body={REMOVE_ENV_BODY} confirmLabel="Remove" destructive busy={busy}
+            open={ask} title={removeTitle(name, target)} body={REMOVE_ENV_BODY} confirmLabel="Remove variable" destructive busy={busy}
             onCancel={() => setAsk(false)} onConfirm={() => { setAsk(false); onSave(null); }}
           />
         </>

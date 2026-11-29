@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PolicyResponse, SleepView } from "../src/server/policy.types.ts";
+import { managerDecisionsLine } from "../src/web/components/policy.sleep.status.tsx";
 import { PolicySleep } from "../src/web/components/policy.sleep.tsx";
 import { SLEEP_SCOPE_HELP, SLEEP_SCOPE_TEXT } from "../src/web/components/policy.sleep.form.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -10,7 +11,7 @@ import { fetchSleepReport, startSleep, wakeUp } from "../src/web/lib/policy.writ
 
 const NOW = new Date("2026-11-28T22:00:00");
 const iso = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000).toISOString();
-const counts = { decisions: 3, escalations: 1, queued: 2, continues: 4 };
+const counts = { decisions: 3, escalations: 1, queued: 2, continues: 4, managerDecisions: 5 };
 const view = (state: SleepView["state"], over: Partial<SleepView> = {}): SleepView => ({
   state, since: iso(-1), until: iso(8), projectDir: "/work/acme", maxContinues: 10, counts, sessions: [], ...over,
 });
@@ -104,6 +105,12 @@ test("asleep: the card is a status with Wake now (primary) and View report, no f
   const ro = render(policy({ sleep: view("asleep") }), false);
   expect(ro).not.toContain("Wake now");
   expect(ro).toContain("View report");
+});
+
+test("after waking: the manager decisions line says how many while you slept, singular for one", () => {
+  expect(managerDecisionsLine(view("ended"))).toBe("5 manager decisions while you slept");
+  expect(managerDecisionsLine(view("ended", { counts: { ...counts, managerDecisions: 1 } }))).toBe("1 manager decision while you slept");
+  expect(render(policy({ sleep: view("ended", { endedAt: iso(0) }) }))).toContain("5 manager decisions while you slept · 0 sessions wrote a report");
 });
 
 test("after waking: an unread report shows with Mark as read, above the start form", () => {

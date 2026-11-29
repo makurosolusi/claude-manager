@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { gitRoot } from "../commands/policy.command.apply.ts";
+import { countDecisions } from "../policy/decisions.log.ts";
 import { sleepCounts } from "../db/policy.sleep.repository.ts";
 import { type PolicyApplyResult, sleepOff, sleepOn } from "../policy/policy.apply.ts";
 import { HOUR_MS, SLEEP_SESSION_RE, SLEEP_SUMMARY_HOURS } from "../policy/policy.sleep.constants.ts";
@@ -25,7 +26,7 @@ export function sleepView(db: Database, policy: PolicyConfig | undefined, now: D
   const state = endedAt ? "ended" : t >= Date.parse(win.until) ? "expired" : "asleep";
   return {
     state, since: win.since, until: win.until, ...(endedAt ? { endedAt } : {}), projectDir: win.projectDir, maxContinues: win.maxContinues,
-    counts: sleepCounts(db, win.since, endedAt ?? null),
+    counts: { ...sleepCounts(db, win.since, endedAt ?? null), managerDecisions: countDecisions(win.since, endedAt ?? now.toISOString()) },
     sessions: listReports(win.since).map((r) => r.sessionId),
   };
 }

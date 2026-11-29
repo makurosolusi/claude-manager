@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Bot, GitBranch } from "lucide-react";
+import { AlertTriangle, Bot, GitBranch } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { fmtRelative, fmtTime } from "@/lib/format.ts";
+import { useNow } from "@/lib/now.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import type { WorkerResult, WorkerVerb } from "@/lib/workers.client.ts";
 import type { WorkerStatus, WorkerView } from "../../host/workers.types.ts";
@@ -36,6 +38,18 @@ export interface RowProps {
   onAct: (verb: WorkerVerb, force?: boolean) => void;
 }
 
+/** Amber "Stalled · idle 7 min": the worker's heartbeat went silent. */
+const Stalled = ({ w }: { w: WorkerView }) => <ToneBadge tone="warning" icon={AlertTriangle}>Stalled · idle {w.idleMin ?? 0} min</ToneBadge>;
+
+/** "Last activity 2 min ago" (exact time on hover); the stalled badge replaces it when the worker is stalled and the actions row is hidden. */
+function Activity({ w, readOnly }: { w: WorkerView; readOnly: boolean }) {
+  const now = useNow();
+  if (w.stalled) return readOnly ? <span><Stalled w={w} /></span> : null;
+  if (w.lastActiveAt === undefined) return null;
+  const iso = new Date(w.lastActiveAt).toISOString();
+  return <span className="text-xs text-muted-foreground">Last activity <time dateTime={iso} title={fmtTime(iso)}>{fmtRelative(iso, now)}</time></span>;
+}
+
 /** One background worker: type, what it does, state badge, who changed it, last tool, age, and the buttons its state allows. */
 export function WorkerRow({ worker: w, readOnly, busy, note, onAct }: RowProps) {
   const [confirm, setConfirm] = useState(false);
@@ -58,11 +72,13 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct }: RowProps) 
         {w.lastTool && <span className="truncate font-mono">{w.lastTool}</span>}
         <RelativeTime iso={startedAt} />
       </span>
+      {live && <Activity w={w} readOnly={readOnly} />}
       {!readOnly && (
         <span className="flex flex-wrap gap-2 pt-1">
           {w.status === "running" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onAct("pause")} className={BTN}>Pause</Button>}
           {canResume && <Button size="sm" variant="outline" disabled={busy} onClick={() => onAct("resume")} className={BTN}>Resume</Button>}
           {live && <Button size="sm" variant="outline" disabled={busy || w.unsafe} onClick={() => onAct("stop")} className={BTN}>Stop</Button>}
+          {live && w.stalled && <Stalled w={w} />}
           {live && w.unsafe && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(true)} className={BTN}>Force stop</Button>}
         </span>
       )}

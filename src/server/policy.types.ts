@@ -48,7 +48,7 @@ export interface SleepView {
   endedAt?: string;
   projectDir: string;
   maxContinues: number;
-  counts: SleepCounts;
+  counts: SleepCounts & { managerDecisions: number };
   /** Session ids that wrote a report this sleep. */
   sessions: string[];
 }

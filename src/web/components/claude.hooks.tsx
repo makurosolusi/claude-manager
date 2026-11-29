@@ -30,7 +30,7 @@ export function HooksTable({ hooks, readOnly, busy = false, onAskRemove }: { hoo
                   {h.plugin && <span className="text-xs text-muted-foreground">{h.plugin}</span>}
                 </div>
               </td>
-              {!readOnly && <td className={TD}>{h.removable && <Button size="xs" variant="outline" disabled={busy} onClick={() => onAskRemove(h)} className={TAP}>Remove</Button>}</td>}
+              {!readOnly && <td className={TD}>{h.removable && <Button size="xs" variant="outline" disabled={busy} onClick={() => onAskRemove(h)} className={TAP}>Remove hook</Button>}</td>}
             </tr>
           ))}
         </tbody>
@@ -60,7 +60,7 @@ export function HooksTab({ project, readOnly }: { project: string | undefined; r
       </Async>
       <p className="text-xs text-muted-foreground">{SCOPE_NOTE}</p>
       <ConfirmDialog
-        open={ask !== null} title="Remove this hook?" destructive confirmLabel="Remove" busy={w.pending !== null}
+        open={ask !== null} title="Remove this hook?" destructive confirmLabel="Remove hook" busy={w.pending !== null}
         body={ask ? <>Removes <code className="break-all">{ask.event}</code> hook <code className="break-all">{ask.summary}</code> from {ask.scope} settings. A backup of the file is kept.</> : null}
         onCancel={() => setAsk(null)}
         onConfirm={() => { const h = ask; setAsk(null); if (h) void w.run("remove", async () => { await removeHook(project, h, view?.etags[h.scope] ?? "none"); }); }}

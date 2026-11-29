@@ -58,7 +58,7 @@ export function SessionAgentsTable({ agents, roles, path, params }: { agents: Ag
         onSort={(s) => go({ sort: s.key, dir: s.dir })}
         density={view.density}
         hidden={view.hidden}
-        empty={filtering ? <NoMatchState noun="runs" onReset={view.reset} /> : "No subagents in this session."}
+        empty={filtering ? <NoMatchState noun="runs" onReset={view.reset} /> : "No subagents yet. They appear when this session delegates work."}
       />
       <TablePagination label="Subagent runs" noun="runs" sizes={PAGE_SIZES} page={state.page} pageSize={state.size} total={result.total} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />
     </div>

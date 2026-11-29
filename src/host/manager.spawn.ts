@@ -55,7 +55,7 @@ export function applyEvent(
   rec: ManagerRecord, live: LiveChild, e: UiEvent, now: Date, o: { log: (line: string) => void; find?: (id: string) => string | null },
 ): boolean {
   rec.lastEventAt = now.toISOString();
-  // ponytail: a background worker counts as active only while it emits; a silent long worker can be reaped after the idle window.
+  // A silent background worker is still kept alive: the reaper also checks its heartbeat (`WorkerRegistry.busy`).
   live.activeAt = now.getTime();
   if (e.type === "message") for (const t of e.toolUses) if (AGENT_TOOLS.has(t.name)) live.agents.add(t.id);
   if (e.type === "tool_result") live.agents.delete(e.toolUseId);

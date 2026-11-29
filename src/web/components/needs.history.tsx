@@ -33,7 +33,7 @@ export function NeedsHistory({ requests, names }: { requests: readonly RequestVi
     <details className="rounded-lg border bg-card p-4" onToggle={(e) => e.currentTarget.open && load()}>
       <summary className="min-h-6 cursor-pointer rounded-sm text-[13px] font-medium text-muted-foreground outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">History</summary>
       {error && <p role="alert" className="mt-2 text-xs text-tone-danger-fg">{error}</p>}
-      {!rows.length && !error && <p className="mt-2 text-sm text-muted-foreground">No answered items yet.</p>}
+      {!rows.length && !error && <p className="mt-2 text-sm text-muted-foreground">No answered items yet. Replies you send show here.</p>}
       <ul className="mt-2 flex flex-col divide-y">
         {rows.map((r) => (
           <li key={r.id} className="flex items-start justify-between gap-3 py-2 text-sm">

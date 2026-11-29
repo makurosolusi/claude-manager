@@ -44,11 +44,11 @@ describe("env Remove target", () => {
 
   test("a row with a reason shows it and no Remove button; a writable row shows Remove", () => {
     const blocked = html(createElement(EnvControl, { name: "FOO", target: { reason: "set by managed settings; it can't be removed here" }, busy: false, onSave: noop }));
-    expect(blocked).not.toContain(">Remove<");
+    expect(blocked).not.toContain(">Remove variable<");
     expect(blocked).toContain("set by managed settings");
     const k = row("project");
     const table = html(createElement(SettingsTable, { view: view([src("project", "/p/.claude/settings.json")], k), readOnly: false, pending: null, onSave: noop }));
-    expect(table).toContain(">Remove<");
+    expect(table).toContain(">Remove variable<");
   });
 });
 

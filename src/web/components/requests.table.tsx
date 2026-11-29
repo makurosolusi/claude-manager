@@ -36,7 +36,7 @@ export function RequestsTable({ sessionId, roles, tick = 0 }: { sessionId: strin
   );
   const filtered = state.q !== "" || Object.values(state.filters).some((v) => v.length > 0);
   const reset = () => go({ q: "", filters: {}, group: NO_GROUP });
-  const empty = filtered ? <NoMatchState noun="requests" onReset={reset} /> : "No requests recorded for this session.";
+  const empty = filtered ? <NoMatchState noun="requests" onReset={reset} /> : "No requests yet. They appear after this session makes its first model call.";
   const total = flat.data?.total;
 
   return (

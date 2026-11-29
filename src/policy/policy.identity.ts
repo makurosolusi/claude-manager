@@ -13,6 +13,13 @@ export const MANAGER_IDENTITY_MAX = 3800;
 const AGENT_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const PATH_MAX = 200;
 const OWNER_ONLY = "push, publish, deploy, release, recursive delete";
+/** Worker rule: a stuck wait is the usual way a worker goes quiet (v2.1.0 heartbeats). */
+export const WORKER_WAIT_RULE = "Never wait on an external condition (build, file, service, sleep loop) for more than 2 minutes; report back instead.";
+/**
+ * Manager rule. The CronCreate line is there because spike S1 (claude -p, Claude Code 2.1.332, 2026-11-29) saw a
+ * SubagentStart `asyncRewake` exit 2 NOT wake the idle main session, so the manager schedules its own check.
+ */
+export const MANAGER_WATCH_RULE = "Give every brief a time cap ('stop and report after N min'). claude-manager tells you when a worker goes quiet. After a background dispatch, schedule a one-shot check in 10 min (CronCreate).";
 
 const project = (input: HookInput, env: Env) => {
   const dir = env.CLAUDE_PROJECT_DIR || (typeof input.cwd === "string" ? input.cwd : "") || "this project";
@@ -48,6 +55,7 @@ export function workerIdentity(snap: PolicySnapshot | null, input: HookInput, en
     `Your permissions: ${cells(snap.matrix[row], "needs your manager")}.`,
     "When blocked, stop and report the exact command and why to your manager; don't retry until it says granted.",
     "Report in at most ~15 lines; write long details to a file and give its path.",
+    WORKER_WAIT_RULE,
   ].join("\n").slice(0, WORKER_IDENTITY_MAX);
 }
 
@@ -59,6 +67,7 @@ export function managerIdentity(snap: PolicySnapshot | null, input: HookInput, e
   const rows = Object.keys(snap.matrix).map((r) => `- ${r}: ${cells(snap.matrix[r], "ask")}`);
   return [
     `You are the manager for ${project(input, env)}. Your workers report to you; you report to the owner.`,
+    MANAGER_WATCH_RULE, // before the rows, so a long matrix can't cut it off at MANAGER_IDENTITY_MAX
     "Worker permissions in this project (ask = the worker needs you):",
     ...rows,
     `You may delegate: ${scope}, for at most ${snap.delegate.maxTtlMin} min per grant.`,

@@ -7,6 +7,7 @@ import { sleepCommand } from "../src/commands/sleep.command.ts";
 import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
+import { appendDecision } from "../src/policy/decisions.log.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { applyPreset } from "../src/policy/policy.service.ts";
 import { appendReport } from "../src/policy/sleep.store.ts";
@@ -189,6 +190,11 @@ describe("sleep command", () => {
     await run(...sleepOnArgs(repo()));
     expect((await run("report")).out).toContain("no stored report");
     const since = (await loadConfig()).policy!.sleep!.since;
+    const decision = { project: "/work/a", worker: "coder", decision: "declined", reason: "not in the brief at all", riskCheck: { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" } };
+    appendDecision(decision, new Date(Date.parse(since) - 1000)); // before the sleep: not counted
+    appendDecision(decision);
+    appendDecision(decision);
+    expect((await run("report")).out).toContain("2 manager decisions while you slept");
     appendReport(since, "sess-1", "Sleep report\nQueued: git push origin main");
     appendReport(since, "sess-2", "other session");
     const all = (await run("report")).out;

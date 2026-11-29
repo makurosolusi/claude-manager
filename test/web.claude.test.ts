@@ -284,7 +284,7 @@ describe("claude CLAUDE.md", () => {
   test("an editable file shows a textarea and Save; read-only shows plain text only", () => {
     const edit = html(createElement(FileBody, { file: file(), canEdit: true, busy: false, onSave: noop }));
     expect(edit).toContain("<textarea");
-    expect(edit).toContain(">Save<");
+    expect(edit).toContain(">Save file<");
     const ro = html(createElement(FileBody, { file: file(), canEdit: false, busy: false, onSave: noop }));
     expect(ro).not.toContain("<textarea");
     expect(ro).toContain("<pre");

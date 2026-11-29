@@ -2,6 +2,20 @@
 
 Nothing here is scheduled. Items under "Post-1.0" are ideas that were triaged and deferred. Items under "Won't do" are decided.
 
+## v2.1
+
+Done:
+- Stalled-worker detection (heartbeats, `workers status`, `mcp__cm__status`, dashboard badges)
+- Context nudge at 60/75/90%
+- Manager self-work meter
+- Manager decisions in the sleep report
+- Decisions project filter and Saved · Undo for "What managers may grant"
+- UX sweep across pages
+- `hook subagent-beat` and `hook subagent-stop`
+
+Open:
+- Wake an idle interactive manager when Claude Code supports it (`asyncRewake` did not wake an idle main session on 2.1.332)
+
 ## Post-1.0
 
 **Claude page**

@@ -70,7 +70,7 @@ export function TierEditor({ open, tier, models, items, preselect, onSave, onClo
       {error && (
         <div role="alert" className={cn("mt-3 flex items-center gap-2 rounded-md border p-2 text-sm", TONE_CLASSES.danger.badge)}>
           <span className="min-w-0 flex-1">{error}</span>
-          {onReload && <Button type="button" size="sm" variant="outline" onClick={onReload}>Reload</Button>}
+          {onReload && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onReload}>Reload</Button>}
         </div>
       )}
       <div className="mt-3">

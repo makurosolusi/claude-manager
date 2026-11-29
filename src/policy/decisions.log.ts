@@ -146,3 +146,34 @@ function parseLine(line: string): DecisionRecord | null {
     return null; // a torn or hand-edited line: skipped, the rest of the log still reads
   }
 }
+
+/** Calls `visit` on records newest first, page by page, until it returns false; memory stays one page. */
+function scanBack(visit: (r: DecisionRecord) => boolean, path: string): void {
+  for (let before: number | undefined; ; ) {
+    const page = readDecisions({ limit: MAX_LIMIT, before }, path);
+    for (const r of page.items) if (!visit(r)) return;
+    if (page.next === undefined) return;
+    before = page.next;
+  }
+}
+
+/** How many decisions were logged in [since, until] (ISO times, both inclusive); stops at the first record older than `since`. */
+export function countDecisions(since: string, until: string, path = decisionsPath()): number {
+  let n = 0;
+  scanBack((r) => {
+    if (r.at < since) return false; // ISO strings of one format sort like time, and the log is in time order
+    if (r.at <= until) n++;
+    return true;
+  }, path);
+  return n;
+}
+
+/**
+ * The distinct projects in the whole log, sorted, for the filter list.
+ * ponytail: a chunked full scan on each call; fine up to a few MB of log, keep a project index past that.
+ */
+export function decisionProjects(path = decisionsPath()): string[] {
+  const seen = new Set<string>();
+  scanBack((r) => (seen.add(r.project), true), path);
+  return [...seen].sort();
+}

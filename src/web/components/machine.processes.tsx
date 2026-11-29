@@ -43,7 +43,7 @@ export function ProcessesPanel({ procs, readOnly, busy, onStop, onStopAll }: Pro
   const Lock = UI_ICON.lock;
   return (
     <Panel title="Processes" count={procs.length}>
-      {!procs.length && <p className="text-sm text-muted-foreground">No Claude Code or claude-manager processes are running.</p>}
+      {!procs.length && <p className="text-sm text-muted-foreground">No Claude Code or claude-manager processes are running. Start a session and it shows here.</p>}
       <Group title="claude-manager" hint=" · host, dashboards, MCP" rows={g.cm} busy={busy} />
       <Group title="Managers" rows={g.managers} busy={busy} />
       <Group title="Your sessions" hint=" · never stopped here" icon={<Lock aria-hidden className="size-3.5 text-muted-foreground" />} rows={g.sessions} busy={busy} />

@@ -5,6 +5,8 @@ import type { SleepView } from "../../server/policy.types.ts";
 
 const projectName = (dir: string) => dir.split("/").filter(Boolean).pop() ?? dir;
 const saved = (s: SleepView) => `${plural(s.counts.queued, "thing")} saved for you`;
+/** "3 manager decisions while you slept". */
+export const managerDecisionsLine = (s: SleepView) => `${plural(s.counts.managerDecisions, "manager decision")} while you slept`;
 const BTN = "max-sm:min-h-11 max-sm:w-full";
 const LINK = buttonVariants({ variant: "outline", className: BTN });
 
@@ -35,7 +37,7 @@ export function SleepEnded({ s, onRead }: { s: SleepView; onRead: () => void }) 
     <div className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center">
       <p className="min-w-0 flex-1 text-sm">
         <span className="font-medium">While you slept ({clockOf(s.since)}–{clockOf(s.endedAt ?? s.until)}): {saved(s)}</span>
-        <span className="mt-1 block break-words text-muted-foreground">{plural(s.counts.decisions, "decision")} · {plural(s.sessions.length, "session")} wrote a report</span>
+        <span className="mt-1 block break-words text-muted-foreground">{managerDecisionsLine(s)} · {plural(s.sessions.length, "session")} wrote a report</span>
       </p>
       <a href={SLEEP_REPORT_HREF} className={LINK}>View report</a>
       <Button variant="ghost" onClick={onRead} className={BTN}>Mark as read</Button>

@@ -28,6 +28,8 @@ import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
+import { BEAT_SWEEP_MS, beatSessions } from "../policy/heartbeat.ts";
+import { stallTicker, STALL_INTERVAL_MS } from "./workers.stall.ts";
 import { runNotify, type NotifyKind } from "./notify.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 
@@ -179,7 +181,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
   const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused: (id) => budget?.paused(id) ?? false });
 
+  const stall = stallTicker({
+    managers: () => reg.list().filter((m) => m.pid !== null).map((m) => m.id),
+    live: (id) => new Set(reg.workerControl(id).workers.list().filter((w) => w.agentId && ["running", "stopping"].includes(w.status)).map((w) => w.agentId!)),
+    note: (id, text) => reg.workerControl(id).note(text),
+    sweep: (now) => void beatSessions(BEAT_SWEEP_MS, now, true),
+    log,
+  });
   const timers = [
+    setInterval(() => void stall().catch((err: unknown) => log(`stall tick failed: ${msg(err)}`)), STALL_INTERVAL_MS),
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));

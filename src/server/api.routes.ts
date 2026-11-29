@@ -20,6 +20,7 @@ import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
 import { isProjectsPath, isProjectsWriteRoute, routeProjectsRead, routeProjectsWrite } from "./projects.api.ts";
 import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsWrite } from "./sessions.api.ts";
 import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from "./tiers.api.ts";
+import { selfWorkModule } from "./selfwork.api.ts";
 import { serviceModule } from "./service.api.ts";
 import { smartModule } from "./smart.api.ts";
 import { workersModule } from "./workers.api.ts";
@@ -67,6 +68,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   machineModule, // /api/machine/*
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
+  selfWorkModule, // before the managers module: exact path /api/managers/self-work
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
   modeModule, // same: /api/managers/:id/mode

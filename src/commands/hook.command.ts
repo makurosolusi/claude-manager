@@ -1,51 +1,50 @@
 import { readFileSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { HOST_SESSION_ENV, isHostOwnedElsewhereSafe } from "../host/host.owned.ts";
+import { contextNudge } from "../policy/context.nudge.ts";
+import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { drainResult } from "../policy/policy.drain.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../policy/policy.eval.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
 import { appendAudit, auditLine, safe, type AuditLine } from "./hook.audit.ts";
+import { readStdin, StdinTooLargeError, TOO_LARGE_REASON } from "./hook.stdin.ts";
 
 export { appendAudit, HOOK_AUDIT_MAX_BYTES, safe, type AuditLine } from "./hook.audit.ts";
-
-/** Stdin larger than this is denied, never let through unchecked: 16 MB still fits a large legitimate Write. */
-export const HOOK_STDIN_MAX_BYTES = 16 * 1024 * 1024;
-/** PreToolUse reason for an input over the cap (it can't be checked, so it never runs). */
-export const TOO_LARGE_REASON = "claude-manager: hook input too large to check; denied";
-
-/** Stdin over HOOK_STDIN_MAX_BYTES: the callers deny instead of failing open. */
-export class StdinTooLargeError extends Error {
-  override name = "StdinTooLargeError";
-}
+export { HOOK_STDIN_MAX_BYTES, readStdin, StdinTooLargeError, TOO_LARGE_REASON } from "./hook.stdin.ts";
 
 type Stage = "stdin" | "parse" | "owned" | "snapshot" | "decide";
 
-/** Reads at most cap+1 bytes of stdin and throws when the input is over the cap. */
-export async function readStdin(): Promise<string> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = Bun.stdin.stream().getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > HOOK_STDIN_MAX_BYTES) throw new StdinTooLargeError(`stdin exceeds ${HOOK_STDIN_MAX_BYTES} bytes`);
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined); // already closed or discarded: nothing left to release
-  }
-  return Buffer.concat(chunks).toString("utf8");
+/** Exact PreToolUse output (code.claude.com/docs/en/hooks); empty string = no decision and no context. */
+function render(r: PolicyResult | null, context = ""): string {
+  const decided = !!r && r.decision !== "default";
+  if (!decided && !context) return "";
+  const decision = decided ? { permissionDecision: r.decision, permissionDecisionReason: r.reason } : {};
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", ...decision, ...(context ? { additionalContext: context } : {}) } });
 }
 
-/** Exact PreToolUse output (code.claude.com/docs/en/hooks); empty string = no decision. */
-function render(r: PolicyResult): string {
-  if (r.decision === "default") return "";
-  return JSON.stringify({
-    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: r.decision, permissionDecisionReason: r.reason },
-  });
+const failName = (err: unknown) => (err as NodeJS.ErrnoException).code ?? (err as Error).name;
+
+/** A worker's `tool` beat, written before the decision so denied calls count as activity; a failure is one stderr line. */
+function beat(input: HookInput): void {
+  if (input.agent_id === undefined || input.agent_id === null) return;
+  try {
+    const key = beatKey(input, process.env);
+    if (key) writeBeat(key, input.agent_id as string, hookBeat("tool", input, process.env));
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: heartbeat skipped (${failName(err)})\n`);
+  }
+}
+
+/** The main session's context nudge, or ""; skipped on deny, and never breaks the decision (a failure is one stderr line). */
+function nudge(input: HookInput, result: PolicyResult | null): string {
+  if (result?.decision === "deny") return "";
+  try {
+    return contextNudge(input, process.env);
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: context nudge skipped (${failName(err)})\n`);
+    return "";
+  }
 }
 
 function note(line: AuditLine) {
@@ -98,6 +97,7 @@ export async function runPreToolUse(): Promise<number> {
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     input = parsed as HookInput;
+    beat(input);
     stage = "owned";
     let result = hostOwnedResult(input) ?? drainResult(input, process.env);
     if (!result) {
@@ -109,7 +109,7 @@ export async function runPreToolUse(): Promise<number> {
         CLAUDE_MANAGER_HOST_SESSION: process.env.CLAUDE_MANAGER_HOST_SESSION,
       });
     }
-    out = result ? render(result) : "";
+    out = render(result, nudge(input, result));
     if (result && result.decision !== "default") audit = auditLine(input, result);
   } catch (err) {
     if (err instanceof StdinTooLargeError) {
@@ -120,7 +120,7 @@ export async function runPreToolUse(): Promise<number> {
     }
     out = "";
     // Name and stage only: JSON.parse messages can quote the input.
-    process.stderr.write(`claude-manager hook: ${stage} failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); using normal permissions\n`);
+    process.stderr.write(`claude-manager hook: ${stage} failed (${failName(err)}); using normal permissions\n`);
     audit = auditLine(input, { decision: "error", row: "unknown", cap: null, rule: `hook-error:${stage}` });
   }
   if (audit) note(audit);
@@ -132,17 +132,19 @@ const LIFECYCLE_EVENTS = ["session-start", "subagent-start", "pre-compact", "sto
 
 /**
  * Entry for `claude-manager hook <event>`: `pre-tool-use`, `sleep` (sleep mode), a brain lifecycle event, `term` (PTY
- * ledger), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
+ * ledger), `subagent-beat` / `subagent-stop` (worker heartbeats), `permission-request` (PTY approval relay) or `user-prompt-submit` (owner orders).
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
   if (args[0] === "user-prompt-submit") return (await import("./hook.prompt.ts")).runPromptHook();
+  if (args[0] === "subagent-beat") return (await import("./hook.subagent.ts")).runSubagentBeatHook();
+  if (args[0] === "subagent-stop") return (await import("./hook.subagent.ts")).runSubagentStopHook();
   if (args[0] === "term") return (await import("./hook.term.ts")).runTermHook();
   if (args[0] === "permission-request") return (await import("./hook.permission.ts")).runPermissionHook(args.slice(1));
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (args[0] !== "pre-tool-use") {
-    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, permission-request, user-prompt-submit, ${LIFECYCLE_EVENTS.join(", ")}.`);
+    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, subagent-beat, subagent-stop, permission-request, user-prompt-submit, ${LIFECYCLE_EVENTS.join(", ")}.`);
   }
   return runPreToolUse();
 }

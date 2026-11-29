@@ -6,7 +6,7 @@ import { handleLifecycle, SESSION_CONTEXT_MAX_CHARS } from "../src/commands/hook
 import { readBrain, writeBrain } from "../src/brain/brain.store.ts";
 import { emptyBrain } from "../src/brain/brain.types.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
-import { managerIdentity, workerIdentity } from "../src/policy/policy.identity.ts";
+import { MANAGER_IDENTITY_MAX, MANAGER_WATCH_RULE, managerIdentity, WORKER_IDENTITY_MAX, WORKER_WAIT_RULE, workerIdentity } from "../src/policy/policy.identity.ts";
 import { parseSnapshot } from "../src/policy/policy.eval.ts";
 import { hookEnv, makeSnapshot } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -149,5 +149,24 @@ describe("hooks", () => {
     } finally {
       e.cleanup();
     }
+  });
+});
+
+describe("heartbeat rules (v2.1.0)", () => {
+  test("worker: the 2-minute wait rule, within its budget", () => {
+    const text = workerIdentity(snap("/p"), { agent_type: "coder" }, {});
+    expect(text).toContain("Never wait on an external condition (build, file, service, sleep loop) for more than 2 minutes; report back instead.");
+    expect(text.endsWith(WORKER_WAIT_RULE)).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(WORKER_IDENTITY_MAX);
+  });
+
+  test("manager: time cap, quiet-worker notice and the CronCreate fallback survive a long matrix", () => {
+    const s = snap("/p");
+    for (let i = 0; i < 80; i++) s.matrix[`role-${i}`] = s.matrix.coder!;
+    const text = managerIdentity(s, { cwd: "/p" }, {});
+    expect(text.length).toBeLessThanOrEqual(MANAGER_IDENTITY_MAX);
+    expect(text).toContain(MANAGER_WATCH_RULE);
+    expect(MANAGER_WATCH_RULE).toContain("Give every brief a time cap ('stop and report after N min'). claude-manager tells you when a worker goes quiet.");
+    expect(MANAGER_WATCH_RULE).toContain("schedule a one-shot check in 10 min (CronCreate)");
   });
 });

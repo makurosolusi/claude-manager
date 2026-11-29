@@ -95,7 +95,7 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
       {tiersError && !tiers && (
         <p role="alert" className={cn("flex items-center gap-2 rounded-md border p-2 text-sm", TONE_CLASSES.danger.badge)}>
           <span className="min-w-0 flex-1">{couldnt("load tier models", tiersError.message)}</span>
-          {onRetry && <Button type="button" size="sm" variant="outline" onClick={onRetry}>Retry</Button>}
+          {onRetry && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>Try again</Button>}
         </p>
       )}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">

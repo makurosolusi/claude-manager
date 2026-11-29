@@ -108,4 +108,23 @@ Terminal-mode managers use the same controls. Subagent start and stop hooks keep
 
 In chat mode (verified against Claude Code 2.1.332), a stop is confirmed by the worker's own task event, not by the acknowledgement, which is always "success". A worker revived with SendMessage reopens. Resume continues the same worker with SendMessage when it is still in the same process, otherwise it starts a new one with the transcript (SendMessage across a restart is not used). Stopped workers survive host restarts.
 
+## Stalled workers
+
+Hooks write a heartbeat for every worker (last activity time, last tool). A worker is **stalled** after 5 minutes of silence beyond its foreground Bash timeout, so a long `bun test` is not flagged while it runs.
+
+- **Host managers** get an automatic note, once per silence.
+- **Interactive managers** are told to give every brief a time cap and, after a background dispatch, to schedule a one-shot check with CronCreate. Workers are told never to wait more than 2 minutes on an external condition.
+- **See it yourself:** `claude-manager workers status [--session <id>] [--json]`, the `mcp__cm__status` tool (workers, state, idle time and context %), or the dashboard badges "Stalled · idle N min" and "Last activity".
+- The host no longer reaps a worker that is silently busy.
+
+Known limit: Claude Code's `asyncRewake` did not wake an idle main session in our test (Claude Code 2.1.332), so an idle interactive manager is not woken automatically. It relies on the CronCreate rule, `workers status` and the dashboard.
+
+## Context nudge
+
+At 60%, 75% and 90% context, the manager is told once per band to delegate more, write memory out and consider a fresh session. `mcp__cm__status` reports the current percentage.
+
+## Self-work meter
+
+The Managers page shows "Own work: N edits · N shell · N reads · N dispatches" per manager. A "Doing the work itself" badge appears when the manager does more than it delegates.
+
 Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; QR pairing and Take over are not available.

@@ -71,7 +71,7 @@ export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boo
       </header>
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <ol aria-label="Conversation" className={`${CHAT_COLUMN} flex flex-col gap-4 py-4`}>
-          {before != null && <li className="flex justify-center"><Button size="sm" variant="ghost" onClick={() => void loadEarlier()}>Load earlier</Button></li>}
+          {before != null && <li className="flex justify-center"><Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => void loadEarlier()}>Load earlier</Button></li>}
           {items.map((m) => <li key={m.id}><TranscriptItem m={m} /></li>)}
         </ol>
       </div>

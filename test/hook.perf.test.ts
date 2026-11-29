@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
@@ -42,6 +42,7 @@ test(`hook pre-tool-use p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async
   times.sort((a, b) => a - b);
   const p50 = times[Math.floor(RUNS * 0.5)]!;
   const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
+  expect(existsSync(join(e.app, "heartbeat", "s", "a.json"))).toBe(true); // the worker's tool beat rides on every call
   console.log(`hook perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
   expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);
@@ -114,5 +115,28 @@ test(`hook subagent-start p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, asy
   const p50 = times[Math.floor(RUNS * 0.5)]!;
   const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
   console.log(`hook subagent-start perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
+  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+}, 60_000);
+
+test(`hook pre-tool-use, main session with a 2 MB transcript, p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
+  // test-only: 2 MB transcript ending at 65 % of a 200k window. The first call reads its tail and nudges; later calls only stat it.
+  const transcript = join(dir, "main.jsonl");
+  const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 130_000 };
+  const pad = `${JSON.stringify({ type: "user", pad: "x".repeat(1000) })}\n`.repeat(2048);
+  writeFileSync(transcript, `${pad}${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-4-5", usage } })}\n`);
+  const stdin = JSON.stringify({ session_id: "m", tool_name: "Read", tool_input: { file_path: join(e.project, "a.ts") }, cwd: e.project, transcript_path: transcript });
+  const first = await runHookProc([bin], e.env, stdin);
+  expect(JSON.parse(first.stdout).hookSpecificOutput.additionalContext).toStartWith("Context is at ~65%");
+  const times: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const t0 = performance.now();
+    const r = await runHookProc([bin], e.env, stdin);
+    times.push(performance.now() - t0);
+    expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
+  }
+  times.sort((a, b) => a - b);
+  const p50 = times[Math.floor(RUNS * 0.5)]!;
+  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
+  console.log(`hook main 2MB perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
   expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);

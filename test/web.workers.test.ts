@@ -89,7 +89,7 @@ describe("workers panel", () => {
   test("status workers render with Stop all in the header", () => {
     const html = rail([w(), w({ taskId: "t2", status: "completed" })]);
     expect(html).toContain("wkr-ui");
-    expect(has(html, "Stop all")).toBe(true);
+    expect(has(html, "Stop all workers")).toBe(true);
     expect(html).toContain("1 running worker");
   });
 

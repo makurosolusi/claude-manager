@@ -20,7 +20,7 @@ export function StopAllDialog({ workers, busy, onConfirm, onCancel }: { workers:
       destructive
       busy={busy}
       title="Stop all workers?"
-      confirmLabel="Stop all"
+      confirmLabel="Stop all workers"
       body={
         <>
           <p>{plural(running.length, "running worker")} will be stopped.</p>
@@ -85,7 +85,7 @@ export function LiveWorkers({ managerId, workers, readOnly, onWorkers }: { manag
       {!readOnly && (
         <div className="flex items-center justify-between gap-2 border-b px-4 py-2">
           <span className="text-xs text-muted-foreground">{plural(running.length, "running worker")}</span>
-          <Button size="sm" variant="outline" disabled={busy || running.length === 0} onClick={() => setStopAll(true)} className="max-sm:min-h-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">Stop all</Button>
+          <Button size="sm" variant="outline" disabled={busy || running.length === 0} onClick={() => setStopAll(true)} className="max-sm:min-h-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">Stop all workers</Button>
         </div>
       )}
       {head && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{head}</p>}
