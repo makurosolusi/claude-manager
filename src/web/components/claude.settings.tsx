@@ -12,7 +12,7 @@ import { UI_ICON } from "@/lib/icon.map.ts";
 export const APPROX_NOTE = "Approximation; /status in a session is authoritative. --settings and env vars are not visible here.";
 /** Value cell of an allowlisted key no file sets. */
 export const NOT_SET = "not set";
-const LOCK_TEXT = { managed: "Set by managed settings", "claude-manager": "Set by claude-manager; change it on the Roles or Policy page" };
+const LOCK_TEXT = { managed: "Set by managed settings", "claude-manager": "Set by claude-manager; change it on the Agents or Policy page" };
 
 /** A merged value as short text; strings stay bare, everything else is JSON. */
 export const showValue = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v));

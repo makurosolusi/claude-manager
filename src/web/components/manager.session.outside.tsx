@@ -9,6 +9,7 @@ import { FailurePanel } from "@/components/managers.failure.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useContinue } from "@/lib/continue.session.ts";
 import { fmtProject } from "@/lib/format.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { fetchTranscript, listOutside } from "@/lib/managers.client.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 
@@ -39,8 +40,8 @@ export function OutsideSessionView({ id, readOnly }: { id: string; readOnly: boo
       );
     void poll();
     listOutside().then(({ items: all }) => alive && setInfo(all.find((o) => o.sessionId === id) ?? null), (e: unknown) => console.warn(`outside session info: ${(e as Error).message}`));
-    const t = setInterval(() => void poll(), OUTSIDE_POLL_MS);
-    return () => { alive = false; clearInterval(t); };
+    const stop = startVisiblePoll(poll, OUTSIDE_POLL_MS);
+    return () => { alive = false; stop(); };
   }, [id]);
 
   const loadEarlier = async () => {

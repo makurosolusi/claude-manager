@@ -3,6 +3,7 @@ import type { Severity } from "../../host/health.ts";
 import type { ManagersList } from "../../server/managers.types.ts";
 import { listManagers } from "./managers.client.ts";
 import { withManager } from "./managers.list.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
 import { applyEvent, applySnapshot, emptyChat, type ChatState, type WireEvent } from "./managers.model.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 
@@ -53,7 +54,7 @@ export function useManagersLive(socket: ManagersSocket): ManagersLive {
 
   useEffect(() => {
     reload();
-    const timer = setInterval(reload, LIST_POLL_MS);
+    const stopPoll = startVisiblePoll(reload, LIST_POLL_MS);
     const touch = (id: string, next: ChatState) => {
       chats.current[id] = next;
       setSummaries((s) => ({ ...s, [id]: summaryOf(next) }));
@@ -69,7 +70,7 @@ export function useManagersLive(socket: ManagersSocket): ManagersLive {
       })),
       socket.on("connection", (f: { up: boolean }) => { setConnected(f.up); if (f.up) reload(); }),
     ];
-    return () => { clearInterval(timer); offs.forEach((off) => off()); };
+    return () => { stopPoll(); offs.forEach((off) => off()); };
   }, [socket, reload]);
 
   const ids = (data?.managers ?? []).map((m) => m.id).join(",");

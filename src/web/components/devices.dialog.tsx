@@ -5,6 +5,7 @@ import { isLoopbackHost, PairPhone } from "@/components/devices.pair.tsx";
 import { Modal } from "@/components/managers.dialog.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { couldnt } from "@/lib/error.copy.ts";
 import { listDevices, revokeDevice } from "@/lib/managers.client.ts";
 
 interface Props {
@@ -30,7 +31,7 @@ function Body({ canWrite, loopback }: { canWrite: boolean; loopback: boolean }) 
   const [asking, setAsking] = useState<DeviceView | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = () => listDevices().then((r) => setDevices(r.devices), (e: unknown) => setError(`Couldn't load devices. ${(e as Error).message}`));
+  const load = () => listDevices().then((r) => setDevices(r.devices), (e: unknown) => setError(couldnt("load devices", (e as Error).message)));
   useEffect(() => void load(), []);
 
   const revoke = async (d: DeviceView) => {
@@ -40,7 +41,7 @@ function Body({ canWrite, loopback }: { canWrite: boolean; loopback: boolean }) 
       setAsking(null);
       await load();
     } catch (e) {
-      setError(`Couldn't revoke ${d.name}. ${(e as Error).message}`);
+      setError(couldnt(`revoke ${d.name}`, (e as Error).message));
       setAsking(null);
     } finally {
       setBusy(false);

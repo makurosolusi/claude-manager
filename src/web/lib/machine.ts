@@ -3,6 +3,7 @@ import { KILLABLE, type CleanupId, type CleanupPreview, type CleanupResult, type
 import type { MachineResponse } from "../../server/machine.api.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { fmtDuration } from "./format.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
 
 const MB_PER_GB = 1024;
 
@@ -142,14 +143,13 @@ export const emptyTrash = (batch: string) => sendJson<TrashView>("DELETE", `${BA
 export const killProcs = (rows: readonly ProcRow[]) =>
   sendJson<KillResult[]>("POST", `${BASE}/kill`, { targets: rows.map((p) => ({ pid: p.pid, startedAt: p.startedAt })), confirm: true }, ANY);
 
-/** A counter that moves every `ms` while the tab is visible and `on`; `bump` forces an immediate refetch. */
+/** A counter that moves every `ms` while the tab is visible and `on` (stops when hidden, bumps once on return); `bump` forces an immediate refetch. */
 export function usePoll(ms: number, on = true): [number, () => void] {
   const [tick, setTick] = useState(0);
   const bump = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => {
     if (!on) return;
-    const t = setInterval(() => { if (document.visibilityState === "visible") bump(); }, ms);
-    return () => clearInterval(t);
+    return startVisiblePoll(bump, ms);
   }, [ms, on, bump]);
   return [tick, bump];
 }

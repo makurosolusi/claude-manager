@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
-import { AnsweredLine, BTN, GONE_TEXT, PlanLink, ReadOnlyHint, settledText, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
+import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, PlanLink, settledText, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { TriageLine } from "@/components/triage.chip.tsx";
@@ -65,7 +65,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
           <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{plan ? "Keep planning" : "Deny"}</Button>
         </div>
       )}
-      {ro && <ReadOnlyHint />}
+      {ro && <ApprovalReadOnlyHint />}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
     </article>
   );

@@ -3,7 +3,7 @@ import { Inbox } from "lucide-react";
 import { NeedsError } from "@/components/needs.host.down.tsx";
 import { NeedsHistory } from "@/components/needs.history.tsx";
 import { NeedsView } from "@/components/needs.view.tsx";
-import { ReadOnlyHint } from "@/components/approval.parts.tsx";
+import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { listManagers } from "@/lib/managers.client.ts";
@@ -39,7 +39,7 @@ export function NeedsYouPage(_props: PageProps) {
   return (
     <>
       <PageHeader title="Needs you" icon={Inbox} description={count ? `${count} waiting, oldest first.` : "Approvals and policy requests from your managers show up here."} />
-      {write === false && count === 0 && <ReadOnlyHint />}
+      {write === false && count === 0 && <ApprovalReadOnlyHint />}
       {inbox.error && <NeedsError error={inbox.error} canStart={write === true} />}
       {!inbox.loaded && !inbox.error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {inbox.loaded && <NeedsView groups={groups} cwds={cwds} deviceNames={deviceNames} readOnly={write === false} />}

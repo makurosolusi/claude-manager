@@ -8,6 +8,7 @@ import { buildHierarchy, TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { FAMILY_CLASSES, TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
+import { couldnt } from "@/lib/error.copy.ts";
 import { TIER_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { modelFamily, tierFamily, type Tier } from "@/lib/model.tier.ts";
 import { newerSuggestion, normalizeModelId } from "@/lib/tier.models.ts";
@@ -87,13 +88,13 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
         ) : (
           <div className="rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
             <p>No main agent. Sessions start as plain Claude Code and delegate to agents by their description.</p>
-            <code className="font-mono text-xs">claude-manager install --main-agent manager</code>
+            <code className="font-mono text-xs">claude --agent manager</code>
           </div>
         )}
       </div>
       {tiersError && !tiers && (
         <p role="alert" className={cn("flex items-center gap-2 rounded-md border p-2 text-sm", TONE_CLASSES.danger.badge)}>
-          <span className="min-w-0 flex-1">{`Couldn't load tier models. ${tiersError.message}`}</span>
+          <span className="min-w-0 flex-1">{couldnt("load tier models", tiersError.message)}</span>
           {onRetry && <Button type="button" size="sm" variant="outline" onClick={onRetry}>Retry</Button>}
         </p>
       )}

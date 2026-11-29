@@ -44,7 +44,7 @@ export function MemoryTab({ project, readOnly }: { project: string | undefined; 
   const state = useClaude<MdEntry[]>("/memory", project, tick);
   return (
     <Async state={state} what="CLAUDE.md files" reload={() => setTick((t) => t + 1)}>
-      {(entries) => !entries.length ? <Empty>No CLAUDE.md files found.</Empty> : (
+      {(entries) => !entries.length ? <Empty>No CLAUDE.md files yet. Create one in your project or in ~/.claude, and it shows up here.</Empty> : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]">
           <MemoryList entries={entries} readOnly={readOnly} selected={open?.id ?? null} onOpen={setOpen} />
           {open && <FilePanel key={open.id} project={project} id={open.id} name={open.name} readOnly={readOnly} allowEdit={open.editable} viaFile={open.kind === "rule"} onClose={() => { setOpen(null); setTick((t) => t + 1); }} />}

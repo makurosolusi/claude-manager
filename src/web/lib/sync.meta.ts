@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DashboardMeta, SyncMeta } from "../../server/dashboard.types.ts";
 import { getJson } from "@/lib/api.client.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
 
 /** Endpoint polled for sync status and tier config. */
 export const META_PATH = "/api/meta";
@@ -45,7 +46,6 @@ export function useSyncMeta(): SyncMetaState {
   const tracker = useRef<VersionTracker>({ seen: false, changedAt: null, version: 0 });
   useEffect(() => {
     const ctrl = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = META_POLL_FALLBACK_MS;
     const poll = async () => {
       try {
@@ -58,12 +58,12 @@ export function useSyncMeta(): SyncMetaState {
         // Keep the last good meta so the header still shows when we last synced.
         setState((s) => ({ ...s, error: pollError(err) }));
       }
-      if (!ctrl.signal.aborted) timer = setTimeout(poll, delay);
     };
     void poll();
+    const stop = startVisiblePoll(poll, () => delay); // no polling in a hidden tab; one refresh on return
     return () => {
       ctrl.abort();
-      clearTimeout(timer);
+      stop();
     };
   }, []);
   return state;

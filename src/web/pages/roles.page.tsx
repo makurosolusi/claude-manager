@@ -110,7 +110,7 @@ export function RolesPage({ since, range, dataVersion, params, tiers, roles }: P
         label="Usage by role and model" rows={data ? t.filtered : undefined} groups={data && groups.length ? groups : undefined} columns={columns} rowKey={(r) => `${r.role}\u0000${r.model}`} hidden={hidden} density={density}
         sort={{ key: state.sort, dir: state.dir }} onSort={(s) => go({ sort: s.key, dir: s.dir })}
         loading={loading} stale={stale} error={error && new Error(`Couldn't load roles. ${error.message}`)} onRetry={() => setRetry((n) => n + 1)}
-        empty={filtered ? <NoMatchState noun="roles" onReset={reset} /> : "No role usage in this range."}
+        empty={filtered ? <NoMatchState noun="roles" onReset={reset} /> : "No role usage in this range. Try a longer range."}
       />
     </div>
   );

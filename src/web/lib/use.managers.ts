@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { deviceNames, listApprovals, listDevices, listPolicyRequests } from "./managers.client.ts";
 import { needsYou } from "./managers.model.ts";
 import { ManagersSocket } from "./managers.socket.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
 
 /** Fallback refresh: approval frames only reach sockets subscribed to a manager, the nav badge subscribes to none. */
 export const INBOX_POLL_MS = 5000;
@@ -26,10 +27,6 @@ export function useManagersSocket(): ManagersSocket {
   return current;
 }
 
-const refreshers = new Set<() => void>();
-/** Asks every mounted inbox to refetch now (after an answer). */
-export const refreshInbox = (): void => refreshers.forEach((fn) => fn());
-
 export interface Inbox {
   approvals: Approval[];
   requests: RequestView[];
@@ -38,30 +35,48 @@ export interface Inbox {
   loaded: boolean;
 }
 
-/** Pending approvals and policy requests, refreshed by socket frames, `refreshInbox` and a slow poll. */
+// One inbox for the whole app: the nav badge and the page read the same state and share one fetch loop.
+let inbox: Inbox = { approvals: [], requests: [], error: null, loaded: false };
+const inboxListeners = new Set<() => void>();
+let stopInbox: (() => void) | null = null;
+
+async function loadInbox(): Promise<void> {
+  const [a, r] = await Promise.allSettled([listApprovals(), listPolicyRequests()]);
+  const failed = [a, r].find((x): x is PromiseRejectedResult => x.status === "rejected");
+  inbox = {
+    approvals: a.status === "fulfilled" ? a.value.items : inbox.approvals,
+    requests: r.status === "fulfilled" ? (r.value.requests as RequestView[]) : inbox.requests,
+    error: failed ? (failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason))) : null,
+    loaded: true,
+  };
+  inboxListeners.forEach((fn) => fn());
+}
+
+/** Asks the shared inbox to refetch now (after an answer); a no-op while nothing is mounted. */
+export const refreshInbox = (): void => { if (stopInbox) void loadInbox(); };
+
+/** Starts the fetch loop for the first subscriber and stops it with the last. */
+export function subscribeInbox(socket: ManagersSocket, listener: () => void): () => void {
+  inboxListeners.add(listener);
+  if (!stopInbox) {
+    void loadInbox();
+    const offs = (["approval", "resolved", "inbox", "connection"] as const).map((e) => socket.on(e, () => void loadInbox()));
+    const stopPoll = startVisiblePoll(loadInbox, INBOX_POLL_MS);
+    stopInbox = () => { offs.forEach((off) => off()); stopPoll(); };
+  }
+  return () => {
+    inboxListeners.delete(listener);
+    if (inboxListeners.size === 0) { stopInbox?.(); stopInbox = null; }
+  };
+}
+
+export const getInbox = (): Inbox => inbox;
+
+/** Pending approvals and policy requests, refreshed by socket frames, `refreshInbox` and a visibility-gated slow poll. */
 export function useInbox(): Inbox {
   const socket = useManagersSocket();
-  const [state, setState] = useState<Inbox>({ approvals: [], requests: [], error: null, loaded: false });
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      const [a, r] = await Promise.allSettled([listApprovals(), listPolicyRequests()]);
-      if (!alive) return;
-      const failed = [a, r].find((x): x is PromiseRejectedResult => x.status === "rejected");
-      setState((s) => ({
-        approvals: a.status === "fulfilled" ? a.value.items : s.approvals,
-        requests: r.status === "fulfilled" ? (r.value.requests as RequestView[]) : s.requests,
-        error: failed ? (failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason))) : null,
-        loaded: true,
-      }));
-    };
-    void load();
-    refreshers.add(load);
-    const offs = (["approval", "resolved", "inbox", "connection"] as const).map((e) => socket.on(e, () => void load()));
-    const timer = setInterval(() => void load(), INBOX_POLL_MS);
-    return () => { alive = false; refreshers.delete(load); offs.forEach((off) => off()); clearInterval(timer); };
-  }, [socket]);
-  return state;
+  const subscribe = useCallback((fn: () => void) => subscribeInbox(socket, fn), [socket]);
+  return useSyncExternalStore(subscribe, getInbox, getInbox);
 }
 
 /** Number of things waiting for the owner (pending approvals + pending policy requests). */

@@ -1,8 +1,10 @@
 import { useMemo } from "react";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
+import { ReadOnlyChip } from "@/components/readonly.chip.tsx";
 import { RangePicker } from "@/components/range.picker.tsx";
 import { SyncIndicator } from "@/components/sync.indicator.tsx";
 import { ThemeToggle } from "@/components/theme.toggle.tsx";
+import { bindNote } from "@/lib/app.bind.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref, useHashRoute, withParams } from "@/lib/hash.route.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
@@ -14,9 +16,6 @@ import { renderPage } from "./app.routes.tsx";
 
 /** Shared by header, main and footer so their left/right edges line up exactly. */
 const CONTAINER = "mx-auto w-full max-w-[1280px] px-4 sm:px-6";
-/** The dashboard server only binds loopback (see dashboard.command.ts). */
-const LOCAL_NOTE = "Local only · 127.0.0.1";
-
 /** Sync status with its own 1s clock, so "Synced Ns ago" ticks between polls without re-rendering the whole shell. */
 function HeaderSync({ meta }: { meta: SyncMeta | undefined }) {
   return <SyncIndicator meta={meta} now={useNow(SECOND_TICK_MS)} />;
@@ -47,7 +46,8 @@ export function App() {
             <span className="font-mono text-[13px] font-semibold">claude-manager</span>
           </a>
           <AppNav path={path} range={range} />
-          <div className="order-2 ml-auto lg:order-3">
+          <div className="order-2 ml-auto flex items-center gap-2 lg:order-3">
+            <ReadOnlyChip />
             <HeaderSync meta={withPollError(meta, error)} />
           </div>
           <div className="order-3 lg:order-4">
@@ -69,7 +69,7 @@ export function App() {
       <footer className="mt-auto border-t">
         <div className={cn(CONTAINER, "flex flex-wrap justify-between gap-x-6 gap-y-1 py-4 text-xs text-fg-subtle")}>
           <span>Costs · {COST_NOTE}</span>
-          <span>{LOCAL_NOTE}</span>
+          <span>{bindNote(location.hostname, location.port)}</span>
         </div>
       </footer>
     </div>

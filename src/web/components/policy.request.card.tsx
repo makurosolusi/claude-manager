@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { ShieldAlert } from "lucide-react";
-import { AnsweredLine, BTN, GONE_TEXT, ReadOnlyHint, useAnswer } from "@/components/approval.parts.tsx";
+import { AnsweredLine, BTN, ApprovalReadOnlyHint, GONE_TEXT, useAnswer } from "@/components/approval.parts.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -105,7 +105,7 @@ export function PolicyRequestCard({ request, onAnswered, readOnly, gone = false 
       {request.reasons.map((r, i) => <p key={i} className="text-sm text-muted-foreground break-words">{r}</p>)}
       {(request.count > 1 || blocked) && <p className="text-xs text-muted-foreground">{request.count > 1 ? `Blocked ${request.count} times` : "Blocked"}{blocked ? ` · ${blocked}` : ""}</p>}
       <Preview request={request} />
-      {ro ? <ReadOnlyHint /> : (
+      {ro ? <ApprovalReadOnlyHint /> : (
         <>
           <label htmlFor={noteId} className="flex flex-col gap-1 text-xs text-muted-foreground">Note to the manager (optional)
             <Input id={noteId} value={note} maxLength={500} disabled={busy} className="max-sm:min-h-11" onChange={(e) => setNote(e.target.value)} />

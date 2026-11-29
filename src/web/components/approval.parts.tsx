@@ -19,7 +19,7 @@ export const GONE_TEXT = "No longer waiting (answered elsewhere or expired)";
 export const BTN = "max-sm:min-h-11 max-sm:flex-1";
 
 /** Read-only dashboard: no buttons, the terminal is the way to answer. */
-export function ReadOnlyHint() {
+export function ApprovalReadOnlyHint() {
   return (
     <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
       <Lock aria-hidden className="size-3.5 shrink-0" />

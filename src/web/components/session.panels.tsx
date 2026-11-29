@@ -22,7 +22,7 @@ const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm t
 export function ModelsPanel({ models }: { models: UsageRow[] }) {
   return (
     <Panel title="Models" count={models.length}>
-      {models.length === 0 ? <Empty>No model usage yet.</Empty> : (
+      {models.length === 0 ? <Empty>No model usage yet. It appears after the session's first request.</Empty> : (
         <ul className={LIST}>
           {models.map((m) => (
             <li key={m.key} className="flex items-center justify-between gap-3 py-1.5">
@@ -43,7 +43,7 @@ export function ModelsPanel({ models }: { models: UsageRow[] }) {
 export function ToolsPanel({ tools }: { tools: ToolCount[] }) {
   return (
     <Panel title="Tools used" count={tools.length}>
-      {tools.length === 0 ? <Empty>No tool calls.</Empty> : (
+      {tools.length === 0 ? <Empty>No tool calls yet. They appear when an agent uses a tool.</Empty> : (
         <ul className={LIST}>
           {tools.map((t) => {
             const Icon = toolIcon(t.name);
@@ -68,7 +68,7 @@ export function RolesPanel({ agents, roles }: { agents: AgentNode[]; roles?: rea
   const rows = byRole(agents);
   return (
     <Panel title="By role" count={rows.length}>
-      {rows.length === 0 ? <Empty>No subagents in this session.</Empty> : (
+      {rows.length === 0 ? <Empty>No subagents yet. They appear when this session delegates work.</Empty> : (
         <ul className={LIST}>
           {rows.map((r) => (
             <li key={r.role} className="flex items-center justify-between gap-3 py-1.5">

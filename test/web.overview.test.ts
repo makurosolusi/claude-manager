@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { OverviewEmpty } from "../src/web/components/overview.empty.tsx";
 import type { DayModelRow, Totals, UsageRow } from "../src/server/dashboard.types.ts";
 import { costByTier } from "../src/web/lib/tier.cost.ts";
 import { pivotCostByDay } from "../src/web/components/cost.chart.tsx";
@@ -98,11 +101,26 @@ test("pivotCostByDay: per-day family sums equal raw totals for every day", () =>
   expect(series.map((s) => s.key)).toEqual(["sonnet", "haiku", "other"]);
 });
 
-test("OverviewPage: the empty-state branch still renders the policy/sleep banner host", async () => {
-  // Source check: useApi hooks make the empty branch unreachable under SSR without a fetch mock.
+const emptyHtml = (noUsageAtAll: boolean) => renderToStaticMarkup(createElement(OverviewEmpty, { header: createElement("h1", null, "Overview"), tick: 0, noUsageAtAll }));
+
+test("Overview with no usage at all shows the three getting-started steps", () => {
+  const html = emptyHtml(true);
+  expect(html).toContain("claude-manager install");
+  expect(html).toContain("claude --agent manager");
+  expect(html).toContain("Data appears here on its own");
+  expect(html).not.toContain("No usage in this range");
+});
+
+test("Overview with usage outside the range keeps the range note and a longer-range hint", () => {
+  const html = emptyHtml(false);
+  expect(html).toContain("No usage in this range. Try a longer range.");
+  expect(html).not.toContain("Get started");
+});
+
+test("the empty Overview still mounts the policy banner host", async () => {
+  // Source check: the host fetches on mount, so SSR cannot show it.
   const src = await Bun.file(new URL("../src/web/components/overview.empty.tsx", import.meta.url)).text();
-  const empty = src.split("\n").find((l) => l.includes("No usage in this range"))!;
-  expect(empty).toContain("<PolicyBannerHost");
+  expect(src).toContain("<PolicyBannerHost tick={tick} />");
 });
 
 test("FAMILY_LABEL names every family", () => {

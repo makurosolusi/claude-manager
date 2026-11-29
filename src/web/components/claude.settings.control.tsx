@@ -45,7 +45,7 @@ export function SaveTo({ scope, hasProject, onChange }: { scope: WritableScope; 
     <div className="flex flex-col gap-1">
       <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
         Save to
-        <select value={scope} className={SELECT} onChange={(e) => onChange(e.target.value as WritableScope)}>
+        <select value={scope} className={`${SELECT} max-sm:min-h-11`} onChange={(e) => onChange(e.target.value as WritableScope)}>
           {hasProject && <option value="local">Local</option>}
           {hasProject && <option value="project">Project</option>}
           <option value="user">User</option>

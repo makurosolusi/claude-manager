@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { Route } from "@/lib/hash.route.ts";
 import type { PageProps } from "@/lib/page.props.ts";
+import { NotFoundPage } from "@/pages/not-found.page.tsx";
 import { OverviewPage } from "@/pages/overview.page.tsx";
 import { ProjectsPage } from "@/pages/projects.page.tsx";
 import { SessionsPage } from "@/pages/sessions.page.tsx";
@@ -48,6 +49,6 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/claude") page = <ClaudePage params={params} />;
   else if (path === "/machine") page = <MachinePage />;
   else if (path === "/") page = <OverviewPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else page = <p className="text-sm text-muted-foreground">Page not found.</p>;
+  else page = <NotFoundPage path={path} />;
   return page;
 }

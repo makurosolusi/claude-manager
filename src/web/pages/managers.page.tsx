@@ -83,7 +83,7 @@ export function ManagersPage({ since, range }: PageProps) {
         onDismiss={onDismiss}
         budget={budget}
       />
-      <NewManagerDialog open={dialog === "new"} onClose={() => setDialog(null)} managers={live.data?.managers ?? []} since={since} range={range} onStarted={(m) => open(m.id)} />
+      <NewManagerDialog open={dialog === "new" && canWrite} onClose={() => setDialog(null)} managers={live.data?.managers ?? []} since={since} range={range} onStarted={(m) => open(m.id)} />
       <DevicesDialog open={dialog === "devices"} onClose={() => setDialog(null)} canWrite={canWrite} />
     </div>
   );

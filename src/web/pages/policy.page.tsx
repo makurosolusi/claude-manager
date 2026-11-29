@@ -18,6 +18,7 @@ import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { tryAgain } from "@/lib/error.copy.ts";
 import { CLI_HINT, DEV_HINT, SOURCE_NOTICE } from "@/lib/policy.status.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { PRESET_LABEL, pushAllowRows } from "../../policy/policy.presets.ts";
@@ -61,7 +62,7 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
       )}
       {loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {error && !data && (
-        <Panel title="Couldn't load the policy"><p className="text-sm text-muted-foreground">{error.message}</p>
+        <Panel title="Couldn't load the policy"><p className="text-sm text-muted-foreground">{tryAgain(error.message)}</p>
           <div><Button variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry</Button></div></Panel>
       )}
       {data?.sleep && data.sleep.state !== "asleep" && <SleepBannerBar policy={data} readOnly={readOnly} onChanged={() => setRetry((n) => n + 1)} />}

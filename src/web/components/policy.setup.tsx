@@ -22,12 +22,14 @@ const SCOPE_TEXT = {
 } as const;
 export const ESCALATE_HINT = "Workers don't prompt you for actions marked Ask or Default; they report to the manager, and only the manager asks you. Reads inside the project still follow Claude Code, and tools the policy doesn't model are unaffected.";
 export const ESCALATE_NEW_HINT = "New in 0.4.1: recommended on";
-const FOCUS = "has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring";
+/** Native radio/checkbox: tinted to the theme, with a visible keyboard focus ring of its own. */
+const RING = "accent-[var(--foreground)] outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+const FOCUS ="has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring";
 
 function Choice({ name, checked, onChange, title, text, badge }: { name: string; checked: boolean; onChange: () => void; title: string; text: string; badge?: string }) {
   return (
     <label className={cn("flex min-h-11 cursor-pointer gap-2.5 rounded-md border p-3 text-sm", FOCUS, checked ? "border-foreground bg-surface-hover" : "hover:bg-surface-hover")}>
-      <input type="radio" name={name} checked={checked} onChange={onChange} className="mt-1 accent-[var(--foreground)] outline-hidden" />
+      <input type="radio" name={name} checked={checked} onChange={onChange} className={cn("mt-1", RING)} />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="font-medium">{title}{badge && <span className="ml-2 text-xs font-normal text-muted-foreground">{badge}</span>}</span>
         <span className="text-xs text-muted-foreground">{text}</span>
@@ -55,13 +57,13 @@ export function PolicySetup({ form, onChange, onPreview, busy, canApply = true }
         ))}
       </div>
       <label className="flex min-h-11 items-start gap-2.5 text-sm sm:min-h-0">
-        <input type="checkbox" checked={form.acceptEdits} onChange={(e) => set({ acceptEdits: e.target.checked })} className="mt-1 accent-[var(--foreground)]" />
+        <input type="checkbox" checked={form.acceptEdits} onChange={(e) => set({ acceptEdits: e.target.checked })} className={cn("mt-1", RING)} />
         <span>Also start sessions in Accept edits
           <span className="block text-xs text-muted-foreground">Writes permissions.defaultMode to the same settings file, so it changes every session at that scope.</span>
         </span>
       </label>
       <label className="flex min-h-11 items-start gap-2.5 text-sm sm:min-h-0">
-        <input type="checkbox" checked={form.escalate} onChange={(e) => set({ escalate: e.target.checked })} className="mt-1 accent-[var(--foreground)]" />
+        <input type="checkbox" checked={form.escalate} onChange={(e) => set({ escalate: e.target.checked })} className={cn("mt-1", RING)} />
         <span>Escalate to manager (recommended)
           <span className="block text-xs text-muted-foreground">{ESCALATE_HINT}</span>
           {form.escalateNew && <span className="block text-xs font-medium text-foreground">{ESCALATE_NEW_HINT}</span>}
@@ -69,7 +71,7 @@ export function PolicySetup({ form, onChange, onPreview, busy, canApply = true }
       </label>
       {form.preset === "autonomous" && (
         <label className="flex min-h-11 items-start gap-2.5 text-sm sm:min-h-0">
-          <input type="checkbox" checked={form.ack} onChange={(e) => set({ ack: e.target.checked })} className="mt-1 accent-[var(--foreground)]" />
+          <input type="checkbox" checked={form.ack} onChange={(e) => set({ ack: e.target.checked })} className={cn("mt-1", RING)} />
           <span>I understand workers can run any shell command without asking. Push, publish and deploy are detected from the command text, so unusual forms may not be caught.</span>
         </label>
       )}

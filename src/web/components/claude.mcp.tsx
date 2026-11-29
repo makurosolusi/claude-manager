@@ -60,7 +60,7 @@ export function McpTab({ project, readOnly }: { project: string | undefined; rea
         {(view) => (
           <>
             {(view.warnings ?? []).map((m) => <p key={m} role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">{m}</p>)}
-            {!view.servers.length ? <Empty>No MCP servers configured.</Empty> : (
+            {!view.servers.length ? <Empty>No MCP servers yet. Add one with <code className="font-mono">claude mcp add</code>.</Empty> : (
               <McpTable
                 servers={view.servers} readOnly={readOnly} pending={w.pending}
                 onToggle={(s, enabled) => void w.run(s.name, async () => { await setMcpServer(project, s.name, enabled, view.etag); })}

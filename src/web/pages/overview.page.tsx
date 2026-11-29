@@ -22,7 +22,7 @@ import { cn } from "@/lib/cn.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cacheHitRate, fmtDelta, fmtInt, fmtPct, fmtProject, fmtUsd, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { DEFAULT_RANGE, type Range } from "@/lib/range.ts";
+import { DEFAULT_RANGE, sinceFor, type Range } from "@/lib/range.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { costByTier } from "@/lib/tier.cost.ts";
 
@@ -72,13 +72,16 @@ export function OverviewPage({ since, range, dataVersion, tiers }: PageProps) {
   const ov = useApi<Overview>("/api/overview", { since, range }, tick);
   const projects = useApi<Page<ProjectRow>>("/api/projects", { since, range, pageSize: TOP_N }, tick);
   const sessions = useApi<Page<SessionRow>>("/api/sessions", { since, range, sort: "cost", dir: "desc", pageSize: TOP_N }, tick);
+  // An empty range only means "no usage at all" once the all-time totals are empty too; probe them just then.
+  const emptyRange = ov.data?.total.requests === 0;
+  const allTime = useApi<Overview>(emptyRange && range !== "all" ? "/api/overview" : null, { since: sinceFor("all"), range: "all" }, tick);
   const stale = ov.stale || projects.stale || sessions.stale;
   const rangeParam = range === DEFAULT_RANGE ? undefined : range;
   const header = <PageHeader icon={NAV_ICON.overview} title="Overview" description={range === "all" ? PERIOD_TEXT.all : `${PERIOD_TEXT[range]} · all projects`} />;
 
   if (ov.error && !ov.data) return <OverviewFailed header={header} message={ov.error.message} onRetry={onRetry} />;
   const d = ov.data;
-  if (d && d.total.requests === 0) return <OverviewEmpty header={header} tick={tick} />;
+  if (d && d.total.requests === 0) return <OverviewEmpty header={header} tick={tick} noUsageAtAll={range === "all" || allTime.data?.total.requests === 0} />;
 
   const deltas = d ? overviewDeltas(d.total, d.prev) : null;
   const delta = (r: DeltaResult | undefined, unit: KpiDelta["unit"]): KpiDelta | undefined => (r ? { ...r, unit, periodLabel: range } : undefined);

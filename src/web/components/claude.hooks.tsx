@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 import { normHooks, removeHook, useClaude, useClaudeWrite, type HooksView } from "@/lib/claude.api.ts";
 
-export const OURS_NOTE = "claude-manager's hooks are managed on the Policy page";
+export const OURS_NOTE = "claude-manager's hooks are managed on the Policy page (Agents → Policy)";
 export const SCOPE_NOTE = "Hooks from plugins and from skill or agent frontmatter are not listed yet.";
 
 /** Hooks table: event, matcher, type, masked summary and source. claude-manager's own hooks link to Policy and have no Remove. Hook-free. */
@@ -51,7 +51,7 @@ export function HooksTab({ project, readOnly }: { project: string | undefined; r
     <div className="flex flex-col gap-3">
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
       <Async state={{ ...state, data: view }} what="hooks" reload={reload}>
-        {(v) => !v.hooks.length ? <Empty>No hooks configured.</Empty> : (
+        {(v) => !v.hooks.length ? <Empty>No hooks yet. Add a "hooks" entry to a settings file and it shows up here.</Empty> : (
           <>
             <HooksTable hooks={v.hooks} readOnly={readOnly} busy={w.pending !== null} onAskRemove={setAsk} />
             {v.hooks.some((h) => h.ours) && <p className="text-xs text-muted-foreground">{OURS_NOTE}.</p>}
