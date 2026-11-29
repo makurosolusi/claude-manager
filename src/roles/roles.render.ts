@@ -1,7 +1,18 @@
 import { TIER_ALIAS } from "../config/config.store.ts";
-import { ROSTER_PLACEHOLDER, type Role } from "./roles.presets.ts";
+import { EDIT_RULE_PLACEHOLDER, ROSTER_PLACEHOLDER, type Role } from "./roles.presets.ts";
 
 export const roleModel = (role: Role) => role.model ?? TIER_ALIAS[role.tier];
+
+const EDIT_TOOLS = ["Edit", "Write"];
+export const NO_EDIT_RULE = "You don't edit files; delegate changes to workers. Use Read/Grep/Bash to check things yourself (git status/log/diff, gh run view, test runs) instead of spawning a worker for a quick look. Don't look for workarounds such as asking a worker to paste code back so you can apply it.";
+export const EDIT_RULE = "You may edit, but prefer delegating; edit only small, obvious fixes yourself.";
+
+/** True when the effective tools include Edit or Write (allowlist, or inherit-all minus the blocked list). */
+export const canEdit = (role: Pick<Role, "tools" | "disallowedTools">): boolean =>
+  EDIT_TOOLS.some((t) => (role.tools ? role.tools.includes(t) : !role.disallowedTools?.includes(t)));
+
+/** The `{{EDIT_RULE}}` sentence for this role's effective tools. */
+export const editRule = (role: Role): string => (canEdit(role) ? EDIT_RULE : NO_EDIT_RULE);
 
 function renderRoster(roles: Role[], self: Role): string {
   return roles
@@ -23,6 +34,6 @@ export function renderRole(role: Role, roster: Role[]): string {
   if (role.disallowedTools) lines.push(`disallowedTools: ${role.disallowedTools.join(", ")}`);
   if (role.color) lines.push(`color: ${role.color}`);
   lines.push("---", "");
-  const prompt = role.prompt.replace(ROSTER_PLACEHOLDER, renderRoster(roster, role));
+  const prompt = role.prompt.replace(ROSTER_PLACEHOLDER, () => renderRoster(roster, role)).replace(EDIT_RULE_PLACEHOLDER, () => editRule(role));
   return `${lines.join("\n")}${prompt}\n`;
 }

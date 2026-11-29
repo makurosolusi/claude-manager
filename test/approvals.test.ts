@@ -33,8 +33,8 @@ function setup(timeoutMin = 60) {
 }
 
 const snap = (until: string | undefined): PolicySnapshot => ({
-  version: 1, matrix: {}, testCommands: [], ownerOnly: [], owned: {}, escalate: false,
-  ...(until ? { sleep: { since: NOW.toISOString(), until, projectDir: "/proj", maxContinues: 5, mainRow: {} as never } } : {}),
+  version: 2, compiledBy: "test", configSha: "test", matrix: {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
+  ...(until ? { sleep: { since: NOW.toISOString(), until, projectDir: "/proj", maxContinues: 5 } } : {}),
 });
 
 describe("create and answer", () => {

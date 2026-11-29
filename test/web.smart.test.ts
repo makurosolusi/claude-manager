@@ -11,12 +11,11 @@ import { BudgetLimits } from "../src/web/components/budget.limits.tsx";
 import { RoutingSettings } from "../src/web/components/budget.routing.tsx";
 import { ManagerModelPicker } from "../src/web/components/manager.model.picker.tsx";
 import { ManagersView } from "../src/web/components/managers.view.tsx";
-import { TriageSettings } from "../src/web/components/triage.settings.tsx";
 import { UsageChips } from "../src/web/components/usage.chips.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { clampTriageCap, limitsPatch, offModels, parseLimit, rateChip, triageGate, triageTodayText, type BudgetCtl } from "../src/web/lib/budget.model.ts";
+import { limitsPatch, offModels, parseLimit, rateChip, type BudgetCtl } from "../src/web/lib/budget.model.ts";
 import { applyEvent, emptyChat } from "../src/web/lib/managers.model.ts";
-import { addBudgetOverride, AUTO_PATCH, failureOf, saveSmart, setManagerModel } from "../src/web/lib/smart.client.ts";
+import { addBudgetOverride, failureOf, saveSmart, setManagerModel } from "../src/web/lib/smart.client.ts";
 import { BudgetSettings } from "../src/web/pages/budget.page.tsx";
 
 // test-only fixtures
@@ -136,9 +135,9 @@ describe("budget requests", () => {
 describe("budget page", () => {
   const view = (smart: SmartSettings = smartDefaults()) => ({ state: state("ok"), settings: smart.budget, override: smart.budgetOverride, smart, etag: "e", warnings: [] });
   const page = (readOnly = false, smart?: SmartSettings) =>
-    html(createElement(BudgetSettings, { view: view(smart), managers: [rec()], stats: { decisions: 12, agreement: 0.8, available: true }, readOnly, busy: false, save: async () => true }));
+    html(createElement(BudgetSettings, { view: view(smart), managers: [rec()], readOnly, busy: false, save: async () => true }));
 
-  test("shows the limits form, routing, plan guard and triage", () => {
+  test("shows the limits form, routing and plan guard, and no triage", () => {
     const out = page();
     expect(out).toContain("Daily limit (USD)");
     expect(out).toContain("Weekly limit (USD)");
@@ -147,7 +146,7 @@ describe("budget page", () => {
     expect(out).toContain("code/web");
     expect(out).toContain("Routing mode");
     expect(out).toContain("Keeps plan mode on the manager&#x27;s model (stops a hidden Sonnet switch)");
-    expect(out).toContain("Triage mode");
+    expect(out).not.toContain("Triage");
     expect(out).toContain("Today $4.20 of $20.00");
   });
 
@@ -176,46 +175,6 @@ describe("budget page", () => {
     const s = smartDefaults();
     s.budget.perManager = { ghost: { dailyUsd: 2 } };
     expect(html(createElement(BudgetLimits, { budget: s.budget, managers: [], readOnly: false, busy: false, onSave: async () => true }))).toContain("ghost");
-  });
-});
-
-describe("triage settings", () => {
-  const triage = (stats: Parameters<typeof triageGate>[0], mode: "off" | "shadow" | "auto" = "shadow") =>
-    html(createElement(TriageSettings, { mode, dailyCap: 200, stats, readOnly: false, busy: false, onSave: async () => true }));
-
-  test("shows today's calls and cost from the host, and nothing for them while it is down", () => {
-    expect(triage({ decisions: 12, agreement: 0.8, available: true, today: { calls: 7, spentUsd: 0.034 } })).toContain("7 calls today · $0.03");
-    expect(triage({ decisions: 0, agreement: 0, available: false })).not.toContain("calls today");
-    expect(triageTodayText(undefined)).toBeNull();
-  });
-
-  test("the daily cap field shows the saved cap with its range; typed values are rounded and clamped", () => {
-    const out = triage(undefined);
-    expect(out).toContain("Daily cap (calls)");
-    expect(out).toMatch(/type="number"[^>]*min="1"[^>]*max="2000"[^>]*value="200"/);
-    expect(out).toContain("Save cap");
-    expect([clampTriageCap("50"), clampTriageCap("0"), clampTriageCap("-3"), clampTriageCap("99999"), clampTriageCap("12.6")]).toEqual([50, 1, 1, 2000, 13]);
-    expect([clampTriageCap(""), clampTriageCap("abc")]).toEqual([null, null]);
-    expect(html(createElement(TriageSettings, { mode: "shadow", dailyCap: 5, stats: undefined, readOnly: true, busy: false, onSave: async () => true }))).not.toContain("Save cap");
-  });
-
-  test("auto is disabled below 50 decisions or 95% agreement and says why", () => {
-    const out = triage({ decisions: 12, agreement: 0.8, available: true });
-    expect(out).toContain("12 decisions · 80% agreement — needs 50 and 95%");
-    expect(out).toMatch(/<option value="auto" disabled/);
-    expect(triage({ decisions: 60, agreement: 0.9, available: true })).toMatch(/<option value="auto" disabled/);
-  });
-
-  test("auto is offered once both thresholds are met; the host being down keeps it off", () => {
-    expect(triage({ decisions: 50, agreement: 0.95, available: true })).not.toMatch(/<option value="auto" disabled/);
-    expect(triage({ decisions: 0, agreement: 0, available: false })).toMatch(/<option value="auto" disabled/);
-    expect(triageGate({ decisions: 0, agreement: 0, available: false }).text).toContain("unavailable");
-    expect(triage(undefined)).toMatch(/<option value="auto" disabled/);
-  });
-
-  test("a triage that is already auto stays selectable, and enabling it always carries confirm", () => {
-    expect(triage({ decisions: 0, agreement: 0, available: false }, "auto")).not.toMatch(/<option value="auto" disabled/);
-    expect(AUTO_PATCH).toEqual({ triage: { mode: "auto" }, confirm: true });
   });
 });
 
@@ -286,27 +245,17 @@ describe("usage chips", () => {
   });
 });
 
-describe("approval triage line", () => {
+describe("approval card", () => {
   const approval = (over: Partial<Approval> = {}): Approval => ({
     id: "a1", managerId: "m1", requestId: "p1", tool: "Bash", kind: "tool", input: { command: "git status" },
     createdAt: "2026-11-29T10:01:00Z", expiresAt: null, status: "pending", ...over,
   });
   const card = (a: Approval, readOnly = false) => html(createElement(ApprovalCard, { approval: a, deviceNames: {}, readOnly }));
 
-  test("allow reads 'Triage: looks safe', ask shows the reason; both are text, not buttons", () => {
-    const safe = card(approval({ triage: { verdict: "allow", reason: "read-only", at: "t" } }));
-    expect(safe).toContain("Triage: looks safe");
-    expect(safe.match(/<button/g)).toHaveLength(2); // Allow and Deny only
-    const ask = card(approval({ triage: { verdict: "ask", reason: "writes outside the project", at: "t" } }));
-    expect(ask).toContain("Triage: ask (writes outside the project)");
-    expect(ask).toContain("text-muted-foreground");
-    expect(ask.match(/<button/g)).toHaveLength(2);
-  });
-
-  test("no triage, no line; read-only still shows the verdict", () => {
-    expect(card(approval())).not.toContain("Triage");
-    const ro = card(approval({ triage: { verdict: "allow", reason: "r", at: "t" } }), true);
-    expect(ro).toContain("Triage: looks safe");
-    expect(ro).not.toContain("<button");
+  test("a pending tool approval shows Allow and Deny and no triage line, even for a stored legacy triage field", () => {
+    const out = card(approval({ ...({ triage: { verdict: "allow", reason: "read-only", at: "t" } } as object) }));
+    expect(out).not.toContain("Triage");
+    expect(out.match(/<button/g)).toHaveLength(2);
+    expect(card(approval(), true)).not.toContain("<button");
   });
 });

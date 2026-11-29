@@ -2,7 +2,8 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
-import { ensureHost, markStoppedByOwner } from "../host/host.ensure.ts";
+import { ensureHost, HOST_STOP_WAIT_MS, markStoppedByOwner, waitHostExit } from "../host/host.ensure.ts";
+import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostLog } from "../host/host.state.ts";
 import type { Command } from "./command.types.ts";
 
@@ -12,20 +13,6 @@ const USAGE = `Usage: claude-manager host <subcommand>
   host stop [--json]     Suspend every manager and stop the host
   host status [--json]   pid, uptime and manager count, or "host not running"
   host serve             Run the host in the foreground (what start runs detached)`;
-
-/** How long `stop` waits for the host process to exit: the socket closes first, children then get ≤ 10 s each (PLAN/10 §4.1). */
-export const HOST_STOP_WAIT_MS = 25_000;
-const POLL_MS = 100;
-
-/** True while `pid` is a live process (EPERM means it exists but is not ours). */
-export function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
 
 /** Liveness probe and wait limit of `stop`; tests replace them (an in-process host shares the test's pid). */
 export const stopWait = { isAlive: pidAlive, timeoutMs: HOST_STOP_WAIT_MS };
@@ -54,13 +41,7 @@ async function stop(json: boolean): Promise<number> {
   const live = await pingHost();
   if (!live) return out(json, { stopped: false, running: false }, "host not running"), 0;
   await hostCall({ verb: "shutdown", args: {} });
-  const deadline = Date.now() + stopWait.timeoutMs;
-  while (stopWait.isAlive(live.pid)) {
-    if (Date.now() > deadline) {
-      throw new CliError(`host pid ${live.pid} is still stopping after ${stopWait.timeoutMs / 1000} s; managers may still be suspending. Check \`claude-manager host status\`, or run \`kill ${live.pid}\` if it is stuck.`, 1, "conflict");
-    }
-    await Bun.sleep(POLL_MS);
-  }
+  await waitHostExit(live.pid, stopWait.isAlive, stopWait.timeoutMs);
   out(json, { stopped: true, pid: live.pid }, `host stopped (pid ${live.pid}); managers suspended`);
   return 0;
 }

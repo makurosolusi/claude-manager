@@ -27,7 +27,7 @@ const runningWorker = (t: TermLive) => t.workers.cached().some((w) => w.status =
 /** The registry layer that reads terminal children's ledgers and files their approvals. */
 export abstract class TerminalLedger extends RegistryCore {
   /**
-   * Files one PermissionRequest of a terminal child as an approval (sleep mode, or the worker rule of chat mode, answers
+   * Files one PermissionRequest of a terminal child as an approval (sleep mode, or the worker rule, answers
    * it at once) and broadcasts it.
    * `wait` settles with the hook's decision once anyone (or `resolveTerminal`) answers. 404 unknown manager.
    */
@@ -39,15 +39,11 @@ export abstract class TerminalLedger extends RegistryCore {
       ...(req.agentId ? { agentId: req.agentId } : {}),
     }, now);
     const snapshot = this.d.loadSnapshot();
-    // Same worker rule as chat mode (manager.permission.ts): deny only what the manager can grant, else file it.
-    const agentType = req.agentId ? this.terms.get(managerId)?.workers.cached().find((w) => w.agentId === req.agentId)?.type : undefined;
-    const worker = req.agentId
-      ? workerDecision({ managerId, cwd: rec.cwd, tool: req.toolName, input: req.input, agentId: req.agentId, snapshot, now, log: this.log, ...(agentType ? { agentType } : {}) })
-      : null;
+    // Same worker rule as chat mode (manager.permission.ts): every worker prompt is denied at once, no approval event.
+    const worker = req.agentId ? workerDecision(req.toolName) : null;
     const away = worker ?? awayDecision(a, snapshot, rec.cwd, now);
     if (away) this.d.approvals.resolve(a.id, away, now);
     else this.d.onEvent({ type: "approval", managerId, approval: a });
-    if (!away) this.d.approvals.onPending(a, rec.cwd);
     const wait = this.settled(rec, a).then(toCliResult);
     this.termRefresh(rec);
     return { approval: a, wait };

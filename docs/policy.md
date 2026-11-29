@@ -4,102 +4,86 @@
 claude-manager policy show                        # status, hook state and the per-role matrix
 claude-manager policy apply balanced --dry-run    # preview the diff; drop --dry-run to apply
 claude-manager policy apply balanced --scope project  # write .claude/settings.local.json instead
-claude-manager policy apply balanced --dev-hook    # development only: allow a hook that runs from a source checkout
+claude-manager policy apply balanced --dev-hook   # development only: allow a hook that runs from a source checkout
 claude-manager policy set coder shell allow       # override one cell (allow, ask, deny or default)
-claude-manager policy escalate off                # worker asks prompt you again; `on` sends them to the manager
-claude-manager policy audit --since 7d            # recent hook decisions
+claude-manager policy set-flag workers-ask-manager on|off   # see "Hierarchy"
+claude-manager policy set-flag main-uses-agent-row on|off   # see "Your own session"
+claude-manager policy audit --since 7d            # recent hook decisions (also --role, --decision, --limit)
 claude-manager policy disable                     # revert the settings; `enable` turns it back on
 ```
 
-Presets are `strict`, `balanced` (recommended) and `autonomous`. Each decides, per role, what workers may do without asking across nine capabilities: read, edit, test, shell, web, agents, git, push and mcp. Owner floors apply in every preset: push, publish, deploy and recursive delete need your approval (detected from the command text, a heuristic, so unusual forms may not be caught), `push` is `ask` in every preset (only you can set it to `allow`, see below), and `.env*`, keys and credentials are always denied. With escalate on, workers hand these to the manager, and only the manager's session asks you. `apply` accepts `--yes` to skip the confirmation and `--accept-edits` to also start sessions in Accept edits mode; without that flag `defaultMode` is left alone. The hook (`claude-manager hook pre-tool-use`) fails open: if it fails, Claude Code's normal prompts apply. Your own existing rules are kept. With escalate on (the default for new setups; `apply --no-escalate` starts it off), a worker's action (any subagent, including built-in agents such as general-purpose, Explore and Plan) is sent back to the manager instead of prompting you whenever its cell is Ask or Default. The worker gets a deny that tells it to stop and report. Read stays Default, so in-project reads follow Claude Code, and tools the policy does not model are unaffected. Allow and Deny cells and the secret floors do not change. A policy applied before escalate existed has it unset: re-applying a preset (CLI or dashboard) turns it on, and `--no-escalate` or the unticked dashboard box keeps it off; after that, re-applying keeps your choice. `policy audit` also takes `--role`, `--decision` and `--limit`. Escalated actions are recorded as deny with a rule starting `escalated:`, so `--decision ask` does not list them.
+`apply` takes `--yes` to skip the confirmation and `--accept-edits` to also start sessions in Accept edits mode. The hook (`claude-manager hook pre-tool-use`) fails open: if it fails, Claude Code's normal prompts apply. Your own settings rules are kept.
 
-The Policy page also suggests up to 5 cells that blocked work most in the last 7 days, each with the smallest safe step (deny to ask, ask to allow), with **Apply** (diff preview) or **File request**.
+## The matrix
 
-Request cards offer **Allow for 24 hours** (with **Revoke now**). Requests from one manager within 2 minutes are grouped with Approve all / Deny all, and you get one notification per burst. `policy show` lists temporary cells with their expiry.
+The matrix is the only source of truth. Each row (a role, plus `main` for your own session and `unknown` for built-in and external agents) has one cell per capability, and each cell is Allow, Ask, Block (stored as `deny`) or Default (Claude Code decides). There are 12 capabilities:
 
-Words like "push" inside a `git commit -m` message do not count as owner-only, while a real `&& git push` or `$(…)` is still caught. Writes to the session's own Claude Code scratchpad are allowed (the secret floor still applies). Workers can never stop or message other agents (`worker:agent-control`), and a manager cannot stop a worker mid-git (`worker:unsafe-stop`). Workers cannot launch a new `claude` session.
+| Capability | Covers |
+|---|---|
+| read, edit, test, shell, web | files, edits, test commands, other shell commands, web fetch and search |
+| agents, mcp | launching subagents, MCP tools |
+| git, push | local git; `git push`, publish, deploy and release |
+| secrets | `.env*`, keys and credentials |
+| control | stopping Claude or claude-manager, host and policy files, Claude Code's own config |
+| delete | `rm -r` and other recursive deletes |
 
-Grep and Glob patterns that target secret files are refused for workers. The `Monitor` tool, plus `PowerShell` where present, goes through the same shell floors as Bash.
+Presets are `strict`, `balanced` (recommended) and `autonomous`; they fill the cells per role. Every preset asks for push, control and delete and blocks secrets. Only you can set push, secrets, control or delete to Allow. The manager has Bash: Shell is Allow in Balanced and Autonomous, Ask in Strict.
 
-## Push Allow
+Rules the hook applies, in order:
 
-In the Policy matrix, Push offers **Allow**, behind a confirm (`policy set <role> push allow` on the CLI). That agent may then push, publish, deploy and release on its own, for simple readable commands only; unclear commands still ask. Deleting folders (`rm -r`), secrets and claude-manager's own controls stay protected. Agents can't request it, triage never auto-allows it, and suggestions never propose it.
+- **A Block is never lifted.** No bypass, order, grant or overlay overrides a Block you set.
+- **Bypass** turns Ask into Allow for main and manager sessions only.
+- **Push Allow** alone is enough for `git push`; nothing else has to be set.
+- **The session scratchpad** is auto-allowed for read and edit.
+- **The strictest capability wins** when one command touches several.
+- No `ask` rules are written to Claude Code settings, so the hook is the only gate. `rm -r` goes through the Delete column.
 
-While any row has Push = Allow, claude-manager stops writing its push-family `permissions.ask` settings rules, because Claude Code's ask rules prompt even when a hook allows ([permissions docs](https://code.claude.com/docs/en/permissions)). Other agents then rely on the policy hook alone for push, and `doctor` warns about this. Rules you wrote yourself are never removed and still prompt.
+## Hierarchy: worker, manager, owner
 
-## Stopping Claude from a shell
+A worker's Ask becomes a deny that tells it to stop and report to its manager. This holds in bypass and while you sleep. Worker permission prompts never reach you, through either the `PermissionRequest --workers-only` hook or the host. Built-in agents (general-purpose, Explore, Plan) are workers too.
 
-Stopping Claude, claude-manager, node or bun processes from an agent shell is host control: workers are denied and managers are asked. This covers `pkill`, `killall` and `pgrep` patterns (`-f`, `-m`, regex), a kill hidden behind `xargs`, `nice`, `sudo`, `exec -a`, `env -S`/`-P`, a pipe into a shell and similar, `kill` of the host, manager or dashboard pids or of any claude process, `kill -1` and `kill 0`. `claude purge` is host control too, including with global flags. `pkill -f "bun run dev"` and similar pattern kills hit the shell floor: a manager is asked, a worker is denied. `pkill`/`killall` accept only name matching and signal flags; any other selector (parent pid, user, group, session, terminal, inverted match, pid file) counts as host control. Splitting the word with quotes or a backslash (`ki''ll`) is still caught.
+- **Manager grants.** A manager grants inside the delegation scope with `grant_worker` (a reason and a risk check are required). The default scope is read, edit, test, shell, web, agents, git and mcp; push, secrets, control and delete are left out until you add them. Default length 2 h, at most 12 h unless you raise it, 24 h hard cap. A manager can never grant to itself.
+- **Your own Allow.** The 24 h Allow you give on a worker row applies to that worker.
+- **Identity.** At start (SubagentStart, SessionStart) every agent gets a block saying who it is, its project, its manager and where it reports.
+- **Flag `workers-ask-manager`** (default on). Off sends a worker's Ask to you as in 1.x.
+- **Your own session.** `main` is your session's row. Started as a role (`claude --agent manager`), it uses that role's row instead; `main-uses-agent-row off` keeps it on `main`.
 
-`curl` and `wget` forms that reach the dashboard API (`--resolve`, `-H @file`, `-K`, URL globs, odd loopback spellings) count as host control too.
+## Manager decisions
 
-An agent may stop its own processes: `kill <pid>` is allowed for a plain process (a dev server or test runner it launched, a `sleep`) and for its own dashboard, so agents can clean up after themselves. Claude and claude-manager processes stay protected: the session's MCP server, hooks, the host, managers, dashboards that aren't the agent's own, and nested `claude`. So do pids that aren't running. Plain processes such as a database aren't protected by this floor; that is unchanged. `pkill`/`killall` patterns are never exempt. Ownership is read from one bounded `ps` lookup; if it fails or times out, the kill is treated as host control.
+Managers record every call on a worker's permission need: granted, declined, did it myself, or passed to you. `decisions.jsonl` is append-only. `record_decision` and `grant_worker` need a reason and a risk check (reversible, outside the project, touches secrets, risk level). Workers can't write decisions, and forged entries are blocked.
 
-Limits: `claude --model x purge` (a flag with a value before the subcommand) isn't caught, and indirect kills through script files aren't detected. Proxies, `.curlrc` and DNS names that resolve to loopback aren't detected by the shell floor. Extracting an archive in place without naming `.claude` isn't detected either.
+```bash
+claude-manager decisions list [--project] [--decision granted] [--limit 20]
+claude-manager decisions add --worker coder --decision declined --reason "..." --risk low \
+  --reversible yes --outside-project no --secrets no
+```
 
-## Owner orders
+The Policy page shows the same history in the **Manager decisions** card.
 
-When you type an explicit command in a session, such as "push to origin" or "push dan buat release", claude-manager records an order for that session for 60 minutes. That session's workers may then run the matching owner-only actions without asking: push, tags, release, publish and deploy (and `gh pr merge`).
+## Overlays and orders
 
-- **What counts.** Only short, plain imperatives you typed. Questions, conditions ("push after CI passes", "if CI is green, push"), negations ("don't push"), pasted logs, code blocks and quotes never count, and neither do long text, slash commands, or turns the host or Claude Code delivered. The detector is conservative on purpose, so a vague or compound request is simply not an order.
-- **How an order is trusted.** Claude Code also runs the `UserPromptSubmit` hook for background subagent reports, messages from other sessions and scheduled prompts, and the hook input doesn't say which one it is. So claude-manager verifies each order before honouring it:
-  - Host orders (from the dashboard or a paired phone) are trusted: the host records the order directly and audits it with the device id.
-  - Terminal orders are honoured only when the transcript shows that exact prompt, by prompt id, as a human-typed turn. Turns from reports, other sessions or schedules are rejected.
-  - Anything else, or a case that can't be verified, asks.
-- **Scope.** One order per session, replaced by the next one. It lifts only the families you named ("push" does not cover release or tags), and only these command shapes; anything else asks.
-  - Push: only plain flags (`-u`, `--tags`, `--follow-tags`, `--atomic`, quiet/verbose, `--dry-run`, push options); anything else asks. Never force, mirror, delete or prune pushes, and never URL remotes.
-  - Remote pinning: the remote you named must match, and its push URL must not have changed since the order, including rewrites in the repo, global or XDG git config and the files they `include`/`includeIf` (every one, conditions not checked). An include that can't be read, loops or nests deeper than 5 makes it ask.
-  - Tags: pushing a tag, by name or `--tags`, needs a tags order.
-  - Release: `gh release create`, `upload` or `edit` only.
-  - Merge: `gh pr merge` without `--admin`.
-  - Deploy: `vercel` or `vercel deploy`.
-  - Publish: `npm`, `bun` or `cargo publish`.
-- **Revoking.** Saying "don't push" or "jangan push dulu" revokes that order. So does `claude-manager orders clear`. `claude-manager orders` lists active orders, and the Policy page shows them too.
-- **Scheduling.** Agents can't schedule prompts (`CronCreate`, `ScheduleWakeup`, `RemoteTrigger`): workers are denied. A scheduled prompt that reads as an order always asks.
-- **Privacy.** The prompt text is never stored, only a hash so the transcript check and audit line can match it. Every order is audited (`order:<actions>`).
-- **Never lifted.** `rm -r`, secrets, host control, a push Deny you set, and unclear or compound commands.
-- **Settings rules.** Claude Code prompts on an `ask` rule even when a hook allows, so claude-manager's push and release `ask` rules leave settings only while a verified or host order is active. The change is machine-wide, because it is in user settings. The host restores them within a minute of the order ending, or on your next prompt when the host isn't running. Rules you wrote yourself stay.
-- **Limits.** Deploy and publish targets come from project files a worker can edit, such as `.vercel/project.json`, `.npmrc` and `publishConfig`. An order covers the action, not the target.
+An overlay is a time-limited Allow on one row and capability. Manager grants, your temporary Allows (**Allow for 24 hours**, with **Revoke now**) and sleep night cells are all overlays; `policy show` lists them with their expiry. An overlay never lifts a Block.
 
-The orders are written by a `UserPromptSubmit` hook (see [install.md](install.md)). It runs async, so it never slows your prompt.
-
-## Manager authority
-
-Managers, not you, decide their workers' permissions inside a delegation scope you set once. It is on by default and widens what managers may do on existing installs; narrow it in the Authority panel on the Policy page.
-
-- **Scope.** The default covers read, edit, test, shell, web, mcp, git (not push) and agents. Shell, mcp and web are marked high risk.
-- **Grants.** A blocked worker is told to report to its manager, who calls the `grant_worker` tool (2 h by default, 12 h max, 24 h hard cap, at most 20 active and 30 per hour, and at most 4 capabilities per grant) or grants before launching. The hook ignores a grant longer than the current max. A shell grant covers simple commands only: compound commands (`;`, `|`, `>`, `$`, ...) are never granted. `grant_worker` is refused while the policy is off, and grants never open `~/.claude-manager`, secrets, host control, paths outside the project, or `.git`/`.claude` protected files. Lowering the max grant time cuts longer live grants at once.
-- **Worker prompts.** A worker's permission prompt is answered "ask your manager" only when a grant could clear it; otherwise it reaches you as before (see Limits). Worker questions and plan exits (AskUserQuestion / ExitPlanMode) always go to the manager.
-- **What stays with you.** A `request_policy_change` inside the scope is redirected to `grant_worker`. Only permanent baseline changes (`permanent: true`) and caps outside the scope reach you.
-- **Bypass.** When you run with bypass permissions, managers also decide owner-only actions (push, publish, deploy, release, `rm -r`) for simple, readable commands. Secrets and host/policy control always stay protected: no worker edits or reads claude-manager's own files (the transcript vault, audit, grants and config), even with a grant. A shell command that touches `~/.claude-manager` counts as host control, and so does one that mentions the `.claude-manager` name, even a search such as `grep -rn ".claude-manager" src`. Host control also covers resuming a session or relaunching `claude` with looser permissions (`--resume`, `--continue`, `--dangerously-skip-permissions`, `--permission-mode`, `--mcp-config`, `--plugin-dir`, `--settings`), launching Claude Code through `pnpm dlx`, `yarn dlx` or `npm exec`, and a leading `CLAUDE_CONFIG_DIR=` assignment. Workers are denied and managers are asked. Claude Code's own config is host control too: a shell command naming `.claude/settings.json`, `.claude/settings.local.json`, `managed-settings`, `.claude.json` or `.mcp.json` (even to read it, since it can hold secrets), `claude plugin` or `claude mcp` with a changing subcommand (`list`, `get` and `validate` stay allowed), and `/api/session` or `x-cm-token` (the dashboard token). Paths are normalised (`//`, `/./`, `..`) before this check. Touching a `.claude` folder itself (copy, move, link, delete, extract), `claude config set|add|remove`, and a WebFetch or MCP fetch (or a `Monitor` WebSocket `ws.url`) to the local dashboard's `/api` are host control too, while plain reads (`ls`, `cat`, `grep`, `git add/status/diff`) stay normal. The Edit and Write tools also treat `.mcp.json` as protected. Workers are denied, managers are asked, and no grant lifts it. A repo folder named `claude-manager` (no leading dot) is not affected. In bypass, edits outside the project (or in `.git`, `.claude`) are asked, never silently allowed; reads keep Claude Code's normal behaviour.
-- **Authority panel.** Shows the scope editor, active grants with Revoke and Revoke all, and today's counts. The grant rate-limit window resets when the host restarts.
-- Workers, including a `manager`-type subagent, can never call the manager's claude-manager MCP tools.
-
-## Limits
-
-Workers can still reach you through Claude Code's own prompts when:
-
-- the hook is not running (policy off, or the hook failed, since it fails open);
-- a tool is not modelled by the policy;
-- the request is for protected paths or outside the project, which a grant cannot clear;
-- one of your own `ask` rules in settings matches, because Claude Code still prompts after a hook allow;
-- Claude Code's built-in protections apply, such as protected paths and some MCP tools that require interaction.
+**Owner orders.** When you type an explicit command such as "push to origin", push and control are lifted for 60 minutes for that main or manager session only. Its workers still go through their manager. Questions, conditions, negations, pasted logs and quotes never count. A terminal order is honoured only when the transcript shows a human typed that exact prompt; host orders (dashboard, paired phone) are trusted and audited. The prompt text is never stored. "Don't push" or `claude-manager orders clear` revokes; `claude-manager orders` lists them.
 
 ## Sleep mode
 
-While you sleep, the manager keeps working without waiting on you. It decides what it can, queues what only you may do (push, publish, deploy, recursive delete; a row whose Push is Allow is not queued for push), and writes a private report you read in the morning.
+While you sleep, the manager keeps working and queues what only you may do; you read a private report in the morning.
 
 ```bash
-claude-manager sleep on --until 07:00 --yes   # one project (default: the current git root); --max-continues N sets extra turns (default 10)
-claude-manager sleep status                   # state, counts and sessions
-claude-manager sleep report [--last]          # the night report
-claude-manager sleep off                      # wake up and restore settings.json
+claude-manager sleep on --until 07:00 --yes   # managers the host starts; --max-continues N sets extra turns (default 10)
+claude-manager sleep on --all --yes           # every Claude Code session on this machine
+claude-manager sleep status
+claude-manager sleep report [--last]
+claude-manager sleep off
 ```
 
-Requirements: the policy on, escalate on, a user-scope policy and Claude Code 2.1.319 or later. Any preset works, including Autonomous; sleep never changes the preset. When one of the other requirements is missing, the Policy page offers **Fix and start sleep mode**, and the CLI equivalent is `claude-manager sleep on --fix`. Either one turns the policy and escalation on and moves the policy from project to user scope (your rows and cells are kept) for the night, lists each change first, and wake undoes exactly those changes. `until` must be 10 minutes to 24 hours ahead. The dashboard has the same switch on the Policy page and ends sleep at the wake time; without a dashboard, run `sleep off`.
+Scope defaults to managers only; nothing is written to `~/.claude/settings.json`. `--all` writes `permissions.denyInsteadOfPrompting` there and wake restores it byte for byte. Continuations stop when the budget is paused. `install` and `update` refuse while asleep. The Policy page has a sleep card with wake chips and the morning report. Requirements: the policy on, a user-scope policy and Claude Code 2.1.319 or later.
 
-While sleep is on, `permissions.denyInsteadOfPrompting` is set in `~/.claude/settings.json`, so every Claude Code session on the machine gets a denial instead of a permission prompt, not only the sleep project. A Stop hook keeps the manager working for up to N extra turns per session, and its messages are stored in `~/.claude-manager/sleep/` (last 5 nights, never in the database or audit log).
+## Host control and shell checks
 
-Limits. The manager only delegates, so how much work is done overnight depends on what the workers' permissions allow. Prompts that can still hang a session: workspace trust for a folder not trusted before, MCP re-authentication, usage-limit waits, and the machine going to sleep.
+Worker access to host control is denied and managers are asked, unless you ordered it. This covers stopping Claude, claude-manager, node or bun processes (`pkill`, `killall`, `kill` of a protected pid), `claude purge`, relaunching `claude` with looser permissions, dashboard API calls through `curl`, `wget` or fetch tools, and anything naming `~/.claude-manager` or Claude Code's config files. Agents may `kill` their own plain processes. Workers can never stop or message other agents.
 
-Sleep never loosens a main-session rule you set yourself. Your deny and ask overrides on main stay, and running tests is not loosened either. The manager may edit and commit in the project. An edited build script, test or git hook could still run commands indirectly, so review the night's commits when you wake. A worker started as its own `claude` process inside the project counts as a main session. Only the 5 most recent sleeps' reports are kept.
+## Known limits
+
+The checks read command text, so they are heuristics. Not detected: `find -delete` and similar deletes outside `rm`, aliasing (a `cm` alias for claude-manager), a host held in a variable, kills through script files, `claude --model x purge`, curl proxies and DNS names that resolve to loopback, and extracting an archive in place without naming `.claude`. Workers can still reach you through Claude Code's own prompts when the hook isn't running, a tool isn't modelled, or your own `ask` rules match. Deploy and publish targets come from project files a worker can edit; an order covers the action, not the target.

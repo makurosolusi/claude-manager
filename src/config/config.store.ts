@@ -7,6 +7,7 @@ import { sanitizeHidden } from "../projects/projects.hidden.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
 import { writeJson } from "../storage/json.file.ts";
 import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
+import { pickRoleOverrides, type RoleOverrides } from "./config.roles.ts";
 
 export { DEFAULT_TIER_MODELS, isTier, TIER_ALIAS, TIER_ENV, TIERS, type Tier } from "./config.tiers.ts";
 
@@ -22,6 +23,8 @@ export interface Config extends Partial<ManagersSettings> {
   /** Per-role override: a tier name or a model alias/ID pinned to that role. */
   roleModels: Record<string, string>;
   customRoles: Record<string, CustomRole>;
+  /** Owner edits of role defaults (see config.roles.ts); omitted when empty. */
+  roleOverrides?: RoleOverrides;
   disabledRoles: string[];
   /** Keep user prompt text in the local DB (false = metadata only). */
   storePromptText: boolean;
@@ -48,6 +51,7 @@ function withDefaults(saved: Partial<Config>): Config {
     tiers: { ...DEFAULT_TIER_MODELS, ...saved.tiers },
     roleModels: saved.roleModels ?? {},
     customRoles: saved.customRoles ?? {},
+    ...pickRoleOverrides(saved.roleOverrides),
     disabledRoles: saved.disabledRoles ?? [],
     storePromptText: saved.storePromptText ?? true,
     dashboardPort: saved.dashboardPort,
@@ -61,11 +65,13 @@ function withDefaults(saved: Partial<Config>): Config {
 
 /** Parses config.json text; a broken file is the server's own state, so it is reason "server" (HTTP 500), not "invalid" (400). */
 export function parseConfig(text: string, path: string): Config {
+  let saved: Partial<Config>;
   try {
-    return withDefaults(JSON.parse(text) as Partial<Config>);
+    saved = JSON.parse(text) as Partial<Config>;
   } catch (err) {
     throw new CliError(`config.json is not valid JSON: ${(err as Error).message} (${path})`, 1, "server");
   }
+  return withDefaults(saved); // field validators (e.g. roleOverrides) throw their own "server" CliError
 }
 
 export async function loadConfig(): Promise<Config> {

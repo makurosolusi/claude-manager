@@ -4,6 +4,7 @@ import type { SystemView, TrashView, UsageView } from "../../server/machine.type
 import { Async } from "@/components/claude.ui.tsx";
 import { CleanupDialog } from "@/components/machine.cleanup.dialog.tsx";
 import { ProcessesPanel } from "@/components/machine.processes.tsx";
+import { ServiceCard } from "@/components/service.card.tsx";
 import { SystemPanel } from "@/components/machine.system.tsx";
 import { TrashPanel, trashConfirm } from "@/components/machine.trash.tsx";
 import { UsagePanel } from "@/components/machine.usage.tsx";
@@ -52,6 +53,7 @@ export function MachinePage() {
       <PageHeader title="Machine" icon={HardDrive} description={SUBTITLE} />
       {readOnly && <p className="text-xs text-muted-foreground">Read-only dashboard: nothing here can be changed.</p>}
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
+      <ServiceCard readOnly={readOnly} />
       <Async state={sys} what="system load" reload={bumpSys}>{(s) => <SystemPanel sys={s} />}</Async>
       <Async state={procs} what="processes" reload={bumpSys}>
         {(p) => <ProcessesPanel procs={p.procs ?? []} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], `Stop ${r.label}?`, stopText(r))} onStopAll={(rows) => stop(rows, "Stop all leftovers?", stopAllText(rows))} />}

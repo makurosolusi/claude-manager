@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { termSettings } from "../install/term.hooks.ts";
+import { sleepSpawnSettings, withSleepSettings } from "./host.sleep.ts";
 import { BY_TERMINAL } from "./approvals.ts";
 import { emit, type Exit } from "./chat.lines.ts";
 import { Ring } from "./chat.ring.ts";
@@ -72,7 +73,8 @@ export abstract class TerminalChildren extends TerminalLedger {
   protected spawnTerminal(rec: ManagerRecord, mode: "new" | "resume", mod: ModLaunch | null): TermLive {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
-    const settings = termSettings(process.execPath, rec.agent, { permissionRelay: true, approvalTimeoutMin: this.d.settings.approvalTimeoutMin });
+    const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
+    const settings = withSleepSettings(termSettings(process.execPath, rec.agent, { permissionRelay: true, approvalTimeoutMin: this.d.settings.approvalTimeoutMin }), sleep);
     // No --max-budget-usd here (print mode only): the mod's prompt.submit drop gates a terminal child.
     const argv = ptyArgv({ id: rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir });
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`

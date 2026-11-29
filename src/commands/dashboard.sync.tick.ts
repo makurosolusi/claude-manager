@@ -10,7 +10,6 @@ import { SYNC_INTERVAL_MS } from "../server/dashboard.api.ts";
 import type { SyncMeta } from "../server/dashboard.types.ts";
 import { budgetTick } from "./dashboard.budget.tick.ts";
 import { managersTick } from "./dashboard.managers.tick.ts";
-import { finalizeTemporaryTick } from "./dashboard.policy.tick.ts";
 import { watcherTick } from "./dashboard.watcher.tick.ts";
 
 /**
@@ -59,10 +58,10 @@ const once = <T>(fn: () => T): (() => T) => {
 };
 
 /**
- * One background tick: sync, then finish an expired sleep, revert expired temporary cells, keep the managers host up
- * when it is in use, and push the budget state to it. The later steps run even when the sync throws. `syncFn` is injectable for tests.
+ * One background tick: sync, then finish an expired sleep, keep the managers host up when it is in use, and push the
+ * budget state to it. The later steps run even when the sync throws. `syncFn` is injectable for tests.
  * config.json and host/state.json are read once per tick and shared; each step still reports its own read failure. The
- * finalizers rewrite only `policy.sleep`/`policy.temporary`, which neither the watcher (delegation) nor the budget reads.
+ * sleep finalizer rewrites only `policy.sleep`, which the budget doesn't read.
  */
 export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean, syncFn: typeof sync = sync, now = new Date()): Promise<void> {
   const config = once(loadConfig);
@@ -76,8 +75,7 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
   }
   const steps = [
     await finalizeSleepTick(readOnly, now, config),
-    await finalizeTemporaryTick(readOnly, now, config),
-    await managersTick(db, readOnly, now, { managerCount: () => managers().length, watcher: async (d, at) => watcherTick(d, at, undefined, await config()) }),
+    await managersTick(db, readOnly, now, { managerCount: () => managers().length, watcher: (d, at) => watcherTick(d, at) }),
     await budgetTick(db, readOnly, now, { managerIds: () => managers().map((m) => m.id), loadConfig: config }),
   ];
   for (const warning of steps) {

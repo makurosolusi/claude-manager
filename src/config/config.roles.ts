@@ -1,0 +1,146 @@
+import { CliError } from "../cli.error.ts";
+import { KNOWN_TOOLS, type Role } from "../roles/roles.presets.ts";
+
+/**
+ * Owner overrides of a role's defaults (preset or custom). An absent key keeps the default; `null` on a tool list
+ * means "no list" (tools: inherit all; disallowedTools: block nothing).
+ */
+export interface RoleOverride {
+  description?: string;
+  tools?: string[] | null;
+  disallowedTools?: string[] | null;
+  color?: string;
+  prompt?: string;
+}
+export type RoleOverrides = Record<string, RoleOverride>;
+export type OverrideField = keyof RoleOverride;
+
+export const OVERRIDE_FIELDS: OverrideField[] = ["description", "tools", "disallowedTools", "color", "prompt"];
+/** Colors Claude Code accepts in a subagent's `color` frontmatter. */
+export const ROLE_COLORS = ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"];
+const MAX_DESCRIPTION = 1000;
+const MAX_PROMPT = 20_000;
+const MAX_TOOLS = 64;
+
+const fail = (message: string): never => {
+  throw new CliError(message, 1, "invalid");
+};
+
+/** Throws unless every tool is a known built-in (optionally with a `(rule)`) or an `mcp__*` name. */
+export function assertTools(tools: string[]): void {
+  for (const tool of tools) {
+    const base = tool.replace(/\(.*\)$/, "");
+    if (!KNOWN_TOOLS.includes(base) && !base.startsWith("mcp__")) {
+      fail(`unknown tool "${tool}". Known: ${KNOWN_TOOLS.join(", ")} (or mcp__*)`);
+    }
+  }
+}
+
+export function parseDescription(value: unknown): string {
+  if (value !== undefined && value !== null && typeof value !== "string") fail("description must be a string");
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) fail("description is required (Claude uses it to pick the agent)");
+  if (text.length > MAX_DESCRIPTION) fail(`description is too long (max ${MAX_DESCRIPTION} characters)`);
+  return text;
+}
+
+/** Tool list: null = no list; otherwise 1-64 known tools (`allowEmpty` turns [] into null, for blocked tools). */
+export function parseToolList(value: unknown, field = "tools", allowEmpty = false): string[] | null {
+  if (value === null) return null;
+  if (!Array.isArray(value) || value.some((t) => typeof t !== "string")) return fail(`${field} must be null or an array of strings`);
+  const tools = [...new Set((value as string[]).map((t) => t.trim()).filter(Boolean))];
+  if (allowEmpty && tools.length === 0) return null;
+  if (tools.length < 1 || tools.length > MAX_TOOLS) fail(`${field} must have 1-${MAX_TOOLS} entries (or null for all)`);
+  assertTools(tools);
+  return tools;
+}
+
+/** Prompt text; whitespace-only = undefined (use the default prompt). */
+export function parsePrompt(value: unknown): string | undefined {
+  if (typeof value !== "string") return fail("prompt must be a string");
+  if (value.length > MAX_PROMPT) fail(`prompt is too long (max ${MAX_PROMPT} characters)`);
+  return value.trim() ? value : undefined;
+}
+
+export function parseColor(value: unknown): string {
+  if (typeof value !== "string" || !ROLE_COLORS.includes(value)) return fail(`color must be one of ${ROLE_COLORS.join(", ")}`);
+  return value;
+}
+
+/** One validated override field value; `undefined` means "drop the field" (an empty prompt). */
+export function parseOverrideField(field: OverrideField, value: unknown): RoleOverride[OverrideField] {
+  switch (field) {
+    case "description": return parseDescription(value);
+    case "tools": return parseToolList(value);
+    case "disallowedTools": return parseToolList(value, "disallowed_tools", true);
+    case "color": return parseColor(value);
+    case "prompt": return parsePrompt(value);
+  }
+}
+
+/** Validates `roleOverrides` read from config.json; a bad hand edit is the server's own state (reason "server"). */
+export function pickRoleOverrides(raw: unknown): { roleOverrides?: RoleOverrides } {
+  if (raw === undefined) return {};
+  const where = (path: string, err: unknown) => new CliError(`config.json roleOverrides${path}: ${(err as Error).message}`, 1, "server");
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw where("", new Error("must be an object"));
+  const out: RoleOverrides = {};
+  for (const [name, entry] of Object.entries(raw)) {
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw where(`.${name}`, new Error("must be an object"));
+    const clean: RoleOverride = {};
+    for (const [key, value] of Object.entries(entry)) {
+      if (!OVERRIDE_FIELDS.includes(key as OverrideField)) throw where(`.${name}`, new Error(`unknown field "${key}"`));
+      try {
+        const parsed = parseOverrideField(key as OverrideField, value);
+        if (parsed !== undefined) Object.assign(clean, { [key]: parsed });
+      } catch (err) {
+        throw where(`.${name}.${key}`, err);
+      }
+    }
+    if (Object.keys(clean).length) Object.defineProperty(out, name, { value: clean, enumerable: true, writable: true, configurable: true });
+  }
+  return Object.keys(out).length ? { roleOverrides: out } : {};
+}
+
+/** The effective role: `role` (the default) with `override` applied. */
+export function applyOverride(role: Role, override: RoleOverride | undefined): Role {
+  if (!override) return role;
+  const next: Role = { ...role };
+  if (override.description !== undefined) next.description = override.description;
+  if (override.color !== undefined) next.color = override.color;
+  if (override.prompt !== undefined) next.prompt = override.prompt;
+  if (override.tools !== undefined) next.tools = override.tools ?? undefined;
+  if (override.disallowedTools !== undefined) next.disallowedTools = override.disallowedTools ?? undefined;
+  return next;
+}
+
+/** Comparable form: absent = null, tool lists order-insensitive. */
+const normal = (value: unknown): string => JSON.stringify(Array.isArray(value) ? [...value].sort() : value ?? null);
+
+/** True when `value` is what `base` already has for `field` (so storing it would be a no-op override). */
+export const isDefault = (base: Role, field: OverrideField, value: unknown): boolean => normal(base[field]) === normal(value);
+
+const own = (map: RoleOverrides | undefined, name: string) => (map && Object.hasOwn(map, name) ? map[name] : undefined);
+
+/** Returns the next override map: `patch` fields set (dropped when equal to `base` or undefined), `reset` fields removed; undefined when empty. */
+export function nextOverrides(
+  overrides: RoleOverrides | undefined, name: string, base: Role, patch: RoleOverride, reset: OverrideField[] = [],
+): RoleOverrides | undefined {
+  const entry: RoleOverride = { ...own(overrides, name) };
+  for (const field of reset) delete entry[field];
+  for (const field of OVERRIDE_FIELDS) {
+    if (!Object.hasOwn(patch, field)) continue;
+    const value = patch[field];
+    if (value === undefined || isDefault(base, field, value)) delete entry[field];
+    else Object.assign(entry, { [field]: value });
+  }
+  const next: RoleOverrides = { ...overrides };
+  delete next[name];
+  if (Object.keys(entry).length) Object.defineProperty(next, name, { value: entry, enumerable: true, writable: true, configurable: true });
+  return Object.keys(next).length ? next : undefined;
+}
+
+/** Override fields set for `name`, in OVERRIDE_FIELDS order. */
+export const customizedFields = (overrides: RoleOverrides | undefined, name: string): OverrideField[] => {
+  const entry = own(overrides, name);
+  return entry ? OVERRIDE_FIELDS.filter((f) => Object.hasOwn(entry, f)) : [];
+};

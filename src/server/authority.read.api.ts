@@ -1,5 +1,4 @@
 import type { Database } from "bun:sqlite";
-import { basename } from "node:path";
 import { dayStart } from "../budget/budget.eval.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { delegatedUses } from "../db/policy.repository.ts";
@@ -8,26 +7,13 @@ import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { currentEtag } from "../policy/policy.apply.ts";
 import { delegationOf } from "../policy/policy.delegation.ts";
-import type { Grant } from "../policy/policy.types.ts";
+import { nodePolicyFs } from "../policy/policy.eval.paths.ts";
+import { readOverlays } from "../policy/policy.overlays.ts";
 import { hostDownResponse } from "./host.down.ts";
-import type { HostCaller } from "./policy.requests.api.ts";
 import { errorResponse, fail } from "./policy.api.ts";
 
-// GET /api/authority (split out of grants.api.ts): the delegation scope, the host's active grants and managers, and
-// today's counts. Works read-only and without the host (grants and managers then come back empty with `hostDown: true`).
-
-export type GrantView = Grant & { managerId: string; project?: string };
-/** Every manager the host knows, by project folder name (the per-manager override list offers all of them). */
-export interface ManagerName { id: string; project: string }
-
-/** Active grants from the host, each with its manager's project folder name (when the manager is still known), and the managers. */
-async function hostGrants(call: HostCaller): Promise<{ grants: GrantView[]; managers: ManagerName[] }> {
-  const { grants } = (await call({ verb: "grants.list", args: {} })) as { grants: Array<Grant & { managerId: string }> };
-  const list = (await call({ verb: "list", args: {} })) as { managers: Array<{ id: string; cwd: string }> };
-  const managers = list.managers.map((m) => ({ id: m.id, project: basename(m.cwd) }));
-  const names = new Map(managers.map((m) => [m.id, m.project]));
-  return { grants: grants.map((g) => ({ ...g, project: names.get(g.managerId) })), managers };
-}
+// GET /api/authority: the delegation scope, the active overlays (read from the file, so it works without the host),
+// and today's counts.
 
 /** Host errors as HTTP: down → 503 + start-host, the host's own 4xx pass through, anything else is a bug and rethrows. */
 export function hostFailure(err: unknown): Response {
@@ -37,25 +23,16 @@ export function hostFailure(err: unknown): Response {
 }
 
 /** GET /api/authority at `at` (today = since local midnight). */
-export async function readAuthority(db: Database, call: HostCaller, at: Date): Promise<Response> {
+export async function readAuthority(db: Database, at: Date): Promise<Response> {
   try {
     const config = await loadConfig();
     const since = dayStart(at);
-    let host: Awaited<ReturnType<typeof hostGrants>> = { grants: [], managers: [] };
-    let hostDown = false;
-    try {
-      host = await hostGrants(call);
-    } catch (err) {
-      if (!(err instanceof HostDownError)) return hostFailure(err);
-      hostDown = true;
-    }
-    // From the audit file, so grants that already expired (or were revoked) still count, and it works with the host down.
+    const overlays = readOverlays(nodePolicyFs).filter((o) => Date.parse(o.until) > at.getTime());
+    // From the audit file, so grants that already expired (or were revoked) still count.
     const granted = await countGrantsSince(since);
     const used = delegatedUses(db, since).reduce((n, r) => n + r.count, 0);
     const etag = await currentEtag(config, await loadManifest());
-    return Response.json({
-      delegation: delegationOf(config.policy), policyEnabled: !!config.policy?.enabled, ...host, hostDown, today: { granted, used }, etag,
-    });
+    return Response.json({ delegation: delegationOf(config.policy), policyEnabled: !!config.policy?.enabled, overlays, today: { granted, used }, etag });
   } catch (err) {
     return errorResponse(err, "GET /api/authority");
   }

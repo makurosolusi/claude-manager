@@ -10,7 +10,6 @@ import { parseSnapshot } from "../policy/policy.eval.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
 import { Approvals } from "./approvals.ts";
-import { ApprovalTriager, triageStats, type TriageDeps } from "./approvals.triage.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
@@ -22,7 +21,6 @@ import { roleDefaultModel } from "./host.model.verbs.ts";
 import type { DaemonOptions } from "./host.daemon.ts";
 import { buildHandlers, Subscribers } from "./host.dispatch.ts";
 import { HostGrants } from "./host.grants.ts";
-import { liftRestoreTick } from "./host.orders.ts";
 import { policyHandlers, type PolicyDeps } from "./host.policy.ts";
 import type { HostHandler } from "./host.socket.ts";
 import { hostLog, loadStateOrRecover } from "./host.state.ts";
@@ -57,21 +55,20 @@ export interface ManagerHostOptions {
   loadInstalls?: () => Promise<InstallRecord[]>;
   /** test-only: replaces the mod state file write. */
   writeModState?: (s: ModState) => void;
-  /** test-only: triage overrides (the model call, settings, audit). */
-  triage?: Partial<TriageDeps>;
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
 let loggedWarnings = "";
 
 /** The config part of the mod state; read fresh on every write. Its config warnings are logged only when they change. */
-function modBase(): Pick<ModState, "routing" | "planGuard" | "tiers" | "triage"> {
+function modBase(): Pick<ModState, "routing" | "planGuard" | "tiers"> {
   const config = loadConfigSync();
-  const { settings, warnings } = smartSettings(config);
-  const key = warnings.join("\n");
-  if (key !== loggedWarnings) for (const w of warnings) hostLog(`config: ${w}`);
+  const { settings, warnings, notices } = smartSettings(config);
+  const lines = [...warnings, ...notices];
+  const key = lines.join("\n");
+  if (key !== loggedWarnings) for (const w of lines) hostLog(`config: ${w}`);
   loggedWarnings = key;
-  return { routing: settings.routing, planGuard: settings.planGuard, tiers: config.tiers, triage: settings.triage.mode };
+  return { routing: settings.routing, planGuard: settings.planGuard, tiers: config.tiers };
 }
 
 function loadSettings(): ManagersSettings {
@@ -171,13 +168,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
   });
   budget.writeMod();
-  // Triage (PLAN/15 §5.1) hooks `approvals.onPending`; settings are re-read per step, so `off` stops it at once.
-  // Its verdict events go to subscribers only: the approval itself already notified the owner.
-  // ponytail: triage spend is logged, not counted in the budget (no host-side spend sink yet); add one if it matters.
-  const triager = new ApprovalTriager({
-    approvals, settings: () => smartSettings(loadConfigSync()).settings.triage, loadSnapshot, onEvent: (e) => subscribers.emit(e), claudeBin: claudeBin[0]!,
-    onSpend: (usd, model) => log(`triage: spent $${usd.toFixed(4)} on ${model}`), log, ...o.triage,
-  });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   const agents = o.agents ?? (() => runAgents(claudeBin).catch((err: unknown) => (log(`claude agents unavailable: ${msg(err)}`), null)));
@@ -189,13 +179,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
   const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused: (id) => budget?.paused(id) ?? false });
 
-  const restoreLift = liftRestoreTick({ log });
   const timers = [
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
       void refreshPolicy();
-      void restoreLift();
       void refreshInstalls();
     }, VAULT_COPY_INTERVAL_MS),
   ];
@@ -203,7 +191,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // turn: `HostBudget.onEvent` stops it again once it is quiet (deliver holds the writer lock from spawn to send).
   const policy = policyHandlers({ loadConfig, send: (id, text) => reg.send(id, text, crypto.randomUUID()), onEvent, notify, log, ...o.policy });
   let shuttingDown = false;
-  const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), emit: (e) => subscribers.emit(e), log });
+  const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
     brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants,
@@ -215,7 +203,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     return { dismissed: i >= 0 };
   };
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "triage.stats": () => ({ ...triageStats(), today: triager.today() }) },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss },
     managers: () => reg.list(),
     health: () => hostWarnings,
     onStopping: () => void (shuttingDown = true),

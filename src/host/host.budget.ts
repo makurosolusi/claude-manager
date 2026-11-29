@@ -33,7 +33,7 @@ export interface HostBudgetDeps {
   /** `host/mod/state.json` writer (`writeModState`): saver routing at warn, the `prompt.submit` drop at paused. */
   writeModState: (s: ModState) => void;
   /** The config part of the mod state, re-read on each write (settings are never cached across midnight). */
-  modBase: () => Pick<ModState, "routing" | "planGuard" | "tiers" | "triage">;
+  modBase: () => Pick<ModState, "routing" | "planGuard" | "tiers">;
   /**
    * The model a manager without `rec.model` runs on (its role default as a full id). The mod's plan guard pins main-loop
    * steps to `perManager[id].model`, so it must never be missing (PLAN/14 S4). Defaults to the think tier.

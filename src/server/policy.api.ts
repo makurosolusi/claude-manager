@@ -72,7 +72,7 @@ export async function policyResponse(db: Database): Promise<PolicyResponse> {
   const hook = (rec?.hook?.group as HookGroup | undefined)?.hooks?.[0];
   return {
     ...(await status(config, manifest)),
-    config: config.policy ? { ...config.policy, escalate: config.policy.escalate ?? null } : null,
+    config: config.policy ?? null,
     rows: effectivePolicy(config),
     settings_path: rec?.settingsPath ?? null,
     hook_command: hook ? [hook.command, ...(hook.args ?? [])].join(" ") : null,
@@ -81,7 +81,7 @@ export async function policyResponse(db: Database): Promise<PolicyResponse> {
     installed_scopes: [...new Set(Object.values(manifest.installs).map((i) => i.scope))],
     audit_summary: auditSummary(db, since30d()),
     sleep: sleepView(db, config.policy),
-    orders: listOrders().map(({ session, order }) => ({ session, actions: order.actions, until: order.until })),
+    orders: listOrders().map(({ session, order }) => ({ session, caps: order.caps, until: order.until })),
     etag: await currentEtag(config, manifest),
   };
 }

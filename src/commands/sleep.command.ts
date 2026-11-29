@@ -7,17 +7,17 @@ import { previewPolicy, sleepOff, sleepOn } from "../policy/policy.apply.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import { HOUR_MS, SLEEP_DEFAULT_CONTINUES } from "../policy/policy.sleep.constants.ts";
 import { setSleep } from "../policy/policy.service.ts";
-import { sleepFixes } from "../policy/policy.sleep.fix.ts";
 import type { Command } from "./command.types.ts";
 import { DEV_HOOK_OPTION, gitRoot } from "./policy.command.apply.ts";
 import { showReport, showStatus } from "./sleep.command.status.ts";
 
 const USAGE = `Usage: claude-manager sleep <subcommand>
 
-  sleep on [--until 07:00|ISO] [--max-continues ${SLEEP_DEFAULT_CONTINUES}] [--project <dir>] [--fix] [--yes] [--dev-hook]
+  sleep on [--until 07:00|ISO] [--max-continues ${SLEEP_DEFAULT_CONTINUES}] [--project <dir>] [--all] [--yes] [--dev-hook]
                                        Owner sleep mode: the manager decides, owner-only actions are queued.
-                                       --fix also turns the policy and worker escalation on and moves it to
-                                       user scope when needed; wake undoes each of these.
+                                       Covers the managers the host starts; --all covers every Claude Code
+                                       session on this machine (writes denyInsteadOfPrompting to your settings,
+                                       and a project-scope policy moves to user scope until wake).
                                        Prompts on a terminal; without a terminal --yes is required.
   sleep off                            Wake up: restore prompts and settings
   sleep status [--json]                Asleep / expired / awake, and the last sleep summary
@@ -37,25 +37,28 @@ function parseContinues(raw: string | undefined): number | undefined {
 
 async function sleepStart(args: string[], now: Date): Promise<number> {
   const v = opts(args, {
-    until: flag("string"), "max-continues": flag("string"), project: flag("string"), fix: { type: "boolean", default: false },
-    yes: { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
+    until: flag("string"), "max-continues": flag("string"), project: flag("string"),
+    all: { type: "boolean", default: false }, yes: { type: "boolean", default: false }, ...DEV_HOOK_OPTION,
   });
   // Validate the git root before anything is printed or asked; show the real path the manager will work in.
   const projectDir = realpathSync(gitRoot(v.project ? resolve(v.project as string) : undefined));
-  const fix = v.fix as boolean;
-  const input = { until: v.until as string | undefined, maxContinues: parseContinues(v["max-continues"] as string | undefined), projectDir, fix };
+  const scope = v.all ? ("all" as const) : ("managers" as const);
+  const input = { until: v.until as string | undefined, maxContinues: parseContinues(v["max-continues"] as string | undefined), projectDir, scope };
   const devHook = v["dev-hook"] as boolean;
   // Preview with the same input (400/409 before any prompt); sleepOn re-checks enforcement when it writes.
   const config = await loadConfig();
   const next = setSleep(config, input, now);
   const sleep = next.policy!.sleep!;
   const plan = await previewPolicy(next, { devHook });
-  const fixes = fix ? sleepFixes(config.policy!) : [];
-  if (fixes.length) console.log(`--fix changes, undone on wake:\n${fixes.map((f) => `  * ${f.label}`).join("\n")}`);
+  if (scope === "all" && config.policy?.scope === "project") console.log("the policy moves to user scope for the night; wake moves it back");
   console.log(`asleep until ${clockOf(sleep.until)} (${((Date.parse(sleep.until) - now.getTime()) / HOUR_MS).toFixed(1)} h from now)`);
   console.log(`project: ${projectDir}`);
   console.log("the manager decides; owner-only actions (push, publish, deploy, rm -r) are queued, never run, unless that row's push is allow");
-  console.log("while asleep, every Claude Code session on this machine denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
+  if (scope === "all") console.log("while asleep, every Claude Code session on this machine denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
+  else {
+    console.log("while asleep, manager sessions the host starts deny prompts instead of waiting; your own sessions still ask you (--all covers every session)");
+    console.log("a manager already running gets the night's settings on its next start; until then its prompts are denied by the host");
+  }
   console.log("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
   console.log("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.");
   console.log(`up to ${sleep.maxContinues} extra turns per manager session`);

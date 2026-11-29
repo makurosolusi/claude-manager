@@ -10,10 +10,10 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, previewPolicy } from "../src/policy/policy.apply.ts";
 import { effectivePolicy } from "../src/policy/policy.effective.ts";
-import { OWNER_ASK_RULES, SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
+import { SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
 import { canApplyHook, DEV_POLICY_ENV, HOOK_MATCHER, hookCommand, hookSource, SOURCE_HOOK_ERROR } from "../src/policy/policy.hook.ts";
 import {
-  applyPreset, disablePolicy, enablePolicy, setCell, setEscalate, setOverrides, setTestCommands,
+  applyPreset, disablePolicy, enablePolicy, setCell, setOverrides, setWorkersAskManager, setTestCommands,
 } from "../src/policy/policy.service.ts";
 import { policySnapshotPath as compiledPolicyPath } from "../src/policy/policy.paths.ts";
 import { sha256 } from "../src/storage/json.file.ts";
@@ -65,20 +65,15 @@ describe("pure transforms", () => {
     expect((await reasonOf(() => disablePolicy(base))).reason).toBe("conflict");
     const custom = setTestCommands(setCell(balanced(base), "coder", "shell", "allow"), ["make check"]);
     const reset = applyPreset(custom, "strict", "user");
-    expect(reset.policy).toEqual({ enabled: true, preset: "strict", scope: "user", overrides: {}, escalate: true, testCommands: ["make check"] });
+    expect(reset.policy).toEqual({ enabled: true, preset: "strict", scope: "user", overrides: {}, testCommands: ["make check"] });
     expect((await reasonOf(() => setTestCommands(reset, ["bun test; rm x"]))).reason).toBe("invalid");
     expect(enablePolicy(disablePolicy(reset)).policy).toEqual(reset.policy);
   });
 
-  test("applyPreset keeps escalate: explicit value, else stored value, else on", async () => {
-    const base = await loadConfig();
-    expect(balanced(base).policy!.escalate).toBe(true); // first setup
-    const off = setEscalate(balanced(base), false);
-    expect(applyPreset(off, "strict", "user").policy!.escalate).toBe(false); // stored value survives a re-apply
-    expect(applyPreset(off, "strict", "user", { escalate: true }).policy!.escalate).toBe(true); // explicit wins
-    expect(applyPreset(balanced(base), "strict", "user", { escalate: false }).policy!.escalate).toBe(false);
-    const { escalate: _e, ...v040 } = balanced(base).policy!; // v0.4.0 policy: field missing
-    expect(applyPreset({ ...base, policy: v040 }, "strict", "user").policy!.escalate).toBe(true);
+  test("workersAskManager survives a preset change and refuses junk", async () => {
+    const off = setWorkersAskManager(balanced(await loadConfig()), false);
+    expect(applyPreset(off, "strict", "user").policy!.workersAskManager).toBe(false);
+    expect((await reasonOf(() => setCell({ ...off, policy: { ...off.policy!, workersAskManager: "yes" as never } }, "coder", "shell", "ask"))).reason).toBe("invalid");
   });
 
   test("hookSource and canApplyHook agree with what hookCommand enforces", () => {
@@ -133,7 +128,7 @@ describe("applyPolicy", () => {
     expect(result.plan.changes).toEqual(preview.changes);
     expect(json(compiledPolicyPath())).toEqual(preview.snapshot!);
     const settings = json(userSettings());
-    expect(settings.permissions.ask).toEqual([...OWNER_ASK_RULES]);
+    expect(settings.permissions.ask).toBeUndefined();
     expect(settings.permissions.deny).toEqual([...SECRET_DENY_RULES]);
     expect(settings.permissions.defaultMode).toBeUndefined();
     expect(settings.hooks.PreToolUse).toEqual([preview.hook]);
@@ -146,16 +141,14 @@ describe("applyPolicy", () => {
     expect(result.etag).not.toBe(preview.etag);
   });
 
-  test("push allow on a row drops our push-family ask rules (they beat a hook allow); rm -r and the owner's own rules stay", async () => {
+  test("no push ask rules are written (the hook enforces push); the owner's own rules stay", async () => {
     await installUser();
     const s0 = json(userSettings());
     writeFileSync(userSettings(), JSON.stringify({ ...s0, permissions: { ...s0.permissions, ask: ["Bash(docker push *)"] } })); // the owner's own rule
     await applyPolicy(balanced);
-    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)", ...OWNER_ASK_RULES.filter((r) => r !== "Bash(docker push *)")]);
+    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)"]);
     await applyPolicy((c) => setCell(c, "coder", "push", "allow"));
-    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)", "Bash(rm -rf *)", "Bash(rm -r *)"]);
-    await applyPolicy((c) => setCell(c, "coder", "push", "ask"));
-    expect(json(userSettings()).permissions.ask).toContain("Bash(git push *)");
+    expect(json(userSettings()).permissions.ask).toEqual(["Bash(docker push *)"]);
   });
 
   test("re-apply replaces a hook group with an older matcher or older args instead of adding a second one", async () => {
@@ -176,16 +169,6 @@ describe("applyPolicy", () => {
     await installUser();
     await applyPolicy((c) => applyPreset(c, "balanced", "user", { defaultMode: "acceptEdits" }));
     expect(json(userSettings()).permissions.defaultMode).toBe("acceptEdits");
-  });
-
-  test("snapshot owned hashes match the installed agent files", async () => {
-    await installUser();
-    await applyPolicy(balanced);
-    const { owned } = json(compiledPolicyPath());
-    const dir = join(ctx.claude, "agents");
-    const files = readdirSync(dir).map((f) => join(dir, f));
-    expect(Object.keys(owned).sort()).toEqual(files.sort());
-    for (const f of files) expect(owned[f]).toBe(sha256(readFileSync(f, "utf8")));
   });
 
   test("stale etag (settings or config edited after preview) is StaleConfigError", async () => {
@@ -261,7 +244,7 @@ describe("applyPolicy", () => {
     const { plan } = await applyPolicy(project);
     const local = join(repo, ".claude", "settings.local.json");
     expect(plan.settingsPath).toBe(local);
-    expect(json(local).permissions.ask).toEqual([...OWNER_ASK_RULES]);
+    expect(json(local).permissions.ask).toBeUndefined();
     expect(read(committed)).toBe(before);
     expect(existsSync(userSettings())).toBe(false);
     expect(json(compiledPolicyPath()).projectDir).toBe(repo);

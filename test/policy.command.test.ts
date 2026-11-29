@@ -44,7 +44,8 @@ describe("policy command", () => {
     await installUser();
     const { out, code } = await run("apply", "balanced", "--yes");
     expect(code).toBe(0);
-    expect(out).toContain("+ permissions.ask");
+    expect(out).toContain("+ permissions.deny");
+    expect(out).not.toContain("permissions.ask");
     expect(out).toContain(`snapshot: ${policySnapshotPath()}`);
     expect(read(settings())).toContain("hook");
     expect(snapshot().matrix.coder.edit).toBeDefined();
@@ -62,7 +63,7 @@ describe("policy command", () => {
     const before = read(settings());
     const { out } = await run("apply", "strict", "--dry-run");
     expect(out).toContain("Dry run, nothing written.");
-    expect(out).toContain("+ permissions.ask");
+    expect(out).toContain("+ permissions.deny");
     expect(read(settings())).toBe(before);
     expect(existsSync(policySnapshotPath())).toBe(false);
     expect((await loadConfig()).policy).toBeUndefined();
@@ -79,6 +80,31 @@ describe("policy command", () => {
     expect(snapshot().matrix.coder.push).toBe("allow");
     expect((await loadConfig()).policy!.overrides).toEqual({ coder: { edit: "deny", push: "allow" } });
     expect(await fail("set", "coder", "push", "sometimes")).toContain("bad decision");
+  });
+
+  test("set-flag workers-ask-manager off/on lands in the snapshot; no rm -r settings rule is ever written", async () => {
+    await installUser();
+    await run("apply", "balanced", "--yes");
+    expect(read(settings())).not.toContain("Bash(rm -r");
+    expect(snapshot().workersAskManager).toBe(true);
+    expect((await run("set-flag", "workers-ask-manager", "off")).code).toBe(0);
+    expect((await loadConfig()).policy!.workersAskManager).toBe(false);
+    expect(snapshot().workersAskManager).toBe(false);
+    await run("set-flag", "workers-ask-manager", "on");
+    expect(snapshot().workersAskManager).toBe(true);
+    expect(await fail("set-flag", "workers-ask-manager", "maybe")).toContain("policy set-flag: expected workers-ask-manager <on|off>");
+    expect(await fail("set-flag", "protect-recursive-delete", "on")).toContain("policy set-flag");
+  });
+
+  test("set-flag main-uses-agent-row off makes a --agent manager session read the main row; on brings it back", async () => {
+    await installUser();
+    await run("apply", "balanced", "--yes");
+    expect(snapshot().mainUsesAgentRow).toBe(true);
+    expect((await run("set-flag", "main-uses-agent-row", "off")).code).toBe(0);
+    expect([(await loadConfig()).policy!.mainUsesAgentRow, snapshot().mainUsesAgentRow]).toEqual([false, false]);
+    await run("set-flag", "main-uses-agent-row", "on");
+    expect(snapshot().mainUsesAgentRow).toBe(true);
+    expect(await fail("set-flag", "main-uses-agent-row", "maybe")).toContain("main-uses-agent-row <on|off>");
   });
 
   test("disable reverts the settings bytes, enable restores the policy", async () => {
@@ -106,51 +132,14 @@ describe("policy command", () => {
     expect(json.rows.find((r: { row: string }) => r.row === "coder").cells.edit).toEqual({ decision: "deny", source: "override" });
   });
 
-  test("escalate off/on writes the snapshot, show reports it, a re-apply keeps it", async () => {
+  test("escalation is gone: no policy escalate subcommand, no --no-escalate flag, no escalate line in show or apply", async () => {
     await installUser();
-    await run("apply", "balanced", "--yes");
-    expect(snapshot().escalate).toBe(true);
-    expect((await run("show")).out).toContain("escalate: on\n  worker asks and defaults (except read) go to the manager; only the manager prompts you");
-    expect((await run("escalate", "off")).out).toContain("Escalation turned off.");
-    expect(snapshot().escalate).toBe(false);
-    const off = (await run("show")).out;
-    expect(off).toContain("escalate: off");
-    expect(off).not.toContain("only the manager prompts you");
-    await run("apply", "strict", "--yes");
-    expect(snapshot().escalate).toBe(false);
-    await run("escalate", "on");
-    expect(snapshot().escalate).toBe(true);
-  });
-
-  test("apply --no-escalate starts with escalation off; escalate needs a policy and on|off", async () => {
-    await installUser();
-    expect(await fail("escalate", "off")).toContain("policy apply balanced");
-    expect(await fail("escalate", "maybe")).toContain("policy escalate: expected on or off.\n\nUsage: claude-manager policy");
-    await run("apply", "balanced", "--yes", "--no-escalate");
-    expect(snapshot().escalate).toBe(false);
-    expect(JSON.parse((await run("show", "--json")).out).policy.escalate).toBe(false);
-  });
-
-  test("apply prints the escalate line: first setup, a v0.4.0 policy without the field, and a change", async () => {
-    await installUser();
-    const first = (await run("apply", "balanced", "--yes")).out;
-    expect(first).toContain("escalate: on");
-    expect(first).not.toContain("was not set");
-    expect(first).toContain("Escalate to manager: on. Change it with: claude-manager policy escalate on|off");
-    expect(first.indexOf("escalate: on")).toBeLessThan(first.indexOf("row")); // before the matrix
-    const stored = JSON.parse(read(configPath())!);
-    delete stored.policy.escalate;
-    writeFileSync(configPath(), JSON.stringify(stored));
-    const upgrade = await run("apply", "balanced", "--dry-run");
-    expect(upgrade.out).toContain("escalate: on (new in 0.4.1; was not set)");
-    expect(upgrade.out).not.toContain("Escalate to manager");
-    const done = (await run("apply", "balanced", "--yes")).out;
-    expect(done).toContain("Escalate to manager: on (new in 0.4.1; was not set).");
-    expect(snapshot().escalate).toBe(true);
-    expect((await run("apply", "balanced", "--dry-run", "--no-escalate")).out).toContain("escalate: off (was on)");
-    await run("escalate", "off");
-    expect((await run("apply", "strict", "--dry-run")).out).toContain("escalate: off\n");
-    expect((await run("escalate", "on")).out).toContain("escalate: on (was off)");
+    const applied = (await run("apply", "balanced", "--yes")).out;
+    expect(applied).not.toMatch(/escalat/i);
+    expect((await run("show")).out).not.toMatch(/escalat/i);
+    expect(await fail("escalate", "off")).toContain('policy: unknown subcommand "escalate"');
+    await expect(run("apply", "balanced", "--yes", "--no-escalate")).rejects.toThrow("no-escalate");
+    expect(policyCommand.usage).not.toMatch(/escalat/i);
   });
 
   test("show before any apply says so", async () => {
@@ -161,8 +150,8 @@ describe("policy command", () => {
   test("bad subcommand and bad arguments are usage errors", async () => {
     expect(await fail("frobnicate")).toContain('policy: unknown subcommand "frobnicate".\n\nUsage: claude-manager policy');
     expect(await fail()).toContain("policy: missing subcommand.\n\nUsage: claude-manager policy");
-    // Push Allow keeps the recursive-rm ask rules, so the usage text must not promise it (minor 4).
-    expect(policyCommand.usage).toContain("recursive rm still asks");
+    // Push Allow never covers rm -r, so the usage text must not promise it (minor 4).
+    expect(policyCommand.usage).toContain("rm -r is the delete cell");
     expect(policyCommand.usage).not.toMatch(/runs rm/);
     expect(await fail("apply", "loud", "--yes")).toContain('policy apply: unknown preset "loud": use ');
     expect(await fail("apply", "--yes")).toContain("policy apply: missing preset");
@@ -178,15 +167,15 @@ describe("policy command", () => {
     expect((await run("audit")).out).toContain("no policy decisions since");
   });
 
-  test("audit lists decisions under a note about escalated denies", async () => {
+  test("audit lists the recorded decisions, with no escalation note", async () => {
     // test-only fixture event
     const event = { ts: new Date().toISOString(), session_id: "s1", agent_id: "a1", role: "coder", tool: "Edit", cap: "edit", decision: "deny", rule: "escalated:edit", mode: "default" };
     mkdirSync(dirname(policyAuditFilePath()), { recursive: true });
     writeFileSync(policyAuditFilePath(), JSON.stringify(event) + "\n");
     const { out } = await run("audit");
-    expect(out.split("\n")[0]).toContain("escalated worker actions are recorded as deny (rule escalated:…); --decision ask won't list them");
-    expect(out).toContain("escalated:edit");
-    expect((await run("audit", "--since", "1h", "--role", "nobody")).out).not.toContain("note:");
+    expect(out).not.toContain("note:");
+    expect(out).toContain("escalated:edit"); // an old line keeps its recorded rule
+    expect((await run("audit", "--since", "1h", "--role", "nobody")).out).toContain("no policy decisions");
   });
 
   test("apply from a source run needs --dev-hook or the env opt-in", async () => {

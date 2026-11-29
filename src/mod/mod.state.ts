@@ -1,7 +1,7 @@
 // The state file the claude-manager mod reads (PLAN/15 §5.2). The host writes it; the mod only reads it.
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { RoutingMode, TriageMode } from "../config/config.smart.ts";
+import type { RoutingMode } from "../config/config.smart.ts";
 import { hostDir } from "../host/host.paths.ts";
 
 export const MOD_DIR_MODE = 0o700;
@@ -28,8 +28,6 @@ export interface ModState {
   /** Global spend and limit for `/cm`, when the budget worker sets them. */
   spentTodayUsd?: number;
   limitTodayUsd?: number;
-  /** Shown by `/cm`; informational only. */
-  triage?: TriageMode;
 }
 
 /** `appDir()/host/mod/state.json`; the mod finds it through `CLAUDE_MANAGER_MOD_STATE` (see `modSpawnExtras`). */

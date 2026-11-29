@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { canApplyHook, DEV_POLICY_ENV, hookCommand } from "../policy/policy.hook.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
-import { HostDownError, pingHost } from "./host.client.ts";
+import { hostCall, HostDownError, pingHost } from "./host.client.ts";
 import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath } from "./host.paths.ts";
 import { hostLog, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
 
@@ -89,6 +89,32 @@ async function waitForHost(proc: Bun.Subprocess): Promise<number> {
     await Bun.sleep(POLL_MS);
   }
   throw new HostDownError(withCause(`claude-manager host (pid ${proc.pid}) did not answer within ${HOST_START_TIMEOUT_MS / 1000} s`));
+}
+
+/** How long a stop waits for the host process to exit: the socket closes first, children then get ≤ 10 s each (PLAN/10 §4.1). */
+export const HOST_STOP_WAIT_MS = 25_000;
+
+/** Waits until `pid` is gone; throws a 409 CliError naming the pid after `timeoutMs`. */
+export async function waitHostExit(pid: number, isAlive: (pid: number) => boolean = pidAlive, timeoutMs = HOST_STOP_WAIT_MS): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (isAlive(pid)) {
+    if (Date.now() > deadline) {
+      throw new CliError(`host pid ${pid} is still stopping after ${timeoutMs / 1000} s; managers may still be suspending. Check \`claude-manager host status\`, or run \`kill ${pid}\` if it is stuck.`, 1, "conflict");
+    }
+    await Bun.sleep(POLL_MS);
+  }
+}
+
+/**
+ * Stops a running host and starts it again, so it runs the live binary and reads the new snapshot (install/update's
+ * last step). Managers are suspended and resume on their next message. Returns the new pid, or null when none ran.
+ */
+export async function restartHost(): Promise<number | null> {
+  const live = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
+  if (!live) return null;
+  await hostCall({ verb: "shutdown", args: {} });
+  await waitHostExit(live.pid);
+  return (await ensureHost({ allowStart: true })).pid;
 }
 
 /** Records that the owner stopped the host on purpose (0600, ISO time); background ticks then leave it down. */

@@ -25,7 +25,7 @@ Without a split, every task in a Claude Code session runs on the same expensive 
 - **Permission policy.** Presets (Strict, Balanced, Autonomous) decide per role what workers may do without asking. Push, publish, deploy and recursive delete ask you, and secrets are always denied. Those owner checks read the command text, so unusual shell forms may slip past; Balanced (recommended) keeps shell on ask, Autonomous does not. It works through a hook in the same binary, and `uninstall` restores `settings.json` byte for byte when it is unchanged since install.
 - **Local analytics.** `sync` imports Claude Code transcripts into a local SQLite database. `stats` prints tokens and estimated cost by model, role, project or day.
 - **Local dashboard.** A web UI over the same data, with an Agents page to manage roles and tier models. `--read-only` disables writes.
-- **No network calls for analytics.** `sync`, `stats` and the dashboard do not contact the internet. The dashboard listens on loopback by default; `--host` and device pairing open it to a LAN. Elsewhere, the Claude page can run `claude plugin` install and update, and the host makes haiku triage and brain calls when enabled.
+- **No network calls for analytics.** `sync`, `stats` and the dashboard do not contact the internet. The dashboard listens on loopback by default; `--host` and device pairing open it to a LAN. Elsewhere, the Claude page can run `claude plugin` install and update, and the host makes haiku brain calls when enabled.
 - **Single binary.** `update` downloads the latest release, checks its SHA256 checksum, and replaces the binary.
 
 ### Roles and tiers
@@ -100,16 +100,17 @@ claude-manager doctor    # checks the claude CLI, installs and settings.json
 | Group | Commands |
 |---|---|
 | Setup | `install`, `uninstall`, `roles`, `tier` |
-| Permissions | `policy`, `sleep`, `orders`, `triage` |
+| Permissions | `policy`, `orders`, `sleep`, `decisions` |
 | Managers | `run`, `attach`, `workers`, `host`, `budget`, `devices` |
-| Analytics | `dashboard`, `stats`, `sync`, `sessions`, `projects` |
+| Analytics | `dashboard`, `service`, `stats`, `sync`, `sessions`, `projects` |
 | Maintenance | `doctor`, `update` |
 
 ## Security model
 
 - The dashboard binds to loopback by default. LAN access is opt-in (`--host`) and needs device pairing; there is no built-in TLS.
 - Dashboard writes need a per-process token and a same-origin request. `--read-only` turns all writes off.
-- Owner floors (push, publish, deploy, `rm -r`, secrets, host control) read the command text. They are heuristics, so unusual shell forms can slip past.
+- The permission matrix is the only source of truth: 12 capabilities per role, and a Block you set is never lifted. Workers answer to their manager and never prompt you; only the manager's session reaches you. See [Permission policy](docs/policy.md).
+- Push, delete, secrets and host-control checks read the command text. They are heuristics, so unusual shell forms can slip past.
 - The permission hook fails open: if it fails, Claude Code's normal prompts apply.
 - Secret values are masked on the server and never sent to the browser. There is no reveal.
 - `~/.claude.json` is never written.
@@ -123,6 +124,7 @@ claude-manager doctor    # checks the claude CLI, installs and settings.json
 - [Permission policy](docs/policy.md)
 - [Managers](docs/managers.md)
 - [Dashboard](docs/dashboard.md)
+- [Service mode](docs/service.md)
 - [Configuration](docs/configuration.md)
 - [Usage analytics and privacy](docs/privacy.md)
 - [Troubleshooting](docs/troubleshooting.md)

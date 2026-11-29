@@ -1,0 +1,35 @@
+import { DECISIONS, DEFAULT_LIMIT, MAX_LIMIT, readDecisions, type Decision, type DecisionPage } from "../policy/decisions.log.ts";
+import type { ApiModule } from "./api.routes.ts";
+import { fail, STATUS } from "./policy.api.ts";
+
+// GET /api/decisions: the managers' decision log for the owner, newest first, read-only (the log has no write route).
+// ?project=&manager=&decision=&limit=&before= ; `before` is the `next` cursor of the previous page.
+
+export const DECISIONS_PATH = "/api/decisions";
+export type DecisionsResponse = DecisionPage;
+const clean = (p: string) => p.replace(/\/+$/, "") || "/";
+const int = (v: string | null) => (v === null || v === "" ? undefined : /^\d+$/.test(v) ? Number(v) : NaN);
+
+/** The page for `url`'s query, or a 400 naming the bad parameter. */
+export function routeDecisions(url: URL, path?: string): Response {
+  const q = url.searchParams;
+  const decision = q.get("decision") || undefined;
+  if (decision && !DECISIONS.includes(decision as Decision)) return fail(STATUS.badRequest, `decision must be one of: ${DECISIONS.join(", ")}`);
+  const limit = int(q.get("limit")) ?? DEFAULT_LIMIT;
+  if (Number.isNaN(limit) || limit < 1 || limit > MAX_LIMIT) return fail(STATUS.badRequest, `limit must be 1 to ${MAX_LIMIT}`);
+  const before = int(q.get("before"));
+  if (Number.isNaN(before)) return fail(STATUS.badRequest, "before must be the next value of the previous page");
+  try {
+    const page = readDecisions({ project: q.get("project") || undefined, manager: q.get("manager") || undefined, decision: decision as Decision | undefined, limit, before }, path);
+    return Response.json(page satisfies DecisionsResponse);
+  } catch (err) {
+    return fail(STATUS.internal, `Could not read the decision log: ${(err as Error).message}`);
+  }
+}
+
+export const decisionsModule: ApiModule = {
+  matches: (p) => clean(p) === DECISIONS_PATH,
+  isWrite: () => false,
+  read: (_db, url) => routeDecisions(url),
+  write: async () => fail(STATUS.notFound, "The decision log is read-only."),
+};

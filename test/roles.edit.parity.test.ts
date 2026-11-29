@@ -89,6 +89,11 @@ describe("roles edit parity with PATCH /api/agents/:name", () => {
     { name: "writer", cli: ["--disable"], body: { enabled: false } },
     { name: "writer", cli: ["--enable"], body: { enabled: true } },
   ]));
+  test("preset overrides then --reset", () => parity([
+    { name: "manager", cli: ["--tools", "Agent,Read,Edit", "--color", "red", "--description", "Boss"], body: { tools: ["Agent", "Read", "Edit"], color: "red", description: "Boss" } },
+    { name: "manager", cli: ["--reset", "tools,color"], body: { reset: ["tools", "color"] } },
+    { name: "manager", cli: ["--reset"], body: { reset: true } },
+  ]));
   test("custom --tier basic", () => parity([{ name: "ui-ux", cli: ["--tier", "basic"], body: { model: { tier: "basic" } } }], UI_UX));
   test("custom --tools all", () => parity([{ name: "ui-ux", cli: ["--tools", "all"], body: { tools: null } }], UI_UX));
   test("custom --description + --tools + --prompt-file", async () => {
@@ -100,13 +105,14 @@ describe("roles edit parity with PATCH /api/agents/:name", () => {
 
   test("error: CLI exit 1 and API 400 share the message", async () => {
     useHome(homes[0]!);
-    const err = await run(["roles", "edit", "coder", "--description", "x"]).catch((e: unknown) => e);
+    const err = await run(["roles", "edit", "coder", "--disallowed-tools", "Nope"]).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(CliError);
     useHome(homes[1]!);
-    const res = await patch("coder", { description: "x" });
+    const res = await patch("coder", { disallowed_tools: ["Nope"] });
     expect(res.status).toBe(400);
-    expect(((await res.json()) as { error: string }).error).toBe("preset agents only allow model and enabled");
+    const message = 'unknown tool "Nope". Known: Agent, Bash, Edit, Glob, Grep, LSP, Monitor, NotebookEdit, Read, SendMessage, Skill, TaskCreate, TaskGet, TaskList, TaskStop, TaskUpdate, TodoWrite, WebFetch, WebSearch, Write (or mcp__*)';
+    expect(((await res.json()) as { error: string }).error).toBe(message);
     expect((err as CliError).exitCode).toBe(1);
-    expect((err as CliError).message).toBe("preset agents only allow model and enabled");
+    expect((err as CliError).message).toBe(message);
   });
 });

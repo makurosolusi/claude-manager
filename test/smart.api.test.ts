@@ -8,7 +8,7 @@ import { saveState } from "../src/host/host.state.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import { readText } from "../src/install/install.target.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
-import { hostTriageStats, makeSmartModule, type TriageStats } from "../src/server/smart.api.ts";
+import { makeSmartModule } from "../src/server/smart.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -21,7 +21,6 @@ const RO: WriteSession = { readOnly: true, token: null };
 const NOW = new Date(2026, 10, 28, 12, 0, 0); // test-only: local noon
 const TODAY = "2026-11-28";
 const MID = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
-const ELIGIBLE: TriageStats = { decisions: 60, agreement: 0.97, available: true };
 let db: Database;
 let n = 0;
 beforeEach(() => {
@@ -42,7 +41,7 @@ const seedConfig = (smart?: unknown) => Bun.write(configPath(), JSON.stringify(s
 const etag = async () => configEtag(await readText(configPath()));
 const savedSmart = async () => (await loadConfig()).smart as Record<string, any>;
 
-function fakeHost(reply: () => unknown = () => ({ accepted: true }), stats: TriageStats = { decisions: 0, agreement: 0, available: false }) {
+function fakeHost(reply: () => unknown = () => ({ accepted: true })) {
   const sent: HostCall[] = [];
   const mod = makeSmartModule({
     call: async (req) => {
@@ -51,7 +50,6 @@ function fakeHost(reply: () => unknown = () => ({ accepted: true }), stats: Tria
       if (out instanceof Error) throw out;
       return out;
     },
-    stats: async () => stats,
     now: () => NOW,
   });
   return { sent, mod };
@@ -103,12 +101,12 @@ describe("GET /api/budget", () => {
 
 describe("PUT /api/smart", () => {
   test("valid input merges into config.smart and returns the fresh view with a new etag", async () => {
-    await seedConfig({ budget: { dailyUsd: 10 }, triage: { dailyCap: 50 } });
+    await seedConfig({ budget: { dailyUsd: 10 } });
     const before = await etag();
-    const res = await put(fakeHost().mod, { routing: "saver", planGuard: false, budget: { weeklyUsd: 60, perManager: { [MID]: { dailyUsd: 3 } } }, triage: { mode: "off" } });
+    const res = await put(fakeHost().mod, { routing: "saver", planGuard: false, budget: { weeklyUsd: 60, perManager: { [MID]: { dailyUsd: 3 } } } });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.smart).toMatchObject({ routing: "saver", planGuard: false, triage: { mode: "off", dailyCap: 50 } });
+    expect(body.smart).toMatchObject({ routing: "saver", planGuard: false });
     expect(body.etag).not.toBe(before);
     expect((await savedSmart()).budget).toEqual({ dailyUsd: 10, weeklyUsd: 60, perManager: { [MID]: { dailyUsd: 3 } } });
   });
@@ -123,7 +121,7 @@ describe("PUT /api/smart", () => {
     await seedConfig({});
     const before = await etag();
     const { mod } = fakeHost();
-    for (const body of [{ nope: 1 }, { budget: { nope: 1 } }, { triage: { nope: 1 } }, { budget: 5 }, { routing: "turbo" }, { planGuard: "yes" }, { budget: { dailyUsd: "ten" } }, { triage: { dailyCap: 1.5 } }, []]) {
+    for (const body of [{ nope: 1 }, { budget: { nope: 1 } }, { triage: { mode: "off" } }, { budget: 5 }, { routing: "turbo" }, { planGuard: "yes" }, { budget: { dailyUsd: "ten" } }, []]) {
       expect([JSON.stringify(body), (await put(mod, body)).status]).toEqual([JSON.stringify(body), 400]);
     }
     expect(await etag()).toBe(before);
@@ -131,11 +129,11 @@ describe("PUT /api/smart", () => {
 
   test("out-of-range numbers are clamped and reported as warnings", async () => {
     await seedConfig({});
-    const res = await put(fakeHost().mod, { budget: { dailyUsd: 999_999 }, triage: { dailyCap: 99_999 } });
+    const res = await put(fakeHost().mod, { budget: { dailyUsd: 999_999 } });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.settings.dailyUsd).toBe(10_000);
-    expect(body.warnings).toHaveLength(2);
+    expect(body.warnings).toHaveLength(1);
   });
 
   test("If-Match: missing is 428, stale is 412", async () => {
@@ -147,16 +145,13 @@ describe("PUT /api/smart", () => {
     expect((await savedSmart()).routing).toBeUndefined();
   });
 
-  test("triage auto: refused without confirm, refused without stats or eligibility, accepted only with both", async () => {
-    await seedConfig({});
-    const body = { triage: { mode: "auto" } };
-    expect((await put(fakeHost(undefined, ELIGIBLE).mod, body)).status).toBe(400);
-    expect((await put(fakeHost().mod, { ...body, confirm: true })).status).toBe(409); // stats unavailable
-    expect((await put(fakeHost(undefined, { decisions: 49, agreement: 0.99, available: true }).mod, { ...body, confirm: true })).status).toBe(409);
-    expect((await put(fakeHost(undefined, { decisions: 60, agreement: 0.9, available: true }).mod, { ...body, confirm: true })).status).toBe(409);
-    expect((await savedSmart()).triage).toBeUndefined();
-    expect((await put(fakeHost(undefined, ELIGIBLE).mod, { ...body, confirm: true })).status).toBe(200);
-    expect((await savedSmart()).triage.mode).toBe("auto");
+  test("triage is gone: a PUT carrying it is a 400, and an old triage key in config.json stays untouched", async () => {
+    await seedConfig({ triage: { mode: "auto" } });
+    const before = await etag();
+    expect((await put(fakeHost().mod, { triage: { mode: "off" } })).status).toBe(400);
+    expect(await etag()).toBe(before);
+    expect((await put(fakeHost().mod, { routing: "saver" })).status).toBe(200);
+    expect((await savedSmart()).triage).toEqual({ mode: "auto" });
   });
 
   test("write guard: read-only and a missing token are 403", async () => {
@@ -217,22 +212,9 @@ describe("POST /api/budget/override", () => {
   });
 });
 
-describe("GET /api/triage/stats", () => {
-  test("proxies the stats provider; the default reports unavailable", async () => {
-    const res = await fakeHost(undefined, ELIGIBLE).mod.read(db, new URL(`${BASE}/api/triage/stats`));
-    expect(await res!.json()).toEqual(ELIGIBLE);
-    expect(await (await fakeHost().mod.read(db, new URL(`${BASE}/api/triage/stats`)))!.json()).toEqual({ decisions: 0, agreement: 0, available: false });
-  });
-
-  test("hostTriageStats: the host verb's numbers are available; a down host or a verb error is unavailable; others throw", async () => {
-    const asked: HostCall[] = [];
-    const today = { calls: 7, spentUsd: 0.03 };
-    const ok = await hostTriageStats(async (req) => (asked.push(req), { decisions: 60, agreement: 0.97, since: "x", today }));
-    expect([asked, ok]).toEqual([[{ verb: "triage.stats", args: {} }], { decisions: 60, agreement: 0.97, available: true, today }]);
-    const off = { decisions: 0, agreement: 0, available: false };
-    expect(await hostTriageStats(async () => Promise.reject(new HostDownError("down")))).toEqual(off);
-    expect(await hostTriageStats(async () => Promise.reject(new HostCallError("unknown verb", 501)))).toEqual(off);
-    await expect(hostTriageStats(async () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+describe("removed triage surface", () => {
+  test("GET /api/triage/stats is not claimed by the smart module", () => {
+    expect(fakeHost().mod.matches("/api/triage/stats")).toBe(false);
   });
 });
 

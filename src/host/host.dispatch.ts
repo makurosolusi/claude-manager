@@ -139,9 +139,9 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const [id, text, uuid] = [str(args, "managerId"), str(args, "text"), str(args, "uuid")];
       const by = optStr(args as Record<string, unknown>, "by") ?? "loopback";
       gate(id, "send");
-      const { manager } = reg.status(id); // 404 before any order is written for an unknown id
+      reg.status(id); // 404 before any order is written for an unknown id
       // Written before the turn is delivered, so the manager's first tool call already sees it.
-      recordHostOrder(id, manager.cwd, text, by, d.log ?? hostLog);
+      recordHostOrder(id, text, by, d.log ?? hostLog);
       await reg.send(id, text, uuid);
       return { accepted: true };
     },

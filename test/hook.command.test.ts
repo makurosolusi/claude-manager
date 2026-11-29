@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HOOK_STDIN_MAX_BYTES } from "../src/commands/hook.command.ts";
+import { HOOK_STDIN_MAX_BYTES, TOO_LARGE_REASON } from "../src/commands/hook.command.ts";
 import { hookCommand } from "../src/policy/policy.hook.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
 
@@ -15,20 +15,21 @@ const worker = (tool_name: string, tool_input: unknown) =>
   JSON.stringify({ session_id: "s-1", agent_id: "a-1", agent_type: "coder", tool_name, tool_input, cwd: e.project, permission_mode: "default" });
 
 describe("hook pre-tool-use: decisions", () => {
-  test("allow, deny, ask print the PreToolUse JSON and audit one line each", async () => {
+  test("allow, deny and a worker's Ask (sent to its manager) print the PreToolUse JSON and audit one line each", async () => {
     e = hookEnv();
     const allow = await call(worker("Edit", { file_path: join(e.project, "src/a.ts") }));
     const deny = await call(worker("Read", { file_path: join(e.project, ".env") }));
     const ask = await call(worker("WebFetch", { url: "https://example.com/secret-token" }));
-    for (const [r, d] of [[allow, "allow"], [deny, "deny"], [ask, "ask"]] as const) {
+    for (const [r, d] of [[allow, "allow"], [deny, "deny"], [ask, "deny"]] as const) {
       expect(r.code).toBe(0);
       const out = JSON.parse(r.stdout);
       expect(Object.keys(out)).toEqual(["hookSpecificOutput"]);
       expect(out.hookSpecificOutput.hookEventName).toBe("PreToolUse");
       expect(out.hookSpecificOutput.permissionDecision).toBe(d);
-      expect(out.hookSpecificOutput.permissionDecisionReason).toStartWith("claude-manager policy:");
+      expect(out.hookSpecificOutput.permissionDecisionReason).toStartWith(r === ask ? "claude-manager: coder needs its manager's OK" : "claude-manager policy:");
+      expect(out.hookSpecificOutput.permissionDecisionReason).not.toContain("secret-token");
     }
-    expect(e.auditLines().map((l) => JSON.parse(l).decision)).toEqual(["allow", "deny", "ask"]);
+    expect(e.auditLines().map((l) => JSON.parse(l).rule)).toEqual(["role:coder.edit", "role:coder.secrets", "to-manager:role:coder.web"]);
   });
 
   test("no decision: empty stdout, exit 0, no audit line", async () => {
@@ -53,7 +54,7 @@ describe("hook pre-tool-use: decisions", () => {
     e = hookEnv();
     await call(worker("mcp__github__create_issue", { title: "private" }));
     const [line] = e.auditLines();
-    expect(JSON.parse(line!)).toMatchObject({ tool: "mcp__github", cap: "mcp", decision: "ask" });
+    expect(JSON.parse(line!)).toMatchObject({ tool: "mcp__github", cap: "mcp", decision: "deny", rule: "to-manager:role:coder.mcp" });
     expect(line).not.toContain("create_issue");
   });
 });
@@ -79,12 +80,20 @@ describe("hook pre-tool-use: fail-open", () => {
     expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ decision: "error", rule: "hook-error:snapshot" });
   });
 
-  test("oversized stdin: empty output, exit 0, error audit line", async () => {
+  test("oversized stdin is denied (padding never skips the policy), exit 0, deny audit line", async () => {
     e = hookEnv();
-    const r = await call(`{"tool_name":"Edit","pad":"${"x".repeat(HOOK_STDIN_MAX_BYTES)}"}`);
-    expect(r.stdout).toBe("");
+    const r = await call(JSON.stringify({ tool_name: "Bash", tool_input: { command: `git push #${"x".repeat(HOOK_STDIN_MAX_BYTES)}` }, cwd: e.project }));
+    expect(JSON.parse(r.stdout).hookSpecificOutput).toEqual({
+      hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: TOO_LARGE_REASON,
+    });
     expect(r.code).toBe(0);
-    expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ decision: "error", rule: "hook-error:stdin" });
+    expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ decision: "deny", rule: "stdin-too-large" });
+  });
+
+  test("a large Write under the 16 MB cap is still decided", async () => {
+    e = hookEnv();
+    const r = await call(worker("Write", { file_path: join(e.project, "big.ts"), content: "x".repeat(2 * 1024 * 1024) }));
+    expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
   });
 
   test("unwritable audit path never changes the decision", async () => {
@@ -174,14 +183,14 @@ describe("hook pre-tool-use: host-owned guard (double writer)", () => {
     expect(JSON.parse(e.auditLines()[0]!).rule).toBe("role:coder.edit");
   });
 
-  test("the host env reaches decide: the main row may use mcp__cm__ tools, a worker row may not", async () => {
+  test("the host env reaches decide: the main row may use mcp__cm__ tools, a worker row reads its control cell", async () => {
     e = hookEnv();
     const cm = (agent?: string) =>
       JSON.stringify({ session_id: SID, ...(agent ? { agent_id: agent, agent_type: "coder" } : {}), tool_name: "mcp__cm__grant_worker", tool_input: {}, cwd: e.project });
     const env = { ...e.env, CLAUDE_MANAGER_HOST_SESSION: SID };
     expect(decision((await runHookProc(CLI, env, cm())).stdout)).toBe("allow");
-    expect(decision((await runHookProc(CLI, env, cm("a-1"))).stdout)).toBe("deny");
-    expect(e.auditLines().map((l) => JSON.parse(l).rule)).toEqual(["main:cm-tools", "worker:cm-tools"]);
+    expect(decision((await runHookProc(CLI, env, cm("a-1"))).stdout)).toBe("deny"); // the Ask goes to its manager
+    expect(e.auditLines().map((l) => JSON.parse(l)).map((l) => [l.rule, l.decision])).toEqual([["main:cm-tools", "allow"], ["to-manager:role:coder.mcp", "deny"]]);
   });
 
   test("another session is unaffected, and without owned.json nothing changes", async () => {
@@ -201,7 +210,7 @@ describe("hook pre-tool-use: host-owned guard (double writer)", () => {
     const owner = await call(JSON.stringify({ session_id: SID, tool_name: "Bash", tool_input: { command: "git -C . push" }, cwd: e.project }));
     expect(decision(owner.stdout)).toBe("ask");
     expect(e.auditLines().map((l) => JSON.parse(l)).map((l) => [l.decision, l.rule])).toEqual([
-      ["error", "hook-error:owned"], ["deny", "secret"], ["error", "hook-error:owned"], ["ask", "owner-only:push"],
+      ["error", "hook-error:owned"], ["deny", "role:coder.secrets"], ["error", "hook-error:owned"], ["ask", "role:main.push"],
     ]);
   });
 });

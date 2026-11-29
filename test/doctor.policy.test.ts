@@ -9,6 +9,8 @@ import type { PolicyRecord } from "../src/install/install.manifest.ts";
 import { liveBinPath } from "../src/install/live.binary.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
 import { DEV_POLICY_ENV, HOOK_MATCHER } from "../src/policy/policy.hook.ts";
+import pkg from "../package.json" with { type: "json" };
+import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -21,6 +23,12 @@ const write = (path: string, data: unknown) => {
 function hookGroup(command: string) {
   return { matcher: HOOK_MATCHER, hooks: [{ type: "command", command, args: ["hook", "pre-tool-use"], timeout: 5 }] };
 }
+
+/** A v2 snapshot as compileSnapshot stamps it; `more` overrides fields. */
+const snapshotOf = (config: Config, matrix: unknown, more: Record<string, unknown> = {}) => ({
+  version: 2, compiledBy: pkg.version, configSha: sha256(JSON.stringify(config.policy ?? null)), matrix, testCommands: [],
+  delegate: { caps: [], maxTtlMin: 120 }, ...more,
+});
 
 /** A healthy applied policy: runnable binary, matching hook, current snapshot. */
 async function setup(extra: Record<string, unknown> = {}) {
@@ -39,7 +47,7 @@ async function setup(extra: Record<string, unknown> = {}) {
   write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] }, ...extra });
   const config = await loadConfig();
   const matrix = matrixOf(effectivePolicy(config));
-  write(rec.compiledPath, { version: 1, matrix, testCommands: [], ownerOnly: [], owned: {} });
+  write(rec.compiledPath, snapshotOf(config, matrix));
   return { rec, config, bin, matrix };
 }
 
@@ -58,18 +66,18 @@ test("healthy policy: every check passes", async () => {
   expect(cs.map((c) => c.ok)).toEqual([true, true]);
 });
 
-test("push Allow on a row warns that the push-family settings ask rules are off", async () => {
+test("a snapshot compiled by another version fails with the install fix", async () => {
   const s = await setup();
-  const policy = { enabled: true, preset: "autonomous", scope: "user", overrides: { coder: { push: "allow" }, writer: { push: "allow" } } } as const;
-  const cs = await checkPolicy({ ...s.config, policy } as Config, s.rec, { cwd: ctx.home, managed: [] });
-  const c = cs.find((x) => x.label.startsWith("Push is set to Allow"));
-  expect(c).toEqual({
-    ok: "warn",
-    label: "Push is set to Allow for coder, writer. Push-family settings ask rules are off, so other agents rely on the policy hook alone. " +
-      "In bypassPermissions mode that removes the last push prompt for main and for workers holding a delegated push grant. " +
-      'If you did not mean it, Fix: run "claude-manager policy set coder push default"',
+  write(s.rec.compiledPath, snapshotOf(s.config, s.matrix, { compiledBy: "0.0.1" }));
+  expect((await run(s)).find((x) => x.label.startsWith("policy compiled by"))).toEqual({
+    ok: false, label: `policy compiled by 0.0.1, binary is ${pkg.version}: Fix: run "claude-manager install"`,
   });
-  expect(labels(await run(s))).not.toContain("Push is set to Allow"); // no row allows push
+});
+
+test("a snapshot from another config (configSha) is stale", async () => {
+  const s = await setup();
+  write(s.rec.compiledPath, snapshotOf(s.config, s.matrix, { configSha: "0".repeat(64) }));
+  expect((await run(s)).find((x) => x.label.includes("stale"))?.ok).toBe(false);
 });
 
 test("hook group missing from settings fails", async () => {
@@ -141,7 +149,7 @@ test("snapshot missing, invalid and stale all fail; current is ok", async () => 
   const s = await setup();
   writeFileSync(s.rec.compiledPath, "{bad");
   expect((await run(s)).find((x) => x.label.includes("invalid"))?.ok).toBe(false);
-  write(s.rec.compiledPath, { version: 1, matrix: { ...s.matrix, coder: { ...s.matrix.coder!, edit: "deny" } }, testCommands: [], ownerOnly: [], owned: {} });
+  write(s.rec.compiledPath, snapshotOf(s.config, { ...s.matrix, coder: { ...s.matrix.coder!, edit: "deny" } }));
   expect((await run(s)).find((x) => x.label.includes("stale"))?.ok).toBe(false);
   await Bun.file(s.rec.compiledPath).delete();
   expect((await run(s)).find((x) => x.label.includes("missing") && x.label.includes("snapshot"))?.ok).toBe(false);

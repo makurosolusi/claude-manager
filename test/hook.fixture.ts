@@ -3,16 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // test-only: hand-written snapshot so these tests don't depend on how the matrix is compiled.
-const row = (o: Record<string, string>) => ({ read: "allow", edit: "default", test: "default", shell: "default", web: "default", agents: "default", git: "default", push: "ask", mcp: "default", ...o });
+const row = (o: Record<string, string>) => ({ read: "allow", edit: "default", test: "default", shell: "default", web: "default", agents: "default", git: "default", push: "ask", mcp: "default", secrets: "deny", control: "ask", ...o });
 
 export function makeSnapshot(project: string) {
   return {
-    version: 1,
+    version: 2,
+    compiledBy: "test",
+    configSha: "test",
     matrix: { main: row({}), unknown: row({}), coder: row({ edit: "allow", web: "ask", shell: "deny", mcp: "ask" }) },
     testCommands: ["bun test"],
-    ownerOnly: ["push", "publish", "deploy", "release"],
-    owned: {},
     projectDir: project,
+    delegate: { caps: [], maxTtlMin: 120 },
   };
 }
 

@@ -36,8 +36,8 @@ describe("permissions", () => {
   test("away denies at once without asking the owner", async () => {
     const cwd = project();
     const until = new Date(T0 + 8 * 60 * MIN).toISOString();
-    const snapshot = { version: 1, matrix: {}, testCommands: [], ownerOnly: [], owned: {}, escalate: false,
-      sleep: { since: new Date(T0).toISOString(), until, projectDir: cwd, maxContinues: 5, mainRow: {} as never } } as PolicySnapshot;
+    const snapshot: PolicySnapshot = { version: 2, compiledBy: "test", configSha: "test", matrix: {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
+      sleep: { since: new Date(T0).toISOString(), until, projectDir: cwd, maxContinues: 5 } };
     const s = setup({ fixture: "permission-deny", snapshot });
     await s.reg.start({ cwd, prompt: "run git status" });
     await s.turnEnd();
@@ -45,7 +45,7 @@ describe("permissions", () => {
     expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "away", by: "away" });
   });
 
-  test("a chat-mode worker's prompt is evaluated against its own row (its agent type), not `unknown`", async () => {
+  test("a chat-mode worker's tool prompt is denied at once, never filed for the owner", async () => {
     const fixture = join(home.home, "worker-prompt.jsonl");
     const cwd = project();
     writeFileSync(fixture, [
@@ -56,15 +56,10 @@ describe("permissions", () => {
       { __cue: "wait_control_response", request_id: "p1", expect: "deny" },
       { type: "result", subtype: "success", is_error: false, user_message_uuid: "{{USER_UUID}}" },
     ].map((l) => JSON.stringify(l)).join("\n"));
-    const base = snapshotFor("balanced");
-    // Only the `coder` row asks on shell; the `unknown` row's default would go to the owner instead of a host deny.
-    const snapshot: PolicySnapshot = {
-      ...base, escalate: false, delegate: { enabled: true, caps: ["shell"] }, matrix: { ...base.matrix, coder: { ...base.matrix.unknown!, shell: "ask" } },
-    };
-    const s = setup({ fixture, snapshot });
+    const s = setup({ fixture, snapshot: snapshotFor("balanced", {}, { workersAskManager: true }) });
     await s.reg.start({ cwd, prompt: "go" });
-    await s.turnEnd(); // the fake exits 2 unless the host denied
-    expect(s.events.some((e) => e.type === "approval")).toBe(false);
+    await s.turnEnd(); // the fake exits 2 unless the deny reached the child
+    expect(s.events.filter((e) => e.type === "approval")).toEqual([]);
     expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "deny", by: "host" });
   });
 

@@ -7,7 +7,7 @@ import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { ingestPolicyAudit, policyAuditPath } from "../src/ingest/policy.audit.ingest.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
-import { OWNER_ASK_RULES, SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
+import { SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { AuditResponse, PolicyPreview, PolicyResponse, PolicyWriteResult } from "../src/server/policy.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -112,17 +112,35 @@ describe("GET /api/policy", () => {
 });
 
 describe("POST /api/policy/preview", () => {
-  test("200 lists the owner mandate and the hook, and writes nothing", async () => {
+  test("200 lists the secret deny rules and the hook (no push or rm ask rule), and writes nothing", async () => {
     const before = [text(configPath()), text(settingsFile())];
     const res = await preview();
     expect(res.status).toBe(200);
     const p = (await res.json()) as PolicyPreview;
     expect(p.settings_path).toBe(settingsFile());
     const added = p.changes.filter((c) => c.op === "add").map((c) => c.value);
-    for (const rule of [...OWNER_ASK_RULES, ...SECRET_DENY_RULES]) expect(added).toContain(rule);
+    for (const rule of SECRET_DENY_RULES) expect(added).toContain(rule);
+    expect(p.changes.filter((c) => c.list === "permissions.ask")).toEqual([]);
+    expect(added).not.toContain("Bash(git push *)"); // push is the hook's job now
     expect(p.changes.some((c) => c.list === "hooks.PreToolUse")).toBe(true);
     expect([text(configPath()), text(settingsFile())]).toEqual(before);
     expect(existsSync(policySnapshotPath())).toBe(false);
+  });
+
+  test("workersAskManager is accepted; a non-boolean or the removed rm field is a 400", async () => {
+    expect((await preview({ ...BALANCED, workersAskManager: false })).status).toBe(200);
+    const bad = await preview({ ...BALANCED, workersAskManager: "no" });
+    expect(bad.status).toBe(400);
+    expect(await error(bad)).toContain("workersAskManager: expected true or false");
+    expect((await preview({ ...BALANCED, protectRecursiveDelete: false })).status).toBe(400);
+  });
+
+  test("workersAskManager survives a PUT that leaves it out", async () => {
+    await put({ ...BALANCED, workersAskManager: false });
+    expect(JSON.parse(text(configPath())).policy.workersAskManager).toBe(false);
+    await put();
+    expect(JSON.parse(text(configPath())).policy.workersAskManager).toBe(false);
+    expect(JSON.parse(text(policySnapshotPath())).workersAskManager).toBe(false);
   });
 
   test("400: unknown field, bad preset, bad scope, shell metacharacters, bad override", async () => {
@@ -167,9 +185,9 @@ describe("PUT /api/policy", () => {
     const r = (await res.json()) as PolicyWriteResult;
     expect(r.policy.status).toBe("enforced");
     expect(r.etag).toBe((await get()).body.etag);
-    expect(JSON.parse(text(configPath())).policy).toEqual({ enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true });
+    expect(JSON.parse(text(configPath())).policy).toEqual({ enabled: true, preset: "balanced", scope: "user", overrides: {} });
     const s = JSON.parse(text(settingsFile()));
-    expect(s.permissions.ask).toEqual([...OWNER_ASK_RULES]);
+    expect(s.permissions.ask).toBeUndefined();
     expect(s.hooks.PreToolUse).toHaveLength(1);
     expect(JSON.parse(text(policySnapshotPath())).matrix.coder.edit).toBe("allow");
   });

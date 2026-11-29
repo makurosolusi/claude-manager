@@ -8,7 +8,7 @@ import { openDb } from "../src/db/db.schema.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy, sleepOn } from "../src/policy/policy.apply.ts";
-import { applyPreset, disablePolicy, setEscalate, setOverrides } from "../src/policy/policy.service.ts";
+import { applyPreset, disablePolicy, setOverrides } from "../src/policy/policy.service.ts";
 import { appendReport, REPORT_READ_MAX } from "../src/policy/sleep.store.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { sleepView } from "../src/server/policy.sleep.api.ts";
@@ -66,8 +66,18 @@ afterEach(() => {
 });
 
 describe("PUT /api/policy/sleep", () => {
-  test("200 starts sleep in the git root: the key lands, GET shows asleep", async () => {
-    const res = await put({ until: ahead(2 * HOUR), maxContinues: 3, confirm: true });
+  test("200 with scope managers (the default) starts sleep and leaves the settings file alone", async () => {
+    const before = text(settingsFile());
+    const res = await put({ until: ahead(2 * HOUR), confirm: true });
+    expect(res.status).toBe(200);
+    const r = (await res.json()) as PolicyWriteResult;
+    expect(r.policy.sleep).toMatchObject({ state: "asleep", projectDir: repo });
+    expect(r.policy.config!.sleep!.scope).toBe("managers");
+    expect(text(settingsFile())).toBe(before);
+  });
+
+  test("200 with scope all starts sleep in the git root: the key lands, GET shows asleep", async () => {
+    const res = await put({ until: ahead(2 * HOUR), maxContinues: 3, scope: "all", confirm: true });
     expect(res.status).toBe(200);
     const r = (await res.json()) as PolicyWriteResult;
     expect(r.policy.sleep).toMatchObject({ state: "asleep", projectDir: repo, maxContinues: 3, sessions: [] });
@@ -82,12 +92,12 @@ describe("PUT /api/policy/sleep", () => {
     for (const body of [
       { until: "25:00", confirm: true }, { until: ahead(25 * HOUR), confirm: true }, { confirm: false }, {}, [], "x",
       { confirm: true, extra: 1 }, { confirm: true, until: 7 }, { confirm: true, maxContinues: "3" },
-      { confirm: true, maxContinues: 1.5 }, { confirm: true, maxContinues: 51 }, { confirm: "true" },
+      { confirm: true, maxContinues: 1.5 }, { confirm: true, maxContinues: 51 }, { confirm: "true" }, { confirm: true, scope: "everyone" },
     ]) expect([JSON.stringify(body), (await put(body)).status]).toEqual([JSON.stringify(body), 400]);
     expect(state()).toEqual(before);
   });
 
-  test("409 preconditions: already asleep, escalate off; Autonomous is allowed; messages come from the service", async () => {
+  test("409 preconditions: already asleep, policy off; Autonomous is allowed; messages come from the service", async () => {
     expect((await put()).status).toBe(200);
     const again = await put();
     expect(again.status).toBe(409);
@@ -99,23 +109,22 @@ describe("PUT /api/policy/sleep", () => {
     expect((await loadConfig()).policy!.preset).toBe("autonomous");
     await send("DELETE");
 
-    await applyPolicy((c) => setEscalate(applyPreset(c, "balanced", "user"), false));
+    await applyPolicy((c) => disablePolicy(c));
     const before = state();
-    const esc = await put();
-    expect(esc.status).toBe(409);
-    expect(await error(esc)).toContain('Run "claude-manager policy escalate on"');
+    const off = await put();
+    expect(off.status).toBe(409);
+    expect(await error(off)).toContain("sleep mode needs the permission policy on");
     expect(state()).toEqual(before);
   });
 
-  test("fix: true moves a project-scope policy with escalation off to user scope, and wake puts both back", async () => {
+  test("with scope all a project-scope policy sleeps at user scope, and wake puts it back", async () => {
     const overrides = { coder: { shell: "allow" as const } };
     await install(resolveTarget("project", repo), await loadConfig());
-    await applyPolicy((c) => setEscalate(setOverrides(applyPreset(c, "balanced", "project", { projectDir: repo }), overrides), false));
+    await applyPolicy((c) => setOverrides(applyPreset(c, "balanced", "project", { projectDir: repo }), overrides));
     const awake = (await loadConfig()).policy!;
-    const fix = await put({ until: ahead(2 * HOUR), fix: true, confirm: true });
-    expect(fix.status).toBe(200);
+    expect((await put({ until: ahead(2 * HOUR), scope: "all", confirm: true })).status).toBe(200);
     const asleep = (await loadConfig()).policy!;
-    expect(asleep).toMatchObject({ scope: "user", escalate: true, overrides, sleep: { restore: { escalate: false, scope: { projectDir: repo } } } });
+    expect(asleep).toMatchObject({ scope: "user", overrides, sleep: { restore: { scope: { projectDir: repo } } } });
     expect(asleep.projectDir).toBeUndefined();
     expect(JSON.parse(text(settingsFile())).permissions.denyInsteadOfPrompting).toBe(true);
     expect((await send("DELETE")).status).toBe(200);
@@ -124,29 +133,14 @@ describe("PUT /api/policy/sleep", () => {
     expect(lastSleep!.restore).toBeUndefined();
   });
 
-  test("fix: true turns a disabled policy on for the night and off again on wake", async () => {
-    await applyPolicy((c) => disablePolicy(c));
-    const before = text(settingsFile());
-    expect((await put({ until: ahead(2 * HOUR), fix: true, confirm: true })).status).toBe(200);
-    expect((await loadConfig()).policy).toMatchObject({ enabled: true, sleep: { restore: { enabled: false } } });
-    expect((await send("DELETE")).status).toBe(200);
-    expect((await loadConfig()).policy!.enabled).toBe(false);
-    expect(text(settingsFile())).toBe(before);
-  });
-
-  test("428 without If-Match, 412 with a stale one (also when fix has something to change)", async () => {
+  test("428 without If-Match, 412 with a stale one; fix is an unknown field", async () => {
     const before = state();
     expect((await put(undefined, { match: null })).status).toBe(428);
     expect((await put(undefined, { match: "0".repeat(64) })).status).toBe(412);
-    expect((await put({ fix: "yes", confirm: true })).status).toBe(400);
+    expect((await put({ fix: true, confirm: true })).status).toBe(400);
     expect(state()).toEqual(before);
-    await applyPolicy((c) => setEscalate(c, false));
-    const off = state();
-    expect((await put({ fix: true, confirm: true }, { match: "0".repeat(64) })).status).toBe(412);
-    expect(state()).toEqual(off);
-    expect(before).not.toEqual(off);
     expect((await send("DELETE", undefined, { match: null })).status).toBe(428);
-    expect(state()).toEqual(off);
+    expect(state()).toEqual(before);
   });
 
   test("CSRF set and read-only: 403/415, nothing written", async () => {
@@ -196,9 +190,9 @@ describe("GET /api/policy sleep view", () => {
     const since = new Date(Date.now() - 2 * HOUR);
     await sleepOn({ projectDir: repo, until: ahead(HOUR), maxContinues: 4 }, { now: since });
     const at = (ms: number) => new Date(since.getTime() + ms).toISOString();
-    const rules = ["escalated:owner-only:push", "asleep:queued:owner-only:push", "asleep:queued:role:main.web", "sleep:continue", "asleep:ask-user", "asleep:role:main.edit"];
+    const rules = ["to-manager:role:coder.push", "asleep:queued:owner-only:push", "asleep:queued:role:main.web", "sleep:continue", "asleep:ask-user", "asleep:role:main.edit"];
     rules.forEach((r, i) => seed(at(i * 1000), r, i));
-    seed(at(-1000), "escalated:owner-only:push", 99); // before since: not counted
+    seed(at(-1000), "to-manager:role:coder.push", 99); // before since: not counted
     seed(at(7000), "role:coder.edit", 98); // an ordinary allow is not a manager decision
     appendReport(since.toISOString(), "sess-1", "hello");
 

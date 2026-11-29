@@ -34,7 +34,7 @@ export function NoticeBar({ tone, children, onClose, autoDismissMs }: Props) {
         type="button"
         aria-label="Dismiss notice"
         onClick={onClose}
-        className="shrink-0 rounded-sm p-0.5 outline-hidden hover:opacity-70 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        className="flex shrink-0 items-center justify-center rounded-sm p-0.5 outline-hidden hover:opacity-70 max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-11 max-sm:min-w-11 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       >
         <X aria-hidden className="size-4" />
       </button>

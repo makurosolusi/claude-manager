@@ -8,7 +8,8 @@ import { Input } from "@/components/ui/input.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { worstRisk, type Risk } from "@/lib/approval.summary.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
-import { answerPolicyRequest, ManagersApiError, revokeTemporary } from "@/lib/managers.client.ts";
+import { revokeTemporary } from "@/lib/authority.client.ts";
+import { answerPolicyRequest, ManagersApiError } from "@/lib/managers.client.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 
@@ -42,7 +43,7 @@ function Preview({ request }: { request: RequestView }) {
   );
 }
 
-/** "Allowed until 14:00 · Revoke now" after an Allow for 24 h; Revoke now writes each cell back to its earlier value. */
+/** "Allowed until 14:00 · Revoke now" after an Allow for 24 h; Revoke now removes the owner overlays that answer made. */
 export function TemporaryLine({ temporary, readOnly }: { temporary: Temporary; readOnly?: boolean }) {
   const [revoked, setRevoked] = useState(false);
   const { busy, error, send } = useAnswer(() => false);

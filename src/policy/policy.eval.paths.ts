@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
 import type { PolicyFs } from "./policy.types.ts";
@@ -6,17 +6,18 @@ import type { PolicyFs } from "./policy.types.ts";
 // Path checks for `decide` (§3 steps 1, 3): secret names, kernel-order `..`, canonical paths, the app dir, and the
 // real PolicyFs. Hook fast path: node built-ins and app.paths only.
 
-const SECRET_BASE_RE = /^\.env(?:\..*)?$|^\.envrc$|\.(?:pem|key|p12|pfx)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^credentials\.json$|^service-account\.json$/;
+const SECRET_BASE_RE = /^\.env(?!\.example$).*$|\.(?:pem|key|p12|pfx)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^credentials.*\.json$|^service-account.*\.json$/;
+const SECRET_DIRS = [".ssh", ".aws", ".gcp"];
 /** A `..` path segment: the kernel resolves a symlink before it, `path.resolve` collapses it first (§3 step 3). */
 export const DOTDOT_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)/;
 
 export function isSecretPath(p: string): boolean {
   const parts = p.toLowerCase().split(/[\\/]+/);
-  return parts.some((s) => s === ".ssh" || s === ".aws") || SECRET_BASE_RE.test(parts.at(-1) ?? "");
+  return parts.some((s) => SECRET_DIRS.includes(s)) || SECRET_BASE_RE.test(parts.at(-1) ?? "");
 }
 
 /** Names a glob aimed at secrets reaches; PLAIN_PROBES tell it from a broad one (`*`, `**`, `*.json`) that reaches everything. */
-const SECRET_PROBES = [".env", ".env.local", ".envrc", "x.pem", "x.key", "x.p12", "x.pfx", "id_rsa", "id_ed25519", "credentials.json", "service-account.json", ".ssh", ".aws"];
+const SECRET_PROBES = [".env", ".env.local", ".envrc", "x.pem", "x.key", "x.p12", "x.pfx", "id_rsa", "id_ed25519", "credentials.json", "service-account.json", ".ssh", ".aws", ".gcp"];
 const PLAIN_PROBES = ["x.ts", "x.json", "readme.md", "src"];
 /** More brace alternatives than this: treat the glob as aimed at secrets rather than expand it. */
 const BRACE_MAX = 64;
@@ -106,6 +107,13 @@ export function underAppDir(paths: string[], resolved: (string | null)[], fs: Po
   return resolved.some((p) => within(real, p) || within(app, p)) || paths.some((p) => isAbsolute(p) && within(app, resolve(p)));
 }
 
+/** Claude Code / direnv config by name: `.claude/settings*.json`, `.mcp.json`, `.envrc` (the `control` cap). */
+export function isControlPath(p: string): boolean {
+  const parts = p.toLowerCase().split(/[\\/]+/);
+  const base = parts.at(-1) ?? "";
+  return base === ".mcp.json" || base === ".envrc" || (parts.at(-2) === ".claude" && /^settings[\w.-]*\.json$/.test(base));
+}
+
 /** ENOENT-like errors mean "not there"; anything else is rethrown with the operation and path. */
 const ABSENT = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EISDIR"]);
 function orNull<T>(op: string, path: string, fn: () => T): T | null {
@@ -123,11 +131,8 @@ export const nodePolicyFs: PolicyFs = {
   lexists: (p) => orNull("lstat", p, () => lstatSync(p)) !== null,
   readText: (p) => orNull("read", p, () => readFileSync(p, "utf8")),
   listDir: (p) => orNull("readdir", p, () => readdirSync(p)),
-  statKey: (p) => orNull("stat", p, () => fileStatKey(statSync(p))),
 };
 
-/**
- * `size:mtime:ctime:ino` of a file (symlinks followed, like readText): equal keys mean unchanged content for the shadow
- * check. ctime and ino are in it because mtime alone can be set back (`touch -r`) after an edit of the same size.
- */
-export const fileStatKey = (s: { size: number; mtimeMs: number; ctimeMs: number; ino: number }) => `${s.size}:${s.mtimeMs}:${s.ctimeMs}:${s.ino}`;
+/** `v` when it is an absolute path string, else undefined. */
+export const absDir = (v: unknown): string | undefined => (typeof v === "string" && isAbsolute(v) ? v : undefined);
+

@@ -1,20 +1,27 @@
 import { CliError, type ErrorReason } from "../cli.error.ts";
 import { type Config, isTier, type Tier, TIERS } from "../config/config.store.ts";
 import type { Manifest } from "../install/install.manifest.ts";
-import type { AgentInput, AgentPatch, ModelChoice } from "../server/agents.types.ts";
+import {
+  nextOverrides, OVERRIDE_FIELDS, type OverrideField, parseDescription, parseOverrideField, parsePrompt, parseToolList, type RoleOverride,
+} from "../config/config.roles.ts";
+import type { AgentInput, AgentPatch, ModelChoice, ResetField } from "../server/agents.types.ts";
 import { ALIAS_VALUES, MODEL_ID_MAX, MODEL_ID_RE } from "./model.ids.ts";
 import { PRESET_ROLES } from "./roles.presets.ts";
-import { assertRoleName, assertTools, BUILTIN_AGENTS, ownValue } from "./roles.registry.ts";
+import { assertRoleName, BUILTIN_AGENTS, defaultRole, ownValue } from "./roles.registry.ts";
 
 /** Pure config transforms shared by the CLI and the dashboard API: each returns the next Config or throws a CliError with a reason. */
 
-const MAX_DESCRIPTION = 1000;
-const MAX_PROMPT = 20_000;
-const MAX_TOOLS = 64;
 /** Tier stored for a custom role created with a pinned model (the pin wins at render time). */
 const PINNED_CUSTOM_TIER: Tier = "work";
 const INPUT_KEYS = ["name", "description", "model", "tools", "prompt"];
-const PATCH_KEYS = ["description", "model", "tools", "prompt", "enabled"];
+const PATCH_KEYS = ["description", "model", "tools", "disallowed_tools", "color", "prompt", "enabled", "reset"];
+/** API name of each override field. */
+export const API_FIELD: Record<OverrideField, ResetField> = {
+  description: "description", tools: "tools", disallowedTools: "disallowed_tools", color: "color", prompt: "prompt",
+};
+export const RESET_FIELDS: ResetField[] = [...OVERRIDE_FIELDS.map((f) => API_FIELD[f]), "model"];
+/** Fields a custom role stores in `customRoles` itself (edited in place, no default to reset to). */
+const CUSTOM_OWN: OverrideField[] = ["description", "tools", "prompt"];
 
 const fail = (message: string, reason: ErrorReason = "invalid"): never => {
   throw new CliError(message, 1, reason);
@@ -36,28 +43,15 @@ function assertNotMain(manifest: Manifest, name: string): void {
   if (main) fail(`"${name}" is the main agent at ${main.settingsPath}; re-install without --main-agent first`, "conflict");
 }
 
-function parseDescription(value: unknown): string {
-  if (value !== undefined && value !== null && typeof value !== "string") fail("description must be a string");
-  const text = typeof value === "string" ? value.trim() : "";
-  if (!text) fail("description is required (Claude uses it to pick the agent)");
-  if (text.length > MAX_DESCRIPTION) fail(`description is too long (max ${MAX_DESCRIPTION} characters)`);
-  return text;
-}
+/** Custom role tools: null = all tools except the default blocked ones. */
+const parseTools = (value: unknown): string[] | undefined => parseToolList(value) ?? undefined;
 
-/** null = all tools except Agent. */
-function parseTools(value: unknown): string[] | undefined {
-  if (value === null) return undefined;
-  if (!Array.isArray(value) || value.some((t) => typeof t !== "string")) fail("tools must be null or an array of strings");
-  const tools = [...new Set((value as string[]).map((t) => t.trim()).filter(Boolean))];
-  if (tools.length < 1 || tools.length > MAX_TOOLS) fail(`tools must have 1-${MAX_TOOLS} entries (or null for all)`);
-  assertTools(tools);
-  return tools;
-}
-
-function parsePrompt(value: unknown): string | undefined {
-  if (typeof value !== "string") return fail("prompt must be a string");
-  if (value.length > MAX_PROMPT) fail(`prompt is too long (max ${MAX_PROMPT} characters)`);
-  return value.trim() ? value : undefined;
+function parseReset(value: unknown): ResetField[] {
+  if (value === true) return RESET_FIELDS;
+  if (!Array.isArray(value) || !value.length || value.some((f) => !RESET_FIELDS.includes(f))) {
+    fail(`reset must be true or a list of: ${RESET_FIELDS.join(", ")}`);
+  }
+  return value as ResetField[];
 }
 
 function parseChoice(choice: unknown): ModelChoice {
@@ -106,7 +100,9 @@ export function setRoleModel(config: Config, name: string, choice: ModelChoice):
   assertRoleExists(config, name);
   const parsed = parseChoice(choice);
   const next = structuredClone(config);
-  if ("default" in parsed) delete next.roleModels[name];
+  const presetTier = PRESET_ROLES.find((r) => r.name === name)?.tier;
+  // A preset routed to its own default tier is no override: drop it, like any other value equal to the default.
+  if ("default" in parsed || ("tier" in parsed && parsed.tier === presetTier)) delete next.roleModels[name];
   else next.roleModels[name] = "tier" in parsed ? parsed.tier : parsed.pin;
   return next;
 }
@@ -125,13 +121,38 @@ export function enableRole(config: Config, name: string): Config {
   return { ...structuredClone(config), disabledRoles: config.disabledRoles.filter((r) => r !== name) };
 }
 
-/** Edits a role: presets take model/enabled only; customs take description/tools/prompt/model, never enabled. */
+/**
+ * Applies `reset` (true = every field) then the field edits as `roleOverrides`: an override equal to the default is dropped.
+ * Custom roles keep description/tools/prompt in `customRoles` (edited in place, nothing to reset); only their
+ * disallowed_tools and color are overrides.
+ */
+function applyOverrides(config: Config, name: string, patch: AgentPatch): Config {
+  const custom = !isPreset(name);
+  const reset = "reset" in patch ? parseReset(patch.reset) : [];
+  const explicit = patch.reset !== true;
+  if (custom && explicit && reset.some((f) => f === "model" || CUSTOM_OWN.some((o) => API_FIELD[o] === f))) {
+    fail("custom agents only reset disallowed_tools and color; edit description, tools, prompt and model instead");
+  }
+  const next = structuredClone(config);
+  if (!custom && reset.includes("model")) delete next.roleModels[name];
+  const fields = custom ? OVERRIDE_FIELDS.filter((f) => !CUSTOM_OWN.includes(f)) : OVERRIDE_FIELDS;
+  const edits: RoleOverride = {};
+  for (const field of fields) {
+    const key = API_FIELD[field];
+    if (Object.hasOwn(patch, key)) Object.assign(edits, { [field]: parseOverrideField(field, (patch as Record<string, unknown>)[key]) });
+  }
+  const resetFields = fields.filter((f) => reset.includes(API_FIELD[f]));
+  const overrides = nextOverrides(next.roleOverrides, name, defaultRole(next, name)!, edits, resetFields);
+  if (overrides) next.roleOverrides = overrides;
+  else delete next.roleOverrides;
+  return next;
+}
+
+/** Edits a role: every field is overridable (see applyOverrides); presets also take enabled, customs never do. */
 export function updateRole(config: Config, name: string, patch: AgentPatch, manifest?: Manifest): Config {
   assertKnownKeys(patch, PATCH_KEYS);
   assertRoleExists(config, name);
-  if (isPreset(name)) {
-    if (Object.keys(patch).some((k) => k !== "model" && k !== "enabled")) fail("preset agents only allow model and enabled");
-  } else if ("enabled" in patch) fail("custom agents have no enabled state; delete it instead");
+  if (!isPreset(name) && "enabled" in patch) fail("custom agents have no enabled state; delete it instead");
   let next = structuredClone(config);
   if ("enabled" in patch) {
     if (typeof patch.enabled !== "boolean") fail("enabled must be true or false");
@@ -154,7 +175,7 @@ export function updateRole(config: Config, name: string, patch: AgentPatch, mani
     if ("tools" in patch) custom.tools = parseTools(patch.tools);
     if ("prompt" in patch) custom.prompt = parsePrompt(patch.prompt);
   }
-  return next;
+  return applyOverrides(next, name, patch);
 }
 
 /** API delete: custom roles are removed; presets answer 409 (disable them instead). */
@@ -165,6 +186,9 @@ export function removeRole(config: Config, name: string, manifest: Manifest): Co
   const next = structuredClone(config);
   delete next.customRoles[name];
   delete next.roleModels[name];
+  const overrides = nextOverrides(next.roleOverrides, name, defaultRole(config, name)!, {}, OVERRIDE_FIELDS);
+  if (overrides) next.roleOverrides = overrides;
+  else delete next.roleOverrides;
   return next;
 }
 

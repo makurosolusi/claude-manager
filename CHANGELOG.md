@@ -4,6 +4,53 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-11-29
+
+The permission model is rebuilt around one matrix and a clear chain of command: worker, manager, owner.
+
+### Breaking changes and upgrade
+
+- Worker permission prompts no longer reach you. A worker's Ask becomes a deny that tells it to report to its manager, also in bypass and in sleep mode. `claude-manager policy set-flag workers-ask-manager off` sends them to you again.
+- The `ask` rules claude-manager wrote into Claude Code settings are removed. Re-applying your preset (or running `claude-manager install`) cleans them up; `rm -r` is now the Delete column of the matrix.
+- Triage and escalation are removed: the `triage` and `policy escalate` commands, `sleep on --fix` and the `smart.triage` config keys. Old config keys are ignored.
+- Owner orders now lift push and control only for main and manager sessions. Workers still go through their manager.
+- In bypass, workers still go through their manager; bypass only turns Ask into Allow for main and manager sessions.
+- Upgrading from 1.x is automatic: `protectRecursiveDelete: false` becomes `delete: allow`. Run `claude-manager install` once to recompile the policy snapshot (`doctor` flags a snapshot compiled by another version).
+
+### Added
+
+- **One matrix, 12 capabilities:** read, edit, test, shell, web, agents, git, push, mcp, secrets, control and delete. A Block you set is never lifted. Push Allow alone is enough for `git push`, and the session scratchpad is allowed automatically.
+- **Hierarchy.** Every agent is told at start who it is, its project, its manager and where to report. A manager grants within the delegation scope with `grant_worker` (reason and risk check required). Your own 24 h Allow on a worker row applies to that worker. A main session started with `--agent manager` uses the manager row (flag `main-uses-agent-row`).
+- **Manager decisions log.** An append-only record of every grant and decision, with `claude-manager decisions add|list` and a "Manager decisions" card on the Policy page. Workers can't write to it.
+- **Overlays** unify manager grants, your temporary Allows and sleep night cells.
+- **Service mode.** `claude-manager service install|status|start|stop|restart|logs|uninstall` runs the dashboard under launchd or systemd, and the Machine page has a "Run in the background" card. See `docs/service.md`.
+- **Sleep card** with wake chips and a morning report. `sleep on --all` covers every Claude Code session.
+- **Roles.** `roles edit --tools`, `--disallowed-tools`, `--color` and `--reset`, plus an editor on the Agents page.
+- `doctor` flags a policy snapshot compiled by another version.
+
+### Changed
+
+- Sleep covers managers only by default; `--all` covers everything. Continuations stop when the budget is paused, and `install` and `update` refuse while asleep.
+- Every role preset value is an overridable default. The manager has Bash, and Shell is Allow in Balanced and Autonomous. Prompts tell the manager to do quick checks itself, and tell workers to keep reports to about 15 lines and avoid inline heredocs.
+- `install` and `update` promote the binary, recompile the snapshot and restart the host and service.
+- The Policy page uses plain language: "Saved · Undo", Block, Suggestions with Allow and Dismiss, "What managers may grant" and "Temporary permissions".
+
+### Removed
+
+- Hidden owner floors: the matrix is the only source of truth.
+- Permission triage and escalation (see Breaking changes).
+- `orders sync`.
+
+### Fixed
+
+- Oversized hook input is denied instead of failing open.
+
+### Security
+
+- Self-grants are refused, and forged decisions are blocked.
+- `rm -r` and control evasions are caught.
+- The service environment is an allowlist (`PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`, `CLAUDE_MANAGER_*`).
+
 ## [1.0.2] - 2026-11-29
 
 ### Fixed

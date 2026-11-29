@@ -3,11 +3,14 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
+import { restartHost } from "../host/host.ensure.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { type LiveInfo, promoteBinary } from "../install/live.binary.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
+import { assertAwake } from "../policy/policy.service.ts";
+import { restartServiceIfInstalled } from "../service/service.manager.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 
@@ -19,12 +22,14 @@ Next steps:
   claude --agent manager                 Start a swarm session`;
 
 /**
- * Promotes `src` to the live binary, then re-renders every recorded install and re-applies an enabled policy so all their
- * hooks point at the live path. An install written before this binary was live (the first install, or an older release)
- * has its lifecycle hooks on the downloaded file, and a terminal manager would then run them twice. The manifest holds the
- * old hook groups, so they are replaced, not duplicated. Only install and update call this: builds never go live.
+ * The three steps every install and update runs, in order, so the binary, the snapshot and the host agree (session
+ * consistency): (1) promote `src` to the live binary and re-render every recorded install so all hooks point at the live
+ * path; (2) recompile the policy snapshot by re-applying an enabled policy (stamped with this binary's version); (3)
+ * restart a running host so it runs the live binary, and an installed dashboard service, so it doesn't serve a stale build. An install written before this binary was live has its lifecycle
+ * hooks on the downloaded file; the manifest holds the old hook groups, so they are replaced, not duplicated. Only
+ * install and update call this: builds never go live. Must run in the binary being promoted (see update.command.ts).
  */
-export async function goLive(src: string): Promise<LiveInfo> {
+export async function goLive(src: string): Promise<LiveInfo & { hostPid: number | null; serviceRestarted: boolean }> {
   const info = await promoteBinary(src);
   await withConfigLock(async () => {
     try {
@@ -36,7 +41,8 @@ export async function goLive(src: string): Promise<LiveInfo> {
   });
   const config = await loadConfig();
   if (config.policy?.enabled && (await loadManifest()).policy) await applyPolicy((c) => c);
-  return info;
+  const hostPid = await restartHost();
+  return { ...info, hostPid, serviceRestarted: await restartServiceIfInstalled() };
 }
 
 export const installCommand: Command = {
@@ -68,11 +74,13 @@ Options:
       },
     });
     const target = resolveTarget(values.scope!);
+    // Like update: it rewrites hooks and settings and restarts the host, which would suspend the managers left working.
+    if (!values["dry-run"]) assertAwake(await loadConfig());
     // One lock for the whole write phase (install.service never takes it, so nothing re-enters): a dashboard write can't interleave.
     const write = async () => {
       const config = await loadConfig();
       const ops = await install(target, config, { mainAgent: values["main-agent"], force: values.force, dryRun: values["dry-run"] });
-      // New agent files must enter the snapshot's `owned` map, or every role reads as shadowed and falls back to `unknown`.
+      // New agent files must enter the snapshot's matrix as rows, or their calls read the `unknown` row.
       if (!values["dry-run"]) await refreshPolicySnapshot(config);
       return ops;
     };
@@ -84,6 +92,8 @@ Options:
     if (isCompiledBinary()) {
       const live = await goLive(realpathSync(process.execPath));
       console.log(`\nLive binary ${live.version}: hooks now run it, not ${live.from}`);
+      if (live.hostPid !== null) console.log(`host restarted on the live binary (pid ${live.hostPid})`);
+      if (live.serviceRestarted) console.log("dashboard service restarted on the live binary");
     }
     console.log(INSTALL_NEXT_STEPS);
     return 0;

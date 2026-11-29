@@ -1,52 +1,60 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, relative, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
-import { CAPABILITIES, isDecision, MAIN_ROW } from "./policy.presets.ts";
-import { absDir } from "./policy.shadow.ts";
-import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot, PresetName, SleepConfig } from "./policy.types.ts";
+import { MAIN_ROW } from "./policy.presets.ts";
+import { absDir } from "./policy.eval.paths.ts";
+import { type Overlay, SLEEP_BY } from "./policy.overlays.ts";
+import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicyRow, PolicySnapshot, PresetName, SleepConfig, SleepScope } from "./policy.types.ts";
 
-import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES } from "./policy.sleep.constants.ts";
+import { HOUR_MS, NIGHT_CAPS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES } from "./policy.sleep.constants.ts";
 
 // Owner sleep mode (v0.5.0). Hook fast path: light imports only (no config store, no sqlite).
 export {
-  SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES,
+  NIGHT_CAPS, SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES,
 } from "./policy.sleep.constants.ts";
 
 const MINUTE_MS = 60_000;
 const ASK_USER_TOOL = "AskUserQuestion", PLAN_MODE = "plan";
 
-/**
- * Main row while asleep; `ask` here means "queued for the owner" (applySleep turns it into deny). `test` is left out on
- * purpose: an edited build or test script or git hook could run an owner-only command indirectly, so tests keep the
- * owner's awake cell.
- * Autonomous gets Balanced's row: the awake main row is the same in every preset (presetRow fills main alike), sleep
- * never changes worker rows, and the owner-only floor queues push either way. Its looser worker rows are the owner's
- * awake choice, and sleep only turns their remaining prompts into denies, so there is no safety reason to refuse it.
- */
-const BALANCED_SLEEP: Partial<Record<Capability, Decision>> = {
-  read: "allow", edit: "allow", git: "allow", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask",
-};
-export const SLEEP_MAIN_ROW: Record<PresetName, Partial<Record<Capability, Decision>>> = {
-  strict: { ...BALANCED_SLEEP, git: "ask" },
-  balanced: BALANCED_SLEEP,
-  autonomous: BALANCED_SLEEP,
-};
+/** The row a host-started manager reads (`claude --agent manager`, manager.spawn.ts DEFAULT_AGENT) under `mainUsesAgentRow`. */
+export const MANAGER_ROW = "manager";
 
 /**
- * The compiled sleep main row: the awake main row (`base`, overrides applied), with SLEEP_MAIN_ROW cells only where
- * the owner set no main override. Sleep never loosens a cell the owner chose.
+ * Rows the sleeping sessions read: scope "managers" = the row host managers read (manager, or main with
+ * `mainUsesAgentRow` off); "all" (or no scope) = main and that row.
  */
-export function sleepMainRow(
-  preset: keyof typeof SLEEP_MAIN_ROW, base: Record<Capability, Decision>, ownerMain: Partial<Record<Capability, Decision>> = {},
-): Record<Capability, Decision> {
-  const row = SLEEP_MAIN_ROW[preset];
-  return Object.fromEntries(CAPABILITIES.map((c) => [c, Object.hasOwn(ownerMain, c) ? base[c] : row[c] ?? base[c]])) as Record<Capability, Decision>;
+export function nightRows(scope: SleepScope | undefined, mainUsesAgentRow: boolean | undefined): string[] {
+  const manager = mainUsesAgentRow === false ? MAIN_ROW : MANAGER_ROW;
+  return [...new Set((scope ?? "all") === "all" ? [MAIN_ROW, manager] : [manager])];
 }
 
-/** Sentence-start noun per capability for the queued reason. */
-const CAP_NOUN: Record<Capability, string> = {
+/**
+ * The night overlays for one row: NIGHT_CAPS cells that aren't allow and that the owner didn't set. Never `edit` on the
+ * manager row, so a sleeping manager keeps delegating edits to its workers.
+ */
+export function nightOverlays(preset: PresetName, row: PolicyRow, sleep: Pick<SleepConfig, "until">): Overlay[] {
+  return (NIGHT_CAPS[preset] ?? NIGHT_CAPS.strict)
+    .filter((c) => !(row.row === MANAGER_ROW && c === "edit"))
+    .filter((c) => row.cells[c].source === "preset" && row.cells[c].decision !== "allow")
+    .map((cap) => ({ id: `sleep:${row.row}.${cap}`, row: row.row, cap, until: sleep.until, by: SLEEP_BY, reason: "Sleep mode" }));
+}
+
+/** Night overlays for every row `nightRows` names (rows missing from `rows` are skipped). */
+export function nightOverlaysFor(preset: PresetName, rows: PolicyRow[], sleep: Pick<SleepConfig, "until" | "scope">, mainUsesAgentRow?: boolean): Overlay[] {
+  return nightRows(sleep.scope, mainUsesAgentRow).flatMap((name) => {
+    const row = rows.find((r) => r.row === name);
+    return row ? nightOverlays(preset, row, sleep) : [];
+  });
+}
+
+/** Overlays for a hook call: the night ones only while asleep in the sleep project. */
+export const overlaysFor = (list: Overlay[], asleep: boolean): Overlay[] => (asleep ? list : list.filter((o) => o.by !== SLEEP_BY));
+
+/** Sentence-start noun per capability for the queued and to-manager reasons. */
+export const CAP_NOUN: Record<Capability, string> = {
   read: "Reading files", edit: "Editing files", test: "Running tests", shell: "Running shell commands", web: "Web access",
-  agents: "Managing agents", git: "Changing git history", push: "Push", mcp: "Using MCP tools",
+  agents: "Managing agents", git: "Changing git history", push: "Push", mcp: "Using MCP tools", secrets: "Reading secrets",
+  control: "Controlling the claude-manager host", delete: "Deleting folders",
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -58,6 +66,7 @@ export function clockOf(iso: string): string {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isTime = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
+const isSleepScope = (v: unknown): v is SleepScope => v === "managers" || v === "all";
 const isCount = (v: unknown, max = Number.MAX_SAFE_INTEGER): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
 
 /** Throws a 400 CliError unless `cfg` is a valid sleep window starting from `now`. */
@@ -71,6 +80,7 @@ export function assertSleep(cfg: unknown, now: Date): asserts cfg is SleepConfig
   }
   if (!isCount(cfg.maxContinues, SLEEP_MAX_CONTINUES)) throw new CliError(`sleep.maxContinues: expected an integer from 0 to ${SLEEP_MAX_CONTINUES}`);
   if (typeof cfg.projectDir !== "string" || !isAbsolute(cfg.projectDir)) throw new CliError("sleep.projectDir: expected an absolute path");
+  if (cfg.scope !== undefined && !isSleepScope(cfg.scope)) throw new CliError('sleep.scope: expected "managers" or "all"');
 }
 
 const HHMM_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -108,16 +118,14 @@ export function parseUntil(input: string | undefined, now: Date, tz = Intl.DateT
   throw new CliError(`sleep: bad time "${text}". Use HH:MM or an ISO time`);
 }
 
-/** Snapshot `sleep` field: undefined when missing; throws `policy snapshot: bad sleep` when malformed. */
+/** Snapshot `sleep` field: undefined when missing; throws `policy snapshot: bad sleep` when malformed. A v1 `mainRow` is ignored. */
 export function parseSleep(raw: unknown): PolicySnapshot["sleep"] {
   if (raw === undefined) return undefined;
-  const bad = new Error("policy snapshot: bad sleep");
-  if (!isRecord(raw) || !isTime(raw.since) || !isTime(raw.until) || !isCount(raw.maxContinues)) throw bad;
-  if (typeof raw.projectDir !== "string" || !isAbsolute(raw.projectDir) || !isRecord(raw.mainRow)) throw bad;
-  const row = raw.mainRow;
-  if (!CAPABILITIES.every((c) => Object.hasOwn(row, c) && isDecision(row[c]))) throw bad;
-  const mainRow = Object.fromEntries(CAPABILITIES.map((c) => [c, row[c]])) as Record<Capability, Decision>;
-  return { since: raw.since, until: raw.until, projectDir: raw.projectDir, maxContinues: raw.maxContinues, mainRow };
+  if (!isRecord(raw) || !isTime(raw.since) || !isTime(raw.until) || !isCount(raw.maxContinues)) throw new Error("policy snapshot: bad sleep");
+  if (typeof raw.projectDir !== "string" || !isAbsolute(raw.projectDir)) throw new Error("policy snapshot: bad sleep");
+  if (raw.scope !== undefined && !isSleepScope(raw.scope)) throw new Error("policy snapshot: bad sleep");
+  const scope = raw.scope === undefined ? {} : { scope: raw.scope };
+  return { since: raw.since, until: raw.until, projectDir: raw.projectDir, maxContinues: raw.maxContinues, ...scope };
 }
 
 /** True when `dir` is `root` or below it (path-boundary check, not a string prefix). */
@@ -132,8 +140,15 @@ const inSleepProject = (snap: PolicySnapshot, roots: string[]) =>
 export const asleepAt = (snap: PolicySnapshot, now: Date, roots: string[]): boolean =>
   inSleepProject(snap, roots) && now.getTime() < Date.parse(snap.sleep!.until);
 
-/** What `applySleep` needs from `decide`: asleep or not, the window end, and the raw tool name. */
-export interface SleepCtx { asleep: boolean; until: string; tool: unknown }
+/** What `applySleep` needs from `decide`: asleep or not, the window end, the raw tool name, and main session or not. */
+export interface SleepCtx { asleep: boolean; until: string; tool: unknown; main: boolean }
+
+/**
+ * Whether this session is one the sleep covers: every session for scope "all" (or a stored sleep without a scope),
+ * else only a host-started manager and its workers (the host sets CLAUDE_MANAGER_HOST_SESSION on its children).
+ */
+export const sleepCovers = (sleep: NonNullable<PolicySnapshot["sleep"]>, hostSession: string | undefined): boolean =>
+  (sleep.scope ?? "all") === "all" || !!hostSession;
 
 /**
  * The realpath'd root `asleepAt` checks: CLAUDE_PROJECT_DIR when set, else the hook cwd (spec PLAN/09 §2.2 rule 5).
@@ -145,17 +160,18 @@ export function sleepRoots(input: HookInput, env: PolicyEnv, fs: PolicyFs): stri
   return real ? [real] : [];
 }
 
-/** `decide`'s sleep view: while asleep, the snapshot's main row is the sleep main row. No I/O without a sleep window. */
+/** `decide`'s sleep view: whether this call is asleep. No I/O without a sleep window. */
 export function sleepView(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, now: Date) {
-  const asleep = !!snapshot.sleep && asleepAt(snapshot, now, sleepRoots(input, env, fs));
-  const snap = asleep ? { ...snapshot, matrix: { ...snapshot.matrix, [MAIN_ROW]: snapshot.sleep!.mainRow } } : snapshot;
-  return { snap, ctx: { asleep, until: snapshot.sleep?.until ?? "", tool: input.tool_name } satisfies SleepCtx };
+  const s = snapshot.sleep;
+  const asleep = !!s && sleepCovers(s, env.CLAUDE_MANAGER_HOST_SESSION) && asleepAt(snapshot, now, sleepRoots(input, env, fs));
+  const main = input.agent_id === undefined || input.agent_id === null;
+  return { snap: snapshot, ctx: { asleep, until: s?.until ?? "", tool: input.tool_name, main } satisfies SleepCtx };
 }
 
 /**
- * Post-escalate sleep step. While asleep: AskUserQuestion is denied on every row; on the main row `allow` stays allow
- * (guards already ran), `ask` (owner-only floor, uncertain text, ask cells) becomes a queued deny; everything else is
- * unchanged. The reason never echoes the input.
+ * Post-decide sleep step. While asleep: AskUserQuestion is denied on every row; in the main session (whichever row it
+ * reads: main, or the manager row under `mainUsesAgentRow`) `allow` stays allow (night overlays included), an `ask`
+ * cell becomes a queued deny; everything else is unchanged. The reason never echoes the input.
  */
 export function applySleep(result: PolicyResult, ctx: SleepCtx): PolicyResult {
   if (!ctx.asleep) return result;
@@ -163,9 +179,9 @@ export function applySleep(result: PolicyResult, ctx: SleepCtx): PolicyResult {
   if (ctx.tool === ASK_USER_TOOL) {
     return { ...result, decision: "deny", rule: "asleep:ask-user", reason: `The owner is asleep until ${at}. Decide yourself, log the decision in your sleep report and continue.` };
   }
-  if (result.row !== MAIN_ROW) return result;
+  if (!ctx.main) return result;
   if (result.decision === "allow") {
-    return { ...result, rule: `asleep:role:main.${result.cap}`, reason: `claude-manager sleep mode: main may use ${result.cap} while the owner is asleep until ${at}.` };
+    return { ...result, rule: `asleep:role:${result.row}.${result.cap}`, reason: `claude-manager sleep mode: ${result.row} may use ${result.cap} while the owner is asleep until ${at}.` };
   }
   if (result.decision !== "ask") return result;
   const noun = result.cap ? CAP_NOUN[result.cap] : "This tool";
@@ -189,17 +205,20 @@ export interface StopInput {
   message: string;
   stopHookActive: boolean;
   permissionMode: unknown;
+  /** The host paused this manager for today's budget (mod state `dropPrompts`): a continuation would spend past it. */
+  budgetPaused?: boolean;
 }
 export type StopDecision =
-  | { decision: "allow"; rule: "sleep:off" | "sleep:done" | "sleep:plan" | "sleep:idle" | "sleep:cap" }
+  | { decision: "allow"; rule: "sleep:off" | "sleep:done" | "sleep:plan" | "sleep:idle" | "sleep:cap" | "sleep:budget" }
   | { decision: "block"; reason: string; nextCount: number; hash: string };
 
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 const hasMarker = (message: string) => message.split(/\r?\n/).some((l) => l.trim() === SLEEP_DONE_MARKER);
 
-/** Stop hook while asleep: block (continue) until the report marker, plan mode, an idle repeat, or the cap. Pure. */
+/** Stop hook while asleep: block (continue) until a budget pause, the report marker, plan mode, an idle repeat, or the cap. Pure. */
 export function stopDecision(i: StopInput): StopDecision {
   if (!i.asleep || !i.sessionOk) return { decision: "allow", rule: "sleep:off" };
+  if (i.budgetPaused) return { decision: "allow", rule: "sleep:budget" };
   if (hasMarker(i.message)) return { decision: "allow", rule: "sleep:done" };
   if (i.permissionMode === PLAN_MODE) return { decision: "allow", rule: "sleep:plan" };
   const hash = hashOf(i.message);
@@ -219,7 +238,7 @@ export function sleepContext(snap: PolicySnapshot, now: Date, roots: string[]): 
   const at = clockOf(snap.sleep!.until);
   if (!asleepAt(snap, now, roots)) return `Sleep mode ended at ${at}. Tell the owner to run "claude-manager sleep off" to restore prompts.`;
   return `claude-manager sleep mode: the owner is asleep until ${at} and will not answer. Decide yourself and keep working. ` +
-    "Prefer reversible steps (branches, commits, no destructive commands). Record each decision, each escalation, and each " +
+    "Prefer reversible steps (branches, commits, no destructive commands). Record each decision and each " +
     'owner-only action you could not do under "Queued for the owner" (exact command and why). When everything is done, or ' +
     `the rest needs the owner, write your sleep report and end it with the line ${SLEEP_DONE_MARKER}.`;
 }

@@ -2,6 +2,7 @@ import { attachCommand } from "./attach.command.ts";
 import { budgetCommand } from "./budget.command.ts";
 import type { Command } from "./command.types.ts";
 import { dashboardCommand } from "./dashboard.command.ts";
+import { decisionsCommand } from "./decisions.command.ts";
 import { devicesCommand } from "./devices.command.ts";
 import { doctorCommand } from "./doctor.command.ts";
 import { hostCommand } from "./host.command.ts";
@@ -11,12 +12,12 @@ import { policyCommand } from "./policy.command.ts";
 import { projectsCommand } from "./projects.command.ts";
 import { rolesCommand } from "./roles.command.ts";
 import { runCommand } from "./run.command.ts";
+import { serviceCommand } from "./service.command.ts";
 import { sessionsCommand } from "./sessions.command.ts";
 import { sleepCommand } from "./sleep.command.ts";
 import { statsCommand } from "./stats.command.ts";
 import { syncCommand } from "./sync.command.ts";
 import { tierCommand } from "./tier.command.ts";
-import { triageCommand } from "./triage.command.ts";
 import { uninstallCommand } from "./uninstall.command.ts";
 import { updateCommand } from "./update.command.ts";
 import { workersCommand } from "./workers.command.ts";
@@ -24,9 +25,9 @@ import { workersCommand } from "./workers.command.ts";
 /** The `--help` sections, in order; every command is in exactly one. */
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, tierCommand] },
-  { title: "Permissions", commands: [policyCommand, ordersCommand, sleepCommand, triageCommand] },
+  { title: "Permissions", commands: [policyCommand, ordersCommand, sleepCommand, decisionsCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand] },
-  { title: "Analytics", commands: [dashboardCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
+  { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [doctorCommand, updateCommand] },
 ];
 

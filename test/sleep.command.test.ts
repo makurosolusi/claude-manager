@@ -8,7 +8,7 @@ import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
-import { applyPreset, setEscalate } from "../src/policy/policy.service.ts";
+import { applyPreset } from "../src/policy/policy.service.ts";
 import { appendReport } from "../src/policy/sleep.store.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -49,16 +49,18 @@ const fail = async (...args: string[]) => {
   throw new Error("expected a CliError");
 };
 const sleepOnArgs = (dir: string, until = isoIn(2)) => ["on", "--until", until, "--project", dir, "--yes", "--dev-hook"];
+/** The machine-wide sleep (`--all`): writes denyInsteadOfPrompting and the sleep hooks to the user settings. */
+const sleepAllArgs = (dir: string, until = isoIn(2)) => [...sleepOnArgs(dir, until), "--all"];
 
 describe("sleep command", () => {
   test("is registered", () => {
     expect(commands.map((c) => c.name)).toContain("sleep");
   });
 
-  test("on --yes writes the footprint and status says asleep", async () => {
+  test("on --all --yes writes the footprint and status says asleep", async () => {
     await enforced();
     const dir = repo();
-    const { out } = await run(...sleepOnArgs(dir));
+    const { out } = await run(...sleepAllArgs(dir));
     expect(out).toContain("owner-only actions (push, publish, deploy, rm -r) are queued, never run, unless that row's push is allow");
     expect(out).toContain("denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
     expect(out).toContain("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
@@ -102,34 +104,46 @@ describe("sleep command", () => {
     expect(settings()).toBe(before);
   });
 
-  test("the Autonomous preset starts sleep as is (no preset change, no --fix needed)", async () => {
+  test("the Autonomous preset starts sleep as is (no preset change)", async () => {
     await enforced("autonomous");
-    const { code } = await run(...sleepOnArgs(repo()));
+    const { code } = await run(...sleepAllArgs(repo()));
     expect(code).toBe(0);
     expect((await loadConfig()).policy).toMatchObject({ preset: "autonomous", sleep: { maxContinues: 10 } });
     expect(settings()).toContain('"denyInsteadOfPrompting": true');
   });
 
-  test("escalation off: plain on is a 409 that suggests --fix; on --fix prints the change and off restores it", async () => {
-    await enforced();
-    await applyPolicy((c) => setEscalate(c, false));
-    const before = settings();
-    expect(await fail(...sleepOnArgs(repo()))).toContain('"claude-manager sleep on --fix"');
-    expect(settings()).toBe(before);
-
-    const { out } = await run(...sleepOnArgs(repo()), "--fix");
-    expect(out).toContain("--fix changes, undone on wake:\n  * Turn on worker escalation");
-    expect((await loadConfig()).policy).toMatchObject({ escalate: true, sleep: { restore: { escalate: false } } });
+  test("with --all a project-scope policy moves to user scope for the night and back on wake", async () => {
+    const dir = repo();
+    await install(resolveTarget("user"), await loadConfig()); // the night's user-scope settings need the user install
+    await install(resolveTarget("project", dir), await loadConfig());
+    await applyPolicy((c) => applyPreset(c, "balanced", "project", { projectDir: dir }));
+    const { code, out } = await run(...sleepAllArgs(dir));
+    expect(code).toBe(0);
+    expect(out).toContain("the policy moves to user scope for the night; wake moves it back");
+    expect((await loadConfig()).policy).toMatchObject({ scope: "user", sleep: { restore: { scope: { projectDir: dir } } } });
+    expect(settings()).toContain('"denyInsteadOfPrompting": true');
     await run("off");
-    expect((await loadConfig()).policy!.escalate).toBe(false);
+    expect((await loadConfig()).policy).toMatchObject({ scope: "project", projectDir: dir });
     expect((await loadConfig()).policy!.lastSleep!.restore).toBeUndefined();
+  });
+
+  test("on (managers only, the default) leaves the user settings untouched and says your own sessions still ask", async () => {
+    await enforced();
+    const before = settings();
+    const { code, out } = await run(...sleepOnArgs(repo()));
+    expect(code).toBe(0);
+    expect(out).toContain("your own sessions still ask you (--all covers every session)");
+    expect(out).not.toContain("every Claude Code session on this machine denies prompts");
+    expect((await loadConfig()).policy!.sleep!.scope).toBe("managers");
+    expect(settings()).toBe(before);
+    await run("off");
     expect(settings()).toBe(before);
   });
 
-  test("off restores the settings byte-identical, and a second off says not asleep", async () => {
+  test("off after --all restores the settings byte-identical, and a second off says not asleep", async () => {
     await enforced();
     const before = settings();
-    await run(...sleepOnArgs(repo()));
+    await run(...sleepAllArgs(repo()));
     expect(settings()).not.toBe(before);
     expect((await run("off")).out).toBe("awake; prompts restored");
     expect(settings()).toBe(before);

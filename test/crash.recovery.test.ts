@@ -48,9 +48,9 @@ describe("classify", () => {
     expect(classify({ reason: "crash" }, { turnRunning: true, openCalls: [bash("a", "git push origin main")], pendingApprovals: 0 })).toBe("crash-unsafe");
     expect(classify({ reason: "crash" }, { turnRunning: true, openCalls: [], pendingApprovals: 1 })).toBe("crash-unsafe");
   });
-  test("open owner-only or host-control calls mid-turn are crash-unsafe", () => {
+  test("open push or host-control calls mid-turn are crash-unsafe", () => {
     const running = (command: string) => ({ turnRunning: true, openCalls: [bash("a", command)], pendingApprovals: 0 });
-    for (const cmd of ["npm publish", "rm -rf build", "gh pr merge 4", "claude-manager host stop", "nc -U ~/.claude-manager/host/host.sock"]) {
+    for (const cmd of ["npm publish", "git push origin main", "gh pr merge 4", "claude-manager host stop", "nc -U ~/.claude-manager/host/host.sock"]) {
       expect(classify({ reason: "crash" }, running(cmd))).toBe("crash-unsafe");
     }
     expect(classify({ reason: "crash" }, running("bun test"))).toBe("crash");

@@ -6,11 +6,13 @@ import { configEtag } from "../config/config.apply.ts";
 import { configPath, parseConfig, type Config, type Tier, TIER_ALIAS } from "../config/config.store.ts";
 import { loadManifest, type InstallRecord } from "../install/install.manifest.ts";
 import { readText } from "../install/install.target.ts";
-import { allRoles, BUILTIN_AGENTS, ownValue } from "../roles/roles.registry.ts";
-import { KNOWN_TOOLS } from "../roles/roles.presets.ts";
+import { customizedFields } from "../config/config.roles.ts";
+import { allRoles, BUILTIN_AGENTS, defaultRoles, ownValue } from "../roles/roles.registry.ts";
+import { KNOWN_TOOLS, type Role } from "../roles/roles.presets.ts";
+import { API_FIELD } from "../roles/roles.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import type {
-  AgentDetail, AgentRow, AgentScope, AgentsResponse, AgentUsage, ExternalSource,
+  AgentDefaults, AgentDetail, AgentRow, AgentScope, AgentsResponse, AgentUsage, ExternalSource, ResetField,
 } from "../server/agents.types.ts";
 import { BUILTIN_AGENT_INFO } from "../roles/roles.builtins.ts";
 import { parseAgentFile } from "./agent.frontmatter.ts";
@@ -46,7 +48,18 @@ interface Extra {
   prompt_source: AgentDetail["prompt_source"];
   file_path: string | null;
   warnings: string[];
+  defaults: AgentDefaults | null;
 }
+
+/** Override fields set for a managed role, plus `model` when a preset is routed off its default tier. */
+function customizedOf(config: Config, role: Role): ResetField[] {
+  const fields = customizedFields(config.roleOverrides, role.name).map((f) => API_FIELD[f]);
+  return role.source === "preset" && ownValue(config.roleModels, role.name) ? [...fields, "model"] : fields;
+}
+
+const defaultsOf = (r: Role): AgentDefaults => ({
+  description: r.description, tools: r.tools ?? null, disallowed_tools: r.disallowedTools ?? null, color: r.color ?? null, prompt: r.prompt, tier: r.tier,
+});
 
 interface Catalog {
   rows: AgentRow[];
@@ -123,7 +136,7 @@ async function scopesFor(name: string, disabled: boolean, installs: InstallRecor
 
 const empty = (): Omit<AgentRow, "name" | "kind" | "source" | "status" | "usage" | "main_agent"> => ({
   description: null, color: null, tier: null, pin: null, alias: null, model_id: null,
-  tools: null, disallowed_tools: null, scopes: [],
+  tools: null, disallowed_tools: null, scopes: [], customized: [],
 });
 
 async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions): Promise<Catalog> {
@@ -161,7 +174,10 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
     ...r, usage: toUsage(usageBy.get(r.name)), main_agent: mains.has(r.name),
   });
 
+  const defaults = new Map(defaultRoles(config).map((r) => [r.name, r]));
   for (const role of allRoles(config)) {
+    const base = defaults.get(role.name)!;
+    const customized = customizedOf(config, role);
     const scopes = await scopesFor(role.name, role.disabled, installs, shadows.has(role.name));
     const tierRouted = role.model === undefined;
     const pin = role.model ?? null;
@@ -170,9 +186,9 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
       description: role.description, color: role.color ?? null, tier: role.tier, pin,
       alias: role.model ?? TIER_ALIAS[role.tier],
       model_id: tierRouted ? config.tiers[role.tier] : pin && !PIN_ALIASES.includes(pin) ? pin : null,
-      tools: role.tools ?? null, disallowed_tools: role.disallowedTools ?? null, scopes,
+      tools: role.tools ?? null, disallowed_tools: role.disallowedTools ?? null, scopes, customized,
     }));
-    const fromConfig = role.source === "custom" && Boolean(ownValue(config.customRoles, role.name)?.prompt);
+    const fromConfig = customized.includes("prompt") || (role.source === "custom" && Boolean(ownValue(config.customRoles, role.name)?.prompt));
     const w: string[] = [];
     for (const s of scopes) {
       if (s.state === "edited") w.push(`${s.path} was edited by hand; the next install or role change will report a conflict`);
@@ -180,7 +196,7 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
       if (s.state === "missing" && !role.disabled) w.push(`${s.path} is not on disk; run "claude-manager install"`);
     }
     if (role.disabled && mains.has(role.name)) w.push("this agent is disabled but still set as the main agent");
-    extras.set(role.name, { prompt: role.prompt, prompt_source: fromConfig ? "config" : "default", file_path: scopes[0]?.path ?? null, warnings: w });
+    extras.set(role.name, { prompt: role.prompt, prompt_source: fromConfig ? "config" : "default", file_path: scopes[0]?.path ?? null, warnings: w, defaults: defaultsOf(base) });
   }
 
   for (const [name, { file, meta }] of fileBy) {
@@ -191,7 +207,7 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
       description: m.description ?? null, color: m.color ?? null, alias: m.model ?? null, model_id: aliasModelId(config, m.model),
       tools: m.tools ?? null, disallowed_tools: m.disallowedTools ?? null,
     }));
-    extras.set(name, { prompt: meta.body, prompt_source: "file", file_path: file.path, warnings: meta.warning ? [`${file.path}: ${meta.warning}`] : [] });
+    extras.set(name, { prompt: meta.body, prompt_source: "file", file_path: file.path, warnings: meta.warning ? [`${file.path}: ${meta.warning}`] : [], defaults: null });
   }
 
   const known = new Set(rows.map((r) => r.name));
@@ -201,7 +217,7 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
     const info = source === "builtin" ? BUILTIN_AGENT_INFO[name] : undefined;
     const alias = info && info.model !== "inherit" ? info.model : null;
     rows.push(row({ ...empty(), name, kind: "external", source, status: "enabled", description: info?.description ?? null, alias, model_id: aliasModelId(config, alias) }));
-    extras.set(name, { prompt: null, prompt_source: null, file_path: null, warnings: [] });
+    extras.set(name, { prompt: null, prompt_source: null, file_path: null, warnings: [], defaults: null });
   };
   for (const name of BUILTIN_AGENTS) addNamed(name, "builtin");
   for (const u of usage) {

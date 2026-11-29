@@ -28,14 +28,19 @@ export interface FormState {
   toolsMode: ToolsMode;
   tools: string[];
   mcp: string[];
+  /** Blocked tools (disallowed_tools); applies in "all" mode. */
+  blocked: string[];
   prompt: string;
   /** Presets only. */
   enabled: boolean;
 }
-export type FormErrors = Partial<Record<"name" | "description" | "model" | "tools" | "mcp" | "prompt", string>>;
+export type FormErrors = Partial<Record<"name" | "description" | "model" | "tools" | "mcp" | "blocked" | "prompt", string>>;
+/** Form fields that can carry an owner override (the "edited" dot and per-field Reset). */
+export type ResettableField = "description" | "prompt" | "model" | "tools" | "blocked";
+const RESETTABLE: ResettableField[] = ["description", "prompt", "model", "tools", "blocked"];
 
 /** Blank create form: work tier, all tools. */
-export const emptyForm = (): FormState => ({ name: "", description: "", modelMode: "tier", modelValue: "work", toolsMode: "all", tools: [], mcp: [], prompt: "", enabled: true });
+export const emptyForm = (): FormState => ({ name: "", description: "", modelMode: "tier", modelValue: "work", toolsMode: "all", tools: [], mcp: [], blocked: [], prompt: "", enabled: true });
 
 /** Form state for editing an existing agent. */
 export function fromDetail(d: AgentDetail): FormState {
@@ -45,8 +50,45 @@ export function fromDetail(d: AgentDetail): FormState {
     name: d.name, description: d.description ?? "", modelMode, modelValue: d.pin ?? d.tier ?? "",
     toolsMode: d.tools ? "only" : "all",
     tools: tools.filter((t) => !t.startsWith("mcp__")), mcp: tools.filter((t) => t.startsWith("mcp__")),
-    prompt: d.prompt_source === "default" ? "" : d.prompt ?? "", enabled: d.status === "enabled",
+    blocked: d.disallowed_tools ?? [],
+    // Presets edit their prompt in place (it starts as the default text); customs keep "empty = default prompt".
+    prompt: d.kind === "preset" || d.prompt_source !== "default" ? d.prompt ?? "" : "", enabled: d.status === "enabled",
   };
+}
+
+/** Form state of the agent's defaults (what Reset returns to); undefined for externals. */
+export function fromDefaults(d: AgentDetail): FormState | undefined {
+  return d.defaults ? fromDetail({ ...d, ...d.defaults, pin: null, prompt_source: "default" }) : undefined;
+}
+
+const same = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+const sortedTools = (s: FormState) => JSON.stringify(toolsOf(s)?.sort() ?? null);
+
+/** True when `field` in `cur` differs from the defaults `base`. Customs only override blocked tools (their own fields have no default). */
+export function isCustomized(field: ResettableField, cur: FormState, base: FormState, kind: AgentKind): boolean {
+  if (kind !== "preset" && field !== "blocked") return false;
+  switch (field) {
+    case "description": return cur.description.trim() !== base.description.trim();
+    case "prompt": return cur.prompt !== "" && cur.prompt !== base.prompt;
+    case "model": return cur.modelMode === "pin" || (cur.modelMode === "tier" && cur.modelValue !== base.modelValue);
+    case "tools": return sortedTools(cur) !== sortedTools(base);
+    case "blocked": return !same(cur.blocked, base.blocked);
+  }
+}
+
+/** Fields of `cur` that differ from `base`. */
+export const customizedOf = (cur: FormState, base: FormState, kind: AgentKind): ResettableField[] => RESETTABLE.filter((f) => isCustomized(f, cur, base, kind));
+
+/** `cur` with `fields` taken from `base` (Reset; every field when omitted). */
+export function resetFields(cur: FormState, base: FormState, fields: ResettableField[] = RESETTABLE): FormState {
+  const next = { ...cur };
+  for (const f of fields) {
+    if (f === "description" || f === "prompt") next[f] = base[f];
+    if (f === "model") Object.assign(next, { modelMode: base.modelMode, modelValue: base.modelValue });
+    if (f === "tools") Object.assign(next, { toolsMode: base.toolsMode, tools: base.tools, mcp: base.mcp });
+    if (f === "blocked") next.blocked = base.blocked;
+  }
+  return next;
 }
 
 /** Splits on commas and newlines, trims, drops empties and duplicates (first wins). */
@@ -54,13 +96,12 @@ export const parseMcpList = (text: string): string[] => [...new Set(text.split(/
 
 const allTools = (s: FormState): string[] => [...new Set([...s.tools, ...s.mcp])];
 
-/** Field -> message map mirroring the server rules (spec 3.1); empty when valid. Presets only check the model. */
+/** Field -> message map mirroring the server rules (spec 3.1); empty when valid. */
 export function validate(s: FormState, o: { isCreate: boolean; kind: AgentKind }): FormErrors {
   const e: FormErrors = {};
   if (s.modelMode === "pin" && !MODEL_ID_RE.test(s.modelValue)) e.model = `invalid model id "${s.modelValue}"`;
   if (s.modelMode === "tier" && !["think", "work", "basic"].includes(s.modelValue)) e.model = `invalid tier "${s.modelValue}"`;
   if (s.modelMode === "default" && o.kind !== "preset") e.model = "only preset agents can use the default model";
-  if (o.kind === "preset") return e;
   if (o.isCreate && !NAME_RE.test(s.name)) e.name = `invalid role name "${s.name}": use lowercase letters, digits and dashes`;
   const d = s.description.trim();
   if (!d) e.description = "description is required (Claude uses it to pick the agent)";
@@ -86,23 +127,21 @@ export function toInput(s: FormState): AgentInput {
   return input;
 }
 
-/** PATCH body with only the keys that differ from `a`; presets yield only model/enabled. */
+/** PATCH body with only the keys that differ from `a` (the server drops values equal to the default); enabled is presets only. */
 export function toPatch(a: FormState, b: FormState, kind: AgentKind): AgentPatch {
   const p: AgentPatch = {};
   if (a.modelMode !== b.modelMode || a.modelValue !== b.modelValue) p.model = b.modelMode === "default" ? { default: true } : modelOf(b);
-  if (kind === "preset") {
-    if (a.enabled !== b.enabled) p.enabled = b.enabled;
-    return p;
-  }
+  if (kind === "preset" && a.enabled !== b.enabled) p.enabled = b.enabled;
   if (a.description.trim() !== b.description.trim()) p.description = b.description.trim();
   if (JSON.stringify(toolsOf(a)) !== JSON.stringify(toolsOf(b))) p.tools = toolsOf(b);
+  if (!same(a.blocked, b.blocked)) p.disallowed_tools = b.blocked.length ? b.blocked : null;
   if (a.prompt !== b.prompt) p.prompt = b.prompt;
   return p;
 }
 
 /** True when any field differs (tool order and mcp order count as differences only by content). */
 export const isDirty = (a: FormState, b: FormState): boolean => JSON.stringify(norm(a)) !== JSON.stringify(norm(b));
-const norm = (s: FormState) => ({ ...s, tools: [...s.tools].sort(), mcp: [...s.mcp].sort() });
+const norm = (s: FormState) => ({ ...s, tools: [...s.tools].sort(), mcp: [...s.mcp].sort(), blocked: [...s.blocked].sort() });
 
 /** Chain for the ModelChain preview: tier -> alias -> model ID, a pin, or inherit for default. */
 export function previewChain(s: FormState, tiers: Record<Tier, string>): ChainInput {
@@ -117,6 +156,7 @@ export function previewChain(s: FormState, tiers: Record<Tier, string>): ChainIn
 /** Field a server 400 message names, else null (show it in the banner). */
 export function fieldForError(message: string): keyof FormErrors | null {
   const m = message.toLowerCase();
+  if (m.startsWith("disallowed")) return "blocked";
   if (/\bmcp\b/.test(m)) return "mcp";
   if (/^(unknown|too many) tool|\btools?\b/.test(m)) return "tools";
   if (/^(invalid role name|role ".*" already exists)|\bname\b/.test(m)) return "name";

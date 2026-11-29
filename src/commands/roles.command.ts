@@ -4,7 +4,8 @@ import { applyConfig, type ConfigBuild } from "../config/config.apply.ts";
 import { type Config, isTier, loadConfig, TIERS } from "../config/config.store.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { roleModel } from "../roles/roles.render.ts";
-import { addRole, disableRole, enableRole, setRoleModel } from "../roles/roles.service.ts";
+import { addRole, API_FIELD, disableRole, enableRole, setRoleModel } from "../roles/roles.service.ts";
+import { customizedFields } from "../config/config.roles.ts";
 import type { ModelChoice } from "../server/agents.types.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
@@ -16,7 +17,9 @@ function list(config: Config): void {
   for (const r of roles) {
     const model = r.model ? `${r.model} (pinned)` : `${roleModel(r)} -> ${config.tiers[r.tier]}`;
     const tools = r.tools ? r.tools.join(",") : `all except ${r.disallowedTools?.join(",") ?? "-"}`;
-    console.log(`${r.name.padEnd(width)}  ${r.tier.padEnd(5)}  ${model.padEnd(32)}  ${r.source.padEnd(6)}  ${tools}`);
+    const edited = customizedFields(config.roleOverrides, r.name).map((f) => API_FIELD[f]);
+    const mark = edited.length ? `  [customized: ${edited.join(", ")}]` : "";
+    console.log(`${r.name.padEnd(width)}  ${r.tier.padEnd(5)}  ${model.padEnd(32)}  ${r.source.padEnd(6)}  ${tools}${mark}`);
   }
   if (config.disabledRoles.length) console.log(`\ndisabled: ${config.disabledRoles.join(", ")}`);
 }
@@ -41,8 +44,10 @@ const USAGE = `Usage: claude-manager roles [subcommand]
   roles add <name> --tier <t> --description <text> [--tools A,B] [--prompt <text>]
                                           Create a custom role (no --tools = all except Agent)
   roles edit <name> [--description <t>] [--tier <t>|--pin <m>|--default] [--tools A,B|all]
-                                          [--prompt-file <path>] [--enable|--disable]
-                                          Edit a role (presets: model and enabled only)
+                                          [--disallowed-tools A,B|none] [--color <c>]
+                                          [--prompt-file <path>] [--reset [all|field,...]]
+                                          [--enable|--disable]
+                                          Edit or reset any role's fields (presets included)
   roles rm <name>                         Delete a custom role, or disable a preset
   roles enable <name>                     Re-enable a disabled preset
 

@@ -13,7 +13,7 @@ const FAST_PATHS: Record<string, string> = { hook: "", mcp: "Usage: claude-manag
 const HINT = /(?:^[ \t]*|["'`>(]|\b(?:run|Run|with|with:|Run:|Usage:|see:|pair:|then|use) )claude-manager ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?/gm;
 /** Quoted messages that start with the product name ("`claude-manager host is not running`") are prose, not hints. */
 // ponytail: a word list, not a parser; add a word when a new message trips it
-const PROSE = new Set(["is", "isn", "does", "did", "by", "closed", "exited", "restart", "was", "has", "will", "can"]);
+const PROSE = new Set(["is", "isn", "does", "did", "by", "closed", "exited", "restart", "was", "has", "will", "can", "settings"]);
 
 type Hint = { file: string; cmd: string; sub?: string; text: string };
 
@@ -57,6 +57,14 @@ test("every `policy apply` hint names a preset", async () => {
       const next = m[1] ?? "";
       if (!presets.has(next) && next !== "<" && next !== "${") bad.push(`${file}: "${m[0]}"`);
     }
+  }
+  expect(bad).toEqual([]);
+});
+
+test("no copy names the removed `claude-manager control` command, prose included", async () => {
+  const bad: string[] = [];
+  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(SRC)) {
+    if ((await Bun.file(join(SRC, file)).text()).includes("claude-manager control")) bad.push(file);
   }
   expect(bad).toEqual([]);
 });

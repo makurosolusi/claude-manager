@@ -1,7 +1,11 @@
-import { OPAQUE_CALL } from "./policy.bash.fetch.ts";
+// Launcher scanning for the control and push caps (policy.bash.host.ts, policy.bash.ts): finds a call word at a command
+// position through env/sudo/xargs/npx/shell -c and similar launchers. Hook fast path: no imports.
 
-// Launcher scanning for the host-control floor (policy.bash.host.ts): finds a call word at a command position through
-// env/sudo/xargs/npx/shell -c and similar launchers. Hook fast path: no imports beyond the bash helpers.
+/**
+ * The argument text of a call that can't be read: run by `xargs` (stdin adds arguments) or a script fed to a shell with
+ * no `-c` (`echo claude-manager host stop | bash`).
+ */
+export const OPAQUE_CALL = "\0opaque";
 
 /**
  * A `claude-manager` call counts only as the command word of a shell segment (bare name or a path ending in
@@ -26,7 +30,7 @@ const LAUNCHERS = new Map<string, string[]>([
   ["script", ["-t"]], // macOS `script [-q] file cmd` (and Linux `script -q -c cmd file`: -c is left as a plain flag)
   // Package runners (two words, `npm exec -- pkg` included) and script runners (`node .../claude-code/cli.js`).
   ["bun x", []], ["pnpm dlx", ["-p", "--package"]], ["yarn dlx", ["-p", "--package"]], ["npm exec", ["-p", "--package", "-c", "--call", "-w", "--workspace"]],
-  ["node", ["-r", "--require", "--import", "--loader", "-C", "--conditions"]], ["bun", []],
+  ["node", ["-r", "--require", "--import", "--loader", "-C", "--conditions"]], ["bun", []], ["bun run", []],
   ...["if", "then", "else", "elif", "while", "until", "do", "!", "{"].map((k): [string, string[]] => [k, []]),
 ]);
 
@@ -36,7 +40,7 @@ const BARE_OPTION_RE = /^-[a-z]$|^--[a-z][\w-]*$/;
 const ENV_SPLIT_RE = /^(?:-s|--split-string=)(.+)$/;
 
 /** What callArgs needs besides the words: the call word, where `NAME=value` words go, and when an unread script counts. */
-interface CallScan { word: RegExp; assigns: string[]; opaque: boolean }
+interface CallScan { word: Pick<RegExp, "test">; assigns: string[]; opaque: boolean }
 
 /**
  * Arguments of the `scan.word` call at the command position of `t` (from `start`), [OPAQUE_CALL] when the call can't be
@@ -81,13 +85,13 @@ function callArgs(t: string[], scan: CallScan, start = 0, viaXargs = false): str
 }
 
 /** True when some word of `flat` is the call word, so an unread script (OPAQUE_CALL) may run it. */
-const hasCallWord = (flat: string, word: RegExp) => flat.split(/[\s;&|()<>`]+/).some((w) => word.test(w));
+const hasCallWord = (flat: string, word: Pick<RegExp, "test">) => flat.split(/[\s;&|()<>`]+/).some((w) => word.test(w));
 
 /**
  * Argument texts of every `word` call (claude-manager by default) at a command position in `flat`; `withAssigns` puts its
  * `NAME=value` words first. `opaqueShells`: a shell with no `-c` counts as a call (OPAQUE_CALL) when `flat` names the word.
  */
-export function* cliCalls(flat: string, word = CLI_WORD_RE, withAssigns = false, opaqueShells = true): Generator<string> {
+export function* cliCalls(flat: string, word: Pick<RegExp, "test"> = CLI_WORD_RE, withAssigns = false, opaqueShells = true): Generator<string> {
   const opaque = hasCallWord(flat, word);
   for (const seg of flat.split(SEGMENT_SPLIT_RE)) {
     const lines = seg.split("\n");

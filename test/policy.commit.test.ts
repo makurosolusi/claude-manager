@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { isHostControl, isOwnerOnly } from "../src/policy/policy.bash.ts";
+import { isHostControl, touchesPush } from "../src/policy/policy.bash.ts";
 import { stripCommitMessages } from "../src/policy/policy.bash.commit.ts";
-import { OWNER_ONLY_TOKENS } from "../src/policy/policy.presets.ts";
 
-const ownerOnly = (cmd: string) => isOwnerOnly(cmd, new Set(OWNER_ONLY_TOKENS));
+const ownerOnly = touchesPush;
 const heredoc = (delim: string, body: string) => `git commit -m "$(cat <<${delim}\n${body}\nEOF\n)"`;
 
-describe("commit messages don't trigger the owner-only check", () => {
+describe("commit messages don't touch push", () => {
   test.each([
     `git commit -m "docs: explain push"`,
     `git -C . commit -m 'publish notes'`,
@@ -19,7 +18,13 @@ describe("commit messages don't trigger the owner-only check", () => {
     heredoc("'EOF'", "feat: push\n\nnotes about deploy"),
     heredoc(`"EOF"`, "push"),
     `git add . && git commit -m "push"`,
-  ])("not owner-only: %p", (cmd) => {
+    `echo git commit -m push`,
+    `git log -m push`,
+    `git commit --amend push`,
+    heredoc("EOF", "push"),
+    `git commit -m 'a'" push"`,
+    `git commit -F - <<'EOF'\npush\nEOF`,
+  ])("not push: %p", (cmd) => {
     expect(ownerOnly(cmd)).toBe(false);
   });
 
@@ -30,17 +35,11 @@ describe("commit messages don't trigger the owner-only check", () => {
     `git commit -m "a \`git push\`"`,
     `git commit -m "a\\" ; git push"`,
     heredoc("EOF", "$(git push)"),
-    heredoc("EOF", "push"),
-    `git commit -m 'a'" push"`,
-    `git commit -F - <<'EOF'\npush\nEOF`,
     `echo "x; git commit -m '"; git push; echo "'"`,
-    `echo git commit -m push`,
-    `git log -m push`,
-    `git commit --amend push`,
     `git push -m 'x'`,
     `git commit -m "$(cat <<'EOF'\npush\nEOF\n)" ; git push`,
     `git commit -m "$(cat <<'EOF'\nEOF\n)"git push`,
-  ])("still owner-only: %p", (cmd) => {
+  ])("still push: %p", (cmd) => {
     expect(ownerOnly(cmd)).toBe(true);
   });
 

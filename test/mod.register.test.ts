@@ -208,9 +208,9 @@ describe("prompt.submit budget gate", () => {
 });
 
 describe("/cm", () => {
-  test("prints spend, routing, model and triage from state; no account fields", async () => {
+  test("prints spend, routing and model from state; no account fields", async () => {
     const m = await loadMod({
-      ...baseState({ routing: "auto", triage: "shadow", perManager: { [SID]: { model: "sonnet", saver: true, spentTodayUsd: 1.5, limitTodayUsd: 5 } } }),
+      ...baseState({ routing: "auto", perManager: { [SID]: { model: "sonnet", saver: true, spentTodayUsd: 1.5, limitTodayUsd: 5 } } }),
       spentTodayUsd: 3.2,
       limitTodayUsd: 20,
     });
@@ -220,7 +220,7 @@ describe("/cm", () => {
     expect(text).toContain("this manager today: $1.50 of $5.00");
     expect(text).toContain("routing: auto (saver forced by budget)");
     expect(text).toContain("model: sonnet");
-    expect(text).toContain("triage: shadow");
+    expect(text).not.toContain("triage");
     for (const bad of [/email/i, /account/i, /organi[sz]ation/i, /@/, /subscription/i, /plan: (pro|max)/i]) expect(text).not.toMatch(bad);
   });
 

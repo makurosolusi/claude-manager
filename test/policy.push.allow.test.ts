@@ -1,18 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import type { BlockCount } from "../src/db/policy.repository.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { effectivePolicy } from "../src/policy/policy.effective.ts";
 import { CAPABILITIES } from "../src/policy/policy.presets.ts";
-import { PUSH_REQUEST_ERROR, validateRequest } from "../src/policy/policy.request.ts";
+import { validateRequest } from "../src/policy/policy.request.ts";
 import { applyPreset, setCell } from "../src/policy/policy.service.ts";
 import { suggest } from "../src/policy/policy.suggest.ts";
-import { eligible } from "../src/policy/policy.triage.ts";
 import type { Capability, Decision } from "../src/policy/policy.types.ts";
 import type { PolicyResponse, PolicyRow } from "../src/server/policy.types.ts";
-import { PolicyMatrix } from "../src/web/components/policy.matrix.tsx";
-import { pushAllowText } from "../src/web/lib/policy.matrix.ts";
 import { baseConfig, snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
 const { ctx, call, bash } = useProject();
@@ -20,58 +15,58 @@ const allowed = (row = "coder") => snapshotFor("balanced", { [row]: { push: "all
 const main = (snap: ReturnType<typeof allowed>, command: string) => call(snap, undefined, "Bash", { command }, { agent_id: undefined });
 
 describe("decide: owner push allow", () => {
-  test("a simple push, publish, deploy or release is allowed with owner-only:allowed", () => {
-    for (const cmd of ["git push", "git push origin main", "npm publish", "fly deploy", "gh release create v1", "gh pr merge 3", "npm pub"]) {
-      expect(bash(allowed(), "coder", cmd)).toMatchObject({ decision: "allow", cap: "push", rule: "owner-only:allowed" });
+  test("a push, publish, deploy, release or PR merge is allowed by the push cell alone", () => {
+    for (const cmd of ["git push", "git push origin main", "npm publish", "fly deploy", "gh release create v1", "gh pr merge 3", "git -C sub push"]) {
+      expect([cmd, bash(allowed(), "coder", cmd)]).toMatchObject([cmd, { decision: "allow", cap: "push", rule: "role:coder.push" }]);
     }
-    expect(bash(allowed(), "coder", "git push origin main").reason).toContain("the owner set coder's push to allow");
+    expect(bash(allowed(), "coder", "git push origin main").reason).toContain("coder may use push");
   });
 
-  test("recursive rm is never lifted by push allow", () => {
-    for (const cmd of ["rm -rf x", "rm -r x", "rm -R x", "rm --recursive x"]) {
-      expect([cmd, main(allowed("main"), cmd)]).toMatchObject([cmd, { decision: "ask", rule: "owner-only:push" }]);
-      expect([cmd, bash(allowed(), "coder", cmd)]).toMatchObject([cmd, { decision: "ask", rule: "owner-only:push" }]);
-    }
-    const denied = snapshotFor("balanced", { main: { push: "deny" } });
-    expect(main(denied, "rm -rf x").decision).toBe("deny");
+  test("main: push allow is enough while the shell cell is default", () => {
+    const snap = allowed("main");
+    expect(snap.matrix.main!.shell).toBe("default");
+    expect(main(snap, "git push origin main")).toMatchObject({ decision: "allow", row: "main", cap: "push", rule: "role:main.push" });
+    expect(main(snapshotFor("balanced"), "git push origin main")).toMatchObject({ decision: "ask", cap: "push" });
   });
 
-  test("uncertain or compound text still asks", () => {
-    for (const cmd of ["git push origin main && echo ok", "git push origin `x`", "git push origin $BRANCH"]) {
-      expect(bash(allowed(), "coder", cmd)).toMatchObject({ decision: "ask", rule: "owner-check-uncertain" });
-    }
-    // Hidden push words never read as a push, so they fall to the shell cell (ask), never to the push allow.
-    for (const cmd of ["git pu$(echo sh)", "git pus? origin"]) expect(bash(allowed(), "coder", cmd).decision).toBe("ask");
+  test("classified segments use only their caps: push with git or test, no shell", () => {
+    const snap = snapshotFor("balanced", { coder: { push: "allow", git: "allow" } });
+    expect(bash(snap, "coder", "git add . && git commit -m 'x' && git push")).toMatchObject({ decision: "allow" });
+    expect(bash(snap, "coder", "bun test && git push origin main")).toMatchObject({ decision: "allow" });
   });
 
-  test("host control is never lifted", () => {
-    for (const cmd of ["claude-manager policy set coder edit allow", "claude-manager sleep off"]) {
-      const r = bash(allowed(), "coder", cmd);
-      expect(r.decision).toBe("deny"); // a worker's host control always escalates
-      expect(r.rule).toBe("escalated:owner-only:push");
-    }
-    expect(main(allowed("main"), "claude-manager policy disable").decision).toBe("ask");
+  test("an unclassified segment adds shell: git push && rm x is push + shell", () => {
+    expect(bash(allowed(), "coder", "git push && rm x")).toMatchObject({ decision: "ask", cap: "shell", rule: "role:coder.shell" });
+    expect(main(allowed("main"), "git push && rm x")).toMatchObject({ decision: "default" });
+    const shellToo = snapshotFor("balanced", { coder: { push: "allow", shell: "allow" } });
+    expect(bash(shellToo, "coder", "git push && rm x").decision).toBe("allow");
   });
 
-  test("the secrets floor stays", () => {
-    expect(bash(allowed(), "coder", "git push origin main .env")).toMatchObject({ decision: "deny", rule: "secret" });
+  test("uncertain text is shell, never the push allow alone", () => {
+    for (const cmd of ["git push origin main && echo ok", "git push origin `x`", "git push origin $BRANCH", "git pu$(echo sh)", "git pus? origin"]) {
+      expect([cmd, bash(allowed(), "coder", cmd)]).toMatchObject([cmd, { decision: "ask", cap: "shell" }]);
+    }
+    // A push wrapped in another program is that program's shell call, plus push.
+    expect(bash(allowed(), "coder", "bash -c 'git push; rm x'")).toMatchObject({ decision: "ask", cap: "shell" });
+  });
+
+  test("recursive rm is not a push: the push allow never runs it, the delete cell asks", () => {
+    for (const cmd of ["rm -rf x", "rm -r x"]) {
+      expect([cmd, main(allowed("main"), cmd)]).toMatchObject([cmd, { decision: "ask", cap: "delete" }]);
+      expect([cmd, bash(allowed(), "coder", cmd)]).toMatchObject([cmd, { decision: "ask", cap: "delete" }]);
+    }
+  });
+
+  test("host control and secrets keep their own cells", () => {
+    expect(bash(allowed(), "coder", "claude-manager policy set coder edit allow")).toMatchObject({ decision: "ask" });
+    expect(main(allowed("main"), "claude-manager policy disable")).toMatchObject({ decision: "ask", cap: "control" });
+    expect(bash(allowed(), "coder", "git push origin main .env")).toMatchObject({ decision: "deny", cap: "secrets", rule: "role:coder.secrets" });
   });
 
   test("push ask and deny are unchanged", () => {
-    expect(bash(snapshotFor("balanced"), "coder", "git push origin main")).toMatchObject({ decision: "ask", rule: "owner-only:push" });
+    expect(bash(snapshotFor("balanced"), "coder", "git push origin main")).toMatchObject({ decision: "ask", rule: "role:coder.push" });
     const denied = snapshotFor("balanced", { coder: { push: "deny" } });
-    expect(bash(denied, "coder", "git push origin main")).toMatchObject({ decision: "deny", rule: "owner-only:push" });
-  });
-
-  test("the escalation step leaves an allow alone", () => {
-    const snap = { ...allowed(), escalate: true };
-    expect(bash(snap, "coder", "git push origin main").decision).toBe("allow");
-    expect(bash({ ...snapshotFor("balanced"), escalate: true }, "coder", "git push").rule).toBe("escalated:owner-only:push");
-  });
-
-  test("main row with push allow", () => {
-    expect(main(allowed("main"), "git push origin main")).toMatchObject({ decision: "allow", row: "main", rule: "owner-only:allowed" });
-    expect(main(snapshotFor("balanced"), "git push origin main").decision).toBe("ask");
+    expect(bash(denied, "coder", "git push origin main")).toMatchObject({ decision: "deny", rule: "role:coder.push" });
   });
 
   test("effective honours an owner push allow", () => {
@@ -80,52 +75,17 @@ describe("decide: owner push allow", () => {
   });
 });
 
-describe("agents, triage and suggestions never reach push allow", () => {
+describe("push allow can be requested and suggested; the owner decides", () => {
   const config = applyPreset(baseConfig(), "balanced", "user");
 
-  test("request_policy_change with push allow is refused", () => {
-    expect(validateRequest(config, [{ row: "coder", capability: "push", decision: "allow" }])).toEqual({ ok: false, toolError: PUSH_REQUEST_ERROR });
-    // Even when the owner already set it, an agent can't "request" it back in.
+  test("request_policy_change with push allow is filed for the owner", () => {
+    expect(validateRequest(config, [{ row: "coder", capability: "push", decision: "allow" }])).toMatchObject({ ok: true, changes: [{ row: "coder", capability: "push" }] });
     const set = setCell(config, "coder", "push", "allow");
-    expect(validateRequest(set, [{ row: "coder", capability: "push", decision: "allow" }])).toEqual({ ok: false, toolError: PUSH_REQUEST_ERROR });
+    expect(validateRequest(set, [{ row: "coder", capability: "push", decision: "allow" }])).toMatchObject({ ok: true, alreadySet: true });
   });
 
-  test("triage is never eligible for a push, allowed or not", () => {
-    const env = { cwd: ctx.project, fs: nodePolicyFs, policyEnv: { HOME: ctx.home } };
-    for (const snap of [snapshotFor("balanced"), allowed("main")]) {
-      const r = eligible({ kind: "tool", tool: "Bash", input: { command: "git push origin main" } }, snap, env);
-      expect(r.ok).toBe(false);
-    }
-  });
-
-  test("suggest never proposes push allow", () => {
-    const counts: BlockCount[] = [{ role: "coder", cap: "push", denied: 9, escalated: 9, asked: 9, recent: 9, lastAt: new Date().toISOString() }];
-    expect(suggest(counts, config, [], new Date())).toEqual([]);
-  });
-});
-
-describe("matrix UI", () => {
-  const row = (name: string, kind: PolicyRow["kind"]): PolicyRow => ({
-    row: name, kind,
-    cells: Object.fromEntries(CAPABILITIES.map((c: Capability) => [c, { decision: (c === "push" ? "ask" : "default") as Decision, source: "preset" }])) as PolicyRow["cells"],
-  });
-  const policy = { status: "enforced", reasons: [], config: null, rows: [row("coder", "preset")], settings_path: null, hook_command: null, hook_source: "binary",
-    can_apply: true, installed_scopes: [], warnings: [], audit_summary: [], sleep: null, etag: "e1" } as unknown as PolicyResponse;
-  const html = (editable: boolean) => renderToStaticMarkup(createElement(PolicyMatrix, { policy, editable, onSaved: () => {}, onFailure: () => {} }));
-
-  test("the push select offers Allow; the old 'never Allow' line is gone", () => {
-    const out = html(true);
-    const select = out.slice(out.indexOf('aria-label="coder push"'));
-    expect(select.slice(0, select.indexOf("</select>"))).toContain('<option value="allow">Allow</option>');
-    expect(out).toContain("Push Allow lets that agent push, publish, deploy and release on its own.");
-    expect(out).not.toContain("never Allow");
-  });
-
-  test("read-only mode shows a label, no select", () => {
-    expect(html(false)).not.toContain('aria-label="coder push"');
-  });
-
-  test("confirm text names the row and what stays protected", () => {
-    expect(pushAllowText("coder")).toBe("Let coder push, publish, deploy and release without asking you? Simple, readable commands only; anything unclear still asks you. Deleting folders (rm -r), secrets and claude-manager's own controls stay protected.");
+  test("suggest may propose push allow", () => {
+    const counts: BlockCount[] = [{ role: "coder", cap: "push", denied: 9, asked: 9, recent: 9, lastAt: new Date().toISOString() }];
+    expect(suggest(counts, config, [], new Date())).toMatchObject([{ row: "coder", cap: "push", to: "allow", risk: "high" }]);
   });
 });

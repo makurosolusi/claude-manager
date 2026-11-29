@@ -1,27 +1,30 @@
 import type { Config } from "./config.store.ts";
 import {
-  BUDGET_USD_RANGE, OVERRIDE_USD_RANGE, TRIAGE_CAP_RANGE, localDate, smartDefaults,
-  type ManagerBudget, type RoutingMode, type SmartSettings, type TriageMode,
+  BUDGET_USD_RANGE, OVERRIDE_USD_RANGE, localDate, smartDefaults,
+  type ManagerBudget, type RoutingMode, type SmartSettings,
 } from "./config.smart.ts";
 
 // Validation of `config.smart`; re-exported by config.smart.ts. Only used inside functions, so the import cycle is safe.
 
 const ROUTING: readonly unknown[] = ["auto", "saver", "off"] satisfies RoutingMode[];
-const TRIAGE: readonly unknown[] = ["off", "shadow", "auto"] satisfies TriageMode[];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
  * Resolves `config.smart`: out-of-range numbers clamp, anything else invalid falls back to the default with a warning;
- * an override dated other than today (local) reads as none. Never throws.
+ * an override dated other than today (local) reads as none. Never throws. `notices` are info lines (a removed key that is
+ * accepted and ignored), not problems with the value.
  */
-export function smartSettings(config: Partial<Config>, now = new Date()): { settings: SmartSettings; warnings: string[] } {
+export function smartSettings(config: Partial<Config>, now = new Date()): { settings: SmartSettings; warnings: string[]; notices: string[] } {
   const settings = smartDefaults();
   const warnings: string[] = [];
+  const notices: string[] = [];
   const raw = config.smart as unknown;
-  if (raw === undefined) return { settings, warnings };
-  if (!isObj(raw)) return { settings, warnings: ["smart: must be an object; using the defaults"] };
+  if (raw === undefined) return { settings, warnings, notices };
+  if (!isObj(raw)) return { settings, warnings: ["smart: must be an object; using the defaults"], notices };
+  // Triage was removed in 2.0.0: an old config still carries the key, so it loads and the key is ignored.
+  if (raw.triage !== undefined) notices.push("smart.triage is no longer used (approval triage was removed in 2.0.0); ignoring it");
   const bad = (key: string, why: string) => warnings.push(`smart.${key}: ${why}; using the default`);
   /** A clamped number, or undefined (with a warning) when not a finite number. */
   const num = (key: string, v: unknown, [min, max]: readonly [number, number]): number | undefined => {
@@ -65,14 +68,5 @@ export function smartSettings(config: Partial<Config>, now = new Date()): { sett
     } // another day: the override has reset (no warning, it is the normal case)
   }
 
-  const t = raw.triage;
-  if (t !== undefined && !isObj(t)) bad("triage", "must be an object");
-  else if (t) {
-    if (t.mode !== undefined) TRIAGE.includes(t.mode) ? (settings.triage.mode = t.mode as TriageMode) : bad("triage.mode", 'must be "off", "shadow" or "auto"');
-    if (t.dailyCap !== undefined) {
-      const cap = Number.isInteger(t.dailyCap) ? num("triage.dailyCap", t.dailyCap, TRIAGE_CAP_RANGE) : (bad("triage.dailyCap", "must be an integer"), undefined);
-      if (cap !== undefined) settings.triage.dailyCap = cap;
-    }
-  }
-  return { settings, warnings };
+  return { settings, warnings, notices };
 }

@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { CliError } from "../src/cli.error.ts";
 import { loadConfig, type Config } from "../src/config/config.store.ts";
-import { showPolicy, temporaryLines } from "../src/commands/policy.command.show.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import { NOTIFY_BURST_MS, policyHandlers, TEMPORARY_MS } from "../src/host/host.policy.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
+import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
+import { activeOverlays } from "../src/policy/policy.overlays.ts";
 import { readRequests } from "../src/policy/policy.requests.store.ts";
-import { applyPreset, cellValue, finalizeExpiredTemporary, setCell } from "../src/policy/policy.service.ts";
+import { applyPreset, cellValue, setCell } from "../src/policy/policy.service.ts";
 import { clockOf } from "../src/policy/policy.sleep.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -39,39 +40,37 @@ describe("answer temporary", () => {
     await applyPolicy((c: Config) => applyPreset(c, "balanced", "user"));
   });
 
-  test("allows the cell for 24 h, records until/from, audits temporary and tells the manager", async () => {
+  test("adds an owner overlay for 24 h (the matrix stays), audits temporary and tells the manager", async () => {
     const s = setup();
     const { id } = (await s.file()) as { id: string };
     const res = await s.answer(id, "temporary");
     const until = new Date(T0 + TEMPORARY_MS).toISOString();
     expect(res).toMatchObject({ status: "approved", request: { answer: "temporary", temporary: { until, from: { "coder.shell": "ask" } } } });
     expect(readRequests()[0]).toMatchObject({ status: "approved", answer: "temporary" });
-    expect(cellValue(await loadConfig(), "coder", "shell")).toBe("allow");
+    expect(cellValue(await loadConfig(), "coder", "shell")).toBe("ask");
+    expect(activeOverlays(nodePolicyFs, "any", new Date(T0))).toMatchObject([{ row: "coder", cap: "shell", until, by: "owner" }]);
     expect(s.audits[0]!.decision).toBe("temporary");
     expect(s.sent).toEqual([`[claude-manager] Owner allowed coder.shell for 24 h (until ${clockOf(until)}). Retry the blocked step.`]);
   });
 
-  test("the cell goes back to its earlier value once the day is over", async () => {
+  test("the overlay ends once the day is over", async () => {
     const s = setup();
     const { id } = (await s.file()) as { id: string };
     await s.answer(id, "temporary");
-    const config = await loadConfig();
-    expect(cellValue(finalizeExpiredTemporary(config, new Date(T0 + TEMPORARY_MS - 1)), "coder", "shell")).toBe("allow");
-    const after = finalizeExpiredTemporary(config, new Date(T0 + TEMPORARY_MS));
-    expect(cellValue(after, "coder", "shell")).toBe("ask");
-    expect(after.policy?.temporary).toBeUndefined();
+    expect(activeOverlays(nodePolicyFs, "any", new Date(T0 + TEMPORARY_MS - 1))).toHaveLength(1);
+    expect(activeOverlays(nodePolicyFs, "any", new Date(T0 + TEMPORARY_MS))).toEqual([]);
   });
 
-  test("refuses a stale cell, a deny change and a push or main request", async () => {
+  test("refuses a stale cell; push and main can be requested", async () => {
     const s = setup();
     const { id } = (await s.file()) as { id: string };
     await applyPolicy((c: Config) => setCell(c, "coder", "shell", "deny")); // the cell moved since filing
     expect((await err(s.answer(id, "temporary") as Promise<unknown>)).reason).toBe("conflict");
     expect(readRequests()[0]!.status).toBe("pending");
-    for (const bad of [{ row: "coder", capability: "push", decision: "allow" }, { row: "main", capability: "shell", decision: "allow" }]) {
-      expect((await err(s.file([bad]) as Promise<unknown>)).reason).toBe("invalid");
+    for (const ok of [{ row: "coder", capability: "push", decision: "allow" }, { row: "main", capability: "web", decision: "allow" }]) {
+      expect(await s.file([ok])).toMatchObject({ status: "filed" });
     }
-    expect(readRequests()).toHaveLength(1);
+    expect(readRequests()).toHaveLength(3);
   });
 
   test("only allow changes can be temporary", async () => {
@@ -80,22 +79,6 @@ describe("answer temporary", () => {
     const e = await err(s.answer(id, "temporary") as Promise<unknown>);
     expect(e.reason).toBe("conflict");
     expect(cellValue(await loadConfig(), "coder", "shell")).toBe("ask");
-  });
-
-  test("policy show prints the expiry", async () => {
-    const s = setup();
-    const { id } = (await s.file()) as { id: string };
-    await s.answer(id, "temporary");
-    const lines: string[] = [];
-    const log = console.log;
-    console.log = (m?: unknown) => void lines.push(String(m));
-    try {
-      await showPolicy(false);
-    } finally {
-      console.log = log;
-    }
-    expect(lines.find((l) => l.startsWith("temporary:"))).toMatch(/^temporary: coder\.shell allow until \d\d:\d\d \(then ask\)$/);
-    expect(temporaryLines(undefined)).toEqual([]);
   });
 
   test("notifies once per burst of one manager and again after a pause or for another manager", async () => {

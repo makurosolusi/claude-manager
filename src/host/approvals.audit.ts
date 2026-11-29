@@ -18,8 +18,6 @@ export type AuditDecision =
   | "terminal"
   /** `kind: "worker"` lines: the outcome of an owner's worker control. */
   | "stopped" | "stopping" | "paused" | "resumed" | "refused" | "error"
-  /** A triage line (`by: "triage"`): what the model said, or why it was not asked; never an answer. */
-  | "triage"
   /** `kind: "grant"` lines: a manager grant was set or revoked. */
   | "grant" | "revoke";
 
@@ -37,12 +35,6 @@ export interface ApprovalAuditLine {
   latency_ms: number;
   /** Policy requests only, e.g. "coder.shell=allow". */
   change?: string;
-  /** Triage lines only: `triage:allow`, `triage:ask`, `triage:ineligible:<why>`, `triage:cap` or `triage:error`. */
-  rule?: string;
-  verdict?: "allow" | "ask";
-  /** Triage flags, each cleaned, at most `AUDIT_FLAGS_MAX`. */
-  flags?: string[];
-  model?: string;
   /** Grant lines only: the target worker type and id, the capabilities, the expiry and the manager's reason (capped). */
   agent_type?: string;
   agent_id?: string;
@@ -51,8 +43,6 @@ export interface ApprovalAuditLine {
   reason?: string;
 }
 
-/** Triage flags kept per audit line, so the line stays under `AUDIT_LINE_MAX_BYTES`. */
-export const AUDIT_FLAGS_MAX = 3;
 /** Grant reasons are free text from the manager: cut to this, printable ASCII only, so the line stays short. */
 export const AUDIT_REASON_MAX = 120;
 const CAPS_MAX = 10;
@@ -76,10 +66,6 @@ export function renderAuditLine(line: ApprovalAuditLine): string {
     ...line,
     approval_id: clean(line.approval_id), manager_id: clean(line.manager_id), tool: clean(line.tool), by: clean(line.by),
     ...(line.change === undefined ? {} : { change: clean(line.change) }),
-    ...(line.rule === undefined ? {} : { rule: clean(line.rule) }),
-    ...(line.verdict === undefined ? {} : { verdict: line.verdict === "allow" ? "allow" : "ask" }),
-    ...(line.flags === undefined ? {} : { flags: line.flags.slice(0, AUDIT_FLAGS_MAX).map(clean) }),
-    ...(line.model === undefined ? {} : { model: clean(line.model) }),
     ...(line.agent_type === undefined ? {} : { agent_type: clean(line.agent_type) }),
     ...(line.agent_id === undefined ? {} : { agent_id: clean(line.agent_id) }),
     ...(line.caps === undefined ? {} : { caps: line.caps.slice(0, CAPS_MAX).map(clean) }),

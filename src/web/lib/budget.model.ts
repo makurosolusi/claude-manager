@@ -1,12 +1,11 @@
-import { BUDGET_OVERRIDE_STEP_USD, TRIAGE_AUTO_MIN_AGREEMENT, TRIAGE_CAP_RANGE, TRIAGE_AUTO_MIN_DECISIONS, triageAutoEligible, type SmartSettings } from "../../config/config.smart.ts";
+import { BUDGET_OVERRIDE_STEP_USD, type SmartSettings } from "../../config/config.smart.ts";
 import type { RateLimitEvent, TurnModel } from "../../host/chat.events.ts";
 import type { BudgetLevel, BudgetState } from "../../host/host.types.ts";
-import type { TriageStats } from "../../server/smart.api.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtModel, fmtUsd } from "./format.ts";
 import { FAMILY_LABEL, modelFamily, type ModelFamily } from "./model.tier.ts";
 
-// Pure view helpers for the v0.7.0 Smart UI: budget bar, model picker, chips, triage gate and the limits form.
+// Pure view helpers for the v0.7.0 Smart UI: budget bar, model picker, chips and the limits form.
 
 /** What a budget bar needs: the state to show plus the "+$5 today" call. */
 export interface BudgetCtl { state: BudgetState; busy: boolean; error: string | null; onOverride: () => void }
@@ -55,25 +54,6 @@ export function rateChip(r: RateLimitEvent | null | undefined): { text: string; 
   if (!r || r.usedPct === undefined) return null;
   const name = WINDOW_LABEL[r.window] ?? `${r.window.replace(/_/g, " ")} limit`;
   return { text: `${name} ${Math.round(r.usedPct)}%`, tone: r.usedPct > RATE_WARN_PCT ? "warning" : "neutral" };
-}
-
-/** Whether triage auto may be offered, and the line that says why not. */
-export function triageGate(stats: TriageStats | undefined): { eligible: boolean; text: string } {
-  if (!stats) return { eligible: false, text: "Loading triage stats…" };
-  if (!stats.available) return { eligible: false, text: "Triage stats are unavailable while the host is down, so auto stays off." };
-  const need = `needs ${TRIAGE_AUTO_MIN_DECISIONS} and ${Math.round(TRIAGE_AUTO_MIN_AGREEMENT * 100)}%`;
-  return { eligible: triageAutoEligible(stats.decisions, stats.agreement), text: `${stats.decisions} decisions · ${Math.round(stats.agreement * 100)}% agreement — ${need}` };
-}
-
-/** "12 calls today · $0.03", or null while the host is down (no count to show). */
-export const triageTodayText = (stats: TriageStats | undefined): string | null =>
-  stats?.today ? `${stats.today.calls} calls today · ${fmtUsd(stats.today.spentUsd)}` : null;
-
-/** The triage daily cap typed by the owner, rounded and clamped to TRIAGE_CAP_RANGE; null when it is not a number. */
-export function clampTriageCap(s: string): number | null {
-  const n = Math.round(Number(s));
-  if (!s.trim() || !Number.isFinite(n)) return null;
-  return Math.min(TRIAGE_CAP_RANGE[1], Math.max(TRIAGE_CAP_RANGE[0], n));
 }
 
 type Limits = SmartSettings["budget"];

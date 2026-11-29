@@ -4,7 +4,7 @@ import { applyConfig } from "../config/config.apply.ts";
 import { smartSettings, nextBudgetOverride } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
-import type { HostCall, HostResult } from "../host/host.types.ts";
+import type { HostCall } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
@@ -18,16 +18,11 @@ import { checkWrite, type WriteSession } from "./write.guard.ts";
 //   GET  /api/budget              state + settings + override (+ resolved smart settings and the config etag)
 //   PUT  /api/smart               see smart.settings.api.ts
 //   POST /api/budget/override     { confirm: true } adds +$5 today, then pushes budget.state to the host (best effort: `pushed`)
-//   GET  /api/triage/stats        { decisions, agreement, available, today?: { calls, spentUsd } }
 //   POST /api/managers/:id/model  { model: string | null } proxies the host verb `model`
-// Triage auto: stats come from the host verb `triage.stats` ({ available: false } while the host is down), and the PUT still
-// needs `confirm: true` plus triageAutoEligible(stats). Never silent.
 
-/** `today` is the host triager's calls and cost since local midnight; absent while the host is down. */
-export interface TriageStats { decisions: number; agreement: number; available: boolean; today?: { calls: number; spentUsd: number } }
-export interface SmartDeps { call: (req: HostCall) => Promise<unknown>; stats: () => Promise<TriageStats>; now: () => Date }
+export interface SmartDeps { call: (req: HostCall) => Promise<unknown>; now: () => Date }
 
-const PATHS = { budget: "/api/budget", override: "/api/budget/override", smart: SMART_PATH, stats: "/api/triage/stats" };
+const PATHS = { budget: "/api/budget", override: "/api/budget/override", smart: SMART_PATH };
 const MODEL_ROUTE = /^\/api\/managers\/([^/]+)\/model$/;
 
 async function postOverride(db: Database, body: unknown, deps: SmartDeps): Promise<Response> {
@@ -67,7 +62,7 @@ async function postModel(req: Request, pathname: string, body: unknown, deps: Sm
 const isWritePath = (method: string, p: string) =>
   (method === "PUT" && p === PATHS.smart) || (method === "POST" && (p === PATHS.override || MODEL_ROUTE.test(p)));
 
-/** The module, with the host caller, triage stats and clock injectable for tests. */
+/** The module, with the host caller and clock injectable for tests. */
 export function makeSmartModule(deps: SmartDeps): ApiModule {
   return {
     matches: (p) => Object.values(PATHS).includes(trim(p)) || MODEL_ROUTE.test(trim(p)),
@@ -75,7 +70,6 @@ export function makeSmartModule(deps: SmartDeps): ApiModule {
     read(db, url) {
       const p = trim(url.pathname);
       if (p === PATHS.budget) return budgetView(db, deps.now()).then((v) => Response.json(v), (e) => errorResponse(e, `GET ${p}`));
-      if (p === PATHS.stats) return deps.stats().then((s) => Response.json(s));
       return undefined;
     },
     async write(req: Request, db: Database, pathname: string, session: WriteSession, port: number) {
@@ -88,15 +82,4 @@ export function makeSmartModule(deps: SmartDeps): ApiModule {
   };
 }
 
-/** Shadow stats from the host (`triage.stats`); a down host (or one without the verb) reads as unavailable, so auto stays off. */
-export async function hostTriageStats(call: SmartDeps["call"] = (req) => hostCall(req)): Promise<TriageStats> {
-  try {
-    const s = (await call({ verb: "triage.stats", args: {} })) as HostResult<"triage.stats">;
-    return { decisions: s.decisions, agreement: s.agreement, available: true, ...(s.today ? { today: s.today } : {}) };
-  } catch (e) {
-    if (e instanceof HostDownError || e instanceof HostCallError) return { decisions: 0, agreement: 0, available: false };
-    throw e;
-  }
-}
-
-export const smartModule: ApiModule = makeSmartModule({ call: (req) => hostCall(req), stats: () => hostTriageStats(), now: () => new Date() });
+export const smartModule: ApiModule = makeSmartModule({ call: (req) => hostCall(req), now: () => new Date() });

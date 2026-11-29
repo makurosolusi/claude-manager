@@ -1,0 +1,51 @@
+import { realpathSync } from "node:fs";
+import type { HookGroup } from "../install/settings.hooks.ts";
+import { sleepHooks } from "../policy/policy.hook.ts";
+import { asleepAt } from "../policy/policy.sleep.ts";
+import type { PolicySnapshot } from "../policy/policy.types.ts";
+
+// Sleep scope "managers" (v2.0.0): nothing machine-wide is written, so the host hands each manager child it spawns
+// `denyInsteadOfPrompting` and the sleep hook groups through `--settings`. A manager already running when sleep starts
+// keeps its old settings until its next spawn; meanwhile the PreToolUse hook (reads the snapshot on every call) and the
+// host's approval relay (`awayDecision`) already deny its prompts at once, so it never waits on the owner.
+
+/** The realpath (the sleep project is stored realpath'd), or `dir` itself when it can't be resolved. */
+function realOr(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return dir; // a missing cwd fails the spawn itself; here it only means "not in the sleep project"
+  }
+}
+
+/** The per-spawn `--settings` part sleep adds: the deny key and the sleep hooks. */
+export interface SleepSpawnSettings {
+  permissions: { denyInsteadOfPrompting: true };
+  hooks: Record<string, HookGroup[]>;
+}
+
+/**
+ * What a manager child spawned now in `cwd` gets from sleep: null unless a scope-"managers" sleep covers `cwd`.
+ * The hook groups need a hook command; when none can be built (a source-run host without the dev opt-in) the child
+ * still gets the deny key and `log` says why the hooks are missing.
+ */
+export function sleepSpawnSettings(
+  snap: PolicySnapshot | null, cwd: string, now: Date, log: (line: string) => void, execPath = process.execPath,
+): SleepSpawnSettings | null {
+  if (!snap?.sleep || snap.sleep.scope !== "managers" || !asleepAt(snap, now, [realOr(cwd)])) return null;
+  const hooks: Record<string, HookGroup[]> = {};
+  try {
+    for (const h of sleepHooks(execPath)) (hooks[h.event] ??= []).push(h.group);
+  } catch (err) {
+    log(`sleep: starting the manager without the sleep hooks (no continuations or sleep notes): ${(err as Error).message}`);
+  }
+  return { permissions: { denyInsteadOfPrompting: true }, hooks };
+}
+
+/** `base` (a terminal child's hooks) with the sleep part merged in: hook groups appended per event, the deny key added. */
+export function withSleepSettings<T extends { hooks: Record<string, HookGroup[]> }>(base: T, sleep: SleepSpawnSettings | null): T {
+  if (!sleep) return base;
+  const hooks = { ...base.hooks };
+  for (const [event, groups] of Object.entries(sleep.hooks)) hooks[event] = [...(hooks[event] ?? []), ...groups];
+  return { ...base, hooks, permissions: sleep.permissions };
+}

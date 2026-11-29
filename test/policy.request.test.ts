@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { openDb } from "../src/db/db.schema.ts";
-import { type EscalateDenyCount, escalateDenyCounts } from "../src/db/policy.repository.ts";
+import { type AskCount, askCounts } from "../src/db/policy.repository.ts";
 import { loadConfig, type Config } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import {
-  coalesce, MAIN_REQUEST_ERROR, newRequest, NO_POLICY_ERROR, PUSH_REQUEST_ERROR, REQUEST_REASON_MAX,
+  coalesce, newRequest, NO_POLICY_ERROR, REQUEST_REASON_MAX,
   REQUEST_REASONS_MAX, REQUESTS_PENDING_MAX, riskOf, validateRequest,
 } from "../src/policy/policy.request.ts";
 import { previewRequest, staleChanges, WATCH_MIN_DENIES, watcherCandidates } from "../src/policy/policy.request.review.ts";
@@ -44,17 +44,15 @@ describe("validateRequest refusals", () => {
     }
     expect(toolError(balanced(), ["coder.shell=allow"])).toContain("must be an object");
   });
-  test("push allow is refused on every row", () => {
-    for (const row of ["coder", "unknown", "reviewer"]) expect(toolError(balanced(), [change(row, "push", "allow")])).toBe(PUSH_REQUEST_ERROR);
-  });
-  test("any change to main is refused, even a tightening", () => {
-    for (const d of ["allow", "deny", "ask"]) expect(toolError(balanced(), [change("main", "shell", d)])).toBe(MAIN_REQUEST_ERROR);
+  test("any cell can be requested: push, secrets and control on workers, and main", () => {
+    for (const row of ["coder", "unknown", "main"]) {
+      for (const cap of ["push", "secrets", "control"]) expect(validateRequest(balanced(), [change(row, cap, "allow")])).toMatchObject({ ok: true });
+    }
   });
   test("unknown row, capability or decision names the valid values", () => {
     const rowErr = toolError(balanced(), [change("ghost", "shell", "allow")]);
     expect(rowErr).toContain('unknown row "ghost"');
     expect(rowErr).toContain("coder");
-    expect(rowErr).not.toContain("main,");
     expect(toolError(balanced(), [change("coder", "bash", "allow")])).toContain('unknown capability "bash". Use one of: read, edit');
     expect(toolError(balanced(), [change("coder", "shell", "yes")])).toContain('unknown decision "yes". Use one of: allow, ask, deny, default');
     expect(toolError(balanced(), [change("__proto__", "shell", "allow")])).toContain("unknown row");
@@ -63,30 +61,7 @@ describe("validateRequest refusals", () => {
     expect(toolError(balanced(), [change("coder", "shell", "allow"), change("coder", "shell", "ask")])).toContain("listed twice");
   });
   test("one bad change refuses the whole request", () => {
-    expect(toolError(balanced(), [change("coder", "shell", "allow"), change("coder", "push", "allow")])).toBe(PUSH_REQUEST_ERROR);
-  });
-});
-
-describe("validateRequest delegation redirect", () => {
-  const withDelegation = (delegation: Record<string, unknown>): Config => {
-    const c = balanced();
-    return { ...c, policy: { ...c.policy!, delegation } };
-  };
-  const scoped = withDelegation({ enabled: true, caps: ["shell"] });
-  const ask = (c: Config, ch: unknown, opts = {}) => validateRequest(c, [ch], { managerId: "mgr-1", ...opts });
-  test("an in-scope cap is redirected to grant_worker and not filed", () => {
-    const r = ask(scoped, change("coder", "shell", "allow"));
-    expect(r).toMatchObject({ ok: false });
-    expect((r as { toolError: string }).toolError).toContain("grant_worker agentType=coder caps=[shell] ttlMin=<n>");
-  });
-  test("an out-of-scope cap is filed", () => {
-    expect(ask(scoped, change("writer", "web", "allow"))).toMatchObject({ ok: true, changes: [{ row: "writer", capability: "web" }] });
-  });
-  test("permanent: true files an in-scope cap", () => {
-    expect(ask(scoped, change("coder", "shell", "allow"), { permanent: true })).toMatchObject({ ok: true, changes: [{ row: "coder", capability: "shell" }] });
-  });
-  test("delegation disabled files as before", () => {
-    expect(ask(withDelegation({ enabled: false }), change("coder", "shell", "allow"))).toMatchObject({ ok: true });
+    expect(toolError(balanced(), [change("coder", "shell", "allow"), change("coder", "nope", "allow")])).toContain("unknown capability");
   });
 });
 
@@ -164,7 +139,7 @@ test("previewRequest: snapshot diff through the preview path, settings unchanged
 });
 
 describe("watcher", () => {
-  const counts = (n: number, role = "coder", cap = "shell"): EscalateDenyCount[] => [{ role, cap, count: n }];
+  const counts = (n: number, role = "coder", cap = "shell"): AskCount[] => [{ role, cap, count: n }];
   test("threshold", () => {
     expect(watcherCandidates(counts(WATCH_MIN_DENIES - 1), [], NOW)).toEqual([]);
     expect(watcherCandidates(counts(4), [], NOW)).toEqual([
@@ -173,10 +148,6 @@ describe("watcher", () => {
   });
   test("main, push and unknown capabilities are skipped", () => {
     expect(watcherCandidates([...counts(9, "main"), ...counts(9, "coder", "push"), ...counts(9, "coder", "bogus")], [], NOW)).toEqual([]);
-  });
-  test("delegated caps are skipped", () => {
-    expect(watcherCandidates(counts(5), [], NOW, ["shell"])).toEqual([]);
-    expect(watcherCandidates(counts(5, "coder", "edit"), [], NOW, ["shell"])).toHaveLength(1);
   });
   test("quiet while a request is pending or was denied in the last 24 h", () => {
     const at = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
@@ -187,24 +158,24 @@ describe("watcher", () => {
   });
 });
 
-test("escalateDenyCounts: one grouped query over escalated denies since the cutoff", () => {
+test("askCounts: one grouped query over asks since the cutoff", () => {
   const db = openDb();
   const since = "2026-11-28T11:30:00.000Z";
   const rows: [string, string, string | null, string, string][] = [
-    ["11:35", "coder", "shell", "deny", "escalated:role:coder.shell"],
-    ["11:40", "coder", "shell", "deny", "escalated:compound-shell"],
-    ["11:50", "coder", "shell", "deny", "escalated:outside-project"],
-    ["11:10", "coder", "shell", "deny", "escalated:role:coder.shell"], // before the window
-    ["11:45", "coder", "shell", "deny", "role:coder.shell"], // a plain deny cell
-    ["11:45", "coder", "shell", "ask", "role:coder.shell"],
-    ["11:45", "coder", null, "deny", "escalated:unknown-tool"],
-    ["11:55", "writer", "web", "deny", "escalated:role:writer.web"],
+    ["11:35", "coder", "shell", "ask", "role:coder.shell"],
+    ["11:40", "coder", "shell", "ask", "role:coder.shell"],
+    ["11:50", "coder", "shell", "ask", "role:coder.shell"],
+    ["11:10", "coder", "shell", "ask", "role:coder.shell"], // before the window
+    ["11:45", "coder", "shell", "deny", "role:coder.shell"], // a deny cell: the owner's choice
+    ["11:45", "coder", "shell", "allow", "role:coder.shell"],
+    ["11:45", "coder", null, "ask", "unknown-tool"],
+    ["11:55", "writer", "web", "ask", "role:writer.web"],
   ];
   rows.forEach(([t, role, cap, decision, rule], i) => {
     db.run("INSERT INTO policy_decisions (line_hash, ts, role, tool, cap, decision, rule) VALUES (?, ?, ?, 'Bash', ?, ?, ?)",
       [`h${i}`, `2026-11-28T${t}:00.000Z`, role, cap, decision, rule]);
   });
-  expect(escalateDenyCounts(db, since)).toEqual([{ role: "coder", cap: "shell", count: 3 }, { role: "writer", cap: "web", count: 1 }]);
+  expect(askCounts(db, since)).toEqual([{ role: "coder", cap: "shell", count: 3 }, { role: "writer", cap: "web", count: 1 }]);
   db.close();
 });
 

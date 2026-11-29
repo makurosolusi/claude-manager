@@ -133,10 +133,12 @@ describe("termSettings", () => {
       expect([ev, s.hooks[ev]?.length ?? 0]).not.toEqual([ev, 0]);
     }
     expect(s.hooks.Notification![0]!.matcher).toBe(TERM_NOTIFY_MATCHER);
-    expect(s.hooks.SubagentStart![0]!.hooks[0]!.args!.slice(-2)).toEqual(["hook", "term"]);
-    expect(s.hooks.PermissionRequest).toBeUndefined();
+    expect(s.hooks.SubagentStart!.at(-1)!.hooks[0]!.args!.slice(-2)).toEqual(["hook", "term"]);
+    // Only the installed workers-only group, no relay (that one asks the host).
+    expect(s.hooks.PermissionRequest).toHaveLength(1);
+    expect(s.hooks.PermissionRequest![0]!.hooks[0]!.args!.slice(-3)).toEqual(["hook", "permission-request", "--workers-only"]);
     const r = termSettings(exec, "manager", { permissionRelay: true, approvalTimeoutMin: 5 });
-    const relay = r.hooks.PermissionRequest![0]!.hooks[0]!;
+    const relay = r.hooks.PermissionRequest!.at(-1)!.hooks[0]!;
     expect(relay.args!.slice(-4)).toEqual(["hook", "permission-request", "--timeout-min", "5"]);
     expect(relay.timeout).toBeGreaterThan(5 * 60 + 60);
   });

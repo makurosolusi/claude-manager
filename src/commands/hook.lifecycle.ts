@@ -1,10 +1,13 @@
-import { closeSync, constants, openSync, writeSync } from "node:fs";
+import { closeSync, constants, openSync, readFileSync, writeSync } from "node:fs";
 import { brainFile, brainQueueFile, BRAIN_FILE_MODE, ensureBrainRoot } from "../brain/brain.paths.ts";
 import { INJECT_MAX_CHARS, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
 import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
-import type { HookInput } from "../policy/policy.types.ts";
+import { parseSnapshot } from "../policy/policy.eval.ts";
+import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
+import { policySnapshotPath } from "../policy/policy.paths.ts";
+import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
 import { readStdin } from "./hook.command.ts";
 
 // Fast path like `hook pre-tool-use`: no config store, no sqlite, never the host socket (PLAN/10 §7.4).
@@ -14,7 +17,9 @@ interface LifecycleInput extends HookInput {
   transcript_path?: unknown;
 }
 
-export type LifecycleEvent = "session-start" | "pre-compact" | "stop" | "session-end";
+export type LifecycleEvent = "session-start" | "subagent-start" | "pre-compact" | "stop" | "session-end";
+/** SessionStart `additionalContext` cap per string (code.claude.com/docs/en/hooks). */
+export const SESSION_CONTEXT_MAX_CHARS = 10_000;
 export const QUEUE_LINE_MAX_BYTES = 512;
 /** Env var set on the summarizer's own runs: their lifecycle hooks must do nothing. */
 export const BRAIN_RUN_ENV = "CLAUDE_MANAGER_BRAIN_RUN";
@@ -58,23 +63,56 @@ function enqueue(input: LifecycleInput, env: Env, trigger: LifecycleEvent, force
   }
 }
 
-/**
- * SessionStart `additionalContext` with the brain summary. Empty = nothing to say. Read only: the host records
- * `meta.injected` (at the child's init, after this hook ran), so the hook and the host never race on meta.json.
- */
-function sessionStart(input: LifecycleInput, env: Env): string {
-  const key = projectKey(input, env);
-  const view = readBrain(key);
-  const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
-  const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
-  if (!summary) return "";
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: summary } });
+/** The compiled policy snapshot, read the way `hook pre-tool-use` reads it; null when policy was never set up. */
+function loadSnapshot(): PolicySnapshot | null {
+  let text: string;
+  try {
+    text = readFileSync(policySnapshotPath(), "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  return parseSnapshot(text);
 }
+
+/** Manager identity for any main session; a bad snapshot costs only this block (one stderr line), never the brain summary. */
+function identityOrEmpty(input: LifecycleInput, env: Env): string {
+  try {
+    return managerIdentity(loadSnapshot(), input, env);
+  } catch (err) {
+    process.stderr.write(`claude-manager hook session-start: identity skipped (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
+    return "";
+  }
+}
+
+const context = (hookEventName: string, text: string) => (text ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: text } }) : "");
+
+/**
+ * SessionStart `additionalContext`: the brain summary (managers only), then the manager identity (any main session).
+ * Empty = nothing to say. Read only: the host records `meta.injected` (at the child's init, after this hook ran), so the
+ * hook and the host never race on meta.json.
+ */
+function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string {
+  let summary = "";
+  if (manager) {
+    const key = projectKey(input, env);
+    const view = readBrain(key);
+    const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
+    summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
+  }
+  const identity = identityOrEmpty(input, env);
+  return context("SessionStart", [summary, identity].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+}
+
+const isSubagent = (input: LifecycleInput) => input.agent_id !== undefined && input.agent_id !== null;
 
 /** Stdout for one lifecycle event; throws on any failure (the caller fails open). */
 export function handleLifecycle(event: LifecycleEvent, input: LifecycleInput, env: Env, owned: OwnedMap, mainAgent?: string): string {
-  if (!isManagerSession(input, env, owned, mainAgent)) return "";
-  if (event === "session-start") return sessionStart(input, env);
+  if (env[BRAIN_RUN_ENV]) return "";
+  if (event === "subagent-start") return context("SubagentStart", workerIdentity(loadSnapshot(), input, env));
+  const manager = isManagerSession(input, env, owned, mainAgent);
+  if (event === "session-start") return isSubagent(input) ? "" : sessionStart(input, env, manager);
+  if (!manager) return "";
   if (event === "pre-compact") {
     enqueue(input, env, event, true);
     return PRESERVE_INSTRUCTIONS;

@@ -2,26 +2,23 @@ import { useCallback, useEffect, useState } from "react";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { BudgetView } from "../../server/smart.budget.api.ts";
-import type { TriageStats } from "../../server/smart.api.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import type { BudgetCtl } from "./budget.model.ts";
 import { call } from "./managers.client.ts";
 import { useManagersSocket } from "./use.managers.ts";
 
-export type { BudgetView, TriageStats };
+export type { BudgetView };
 
-/** A PUT /api/smart body: only the keys being changed; `confirm: true` is required for triage auto. */
+/** A PUT /api/smart body: only the keys being changed. */
 export interface SmartPatch {
   routing?: SmartSettings["routing"];
   planGuard?: boolean;
   budget?: { enabled?: boolean; dailyUsd?: number; weeklyUsd?: number | null; perManager?: SmartSettings["budget"]["perManager"] };
-  triage?: { mode?: SmartSettings["triage"]["mode"]; dailyCap?: number };
   confirm?: boolean;
 }
 
 const enc = encodeURIComponent;
 export const getBudget = () => call<BudgetView>("GET", "/api/budget");
-export const getTriageStats = () => call<TriageStats>("GET", "/api/triage/stats");
 /** Saves smart settings; `etag` is the one GET /api/budget returned (a stale one answers 412). */
 export const saveSmart = (patch: SmartPatch, etag: string) => sendJson<BudgetView>("PUT", "/api/smart", patch, etag);
 /** "+$5 today": adds one override step to today's global daily limit. */
@@ -79,9 +76,6 @@ export function useSessionSmart(managerId: string): SessionSmart {
   };
   return { ...(budget ? { budget } : {}), modelBusy, modelError, onModel };
 }
-
-/** Enabling triage auto: the server also demands `confirm: true` and re-checks the stats, so this is never sent silently. */
-export const AUTO_PATCH: SmartPatch = { triage: { mode: "auto" }, confirm: true };
 
 export interface SaveFailure { text: string; reload: boolean }
 /** A 412 (settings changed elsewhere) becomes a Reload prompt; any other failure shows its message. */

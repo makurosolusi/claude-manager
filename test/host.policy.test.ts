@@ -68,7 +68,7 @@ describe("with the balanced policy", () => {
 
   test("a bad change is a 400 tool error; a cell already set answers without filing", async () => {
     const s = setup();
-    expect((await err(s.file([{ row: "main", capability: "shell", decision: "allow" }]) as Promise<unknown>)).reason).toBe("invalid");
+    expect((await err(s.file([{ row: "ghost", capability: "shell", decision: "allow" }]) as Promise<unknown>)).reason).toBe("invalid");
     expect(await s.file([{ row: "coder", capability: "edit", decision: "allow" }])).toMatchObject({ status: "answered" });
     expect(readRequests()).toEqual([]);
   });

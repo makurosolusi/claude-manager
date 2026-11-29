@@ -1,6 +1,5 @@
 import type { Capability } from "../../policy/policy.types.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
-import { sleepFixes } from "../../policy/policy.sleep.fix.ts";
 import type { PolicyResponse, PolicyRow, PolicyStatus } from "../../server/policy.types.ts";
 import { plural } from "./format.ts";
 import { CAP_NOUN } from "./policy.matrix.ts";
@@ -87,26 +86,24 @@ export function sleepBanner(p: PolicyResponse | null, readOnly: boolean): SleepB
   if (!s) return null;
   const roHint = readOnly ? { cta: null, hint: SLEEP_HINT } : null;
   if (s.state === "asleep") {
-    return { tone: "info", text: `Sleep mode until ${clockOf(s.until)} — the manager decides; owner-only actions are queued unless Push is set to Allow.`, cta: { label: "Wake up", action: "wake", href: "#/policy" }, ...roHint };
+    return { tone: "info", text: `Sleeping until ${clockOf(s.until)}. Agents keep working; anything that would ask you is saved for the morning report.`, cta: { label: "Wake now", action: "wake", href: "#/policy" }, ...roHint };
   }
-  if (s.state === "expired") return { tone: "warning", text: "Sleep ended; prompts are still denied.", cta: { label: "Finish wake-up", action: "finish" }, ...roHint };
-  const { decisions: d, escalations: e, queued: q } = s.counts;
+  if (s.state === "expired") return { tone: "warning", text: "Sleep time is over, but agents still can't ask you until you wake.", cta: { label: "Wake now", action: "finish" }, ...roHint };
+  const { decisions: d, queued: q } = s.counts;
   return {
-    tone: "success", cta: { label: "Open report", action: "report", href: SLEEP_REPORT_HREF },
-    text: `While you slept (${clockOf(s.since)}–${clockOf(s.endedAt ?? s.until)}): ${plural(d, "decision")}, ${plural(e, "escalation")}, ${plural(q, "action")} queued for you.`,
+    tone: "success", cta: { label: "View report", action: "report", href: SLEEP_REPORT_HREF },
+    text: `While you slept (${clockOf(s.since)}–${clockOf(s.endedAt ?? s.until)}): ${plural(d, "decision")}, ${plural(q, "thing")} saved for you.`,
   };
 }
 
-/** Why sleep mode can't start from the UI even with a fix, with what to do; null when it can. */
+/** Why sleep mode can't start from the UI, with what to do; null when it can. */
 export function sleepBlocker(p: PolicyResponse): string | null {
   if (!p.can_apply) return "Start the dashboard from the installed binary to use sleep mode";
   if (p.status === "not_set_up" || !p.config) return "Set up a policy first to use sleep mode";
-  if (p.status !== "enforced" && p.status !== "disabled") return "Repair the policy first: it is not enforced";
+  if (p.status === "disabled") return "Turn the policy on first to use sleep mode";
+  if (p.status !== "enforced") return "Repair the policy first: it is not enforced";
   return null;
 }
-
-/** What "Fix and start sleep mode" changes (undone on wake); empty when sleep can start as is. */
-export const sleepFixList = (p: PolicyResponse): string[] => (p.config ? sleepFixes(p.config).map((f) => f.label) : []);
 
 /** "3h 12m" left until `until`; "under a minute" at the end. */
 export function timeLeft(until: string, now: number = Date.now()): string {
@@ -115,10 +112,30 @@ export function timeLeft(until: string, now: number = Date.now()): string {
   return min < MINUTES_PER_HOUR ? `${min}m` : `${Math.floor(min / MINUTES_PER_HOUR)}h ${min % MINUTES_PER_HOUR}m`;
 }
 
-/** Default wake time for the time input: now + 8 h rounded to 5 minutes, as "HH:MM". */
-export function defaultWake(now: Date = new Date()): string {
-  const t = new Date(Math.round((now.getTime() + SLEEP_DEFAULT_HOURS * HOUR_MS) / FIVE_MIN_MS) * FIVE_MIN_MS);
+/** Wake time `hours` from now, rounded to 5 minutes, as "HH:MM" (the server reads HH:MM as its next occurrence). */
+export function defaultWake(now: Date = new Date(), hours: number = SLEEP_DEFAULT_HOURS): string {
+  const t = new Date(Math.round((now.getTime() + hours * HOUR_MS) / FIVE_MIN_MS) * FIVE_MIN_MS);
   return clockOf(t.toISOString());
+}
+
+/** The wake time the form starts with. */
+export const MORNING = "07:00";
+const MORNING_HOUR = 7;
+/** Quick wake chips: `value` goes into the time input. The morning one says "Today" before 07:00. */
+export const wakeChips = (now: Date = new Date()): { label: string; value: string }[] => [
+  { label: "6 h", value: defaultWake(now, 6) },
+  { label: "8 h", value: defaultWake(now, 8) },
+  { label: `${now.getHours() < MORNING_HOUR ? "Today" : "Tomorrow"} ${MORNING}`, value: MORNING },
+];
+
+const READ_KEY = "cm.sleep.report.read";
+/** True when this viewer marked the report of the sleep that began at `since` as read (per browser; unreadable storage = unread). */
+export function isReportRead(since: string): boolean {
+  try { return localStorage.getItem(READ_KEY) === since; } catch { return false; }
+}
+/** Marks the report of the sleep that began at `since` as read in this browser; false when storage is blocked (it shows again on reload). */
+export function markReportRead(since: string): boolean {
+  try { localStorage.setItem(READ_KEY, since); return true; } catch { return false; }
 }
 
 /** Warning dot on the Agents/Policy switch while the policy isn't enforced. */
@@ -127,31 +144,19 @@ export const needsAttention = (p: PolicyResponse | null): boolean => !!p && p.st
 const ASK_DENY_CAPS = CAPABILITIES.filter((c) => c !== "read" && c !== "push");
 const list = (row: PolicyRow, d: string, caps: readonly Capability[]) => caps.filter((c) => row.cells[c].decision === d).map((c) => CAP_NOUN[c]);
 
-/** Escalation applies to every row but the manager's own (`main`), which still prompts the owner. */
-export const isEscalated = (row: Pick<PolicyRow, "kind">, escalate: boolean | null | undefined): boolean => !!escalate && row.kind !== "main";
-
-export const ESCALATE_LEGEND = "Ask and Default (except Read) go to the manager; only the manager prompts you.";
-
-/** True when a policy outcome on this row/capability is sent to the manager: Ask, or Default except Read (Read still follows Claude Code). */
-export const goesToManager = (row: Pick<PolicyRow, "kind">, cap: Capability, decision: string, escalate: boolean | null | undefined): boolean =>
-  isEscalated(row, !!escalate) && (decision === "ask" || (decision === "default" && cap !== "read"));
-
-/** Agents-list column text, e.g. "Edits + tests · asks shell · push → owner"; with `escalate`, a worker's asks go "to manager". `row` undefined = not covered by the policy. */
-export function effectiveLine(row: PolicyRow | undefined, status: PolicyStatus | null, escalate: boolean | null = false): string {
+/** Agents-list column text, e.g. "Edits + tests · asks shell · push → owner". `row` undefined = not covered by the policy. */
+export function effectiveLine(row: PolicyRow | undefined, status: PolicyStatus | null): string {
   if (status !== "enforced") return "Off";
   if (!row) return "Unknown policy";
   const allow = list(row, "allow", CAPABILITIES.filter((c) => c !== "push")); // push has its own part below
   const shown = allow.length > 1 ? allow.filter((n) => n !== CAP_NOUN.read) : allow;
-  const viaManager = isEscalated(row, escalate);
-  const ask = viaManager
-    ? ASK_DENY_CAPS.filter((c) => goesToManager(row, c, row.cells[c].decision, true)).map((c) => CAP_NOUN[c])
-    : list(row, "ask", ASK_DENY_CAPS);
+  const ask = list(row, "ask", ASK_DENY_CAPS);
   const deny = list(row, "deny", ASK_DENY_CAPS);
   const parts: string[] = [];
   if (shown.length) parts.push(shown.join(" + ").replace(/^./, (ch) => ch.toUpperCase()));
-  if (ask.length) parts.push(`asks ${viaManager ? "manager for " : ""}${ask.join(", ")}`);
+  if (ask.length) parts.push(`asks ${ask.join(", ")}`);
   if (deny.length) parts.push(`no ${deny.join(", ")}`);
   const push = row.cells.push.decision;
-  parts.push(push === "allow" ? "push allowed (high risk)" : push === "deny" ? "push denied" : viaManager ? "push → owner via manager" : "push → owner");
+  parts.push(push === "allow" ? "push allowed (high risk)" : push === "deny" ? "push denied" : "push → owner");
   return parts.join(" · ");
 }

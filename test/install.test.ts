@@ -126,7 +126,7 @@ describe("install / uninstall", () => {
     const target = resolveTarget("user");
     await install(target, await loadConfig(), { mainAgent: "manager" });
     const hooks = readSettings().hooks;
-    expect(Object.keys(hooks).sort()).toEqual(["PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
+    expect(Object.keys(hooks).sort()).toEqual(["PermissionRequest", "PreCompact", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "UserPromptSubmit"]);
     expect(hooks.SessionStart).toHaveLength(2);
     expect(hooks.SessionStart[0].hooks[0].command).toBe("/usr/bin/true");
     const ours = (e: string) => hooks[e].at(-1).hooks[0];
@@ -134,7 +134,9 @@ describe("install / uninstall", () => {
     expect(ours("Stop").async).toBe(true);
     expect(ours("SessionEnd").async).toBeUndefined();
     expect(ours("UserPromptSubmit").args.slice(-2)).toEqual(["hook", "user-prompt-submit"]); // no --main
-    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(5);
+    expect(ours("PermissionRequest").args.slice(-3)).toEqual(["hook", "permission-request", "--workers-only"]);
+    expect(ours("SubagentStart").args.slice(-2)).toEqual(["hook", "subagent-start"]);
+    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(7);
     expect(checkOrderHook({ settingsPath: settingsFile() }, readSettings())).toEqual([]);
     await install(target, await loadConfig(), { mainAgent: "manager" }); // idempotent: no duplicates
     expect(readSettings().hooks.SessionStart).toHaveLength(2);

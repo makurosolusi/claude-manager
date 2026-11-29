@@ -21,6 +21,8 @@ const env = () => ({ HOME: ctx.home, CLAUDE_CODE_TMPDIR: ctx.root });
 const run = (snap: PolicySnapshot, tool_name: string, tool_input: unknown, more: HookInput = {}) =>
   decide({ agent_id: "a1", agent_type: "coder", session_id: SID, tool_name, tool_input, cwd: ctx.project, ...more }, snap, nodePolicyFs, env());
 const strict = () => snapshotFor("strict"); // coder edit = ask
+const balanced = () => snapshotFor("balanced"); // coder edit = allow
+const IN_SCOPE = "role:coder.edit";
 
 describe("session scratchpad", () => {
   test("derives exactly the documented path and realpaths it", () => {
@@ -40,19 +42,22 @@ describe("session scratchpad", () => {
     }
   });
 
-  test("a write inside the session scratchpad is allowed, even when the cell says ask", () => {
+  test("read/edit in the session scratchpad is allowed, even on an ask cell; an owner Deny still holds", () => {
     const dir = scratch();
     for (const [tool, input] of [["Write", { file_path: join(dir, "new/x.ts") }], ["Edit", { file_path: join(dir, "a.md") }],
       ["Read", { file_path: join(dir, "a.md") }], ["Grep", { pattern: "x", path: dir }]] as const) {
-      expect([tool, run(strict(), tool, input)]).toEqual([tool, expect.objectContaining({ decision: "allow", rule: "scratchpad" })]);
+      expect([tool, run(balanced(), tool, input).decision]).toEqual([tool, "allow"]);
     }
+    expect(run(strict(), "Write", { file_path: join(dir, "x.ts") })).toMatchObject({ decision: "allow", rule: "scratchpad" });
+    expect(run(strict(), "Write", { file_path: join(ctx.project, "x.ts") }).decision).toBe("ask");
+    expect(run(snapshotFor("strict", { coder: { edit: "deny" } }), "Write", { file_path: join(dir, "x.ts") }).decision).toBe("deny");
   });
 
   test("a trusted scratchpad_dir field is used as given", () => {
     const dir = scratch();
     const r = decide({ agent_id: "a1", agent_type: "coder", session_id: SID, scratchpad_dir: dir, tool_name: "Write", tool_input: { file_path: join(dir, "x") }, cwd: "/" },
-      strict(), nodePolicyFs, { HOME: ctx.home });
-    expect(r).toMatchObject({ decision: "allow", rule: "scratchpad" });
+      balanced(), nodePolicyFs, { HOME: ctx.home });
+    expect(r).toMatchObject({ decision: "allow", rule: IN_SCOPE });
   });
 
   test("an explicit deny cell stays deny", () => {
@@ -74,7 +79,7 @@ describe("session scratchpad", () => {
     symlinkSync(ctx.project, dir);
     expect(scratchRoot({ session_id: SID, cwd: ctx.project }, env(), nodePolicyFs)).toBeNull();
     expect(scratchRoot({ session_id: SID, scratchpad_dir: dir }, env(), nodePolicyFs)).toBeNull();
-    expect(run(strict(), "Write", { file_path: join(dir, "x.ts") }).rule).not.toBe("scratchpad");
+    expect(run(balanced(), "Write", { file_path: join(dir, "x.ts") }, { cwd: ctx.outside }).rule).toBe("outside-project");
   });
 
   test("another session's scratchpad is not allowed", () => {
@@ -92,19 +97,20 @@ describe("session scratchpad", () => {
   });
 
   test("a spoofed scratchpad_dir with the wrong uid or session is ignored", () => {
-    for (const dir of [scratch(SID, UID + 1), scratch(OTHER), join(scratch(), "..", "scratchpad-x"), "relative/claude-1/" + SID + "/scratchpad"]) {
+    // A relative dir would resolve inside the project, so only absolute spoofs are checked here.
+    for (const dir of [scratch(SID, UID + 1), scratch(OTHER), join(scratch(), "..", "scratchpad-x")]) {
       const r = run(snapshotFor("balanced"), "Write", { file_path: join(dir, "x") }, { scratchpad_dir: dir });
-      expect([dir, r.rule]).not.toEqual([dir, "scratchpad"]);
+      expect([dir, r.rule]).toEqual([dir, "outside-project"]);
     }
   });
 
-  test("a .env file inside the scratchpad is still denied by the secret floor", () => {
+  test("a .env file inside the scratchpad still touches secrets (deny)", () => {
     const dir = scratch();
-    expect(run(strict(), "Write", { file_path: join(dir, ".env") })).toMatchObject({ decision: "deny", rule: "secret" });
+    expect(run(balanced(), "Write", { file_path: join(dir, ".env") })).toMatchObject({ decision: "deny", cap: "secrets" });
   });
 
   test("Bash is unaffected", () => {
     const dir = scratch();
-    expect(run(strict(), "Bash", { command: `touch ${join(dir, "x")}` }).rule).not.toBe("scratchpad");
+    expect(run(strict(), "Bash", { command: `touch ${join(dir, "x")}` })).toMatchObject({ decision: "ask", cap: "shell" });
   });
 });

@@ -23,15 +23,14 @@ Nothing here is scheduled. Items under "Post-1.0" are ideas that were triaged an
 - Windows
 - Moving the orphan tick onto `process.kill`
 
-**Shell floor**
+**Shell checks**
 - `claude --model x purge`
 - Kills through script files
 - curl proxies (also `.curlrc` and DNS names that resolve to loopback)
+- `find -delete`, aliasing and a host held in a variable
 
 **Host**
 - Re-arm resume timers at boot
-- Persist triage shadow stats
-- Count triage spend in the budget
 - A global weekly fallback
 - Auto-kill a wedged host
 - Persist device lockouts
@@ -54,7 +53,5 @@ Nothing here is scheduled. Items under "Post-1.0" are ideas that were triaged an
 - Permissions on the Claude page (the Policy page owns them)
 - `userConfig`
 - Revealing masked values
-- Automatic triage promotion
 - Budgets across machines
-- Changing owner floors
 - A trash-retention config key

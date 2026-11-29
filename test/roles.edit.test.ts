@@ -79,7 +79,8 @@ describe("roles edit errors", () => {
 
   test("service messages pass through", async () => {
     await cli("install");
-    await expect(cli("roles", "edit", "coder", "--description", "x")).rejects.toThrow("preset agents only allow model and enabled");
+    await expect(cli("roles", "edit", "coder", "--color", "mauve")).rejects.toThrow("color must be one of");
+    await expect(cli("roles", "edit", "coder", "--reset", "bogus")).rejects.toThrow("reset must be true or a list of");
     await addUiUx();
     await expect(cli("roles", "edit", "ui-ux", "--enable")).rejects.toThrow("custom agents have no enabled state; delete it instead");
     await expect(cli("roles", "edit", "coder", "--tier", "huge")).rejects.toThrow();
