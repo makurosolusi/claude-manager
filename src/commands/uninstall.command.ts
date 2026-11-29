@@ -8,6 +8,7 @@ import { refreshPolicySnapshot } from "../install/install.service.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { uninstall } from "../install/uninstall.service.ts";
+import { removeServiceIfInstalled } from "../service/service.manager.ts";
 import type { Command } from "./command.types.ts";
 
 export const uninstallCommand: Command = {
@@ -43,6 +44,8 @@ Options:
     const ops = values["dry-run"] ? await write() : await withConfigLock(write);
     console.log(values["dry-run"] ? "Dry run, nothing written:" : `Uninstalled (${target.scope} scope):`);
     console.log(formatOps(ops));
+    // The dashboard service runs the live binary of the user install; it goes once no install is left.
+    if (!values["dry-run"] && !Object.keys((await loadManifest()).installs).length && (await removeServiceIfInstalled())) console.log("Removed the dashboard service");
     if (values["purge-data"] && !values["dry-run"]) {
       const remaining = Object.keys((await loadManifest()).installs);
       if (remaining.length) {

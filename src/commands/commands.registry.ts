@@ -12,6 +12,7 @@ import { policyCommand } from "./policy.command.ts";
 import { projectsCommand } from "./projects.command.ts";
 import { rolesCommand } from "./roles.command.ts";
 import { runCommand } from "./run.command.ts";
+import { serviceCommand } from "./service.command.ts";
 import { sessionsCommand } from "./sessions.command.ts";
 import { sleepCommand } from "./sleep.command.ts";
 import { statsCommand } from "./stats.command.ts";
@@ -26,7 +27,7 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, tierCommand] },
   { title: "Permissions", commands: [policyCommand, ordersCommand, sleepCommand, decisionsCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand] },
-  { title: "Analytics", commands: [dashboardCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
+  { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [doctorCommand, updateCommand] },
 ];
 

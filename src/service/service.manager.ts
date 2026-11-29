@@ -1,0 +1,178 @@
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { dirname, join } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { CliError } from "../cli.error.ts";
+import { liveBinPath } from "../install/live.binary.ts";
+import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlatform, type Step } from "./service.platform.ts";
+import { isSupervised, serviceLogPath } from "./service.units.ts";
+
+// Service mode: install, inspect and control the OS-supervised dashboard. Every side effect goes through ServiceDeps.
+
+/** GET /api/service and every service write answer this shape. */
+export interface ServiceStatus {
+  supported: boolean;
+  platform: string;
+  installed: boolean;
+  running: boolean;
+  pid?: number;
+  logPath: string;
+  unitPath?: string;
+  tccBlocked?: boolean;
+  message?: string;
+}
+
+export interface ServiceDeps {
+  platform: NodeJS.Platform;
+  uid: number;
+  user: string;
+  run: Runner;
+  /** Runs steps in a detached shell after a short delay, so they may stop this process after it has answered. */
+  detach: (steps: Step[]) => void;
+  /** True when something already answers on the dashboard port. */
+  portBusy: (port: number) => Promise<boolean>;
+  lingerEnabled: (user: string) => boolean;
+  /** This process is the dashboard the supervisor runs. */
+  supervised: boolean;
+}
+
+export type ServiceOp = "install" | "uninstall" | "start" | "stop" | "restart";
+
+const PORT_PROBE_MS = 1000;
+/** Lets the HTTP answer flush before a detached step stops this process. */
+const DETACH_DELAY_S = 1;
+const tccPath = () => join(appDir(), "run", "service.tcc.json");
+const quote = (a: string) => `'${a.replace(/'/g, "'\\''")}'`;
+
+export const unsupportedMessage = (platform: string) =>
+  `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
+export const tccMessage = () =>
+  `macOS blocked access to ~/Documents: grant Full Disk Access to ${liveBinPath()} (System Settings > Privacy & Security), or move repos.`;
+export const lingerMessage = (user: string) =>
+  `The service runs while you are logged in. To keep it running after logout: loginctl enable-linger ${user}`;
+
+async function spawnRun(argv: string[]) {
+  const p = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+  return { code, stdout, stderr };
+}
+
+export function defaultDeps(): ServiceDeps {
+  return {
+    platform: process.platform,
+    uid: process.getuid?.() ?? 0,
+    user: process.env.USER || userInfo().username,
+    run: spawnRun,
+    detach: (steps) => {
+      const script = `sleep ${DETACH_DELAY_S}; ${steps.map((s) => `${s.argv.map(quote).join(" ")} >> ${quote(serviceLogPath())} 2>&1`).join("; ")}`;
+      Bun.spawn(["/bin/sh", "-c", script], { detached: true, stdio: ["ignore", "ignore", "ignore"] }).unref();
+    },
+    // A refused or timed-out connection means the port is free; that is the answer, not an error.
+    portBusy: (port) => fetch(`http://127.0.0.1:${port}/api/session`, { signal: AbortSignal.timeout(PORT_PROBE_MS) }).then(() => true, () => false),
+    lingerEnabled: (user) => existsSync(join("/var/lib/systemd/linger", user)),
+    supervised: isSupervised(),
+  };
+}
+
+const platformOf = (d: ServiceDeps): ServicePlatform | null =>
+  d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : null;
+
+/** The supervised dashboard on macOS records whether TCC lets it list ~/Documents; status reads it back. */
+export function recordTccProbe(dir = join(process.env.HOME || homedir(), "Documents")): boolean {
+  let blocked = false;
+  try {
+    readdirSync(dir);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    blocked = code === "EPERM" || code === "EACCES";
+    if (blocked) console.error(`service: ${tccMessage()}`);
+  }
+  mkdirSync(dirname(tccPath()), { recursive: true, mode: 0o700 });
+  writeFileSync(tccPath(), `${JSON.stringify({ blocked, dir, at: new Date().toISOString() })}\n`);
+  return blocked;
+}
+
+function readTcc(): boolean {
+  if (!existsSync(tccPath())) return false;
+  try {
+    return (JSON.parse(readFileSync(tccPath(), "utf8")) as { blocked?: boolean }).blocked === true;
+  } catch (err) {
+    throw new Error(`read ${tccPath()}: ${(err as Error).message}`, { cause: err });
+  }
+}
+
+export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
+  const logPath = serviceLogPath();
+  const p = platformOf(d);
+  if (!p) return { supported: false, platform: d.platform, installed: false, running: false, logPath, message: unsupportedMessage(d.platform) };
+  const installed = existsSync(p.unitPath());
+  const { running, pid } = p.parseStatus(await d.run(p.statusStep().argv));
+  const out: ServiceStatus = { supported: true, platform: d.platform, installed, running, ...(pid ? { pid } : {}), logPath, unitPath: p.unitPath() };
+  if (p.name === "darwin" && installed && readTcc()) return { ...out, tccBlocked: true, message: tccMessage() };
+  if (p.name === "linux" && installed && !d.lingerEnabled(d.user)) return { ...out, message: lingerMessage(d.user) };
+  return out;
+}
+
+async function runStep(d: ServiceDeps, s: Step) {
+  const r = await d.run(s.argv);
+  if (r.code !== 0 && !s.mayFail) {
+    throw new CliError(`"${s.argv.join(" ")}" failed (exit ${r.code}): ${(r.stderr || r.stdout).trim() || "no output"}`, 1, "server");
+  }
+}
+
+/** Files and `pre` steps now; `post` now, or detached when this process is the supervised dashboard. */
+async function runPlan(d: ServiceDeps, plan: Plan): Promise<"now" | "detached"> {
+  if (plan.write) {
+    mkdirSync(dirname(plan.write.path), { recursive: true });
+    mkdirSync(dirname(serviceLogPath()), { recursive: true, mode: 0o700 });
+    writeFileSync(plan.write.path, plan.write.content, { mode: 0o600 });
+  }
+  for (const s of plan.pre) await runStep(d, s);
+  if (plan.remove) rmSync(plan.remove, { force: true });
+  if (d.supervised) {
+    d.detach(plan.post);
+    return "detached";
+  }
+  for (const s of plan.post) await runStep(d, s);
+  return "now";
+}
+
+const RUNNING_AFTER: Record<ServiceOp, boolean> = { install: true, start: true, restart: true, uninstall: false, stop: false };
+
+/** Runs one service operation; `port` is the dashboard port `install` checks for a dashboard started by hand. */
+export async function serviceOp(op: ServiceOp, port: number, d = defaultDeps()): Promise<ServiceStatus> {
+  const p = platformOf(d);
+  if (!p) throw new CliError(unsupportedMessage(d.platform));
+  const before = await serviceStatus(d);
+  if (op === "uninstall" && !before.installed) return before;
+  if (op === "install") {
+    if (!existsSync(liveBinPath())) throw new CliError(`the live binary ${liveBinPath()} is missing: run "claude-manager install" from the compiled binary first`, 1, "conflict");
+    if (!before.running && (await d.portBusy(port))) {
+      throw new CliError(`a dashboard started by hand is already on port ${port}. Stop it first (Ctrl+C in its terminal), then install the service again.`, 1, "conflict");
+    }
+  } else if (!before.installed) {
+    throw new CliError(`the service is not installed: run "claude-manager service install"`, 1, "not_found");
+  }
+  const when = await runPlan(d, p[op]());
+  if (when === "now") return serviceStatus(d);
+  // The detached steps have not run yet: report the state they lead to (the old pid is going away).
+  const after = await serviceStatus(d);
+  delete after.pid;
+  return { ...after, running: RUNNING_AFTER[op] };
+}
+
+/** install / update: an installed service restarts on the new live binary instead of serving a stale dashboard. */
+export async function restartServiceIfInstalled(d = defaultDeps()): Promise<boolean> {
+  const p = platformOf(d);
+  if (!p || !existsSync(p.unitPath())) return false;
+  await runPlan(d, p.restart());
+  return true;
+}
+
+/** claude-manager uninstall: removes the service; false when none was installed. */
+export async function removeServiceIfInstalled(d = defaultDeps()): Promise<boolean> {
+  const p = platformOf(d);
+  if (!p || !existsSync(p.unitPath())) return false;
+  await runPlan(d, p.uninstall());
+  return true;
+}

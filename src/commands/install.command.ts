@@ -10,6 +10,7 @@ import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { type LiveInfo, promoteBinary } from "../install/live.binary.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
 import { assertAwake } from "../policy/policy.service.ts";
+import { restartServiceIfInstalled } from "../service/service.manager.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 
@@ -24,11 +25,11 @@ Next steps:
  * The three steps every install and update runs, in order, so the binary, the snapshot and the host agree (session
  * consistency): (1) promote `src` to the live binary and re-render every recorded install so all hooks point at the live
  * path; (2) recompile the policy snapshot by re-applying an enabled policy (stamped with this binary's version); (3)
- * restart a running host so it runs the live binary. An install written before this binary was live has its lifecycle
+ * restart a running host so it runs the live binary, and an installed dashboard service, so it doesn't serve a stale build. An install written before this binary was live has its lifecycle
  * hooks on the downloaded file; the manifest holds the old hook groups, so they are replaced, not duplicated. Only
  * install and update call this: builds never go live. Must run in the binary being promoted (see update.command.ts).
  */
-export async function goLive(src: string): Promise<LiveInfo & { hostPid: number | null }> {
+export async function goLive(src: string): Promise<LiveInfo & { hostPid: number | null; serviceRestarted: boolean }> {
   const info = await promoteBinary(src);
   await withConfigLock(async () => {
     try {
@@ -40,7 +41,8 @@ export async function goLive(src: string): Promise<LiveInfo & { hostPid: number 
   });
   const config = await loadConfig();
   if (config.policy?.enabled && (await loadManifest()).policy) await applyPolicy((c) => c);
-  return { ...info, hostPid: await restartHost() };
+  const hostPid = await restartHost();
+  return { ...info, hostPid, serviceRestarted: await restartServiceIfInstalled() };
 }
 
 export const installCommand: Command = {
@@ -91,6 +93,7 @@ Options:
       const live = await goLive(realpathSync(process.execPath));
       console.log(`\nLive binary ${live.version}: hooks now run it, not ${live.from}`);
       if (live.hostPid !== null) console.log(`host restarted on the live binary (pid ${live.hostPid})`);
+      if (live.serviceRestarted) console.log("dashboard service restarted on the live binary");
     }
     console.log(INSTALL_NEXT_STEPS);
     return 0;

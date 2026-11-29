@@ -20,6 +20,7 @@ import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
 import { isProjectsPath, isProjectsWriteRoute, routeProjectsRead, routeProjectsWrite } from "./projects.api.ts";
 import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsWrite } from "./sessions.api.ts";
 import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from "./tiers.api.ts";
+import { serviceModule } from "./service.api.ts";
 import { smartModule } from "./smart.api.ts";
 import { workersModule } from "./workers.api.ts";
 import type { WriteSession } from "./write.guard.ts";
@@ -52,6 +53,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
   decisionsModule, // /api/decisions (exact path, read-only)
+  serviceModule, // /api/service and /api/service/{install,uninstall,restart} (exact paths)
   grantsModule, // /api/authority (no overlap with the prefixes below)
   claudeSettingsModule, // /api/claude/{projects,settings,hooks}; the four /api/claude modules match exact paths, no overlap
   claudeExtModule,

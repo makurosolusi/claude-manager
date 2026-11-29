@@ -22,6 +22,8 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
   sessions: { read: ["list", "list --archived"], owner: ["", "archive abc", "unarchive abc", "forget abc --yes"] },
   sync: { read: ["", "--help"], owner: [] },
   stats: { read: ["", "--by day --since 7d --json"], owner: [] },
+  // Not on the read-only allowlist (src/policy is unchanged): every service call, status and logs included, is host control.
+  service: { read: [], owner: ["", "install", "status", "status --json", "start", "stop", "restart", "logs -f", "uninstall"] },
   dashboard: { read: ["--help"], owner: ["", "--port 9000", "--read-only"] },
   decisions: { read: ["list", "list --project --limit 50", "add --worker coder --decision declined --reason not-in-brief --risk low", "--help"], owner: ["", "rm x", "edit x", "clear"] },
   devices: { read: ["list"], owner: ["", "pair", `revoke ${MID}`, "revoke --all"] },
