@@ -7,6 +7,7 @@ import { readOwned } from "../host/host.owned.ts";
 import { runAgents } from "../host/manager.continue.ts";
 import { DEFAULT_CLAUDE_BIN } from "../host/manager.spawn.ts";
 import { outsideSessions, type AgentEntry, type OutsideSession } from "../managers/outside.sessions.ts";
+import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
 import { contextWindow } from "./context.window.ts";
 import { LIVE_LIMIT, LIVE_WINDOW_MIN } from "./dashboard.api.ts";
 import { HttpError } from "./filter.params.ts";
@@ -102,8 +103,22 @@ async function agentsOrNull(): Promise<AgentEntry[] | null> {
   }
 }
 
-/** Sessions the host doesn't own (live in the db or listed by `claude agents`), for "Other live sessions". */
-export async function outsideNow(db: Database, now = Date.now()): Promise<OutsideSession[]> {
+/** Workers of this session whose heartbeat went silent; the row tells the owner, the stop happens from that session. */
+export const stalledWorkers = (sessionId: string, now: number): number =>
+  validBeatId(sessionId) ? [...readBeats(sessionId).values()].filter((b) => workerHealth(b, now).state === "stalled").length : 0;
+
+/** `stalledWorkers`, or 0 with one logged line: a row whose beats cannot be read must not break the whole list. */
+function stalledOrZero(sessionId: string, now: number): number {
+  try {
+    return stalledWorkers(sessionId, now);
+  } catch (err) {
+    console.warn(`dashboard: stalled workers of session ${sessionId.slice(0, 100)} unreadable: ${err instanceof Error ? err.message : String(err)}`);
+    return 0;
+  }
+}
+
+/** Sessions the host doesn't own (live in the db or listed by `claude agents`), for "Other live sessions", with their stalled-worker count. */
+export async function outsideNow(db: Database, now = Date.now()): Promise<(OutsideSession & { stalledWorkers: number })[]> {
   if (!agents || now - agents.at >= AGENTS_CACHE_MS) agents = { at: now, value: agentsOrNull() };
   const list = await agents.value;
   const cutoff = new Date(now - LIVE_WINDOW_MIN * MINUTE_MS).toISOString();
@@ -111,5 +126,5 @@ export async function outsideNow(db: Database, now = Date.now()): Promise<Outsid
     const window = contextWindow(s.model, max_context);
     return { ...s, context_window: window, context_left_pct: Math.max(0, Math.round((1 - s.context_used / window) * 100)) };
   });
-  return outsideSessions(live, list, Object.keys(readOwned()), now);
+  return outsideSessions(live, list, Object.keys(readOwned()), now).map((o) => ({ ...o, stalledWorkers: stalledOrZero(o.sessionId, now) }));
 }

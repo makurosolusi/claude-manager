@@ -7,6 +7,7 @@ import { HostHealthStrip } from "@/components/managers.host.health.tsx";
 import { ManagerCards, ManagersTable } from "@/components/managers.table.tsx";
 import { NeedsYouStrip } from "@/components/managers.needs.tsx";
 import type { Failure } from "@/components/managers.failure.tsx";
+import { OwnWorkSection } from "@/components/managers.selfwork.section.tsx";
 import { OtherSessions } from "@/components/managers.others.tsx";
 import { EmptyManagers, HostDownPanel, ListSkeleton, ReadOnlyHint, ReconnectBanner } from "@/components/managers.states.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -83,13 +84,14 @@ export function ManagersView(p: ManagersViewState) {
         </>
       )}
       {live.error && !hostDown && (
-        <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load managers. {live.error.message} <Button size="xs" variant="outline" onClick={live.reload}>Retry</Button></p>
+        <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load managers. {live.error.message} <Button size="xs" variant="outline" onClick={live.reload} className="max-sm:min-h-11">Try again</Button></p>
       )}
       {live.loading && <ListSkeleton />}
       {live.data && !hostDown && (
         <>
           <HostHealthStrip warnings={live.data.hostHealth ?? []} canWrite={canWrite} onDismiss={p.onDismiss} />          <NeedsYouStrip approvals={p.approvals} requests={p.requests} managers={rows} deviceNames={p.deviceNames} canWrite={canWrite} onAnswered={p.onAnswered} />
           {rows.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : <><ManagersTable {...view} /><ManagerCards {...view} /></>}
+          <OwnWorkSection managers={rows} others={live.data.others} />
           <OtherSessions others={live.data.others} canWrite={canWrite} busyId={p.busyId} fail={p.otherFail} onContinue={p.onContinue} />
         </>
       )}
