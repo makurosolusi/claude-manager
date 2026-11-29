@@ -66,10 +66,25 @@ describe("GET /api/policy/requests", () => {
   });
   test("no file → empty list; answered requests get no preview", async () => {
     const { mod } = fakeHost();
-    expect(await (await mod.read(db, new URL(`${BASE}/api/policy/requests`)))!.json()).toEqual({ requests: [] });
+    expect(await (await mod.read(db, new URL(`${BASE}/api/policy/requests`)))!.json()).toEqual({ requests: [], total: 0, truncated: false });
     writeRequests([{ ...newRequest({ changes: [shell], reason: "x" }, new Date()), status: "denied", answeredAt: new Date().toISOString() }]);
     const { requests } = (await (await mod.read(db, new URL(`${BASE}/api/policy/requests`)))!.json()) as { requests: Array<{ preview?: unknown }> };
     expect(requests[0]!.preview).toBeUndefined();
+  });
+  test("250 pending requests: at most 200 returned (the newest), total 250, truncated", async () => {
+    await install(resolveTarget("user"), await loadConfig());
+    await applyPolicy((c) => applyPreset(c, "balanced", "user"));
+    const base = Date.now();
+    const many = Array.from({ length: 250 }, (_, i) => ({ ...newRequest({ changes: [shell], reason: `r${i}` }, new Date(base + i)), id: `p-${i}` }));
+    writeRequests(many); // the store never caps pending; only the host's filing path does
+    const { mod } = fakeHost();
+    const body = (await (await mod.read(db, new URL(`${BASE}/api/policy/requests`)))!.json()) as { requests: Array<{ id: string; preview?: unknown }>; total: number; truncated: boolean };
+    expect(body.requests.length).toBeLessThanOrEqual(200);
+    expect(body.total).toBe(250);
+    expect(body.truncated).toBe(true);
+    expect(body.requests[0]!.id).toBe("p-50");
+    expect(body.requests.at(-1)!.id).toBe("p-249");
+    expect(body.requests.every((r) => r.preview !== undefined)).toBe(true);
   });
 });
 
