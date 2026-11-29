@@ -86,7 +86,7 @@ export function sleepBanner(p: PolicyResponse | null, readOnly: boolean): SleepB
   if (!s) return null;
   const roHint = readOnly ? { cta: null, hint: SLEEP_HINT } : null;
   if (s.state === "asleep") {
-    return { tone: "info", text: `Sleep mode until ${clockOf(s.until)} — the manager decides; owner-only actions are queued.`, cta: { label: "Wake up", action: "wake", href: "#/policy" }, ...roHint };
+    return { tone: "info", text: `Sleep mode until ${clockOf(s.until)} — the manager decides; owner-only actions are queued unless Push is set to Allow.`, cta: { label: "Wake up", action: "wake", href: "#/policy" }, ...roHint };
   }
   if (s.state === "expired") return { tone: "warning", text: "Sleep ended; prompts are still denied.", cta: { label: "Finish wake-up", action: "finish" }, ...roHint };
   const { decisions: d, escalations: e, queued: q } = s.counts;
@@ -140,7 +140,7 @@ export const goesToManager = (row: Pick<PolicyRow, "kind">, cap: Capability, dec
 export function effectiveLine(row: PolicyRow | undefined, status: PolicyStatus | null, escalate: boolean | null = false): string {
   if (status !== "enforced") return "Off";
   if (!row) return "Unknown policy";
-  const allow = list(row, "allow", CAPABILITIES.filter((c) => c !== "push"));
+  const allow = list(row, "allow", CAPABILITIES.filter((c) => c !== "push")); // push has its own part below
   const shown = allow.length > 1 ? allow.filter((n) => n !== CAP_NOUN.read) : allow;
   const viaManager = isEscalated(row, escalate);
   const ask = viaManager
@@ -151,6 +151,7 @@ export function effectiveLine(row: PolicyRow | undefined, status: PolicyStatus |
   if (shown.length) parts.push(shown.join(" + ").replace(/^./, (ch) => ch.toUpperCase()));
   if (ask.length) parts.push(`asks ${viaManager ? "manager for " : ""}${ask.join(", ")}`);
   if (deny.length) parts.push(`no ${deny.join(", ")}`);
-  parts.push(row.cells.push.decision === "deny" ? "push denied" : viaManager ? "push → owner via manager" : "push → owner");
+  const push = row.cells.push.decision;
+  parts.push(push === "allow" ? "push allowed (high risk)" : push === "deny" ? "push denied" : viaManager ? "push → owner via manager" : "push → owner");
   return parts.join(" · ");
 }

@@ -4,7 +4,8 @@ import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Async, ClaudeNotice, Empty, Scroll, Switch, TABLE, TAP, TD, TH } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { pluginAction, refreshPlugins, useClaude, useClaudeWrite, type PluginAction } from "@/lib/claude.api.ts";
+import { MarketplaceList } from "@/components/claude.marketplaces.tsx";
+import { pluginAction, refreshPlugins, updateMarketplace, useClaude, useClaudeWrite, type PluginAction } from "@/lib/claude.api.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 export const CLI_MISSING = "Claude Code CLI not found on PATH";
@@ -13,17 +14,21 @@ export const UNINSTALL_BODY = "The plugin is removed, but its data is kept.";
 const SELECT = "h-11 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-8";
 
 export const OTHER_PROJECT_HINT = "open that project to change it";
-const BUSY_VERB: Record<PluginAction["action"], string> = { install: "Installing", uninstall: "Uninstalling", enable: "Enabling", disable: "Disabling" };
+type BusyAction = PluginAction["action"] | "marketplace-update";
+const BUSY_VERB: Record<BusyAction, string> = { install: "Installing", uninstall: "Uninstalling", enable: "Enabling", disable: "Disabling", update: "Updating", "marketplace-update": "Updating marketplace" };
 type Act = (a: PluginAction["action"], id: string, scope: string, projectPath?: string | null) => void;
-type PluginsData = PluginsView & { message?: string; busy?: { action: PluginAction["action"]; id: string } | null };
-interface PanelProps { view: PluginsData; project?: string; readOnly: boolean; pending: string | null; onAction: Act; onAskUninstall: (id: string, scope: string, projectPath: string | null) => void }
+type PluginsData = PluginsView & { message?: string; busy?: { action: BusyAction; id: string } | null };
+interface PanelProps {
+  view: PluginsData; project?: string; readOnly: boolean; pending: string | null; onAction: Act;
+  onAskUninstall: (id: string, scope: string, projectPath: string | null) => void; onUpdateMarketplace?: (name: string) => void;
+}
 
 const projectName = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 /** True when the selected project (a cwd) is the row's project or lives inside it. */
 const isSelected = (project: string | undefined, path: string) => project === path || (project?.startsWith(`${path}/`) ?? false);
 
 /** Installed plugins (switch, badges, Uninstall) and the marketplace list (Install). Hook-free; the tab owns state. */
-export function PluginsPanel({ view, project, readOnly, pending, onAction, onAskUninstall }: PanelProps) {
+export function PluginsPanel({ view, project, readOnly, pending, onAction, onAskUninstall, onUpdateMarketplace = () => {} }: PanelProps) {
   if (view.cli !== "ok") return <Empty>{view.cli === "missing" ? CLI_MISSING : view.message ?? "The Claude Code CLI failed to list plugins. Try again."}</Empty>;
   const groups = Map.groupBy(view.available, (a) => a.marketplace);
   const running = view.busy ?? null;
@@ -61,7 +66,10 @@ export function PluginsPanel({ view, project, readOnly, pending, onAction, onAsk
                       {!readOnly && (
                         <td className={TD}>
                           {other ? <span className="text-xs text-muted-foreground">{OTHER_PROJECT_HINT}</span> : (
-                            <Button size="xs" variant="outline" disabled={locked} onClick={() => onAskUninstall(p.id, p.scope, p.projectPath)} className={TAP}>{pending === `uninstall:${p.id}` ? "Uninstalling…" : "Uninstall"}</Button>
+                            <span className="flex flex-wrap gap-1.5">
+                              <Button size="xs" variant="outline" disabled={locked} onClick={() => onAction("update", p.id, p.scope, p.projectPath)} className={TAP}>{pending === `update:${p.id}` ? "Updating…" : "Update"}</Button>
+                              <Button size="xs" variant="outline" disabled={locked} onClick={() => onAskUninstall(p.id, p.scope, p.projectPath)} className={TAP}>{pending === `uninstall:${p.id}` ? "Uninstalling…" : "Uninstall"}</Button>
+                            </span>
                           )}
                         </td>
                       )}
@@ -95,6 +103,7 @@ export function PluginsPanel({ view, project, readOnly, pending, onAction, onAsk
           </div>
         ))}
       </section>
+      <MarketplaceList marketplaces={view.marketplaces} readOnly={readOnly} locked={locked} pending={pending} onUpdate={onUpdateMarketplace} />
       <p className="text-xs text-muted-foreground">{RELOAD_HINT}</p>
     </div>
   );
@@ -117,7 +126,12 @@ export function PluginsTab({ project, readOnly }: { project: string | undefined;
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
       <div><Button size="xs" variant="outline" disabled={w.pending !== null} onClick={() => void w.run("refresh", async () => { await refreshPlugins(project); })} className={TAP}>{w.pending === "refresh" ? "Refreshing…" : "Refresh"}</Button></div>
       <Async state={state} what="plugins" reload={reload}>
-        {(view) => <PluginsPanel view={view} project={project} readOnly={readOnly} pending={w.pending} onAction={act} onAskUninstall={(id, scope, projectPath) => setAsk({ id, scope, projectPath })} />}
+        {(view) => (
+          <PluginsPanel
+            view={view} project={project} readOnly={readOnly} pending={w.pending} onAction={act} onAskUninstall={(id, scope, projectPath) => setAsk({ id, scope, projectPath })}
+            onUpdateMarketplace={(name) => void w.run(`marketplace:${name}`, async () => (await updateMarketplace(project, name)).message)}
+          />
+        )}
       </Async>
       <ConfirmDialog
         open={ask !== null} title={`Uninstall ${ask?.id ?? "plugin"}?`} body={UNINSTALL_BODY} confirmLabel="Uninstall" destructive busy={w.pending !== null}

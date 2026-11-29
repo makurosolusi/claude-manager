@@ -13,7 +13,7 @@ const ANY = "*";
 
 export interface HooksView { hooks: HookRow[]; etags: Record<string, string> }
 export type { McpView };
-export interface PluginAction { action: "enable" | "disable" | "install" | "uninstall"; id: string; scope: string; confirm?: boolean }
+export interface PluginAction { action: "enable" | "disable" | "install" | "uninstall" | "update"; id: string; scope: string; confirm?: boolean }
 
 /** `GET /hooks` answers rows plus per-file etags; tolerate a bare array (no etags) too. */
 export function normHooks(raw: unknown): HooksView {
@@ -42,6 +42,10 @@ const hookBody = (h: HookRow) => ({ scope: h.scope, event: h.event, group: h.gro
 /** PATCH one editable key (`null` deletes it) in one scope's file. */
 export const patchSetting = (project: string | undefined, scope: WritableScope, key: string, value: unknown, etag: string) =>
   sendJson<SettingsView>("PATCH", url("/settings", project), { scope, key, value }, etag);
+
+/** Sets (or with `null` removes) one write-only env value; the answer never carries the value. */
+export const patchEnv = (project: string | undefined, scope: WritableScope, name: string, value: string | null, confirm: boolean, etag: string) =>
+  sendJson<{ changed: boolean }>("PATCH", url("/settings/env", project), { scope, name, value, ...(confirm ? { confirm: true } : {}) }, etag);
 
 /** Removes one hook entry; needs the etag of the file it lives in. */
 export const removeHook = (project: string | undefined, h: HookRow, etag: string) =>
@@ -77,9 +81,21 @@ export const pluginAction = (project: string | undefined, body: PluginAction) =>
 /** Re-lists plugins past the server's 60 s cache (spawns `claude plugin list`). */
 export const refreshPlugins = (project: string | undefined) => sendJson<unknown>("POST", url("/plugins/refresh", project), {}, ANY);
 
+/** Updates one known marketplace through the CLI. */
+export const updateMarketplace = (project: string | undefined, name: string) =>
+  sendJson<{ outcome: string; message: string }>("POST", url("/plugins/marketplace", project), { name, action: "update" }, ANY);
+
 /** Saves a CLAUDE.md the server marked editable. */
 export const saveMemory = (project: string | undefined, id: string, text: string, etag: string) =>
   sendJson<FileView>("PUT", url("/memory", project), { id, text }, etag);
+
+/** Saves a user or project skill, command or rule the server marked editable. */
+export const saveFile = (project: string | undefined, id: string, text: string, etag: string) =>
+  sendJson<FileView>("PUT", url("/file", project), { id, text }, etag);
+
+/** Creates a skill or command from the server's template; a new file has no etag to match. */
+export const newMdFile = (project: string | undefined, kind: "skill" | "command", scope: "user" | "project", name: string) =>
+  sendJson<{ id: string }>("POST", url("/skills/new", project), { kind, scope, name }, ANY);
 
 /** Loads one file for the side panel or editor. */
 export const loadFile = (project: string | undefined, id: string) => getJson<FileView>(`${BASE}/file`, { project, id });

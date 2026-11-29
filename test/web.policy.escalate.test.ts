@@ -99,3 +99,22 @@ test("owner floors copy follows escalation", async () => {
   expect(on).not.toContain("Workers always ask you first");
   expect(JSON.stringify(PolicyFloors({ escalate: false }))).toContain("Workers always ask you first");
 });
+
+test("owner floors list the push-family rules only while no row allows push", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { createElement } = await import("react");
+  const { PolicyFloors } = await import("../src/web/components/policy.floors.tsx");
+  const { pushAllowRows } = await import("../src/policy/policy.presets.ts");
+  const out = (pushRoles: string[]) => renderToStaticMarkup(createElement(PolicyFloors, { pushRoles }));
+  const none = out([]);
+  expect(none).toContain("Bash(git push *)");
+  expect(none).toContain("Bash(rm -rf *)");
+  expect(none).not.toContain("Push-family settings rules are off");
+  const roles = pushAllowRows([coder, row("writer", "preset", { push: "allow" }), row("analyst", "preset", { push: "allow" })]);
+  expect(roles).toEqual(["writer", "analyst"]);
+  const on = out(roles);
+  expect(on).not.toContain("Bash(git push");
+  expect(on).not.toContain("Bash(docker push *)");
+  expect(on).toContain("Bash(rm -rf *)");
+  expect(on).toContain("Push-family settings rules are off because writer, analyst may push on their own; the policy hook still asks for the other agents.");
+});

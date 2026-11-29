@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { EditableKind, EffectiveKey, SettingsView, WritableScope } from "../../server/claude.types.ts";
+import { EnvAdd, EnvControl, needsConfirm, removeTarget } from "@/components/claude.env.tsx";
 import { SettingsRaw } from "@/components/claude.settings.raw.tsx";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { Async, ClaudeNotice, Scroll, Switch, TABLE, TAP, TD, TH } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { etagForScope, noOpText, patchSetting, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
+import { etagForScope, noOpText, patchEnv, patchSetting, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 export const SHARED_WARNING = "shared: committed files reach teammates";
@@ -13,14 +14,20 @@ export const APPROX_NOTE = "Approximation; /status in a session is authoritative
 /** Value cell of an allowlisted key no file sets. */
 export const NOT_SET = "not set";
 const LOCK_TEXT ={ managed: "Set by managed settings", "claude-manager": "Set by claude-manager; change it on the Roles or Policy page" };
+const ENV_PREFIX = "env.";
 const SELECT = "h-11 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60 sm:h-8";
 
 /** A merged value as short text; strings stay bare, everything else is JSON. */
 export const showValue = (v: unknown): string => (typeof v === "string" ? v : JSON.stringify(v));
 
 /** Inline control for one editable key; `null` from the control means "delete the key". */
-function Control({ k, kind, busy, onSave }: { k: EffectiveKey; kind: EditableKind; busy: boolean; onSave: (v: unknown) => void }) {
+function Control({ k, kind, view, busy, onSave }: { k: EffectiveKey; kind: EditableKind; view: SettingsView; busy: boolean; onSave: (v: unknown, removeScope?: WritableScope) => void }) {
   const [draft, setDraft] = useState(k.value === undefined ? "" : String(k.value));
+  if (kind.type === "env") {
+    // Remove goes to the file that holds the value; setting a new value goes to "Save to".
+    const target = removeTarget(view, k);
+    return <EnvControl name={k.key.slice(ENV_PREFIX.length)} target={target} busy={busy} onSave={(v) => onSave(v, v === null && "scope" in target ? target.scope : undefined)} />;
+  }
   if (kind.type === "bool") return <Switch on={k.value === true} label={k.key} busy={busy} onToggle={() => onSave(k.value !== true)} />;
   if (kind.type === "enum") {
     return (
@@ -35,7 +42,7 @@ function Control({ k, kind, busy, onSave }: { k: EffectiveKey; kind: EditableKin
     <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); onSave(draft === "" ? null : num ? Number(draft) : draft); }}>
       <Input
         aria-label={k.key} value={draft} disabled={busy} onChange={(e) => setDraft(e.target.value)} className="h-11 w-40 sm:h-8"
-        {...(num ? { type: "number", min: kind.min, max: kind.max } : { maxLength: kind.max })}
+        {...(num ? { type: "number", min: kind.min, max: kind.max } : kind.type === "string" ? { maxLength: kind.max } : {})}
       />
       <Button type="submit" size="xs" variant="outline" disabled={busy} className={TAP}>Save</Button>
     </form>
@@ -60,7 +67,7 @@ export function SaveTo({ scope, hasProject, onChange }: { scope: WritableScope; 
 }
 
 /** The effective table: key, value, source, overrides, and an edit control or lock per row. */
-export function SettingsTable({ view, readOnly, pending, onSave }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: (key: string, value: unknown) => void }) {
+export function SettingsTable({ view, readOnly, pending, onSave }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: (key: string, value: unknown, removeScope?: WritableScope) => void }) {
   if (!view.effective.length) return <p className="py-4 text-sm text-muted-foreground">No settings are set here yet.</p>;
   // Any pending write disables every control: a second write would carry the etag the first one just changed (412).
   const busy = pending !== null;
@@ -84,7 +91,7 @@ export function SettingsTable({ view, readOnly, pending, onSave }: { view: Setti
                   {k.lockedBy ? (
                     <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5 shrink-0" />{LOCK_TEXT[k.lockedBy]}</span>
                   ) : k.editable ? (
-                    <Control k={k} kind={k.editable} busy={busy} onSave={(v) => onSave(k.key, v)} />
+                    <Control k={k} kind={k.editable} view={view} busy={busy} onSave={(v, s) => onSave(k.key, v, s)} />
                   ) : null}
                 </td>
               )}
@@ -104,6 +111,11 @@ export function SettingsTab({ project, readOnly }: { project: string | undefined
   const [raw, setRaw] = useState(false);
   const state = useClaude<SettingsView>("/settings", project, tick);
   const w = useClaudeWrite(reload);
+  // Env values go to their own write-only route; its answer never carries a value, so the tab just reloads.
+  const saveEnv = (view: SettingsView, name: string, value: string | null, target: WritableScope = scope) => void w.run(`env.${name}`, async () => {
+    const res = await patchEnv(project, target, name, value, value !== null && needsConfirm(name), etagForScope(view, target));
+    return res.changed ? "Saved." : `Nothing changed in ${target} settings`;
+  });
   return (
     <div className="flex flex-col gap-3">
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
@@ -118,9 +130,11 @@ export function SettingsTab({ project, readOnly }: { project: string | undefined
             {raw ? <SettingsRaw sources={view.sources} /> : (
               <SettingsTable
                 view={view} readOnly={readOnly} pending={w.pending}
-                onSave={(key, value) => void w.run(key, async () => noOpText(view, await patchSetting(project, scope, key, value, etagForScope(view, scope)), scope, key) ?? undefined)}
+                onSave={(key, value, removeScope) => key.startsWith(ENV_PREFIX) ? saveEnv(view, key.slice(ENV_PREFIX.length), value as string | null, removeScope)
+                  : void w.run(key, async () => noOpText(view, await patchSetting(project, scope, key, value, etagForScope(view, scope)), scope, key) ?? undefined)}
               />
             )}
+            {!readOnly && !raw && <EnvAdd busy={w.pending !== null} onSave={(name, value) => saveEnv(view, name, value)} />}
             <p className="text-xs text-muted-foreground">{APPROX_NOTE}</p>
           </>
         )}

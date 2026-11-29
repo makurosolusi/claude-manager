@@ -4,7 +4,7 @@ import type { Capability, Decision } from "../src/policy/policy.types.ts";
 import type { PolicyResponse, PolicyRow } from "../src/server/policy.types.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import {
-  countLine, diffToPatches, discardStaging, effectiveLabel, isDirty, newStaging, rowsForDisplay, stageCell, stagedRows, summarizeRow,
+  countLine, diffToPatches, discardStaging, effectiveLabel, isDirty, needsConfirm, newStaging, rowsForDisplay, stageCell, stagedRows, summarizeRow,
 } from "../src/web/lib/policy.matrix.ts";
 import { DEV_HINT, driftCause, effectiveLine, SOURCE_NOTICE, needsAttention, policyBanner } from "../src/web/lib/policy.status.ts";
 import { applyPatches, applyPreset, disablePolicy, previewPolicy, setCell } from "../src/web/lib/policy.write.ts";
@@ -37,11 +37,12 @@ test("diffToPatches emits only changed cells and rows", () => {
   expect(diffToPatches(s.initial, s.initial)).toEqual([]);
 });
 
-test("owner-only allow can never be staged or diffed", () => {
-  const s = stageCell(newStaging([coder]), "coder", "push", "allow");
-  expect(isDirty(s)).toBe(false);
-  const forged = [{ ...coder, cells: { ...coder.cells, push: { decision: "allow" as const, source: "override" as const } } }];
-  expect(diffToPatches([coder], forged)).toEqual([]);
+test("push allow needs a confirm first, then stages and diffs like any cell", () => {
+  expect(needsConfirm("push", "allow")).toBe(true);
+  for (const [cap, d] of [["push", "ask"], ["push", "deny"], ["push", "default"], ["shell", "allow"]] as const) expect(needsConfirm(cap, d)).toBe(false);
+  const s = stageCell(newStaging([coder]), "coder", "push", "allow"); // what the confirm's Allow does
+  expect(isDirty(s)).toBe(true);
+  expect(diffToPatches(s.initial, stagedRows(s))).toEqual([{ row: "coder", body: { push: "allow" } }]);
   expect(isDirty(stageCell(newStaging([coder]), "ghost", "edit", "deny"))).toBe(false);
 });
 
@@ -102,6 +103,7 @@ test("effectiveLine", () => {
   expect(effectiveLine(coder, "enforced")).toBe("Edits + tests · asks shell, web, git · push → owner");
   expect(effectiveLine(row("main", "main"), "enforced")).toBe("push → owner");
   expect(effectiveLine(row("a", "preset", { read: "allow", edit: "deny", push: "deny" }), "enforced")).toBe("Reads · no edits · push denied");
+  expect(effectiveLine(row("b", "preset", { edit: "allow", push: "allow" }), "enforced")).toBe("Edits · push allowed (high risk)");
   expect(effectiveLine(coder, "disabled")).toBe("Off");
   expect(effectiveLine(undefined, "enforced")).toBe("Unknown policy");
 });

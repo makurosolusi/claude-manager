@@ -25,7 +25,7 @@ test("sleepBanner: null without a sleep; asleep, expired and ended variants", ()
   expect(sleepBanner(policy(), false)).toBeNull();
   const asleep = sleepBanner(policy({ sleep: view("asleep") }), false)!;
   expect(asleep).toMatchObject({ tone: "info", cta: { label: "Wake up", action: "wake", href: "#/policy" } });
-  expect(asleep.text).toBe(`Sleep mode until ${clockOf(iso(8))} — the manager decides; owner-only actions are queued.`);
+  expect(asleep.text).toBe(`Sleep mode until ${clockOf(iso(8))} — the manager decides; owner-only actions are queued unless Push is set to Allow.`);
   expect(sleepBanner(policy({ sleep: view("expired") }), false)).toMatchObject({
     tone: "warning", text: "Sleep ended; prompts are still denied.", cta: { label: "Finish wake-up", action: "finish" },
   });

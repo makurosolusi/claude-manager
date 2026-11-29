@@ -1,6 +1,6 @@
 import { Lock } from "lucide-react";
 import { Panel } from "@/components/panel.tsx";
-import { OWNER_ASK_RULES, SECRET_DENY_RULES } from "../../policy/policy.presets.ts";
+import { ownerAskRules, SECRET_DENY_RULES } from "../../policy/policy.presets.ts";
 
 const Rules = ({ title, rules }: { title: string; rules: readonly string[] }) => (
   <div className="flex min-w-0 flex-col gap-1.5">
@@ -11,8 +11,12 @@ const Rules = ({ title, rules }: { title: string; rules: readonly string[] }) =>
   </div>
 );
 
-/** Read-only list of the rules the policy always writes: owner-only asks and secret denies. */
-export function PolicyFloors({ escalate = false }: { escalate?: boolean }) {
+/** Said while some row allows push: the settings file then carries only the `rm -r` ask rules. */
+export const pushOffNote = (roles: readonly string[]): string =>
+  `Push-family settings rules are off because ${roles.join(", ")} may push on their own; the policy hook still asks for the other agents.`;
+
+/** Read-only list of the rules the policy writes: owner-only asks (as written now, see `pushRoles`) and secret denies. */
+export function PolicyFloors({ escalate = false, pushRoles = [] }: { escalate?: boolean; pushRoles?: readonly string[] }) {
   return (
     <Panel title="Owner floors" action={<Lock aria-hidden className="size-3.5 text-muted-foreground" />}>
       <p className="text-sm text-muted-foreground">
@@ -21,8 +25,9 @@ export function PolicyFloors({ escalate = false }: { escalate?: boolean }) {
           : "Workers always ask you first for push, publish, deploy and recursive delete, and never read secrets."}
         <code className="mx-1 font-mono text-xs">.env.example</code>is covered too: read it yourself or through the owner.
       </p>
+      {pushRoles.length > 0 && <p className="text-sm text-tone-warning-fg">{pushOffNote(pushRoles)}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
-        <Rules title="Always ask the owner" rules={OWNER_ASK_RULES} />
+        <Rules title="Always ask the owner" rules={ownerAskRules(pushRoles.length > 0)} />
         <Rules title="Always denied (secrets)" rules={SECRET_DENY_RULES} />
       </div>
     </Panel>

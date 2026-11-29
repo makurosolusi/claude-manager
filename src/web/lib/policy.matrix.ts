@@ -17,20 +17,21 @@ const SUMMARY_VERB: Record<Capability, string> = {
   git: "commits locally", push: "pushes", mcp: "uses MCP tools",
 };
 
-const isOwnerOnly = (cap: Capability) => OWNER_ONLY_CAPS.includes(cap);
-/** Options a cell's select may offer; owner-only capabilities never get Allow. */
-export const decisionOptions = (cap: Capability): Decision[] =>
-  (["allow", "ask", "deny", "default"] as const).filter((d) => !(d === "allow" && isOwnerOnly(cap)));
+/** Picking Allow on an owner-only capability (push) waits for the owner's confirm before it is staged. */
+export const needsConfirm = (cap: Capability, d: Decision): boolean => d === "allow" && OWNER_ONLY_CAPS.includes(cap);
+/** The confirm text for push Allow on `row`. */
+export const pushAllowText = (row: string): string =>
+  `Let ${row} push, publish, deploy and release without asking you? Simple, readable commands only; anything unclear still asks you. Deleting folders (rm -r), secrets and claude-manager's own controls stay protected.`;
 
 export const newStaging = (rows: PolicyRow[]): Staging => ({ initial: rows, edits: {} });
 
 const initialDecision = (s: Staging, row: string, cap: Capability): Decision | undefined =>
   s.initial.find((r) => r.row === row)?.cells[cap]?.decision;
 
-/** Stages one cell edit. Owner-only allow, unknown rows and no-op edits leave the staging unchanged. */
+/** Stages one cell edit. Unknown rows and no-op edits leave the staging unchanged. */
 export function stageCell(s: Staging, row: string, cap: Capability, decision: Decision): Staging {
   const before = initialDecision(s, row, cap);
-  if (before === undefined || (decision === "allow" && isOwnerOnly(cap))) return s;
+  if (before === undefined) return s;
   const patch = { ...s.edits[row] };
   if (decision === before) delete patch[cap]; else patch[cap] = decision;
   const edits = { ...s.edits };
@@ -51,7 +52,7 @@ export const stagedRows = (s: Staging): PolicyRow[] =>
     return { ...r, cells };
   });
 
-/** Minimal PATCH bodies (one per changed row, changed cells only) to turn `initial` into `staged`; owner-only allow is never emitted. */
+/** Minimal PATCH bodies (one per changed row, changed cells only) to turn `initial` into `staged`. */
 export function diffToPatches(initial: PolicyRow[], staged: PolicyRow[]): PatchRequest[] {
   const byName = new Map(initial.map((r) => [r.row, r]));
   const out: PatchRequest[] = [];
@@ -61,7 +62,7 @@ export function diffToPatches(initial: PolicyRow[], staged: PolicyRow[]): PatchR
     const body: RowPatch = {};
     for (const cap of CAPABILITIES) {
       const d = row.cells[cap].decision;
-      if (d !== base.cells[cap].decision && !(d === "allow" && isOwnerOnly(cap))) body[cap] = d;
+      if (d !== base.cells[cap].decision) body[cap] = d;
     }
     if (Object.keys(body).length) out.push({ row: row.row, body });
   }
