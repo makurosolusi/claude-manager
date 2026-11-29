@@ -6,10 +6,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.0.0] - 2026-11-29
 
-A polish release. No new features.
+Mostly polish, plus owner orders, a self-cleanup rule for agents and a sleep-mode fix.
+
+### Added
+
+- **Owner orders.** When you type an explicit command such as "push to origin" or "push dan buat release", that
+  session's workers may run the matching owner-only actions (push, tags, release, publish, deploy, merge) without
+  asking for 60 minutes.
+  - Verified first: host orders (from the dashboard or a paired phone) are trusted, recorded by the host and audited
+    with the device id. Terminal orders are honoured only when the transcript shows that exact prompt, by prompt id, as
+    a human-typed turn. Anything else, or a case that can't be verified, asks.
+  - Narrow scope: pushes allow only plain flags (`-u`, `--tags`, `--follow-tags`, `--atomic`, quiet/verbose,
+    `--dry-run`, push options); anything else asks. No force, mirror, delete or prune pushes and no URL remotes.
+  - Remote pinning: the remote you named must match, and its push URL must not have changed since the order,
+    including rewrites in the repo, global or XDG git config and the files they `include`/`includeIf` (every one,
+    conditions not checked). An include that can't be read, loops or nests deeper than 5 makes it ask.
+  - Pushing a tag, by name or `--tags`, needs a tags order.
+  - Other actions: `gh release create|upload|edit`, `gh pr merge` without `--admin`, `vercel` / `vercel deploy`,
+    `npm|bun|cargo publish`. Anything else asks.
+  - Questions, conditions, negations, pasted logs, code blocks and quotes never count. "Don't push" revokes. The prompt
+    text is never stored, and every order is audited.
+  - `claude-manager orders` lists active orders and `orders clear` revokes them (workers can't run it). The Policy page
+    shows them.
+  - Never lifted: `rm -r`, secrets, host control, a push Deny you set, and unclear or compound commands.
+  - claude-manager's own push and release `ask` rules leave settings only while a verified or host order is active,
+    because Claude Code would otherwise still prompt. The change is machine-wide, because it is in user settings. The
+    host restores them within a minute of the order ending, or on your next prompt when the host isn't running. Your
+    own rules stay.
+  - New async `UserPromptSubmit` hook, added by `install`, removed byte for byte by `uninstall` and checked by
+    `doctor`. Run `claude-manager install` once to add it to an older install.
 
 ### Changed
 
+- Sleep mode works with any preset, including Autonomous. When the policy is off, escalation is off or the scope is
+  project, the Policy page offers **Fix and start sleep mode** (CLI: `sleep on --fix`). It lists exactly what changes
+  and undoes those changes on wake. The preset is never changed.
+- Agents can stop their own plain processes and their own dashboard with `kill <pid>`. Claude and claude-manager
+  processes stay protected: the session's MCP server, hooks, the host, managers, dashboards that aren't the agent's
+  own, and nested `claude`. So do pids that aren't running, and `pkill`/`killall` patterns. Plain processes such as a
+  database aren't protected by this floor; that is unchanged.
+- A `Monitor` WebSocket (`ws.url`) to the local dashboard's `/api` is host control, like a WebFetch there: workers are
+  denied and managers are asked.
 - `--help` is grouped (Setup, Permissions, Managers, Analytics, Maintenance) and ends with "Start here: claude-manager
   doctor".
 - `doctor` has section headings, prints one `Fix:` line per problem, calls `claude --version` once, and checks that the
@@ -44,6 +81,11 @@ A polish release. No new features.
 
 ### Security
 
+- Claude Code also runs `UserPromptSubmit` for background subagent reports, messages from other sessions and scheduled
+  prompts, so an owner order is verified against the session transcript before it is honoured.
+- Agents can't schedule prompts (`CronCreate`, `ScheduleWakeup`, `RemoteTrigger`): workers are denied, and a scheduled
+  prompt that reads as an order always asks.
+- The `Monitor` tool, plus `PowerShell` where present, now goes through the same shell floors as Bash.
 - Host-control commands hidden behind `exec -a`, `env -S`/`-P`, a pipe into a shell, or `xargs` are now caught.
 - Workers can't launch a new `claude` session.
 - Grep and Glob patterns that target secret files are refused for workers.
@@ -54,8 +96,13 @@ A polish release. No new features.
 - Grants are capped at 4 capabilities in the host.
 - `.gitignore` covers `*.p12`, `*.pfx` and credential JSON files.
 
-Known limits. See [docs/ROADMAP.md](docs/ROADMAP.md). Proxies, `.curlrc` and DNS names that resolve to loopback are not
-detected by the shell floor.
+### Known limits
+
+See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+- Proxies, `.curlrc` and DNS names that resolve to loopback are not detected by the shell floor.
+- Deploy and publish targets come from project files a worker can edit, such as `.vercel/project.json`, `.npmrc` and
+  `publishConfig`. An order covers the action, not the target.
 
 ## [0.9.0] - 2026-11-29
 

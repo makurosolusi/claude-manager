@@ -8,7 +8,7 @@ export const FETCH_WORDS: [FetchTool, RegExp][] = [["curl", /^(?:.*\/)?curl$/i],
 type FetchTool = "curl" | "wget";
 
 /**
- * The argument text of a call that can't be read (policy.bash.host.ts callArgs): run by `xargs` (stdin adds arguments,
+ * The argument text of a call that can't be read (policy.bash.launch.ts callArgs): run by `xargs` (stdin adds arguments,
  * `xargs curl` reads its URLs there), or a script fed to a shell with no `-c` (`echo claude-manager host stop | bash`).
  */
 export const OPAQUE_CALL = "\0opaque";

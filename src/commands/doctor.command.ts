@@ -4,6 +4,7 @@ import { type InstallRecord, loadManifest } from "../install/install.manifest.ts
 import { parseSettings, readText } from "../install/install.target.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import type { HookGroup } from "../install/settings.hooks.ts";
+import { getKey, type Settings } from "../install/settings.merge.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
@@ -51,6 +52,15 @@ export function checkLifecycle(rec: InstallRecord, live: string = liveBinPath())
   }];
 }
 
+/** The owner-order hook (`hook user-prompt-submit` under UserPromptSubmit, v1.0.0) must be in the install's settings. */
+export function checkOrderHook(rec: Pick<InstallRecord, "settingsPath">, settings: Settings): DoctorCheck[] {
+  const groups = getKey(settings, "hooks.UserPromptSubmit");
+  const hooksOf = (g: unknown) => ((g as Partial<HookGroup>)?.hooks ?? []) as Partial<HookGroup["hooks"][number]>[];
+  const present = Array.isArray(groups) && groups.some((g) => hooksOf(g).some((h) => Array.isArray(h?.args) && h.args.includes("user-prompt-submit")));
+  if (present) return [];
+  return [{ ok: "warn", label: `${rec.settingsPath}: the owner-order hook (UserPromptSubmit) is missing, so orders you type in chat are not recorded. ${fixRun("claude-manager install")}` }];
+}
+
 async function checkInstalls(): Promise<DoctorCheck[]> {
   const installs = Object.values((await loadManifest()).installs);
   if (!installs.length) return [{ ok: "warn", label: `not installed yet. ${fixRun("claude-manager install")}` }];
@@ -68,8 +78,8 @@ async function checkInstalls(): Promise<DoctorCheck[]> {
     const fix = fixRun(`claude-manager install${edited ? " --force" : ""}`);
     checks.push({ ok: healthy || "warn", label: `${rec.scope} scope: ${total} roles${healthy ? "" : ` (${missing} missing, ${edited} edited). ${fix}`}` });
     try {
-      parseSettings(await readText(rec.settingsPath), rec.settingsPath);
-      checks.push({ ok: true, label: `${rec.settingsPath} is valid JSON` });
+      const settings = parseSettings(await readText(rec.settingsPath), rec.settingsPath);
+      checks.push({ ok: true, label: `${rec.settingsPath} is valid JSON` }, ...checkOrderHook(rec, settings));
     } catch (err) {
       checks.push({ ok: false, label: `${(err as Error).message}. Fix: correct the file, then run "claude-manager doctor"` });
     }

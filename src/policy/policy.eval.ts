@@ -1,8 +1,9 @@
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { agentBlock, CM_TOOLS_REASON, CM_TOOLS_RULE, cmToolsDecision, MAIN_CM_TOOLS_RULE } from "./policy.agents.ts";
-import { bashCap, isHostControl, isOwnerOnly, isRecursiveRm, isSimple, isUncertain, SECRET_CMD_RE, unquote } from "./policy.bash.ts";
+import { bashCap, isHostControl, isOwnerOnly, isUncertain, SECRET_CMD_RE, SHELL_TOOLS, unquote } from "./policy.bash.ts";
 import { isDashboardUrl } from "./policy.bash.claudecfg.ts";
-import { escalate, UNCERTAIN_CAUSE } from "./policy.escalate.ts";
+import { escalate } from "./policy.escalate.ts";
+import { ownerFloor, scheduleFloor, UNCERTAIN_REASON } from "./policy.eval.owner.ts";
 import { canonical, DOTDOT_RE, isSecretGlob, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
 /** Re-exported: the hook and tests take the real PolicyFs from here. */
 export { nodePolicyFs } from "./policy.eval.paths.ts";
@@ -60,6 +61,7 @@ const AGENT_NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 const TOOL_CAP: Record<string, Capability> = {
   Read: "read", Grep: "read", Glob: "read", LSP: "read", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit",
   WebFetch: "web", WebSearch: "web", Agent: "agents", SendMessage: "agents", TaskStop: "agents",
+  CronCreate: "agents", ScheduleWakeup: "agents", RemoteTrigger: "agents", // scheduled prompts (policy.eval.owner.ts)
 };
 const MCP_PREFIX = "mcp__";
 /** Never "project" for edit: git internals, Claude Code config (incl. the project's MCP servers), and direnv's `.envrc` (it runs on cd). */
@@ -103,17 +105,9 @@ const cellOf = (snap: PolicySnapshot, row: string, cap: Capability): Decision =>
 
 const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the owner for", deny: "may not use", default: "" };
 const SECRET_REASON = "claude-manager policy: secrets (.env, keys, credentials) stay with the owner.";
-const OWNER_REASON = "claude-manager policy: push, publish, deploy, release and rm -r are owner-only; the owner decides.";
-const HOST_CONTROL_REASON = "claude-manager policy: this command controls the claude-manager host/policy; only the owner may run it.";
 const APP_DIR_RULE = "app-dir";
 const APP_DIR_REASON = "claude-manager policy: this path is claude-manager's own state (config, policy, grants, mods, vault, audit); workers never read or edit it and the manager must ask to edit it.";
 const BYPASS_OUTSIDE_RULE = "bypass:outside-project";
-const BYPASS_MAIN_REASON = "claude-manager policy: the owner runs in bypassPermissions mode, so owner-only actions are the session's call.";
-const DELEGATED_PUSH_REASON = "claude-manager policy: bypassPermissions mode, and the manager granted this owner-only action.";
-const OWNER_ALLOWED_REASON = (row: string) =>
-  `claude-manager policy: the owner set ${row}'s push to allow, so this push, publish, deploy or release runs without asking.`;
-const UNCERTAIN_REASON = (row: string, cap: Capability) =>
-  `claude-manager policy: ${row} must ask the owner for ${cap}: ${UNCERTAIN_CAUSE}, so it is never auto-allowed.`;
 
 /** The hook's agent_type when it is a valid name, else the row: what a grant and the grant hint name. */
 const agentTypeOf = (input: HookInput, row: string): string =>
@@ -147,7 +141,8 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
   });
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
-  const cmd = tool === "Bash" && typeof ti.command === "string" ? ti.command : null;
+  const shellTool = SHELL_TOOLS.includes(tool);
+  const cmd = shellTool && typeof ti.command === "string" ? ti.command : null;
   const base = cwd ?? scopeRoot(snapshot, env, cwd, fs) ?? undefined;
   const paths = PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string" && p.length > 0 && !p.includes("\0"));
   // Joined, not `resolve`d: `canonical` applies `..` after symlinks, as the kernel does.
@@ -167,33 +162,28 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
     return row === MAIN_ROW ? out("ask", "edit", APP_DIR_RULE, APP_DIR_REASON) : out("deny", toolCap, APP_DIR_RULE, APP_DIR_REASON);
   }
 
-  // 2. Owner-only floor: ask, or deny when the row's push cell says deny. The push cell governs the whole owner-only
-  // bundle isOwnerOnly matches: the OWNER_ONLY_TOKENS words (push, publish, deploy, release, vercel, send-pack,
-  // dcommit, `-push`/`-release` suffixes), the snapshot's extra ownerOnly words, `gh … merge|sync`, `npm pub…`
-  // abbreviations and recursive `rm`. An owner-set push `allow` lifts the push family only (every form above except
-  // recursive `rm`, which keeps ask/deny: owner decision, v0.9.0), for simple, certain commands.
+  // 1c. Scheduled prompts (B1): workers never schedule; main asks for one that reads as an owner order.
+  const scheduled = scheduleFloor(row, tool, ti, out);
+  if (scheduled) return scheduled;
+
+  // 2. Owner-only floor (policy.eval.owner.ts). The push cell governs the whole owner-only bundle isOwnerOnly matches:
+  // the OWNER_ONLY_TOKENS words (push, publish, deploy, release, vercel, send-pack, dcommit, `-push`/`-release`
+  // suffixes), the snapshot's extra ownerOnly words, `gh … merge|sync`, `npm pub…` abbreviations and recursive `rm`.
+  // An owner-set push `allow` lifts the push family only (recursive `rm` keeps ask/deny: owner decision, v0.9.0).
   const tokens = new Set([...OWNER_ONLY_TOKENS, ...snapshot.ownerOnly.map((t) => t.toLowerCase())]);
   // Host control rides the same rule, so sleep queues it and workers escalate it exactly like a push.
-  // A WebFetch/MCP `url` at the local dashboard API is the same host control as `curl` there.
-  const fetchesDashboard = (tool === "WebFetch" || tool.startsWith(MCP_PREFIX)) &&
-    URL_FIELDS.map((k) => ti[k]).some((u) => typeof u === "string" && isDashboardUrl(u));
+  // A WebFetch/MCP `url`, or a Monitor `ws.url` (WebSocket source), at the local dashboard API is the same host
+  // control as `curl` there.
+  const wsUrl = tool === "Monitor" && isRecord(ti.ws) ? ti.ws.url : undefined;
+  const fetchesDashboard = (typeof wsUrl === "string" && isDashboardUrl(wsUrl)) ||
+    ((tool === "WebFetch" || tool.startsWith(MCP_PREFIX)) && URL_FIELDS.map((k) => ti[k]).some((u) => typeof u === "string" && isDashboardUrl(u)));
   // A worker's `claude` launch is host control: the child has no agent_id, so it would run as main.
-  const hostControl = cmd !== null ? isHostControl(cmd, row !== MAIN_ROW) : fetchesDashboard;
+  const hostControl = fetchesDashboard || (cmd !== null && isHostControl(cmd, row !== MAIN_ROW));
   if (hostControl || (cmd !== null && isOwnerOnly(cmd, tokens))) {
-    const pushCell = cellOf(snapshot, row, "push");
-    const denied = pushCell === "deny";
-    const certain = cmd !== null && isSimple(cmd) && !isUncertain(cmd, tokens);
-    // Owner allow: never host control (claude-manager's own controls stay ask/deny) or recursive rm; unclear text still asks.
-    if (pushCell === "allow" && !hostControl && !isRecursiveRm(cmd ?? "")) {
-      return certain ? out("allow", "push", "owner-only:allowed", OWNER_ALLOWED_REASON(row)) : out("ask", "push", "owner-check-uncertain", UNCERTAIN_REASON(row, "push"));
-    }
-    // Bypass: host control and the owner's push deny stay; only a simple command the floor can read literally is lifted.
-    if (bypass && !hostControl && !denied) {
-      if (row === MAIN_ROW) return out(certain ? "allow" : "default", "push", "owner-only:bypass", BYPASS_MAIN_REASON);
-      const g = grantFor("push");
-      if (g) return certain ? out("allow", "push", `delegated:${g.id}`, DELEGATED_PUSH_REASON) : out("ask", "push", "owner-check-uncertain", UNCERTAIN_REASON(row, "push"));
-    }
-    return out(denied ? "deny" : "ask", "push", "owner-only:push", hostControl ? HOST_CONTROL_REASON : OWNER_REASON);
+    return ownerFloor({
+      row, cmd, tokens, hostControl, pushCell: cellOf(snapshot, row, "push"), shadowed, bypass, sessionId: input.session_id, cwd, fs, now, out,
+      grantPush: () => grantFor("push"),
+    });
   }
 
   // 2b. Agent-control floor: workers never TaskStop/SendMessage; main never stops a worker mid git command.
@@ -206,10 +196,10 @@ function decideCell(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, en
     return out("allow", "mcp", MAIN_CM_TOOLS_RULE, "claude-manager policy: the manager session may use claude-manager's own tools.");
   }
 
-  // 3-4. Capability; Bash compound commands fall to `shell`.
+  // 3-4. Capability; shell tools (Bash, Monitor, PowerShell) by their command, compound commands fall to `shell`.
   let cap: Capability | undefined = Object.hasOwn(TOOL_CAP, tool) ? TOOL_CAP[tool] : tool.startsWith(MCP_PREFIX) ? "mcp" : undefined;
   let compound = false;
-  if (tool === "Bash") ({ cap, compound } = bashCap(cmd ?? "", snapshot.testCommands));
+  if (shellTool) ({ cap, compound } = bashCap(cmd ?? "", snapshot.testCommands));
   if (!cap) return out("default", null, "unknown-tool");
 
   // 5. Cell value.

@@ -17,6 +17,7 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
   roles: { read: ["", "set --help"], owner: ["set coder think", "add x --tier work", "edit x --disable", "rm x", "enable x"] },
   tier: { read: [""], owner: ["set think claude-opus-5-5"] },
   policy: { read: ["show", "show --json", "audit --since 7d", "apply --help"], owner: ["", "apply strict --yes", "set coder push allow", "escalate off", "enable", "disable", "--json show"] },
+  orders: { read: ["", "list", "--json", "list --json", "--help", "clear --help"], owner: ["clear", "sync", "list x", "--json clear", "clear --all"] },
   sleep: { read: ["status", "status --json", "report --last"], owner: ["", "on --yes", "off"] },
   projects: { read: ["list", "list --hidden"], owner: ["", "hide /x", "unhide /x"] },
   sessions: { read: ["list", "list --archived"], owner: ["", "archive abc", "unarchive abc", "forget abc --yes"] },

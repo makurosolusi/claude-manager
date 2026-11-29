@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { PolicyResponse, SleepView } from "../src/server/policy.types.ts";
 import { PolicySleep } from "../src/web/components/policy.sleep.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { clockOf, defaultWake, sleepBanner, sleepBlocker, timeLeft } from "../src/web/lib/policy.status.ts";
+import { clockOf, defaultWake, sleepBanner, sleepBlocker, sleepFixList, timeLeft } from "../src/web/lib/policy.status.ts";
 import { fetchSleepReport, startSleep, wakeUp } from "../src/web/lib/policy.write.ts";
 
 const NOW = new Date("2026-11-28T22:00:00");
@@ -44,17 +44,65 @@ test("sleepBanner read-only: same text, no button, CLI hint for asleep and expir
   expect(sleepBanner(policy({ sleep: view("ended", { endedAt: iso(0) }) }), true)!.cta?.action).toBe("report");
 });
 
-test("sleepBlocker: one fix line per disabled state, null when sleep can start", () => {
+const cfg = (c: object, over: Partial<PolicyResponse> = {}) =>
+  policy({ config: { enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true, ...c }, ...over });
+
+test("sleepBlocker: only states a fix can't solve; every preset and fixable setting is no blocker", () => {
   expect(sleepBlocker(policy())).toBeNull();
   expect(sleepBlocker(policy({ can_apply: false }))).toContain("installed binary");
   expect(sleepBlocker(policy({ status: "not_set_up", config: null }))).toContain("Set up a policy");
-  expect(sleepBlocker(policy({ status: "disabled" }))).toContain("Turn the policy on");
   expect(sleepBlocker(policy({ status: "drift" }))).toContain("Repair the policy");
-  const cfg = (c: object) => policy({ config: { enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true, ...c } });
-  expect(sleepBlocker(cfg({ escalate: false }))).toBe("Turn escalation on to use sleep mode");
-  expect(sleepBlocker(cfg({ escalate: null }))).toBe("Turn escalation on to use sleep mode");
-  expect(sleepBlocker(cfg({ preset: "autonomous" }))).toBe("Switch to Balanced to use sleep mode");
-  expect(sleepBlocker(cfg({ scope: "project" }))).toContain("user scope");
+  for (const c of [{ preset: "autonomous" }, { escalate: false }, { escalate: null }, { scope: "project", projectDir: "/p" }]) {
+    expect(sleepBlocker(cfg(c))).toBeNull();
+  }
+  expect(sleepBlocker(cfg({ enabled: false }, { status: "disabled" }))).toBeNull();
+});
+
+test("sleepFixList: nothing for a ready policy or Autonomous; one line per fixable setting", () => {
+  expect(sleepFixList(policy())).toEqual([]);
+  expect(sleepFixList(cfg({ preset: "autonomous" }))).toEqual([]);
+  expect(sleepFixList(policy({ config: null }))).toEqual([]);
+  const all = sleepFixList(cfg({ enabled: false, escalate: null, scope: "project", projectDir: "/p" }));
+  expect(all).toEqual([
+    "Turn the permission policy on",
+    "Turn on worker escalation (workers report to the manager instead of prompting)",
+    "Move the policy from project scope to user scope (your rows and cells are kept)",
+  ]);
+});
+
+const render = (p: PolicyResponse, writable = true) =>
+  renderToStaticMarkup(createElement(PolicySleep, { policy: p, writable, reportOpen: false, onDone: () => {}, onFailure: () => {} }));
+
+/** The form's submit button (the closed confirm dialogs render buttons too). */
+const submit = (html: string) => /<button[^>]* type="submit"[^>]*>([^<]*)<\/button>/.exec(html);
+const isDisabled = (button: RegExpExecArray) => / disabled=""/.test(button[0]);
+
+test("Autonomous: the plain start button is enabled, no Switch-to hint", () => {
+  const html = render(cfg({ preset: "autonomous" }));
+  const button = submit(html)!;
+  expect(button[1]).toBe("Start sleep mode");
+  expect(isDisabled(button)).toBe(false);
+  expect(html).not.toContain("Switch to");
+  expect(isDisabled(submit(render(policy({ can_apply: false })))!)).toBe(true); // the check itself can fail
+});
+
+test("escalation off + project scope: one-tap Fix and start, and the dialog lists exactly the changes", () => {
+  const html = render(cfg({ escalate: false, scope: "project", projectDir: "/p" }));
+  const button = submit(html)!;
+  expect(button[1]).toBe("Fix and start sleep mode");
+  expect(isDisabled(button)).toBe(false);
+  expect(html).toContain("Fix and start sleep mode?");
+  expect(html).toContain("these settings change for the night and come back when you wake");
+  expect(html).toContain("<li>Turn on worker escalation (workers report to the manager instead of prompting)</li>");
+  expect(html).toContain("<li>Move the policy from project scope to user scope (your rows and cells are kept)</li>");
+  expect(html).not.toContain("Turn the permission policy on");
+});
+
+test("read-only hides the start and fix buttons", () => {
+  const html = render(cfg({ escalate: false }), false);
+  expect(submit(html)).toBeNull();
+  expect(html).not.toContain("<form");
+  expect(html).toContain("Sleep mode is off.");
 });
 
 test("timeLeft and defaultWake", () => {
@@ -85,6 +133,8 @@ test("startSleep sends PUT with confirm and If-Match; wakeUp sends DELETE", asyn
   const hdr = (c: Call, k: string) => (c.init.headers as Record<string, string>)[k];
   expect([put!.init.method, put!.url, hdr(put!, "If-Match")]).toEqual(["PUT", "/api/policy/sleep", "E1"]);
   expect(JSON.parse(put!.init.body as string)).toEqual({ until: "07:00", maxContinues: 5, confirm: true });
+  await startSleep({ until: "07:00", fix: true }, "E3");
+  expect(JSON.parse(calls.at(-1)!.init.body as string)).toEqual({ until: "07:00", fix: true, confirm: true });
   expect([del!.init.method, del!.url, hdr(del!, "If-Match"), del!.init.body]).toEqual(["DELETE", "/api/policy/sleep", "E2", undefined]);
 });
 

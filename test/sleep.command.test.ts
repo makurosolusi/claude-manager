@@ -8,7 +8,7 @@ import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
-import { applyPreset } from "../src/policy/policy.service.ts";
+import { applyPreset, setEscalate } from "../src/policy/policy.service.ts";
 import { appendReport } from "../src/policy/sleep.store.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -102,10 +102,27 @@ describe("sleep command", () => {
     expect(settings()).toBe(before);
   });
 
-  test("the Autonomous preset is a 409 message", async () => {
+  test("the Autonomous preset starts sleep as is (no preset change, no --fix needed)", async () => {
     await enforced("autonomous");
+    const { code } = await run(...sleepOnArgs(repo()));
+    expect(code).toBe(0);
+    expect((await loadConfig()).policy).toMatchObject({ preset: "autonomous", sleep: { maxContinues: 10 } });
+    expect(settings()).toContain('"denyInsteadOfPrompting": true');
+  });
+
+  test("escalation off: plain on is a 409 that suggests --fix; on --fix prints the change and off restores it", async () => {
+    await enforced();
+    await applyPolicy((c) => setEscalate(c, false));
     const before = settings();
-    expect(await fail(...sleepOnArgs(repo()))).toContain("needs the Strict or Balanced preset");
+    expect(await fail(...sleepOnArgs(repo()))).toContain('"claude-manager sleep on --fix"');
+    expect(settings()).toBe(before);
+
+    const { out } = await run(...sleepOnArgs(repo()), "--fix");
+    expect(out).toContain("--fix changes, undone on wake:\n  * Turn on worker escalation");
+    expect((await loadConfig()).policy).toMatchObject({ escalate: true, sleep: { restore: { escalate: false } } });
+    await run("off");
+    expect((await loadConfig()).policy!.escalate).toBe(false);
+    expect((await loadConfig()).policy!.lastSleep!.restore).toBeUndefined();
     expect(settings()).toBe(before);
   });
 

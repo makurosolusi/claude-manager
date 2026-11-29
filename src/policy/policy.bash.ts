@@ -95,6 +95,13 @@ export const isSimple = (cmd: string) => {
 };
 const squash = (s: string) => s.trim().split(/\s+/).join(" ");
 
+/**
+ * Tools whose `command` input runs in a shell, so every Bash floor and the shell cells apply to it: `Monitor` (a
+ * background script streaming events) and `PowerShell` (code.claude.com/docs/en/hooks reads `tool_input.command` for
+ * both, checked 2026-11-29). PowerShell syntax is read with the Bash heuristics: stricter at worst (more compound).
+ */
+export const SHELL_TOOLS: readonly string[] = ["Bash", "Monitor", "PowerShell"];
+
 /** Capability of a Bash command; compound commands fall to `shell`. */
 export function bashCap(cmd: string, testCommands: string[]): { cap: Capability; compound: boolean } {
   if (!isSimple(cmd)) return { cap: "shell", compound: true };

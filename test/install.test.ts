@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { checkOrderHook } from "../src/commands/doctor.command.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { loadManifest } from "../src/install/install.manifest.ts";
 import { install } from "../src/install/install.service.ts";
@@ -118,25 +119,29 @@ describe("install / uninstall", () => {
     expect(() => resolveTarget("global")).toThrow('invalid --scope "global"');
   });
 
-  test("install adds the four brain lifecycle groups; uninstall restores settings byte-for-byte beside the user's own hook", async () => {
+  test("install adds the brain lifecycle and owner-order groups; uninstall restores settings byte-for-byte beside the user's own hook", async () => {
     mkdirSync(ctx.claude, { recursive: true });
     const original = '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/usr/bin/true"}]}]},  "theme":"dark"}';
     writeFileSync(settingsFile(), original);
     const target = resolveTarget("user");
     await install(target, await loadConfig(), { mainAgent: "manager" });
     const hooks = readSettings().hooks;
-    expect(Object.keys(hooks).sort()).toEqual(["PreCompact", "SessionEnd", "SessionStart", "Stop"]);
+    expect(Object.keys(hooks).sort()).toEqual(["PreCompact", "SessionEnd", "SessionStart", "Stop", "UserPromptSubmit"]);
     expect(hooks.SessionStart).toHaveLength(2);
     expect(hooks.SessionStart[0].hooks[0].command).toBe("/usr/bin/true");
     const ours = (e: string) => hooks[e].at(-1).hooks[0];
     expect(ours("SessionStart").args.slice(-4)).toEqual(["hook", "session-start", "--main", "manager"]);
     expect(ours("Stop").async).toBe(true);
     expect(ours("SessionEnd").async).toBeUndefined();
-    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(4);
+    expect(ours("UserPromptSubmit").args.slice(-2)).toEqual(["hook", "user-prompt-submit"]); // no --main
+    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(5);
+    expect(checkOrderHook({ settingsPath: settingsFile() }, readSettings())).toEqual([]);
     await install(target, await loadConfig(), { mainAgent: "manager" }); // idempotent: no duplicates
     expect(readSettings().hooks.SessionStart).toHaveLength(2);
     await uninstall(target);
     expect(readFileSync(settingsFile(), "utf8")).toBe(original);
+    const [missing] = checkOrderHook({ settingsPath: settingsFile() }, JSON.parse(original));
+    expect([missing?.ok, missing?.label.includes("claude-manager install")]).toEqual(["warn", true]);
   });
 
   test("uninstall removes the lifecycle groups when there was no settings file", async () => {

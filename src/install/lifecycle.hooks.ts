@@ -1,21 +1,28 @@
 import { hookCommand, HOOK_TIMEOUT_SECONDS } from "../policy/policy.hook.ts";
 import type { ExtraHook, HookEvent } from "./settings.hooks.ts";
 
-/** The brain lifecycle hooks (PLAN/10 §7.4): Claude Code event -> `claude-manager hook <name>`; Stop runs in the background. */
-const LIFECYCLE: { event: HookEvent; name: string; async?: boolean }[] = [
+/**
+ * The brain lifecycle hooks (PLAN/10 §7.4): Claude Code event -> `claude-manager hook <name>`; Stop runs in the
+ * background. UserPromptSubmit records owner orders (v1.0.0, hook.prompt.ts); it needs no `--main`, and runs in the
+ * background too: it never blocks or answers the prompt, and `async` is available on every `type: "command"` hook
+ * (code.claude.com/docs/en/hooks, "Run hooks in the background", checked 2026-11-29). An order lands a few ms after the
+ * prompt; a tool call before that just asks.
+ */
+const LIFECYCLE: { event: HookEvent; name: string; async?: boolean; main?: false }[] = [
   { event: "SessionStart", name: "session-start" },
   { event: "PreCompact", name: "pre-compact" },
   { event: "Stop", name: "stop", async: true },
   { event: "SessionEnd", name: "session-end" },
+  { event: "UserPromptSubmit", name: "user-prompt-submit", async: true, main: false },
 ];
 
 /**
- * Four groups (no matcher: every source/trigger), each `hook <name> --main <agent>` through `hookCommand`, so they use the
- * live binary or the dev opt-in. Distinct from the sleep groups (different args), so both can sit under one event.
+ * Five groups (no matcher: every source/trigger), each `hook <name> [--main <agent>]` through `hookCommand`, so they use
+ * the live binary or the dev opt-in. Distinct from the sleep groups (different args), so both can sit under one event.
  */
 export function lifecycleHooks(execPath?: string, mainAgent?: string, devHook?: boolean): ExtraHook[] {
   return LIFECYCLE.map((h) => {
-    const tail = ["hook", h.name, ...(mainAgent ? ["--main", mainAgent] : [])];
+    const tail = ["hook", h.name, ...(mainAgent && h.main !== false ? ["--main", mainAgent] : [])];
     const { command, args } = hookCommand(execPath, devHook, tail);
     const entry = { type: "command" as const, command, args, timeout: HOOK_TIMEOUT_SECONDS, ...(h.async ? { async: true } : {}) };
     return { event: h.event, group: { hooks: [entry] } };

@@ -3,7 +3,7 @@ import { isAbsolute, relative, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { CAPABILITIES, isDecision, MAIN_ROW } from "./policy.presets.ts";
 import { absDir } from "./policy.shadow.ts";
-import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot, SleepConfig } from "./policy.types.ts";
+import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot, PresetName, SleepConfig } from "./policy.types.ts";
 
 import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES } from "./policy.sleep.constants.ts";
 
@@ -19,10 +19,17 @@ const ASK_USER_TOOL = "AskUserQuestion", PLAN_MODE = "plan";
  * Main row while asleep; `ask` here means "queued for the owner" (applySleep turns it into deny). `test` is left out on
  * purpose: an edited build or test script or git hook could run an owner-only command indirectly, so tests keep the
  * owner's awake cell.
+ * Autonomous gets Balanced's row: the awake main row is the same in every preset (presetRow fills main alike), sleep
+ * never changes worker rows, and the owner-only floor queues push either way. Its looser worker rows are the owner's
+ * awake choice, and sleep only turns their remaining prompts into denies, so there is no safety reason to refuse it.
  */
-export const SLEEP_MAIN_ROW: Record<"strict" | "balanced", Partial<Record<Capability, Decision>>> = {
-  strict: { read: "allow", edit: "allow", git: "ask", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask" },
-  balanced: { read: "allow", edit: "allow", git: "allow", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask" },
+const BALANCED_SLEEP: Partial<Record<Capability, Decision>> = {
+  read: "allow", edit: "allow", git: "allow", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask",
+};
+export const SLEEP_MAIN_ROW: Record<PresetName, Partial<Record<Capability, Decision>>> = {
+  strict: { ...BALANCED_SLEEP, git: "ask" },
+  balanced: BALANCED_SLEEP,
+  autonomous: BALANCED_SLEEP,
 };
 
 /**

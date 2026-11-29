@@ -137,7 +137,7 @@ describe("managers REST, happy path", () => {
   test("actions: messages 202, interrupt 202, stop 200, pin 200, recover 201, checkpoint 200 (brain module), DELETE 200", async () => {
     const base = `/api/managers/${ID}`;
     expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID }))).status).toBe(202);
-    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "hello", uuid: UUID } });
+    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "hello", uuid: UUID, by: "loopback" } });
     expect((await call(req("POST", `${base}/interrupt`, {}))).status).toBe(202);
     expect(lastCall().verb).toBe("interrupt");
     const stopped = await call(req("POST", `${base}/stop`, {}));

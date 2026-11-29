@@ -6,6 +6,7 @@ import { loadConfig } from "../config/config.store.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { actedBy } from "./devices.store.ts";
 import { bad, call, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { dismissHostWarning, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag } from "./managers.service.ts";
 import type { ManagerRow, ManagersList } from "./managers.types.ts";
@@ -83,7 +84,7 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
     if (path === BASE) return Response.json(await call<ManagerRecord>({ verb: "start", args: startArgs(body) }), { status: HTTP.created });
     if (path === CONTINUE_PATH) return Response.json(await call<ManagerRecord>({ verb: "continue", args: continueArgs(body) }), { status: HTTP.created });
-    return await routeIdAction(path, body);
+    return await routeIdAction(path, body, actedBy(req));
   } catch (err) {
     return hostErrorResponse(err, `${req.method} ${path}`);
   }

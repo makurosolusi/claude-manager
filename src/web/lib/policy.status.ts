@@ -1,5 +1,6 @@
 import type { Capability } from "../../policy/policy.types.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
+import { sleepFixes } from "../../policy/policy.sleep.fix.ts";
 import type { PolicyResponse, PolicyRow, PolicyStatus } from "../../server/policy.types.ts";
 import { plural } from "./format.ts";
 import { CAP_NOUN } from "./policy.matrix.ts";
@@ -96,17 +97,16 @@ export function sleepBanner(p: PolicyResponse | null, readOnly: boolean): SleepB
   };
 }
 
-/** Why sleep mode can't start from the UI, with the fix; null when it can. */
+/** Why sleep mode can't start from the UI even with a fix, with what to do; null when it can. */
 export function sleepBlocker(p: PolicyResponse): string | null {
   if (!p.can_apply) return "Start the dashboard from the installed binary to use sleep mode";
-  if (p.status === "not_set_up" || !p.config) return "Set up a policy first: sleep mode needs Balanced or Strict";
-  if (p.status === "disabled") return "Turn the policy on to use sleep mode";
-  if (p.status !== "enforced") return "Repair the policy first: it is not enforced";
-  if (!p.config.escalate) return "Turn escalation on to use sleep mode";
-  if (p.config.preset === "autonomous") return "Switch to Balanced to use sleep mode";
-  if (p.config.scope === "project") return "Apply the policy at user scope to use sleep mode";
+  if (p.status === "not_set_up" || !p.config) return "Set up a policy first to use sleep mode";
+  if (p.status !== "enforced" && p.status !== "disabled") return "Repair the policy first: it is not enforced";
   return null;
 }
+
+/** What "Fix and start sleep mode" changes (undone on wake); empty when sleep can start as is. */
+export const sleepFixList = (p: PolicyResponse): string[] => (p.config ? sleepFixes(p.config).map((f) => f.label) : []);
 
 /** "3h 12m" left until `until`; "under a minute" at the end. */
 export function timeLeft(until: string, now: number = Date.now()): string {

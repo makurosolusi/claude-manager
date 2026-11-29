@@ -8,6 +8,7 @@ import {
   isPresetName, OWNER_ONLY_CAPS, PRESET_NAMES,
 } from "./policy.presets.ts";
 import { assertSleep, clockOf, parseUntil, SLEEP_DEFAULT_CONTINUES } from "./policy.sleep.ts";
+import { applySleepFixes, assertSleepRestore, undoSleepFixes } from "./policy.sleep.fix.ts";
 import type { Capability, Decision, PolicyConfig, PresetName, TemporaryCell } from "./policy.types.ts";
 
 const POLICY_KEYS = new Set([
@@ -87,18 +88,24 @@ export const cellValue = (config: Config, row: string, cap: Capability): Decisio
   effectivePolicy(config).find((r) => r.row === row)?.cells[cap].decision;
 
 /** A stored window is checked against its own start, so it stays valid after `since` (assertSleep's range rule). */
-const assertStoredSleep = (v: unknown) => assertSleep(v, new Date(Date.parse((v as { since?: string })?.since ?? "")));
+const assertStoredSleep = (v: unknown) => {
+  assertSleep(v, new Date(Date.parse((v as { since?: string })?.since ?? "")));
+  if (v.restore !== undefined) assertSleepRestore(v.restore);
+};
 
-/** Why this policy can't hold a sleep (spec PLAN/09 §2.3), or null. */
+/**
+ * Why this policy can't hold a sleep (spec PLAN/09 §2.3), or null. Every preset qualifies (v1.0.0): the spec's
+ * Strict/Balanced-only rule had no safety reason, see SLEEP_MAIN_ROW. Each remaining check is what `--fix` changes.
+ */
 function sleepConflict(p: PolicyConfig): string | null {
   if (!p.enabled) return SLEEP_NEEDS_POLICY;
   if (p.escalate !== true) return 'sleep mode needs worker escalation. Run "claude-manager policy escalate on"';
   if (p.scope !== "user") {
     return 'sleep mode needs a user-scope policy (denyInsteadOfPrompting is read from ~/.claude/settings.json). Run "claude-manager policy apply balanced --scope user"';
   }
-  if (p.preset !== "strict" && p.preset !== "balanced") return 'sleep mode needs the Strict or Balanced preset. Run "claude-manager policy apply balanced"';
   return null;
 }
+const FIX_HINT = ', or "claude-manager sleep on --fix" to change it for the night (undone on wake) and start';
 
 /** Every write: a policy that holds a sleep must still meet the sleep preconditions, else 409 (§2.2 rule 4). */
 const withPolicy = (config: Config, policy: PolicyConfig): Config => {
@@ -110,26 +117,31 @@ const withPolicy = (config: Config, policy: PolicyConfig): Config => {
 /**
  * Starts a sleep window for `projectDir` (absolute; the git-root check is the apply layer's). `until` is HH:MM, ISO or
  * empty (default hours); `maxContinues` defaults to SLEEP_DEFAULT_CONTINUES. 409 on a failed precondition, 400 on bad input.
+ * `fix` first applies `sleepFixes` (policy on, escalation on, user scope) and records them in `sleep.restore` for wake.
  */
-export function setSleep(config: Config, input: { until?: string; maxContinues?: number; projectDir: string }, now: Date): Config {
-  const policy = config.policy;
-  if (!policy?.enabled) return conflict(SLEEP_NEEDS_POLICY);
-  if (policy.sleep) conflict(`sleep mode is already on until ${clockOf(policy.sleep.until)}. Run "claude-manager sleep off" first`);
+export function setSleep(
+  config: Config, input: { until?: string; maxContinues?: number; projectDir: string; fix?: boolean }, now: Date,
+): Config {
+  const stored = config.policy;
+  if (!stored) return conflict(SLEEP_NEEDS_POLICY);
+  if (stored.sleep) conflict(`sleep mode is already on until ${clockOf(stored.sleep.until)}. Run "claude-manager sleep off" first`);
+  const { policy, restore } = input.fix ? applySleepFixes(stored) : { policy: stored, restore: undefined };
   const why = sleepConflict(policy);
-  if (why) conflict(why);
+  if (why) conflict(why + FIX_HINT);
   const sleep = {
     since: now.toISOString(), until: parseUntil(input.until, now), projectDir: input.projectDir,
-    maxContinues: input.maxContinues ?? SLEEP_DEFAULT_CONTINUES,
+    maxContinues: input.maxContinues ?? SLEEP_DEFAULT_CONTINUES, ...(restore ? { restore } : {}),
   };
   assertSleep(sleep, now);
   return withPolicy(config, { ...policy, sleep });
 }
 
-/** Ends the sleep: `sleep` → `lastSleep` with `endedAt` and `how`. No sleep set → `config` unchanged. */
+/** Ends the sleep: `sleep` → `lastSleep` with `endedAt` and `how`, undoing `sleep.restore`. No sleep → `config` unchanged. */
 export function clearSleep(config: Config, how: "off" | "auto", now: Date): Config {
   if (!config.policy?.sleep) return config;
-  const { sleep, ...policy } = config.policy;
-  return withPolicy(config, { ...policy, lastSleep: { ...sleep, endedAt: now.toISOString(), how } });
+  const { sleep: { restore, ...sleep }, ...policy } = config.policy;
+  const awake = restore ? undoSleepFixes(policy, restore) : policy;
+  return withPolicy(config, { ...awake, lastSleep: { ...sleep, endedAt: now.toISOString(), how } });
 }
 
 /** `clearSleep(…, "auto")` once `until` has passed; otherwise `config` unchanged. */
