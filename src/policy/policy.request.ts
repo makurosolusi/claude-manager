@@ -1,9 +1,8 @@
 import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
-import { delegatedCaps } from "./policy.delegation.ts";
 import { effectivePolicy } from "./policy.effective.ts";
-import { CAPABILITIES, DECISIONS, isCapability, isDecision, MAIN_ROW, OWNER_ONLY_CAPS } from "./policy.presets.ts";
-import { cellValue, setCell } from "./policy.service.ts";
+import { CAPABILITIES, DECISIONS, isCapability, isDecision } from "./policy.presets.ts";
+import { cellValue, migratePolicy, setCell } from "./policy.service.ts";
 import type { Capability, PolicyChange, PolicyRequest } from "./policy.types.ts";
 
 // Policy change requests (spec PLAN/10 §8): pure logic. The host owns filing, the store and the answers.
@@ -15,20 +14,7 @@ export const REQUEST_REASON_MAX = 500;
 export const REQUEST_REASONS_MAX = 5;
 export const REQUESTS_PENDING_MAX = 10;
 
-export const PUSH_REQUEST_ERROR = "push is owner-only; it can't be requested. Ask the owner in your report.";
-export const MAIN_REQUEST_ERROR = "row main can't be requested: the owner's own seat isn't changed by requests. Ask the owner in your report.";
 export const NO_POLICY_ERROR = "no permission policy is active, so there is no cell to change. The owner has to set one up first; say so in your report.";
-
-/** Tool error for a manager asking the owner for a cap it can grant itself. */
-export const inScopeRedirect = (row: string, cap: string) =>
-  `This is within your authority: grant it yourself with grant_worker agentType=${row} caps=[${cap}] ttlMin=<n>. request_policy_change is only for permanent matrix changes or caps outside your authority.`;
-
-export interface ValidateOpts {
-  /** The filing manager; when set, caps inside its delegation scope are redirected to grant_worker. */
-  managerId?: string;
-  /** The manager explicitly asks the owner for a baseline change: skips the redirect. */
-  permanent?: boolean;
-}
 
 export type ValidateResult =
   | { ok: true; changes: PolicyChange[] }
@@ -40,16 +26,17 @@ const fail = (toolError: string) => ({ ok: false as const, toolError });
 
 /**
  * Checks a `request_policy_change` input against the current policy, on a copy (nothing is written). Returns the changes
- * still needed, each with its current cell as `before`; `alreadySet` when every cell already holds the value; else a
+ * still needed, each with its current cell as `before`. Any cell can be requested; the owner decides. `alreadySet` when every cell already holds the value; else a
  * tool error for the manager model naming what was refused and what to do instead. `setupPolicy` = no enabled policy.
  */
-export function validateRequest(config: Config, changes: unknown, opts: ValidateOpts = {}): ValidateResult {
+export function validateRequest(stored: Config, changes: unknown): ValidateResult {
+  // A config not yet applied under v2 still holds v1 fields; validate against its migrated copy.
+  const config = migratePolicy(stored, new Date()).config;
   if (!config.policy?.enabled) return { ok: false, setupPolicy: true, toolError: NO_POLICY_ERROR };
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > REQUEST_CHANGES_MAX) {
     return fail(`changes must be a list of 1 to ${REQUEST_CHANGES_MAX} { row, capability, decision } items. Split bigger requests.`);
   }
-  const rows = effectivePolicy(config).map((r) => r.row).filter((r) => r !== MAIN_ROW);
-  const scope = opts.managerId && !opts.permanent ? delegatedCaps(config, opts.managerId) : [];
+  const rows = effectivePolicy(config).map((r) => r.row);
   const out: PolicyChange[] = [];
   const already: string[] = [];
   const seen = new Set<string>();
@@ -57,13 +44,9 @@ export function validateRequest(config: Config, changes: unknown, opts: Validate
   for (const c of changes) {
     if (!isRecord(c)) return fail("each change must be an object { row, capability, decision }.");
     const { row, capability: cap, decision } = c;
-    if (row === MAIN_ROW) return fail(MAIN_REQUEST_ERROR);
     if (typeof row !== "string" || !rows.includes(row)) return fail(`unknown row "${String(row)}". Use the worker's role name: ${rows.join(", ")}.`);
     if (!isCapability(cap)) return fail(`unknown capability "${String(cap)}". Use one of: ${CAPABILITIES.join(", ")}.`);
     if (!isDecision(decision)) return fail(`unknown decision "${String(decision)}". Use one of: ${DECISIONS.join(", ")}.`);
-    // Owner-only allow is the owner's own call (Policy page or `policy set`); an agent can never request it.
-    if (decision === "allow" && OWNER_ONLY_CAPS.includes(cap)) return fail(PUSH_REQUEST_ERROR);
-    if (scope.includes(cap)) return fail(inScopeRedirect(row, cap));
     if (seen.has(`${row}.${cap}`)) return fail(`${row}.${cap} is listed twice; send each cell once.`);
     seen.add(`${row}.${cap}`);
     const before = cellValue(config, row, cap)!;
@@ -86,10 +69,12 @@ export function validateRequest(config: Config, changes: unknown, opts: Validate
   };
 }
 
-/** Card badge: high = allow on shell, web or mcp; medium = any other allow; low = ask, deny or default. */
+const HIGH_RISK: readonly Capability[] = ["shell", "web", "mcp", "push", "secrets", "control"];
+
+/** Card badge: high = allow on shell, web, mcp, push, secrets or control; medium = any other allow; low = ask, deny or default. */
 export function riskOf(change: Pick<PolicyChange, "capability" | "decision">): "low" | "medium" | "high" {
   if (change.decision !== "allow") return "low";
-  return (["shell", "web", "mcp", ...OWNER_ONLY_CAPS] as Capability[]).includes(change.capability) ? "high" : "medium";
+  return HIGH_RISK.includes(change.capability) ? "high" : "medium";
 }
 
 /** A new pending request from validated changes; the reason is cut at REQUEST_REASON_MAX. */

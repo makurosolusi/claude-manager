@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Config, loadConfig } from "../src/config/config.store.ts";
+import { type Config, configPath, loadConfig } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
-import { applyPolicy, sleepOn } from "../src/policy/policy.apply.ts";
+import { applyPolicy, sleepOff, sleepOn } from "../src/policy/policy.apply.ts";
+import { RECURSIVE_DELETE_ASK_RULES } from "../src/policy/policy.compile.ts";
+import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
+import { readOverlays } from "../src/policy/policy.overlays.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
-import { applyPreset, setCell } from "../src/policy/policy.service.ts";
+import { SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
+import { applyPreset, setCell, setProtectRecursiveDelete } from "../src/policy/policy.service.ts";
 import { SLEEP_KEEP } from "../src/policy/policy.sleep.constants.ts";
 import { listSleeps, sleepDir } from "../src/policy/sleep.store.ts";
 import { useTempHome } from "./test.home.ts";
@@ -16,8 +20,9 @@ const ctx = useTempHome();
 const NO_MANAGED = { managed: [] as string[] }; // test-only: never read the machine's managed settings
 const HOUR = 3_600_000;
 const json = (p: string) => JSON.parse(readFileSync(p, "utf8"));
-const settings = () => json(join(ctx.claude, "settings.json"));
+const perms = () => json(join(ctx.claude, "settings.json")).permissions as { ask?: string[]; deny?: string[]; denyInsteadOfPrompting?: boolean };
 const balanced = (c: Config) => applyPreset(c, "balanced", "user");
+const night = () => readOverlays(nodePolicyFs).filter((o) => o.by === "sleep").map((o) => `${o.row}.${o.cap}`).sort();
 
 function repo(): string {
   const dir = join(ctx.home, "repo");
@@ -30,51 +35,90 @@ async function enforced(build: (c: Config) => Config = balanced): Promise<void> 
   await applyPolicy(build);
 }
 
-/** A sleep that started 9 h ago with the default 8 h window, so it is already over. */
-const expiredSleep = () => sleepOn({ projectDir: repo() }, { ...NO_MANAGED, now: new Date(Date.now() - 9 * HOUR) });
-
-describe("sleep never loosens the owner's main cells", () => {
-  test("an owner override edit: deny on main stays deny in the compiled sleep row", async () => {
-    await enforced((c) => setCell(balanced(c), "main", "edit", "deny"));
-    await sleepOn({ projectDir: repo() }, NO_MANAGED);
-    const row = json(policySnapshotPath()).sleep.mainRow;
-    expect(row.edit).toBe("deny");
-    expect(row.read).toBe("allow");
-    expect(row.test).toBe("default");
-  });
-});
-
-describe("an expired sleep is never written back", () => {
-  test("applyPreset after until: no denyInsteadOfPrompting, sleep moves to lastSleep (how auto)", async () => {
+describe("compile and apply (v2)", () => {
+  test("the snapshot is v2, stamped, and the settings carry no push ask rules", async () => {
     await enforced();
-    await expiredSleep();
-    expect(settings().permissions.denyInsteadOfPrompting).toBe(true);
-    const { config } = await applyPolicy(balanced);
-    expect(settings().permissions.denyInsteadOfPrompting).toBeUndefined();
-    expect(json(policySnapshotPath()).sleep).toBeUndefined();
-    expect(config.policy!.sleep).toBeUndefined();
-    expect(config.policy!.lastSleep!.how).toBe("auto");
-    expect((await loadConfig()).policy!.lastSleep!.how).toBe("auto");
+    const snap = json(policySnapshotPath());
+    expect(snap).toMatchObject({ version: 2, compiledBy: expect.any(String), configSha: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(snap.delegate.caps).not.toContain("push");
+    expect((perms().ask ?? []).filter((r) => /push|publish|release|deploy/.test(r))).toEqual([]);
   });
 
-  for (const [label, start] of [["asleep", () => sleepOn({ projectDir: repo() }, NO_MANAGED)], ["expired", expiredSleep]] as const) {
-    test(`uninstall while ${label} clears the sleep (lastSleep how off)`, async () => {
-      await enforced();
-      await start();
-      await uninstall(resolveTarget("user"));
-      const policy = (await loadConfig()).policy!;
-      expect(policy.sleep).toBeUndefined();
-      expect(policy.lastSleep!.how).toBe("off");
-    });
-  }
+  test("protectRecursiveDelete writes the rm ask rules, and turning it off removes them", async () => {
+    await enforced();
+    expect(perms().ask).toEqual(expect.arrayContaining([...RECURSIVE_DELETE_ASK_RULES]));
+    await applyPolicy((c) => setProtectRecursiveDelete(c, false));
+    expect((perms().ask ?? []).filter((r) => r.startsWith("Bash(rm "))).toEqual([]);
+    await applyPolicy((c) => setProtectRecursiveDelete(c, true));
+    expect(perms().ask).toEqual(expect.arrayContaining([...RECURSIVE_DELETE_ASK_RULES]));
+  });
+
+  test("the secret deny rules are written only while no row allows secrets", async () => {
+    await enforced();
+    expect(perms().deny).toEqual(expect.arrayContaining([...SECRET_DENY_RULES]));
+    await applyPolicy((c) => setCell(c, "coder", "secrets", "allow"));
+    expect((perms().deny ?? []).filter((r) => SECRET_DENY_RULES.includes(r))).toEqual([]);
+  });
+
+  test("the first v2 apply migrates temporary cells to overlays and removes the v1 files", async () => {
+    await enforced();
+    const lifted = join(ctx.app, "orders", ".lifted.json");
+    mkdirSync(join(ctx.app, "orders"), { recursive: true });
+    mkdirSync(join(ctx.app, "host", "grants"), { recursive: true });
+    writeFileSync(lifted, "{}");
+    const cfg = json(configPath());
+    cfg.policy.escalate = true;
+    cfg.policy.temporary = [{ row: "coder", cap: "web", decision: "allow", from: "ask", until: new Date(Date.now() + HOUR).toISOString() }];
+    delete cfg.policy.protectRecursiveDelete;
+    writeFileSync(configPath(), JSON.stringify(cfg));
+    const { config } = await applyPolicy((c) => c);
+    expect(config.policy).not.toHaveProperty("temporary");
+    expect(config.policy!.protectRecursiveDelete).toBe(true);
+    expect(readOverlays(nodePolicyFs)).toMatchObject([{ row: "coder", cap: "web", by: "owner" }]);
+    expect(existsSync(lifted) || existsSync(join(ctx.app, "host", "grants"))).toBe(false);
+  });
 });
 
-describe("sleepOn prunes old sleeps", () => {
-  test("keeps the SLEEP_KEEP newest sleep dirs", async () => {
+describe("sleep", () => {
+  test("sleep on adds the night overlays (never over an owner cell), sleep off removes them", async () => {
+    await enforced((c) => setCell(balanced(c), "main", "edit", "deny"));
+    await sleepOn({ projectDir: repo(), scope: "all" }, NO_MANAGED);
+    expect(perms().denyInsteadOfPrompting).toBe(true);
+    expect(json(policySnapshotPath()).sleep).not.toHaveProperty("mainRow");
+    expect(night()).not.toContain("main.edit");
+    expect(night().length).toBeGreaterThan(0);
+    await sleepOff(NO_MANAGED);
+    expect(night()).toEqual([]);
+    expect(perms().denyInsteadOfPrompting).toBeUndefined();
+  });
+
+  test("with scope all a project-scope policy sleeps at user scope and comes back on wake", async () => {
+    const dir = repo();
+    await install(resolveTarget("project", dir), await loadConfig());
+    await install(resolveTarget("user"), await loadConfig());
+    await applyPolicy((c) => applyPreset(c, "balanced", "project", { projectDir: dir }));
+    const { config } = await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
+    expect(config.policy!.scope).toBe("user");
+    expect(perms().denyInsteadOfPrompting).toBe(true);
+    const awake = await sleepOff(NO_MANAGED);
+    expect(awake.config.policy).toMatchObject({ scope: "project", projectDir: dir });
+  });
+
+  test("an expired sleep is never written back; uninstall clears a sleep", async () => {
+    await enforced();
+    await sleepOn({ projectDir: repo() }, { ...NO_MANAGED, now: new Date(Date.now() - 9 * HOUR) });
+    const { config } = await applyPolicy(balanced);
+    expect(perms().denyInsteadOfPrompting).toBeUndefined();
+    expect(config.policy!.lastSleep!.how).toBe("auto");
+    await sleepOn({ projectDir: repo() }, NO_MANAGED);
+    await uninstall(resolveTarget("user"));
+    expect((await loadConfig()).policy!.lastSleep!.how).toBe("off");
+  });
+
+  test("sleepOn keeps the SLEEP_KEEP newest sleep dirs", async () => {
     for (let d = 1; d <= 7; d++) sleepDir(`2026-11-0${d}T01:00:00Z`);
     await enforced();
     await sleepOn({ projectDir: repo() }, NO_MANAGED);
-    expect(SLEEP_KEEP).toBe(5);
-    expect(listSleeps()).toEqual(["2026-11-07T01-00-00Z", "2026-11-06T01-00-00Z", "2026-11-05T01-00-00Z", "2026-11-04T01-00-00Z", "2026-11-03T01-00-00Z"]);
+    expect(listSleeps()).toHaveLength(SLEEP_KEEP);
   });
 });

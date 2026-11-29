@@ -12,7 +12,7 @@ const NOW = new Date("2026-11-28T12:00:00.000Z"); // test-only
 const HOUR = 3_600_000;
 const at = (hoursAgo: number) => new Date(NOW.getTime() - hoursAgo * HOUR).toISOString();
 const count = (role: string, cap: string, o: Partial<BlockCount> = {}): BlockCount =>
-  ({ role, cap, denied: 0, escalated: 0, asked: 0, recent: 0, lastAt: at(48), ...o });
+  ({ role, cap, denied: 0, asked: 0, recent: 0, lastAt: at(48), ...o });
 const req = (c: PolicyChange, extra: Partial<PolicyRequest> = {}): PolicyRequest => ({ ...newRequest({ changes: [c], reason: "x" }, NOW), ...extra });
 
 // coder: shell = ask, web = deny, edit = allow (all set explicitly so the test does not depend on preset tables).
@@ -41,15 +41,15 @@ describe("suggest: ranking", () => {
     const rows = ["read", "edit", "test", "shell", "web", "agents", "git", "mcp"];
     const items = suggest(rows.map((c, i) => count("coder", c, { denied: i + 1 })), config, [], NOW);
     expect(items.length).toBeLessThanOrEqual(SUGGEST_MAX);
-    const shell = suggest([count("coder", "shell", { denied: 2, escalated: 3, asked: 4, lastAt: at(5) })], config, [], NOW)[0]!;
+    const shell = suggest([count("coder", "shell", { denied: 5, asked: 4, lastAt: at(5) })], config, [], NOW)[0]!;
     expect(shell).toEqual({ row: "coder", cap: "shell", from: "ask", to: "allow", blocked: 5, asked: 4, lastAt: at(5), risk: "high", reason: suggestReason(9) });
   });
 });
 
 describe("suggest: exclusions and the step rule", () => {
-  test("main row, push and unknown capabilities are never suggested", () => {
-    const counts = [count("main", "shell", { denied: 9 }), count("coder", "push", { denied: 9 }), count("coder", "secrets", { denied: 9 })];
-    expect(suggest(counts, config, [], NOW)).toEqual([]);
+  test("any row and capability may be suggested, main and push included; unknown capabilities never", () => {
+    const counts = [count("main", "push", { denied: 9 }), count("coder", "push", { denied: 8 }), count("coder", "bogus", { denied: 9 })];
+    expect(suggest(counts, config, [], NOW).map((x) => `${x.row}.${x.cap}`)).toEqual(["main.push", "coder.push"]);
   });
   test("a cell that already allows has no step", () => {
     expect(suggest([count("coder", "edit", { denied: 9 })], config, [], NOW)).toEqual([]);

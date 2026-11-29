@@ -1,6 +1,7 @@
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync, rmSync } from "node:fs";
 import { rename, rm } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { checkPolicy } from "../commands/doctor.policy.ts";
 import { type ConfigBuild, StaleConfigError, withConfigLock } from "../config/config.apply.ts";
@@ -16,14 +17,16 @@ import {
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import { policySnapshotPath } from "./policy.paths.ts";
-import { askLiftUntil, writeLiftMarker } from "./policy.orders.ts";
-import { pushAllowRows } from "./policy.presets.ts";
+import { nodePolicyFs } from "./policy.eval.paths.ts";
+import { type Overlay, updateOverlays, withNight } from "./policy.overlays.ts";
+import { MAIN_ROW } from "./policy.presets.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
-import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, finalizeExpiredTemporary, setSleep } from "./policy.service.ts";
+import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setSleep } from "./policy.service.ts";
+import { nightOverlays } from "./policy.sleep.ts";
 import { pruneSleeps } from "./sleep.store.ts";
-import type { PolicyRow, PolicySnapshot } from "./policy.types.ts";
+import type { PolicyRow, PolicySnapshot, SleepScope } from "./policy.types.ts";
 
 /** One planned settings change in one file (§5 `SettingsChange`). */
 export type SettingsChange = { path: string } & ListChange;
@@ -140,10 +143,7 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
   const moved = prior && prior.settingsPath !== path ? prior : undefined;
   const changes = moved ? revertChanges(moved, (await readSettings(moved.settingsPath)).settings) : [];
   const { raw, settings } = await readSettings(path);
-  // An active owner order for push/release/publish/deploy also drops the push-family ask rules: Claude Code applies a
-  // settings ask rule over a hook allow, to subagents too (they inherit the parent's rules), so the order would void.
-  const pushAllowed = pushAllowRows(base.rows).length > 0 || askLiftUntil() !== null;
-  const write = { path, desired: desiredSettings(next.policy, undefined, opts.devHook, pushAllowed), prior: moved ? undefined : adoptEditedHook(settings, prior) };
+  const write = { path, desired: desiredSettings(next.policy, base.rows, undefined, opts.devHook), prior: moved ? undefined : adoptEditedHook(settings, prior) };
   const dry = await applyPolicySettings(path, write.desired, write.prior, { dryRun: true });
   changes.push(...dry.changes.map((c) => ({ path, ...c })));
   const plan = {
@@ -152,12 +152,28 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
   return { plan, write, revert: moved };
 }
 
-/** Ends an expired sleep and reverts expired temporary cells; preview and apply both plan from this. */
-const finalizeExpired = (config: Config, now: Date): Config => finalizeExpiredTemporary(finalizeExpiredSleep(config, now), now);
+/** Migrates a v1 policy and ends an expired sleep; preview and apply both plan from this. */
+const finalizeExpired = (config: Config, now: Date): Config => finalizeExpiredSleep(migratePolicy(config, now).config, now);
 
 /** What `applyPolicy` would write for `next`; writes nothing. */
 export async function previewPolicy(next: Config, opts: PolicyWriteOpts = {}): Promise<PolicyPlan> {
   return (await planChange(finalizeExpired(next, new Date()), await loadManifest(), await readText(configPath()), opts)).plan;
+}
+
+/** v1 files v2 no longer reads: the order lift marker and the per-manager grants. Removed on the first v2 apply. */
+const V1_LEFTOVERS = () => [join(appDir(), "orders", ".lifted.json"), join(appDir(), "host", "grants")];
+
+/** After a write: adds the migrated overlays, sets the night overlays to match `next`, removes v1 leftovers (logged). */
+function syncOverlays(next: Config, migrated: Overlay[], now: Date): void {
+  const p = next.policy;
+  const main = p?.enabled && p.sleep ? effectivePolicy(next).find((r) => r.row === MAIN_ROW) : undefined;
+  const night = main && p?.sleep ? nightOverlays(p.preset, main, p.sleep) : [];
+  updateOverlays(nodePolicyFs, (list) => withNight([...list, ...migrated], night), now);
+  if (migrated.length) process.stderr.write(`claude-manager: moved ${migrated.length} temporary cell(s) to overlays\n`);
+  for (const path of V1_LEFTOVERS().filter((x) => existsSync(x))) {
+    rmSync(path, { recursive: true, force: true });
+    process.stderr.write(`claude-manager: removed v1 policy file ${path}\n`);
+  }
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -196,9 +212,10 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     const config = await loadConfig();
     const manifest = await loadManifest();
     const stateEtag = await currentEtag(config, manifest, configText);
-    // Every write ends an expired sleep first, so it is never compiled back into a footprint (denyInsteadOfPrompting),
-    // and reverts expired temporary cells, so the config cell and the snapshot drop the temporary value.
-    const next = finalizeExpired(await build(config, structuredClone(manifest)), opts.now ?? new Date());
+    // Every write migrates v1 and ends an expired sleep first, so it is never compiled back into denyInsteadOfPrompting.
+    const now = opts.now ?? new Date();
+    const migration = migratePolicy(config, now);
+    const next = finalizeExpired(await build(migration.config, structuredClone(manifest)), now);
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;
@@ -225,12 +242,10 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     } catch (err) {
       throw await rollback(err, before);
     }
-    // Lift marker: the UserPromptSubmit hook re-syncs settings once it expires. Settings are already right here, so a
-    // marker failure is a warning only.
-    try {
-      writeLiftMarker(write ? askLiftUntil() : null);
+    try { // not part of the rollback: the policy write stands, so an overlay failure is a warning only
+      syncOverlays(next, migration.overlays, now);
     } catch (err) {
-      process.stderr.write(`claude-manager: warning: policy applied, but recording the owner-order lift failed: ${message(err)}\n`);
+      process.stderr.write(`claude-manager: warning: policy applied, but updating the overlays failed: ${message(err)}\n`);
     }
     const etag = await currentEtag(next, manifest);
     return { config: next, plan: { ...plan, changes, etag }, etag };
@@ -255,14 +270,10 @@ function gitRootOf(dir: string): string {
   return realpathSync(dir);
 }
 
-/** `fix`: apply `sleepFixes` in the same locked write (undone on wake). */
-export interface SleepOnInput { until?: string; maxContinues?: number; projectDir: string; fix?: boolean }
+export interface SleepOnInput { until?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }
 type SleepWriteOpts = PolicyWriteOpts & { expectedEtag?: string; now?: Date; /** test-only override */ managed?: string[] };
 
-/**
- * Starts sleep mode through `applyPolicy` (lock, etag, rollback): preconditions 409, bad input 400. Then prunes old
- * sleep reports to SLEEP_KEEP; a prune failure is a stderr warning, never a failed sleep.
- */
+/** Starts sleep mode through `applyPolicy` (409 preconditions, 400 bad input), then prunes old reports (warning on failure). */
 export async function sleepOn(input: SleepOnInput, opts: SleepWriteOpts = {}): Promise<PolicyApplyResult> {
   const now = opts.now ?? new Date();
   const result = await applyPolicy(async (config, manifest) => {

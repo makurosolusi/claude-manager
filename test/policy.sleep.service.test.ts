@@ -12,9 +12,9 @@ import { DENY_INSTEAD_KEY, desiredSettings } from "../src/policy/policy.compile.
 import { claudeVersionAtLeast, HOOK_MATCHER, hookCommand, SLEEP_HOOK_ARGS, sleepHooks } from "../src/policy/policy.hook.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import {
-  applyPreset, clearSleep, disablePolicy, finalizeExpiredSleep, setEscalate, setSleep,
+  applyPreset, clearSleep, disablePolicy, finalizeExpiredSleep, setSleep, setTestCommands,
 } from "../src/policy/policy.service.ts";
-import { SLEEP_DEFAULT_CONTINUES, SLEEP_MAIN_ROW } from "../src/policy/policy.sleep.ts";
+import { SLEEP_DEFAULT_CONTINUES } from "../src/policy/policy.sleep.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -54,27 +54,24 @@ describe("pure transforms", () => {
   const now = new Date("2026-11-28T22:00:00.000Z");
   const dir = "/work/repo";
 
-  test("each failed precondition is a 409 with a fix command", async () => {
+  test("sleep needs an enabled policy (409); a second sleep is a 409; with scope all a project scope moves to user and back", async () => {
     const base = await loadConfig();
-    const cases: [Config, string][] = [
-      [base, "sleep mode needs the permission policy on"],
-      [disablePolicy(balanced(base)), "sleep mode needs the permission policy on"],
-      [setEscalate(balanced(base), false), 'Run "claude-manager policy escalate on"'],
-      [applyPreset(base, "balanced", "project", { projectDir: dir }), "sleep mode needs a user-scope policy"],
-    ];
-    for (const [config, message] of cases) {
+    for (const config of [base, disablePolicy(balanced(base))]) {
       const err = await errorOf(() => setSleep(config, { projectDir: dir }, now));
-      expect(err.reason).toBe("conflict");
-      expect(err.message).toContain(message);
-      expect(err.message).toContain('Run "claude-manager');
-      // A stored policy can be fixed in one step; no policy at all can't.
-      if (config.policy) expect(err.message).toContain('"claude-manager sleep on --fix"');
-      else expect(err.message).not.toContain("--fix");
+      expect(err).toMatchObject({ reason: "conflict" });
+      expect(err.message).toContain("sleep mode needs the permission policy on");
     }
     const asleep = setSleep(balanced(base), { projectDir: dir }, now);
-    const again = await errorOf(() => setSleep(asleep, { projectDir: dir }, now));
-    expect(again).toMatchObject({ reason: "conflict" });
-    expect(again.message).toContain("sleep mode is already on until");
+    expect((await errorOf(() => setSleep(asleep, { projectDir: dir }, now))).message).toContain("sleep mode is already on until");
+    const managers = setSleep(applyPreset(base, "balanced", "project", { projectDir: dir }), { projectDir: dir }, now).policy!;
+    expect(managers).toMatchObject({ scope: "project", projectDir: dir, sleep: { scope: "managers" } }); // nothing moves
+    expect(managers.sleep).not.toHaveProperty("restore");
+    const project = setSleep(applyPreset(base, "balanced", "project", { projectDir: dir }), { projectDir: dir, scope: "all" }, now).policy!;
+    expect(project).toMatchObject({ scope: "user", sleep: { restore: { scope: { projectDir: dir } } } });
+    expect(project.projectDir).toBeUndefined();
+    const woke = clearSleep({ ...base, policy: project }, "off", now).policy!;
+    expect(woke).toMatchObject({ scope: "project", projectDir: dir });
+    expect(woke.lastSleep).not.toHaveProperty("restore");
   });
 
   test("bad until, maxContinues or projectDir is a 400", async () => {
@@ -85,13 +82,14 @@ describe("pure transforms", () => {
       { until: new Date(now.getTime() + 5 * 60_000).toISOString(), projectDir: dir },
       { maxContinues: 51, projectDir: dir },
       { projectDir: "relative/repo" },
+      { projectDir: dir, scope: "everyone" as never },
     ]) expect((await errorOf(() => setSleep(config, input, now))).reason).toBe("invalid");
   });
 
   test("setSleep stores the window; defaults are 8 h and SLEEP_DEFAULT_CONTINUES", async () => {
     const next = setSleep(balanced(await loadConfig()), { projectDir: dir }, now);
     expect(next.policy!.sleep).toEqual({
-      since: now.toISOString(), until: new Date(now.getTime() + 8 * HOUR).toISOString(), projectDir: dir, maxContinues: SLEEP_DEFAULT_CONTINUES,
+      since: now.toISOString(), until: new Date(now.getTime() + 8 * HOUR).toISOString(), projectDir: dir, maxContinues: SLEEP_DEFAULT_CONTINUES, scope: "managers",
     });
     const until = new Date(now.getTime() + 2 * HOUR).toISOString();
     expect(setSleep(balanced(await loadConfig()), { until, maxContinues: 0, projectDir: dir }, now).policy!.sleep)
@@ -117,15 +115,10 @@ describe("pure transforms", () => {
     expect(done.lastSleep).toMatchObject({ how: "auto", endedAt: until.toISOString(), until: until.toISOString() });
   });
 
-  test("sleep survives applyPreset; a write that breaks it is a 409; disable ends it", async () => {
+  test("sleep survives applyPreset; disable ends it", async () => {
     const asleep = setSleep(balanced(await loadConfig()), { projectDir: dir }, now);
     expect(strict(asleep).policy!.sleep).toEqual(asleep.policy!.sleep);
     expect(applyPreset(asleep, "autonomous", "user").policy!.sleep).toEqual(asleep.policy!.sleep);
-    for (const write of [() => applyPreset(asleep, "balanced", "project", { projectDir: dir }), () => setEscalate(asleep, false)]) {
-      const err = await errorOf(write);
-      expect(err).toMatchObject({ reason: "conflict" });
-      expect(err.message).toContain('run "claude-manager sleep off" first');
-    }
     const off = disablePolicy(asleep).policy!;
     expect(off.enabled).toBe(false);
     expect(off.sleep).toBeUndefined();
@@ -136,8 +129,8 @@ describe("pure transforms", () => {
     const base = await loadConfig();
     const policy = setSleep(balanced(base), { projectDir: dir }, now).policy!;
     // A stored window stays valid long after `since` (checked against its own start).
-    expect(() => setEscalate({ ...base, policy }, true)).not.toThrow();
-    const bad = (p: object) => errorOf(() => setEscalate({ ...base, policy: { ...policy, ...p } as never }, true));
+    expect(() => setTestCommands({ ...base, policy }, null)).not.toThrow();
+    const bad = (p: object) => errorOf(() => setTestCommands({ ...base, policy: { ...policy, ...p } as never }, null));
     expect((await bad({ sleep: { ...policy.sleep!, until: "soon" } })).reason).toBe("invalid");
     expect((await bad({ lastSleep: { ...policy.sleep!, endedAt: "x", how: "off" } })).reason).toBe("invalid");
     expect((await bad({ lastSleep: { ...policy.sleep!, endedAt: now.toISOString(), how: "nap" } })).reason).toBe("invalid");
@@ -145,11 +138,12 @@ describe("pure transforms", () => {
 });
 
 describe("compile", () => {
-  test("desiredSettings adds the key and 4 sleep groups only while asleep; main group identical", async () => {
+  test("desiredSettings adds the key and 4 sleep groups only while asleep with scope all; main group identical", async () => {
     const base = balanced(await loadConfig());
     const awake = base.policy!;
-    const asleep = setSleep(base, { projectDir: "/work/repo" }, new Date()).policy!;
-    const off = desiredSettings(awake), on = desiredSettings(asleep);
+    const asleep = setSleep(base, { projectDir: "/work/repo", scope: "all" }, new Date()).policy!;
+    const off = desiredSettings(awake, []), on = desiredSettings(asleep, []);
+    expect(desiredSettings(setSleep(base, { projectDir: "/work/repo" }, new Date()).policy!, [])).toEqual(off); // managers: nothing
     expect(off.extraHooks).toBeUndefined();
     expect(off.keys).toEqual({});
     expect(on.keys).toEqual({ [DENY_INSTEAD_KEY]: true });
@@ -204,11 +198,8 @@ describe("sleepOn / sleepOff", () => {
     expect(read(configPath())).toBe(cfg);
   });
 
-  test("409s from the stored policy reach sleepOn: escalate off", async () => {
-    const dir = repo();
+  test("sleepOff with no sleep is a 409", async () => {
     await enforced();
-    await applyPolicy((c) => setEscalate(balanced(c), false));
-    expect((await errorOf(() => sleepOn({ projectDir: dir }, NO_MANAGED))).message).toContain("escalate on");
     expect((await errorOf(() => sleepOff(NO_MANAGED))).reason).toBe("conflict"); // nothing to end
   });
 
@@ -217,9 +208,9 @@ describe("sleepOn / sleepOff", () => {
     await enforced();
     const mainBefore = json(settingsFile()).hooks.PreToolUse[0];
     const now = new Date();
-    const next = setSleep(await loadConfig(), { projectDir: dir }, now);
+    const next = setSleep(await loadConfig(), { projectDir: dir, scope: "all" }, now);
     const preview = await previewPolicy(next);
-    const result = await sleepOn({ projectDir: dir }, { ...NO_MANAGED, now, expectedEtag: preview.etag });
+    const result = await sleepOn({ projectDir: dir, scope: "all" }, { ...NO_MANAGED, now, expectedEtag: preview.etag });
     expect(result.plan.changes).toEqual(preview.changes);
     expect(json(policySnapshotPath())).toEqual(preview.snapshot!);
 
@@ -242,23 +233,23 @@ describe("sleepOn / sleepOff", () => {
     expect(result.config.policy!.sleep!.projectDir).toBe(dir);
   });
 
-  test("snapshot carries sleep.mainRow for balanced and strict; dropped again on sleepOff", async () => {
+  test("snapshot carries the sleep window (no main row); dropped again on sleepOff", async () => {
     const dir = repo();
     await enforced();
     await sleepOn({ projectDir: dir, maxContinues: 3 }, NO_MANAGED);
-    const snap = json(policySnapshotPath());
-    expect(snap.sleep).toMatchObject({ projectDir: dir, maxContinues: 3, mainRow: SLEEP_MAIN_ROW.balanced });
+    expect(json(policySnapshotPath()).sleep).toEqual({ since: expect.any(String), until: expect.any(String), projectDir: dir, maxContinues: 3, scope: "managers" });
     await applyPolicy(strict); // preset change keeps the sleep
-    expect(json(policySnapshotPath()).sleep.mainRow).toEqual({ ...SLEEP_MAIN_ROW.strict, test: "default" });
+    expect(json(policySnapshotPath()).sleep.projectDir).toBe(dir);
     await sleepOff(NO_MANAGED);
     expect(json(policySnapshotPath()).sleep).toBeUndefined();
   });
 
-  test("sleepOff restores settings.json byte-identical; lastSleep how off; main group unchanged", async () => {
+  test("sleepOff restores settings.json byte-identical (scope all); lastSleep how off; main group unchanged", async () => {
     const dir = repo();
     const before = await enforced();
     const mainBefore = json(settingsFile()).hooks.PreToolUse[0];
-    await sleepOn({ projectDir: dir }, NO_MANAGED);
+    await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
+    expect(read(settingsFile())).not.toBe(before);
     const off = await sleepOff(NO_MANAGED);
     expect(read(settingsFile())).toBe(before);
     expect(json(settingsFile()).hooks.PreToolUse).toEqual([mainBefore]);
@@ -273,7 +264,7 @@ describe("sleepOn / sleepOff", () => {
     const mine = { permissions: { denyInsteadOfPrompting: false }, hooks: { Stop: [{ hooks: [{ type: "command", command: "/usr/bin/true" }] }] } };
     writeFileSync(settingsFile(), JSON.stringify(mine, null, 2));
     const before = await enforced();
-    await sleepOn({ projectDir: dir }, NO_MANAGED);
+    await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
     expect(json(settingsFile()).hooks.Stop).toHaveLength(3); // the user's, install's brain lifecycle group, the sleep group
     await sleepOff(NO_MANAGED);
     expect(read(settingsFile())).toBe(before);
@@ -282,7 +273,7 @@ describe("sleepOn / sleepOff", () => {
   test("a hand-removed main group is re-added; the sleep PreToolUse group is never adopted in its place", async () => {
     const dir = repo();
     await enforced();
-    await sleepOn({ projectDir: dir }, NO_MANAGED);
+    await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
     const full = json(settingsFile());
     const [main, ask] = full.hooks.PreToolUse;
     writeFileSync(settingsFile(), JSON.stringify({ ...full, hooks: { ...full.hooks, PreToolUse: [ask] } }));
@@ -296,7 +287,7 @@ describe("sleepOn / sleepOff", () => {
     const original = '{\n  "theme": "dark",\n  "permissions": { "allow": ["Bash(ls)"] }\n}';
     writeFileSync(settingsFile(), original);
     await enforced();
-    await sleepOn({ projectDir: dir }, NO_MANAGED);
+    await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
     await uninstall(resolveTarget("user"));
     expect(read(settingsFile())).toBe(original);
   });

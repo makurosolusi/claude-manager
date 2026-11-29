@@ -8,11 +8,7 @@ import { baseConfig } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
-const balanced = applyPreset(baseConfig(), "balanced", "user");
-// Delegation off: a manager's requests are never redirected, so the filing tests below reach the host.
-const config = { ...balanced, policy: { ...balanced.policy!, delegation: { enabled: false } } };
-// Delegation on with `shell` in scope: shell is a grant_worker case, anything else is out of scope.
-const delegated = { ...balanced, policy: { ...balanced.policy!, delegation: { enabled: true, caps: ["shell" as const] } } };
+const config = applyPreset(baseConfig(), "balanced", "user");
 const GOOD = { changes: [{ row: "coder", capability: "shell", decision: "allow" }], reason: "tests need bun" };
 
 function tools(call: (r: HostCall) => Promise<unknown>, approve?: boolean): McpTool[] {
@@ -68,12 +64,15 @@ describe("request_policy_change", () => {
     const r = await callTool(tools(async () => ({ status: "filed", id: "x", message: "m" })), "request_policy_change", { ...GOOD, changes: [{ row: "coder", cap: "shell", decision: "allow" }] });
     expect(r.result.isError).toBeUndefined();
   });
-  test("refused locally (push) never reaches the host", async () => {
-    let called = 0;
-    const r = await callTool(tools(async () => { called++; return {}; }), "request_policy_change", { ...GOOD, changes: [{ row: "coder", capability: "push", decision: "allow" }] });
-    expect(r.result.isError).toBe(true);
-    expect(textOf(r)).toContain("push is owner-only");
-    expect(called).toBe(0);
+  test("any cell can be requested, push and main included; a bad cell never reaches the host", async () => {
+    const sent: HostCall[] = [];
+    const t = tools(async (req) => { sent.push(req); return { status: "filed", id: "x", message: "m" }; });
+    for (const changes of [[{ row: "coder", capability: "push", decision: "allow" }], [{ row: "main", capability: "web", decision: "allow" }]]) {
+      expect((await callTool(t, "request_policy_change", { ...GOOD, changes })).result.isError).toBeUndefined();
+    }
+    expect(sent).toHaveLength(2);
+    expect((await callTool(t, "request_policy_change", { ...GOOD, changes: [{ row: "ghost", capability: "web", decision: "allow" }] })).result.isError).toBe(true);
+    expect(sent).toHaveLength(2);
   });
   test("bad reason is a tool error; an already-set cell is a plain answer", async () => {
     const t = tools(async () => ({ status: "filed", id: "x", message: "m" }));
@@ -126,72 +125,33 @@ describe("list_workers", () => {
   });
 });
 
-describe("request_policy_change permanent", () => {
-  test("permanent is passed through to the host", async () => {
-    const sent: HostCall[] = [];
-    await callTool(tools(async (req) => { sent.push(req); return { status: "filed", id: "r", message: "m" }; }), "request_policy_change", { ...GOOD, permanent: true });
-    expect((sent[0] as any).args.permanent).toBe(true);
-  });
-});
-
-describe("request_policy_change delegation redirect", () => {
-  const withDelegation = (call: (r: HostCall) => Promise<unknown>) => buildTools({ managerId: "m1", call, loadConfig: () => delegated });
-  const filed = async () => ({ status: "filed", id: "r", message: "m" });
-
-  test("an in-scope cap is redirected to grant_worker and never reaches the host", async () => {
-    const sent: HostCall[] = [];
-    const r = await callTool(withDelegation(async (req) => { sent.push(req); return filed(); }), "request_policy_change", GOOD);
-    expect(r.result.isError).toBe(true);
-    expect(textOf(r)).toContain("grant_worker");
-    expect(sent).toEqual([]);
-  });
-  test("permanent: true files the request even for an in-scope cap", async () => {
-    const sent: HostCall[] = [];
-    const r = await callTool(withDelegation(async (req) => { sent.push(req); return filed(); }), "request_policy_change", { ...GOOD, permanent: true });
-    expect(r.result.isError).toBeUndefined();
-    expect(sent).toHaveLength(1);
-    expect((sent[0] as any).args.permanent).toBe(true);
-  });
-  test("an out-of-scope cap is filed", async () => {
-    const sent: HostCall[] = [];
-    const r = await callTool(
-      withDelegation(async (req) => { sent.push(req); return filed(); }), "request_policy_change",
-      { ...GOOD, changes: [{ row: "coder", capability: "web", decision: "allow" }] },
-    );
-    expect(r.result.isError).toBeUndefined();
-    expect(sent).toHaveLength(1);
-    expect((sent[0] as any).args.changes[0]).toMatchObject({ row: "coder", capability: "web", decision: "allow" });
-  });
-});
-
 describe("grant_worker", () => {
   const OK = { agentType: "coder", caps: ["shell"], ttlMin: 30, reason: "tests need bun" };
   const until = new Date(2026, 0, 1, 9, 5).toISOString();
-  test("sends grants.set with the manager id and summarises the grant", async () => {
+  test("sends grants.set with the manager id and summarises the overlays", async () => {
     const sent: any[] = [];
-    const r = await callTool(tools(async (req) => { sent.push(req); return { grant: { id: "g1", agentType: "coder", caps: ["shell"], until } }; }), "grant_worker", { ...OK, agentId: "a1" });
+    const r = await callTool(tools(async (req) => { sent.push(req); return { overlays: [{ id: "g1", row: "coder", cap: "shell", until }] }; }), "grant_worker", OK);
     expect(r.result.isError).toBeUndefined();
-    expect(sent).toEqual([{ verb: "grants.set", args: { managerId: "m1", agentType: "coder", agentId: "a1", caps: ["shell"], ttlMin: 30, reason: "tests need bun" } }]);
-    expect(textOf(r)).toContain("Granted shell to coder until 09:05");
+    expect(sent).toEqual([{ verb: "grants.set", args: { managerId: "m1", agentType: "coder", caps: ["shell"], ttlMin: 30, reason: "tests need bun" } }]);
+    expect(textOf(r)).toBe("Granted to coder until 09:05 (overlays: shell g1).");
   });
   test("invalid input never reaches the host", async () => {
     let called = 0;
     const t = tools(async () => { called++; return {}; });
     for (const bad of [
-      { ...OK, caps: [] }, { ...OK, caps: ["shell", "edit", "web", "git", "read"] }, { ...OK, caps: ["root"] },
-      { ...OK, reason: " " }, { ...OK, reason: "x".repeat(301) }, { ...OK, ttlMin: 4 }, { ...OK, ttlMin: 1441 }, { ...OK, agentType: "" },
+      { ...OK, caps: [] }, { ...OK, caps: ["root"] }, { ...OK, reason: " " }, { ...OK, reason: "x".repeat(301) }, { ...OK, agentType: "" },
     ]) expect((await callTool(t, "grant_worker", bad)).result.isError).toBe(true);
     expect(called).toBe(0);
   });
-  test("host 400 reads as outside your authority", async () => {
-    const r = await callTool(tools(async () => { throw new HostCallError("scope", 400); }), "grant_worker", OK);
+  test("a host 400 (outside the delegated scope or TTL) passes its reason through", async () => {
+    const r = await callTool(tools(async () => { throw new HostCallError("push is outside the delegated scope", 400); }), "grant_worker", OK);
     expect(r.result.isError).toBe(true);
-    expect(textOf(r)).toBe("outside your authority: use request_policy_change (permanent: true) to ask the owner");
+    expect(textOf(r)).toContain("push is outside the delegated scope");
   });
   test("409 and 404 surface the host message", async () => {
-    const r = await callTool(tools(async () => { throw new HostCallError("rate limit", 409); }), "grant_worker", OK);
+    const r = await callTool(tools(async () => { throw new HostCallError("the policy is off", 409); }), "grant_worker", OK);
     expect(r.result.isError).toBe(true);
-    expect(textOf(r)).toContain("rate limit");
+    expect(textOf(r)).toContain("the policy is off");
   });
   test("host down: nothing was granted", async () => {
     const r = await callTool(tools(async () => { throw new HostDownError("ENOENT"); }), "grant_worker", OK);
@@ -217,10 +177,10 @@ describe("revoke_grant and list_grants", () => {
   });
   test("list_grants returns the host list", async () => {
     const sent: any[] = [];
-    const grants = [{ id: "g1", agentType: "coder", caps: ["shell"] }];
-    const r = await callTool(tools(async (req) => { sent.push(req); return { grants }; }), "list_grants", {});
+    const overlays = [{ id: "g1", row: "coder", cap: "shell" }];
+    const r = await callTool(tools(async (req) => { sent.push(req); return { overlays }; }), "list_grants", {});
     expect(sent).toEqual([{ verb: "grants.list", args: { managerId: "m1" } }]);
-    expect(JSON.parse(textOf(r))).toEqual({ grants });
+    expect(JSON.parse(textOf(r))).toEqual({ overlays });
   });
 });
 

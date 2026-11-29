@@ -5,7 +5,9 @@ import { coalesce, newRequest, validateRequest } from "../policy/policy.request.
 import { staleChanges } from "../policy/policy.request.review.ts";
 import { readRequests, writeRequests } from "../policy/policy.requests.store.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
-import { setCell, setTemporary } from "../policy/policy.service.ts";
+import { nodePolicyFs } from "../policy/policy.eval.paths.ts";
+import { type Overlay, OWNER_BY, updateOverlays } from "../policy/policy.overlays.ts";
+import { setCell } from "../policy/policy.service.ts";
 import type { PolicyChange, PolicyRequest } from "../policy/policy.types.ts";
 import { appendApprovalAudit, type ApprovalAuditLine } from "./approvals.audit.ts";
 import type { HostHandlers } from "./host.socket.ts";
@@ -31,11 +33,13 @@ export interface PolicyDeps {
   /** Fan-out to subscribers (`inbox`, `resolved`). */
   onEvent: (e: HostEvent) => void;
   notify: (kind: NotifyKind, managerId: string) => void;
-  /** Defaults to `applyPolicy` (config lock, floors, backup, rollback). */
+  /** Defaults to `applyPolicy` (config lock, backup, rollback). */
   apply?: (build: (c: Config) => Config) => Promise<unknown>;
   audit?: (line: ApprovalAuditLine) => string | null;
   now?: () => Date;
   log?: (line: string) => void;
+  /** Adds owner overlays ("Allow for 24 h"); defaults to the overlays file. */
+  addOverlays?: (list: Overlay[], now: Date) => void;
 }
 
 type PolicyVerbs = Pick<HostHandlers, "policy.request" | "policy.requests.list" | "policy.answer">;
@@ -65,6 +69,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
   const log = d.log ?? ((l: string) => console.error(l));
   const apply = d.apply ?? ((build) => applyPolicy(build));
   const audit = d.audit ?? ((line) => appendApprovalAudit(line));
+  const addOverlays = d.addOverlays ?? ((list, at) => void updateOverlays(nodePolicyFs, (old) => [...old, ...list], at));
   // ponytail: one in-memory queue for the whole file; the host is its only writer, so no file lock is needed.
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T> | T): Promise<T> => {
@@ -111,15 +116,18 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
       const at = now();
       const until = new Date(at.getTime() + TEMPORARY_MS).toISOString();
       if (decision === "temporary" && !req.changes.every((c) => c.decision === "allow")) conflict(`policy request ${id} can't be allowed for 24 h: only allow changes can be temporary`);
-      if (decision !== "deny") {
-        await apply((config) => {
-          const v = validateRequest(config, req.changes.map(({ row, capability, decision: dec }) => ({ row, capability, decision: dec })));
-          const stale = staleChanges(config, req);
-          if (stale.length) conflict(`${STALE_PREFIX}: ${stale.map((c) => `${c.row}.${c.capability}`).join(", ")}. Review it again.`);
-          if (!v.ok) conflict(`policy request ${id} can't be applied: ${v.toolError}`);
-          return req.changes.reduce((c, ch) => (decision === "temporary" ? setTemporary(c, ch.row, ch.capability, ch.decision, until, at) : setCell(c, ch.row, ch.capability, ch.decision)), config);
-        });
+      const check = (config: Config) => {
+        const v = validateRequest(config, req.changes.map(({ row, capability, decision: dec }) => ({ row, capability, decision: dec })));
+        const stale = staleChanges(config, req);
+        if (stale.length) conflict(`${STALE_PREFIX}: ${stale.map((c) => `${c.row}.${c.capability}`).join(", ")}. Review it again.`);
+        if (!v.ok) conflict(`policy request ${id} can't be applied: ${v.toolError}`);
+      };
+      // "Allow for 24 h" is one owner overlay per cell; the matrix itself stays as it is.
+      if (decision === "temporary") {
+        check(await d.loadConfig());
+        addOverlays(req.changes.map((c) => ({ id: crypto.randomUUID(), row: c.row, cap: c.capability, until, by: OWNER_BY, reason: `Request ${id}` })), at);
       }
+      if (decision === "approve") await apply((config) => (check(config), req.changes.reduce((c, ch) => setCell(c, ch.row, ch.capability, ch.decision), config)));
       const status = decision === "deny" ? ("denied" as const) : ("approved" as const);
       const from = Object.fromEntries(req.changes.map((c) => [`${c.row}.${c.capability}`, c.before ?? "ask"]));
       const done: PolicyRequest = {
