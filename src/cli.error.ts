@@ -1,5 +1,11 @@
-/** Why a CliError happened; the dashboard API maps it to 400 / 404 / 409 / 500 ("server" = our own state, e.g. a broken config.json, is at fault, not the request). */
-export type ErrorReason = "invalid" | "not_found" | "conflict" | "server";
+/**
+ * Why a CliError happened; the dashboard API maps it to 400 / 404 / 409 / 500 ("server" = our own state, e.g. a broken
+ * config.json, is at fault, not the request), plus 410 "gone" (an expired plan) and 423 "locked" (another run holds the lock).
+ */
+export type ErrorReason = "invalid" | "not_found" | "conflict" | "server" | "gone" | "locked";
+
+/** HTTP status for each ErrorReason; the one map every API and the host socket use. */
+export const REASON_STATUS: Record<ErrorReason, number> = { invalid: 400, not_found: 404, conflict: 409, server: 500, gone: 410, locked: 423 };
 
 /** Error expected by the user (bad input, conflict); printed without stack. */
 export class CliError extends Error {

@@ -93,6 +93,12 @@ describe("classify", () => {
     expect(chrome()).toEqual(["chrome-headless:2000", "chrome-headless:2002"]);
     expect(chrome({ ...CTX, chromeMaxAgeSec: 3600 })).toEqual(["chrome-headless:2000"]);
   });
+  test("an old headless Chrome whose parent still runs gets no kill hint (as on the Machine page); an orphaned one does", () => {
+    const hint = (pid: number) => classify(parsePs(LINUX), CTX).orphans.find((o) => o.pid === pid)?.hint;
+    expect(hint(2002)).toBe("Its parent (pid 2100) still runs; stop that instead");
+    expect(hint(2002)).not.toContain("kill");
+    expect(hint(2000)).toBe("kill 2000");
+  });
   test("bun is flagged only inside our roots and only with the parent gone", () => {
     expect(kinds(MAC)).not.toContain("bun-orphan:601"); // other project
     expect(kinds(MAC)).not.toContain("bun-orphan:602"); // parent alive
