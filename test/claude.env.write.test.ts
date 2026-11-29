@@ -65,7 +65,8 @@ describe("PATCH /api/claude/settings/env", () => {
       "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_MANAGER_HOME", "node_options",
       "CLAUDE_CODE_SHELL_PREFIX", "claude_env_file", "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "git_exec_path", "GIT_DIR", "GIT_WORK_TREE", "GIT_PAGER",
       "NODE_TLS_REJECT_UNAUTHORIZED", "BUN_OPTIONS", "PYTHONPATH", "PYTHONSTARTUP", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB",
-      "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "npm_config_registry", "NPM_CONFIG_PREFIX", "XDG_CONFIG_HOME", "lessopen"];
+      "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "npm_config_registry", "NPM_CONFIG_PREFIX", "XDG_CONFIG_HOME", "lessopen",
+      "NODE_PATH", "ssh_askpass", "SUDO_ASKPASS", "PYTHONHOME", "TMPDIR"];
     for (const name of names) expect({ name, status: (await patch({ scope: "user", name, value: "x" }, etag(path))).status }).toEqual({ name, status: 409 });
     expect(json(path)).toEqual({});
   });

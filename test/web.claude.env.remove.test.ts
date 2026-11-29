@@ -59,4 +59,8 @@ describe("env confirm names (client mirrors the server rule)", () => {
     }
     for (const n of ["NO_PROXY", "no_proxy", "EDITOR", "MY_VAR"]) expect({ n, c: needsConfirm(n) }).toEqual({ n, c: false });
   });
+  test("provider switches, custom headers and other CA bundles confirm", () => {
+    const names = ["CLAUDE_CODE_USE_BEDROCK", "claude_code_use_vertex", "ANTHROPIC_CUSTOM_HEADERS", "OTEL_EXPORTER_OTLP_HEADERS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"];
+    for (const n of names) expect({ n, c: needsConfirm(n) }).toEqual({ n, c: true });
+  });
 });

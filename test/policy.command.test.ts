@@ -161,6 +161,9 @@ describe("policy command", () => {
   test("bad subcommand and bad arguments are usage errors", async () => {
     expect(await fail("frobnicate")).toContain("unknown policy subcommand");
     expect(await fail()).toContain("Usage: claude-manager policy");
+    // Push Allow keeps the recursive-rm ask rules, so the usage text must not promise it (minor 4).
+    expect(policyCommand.usage).toContain("recursive rm still asks");
+    expect(policyCommand.usage).not.toMatch(/runs rm/);
     expect(await fail("apply", "loud", "--yes")).toContain("usage: claude-manager policy apply");
     expect(await fail("set", "coder")).toContain("usage: claude-manager policy set");
   });

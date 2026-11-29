@@ -63,7 +63,11 @@ test("push Allow on a row warns that the push-family settings ask rules are off"
   const policy = { enabled: true, preset: "autonomous", scope: "user", overrides: { coder: { push: "allow" }, writer: { push: "allow" } } } as const;
   const cs = await checkPolicy({ ...s.config, policy } as Config, s.rec, { cwd: ctx.home, managed: [] });
   const c = cs.find((x) => x.label.startsWith("Push is set to Allow"));
-  expect(c).toEqual({ ok: "warn", label: "Push is set to Allow for coder, writer. Push-family settings ask rules are off, so other agents rely on the policy hook alone." });
+  expect(c).toEqual({
+    ok: "warn",
+    label: "Push is set to Allow for coder, writer. Push-family settings ask rules are off, so other agents rely on the policy hook alone. " +
+      "In bypassPermissions mode that removes the last push prompt for main and for workers holding a delegated push grant.",
+  });
   expect(labels(await run(s))).not.toContain("Push is set to Allow"); // no row allows push
 });
 

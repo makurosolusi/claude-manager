@@ -72,11 +72,19 @@ function checkEntries(rec: PolicyRecord, settings: Settings): RoutingCheck[] {
   return [{ ok: "warn", label: `${gone.length} policy rule(s) were removed from ${rec.settingsPath} by hand (e.g. ${gone[0]!.list} ${gone[0]!.value}). ${APPLY_FIX} to restore` }];
 }
 
-/** Push Allow drops the push-family settings ask rules (desiredSettings), so the other rows have only the hook. */
+/**
+ * Push Allow drops the push-family settings ask rules (desiredSettings), so the other rows have only the hook. Explicit
+ * ask rules still prompt in bypassPermissions ("Actions no mode auto-approves", permission-modes docs, checked
+ * 2026-11-29), and the hook lifts the push floor in bypass for main and delegated-push workers, so those lose their last prompt.
+ */
 function checkPushAllow(config: Config): RoutingCheck[] {
   const roles = pushAllowRows(effectivePolicy(config as Config & { policy?: PolicyConfig }));
   if (!roles.length) return [];
-  return [{ ok: "warn", label: `Push is set to Allow for ${roles.join(", ")}. Push-family settings ask rules are off, so other agents rely on the policy hook alone.` }];
+  return [{
+    ok: "warn",
+    label: `Push is set to Allow for ${roles.join(", ")}. Push-family settings ask rules are off, so other agents rely on the policy hook alone. ` +
+      "In bypassPermissions mode that removes the last push prompt for main and for workers holding a delegated push grant.",
+  }];
 }
 
 /**

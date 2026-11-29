@@ -88,9 +88,9 @@ function orphanVerdict(o: Orphan, k: Kit): Verdict {
       : { cls: "dashboard", label, why: "a dashboard started from a live terminal; stop it there" };
   }
   if (o.kind === "chrome-headless") {
-    // A live parent (a test run or an agent of the owner's) may still drive it, however old it is.
-    return parentOf(k.byPid.get(o.pid)!, k.byPid) === "alive"
-      ? { cls: "chrome-headless", label: o.label, why: "headless Chrome whose parent still runs; stop that instead", killable: false }
+    // A live parent (a test run or an agent of the owner's) may still drive it, however old it is; an unseen parent may too.
+    return parentOf(k.byPid.get(o.pid)!, k.byPid) !== "init"
+      ? { cls: "chrome-headless", label: o.label, why: "headless Chrome whose parent still runs or can't be seen; stop that instead", killable: false }
       : { cls: "chrome-headless", label: o.label, why: "headless Chrome left by a test or an agent" };
   }
   return { cls: "bun-orphan", label: o.label, why: "a bun process of this checkout whose parent is gone" };
@@ -141,12 +141,12 @@ function verdict(p: PsRow, k: Kit): Verdict | null {
 
 /**
  * A `host serve` host.pid doesn't name. It may still be the live host (host.pid missing, stale or not yet written) or the
- * host of another CLAUDE_MANAGER_HOME, so it is killable only when host.pid was read, its parent is init and it has no
- * live children.
+ * host of another CLAUDE_MANAGER_HOME, so it is killable only when host.pid names a live `host serve` (another one), its
+ * parent is init and it has no live children.
  */
 function strayVerdict(p: PsRow, k: Kit): Verdict {
   const v = { cls: "host-stray", label: "claude-manager host (stray)" } as const;
-  if (k.ctx.hostPid === null) return { ...v, why: "host.pid is missing, so this may be the running host", killable: false };
+  if (k.hostPid === null) return { ...v, why: "host.pid is missing or stale, so this may be the running host", killable: false };
   if (parentOf(p, k.byPid) !== "init") return { ...v, why: "a host started from a live process; stop it there", killable: false };
   if (k.parents.has(p.pid)) return { ...v, why: "a host with running children; it may be the live host", killable: false };
   return { ...v, why: "a host that host.pid doesn't name, with no parent or children left" };

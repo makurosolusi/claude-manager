@@ -155,17 +155,27 @@ describe("classifyProcesses (macOS)", () => {
 describe("host-stray and headless Chrome are killable only when nothing still uses them", () => {
   const one = (text: string, ctx: Partial<ClassifyCtx> = {}) => classifyProcesses(parsePsRows(text, 501), { ...CTX, selfPid: 9999, selfPpid: 9998, ...ctx });
   const row = (rows: ReturnType<typeof one>, pid: number) => rows.find((r) => r.pid === pid)!;
-  const STRAY = ` 400 1 501 1-00:00:00 1 0.0 S ?? ${LIVE} host serve`;
+  const HOST = ` 300 1 501 02:00:00 1 0.0 Ss ?? ${LIVE} host serve`;
+  const STRAY = `${HOST}\n 400 1 501 1-00:00:00 1 0.0 S ?? ${LIVE} host serve`;
   const CHROME = "/usr/bin/chromium --headless --remote-debugging-port=9333 about:blank";
 
-  test("init parent, no children, host.pid read: killable", () => {
+  test("init parent, no children, host.pid names a live host serve: killable", () => {
     expect(row(one(STRAY), 400)).toMatchObject({ cls: "host-stray", killable: true });
   });
   test("host.pid missing (readPid null): never killable", () => {
     expect(row(one(STRAY, { hostPid: null }), 400)).toMatchObject({ cls: "host-stray", killable: false, why: expect.stringContaining("host.pid is missing") });
   });
-  test("stale host.pid with live children (the real host, or another home's): not killable", () => {
-    const rows = one(`${STRAY}\n 401 400 501 01:00 1 0.0 S ?? claude --session-id ${A}`, { hostPid: 12345 });
+  test("stale host.pid with a real idle host (init parent, no children): not killable", () => {
+    const rows = one(STRAY, { hostPid: 12345 });
+    expect(row(rows, 400)).toMatchObject({ cls: "host-stray", killable: false, why: expect.stringContaining("stale") });
+    expect(row(rows, 300)).toMatchObject({ cls: "host-stray", killable: false });
+  });
+  test("host.pid naming a pid that doesn't run host serve: no stray is killable", () => {
+    const rows = one(`${STRAY}\n 500 1 501 01:00 1 0.0 S ?? /usr/bin/python3 x.py`, { hostPid: 500 });
+    expect(row(rows, 400)).toMatchObject({ cls: "host-stray", killable: false });
+  });
+  test("a stray with live children (the real host, or another home's): not killable", () => {
+    const rows = one(`${STRAY}\n 401 400 501 01:00 1 0.0 S ?? claude --session-id ${A}`);
     expect(row(rows, 400)).toMatchObject({ cls: "host-stray", killable: false, why: expect.stringContaining("running children") });
   });
   test("a zombie child doesn't count as live", () => {
@@ -183,9 +193,11 @@ describe("host-stray and headless Chrome are killable only when nothing still us
     const rows = one(` 100 99 501 05:00 1 0.0 Ss ttys001 -zsh\n 120 100 501 45:00 1 0.0 S+ ttys001 node playwright test\n 800 120 501 45:00 1 0.0 S ?? ${CHROME}`);
     expect(row(rows, 800)).toMatchObject({ cls: "chrome-headless", killable: false, why: expect.stringContaining("parent still runs") });
   });
-  test("a headless Chrome whose parent is gone or init is killable", () => {
+  test("a headless Chrome whose parent is init is killable", () => {
     expect(row(one(` 800 1 501 01:00 1 0.0 S ?? ${CHROME}`), 800).killable).toBe(true);
-    expect(row(one(` 800 777 501 01:00 1 0.0 S ?? ${CHROME}`), 800).killable).toBe(true);
+  });
+  test("a headless Chrome whose parent can't be seen (another user's, or just exited) is not killable", () => {
+    expect(row(one(` 800 777 501 01:00 1 0.0 S ?? ${CHROME}`), 800)).toMatchObject({ cls: "chrome-headless", killable: false, why: expect.stringContaining("can't be seen") });
   });
 });
 

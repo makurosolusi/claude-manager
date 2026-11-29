@@ -17,7 +17,7 @@ const USAGE = `Usage: claude-manager policy <subcommand>
                                        --dev-hook: development only, allow a hook that runs from a source checkout
   policy set <row> <capability> <allow|ask|deny|default>
                                        Override one matrix cell (push allow: the agent pushes,
-                                       publishes, deploys, releases and runs rm -r on its own)
+                                       publishes, deploys and releases on its own; recursive rm still asks)
   policy escalate <on|off>             Send worker asks back to the manager (on, default) or keep prompting
   policy enable | disable [--dry-run]  Turn the stored policy on or off (disable reverts settings)
   policy audit [--since 7d] [--role <r>] [--decision <d>] [--limit 20]

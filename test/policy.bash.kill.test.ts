@@ -45,12 +45,26 @@ const POSITIVE = [
   "xargs -n 1 kill", "xargs -I {} kill {}", "xargs kill", "pgrep python | xargs kill", `nice -n 5 kill ${HOST_PID}`,
   `sudo -u bip kill ${CLAUDE_PID}`, `doas -u x kill -9 ${MANAGER_PID}`, `ionice -c 3 kill ${HOST_PID}`, `taskset -c 1 kill ${HOST_PID}`,
   `stdbuf -o 0 kill ${HOST_PID}`, `chrt -o 0 kill ${HOST_PID}`, "sudo -u bip pkill -f x", "nice -n 5 pkill 300",
+  // M-a: flags that select processes without a name; a flag value is never read as a name
+  "pkill -P 123", "pkill -u bip", "pkill -U bip", "pkill -g 5", "pkill -G 5", "pkill -s 12", "pkill -t ttys001", "pkill -v python",
+  "pkill -F x.pid", "pkill --parent 1", "pkill --euid bip", "pkill --uid 0", "pkill --pgroup 5", "pkill --session 1",
+  "pkill --terminal tty1", "pkill --inverse python", "pkill --pidfile x.pid", "killall -u bip", "killall -v python", "pkill -9u bip",
+  "pgrep -P 1 | xargs kill", "pgrep -u bip python | xargs kill", "pgrep -v python | xargs kill", "killall -s nosig python",
+  "pkill --signal nosig python", "pkill -", "pkill --exact python",
+  // M-b: quotes or a backslash inside the kill word
+  `ki''ll ${CLAUDE_PID}`, `k\\ill ${HOST_PID}`, `pk""ill claude`,
+  // minor 3: `+pid`, padded pids, and arguments that are no option, pid or job
+  `kill +${HOST_PID}`, `kill ' ${HOST_PID} '`, `kill -9 +${CLAUDE_PID}`, "kill +0", "kill ' 0 '", "kill foo", "kill {}", "kill 12x",
 ];
 const NEGATIVE = [
   "kill %1", "kill $!", `kill ${OTHER_PID}`, `kill -9 ${OTHER_PID}`, "kill 99999",
   "pkill python", "killall Finder", "pkill -TERM python", "pkill -sigusr1 python", "pkill -x python", "pkill nomatch",
   "pgrep claude", "echo kill claude", "grep -r kill src", "bun test", "kill -l",
   `nice -n 5 kill ${OTHER_PID}`, `sudo -u bip kill ${OTHER_PID}`, `xargs -n 1 kill ${OTHER_PID}`,
+  `kill +${OTHER_PID}`, `kill " ${OTHER_PID} "`, `ki''ll ${OTHER_PID}`, "kill -0 99999",
+  "pkill -i python", "pkill -I python", "pkill -n python", "pkill -o -x python", "pkill -il python", "pkill -c -e -q python",
+  "pkill -l -a python", "killall -s term python", "killall -s 9 python", "pkill --signal term python", "pkill --signal=9 python",
+  "pkill -- python",
 ];
 
 describe("kill floor rows", () => {
@@ -113,6 +127,7 @@ describe("as host control", () => {
     for (const c of [
       "pkill claude", "kill -1", "pgrep claude | xargs kill", "claude purge .", "claude purge --all --yes", "claude project purge /x",
       "claude --verbose purge", "claude -d project purge /x", "claude --debug plugin install x", 'pkill -f "bun run dev"', "xargs -n 1 kill",
+      "pk''ill claude", "k\\ill -1", "pkill -u bip", "kill foo",
     ]) {
       expect([c, isHostControl(c)]).toEqual([c, true]);
     }

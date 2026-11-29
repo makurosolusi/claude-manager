@@ -41,6 +41,8 @@ const ENV_DENIED = new Set([
   "PATH", "HOME", "SHELL", "NODE_OPTIONS", "BASH_ENV", "ENV", "ZDOTDIR", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR",
   "CLAUDE_CODE_SHELL_PREFIX", "CLAUDE_ENV_FILE", "NODE_TLS_REJECT_UNAUTHORIZED", "BUN_OPTIONS", "PYTHONPATH", "PYTHONSTARTUP",
   "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "XDG_CONFIG_HOME",
+  // NODE_PATH and PYTHONHOME load modules from a chosen dir; the askpass helpers run a program; TMPDIR moves scratch files.
+  "NODE_PATH", "PYTHONHOME", "SSH_ASKPASS", "SUDO_ASKPASS", "TMPDIR",
   // LESSOPEN runs a command for every file `less` opens. EDITOR, VISUAL and PAGER stay allowed: Bash runs without a TTY.
   "LESSOPEN",
 ]);
