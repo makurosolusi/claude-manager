@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A new built-in role, `steward` (Claude config steward). Your managers send it your orders to change your Claude config: CLAUDE.md files, memory, agents, commands and skills. It backs up each file before it edits it, changes only what you ordered and reports a diff.
 - Per-row `extraPaths` in the permission policy: paths outside the project that a row may read and edit. The steward row has your Claude config paths by default. Secrets, Claude Code settings and `~/.claude-manager` are always excluded. Change them with `claude-manager policy set-paths <row> <globs|none|default>` or the API. The Policy page shows them under the row.
 
+### Fixed
+
+- A worker's permission prompt that the matrix already allows is now approved instead of denied (e.g. the steward editing ~/.claude/CLAUDE.md).
+
 ## [2.2.0] - 2026-11-30
 
 ### Added
