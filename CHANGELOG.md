@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-11-29
+
+### Fixed
+- Release builds: a test that depended on another test's leftover state failed on Linux CI, so the 1.0.0 release shipped without binaries. 1.0.1 is the first 1.0 release with downloadable binaries; the code is otherwise the same as 1.0.0.
+
 ## [1.0.0] - 2026-11-29
 
 Mostly polish, plus owner orders, a self-cleanup rule for agents and a sleep-mode fix.
