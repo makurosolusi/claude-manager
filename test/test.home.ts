@@ -2,6 +2,7 @@ import { afterAll, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { appDir, assertTestWriteSafe } from "../src/app.paths.ts";
 
 const ENV_KEYS = ["HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MANAGER_DEV_POLICY", "XDG_CONFIG_HOME", "CLAUDE_MANAGER_INSTALL_DIR"];
 
@@ -26,6 +27,7 @@ export function useTempHome() {
     delete process.env.XDG_CONFIG_HOME; // git's global config then resolves under the temp HOME, never the real one
     // Source-run tests apply policies; product code allows a source hook only with this opt-in.
     process.env.CLAUDE_MANAGER_DEV_POLICY = "1";
+    assertTestWriteSafe(appDir()); // a test must never resolve the app dir into the real home
   });
   afterAll(() => {
     if (ctx.home) rmSync(ctx.home, { recursive: true, force: true });

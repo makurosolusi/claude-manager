@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { CrashResumer } from "../src/host/crash.resume.ts";
-import { loadState } from "../src/host/host.state.ts";
+import { flushState, loadState } from "../src/host/host.state.ts";
 import { MID_TURN_MESSAGE, MODE_SWITCH_NOTE, SHUTTING_DOWN_MESSAGE, type ManagerRegistry } from "../src/host/manager.registry.ts";
 import { BY_SHUTDOWN } from "../src/host/manager.terminal.ledger.ts";
 import { bracketedPaste, sanitizePaste, TERMINAL_QUIET_IDLE_MS } from "../src/host/manager.terminal.ts";
@@ -190,5 +190,6 @@ describe("reap, crash and pid", () => {
     const s = setup({ realSave: true });
     const m = await s.terminal();
     expect(loadState().managers.find((r) => r.id === m.id)).toMatchObject({ mode: "terminal", pid: s.ptys[0]!.pid });
+    flushState(); // no debounced save may fire after useTempHome restores the real env
   });
 });
