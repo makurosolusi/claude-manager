@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Write-only env values. A new value is never shown back. Names that run code or redirect config are refused: shell
     and loader hooks (`PATH`, `BASH_ENV`, `NODE_OPTIONS`, `LD_*`, `DYLD_*`), `GIT_*`, TLS off
     (`NODE_TLS_REJECT_UNAUTHORIZED`), language option vars (`PYTHONPATH`, `RUBYOPT`, `PERL5OPT`, `JAVA_TOOL_OPTIONS`)
-    and `npm_config_*`. Redirect (`*_BASE_URL`, `*_PROXY`), CA and telemetry-endpoint names need a confirm. Secrets go
+    and `npm_config_*`. Redirect (`*_BASE_URL`, `*_PROXY`), provider switches (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`), custom headers, CA and telemetry-endpoint names need a confirm. Loader paths (`NODE_PATH`, `PYTHONHOME`), password helpers (`SSH_ASKPASS`, `SUDO_ASKPASS`) and `TMPDIR` are refused. Secrets go
     in Local or User, not the shared project file. Remove works on the file that holds the value.
   - Plugin update and marketplace update, through the CLI with the same safety as install.
   - Edit user and project skills, commands and rules, and create a new skill or command from a template.
@@ -46,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - While any row has Push = Allow, claude-manager stops writing its push-family `permissions.ask` settings rules. Claude
   Code's ask rules prompt even when a hook allows, so they would void the Allow. Other agents then rely on the policy
   hook alone for push, and `doctor` warns about this. Rules you wrote yourself are never removed and still prompt.
-- `pkill -f "bun run dev"` and similar pattern kills now ask (see Security).
+- `pkill -f "bun run dev"` and similar pattern kills now hit the shell floor: a manager is asked, a worker is denied (see Security).
 
 ### Security
 
@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - a kill hidden behind `xargs`, `nice`, `sudo` and similar;
   - `kill` of the host, manager or dashboard pids, or of any claude process; `kill -1` and `kill 0`.
 - `claude purge` is host control, including with global flags such as `claude --verbose purge`.
+- `pkill`/`killall` accept only name matching and signal flags; any other selector (parent pid, user, group, session,
+  terminal, inverted match, pid file) counts as host control.
+- Splitting the word with quotes or a backslash (`ki''ll`) is still caught.
 
 ### Known limits
 
