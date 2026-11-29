@@ -8,6 +8,7 @@ import { backupPath } from "../install/install.manifest.ts";
 import { HttpError } from "../server/filter.params.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
+import { displayPath } from "./path.display.ts";
 
 // Bounded reads, etags, atomic writes and pruned backups for the files the Claude settings page touches (PLAN/17 §6).
 
@@ -32,7 +33,7 @@ export class FileTooLargeError extends HttpError {
 const isMissing = (err: unknown) => ["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException)?.code ?? "");
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const home = () => process.env.HOME || homedir();
-const display = (p: string) => (p === home() || p.startsWith(`${home()}/`) ? `~${p.slice(home().length)}` : p);
+const display = displayPath;
 
 /** The file's text; undefined when it doesn't exist; FileTooLargeError past `maxBytes` (checked before reading). */
 export async function readTextCapped(path: string, maxBytes: number): Promise<string | undefined> {
@@ -93,6 +94,23 @@ export function isUserDotfileLink(path: string): boolean {
     return basename(real) === basename(path) && !isSecretPath(real) && isWithin(home(), real);
   } catch (err) {
     if (err instanceof Error) return false; // a link loop or unreadable path is not a dotfile link
+    throw err;
+  }
+}
+
+/**
+ * True for a user skill (literal path `claudeDir()/skills/<n>/SKILL.md`) whose real file is a SKILL.md under HOME but
+ * outside claudeDir(): the `~/.claude/skills/<n>` -> `~/.agents/skills/<n>` setup. Readers may show it; it is never
+ * editable (writes stay limited to `defaultWriteRoots`). Secret paths never qualify; hard links are refused by readableFile.
+ */
+export function isUserSkillLink(path: string): boolean {
+  const skillDir = dirname(dirname(path));
+  if (basename(path) !== "SKILL.md" || basename(skillDir) !== "skills" || dirname(skillDir) !== claudeDir()) return false;
+  try {
+    const real = realPathOf(path);
+    return basename(real) === "SKILL.md" && !isSecretPath(real) && isWithin(home(), real) && !isWithin(claudeDir(), real);
+  } catch (err) {
+    if (err instanceof Error) return false; // a link loop or unreadable path is not a skill link
     throw err;
   }
 }

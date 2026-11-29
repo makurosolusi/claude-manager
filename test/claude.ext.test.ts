@@ -164,7 +164,7 @@ describe("mcp", () => {
     put(JSON.stringify({ mcpServers: { web: { command: "node", args: ["srv.js", "--key", SECRET_KEY], env: { API_URL: SECRET_ENV, REF: "${HOME}" } }, dup: { type: "http", url: "https://a.test/mcp", headers: { Authorization: `Bearer ${SECRET_KEY}` } } } }), () => join(p.root, ".mcp.json"));
     put(JSON.stringify({
       oauthAccount: { emailAddress: ACCOUNT }, userID: "u-secret-id",
-      mcpServers: { dup: { command: "user-dup" }, usr: { command: "echo" } },
+      mcpServers: { dup: { command: "user-dup" }, usr: { command: "echo" }, homey: { command: `${ctx.home}/bin/srv` } },
       projects: { [p.root]: { mcpServers: { loc: { type: "sse", url: "https://b.test/sse?token=abc123" } }, disabledMcpServers: ["usr"], history: [ACCOUNT] } },
     }), () => join(ctx.home, ".claude.json"));
     // CLAUDE_CONFIG_DIR is set by useTempHome, so the state file sits inside it.
@@ -190,6 +190,8 @@ describe("mcp", () => {
     expect(row("dup", "user").status).toBe("shadowed");
     expect(row("usr").status).toBe("disabled");
     expect(row("usr").toggle).toBe(false);
+    expect(row("homey").target).toBe("~/bin/srv"); // home shown as ~
+    expect(body).not.toContain(ctx.home);
   });
 
   test("toggling a .mcp.json server moves it between the two lists and keeps other keys", async () => {

@@ -16,7 +16,7 @@ export function NewMdForm({ kind, hasProject, busy, onCreate }: {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [scope, setScope] = useState<"user" | "project">("user");
-  if (!open) return <div><Button size="xs" variant="outline" disabled={busy} onClick={() => setOpen(true)} className={TAP}>{newLabel(kind)}</Button></div>;
+  if (!open) return <div><Button size="xs" disabled={busy} onClick={() => setOpen(true)} className={TAP}>{newLabel(kind)}</Button></div>;
   return (
     <form className="flex flex-wrap items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); onCreate(scope, name); setOpen(false); setName(""); }}>
       <Input

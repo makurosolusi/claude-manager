@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { displayPath } from "../src/claude/path.display.ts";
 import { PARSE_ERROR_HINT, patchSettingsFile } from "../src/claude/settings.write.ts";
 import { backupFile, etagOf, LINK_OUTSIDE_MESSAGE, MAX_FILE_BACKUPS, writeTextAtomic } from "../src/claude/text.file.ts";
 import { saveManifest } from "../src/install/install.manifest.ts";
@@ -30,7 +31,7 @@ describe("PATCH /api/claude/settings", () => {
     expect(res.status).toBe(200);
     expect(readFileSync(path, "utf8")).toBe('{\n    "zeta": 1,\n    "spinnerTipsEnabled": false,\n    "custom": {\n        "b": 2,\n        "a": 1\n    }\n}\n');
     const v = (await res.json()) as SettingsView;
-    expect(v.sources.find((s) => s.path === path)!.etag).toBe(etag(path));
+    expect(v.sources.find((s) => s.path === displayPath(path))!.etag).toBe(etag(path));
     expect(backups().filter((f) => /-claude-settings-local-[0-9a-f]{8}-settings\.local\.json$/.test(f))).toHaveLength(1);
     expect((await patch({ scope: "local", key: "spinnerTipsEnabled", value: true }, old, cwd, db)).status).toBe(412);
   });

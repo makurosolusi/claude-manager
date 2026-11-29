@@ -27,3 +27,44 @@ export function MarketplaceList({ marketplaces, readOnly, locked, pending, onUpd
     </section>
   );
 }
+
+const SELECT = "h-11 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-8";
+type Available = PluginsView["available"][number];
+
+/** One installable plugin: name, version, description, and (for writers) a scope select with Install. */
+function AvailableRow({ a, readOnly, locked, pending, onInstall }: { a: Available; readOnly: boolean; locked: boolean; pending: string | null; onInstall: (id: string, scope: string) => void }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+      <div className="min-w-0"><div className="font-mono text-xs break-all">{a.id}{a.version && <span className="ml-1.5 text-fg-subtle">{a.version}</span>}</div>{a.description && <p className="text-xs text-muted-foreground">{a.description}</p>}</div>
+      {!readOnly && (
+        <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); onInstall(a.id, String(new FormData(e.currentTarget).get("scope"))); }}>
+          <select name="scope" aria-label={`Scope for ${a.id}`} defaultValue="user" className={SELECT}><option value="user">User</option><option value="project">Project</option><option value="local">Local</option></select>
+          <Button type="submit" size="xs" disabled={locked} className={TAP}>{pending === `install:${a.id}` ? "Installing…" : "Install"}</Button>
+        </form>
+      )}
+    </li>
+  );
+}
+
+/** Collapsed "Browse marketplaces": plugins to install, grouped by marketplace, then the marketplaces with their update buttons. */
+export function BrowseMarketplaces({ available, marketplaces, readOnly, locked, pending, onInstall, onUpdate }: {
+  available: Available[]; marketplaces: PluginsView["marketplaces"]; readOnly: boolean; locked: boolean; pending: string | null;
+  onInstall: (id: string, scope: string) => void; onUpdate: (name: string) => void;
+}) {
+  const groups = [...Map.groupBy(available, (a) => a.marketplace)];
+  return (
+    <details className="rounded-md border p-3">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium md:min-h-0">Browse marketplaces</summary>
+      <div className="mt-3 flex flex-col gap-4">
+        {!available.length && <p className="text-sm text-muted-foreground">No marketplace plugins available. Refresh to look again.</p>}
+        {groups.map(([market, items]) => (
+          <section key={market} className="flex flex-col gap-1" aria-label={`Plugins from ${market}`}>
+            <h4 className="text-xs font-medium text-muted-foreground">{market}</h4>
+            <ul className="divide-y rounded-md border">{items.map((a) => <AvailableRow key={a.id} a={a} readOnly={readOnly} locked={locked} pending={pending} onInstall={onInstall} />)}</ul>
+          </section>
+        ))}
+        <MarketplaceList marketplaces={marketplaces} readOnly={readOnly} locked={locked} pending={pending} onUpdate={onUpdate} />
+      </div>
+    </details>
+  );
+}

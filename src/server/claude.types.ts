@@ -33,7 +33,7 @@ export interface McpServer { name: string; scope: "local" | "project" | "user" |
 /** GET/PUT /api/claude/mcp answer; `warnings` name a config file that was too large or didn't parse, so an empty list isn't mistaken for "none configured". */
 export interface McpView { servers: McpServer[]; etag: string; warnings: string[] }
 /** One hook entry; `group` and `index` locate it in `hooks.<event>` of its file. */
-export interface HookRow { event: string; matcher: string | null; type: string; summary: string /* masked command, url or tool */;
+export interface HookRow { event: string; matcher: string | null; type: string; summary: string /* masked command, url or tool */; detail: string /* full masked command, up to 4 KB */;
   scope: ClaudeScope | "plugin"; plugin?: string; group: number; index: number; ours: boolean; removable: boolean }
 /** One installed plugin from `claude plugin list --json`. */
 export interface PluginRow { id: string; version: string; scope: string; enabled: boolean; errors: string[]; notes: string[]; mcp: string[]; projectPath: string | null }
