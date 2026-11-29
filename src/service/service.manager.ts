@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { appDir } from "../app.paths.ts";
@@ -78,6 +78,26 @@ const platformOf = (d: ServiceDeps): ServicePlatform | null =>
   d.platform === "darwin" ? darwinPlatform(d.uid) : d.platform === "linux" ? linuxPlatform() : null;
 
 /** The supervised dashboard on macOS records whether TCC lets it list ~/Documents; status reads it back. */
+/** daemon.log is rotated on a supervised start once it passes this size. */
+export const SERVICE_LOG_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Keeps one older log: copies daemon.log over `daemon.log.1`, then truncates it. Copy-then-truncate, not rename, because
+ * the supervisor already opened daemon.log (append mode) as this process's stdout. Returns true when it rotated; a
+ * failure is logged and the dashboard starts anyway. ponytail: lines written between copy and truncate are lost.
+ */
+export function rotateServiceLog(path = serviceLogPath(), max = SERVICE_LOG_MAX_BYTES): boolean {
+  try {
+    if (!existsSync(path) || statSync(path).size <= max) return false;
+    copyFileSync(path, `${path}.1`);
+    truncateSync(path, 0);
+    return true;
+  } catch (err) {
+    console.error(`service: could not rotate ${path}: ${(err as Error).message}`);
+    return false;
+  }
+}
+
 export function recordTccProbe(dir = join(process.env.HOME || homedir(), "Documents")): boolean {
   let blocked = false;
   try {

@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join } from "node:path";
 import { runService } from "../src/commands/service.command.ts";
 import { isHostControl } from "../src/policy/policy.bash.host.ts";
-import { recordTccProbe, removeServiceIfInstalled, restartServiceIfInstalled, serviceOp, serviceStatus } from "../src/service/service.manager.ts";
+import { recordTccProbe, removeServiceIfInstalled, rotateServiceLog, restartServiceIfInstalled, serviceOp, serviceStatus } from "../src/service/service.manager.ts";
 import { parseLaunchctlPrint, parseSystemctlShow } from "../src/service/service.platform.ts";
 import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath } from "../src/service/service.units.ts";
 import { fakeDeps, LAUNCHCTL_RUNNING, LAUNCHCTL_STOPPED, seedLiveBinary, SYSTEMCTL_RUNNING, SYSTEMCTL_STOPPED } from "./service.fake.ts";
@@ -17,6 +17,11 @@ const SECRET_ENV = { PATH: "/usr/bin", HOME: "/h", USER: "u", LANG: "en_US.UTF-8
 describe("unit rendering", () => {
   test("env is whitelisted and marks the process supervised", () => {
     expect(serviceEnv(SECRET_ENV)).toEqual({ PATH: "/usr/bin", HOME: "/h", USER: "u", LANG: "en_US.UTF-8", TMPDIR: "/t", CLAUDE_MANAGER_HOME: "/h/.cm", CLAUDE_MANAGER_SUPERVISED: "1" });
+  });
+
+  test("per-session variables never reach the unit; config ones do", () => {
+    const env = serviceEnv({ CLAUDE_MANAGER_HOST_SESSION: "s1", CLAUDE_MANAGER_BRAIN_RUN: "1", CLAUDE_MANAGER_ONESHOT: "1", CLAUDE_MANAGER_CLAUDE_BIN: "/b/claude" }); // test-only
+    expect(env).toEqual({ CLAUDE_MANAGER_CLAUDE_BIN: "/b/claude", CLAUDE_MANAGER_SUPERVISED: "1" });
   });
 
   test("plist: label, live binary dashboard, keepalive on failure, throttle, log, no secrets", () => {
@@ -46,8 +51,40 @@ describe("unit rendering", () => {
     for (const s of ["sk-test-only", "ghp_test_only", "ANTHROPIC_API_KEY"]) expect(unit).not.toContain(s);
   });
 
-  test("systemd quoting doubles % and escapes quotes", () => {
+  test("systemd quoting doubles % and escapes quotes; $ doubles in ExecStart only; % doubles in the log path", () => {
     expect(renderUnit({ LANG: 'a%b"c' }, ["x"], "l")).toContain('Environment="LANG=a%%b\\"c"');
+    const unit = renderUnit({ LANG: "a$b" }, ["/h/$x/cm", "dashboard"], "/h/100%/daemon.log");
+    expect(unit).toContain('ExecStart="/h/$$x/cm" "dashboard"');
+    expect(unit).toContain('Environment="LANG=a$b"');
+    expect(unit).toContain("StandardOutput=append:/h/100%%/daemon.log");
+  });
+
+  test("systemd unit refuses a newline anywhere", () => {
+    expect(() => renderUnit({ LANG: "a\nExecStartPre=/bin/evil" }, ["x"], "l")).toThrow("newline");
+    expect(() => renderUnit({}, ["x\ny"], "l")).toThrow("newline");
+    expect(() => renderUnit({}, ["x"], "l\nExecStartPre=/bin/evil")).toThrow("newline");
+  });
+
+  test("restart storms are bounded: RestartSec and a start limit", () => {
+    const unit = renderUnit({}, ["x"], "l");
+    expect(unit).toContain("[Unit]\nDescription=claude-manager dashboard\nStartLimitIntervalSec=300\nStartLimitBurst=5\n");
+    expect(unit).toContain("RestartSec=10");
+  });
+});
+
+describe("daemon.log rotation", () => {
+  test("over the limit: copied to .1 (replacing the old one) and truncated; under it: left alone", () => {
+    const log = join(ctx.home, "rot", "daemon.log");
+    mkdirSync(dirname(log), { recursive: true });
+    writeFileSync(`${log}.1`, "older");
+    writeFileSync(log, "x".repeat(20));
+    expect(rotateServiceLog(log, 50)).toBe(false);
+    expect(readFileSync(log, "utf8")).toHaveLength(20);
+    writeFileSync(log, "y".repeat(60));
+    expect(rotateServiceLog(log, 50)).toBe(true);
+    expect(readFileSync(log, "utf8")).toBe("");
+    expect(readFileSync(`${log}.1`, "utf8")).toBe("y".repeat(60));
+    expect(rotateServiceLog(join(ctx.home, "rot", "missing.log"), 50)).toBe(false);
   });
 });
 

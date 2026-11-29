@@ -11,11 +11,19 @@ export const SYSTEMD_UNIT = "claude-manager.service";
 export const SUPERVISED_ENV = "CLAUDE_MANAGER_SUPERVISED";
 /** Exit code the supervised dashboard uses to ask for a restart (EX_TEMPFAIL); any non-zero exit restarts it. */
 export const RESTART_EXIT_CODE = 75;
-/** launchd waits at least this long between restarts. */
+/** launchd and systemd wait at least this long between restarts. */
 const THROTTLE_S = 10;
-/** Only these variables (plus CLAUDE_MANAGER_*) reach the unit: never the whole env, never a secret. */
-const ENV_KEYS = ["PATH", "HOME", "USER", "LANG", "TMPDIR"];
-const APP_ENV_PREFIX = "CLAUDE_MANAGER_";
+/** systemd gives up after this many starts within START_LIMIT_S (a crash loop), until `service start`. */
+const START_LIMIT_BURST = 5;
+const START_LIMIT_S = 300;
+/**
+ * Only these variables reach the unit: never the whole env, never a secret, never a per-session one (the host session,
+ * a brain run) that would make every later dashboard look like that session's child.
+ */
+const ENV_KEYS = [
+  "PATH", "HOME", "USER", "LANG", "TMPDIR", "CLAUDE_MANAGER_HOME", "CLAUDE_MANAGER_CLAUDE_BIN", "CLAUDE_MANAGER_REPO",
+  "CLAUDE_MANAGER_RELEASE_API", "CLAUDE_MANAGER_RELEASE_DOWNLOAD", "CLAUDE_MANAGER_DEBUG",
+];
 
 const home = () => process.env.HOME || homedir();
 export const isSupervised = (env: NodeJS.ProcessEnv = process.env) => env[SUPERVISED_ENV] === "1";
@@ -29,7 +37,7 @@ export const serviceArgs = () => [liveBinPath(), "dashboard"];
 export function serviceEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
-    if (v !== undefined && (ENV_KEYS.includes(k) || k.startsWith(APP_ENV_PREFIX))) out[k] = v;
+    if (v !== undefined && ENV_KEYS.includes(k)) out[k] = v;
   }
   out[SUPERVISED_ENV] = "1";
   return out;
@@ -64,21 +72,33 @@ ${vars}
 `;
 }
 
-/** systemd quoting: backslash and double quote escaped, `%` doubled (specifier). */
-const sq = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
+/** systemd takes one line per setting: a newline would start a new directive. */
+const oneLine = (s: string) => {
+  if (/[\r\n]/.test(s)) throw new Error("systemd unit: an argument, variable or log path holds a newline; refusing to write the unit");
+  return s.replace(/%/g, "%%"); // `%` starts a specifier
+};
+/** systemd quoting: backslash and double quote escaped, `%` doubled; in ExecStart also `$` doubled (variable expansion). */
+const sq = (s: string, exec = false) => {
+  const q = oneLine(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return `"${exec ? q.replace(/\$/g, "$$$$") : q}"`;
+};
 
 /** systemd --user unit: restart on failure, KillMode=process so host children survive a dashboard restart. */
 export function renderUnit(env = serviceEnv(), args = serviceArgs(), log = serviceLogPath()): string {
+  const logPath = oneLine(log);
   return `[Unit]
 Description=claude-manager dashboard
+StartLimitIntervalSec=${START_LIMIT_S}
+StartLimitBurst=${START_LIMIT_BURST}
 
 [Service]
-ExecStart=${args.map(sq).join(" ")}
+ExecStart=${args.map((a) => sq(a, true)).join(" ")}
 ${Object.entries(env).map(([k, v]) => `Environment=${sq(`${k}=${v}`)}`).join("\n")}
 Restart=on-failure
 KillMode=process
-StandardOutput=append:${log}
-StandardError=append:${log}
+RestartSec=${THROTTLE_S}
+StandardOutput=append:${logPath}
+StandardError=append:${logPath}
 
 [Install]
 WantedBy=default.target
