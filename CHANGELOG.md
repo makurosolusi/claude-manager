@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Managers can check workers again: agents are told the claude-manager command that actually runs on this machine, and read-only calls through the installed binary path are no longer treated as settings changes.
 - `doctor` warns (never fails) when claude-manager is not on PATH for agents, and says which path they will use instead.
+- A host manager's owner order no longer expires after 24 hours of idling; it now lasts until that manager is removed.
 
 ## [2.1.0] - 2026-11-29
 
