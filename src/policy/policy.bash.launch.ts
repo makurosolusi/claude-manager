@@ -23,7 +23,7 @@ const SHELL_C_RE = /^-[a-z]*c$/;
 const LAUNCHERS = new Map<string, string[]>([
   // env -S/--split-string is not listed: its value is a command line, scanned in place (callArgs).
   ["env", ["-u", "-c", "-p"]], ["bunx", []], ["npx", ["-p"]], ["pnpx", []], ["nohup", []], ["time", []], ["exec", ["-a"]],
-  ["command", []], ["xargs", ["-i", "-n", "-p", "-l", "-s", "-d", "-e", "-a"]], ["timeout", ["-s", "-k"]], ["nice", ["-n"]],
+  ["command", []], ["eval", []], ["xargs", ["-i", "-n", "-p", "-l", "-s", "-d", "-e", "-a"]], ["timeout", ["-s", "-k"]], ["nice", ["-n"]],
   ["sudo", ["-u", "-g", "-h", "-p", "-c", "-d", "-r", "-t"]],
   ["watch", ["-n", "--interval"]], ["setsid", []], ["stdbuf", ["-i", "-o", "-e"]], ["caffeinate", ["-t", "-w"]],
   ["flock", ["-w", "-E", "--timeout", "--conflict-exit-code"]], ["unbuffer", []], ["chronic", []],
@@ -89,10 +89,11 @@ const hasCallWord = (flat: string, word: Pick<RegExp, "test">) => flat.split(/[\
 
 /**
  * Argument texts of every `word` call (claude-manager by default) at a command position in `flat`; `withAssigns` puts its
- * `NAME=value` words first. `opaqueShells`: a shell with no `-c` counts as a call (OPAQUE_CALL) when `flat` names the word.
+ * `NAME=value` words first. `opaqueShells`: a shell with no `-c` counts as a call (OPAQUE_CALL) when `opaqueText` (the
+ * command before its data was stripped; `flat` by default) names the word.
  */
-export function* cliCalls(flat: string, word: Pick<RegExp, "test"> = CLI_WORD_RE, withAssigns = false, opaqueShells = true): Generator<string> {
-  const opaque = hasCallWord(flat, word);
+export function* cliCalls(flat: string, word: Pick<RegExp, "test"> = CLI_WORD_RE, withAssigns = false, opaqueShells = true, opaqueText = flat): Generator<string> {
+  const opaque = hasCallWord(opaqueText, word);
   for (const seg of flat.split(SEGMENT_SPLIT_RE)) {
     const lines = seg.split("\n");
     for (let i = 0; i < lines.length; i++) {
