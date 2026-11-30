@@ -31,7 +31,7 @@ test("other ways to send one", () => {
     `curl ${url} --data-raw '{}'`, `curl ${url} --json '{}'`, `curl ${url} -sd @x.json`, `wget --post-data='{}' ${url}`, `env -u CLAUDECODE curl -d x ${url}`,
     `http POST ${url} text=hi`, `http ${url} text=hi`, `bun -e "await fetch('${url}', { method: 'POST' })"`, `python3 -c "import requests; requests.post('${url}')"`,
     "curl --unix-socket ~/.claude-manager/host/host.sock http://x/api/policy", "nc -U ~/.claude-manager/host/host.sock", "echo x | socat - UNIX-CONNECT:/h/.claude-manager/host/host.sock",
-    "cd ~/.claude-manager/host && nc -U host.sock", `bun -e "Bun.connect({ unix: '/h/.claude-manager/host/host.sock' })"`,
+    "claude-manager devices pair", "cd ~/.claude-manager/host && nc -U host.sock", `bun -e "Bun.connect({ unix: '/h/.claude-manager/host/host.sock' })"`,
   ];
   for (const c of cmds) expect([c, asks(c)]).toEqual([c, true]);
 });

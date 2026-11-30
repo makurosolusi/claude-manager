@@ -1,38 +1,66 @@
 import type { Config } from "../config/config.store.ts";
 import type { Caller } from "../control/control.caller.ts";
-import { conflict } from "./policy.service.ts";
-import type { PolicyConfig } from "./policy.types.ts";
+import { effectivePolicy } from "./policy.effective.ts";
+import { CAPABILITIES, GUARDED_CAPS } from "./policy.presets.ts";
+import { conflict, migratePolicy } from "./policy.service.ts";
+import type { Capability, Decision, PolicyConfig } from "./policy.types.ts";
 import { modeOf } from "./preset.builtin.ts";
 import { userDefaultMode } from "./preset.settings.ts";
 
-// The one check on giving agents more rights, run by `applyPolicy` for every route (CLI, API, MCP, presets, undo).
+// The one check on giving agents more rights, run by `applyPolicy` and `applyConfig` for every route (CLI,
+// API, MCP, presets, undo, roles).
 // Limit: the dashboard's HTTP API has no caller, so a same-user process that fetches the page's token and calls it directly
 // passes as the owner, as one that fakes a terminal or edits config.json does. Nothing here can tell them apart; with
 // protection on, the hook asks about such calls (`changesProtection`).
 
 const SKIP = "bypassPermissions";
-const allows = (o: PolicyConfig["overrides"] | undefined): string[] =>
-  Object.entries(o ?? {}).flatMap(([row, cells]) => Object.entries(cells).flatMap(([cap, d]) => (d === "allow" ? [`${row}.${cap} = allow`] : [])));
+type Cells = PolicyConfig["overrides"];
+/** How much a cell stops. A `default` set on a cap protection asks about is weaker than no cell: it silences that ask. */
+const strength = (d: Decision | undefined, cap: string): number =>
+  d === "deny" ? 4 : d === "ask" ? 3 : d === undefined ? 2 : d === "default" ? (GUARDED_CAPS.includes(cap as Capability) ? 1 : 2) : 0;
+const cellOf = (o: Cells | undefined, row: string, cap: Capability) => (o && Object.hasOwn(o, row) ? o[row]![cap] : undefined);
 
-/** What `next` allows that `before` did not, in effect or stored in a preset: allow cells and skip permissions. */
-async function loosened(before: PolicyConfig | undefined, next: PolicyConfig | undefined): Promise<string[]> {
-  const now = allows(before?.overrides);
-  const fresh = new Set(allows(next?.overrides).filter((c) => !now.includes(c)));
-  let skips = next?.presets?.active?.mode === SKIP;
-  for (const c of next?.presets?.custom ?? []) {
-    const old = before?.presets?.custom.find((o) => o.id === c.id);
-    const had = [...now, ...allows(old?.overrides)];
-    for (const cell of allows(c.overrides)) if (!had.includes(cell)) fresh.add(cell);
-    if (c.mode === SKIP && old?.mode !== SKIP) skips = true;
-  }
+/** The cells weaker in `next` than in `was`; one that equals `same`'s is not new. */
+function weaker(was: Cells, next: Cells, same: Cells = {}): string[] {
+  return [...new Set([...Object.keys(was), ...Object.keys(next)])].flatMap((row) => CAPABILITIES.flatMap((cap) => {
+    const d = cellOf(next, row, cap);
+    const known = d !== undefined && d === cellOf(same, row, cap);
+    return !known && strength(d, cap) < strength(cellOf(was, row, cap), cap) ? [`${row}.${cap} = ${d ?? "default"}`] : [];
+  }));
+}
+
+/** What `next` stops less than `before`, in effect or stored in a preset: weaker cells, lost rows, skip permissions. */
+async function loosened(before: Config, next: Config): Promise<string[]> {
+  const was = before.policy?.overrides ?? {};
+  const fresh = new Set(weaker(was, next.policy?.overrides ?? {}));
+  // A disabled or deleted role runs as `unknown`, which drops the cells set for it.
+  const rows = (c: Config) => effectivePolicy(c).map((r) => r.row);
+  for (const row of rows(before).filter((r) => !rows(next).includes(r))) for (const cell of weaker({ [row]: was[row] ?? {} }, {})) fresh.add(cell);
+  const [old, custom] = [before.policy?.presets?.custom ?? [], next.policy?.presets?.custom ?? []];
+  for (const o of old) for (const cell of weaker(o.overrides, custom.find((c) => c.id === o.id)?.overrides ?? {})) fresh.add(cell);
+  const added = custom.filter((c) => !old.some((o) => o.id === c.id));
+  for (const c of added) for (const cell of weaker({}, c.overrides, was)) fresh.add(cell);
+  const skips = next.policy?.presets?.active?.mode === SKIP || custom.some((c) => c.mode === SKIP && old.find((o) => o.id === c.id)?.mode !== SKIP);
   if (skips && modeOf(await userDefaultMode()) !== SKIP) fresh.add("skip permissions");
   return [...fresh];
+}
+
+/** 409 for an agent: `what` is the owner's alone. */
+export function ownerOnly(caller: Caller | undefined, what: string): void {
+  if (caller?.agent) conflict(`Only the owner can do this: ${what}. Ask them.`);
+}
+
+/** An agent may not uninstall what holds the owner's choices: cells (in effect or in a preset) or a protection mode. */
+export function assertOwnerUninstalls(config: Config, caller: Caller): void {
+  const p = migratePolicy(config, new Date()).config.policy;
+  const cells = [p?.overrides ?? {}, ...(p?.presets?.custom ?? []).map((c) => c.overrides)].some((o) => Object.keys(o).length);
+  if (cells || (p?.enabled && p.protect !== "off")) ownerOnly(caller, "uninstall while cells are set or protection is on");
 }
 
 /** 409 unless the owner made this change: no caller = a dashboard click; a command line must have asked in a terminal. */
 export async function assertOwnerLoosens(before: Config, next: Config, caller: Caller | undefined): Promise<void> {
   if (!caller) return;
-  const what = (await loosened(before.policy, next.policy)).join(", ");
+  const what = (await loosened(before, next)).join(", ");
   if (!what || (!caller.agent && caller.confirmed === what)) return;
   if (caller.agent) conflict(`Only the owner allows this: ${what}. Ask them to set it on the Protection page.`);
   caller.needs = what;

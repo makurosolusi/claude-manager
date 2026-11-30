@@ -14,7 +14,11 @@ import { markActor } from "../src/server/access.guard.ts";
 import { routePolicyWrite } from "../src/server/policy.write.api.ts";
 import { currentEtag } from "../src/policy/policy.apply.ts";
 import { loadManifest } from "../src/install/install.manifest.ts";
-import { setCell } from "../src/policy/policy.service.ts";
+import { runDevices } from "../src/commands/devices.command.ts";
+import { runUninstall } from "../src/commands/uninstall.command.ts";
+import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
+import { policySnapshotPath } from "../src/policy/policy.paths.ts";
+import { setCell, setProtect } from "../src/policy/policy.service.ts";
 import { useTempHome } from "./test.home.ts";
 
 // New allow cells and skip permissions come from the owner: a dashboard click, or a yes typed in a terminal.
@@ -58,7 +62,66 @@ describe("an agent caller", () => {
     expect(await cells()).toEqual({});
     expect((await policySet(["main", "shell", "deny"], AGENT)).code).toBe(0);
     expect(await cells()).toEqual({ main: { shell: "deny" } });
-    expect((await policySet(["main", "shell", "default"], AGENT)).code).toBe(0);
+    for (const d of ["ask", "default", "allow"]) expect([d, (await policySet(["main", "shell", d], AGENT, yes)).text]).toEqual([d, expect.stringContaining("Only the owner")]);
+    expect(await cells()).toEqual({ main: { shell: "deny" } });
+  });
+
+  test("the owner's hand-set cells: no weaker value in effect or in a stored preset, stronger is open", async () => {
+    await owner("coder", "web", "deny");
+    await owner("main", "push", "ask");
+    const refused = async (args: string[]) => expect([args, (await preset(args, AGENT, yes)).text]).toEqual([args, expect.stringContaining("Only the owner")]);
+    for (const d of ["default", "allow"]) expect((await policySet(["main", "push", d], AGENT)).text).toContain("Only the owner");
+    expect((await preset(["create", "--name", "Mine", "--mode", "plan", "--use", "true"], {}, yes)).code).toBe(0);
+    await refused(["edit", "Mine", "--cells", "coder.web=ask,main.push=ask"]);
+    await refused(["edit", "Mine", "--cells", "none"]);
+    await refused(["use", "plan"]);
+    await refused(["delete", "Mine", "--yes"]);
+    await refused(["create", "--name", "Empty", "--from", "plan", "--use", "true"]);
+    await refused(["edit", "Mine", "--cells", "coder.web=deny,main.push=ask,main.delete=default"]); // would silence a guarded cell
+    expect((await preset(["create", "--name", "Kept", "--from", "Mine"], AGENT)).code).toBe(0);
+    await refused(["delete", "Kept", "--yes"]); // stored cells count too
+    expect((await preset(["edit", "Mine", "--cells", "coder.web=deny,main.push=deny"], AGENT)).code).toBe(0);
+    await refused(["undo"]); // back to ask
+    expect(await cells()).toEqual({ coder: { web: "deny" }, main: { push: "deny" } });
+  });
+
+  test("a role with the owner's cells can't be disabled or deleted into the unknown row", async () => {
+    await owner("coder", "web", "deny");
+    const app = (args: string[], env: NodeJS.ProcessEnv) => run(() => runGroup("agents", args, { out: () => {}, env, ask: null, ensure: (async () => ({})) as never }));
+    expect((await app(["disable", "coder"], AGENT)).text).toContain("Only the owner");
+    expect((await app(["disable", "reviewer"], AGENT)).code).toBe(0);
+    expect((await app(["create", "--name", "ui", "--description", "d"], AGENT)).code).toBe(0);
+    await owner("ui", "web", "ask");
+    expect((await app(["delete", "ui", "--yes"], AGENT)).text).toContain("Only the owner");
+    expect((await loadConfig()).disabledRoles).toEqual(["reviewer"]);
+  });
+
+  test("uninstall and devices pair are refused; the owner's uninstall needs no terminal", async () => {
+    const uninstall = (args: string[], env: NodeJS.ProcessEnv) => run(() => runUninstall(args, { env }));
+    expect((await run(() => runDevices(["pair"], { env: AGENT }))).text).toContain("Only the owner");
+    await applyPolicy((c) => setProtect(c, "ask"));
+    expect((await uninstall([], AGENT)).text).toContain("Only the owner");
+    await applyPolicy((c) => setProtect(c, "off"));
+    await owner("coder", "web", "deny");
+    expect((await uninstall([], AGENT)).text).toContain("Only the owner");
+    expect((await uninstall(["--dry-run"], AGENT)).code).toBe(0);
+    expect((await uninstall([], {})).code).toBe(0);
+  });
+
+  test("without cells or protection an agent may uninstall", async () => {
+    expect((await run(() => runUninstall([], { env: AGENT }))).code).toBe(0);
+  });
+
+  test("a deny names no command the agent may not run", async () => {
+    await owner("main", "web", "deny");
+    await applyPolicy((c) => setProtect(c, "ask"));
+    const snap = parseSnapshot(readFileSync(policySnapshotPath(), "utf8"));
+    for (const [tool_name, tool_input] of [["WebSearch", { query: "x" }], ["Bash", { command: "git push" }]] as const) {
+      const { reason } = decide({ tool_name, tool_input, session_id: "s", cwd: ctx.home } as never, snap, nodePolicyFs);
+      expect(reason).toContain("the owner");
+      expect(reason).not.toContain("claude-manager policy");
+      expect(reason).not.toContain("claude-manager protect");
+    }
   });
 
   test("preset create and edit: no new allow, in use or stored", async () => {
@@ -135,6 +198,8 @@ describe("the command line without an agent's env", () => {
     expect((await policySet(["main", "shell", "allow"], {}, yes)).code).toBe(0);
     expect((await policySet(["main", "shell", "allow"], {}, never)).code).toBe(0); // already allowed
     expect((await policySet(["main", "web", "ask"], {}, never)).code).toBe(0);
+    expect((await policySet(["main", "web", "default"])).text).toContain("terminal"); // lifting a cell is loosening
+    expect((await policySet(["main", "web", "default"], {}, yes)).code).toBe(0);
     expect((await preset(["use", "plan"], {}, never)).code).toBe(0);
   });
 });

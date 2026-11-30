@@ -47,10 +47,8 @@ beforeAll(async () => {
 }, 120_000);
 
 test("the scan sees the usage, guide, skill, docs, messages and hints", () => {
-  for (const where of ["usage of grant", "guide", "skill", "docs/cli.md", "README.md", "src/policy/policy.eval.manager.ts", "hint"]) {
-    if (where.startsWith("src/policy/policy.eval.manager") && !found.some((f) => f.where.startsWith("src/policy/"))) throw new Error("no denial text found");
-    if (!where.startsWith("src/policy")) expect(found.some((f) => f.where === where)).toBe(true);
-  }
+  // A deny names no command: the owner changes it (owner.only.test.ts).
+  for (const where of ["usage of grant", "guide", "skill", "docs/cli.md", "README.md", "hint"]) expect(found.some((f) => f.where === where)).toBe(true);
   expect(new Set(found.map((f) => f.text)).size).toBeGreaterThan(120);
 });
 

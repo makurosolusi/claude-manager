@@ -102,8 +102,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   const result = (decision: Decision, cap: Capability, rule: string): PolicyResult => ({
     decision, row, cap, rule,
     reason: decision === "default" ? "" : cells[cap]
-      ? `claude-manager: ${row} ${VERB[decision]} ${cap} (the owner set this). Change it: claude-manager policy set ${row} ${cap} default`
-      : `claude-manager: ${CAP_NOUN[cap].toLowerCase()} asks the owner (protection is on). Change it: claude-manager protect off`,
+      ? `claude-manager: ${row} ${VERB[decision]} ${cap} (the owner set this). Only the owner changes it, on the Protection page`
+      : `claude-manager: ${CAP_NOUN[cap].toLowerCase()} asks the owner (protection is on). The owner changes it on the Protection page`,
   });
   let caps: Capability[];
   try {
