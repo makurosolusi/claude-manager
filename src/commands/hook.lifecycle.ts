@@ -1,17 +1,15 @@
-import { closeSync, constants, openSync, readFileSync, writeSync } from "node:fs";
+import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { brainFile, brainQueueFile, BRAIN_FILE_MODE, ensureBrainRoot } from "../brain/brain.paths.ts";
 import { INJECT_MAX_CHARS, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
 import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { isManagerAgent } from "../managers/manager.kind.ts";
-import { sessionConflictContext } from "../policy/policy.conflicts.ts";
-import { parseSnapshot } from "../policy/policy.eval.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
-import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
-import { policySnapshotPath } from "../policy/policy.paths.ts";
-import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
+import { workerIdentity } from "../policy/policy.identity.ts";
+import type { HookInput } from "../policy/policy.types.ts";
 import { readStdin } from "./hook.command.ts";
+import { conflictsNote, identityNote, loadSnapshot } from "./hook.snapshot.blocks.ts";
 
 // Fast path like `hook pre-tool-use`: no config store, no sqlite, never the host socket (PLAN/10 §7.4).
 
@@ -66,28 +64,6 @@ function enqueue(input: LifecycleInput, env: Env, trigger: LifecycleEvent, force
   }
 }
 
-/** The compiled policy snapshot, read the way `hook pre-tool-use` reads it; null when policy was never set up. */
-function loadSnapshot(): PolicySnapshot | null {
-  let text: string;
-  try {
-    text = readFileSync(policySnapshotPath(), "utf8");
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw err;
-  }
-  return parseSnapshot(text);
-}
-
-/** One snapshot-based block (identity, CLAUDE.md conflicts); a failure costs only this block (one stderr line), never the brain summary. */
-function blockOrEmpty(what: string, build: (snap: PolicySnapshot | null) => string): string {
-  try {
-    return build(loadSnapshot());
-  } catch (err) {
-    process.stderr.write(`claude-manager hook session-start: ${what} skipped (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
-    return "";
-  }
-}
-
 const context = (hookEventName: string, text: string) => (text ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: text } }) : "");
 
 /**
@@ -103,9 +79,8 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  const identity = manager ? blockOrEmpty("identity", (snap) => managerIdentity(snap, input, env)) : "";
-  // CLAUDE.md lines that contradict this manager's matrix row (v2.2.0).
-  const conflicts = manager ? blockOrEmpty("CLAUDE.md check", (snap) => sessionConflictContext(snap, input, env)) : "";
+  const identity = manager ? identityNote(input, env) : "";
+  const conflicts = manager ? conflictsNote(input, env) : "";
   return context("SessionStart", [summary, identity, conflicts].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
 }
 

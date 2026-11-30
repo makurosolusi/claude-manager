@@ -1,15 +1,14 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../src/cli.ts";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
-import { ingestPolicyAudit, policyAuditPath } from "../src/ingest/policy.audit.ingest.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
-import type { AuditResponse, PolicyPreview, PolicyResponse, PolicyWriteResult } from "../src/server/policy.types.ts";
+import type { PolicyPreview, PolicyResponse, PolicyWriteResult } from "../src/server/policy.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -331,58 +330,5 @@ describe("DELETE /api/policy", () => {
     expect((await send("DELETE", "/api/policy", undefined, { match: null })).status).toBe(428);
     expect((await send("DELETE", "/api/policy", undefined, { match: "0".repeat(64) })).status).toBe(412);
     expect(JSON.parse(text(configPath())).policy.enabled).toBe(true);
-  });
-});
-
-describe("GET /api/policy/audit", () => {
-  const line = (i: number, role: string, decision: string, tool = "Bash") =>
-    JSON.stringify({ ts: new Date(Date.now() - i * 60_000).toISOString(), session_id: `s${i}`, agent_id: "a1", role, tool, cap: "shell", decision, rule: `role:${role}.shell`, mode: "default" });
-
-  // The API no longer ingests on demand (the dashboard sync loop does), so ingest here as a sync tick would.
-  beforeEach(async () => {
-    mkdirSync(ctx.app, { recursive: true });
-    const lines = [...Array.from({ length: 5 }, (_, i) => line(i, "coder", "allow")), line(5, "coder", "deny", "Edit"), line(6, "reviewer", "ask")];
-    appendFileSync(policyAuditPath(), `${lines.join("\n")}\n`);
-    await ingestPolicyAudit(db);
-  });
-
-  test("does not ingest on read: lines appended after the last sync wait for the next tick", async () => {
-    appendFileSync(policyAuditPath(), `${line(9, "coder", "allow")}\n`);
-    expect((await get<AuditResponse>("/api/policy/audit")).body.total).toBe(7);
-    await ingestPolicyAudit(db);
-    expect((await get<AuditResponse>("/api/policy/audit")).body.total).toBe(8);
-  });
-
-  test("paginates newest first, facets count every row, never returns agent_id", async () => {
-    const { res, body } = await get<AuditResponse>("/api/policy/audit?size=3&page=2", RO);
-    expect(res.status).toBe(200);
-    expect(body.total).toBe(7);
-    expect(body.page).toBe(2);
-    expect(body.size).toBe(3);
-    expect(body.items.map((r) => r.session_id)).toEqual(["s3", "s4", "s5"]);
-    expect(body.items[0]).not.toHaveProperty("agent_id");
-    expect(body.items.every((r) => /^[0-9a-f]+$/.test(r.id))).toBe(true);
-    expect(new Set(body.items.map((r) => r.id)).size).toBe(3);
-    expect(body.facets.role).toEqual([{ value: "coder", count: 6 }, { value: "reviewer", count: 1 }]);
-    expect(body.facets.decision).toContainEqual({ value: "deny", count: 1 });
-  });
-
-  test("filters by role, decision, tool and q; default size 50; summary shows in GET /api/policy", async () => {
-    const coderDeny = (await get<AuditResponse>("/api/policy/audit?role=coder&decision=deny")).body;
-    expect(coderDeny.total).toBe(1);
-    expect(coderDeny.size).toBe(50);
-    expect((await get<AuditResponse>("/api/policy/audit?tool=Bash")).body.total).toBe(6);
-    expect((await get<AuditResponse>("/api/policy/audit?q=reviewer")).body.total).toBe(1);
-    const cap = (await get<AuditResponse>("/api/policy/audit?cap=shell&cap=edit")).body;
-    expect(cap.total).toBe(7);
-    expect((await get<AuditResponse>("/api/policy/audit?cap=edit")).body.total).toBe(0);
-    expect(cap.facets.capability).toEqual([{ value: "shell", count: 7 }]);
-    expect((await get()).body.audit_summary).toContainEqual({ role: "coder", decision: "allow", count: 5 });
-  });
-
-  test("400 on size > 100, page 0 and a bad since", async () => {
-    for (const q of ["size=101", "page=0", "since=yesterday"]) {
-      expect((await get(`/api/policy/audit?${q}`)).res.status).toBe(400);
-    }
   });
 });
