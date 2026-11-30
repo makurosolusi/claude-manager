@@ -17,7 +17,11 @@ export const OPAQUE_CALL = "\0opaque";
 const CLI_WORD_RE = /^(?:.*\/)?claude-manager(?:@[\w.^~-]*)?$/;
 const SEGMENT_SPLIT_RE = /[;&|()<>`]/;
 export const ASSIGN_RE = /^[a-z_]\w*=/;
-const SHELL_WORDS = ["sh", "bash", "zsh", "dash"];
+/**
+ * Shells and interpreters: with `-c` the script is scanned as a command line; without it they read a file or stdin
+ * (opaque). node and bun are LAUNCHERS instead: `node x/cli.js` passes the command position on to the script.
+ */
+const SHELL_WORD_RE = /^(?:sh|bash|zsh|dash|ksh|fish|python[\d.]*|deno|ruby|perl|php|osascript|pwsh)$/;
 const SHELL_C_RE = /^-[a-z]*c$/;
 /** Words that pass the command position on, with the options that take a separate argument. Shell keywords included (`if x; then claude-manager ...`). */
 const LAUNCHERS = new Map<string, string[]>([
@@ -58,7 +62,7 @@ function callArgs(t: string[], scan: CallScan, start = 0, viaXargs = false): str
     if (w === undefined) return xargs && scan.opaque ? [OPAQUE_CALL] : null; // bare `xargs` runs what stdin names
     if (scan.word.test(w)) return xargs ? [OPAQUE_CALL] : t.slice(i + 1);
     const base = w.slice(w.lastIndexOf("/") + 1);
-    if (SHELL_WORDS.includes(base)) {
+    if (SHELL_WORD_RE.test(base)) {
       const c = t.findIndex((x, j) => j > i && SHELL_C_RE.test(x));
       if (c < 0) return scan.opaque ? [OPAQUE_CALL] : null; // reads a script from stdin or a file
       i = c + 1; // the quoted script is flattened into the rest of the segment: scan it as a command line
