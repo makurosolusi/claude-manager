@@ -2,7 +2,10 @@ import type { ReactNode } from "react";
 import type { Route } from "@/lib/hash.route.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { NotFoundPage } from "@/pages/not-found.page.tsx";
-import { OverviewPage } from "@/pages/overview.page.tsx";
+import { ActivityPage } from "@/pages/activity.page.tsx";
+import { AnalyticsPage } from "@/pages/analytics.page.tsx";
+import { HomePage } from "@/pages/home.page.tsx";
+import { GLOBAL_KEY, MemoryGlobalPage, MemoryPage } from "@/pages/memory.page.tsx";
 import { ProjectsPage } from "@/pages/projects.page.tsx";
 import { SessionsPage } from "@/pages/sessions.page.tsx";
 import { SessionDetailPage } from "@/pages/session-detail.page.tsx";
@@ -28,6 +31,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   const sessionId = path.match(/^\/sessions\/(.+)$/)?.[1];
   const agentName = path.match(/^\/agents\/(.+)$/)?.[1];
   const brainKey = path.match(/^\/managers\/brain\/(.+)$/)?.[1];
+  const memoryKey = path.match(/^\/memory\/(.+)$/)?.[1];
   const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
 
   let page;
@@ -46,7 +50,12 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/claude") page = <ClaudePage params={params} />;
   else if (path === "/machine") page = <MachinePage />;
-  else if (path === "/") page = <OverviewPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/activity") page = <ActivityPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/memory") page = <MemoryPage dataVersion={dataVersion} />;
+  else if (memoryKey === GLOBAL_KEY) page = <MemoryGlobalPage />;
+  else if (memoryKey) page = <BrainPage key={memoryKey} brainKey={decodeURIComponent(memoryKey)} params={params} />;
+  else if (path === "/analytics") page = <AnalyticsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/") page = <HomePage dataVersion={dataVersion} />;
   else page = <NotFoundPage path={path} />;
   return page;
 }

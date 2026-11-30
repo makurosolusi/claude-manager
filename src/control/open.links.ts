@@ -16,7 +16,11 @@ interface Extra { what: string; command: string; page?: string; needs?: string; 
 const EXIT_USAGE = 2;
 /** What a page shows and the command that does the same; a page of the route table missing here fails open.links.test.ts. */
 export const PAGE_INFO: Readonly<Record<string, Extra>> = {
-  "/": { page: "overview", what: "Totals, cost and activity", command: "usage" },
+  "/": { page: "home", what: "Tell a manager what to do, what needs you, what happened", command: "managers list" },
+  "/activity": { what: "What happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers"] },
+  "/memory": { what: "Every project with notes, and the global ones", command: "brain list" },
+  "/memory/:key": { page: "notes", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
+  "/analytics": { page: "overview", what: "Totals, cost and activity", command: "usage" },
   "/projects": { what: "Usage per project, hide and show", command: "app read projects.list" },
   "/sessions": { what: "Sessions with filters and archive", command: "app read sessions.list" },
   "/sessions/:id": { page: "session", what: "One session: requests, agents, prompts", command: "app read sessions.show", needs: "session id" },
@@ -72,7 +76,7 @@ function managerId(given: string): string {
 async function segment(db: Database, page: string, id: string): Promise<string> {
   if (page === "session") return sessionId(db, id);
   if (page === "manager") return managerId(id);
-  if (page === "brain") return projectKeyOf(resolve(id));
+  if (page === "brain" || page === "notes") return projectKeyOf(resolve(id));
   const r = await localApi(db, "cli")("GET", `/api/agents/${encodeURIComponent(id)}`);
   if (r.status !== 200) throw unknown(`no agent "${id}"`, "agents list");
   return id;
@@ -81,8 +85,8 @@ async function segment(db: Database, page: string, id: string): Promise<string> 
 /** The hash link of a page, its record, tab and filters, each checked to exist. */
 export async function linkFor(db: Database, q: LinkQuery): Promise<string> {
   const rows = await linkMap();
-  const singular: Record<string, string> = { sessions: "session", managers: "manager", agents: "agent" };
-  const name = (q.page ?? "overview").replace(/^#?\//, "") || "overview";
+  const singular: Record<string, string> = { sessions: "session", managers: "manager", agents: "agent", memory: "notes" };
+  const name = (q.page ?? "home").replace(/^#?\//, "") || "home";
   // `open agents coder` reads as `open agent coder`.
   const row = rows.find((r) => r.page === (q.id !== undefined ? (singular[name] ?? name) : name)) ?? rows.find((r) => r.path.slice(1) === name);
   if (!row) throw bad(`no page "${q.page}"`);

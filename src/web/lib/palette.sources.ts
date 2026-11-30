@@ -18,8 +18,11 @@ export const SESSION_DEBOUNCE_MS = 200;
 
 const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 
+/** Pages with no sidebar row of their own; `hint` is the row they open under. */
+const HIDDEN_PAGES = [{ path: "/roles", label: "Roles", hint: "Agents" }];
 const pageItems = (): PaletteItem[] =>
-  NAV_GROUPS.flatMap((g) => g.items.map((i) => ({ id: `p:${i.path}`, group: "Pages" as const, label: i.label, hint: g.label, href: `#${i.path}` })));
+  [...NAV_GROUPS.flatMap((g) => g.items.map((i) => ({ path: i.path, label: i.label, hint: g.label }))), ...HIDDEN_PAGES]
+    .map((p) => ({ id: `p:${p.path}`, group: "Pages" as const, label: p.label, hint: p.hint, href: `#${p.path}` }));
 const managerItems = (ms: ManagerRow[]): PaletteItem[] =>
   ms.map((m) => ({ id: `m:${m.id}`, group: "Managers" as const, label: m.name ?? base(m.cwd), hint: m.cwd, href: `#/managers/${encodeURIComponent(m.id)}` }));
 const sessionItems = (ss: SessionRow[]): PaletteItem[] =>

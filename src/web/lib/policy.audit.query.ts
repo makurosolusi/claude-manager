@@ -23,8 +23,8 @@ export function auditApi(since: string, s: TableState, range: Range): { path: st
   return { path: "/api/policy/audit", query };
 }
 
-export const auditHref = (s: TableState, range: Range): string =>
-  hashHref(NOTICES_PATH, { range: range === DEFAULT_RANGE ? undefined : range, ...tableParams(s, AUDIT_SPEC) });
+export const auditHref = (s: TableState, range: Range, path = NOTICES_PATH): string =>
+  hashHref(path, { range: range === DEFAULT_RANGE ? undefined : range, ...tableParams(s, AUDIT_SPEC) });
 
 /** Facet options (with server counts) for one dimension. */
 export function auditFacet(data: AuditResponse | undefined, id: (typeof AUDIT_FACET_IDS)[number]): { value: string; count: number }[] {

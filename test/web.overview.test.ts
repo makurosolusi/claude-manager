@@ -5,7 +5,7 @@ import { OverviewEmpty } from "../src/web/components/overview.empty.tsx";
 import type { DayModelRow, Totals, UsageRow } from "../src/server/dashboard.types.ts";
 import { costByTier } from "../src/web/lib/tier.cost.ts";
 import { pivotCostByDay } from "../src/web/components/cost.chart.tsx";
-import { overviewDeltas } from "../src/web/pages/overview.page.tsx";
+import { overviewDeltas } from "../src/web/pages/analytics.page.tsx";
 import { FAMILY_COLOR, FAMILY_LABEL, type Tiers } from "../src/web/lib/model.tier.ts";
 
 // test-only fixtures

@@ -7,7 +7,7 @@ import { ProjectsModeBar } from "../src/web/components/project.tree.toolbar.tsx"
 import { ReroutedLink } from "../src/web/components/reroute.badge.tsx";
 import { ExpandAllButton, ViewSwitch } from "../src/web/components/roles.view.switch.tsx";
 import { Button, buttonVariants } from "../src/web/components/ui/button.tsx";
-import { ViewAll } from "../src/web/pages/overview.page.tsx";
+import { ViewAll } from "../src/web/pages/analytics.page.tsx";
 
 // docs/ux.md, target size: 44 px on phones (`min-h-11`, or `size-11` for a switch).
 const noop = () => {};

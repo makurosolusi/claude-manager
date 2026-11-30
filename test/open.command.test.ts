@@ -10,6 +10,7 @@ import { saveState, loadState } from "../src/host/host.state.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { tabOf } from "../src/web/lib/manager.tabs.ts";
+import { activityTab } from "../src/web/pages/activity.page.tsx";
 import { seedUsage } from "./control.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -60,6 +61,18 @@ test("every ?tab= and --show the map offers is one the page reads", async () => 
 
 test("every page without a record resolves to its own hash", async () => {
   for (const r of (await linkMap()).filter((x) => !x.needs)) expect(parseHash(await linkFor(db, { page: r.page })).path).toBe(r.path);
+});
+
+test("home is the default, overview is the usage page, activity takes a tab and memory a folder", async () => {
+  for (const q of [{}, { page: "home" }, { page: "/" }]) expect(await linkFor(db, q)).toBe("#/");
+  expect(await linkFor(db, { page: "overview" })).toBe("#/analytics");
+  expect(await linkFor(db, { page: "analytics" })).toBe("#/analytics");
+  expect(await linkFor(db, { page: "activity" })).toBe("#/activity");
+  expect(await linkFor(db, { page: "activity", tab: "answers" })).toBe("#/activity?tab=answers");
+  expect((await linkMap()).find((r) => r.page === "activity")!.tabs!.map((t) => activityTab(new URLSearchParams({ tab: t })))).toEqual(["notices", "decisions", "answers"]);
+  expect(await linkFor(db, { page: "memory" })).toBe("#/memory");
+  expect(await linkFor(db, { page: "memory", id: "/w/app" })).toBe(`#/memory/${projectKeyOf("/w/app")}`);
+  expect((await linkMap()).find((r) => r.page === "roles")!.sidebar).toBe("Work > Agents");
 });
 
 test("records: session by a start of its id, manager by name, agent, brain by folder, tab, view and project", async () => {
