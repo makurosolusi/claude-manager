@@ -1,8 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { applyConfig, assertEtag } from "../config/config.apply.ts";
-import { DEFAULT_DAILY_BUDGET_USD, smartSettings } from "../config/config.smart.ts";
+import { smartSettings } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
-import { callerOfRequest } from "./access.guard.ts";
 import { errorResponse, fail, STATUS } from "./policy.api.ts";
 import { budgetView } from "./smart.budget.api.ts";
 import type { SmartDeps } from "./smart.api.ts";
@@ -26,14 +25,10 @@ const withoutNulls = (o: Record<string, unknown>) => Object.fromEntries(Object.e
 
 /**
  * Merges a validated PUT body into the raw `config.smart`; null removes the saved key. A saved limit pauses by itself
- * (config.smart.check.ts), so `enabled` changes only when it is sent. A page (no caller) may send its prefilled default
- * back unedited: that is no choice, so it isn't saved. A command sends only what was typed.
+ * (config.smart.check.ts), so `enabled` changes only when it is sent.
  */
-function mergeSmart(raw: Record<string, unknown>, b: Record<string, unknown>, page: boolean): Record<string, unknown> {
-  const was = isObj(raw.budget) ? raw.budget : {};
-  const inB = isObj(b.budget) ? { ...b.budget } : {};
-  if (page && was.dailyUsd === undefined && inB.dailyUsd === DEFAULT_DAILY_BUDGET_USD) delete inB.dailyUsd;
-  const budget = withoutNulls({ ...was, ...inB });
+function mergeSmart(raw: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
+  const budget = withoutNulls({ ...(isObj(raw.budget) ? raw.budget : {}), ...(isObj(b.budget) ? b.budget : {}) });
   const { confirm: _confirm, ...rest } = b;
   return withoutNulls({ ...raw, ...rest, ...(b.budget ? { budget } : {}) });
 }
@@ -58,7 +53,7 @@ export async function putSmart(req: Request, db: Database, body: unknown, deps: 
     await assertEtag(ifMatch); // 412 before the stats call; applyConfig re-checks under the lock
     let clamped: string[] = [];
     await applyConfig((config) => {
-      const next = mergeSmart(isObj(config.smart) ? (config.smart as Record<string, unknown>) : {}, body, !callerOfRequest(req));
+      const next = mergeSmart(isObj(config.smart) ? (config.smart as Record<string, unknown>) : {}, body);
       const found = newProblems(config, next, now);
       if (found.invalid.length) throw new HttpValidation(found.invalid.join("; "));
       clamped = found.clamped;

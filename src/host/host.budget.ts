@@ -103,15 +103,15 @@ export class HostBudget {
 
   /**
    * USD a new child may spend before the runaway ratio (the `--max-budget-usd` backstop); null = no limit known
-   * (no state yet, or the budget is off: the dashboard sends `limitTodayUsd: 0` then).
+   * (no state yet, or neither a global daily limit, sent as `limitTodayUsd: 0`, nor one of its own).
    */
   remainingUsd(managerId: string): number | null {
     const s = this.fresh();
-    if (!s || !(s.limitTodayUsd > 0)) return null;
-    let left = s.limitTodayUsd * BUDGET_RUNAWAY_RATIO - s.spentTodayUsd;
+    if (!s) return null;
+    let left = s.limitTodayUsd > 0 ? s.limitTodayUsd * BUDGET_RUNAWAY_RATIO - s.spentTodayUsd : Infinity;
     const own = s.perManager[managerId];
     if (own?.limitTodayUsd !== undefined) left = Math.min(left, own.limitTodayUsd * BUDGET_RUNAWAY_RATIO - own.spentTodayUsd);
-    return Math.max(0, left);
+    return left === Infinity ? null : Math.max(0, left);
   }
 
   /** 409 when the manager (or, for `null`, the global budget) is paused or runaway. Owner policy turns don't come through here. */

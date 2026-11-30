@@ -27,7 +27,9 @@ export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessE
   const target = resolveTarget(values.scope!);
   // One lock for the whole write phase (uninstall.service never takes it, so nothing re-enters).
   const write = async () => {
-    if (!values["dry-run"]) assertOwnerUninstalls(await loadConfig(), callerOf(deps.env));
+    const caller = callerOf(deps.env);
+    // The owner's uninstall reads no policy: a broken config must not block it.
+    if (caller.agent && !values["dry-run"]) assertOwnerUninstalls(await loadConfig(), caller);
     const done = await uninstall(target, { dryRun: values["dry-run"] });
     // A policy in another scope survives this uninstall; drop this scope's agent files from its snapshot.
     if (!values["dry-run"]) await refreshPolicySnapshot(await loadConfig());

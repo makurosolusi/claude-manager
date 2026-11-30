@@ -10,7 +10,11 @@ import { smartSettings } from "../src/config/config.smart.ts";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { makeSmartModule } from "../src/server/smart.api.ts";
-import { draftOf, limitsPatch } from "../src/web/lib/budget.model.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { SummaryStrip } from "../src/web/components/managers.summary.tsx";
+import { budgetAbility } from "../src/web/lib/abilities.text.ts";
+import { draftOf, limitsPatch, todayText, turnOn } from "../src/web/lib/budget.model.ts";
 import { useTempHome } from "./test.home.ts";
 
 // A limit pauses only when the owner saved it, and only the toggle changes a saved off.
@@ -53,14 +57,46 @@ describe("the page's form", () => {
     expect(limitsPatch({ ...draftOf(s), weeklyUsd: "" }, s)).toEqual({ budget: { weeklyUsd: null } });
   });
 
-  test("an older page that sends every field doesn't save an unedited one, and never flips a saved off", async () => {
-    const all = { dailyUsd: 20, weeklyUsd: null, perManager: { m1: { dailyUsd: 3 } } };
-    for (const raw of [{}, { enabled: false }]) {
+  test("a typed 20 is saved; an unsaved one is never shown as saved", async () => {
+    for (const raw of [{}, { enabled: false }, { enabled: true }]) {
       save(raw);
-      await put(all);
-      expect(saved()).toEqual({ ...raw, perManager: all.perManager });
-      expect(settings().budget.enabled).toBe(false);
+      const s = settings().budget;
+      expect(draftOf(s).dailyUsd).toBe("");
+      const patch = limitsPatch({ ...draftOf(s), dailyUsd: "20" }, s);
+      expect(patch).toEqual({ budget: { dailyUsd: 20 } });
+      await put((patch as { budget: unknown }).budget);
+      expect(saved()).toEqual({ ...raw, dailyUsd: 20 });
+      expect(draftOf(settings().budget).dailyUsd).toBe("20");
     }
+  });
+
+  test("the tick turns a saved limit back on as saved, and saves true only when there is none", async () => {
+    for (const raw of [{ dailyUsd: 20 }, { weeklyUsd: 60 }, { dailyUsd: 10, weeklyUsd: 60 }]) {
+      save({ ...raw, enabled: false });
+      await put(turnOn(settings().budget));
+      expect(saved()).toEqual(raw);
+      expect(settings().budget.enabled).toBe(true);
+    }
+    for (const raw of [{ enabled: false }, { perManager: { m1: { dailyUsd: 3 } } }]) {
+      save(raw);
+      await put(turnOn(settings().budget));
+      expect(saved()).toEqual({ ...raw, enabled: true });
+    }
+  });
+
+  test("a weekly-only budget shows no daily limit anywhere", () => {
+    save({ weeklyUsd: 60 });
+    const state = evaluateBudget({ totalToday: 4.2, totalWeek: 4.2, perManager: { m1: { today: 4.2, week: 4.2 } } }, settings(), NOW);
+    for (const s of [state, hostBudgetState(state, settings())]) {
+      expect(todayText(s)).toBe("Today $4.20");
+      const out = renderToStaticMarkup(createElement(SummaryStrip,{ host: "running", budget: { state: s, busy: false, error: null, onOverride: () => {} }, attention: [], canWrite: true } as never));
+      expect(out).toContain("$4.20");
+      expect(out).not.toContain("of $");
+      expect(budgetAbility({manager: { id: "m1" }, budget: { state: s, settings: settings().budget } } as never)).toContain("All managers spent est. $4.20 today.");
+    }
+  });
+
+  test("saving limits never flips a saved off", async () => {
     save({ enabled: false });
     await put({ dailyUsd: 15, weeklyUsd: 60 });
     expect(saved()).toEqual({ enabled: false, dailyUsd: 15, weeklyUsd: 60 });

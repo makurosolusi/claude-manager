@@ -1,7 +1,7 @@
 import type { Config } from "../config/config.store.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { effectivePolicy } from "./policy.effective.ts";
-import { CAPABILITIES, GUARDED_CAPS } from "./policy.presets.ts";
+import { CAPABILITIES, GUARDED_CAPS, UNKNOWN_ROW } from "./policy.presets.ts";
 import { conflict, migratePolicy } from "./policy.service.ts";
 import type { Capability, Decision, PolicyConfig } from "./policy.types.ts";
 import { modeOf } from "./preset.builtin.ts";
@@ -29,18 +29,23 @@ function weaker(was: Cells, next: Cells, same: Cells = {}): string[] {
   }));
 }
 
-/** What `next` stops less than `before`, in effect or stored in a preset: weaker cells, lost rows, skip permissions. */
+/** What `next` stops less than `before`, in effect or stored in a preset: weaker cells, lost or gained rows, skip permissions. */
 async function loosened(before: Config, next: Config): Promise<string[]> {
   const was = before.policy?.overrides ?? {};
   const fresh = new Set(weaker(was, next.policy?.overrides ?? {}));
-  // A disabled or deleted role runs as `unknown`, which drops the cells set for it.
-  const rows = (c: Config) => effectivePolicy(c).map((r) => r.row);
-  for (const row of rows(before).filter((r) => !rows(next).includes(r))) for (const cell of weaker({ [row]: was[row] ?? {} }, {})) fresh.add(cell);
+  // A role without a row runs as `unknown`: losing one trades its cells for unknown's, gaining one the other way round.
+  const rowsOf = (c: Config) => effectivePolicy(c).map((r) => r.row);
+  const [had, has] = [rowsOf(before), rowsOf(next)];
+  const runsAs = (rows: string[], o: Cells, row: string): Cells => ({ [row]: o[rows.includes(row) ? row : UNKNOWN_ROW] ?? {} });
+  for (const row of [...had, ...has].filter((r) => had.includes(r) !== has.includes(r))) {
+    for (const cell of weaker(runsAs(had, was, row), runsAs(has, next.policy?.overrides ?? {}, row))) fresh.add(cell);
+  }
   const [old, custom] = [before.policy?.presets?.custom ?? [], next.policy?.presets?.custom ?? []];
   for (const o of old) for (const cell of weaker(o.overrides, custom.find((c) => c.id === o.id)?.overrides ?? {})) fresh.add(cell);
   const added = custom.filter((c) => !old.some((o) => o.id === c.id));
   for (const c of added) for (const cell of weaker({}, c.overrides, was)) fresh.add(cell);
-  const skips = next.policy?.presets?.active?.mode === SKIP || custom.some((c) => c.mode === SKIP && old.find((o) => o.id === c.id)?.mode !== SKIP);
+  const activeSkips = (c: Config) => c.policy?.presets?.active?.mode === SKIP;
+  const skips = (activeSkips(next) && !activeSkips(before)) || custom.some((c) => c.mode === SKIP && old.find((o) => o.id === c.id)?.mode !== SKIP);
   if (skips && modeOf(await userDefaultMode()) !== SKIP) fresh.add("skip permissions");
   return [...fresh];
 }
