@@ -146,10 +146,26 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     test(`preset ${preset}: sets Claude Code's mode, and claude-manager denies, asks and prints nothing`, async () => {
       const { CLAUDE_CODE_SESSION_ID: _agent, ...owner } = env; // only the owner's own terminal may switch skip on
       const run = (...args: string[]) => Bun.spawnSync([join(app, "bin/claude-manager"), "preset", ...args], { env: owner, cwd: project });
-      if (preset === "skip") expect(run("use", preset).exitCode).toBe(1);
-      const p = run("use", preset, ...(preset === "skip" ? ["--confirm", "true"] : []), "--json");
-      expect(p.exitCode, p.stdout.toString()).toBe(0);
-      expect(JSON.parse(p.stdout.toString()).result.active).toBe(preset);
+      if (preset === "skip") {
+        expect(run("use", preset).exitCode).toBe(1);
+        expect(run("use", preset, "--confirm", "true").exitCode).toBe(1); // nobody at a terminal
+        // The owner at a real terminal, saying no, then yes.
+        for (const [answer, code] of [["n", 1], ["y", 0]] as const) {
+          let out = "";
+          let sent = false;
+          const p = Bun.spawn([join(app, "bin/claude-manager"), "preset", "use", preset, "--confirm", "true"], {
+            env: owner, cwd: project,
+            terminal: { cols: 120, rows: 30, data: (t, d) => { out += Buffer.from(d).toString(); if (!sent && out.includes("[y/N]")) { sent = true; t.write(`${answer}\n`); } } },
+          });
+          expect(await p.exited, out).toBe(code);
+          p.terminal?.close();
+          expect(out).toContain("This allows: skip permissions.");
+        }
+      } else {
+        const p = run("use", preset, "--json");
+        expect(p.exitCode, p.stdout.toString()).toBe(0);
+        expect(JSON.parse(p.stdout.toString()).result.active).toBe(preset);
+      }
       const s = JSON.parse(readFileSync(settingsPath, "utf8"));
       expect(s.permissions).toEqual({ defaultMode: mode });
       expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], ["main", "coder", "unnamed"], [mode], "")).toEqual([]);
