@@ -91,6 +91,16 @@ describe("privacy mode", () => {
     expect(stored()).toEqual({ steward: [] });
   });
 
+  test("two tabs, Off twice: Undo in either still restores the globs", async () => {
+    await saveOutside("steward", [GLOB], (await policy()).etag);
+    setPrivacy(true);
+    const first = await saveOutside("steward", [], (await policy()).etag);
+    const second = await saveOutside("steward", [], (await policy()).etag);
+    expect(second.etag).toBe(first.etag);
+    await saveOutside("steward", "previous", second.etag);
+    expect(stored()).toEqual({ steward: [GLOB] });
+  });
+
   test("off: the globs are in the response as before", async () => {
     await saveOutside("steward", [GLOB], (await policy()).etag);
     const p = await policy();

@@ -19,7 +19,7 @@ import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
 import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
 import { ownerConflicts } from "../policy/policy.conflicts.owner.ts";
-import { isPrivacy, maskKnown, maskPaths, privatePath } from "./privacy.state.ts";
+import { isPrivacy, maskDeep, maskKnown, maskPaths, privatePath } from "./privacy.state.ts";
 import type { AuditResponse, PolicyConfig, PolicyConflict, PolicyResponse, PolicyRow, PolicyStatus } from "./policy.types.ts";
 
 /** GET: CLAUDE.md lines that contradict the manager's matrix row. */
@@ -85,7 +85,7 @@ function privateConfig(policy: PolicyConfig | undefined): PolicyConfig | undefin
 
 /** Settings changes with their file paths shortened in privacy mode. */
 export const privateChanges = (changes: SettingsChange[]): SettingsChange[] =>
-  !isPrivacy() ? changes : changes.map((c) => ({ ...c, path: privatePath(c.path), value: JSON.parse(maskPaths(JSON.stringify(c.value ?? null))) }));
+  !isPrivacy() ? changes : changes.map((c) => ({ ...c, path: privatePath(c.path), value: maskDeep(c.value) }) as SettingsChange);
 
 /** Full GET /api/policy body from fresh config and manifest; audit counts are whatever the dashboard sync loop last ingested (no ingest here: it would share a connection with sync's open transaction). */
 export async function policyResponse(db: Database): Promise<PolicyResponse> {

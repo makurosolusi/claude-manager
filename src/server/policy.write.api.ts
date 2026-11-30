@@ -120,7 +120,8 @@ export async function routePolicyWrite(req: Request, db: Database, pathname: str
     const build = writeBuild(req.method, path, checked.body, ifMatch, seen);
     if (req.method !== "DELETE") await assertNotBlocked();
     const { plan, etag } = await applyPolicy(build, { expectedEtag: ifMatch });
-    if (seen.before !== undefined) replaced = { row: seen.row, globs: seen.before, etag };
+    // Same etag = nothing was replaced (Off again from another tab): Undo still has the earlier value to put back.
+    if (seen.before !== undefined && etag !== ifMatch) replaced = { row: seen.row, globs: seen.before, etag };
     const result: PolicyWriteResult = { policy: await policyResponse(db), changes: privateChanges(plan.changes), etag };
     return Response.json(result);
   } catch (err) {
