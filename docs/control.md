@@ -37,9 +37,9 @@ claude-manager open --list                                  # every page, where 
 
 - A command that is hard to undo prints what it changes first and needs `--yes` (on a terminal it asks). `--dry-run` checks and shows, and changes nothing.
 - `--json` answers one line: `{"ok":true,"op":...,"result":...}`, or `{"ok":false,"error":...}`. Exit codes: 0 done, 1 failed or refused, 2 wrong usage or `--yes` missing.
-- A change made from an agent session is one line in the audit (`app read audit.list`), rule `manager-change:<operation>`. The host records the same sender.
+- A change made from an agent session is one notice under "What happened" on the Protection page (`app read audit.list`), rule `manager-change:<operation>`. The host records the same sender.
 - A message or start prompt sent through a command carries its sender and is never read as the owner's order.
-- Some things stay with the owner: answering approvals and permission requests, what a manager may grant, pairing, the values of environment variables, and the settings that open the dashboard to others or run a program (`dashboardHost`, `allowedHosts`, `allowedOrigins`, `terminalInput`, `notifyCommand`). The policy and sleep mode keep their own commands.
+- Three things stay with the owner: answering approvals and permission requests, pairing a phone, and the values of environment variables. Everything else a manager may change. Protection and sleep mode keep their own commands (`protect`, `policy set`, `sleep`).
 
 ## Usage numbers
 
@@ -47,4 +47,4 @@ claude-manager open --list                                  # every page, where 
 
 ## From a host manager (MCP)
 
-A manager the host started has four tools: `app_read`, `app_change`, `usage` and `open_link`. `app_read` with `op: "list"` lists the operations. A destructive `app_change` only shows what it would do until `confirm: true`. Workers can't call them.
+A manager the host started has four tools: `app_read`, `app_change`, `usage` and `open_link`. `app_read` with `op: "list"` lists the operations. A destructive `app_change` only shows what it would do until `confirm: true`.

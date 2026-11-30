@@ -22,8 +22,7 @@ Hooks run a private copy at `~/.claude-manager/bin/claude-manager`, which only `
 
 ## Hooks
 
-`install` adds lifecycle hooks to `settings.json`, each running `claude-manager hook <name>` from the live copy: `session-start`, `pre-compact`, `stop`, `session-end` and, new in 1.0.0, the async `user-prompt-submit`. The last one records [owner orders](policy.md#owner-orders); it never prints, never blocks a prompt and does not store the prompt text. `uninstall` removes the hooks byte for byte, and `doctor` checks that each one points at the live binary. Older installs get the new hook when you run `claude-manager install` again.
-
+`install` adds lifecycle hooks to `settings.json`, each running `claude-manager hook <name>` from the live copy: `session-start`, `pre-compact`, `stop` and `session-end`, plus one that records what happened. While [protection](policy.md) is on, the async `user-prompt-submit` is added; it records your orders, never prints, never blocks a prompt and does not store the prompt text. `uninstall` removes the hooks byte for byte, and `doctor` checks that each one points at the live binary.
 ## Upgrading
 
 ```bash

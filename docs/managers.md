@@ -24,8 +24,8 @@ A new manager has no messages yet, so the chat shows an empty state with example
 The right rail has four tabs:
 
 - **Workers.** The manager's background workers. A stalled one shows how long it has been idle; an ended worker (stopped, completed or failed) has no badge.
-- **Rules.** Its role, what its workers may do (Allowed, Ask the manager or Blocked, per worker role, from the Policy page), what it may grant and for how many minutes, the temporary permissions it gave, and what only you can do (`push, publish, deploy, release, recursive delete`). It ends with the own-work meter, hidden while every count is zero, and links to change the policy and what managers may grant.
-- **Decisions.** Its last 20 decisions, newest first, each with the decision, the reason and when. **See all on the Policy page** opens the full log.
+- **Rules.** Its role, the protection in effect, the cells you set by hand, what it may grant (only while the manager decides) and the temporary permissions it gave. It ends with the own-work meter, hidden while every count is zero. `claude-manager open manager <id> --tab rules` opens it; the other tabs work the same way.
+- **Decisions.** Its last 20 decisions, newest first, each with the decision, the reason and when. **See all on the Protection page** opens the full log.
 - **Brain.** The project brain.
 
 ## Phone access
@@ -63,8 +63,8 @@ The `smart.*`, host and dashboard settings are listed in [configuration.md](conf
 
 Every agent is told at start who it is and where to report: workers to their manager, the manager to you. By default nothing is asked or denied. With `claude-manager protect manager`, a worker that wants to push, delete a folder or touch a secret file is sent to its manager ([policy.md](policy.md)). A prompt Claude Code itself shows for a worker reaches you as usual.
 
-- **Grants.** The manager calls `grant_worker` to give a worker a capability inside the delegation scope you set on the Policy page ("What managers may grant"). A reason and a risk check are required. A manager can't grant to itself.
-- **Decisions.** `grant_worker` and `record_decision` write to the append-only log that `claude-manager decisions list` and the Policy page's **Manager decisions** card show. Workers can't write to it.
+- **Grants.** The manager calls `grant_worker` to give a worker a capability inside the delegation scope ("What managers may grant", Protection page, Advanced). Only matters while protection is on. A reason and a risk check are required. A manager can't grant to itself.
+- **Decisions.** `grant_worker` and `record_decision` write to the append-only log that `claude-manager decisions list` and the Protection page's **Manager decisions** card (Advanced) show. Workers can't write to it.
 - **Quick checks.** The manager has Bash and does quick checks itself instead of delegating them. Workers keep their reports to about 15 lines and don't use inline heredocs.
 
 **Your orders cover the workers** (with protection on). When you type an order in a manager's chat ("update claude-manager and run QA", "push to origin"), the push and/or control it names are allowed for that manager and for the workers it sends in that session, until that session ends or you revoke the order. Workers of other sessions are not covered, a Block still holds, and each worker use is logged as "allow (your order)". See [policy.md](policy.md#grants-orders-and-the-24-h-allow).

@@ -16,7 +16,6 @@
 | Agents ask before every tool | That is your Claude Code permission mode; claude-manager asks nothing by default. | Change the mode in Claude Code (shift+tab). `claude-manager policy show` lists anything you set yourself. |
 | `doctor` says the policy hook points at a moved binary | The hook in `settings.json` still holds the old binary path. | Run `claude-manager install` to rewrite it. |
 | A worker says it was blocked and must report to the manager | You turned on `protect manager`. | Expected. The manager runs the grant command in the message, or decides. To be asked yourself, run `claude-manager protect ask`; to turn it off, `claude-manager protect off`. |
-| A built-in agent (general-purpose, Explore) is blocked and reports to the manager | Expected: built-in agents are workers, and their Ask or Default cell was sent to the manager. | Give the role or the `unknown` row the right in the matrix, or turn off `workers-ask-manager`. |
 | `doctor` says the policy was compiled by another version | The snapshot the hook reads is from an older binary. | Run `claude-manager install` to recompile it. |
 | `install` or `update` refuses to run | Sleep mode is on. | Run `claude-manager sleep off`, then retry. |
 | `another claude-manager process is changing config (pid N); try again` | Another claude-manager command or dashboard write holds `~/.claude-manager/config.lock`. | Wait and retry. If no such process is running, check `pid N`. A lock from a dead process is cleared automatically. See the config lock limits below. |

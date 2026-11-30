@@ -1,6 +1,8 @@
 # Protection
 
-By default claude-manager never denies, asks or prompts, for any agent, in any permission mode. Your Claude Code mode decides. It only records three things so you can see them later: push/release, recursive folder delete, and reading or writing a secret file (`claude-manager policy audit`). The record holds the agent, the session and the time; never the command or a path.
+By default claude-manager never denies, asks or prompts, for any agent, in any permission mode. Your Claude Code mode decides. It only records three things so you can see them later: push/release, recursive folder delete, and reading or writing a secret file. A manager's changes to the app are recorded too, and so is a host session that was also opened in a terminal. The record holds the agent, the session and the time; never the command or a path. Read it under "What happened" on the Protection page (`claude-manager open protection`) or with `claude-manager policy audit`.
+
+A manager is your deputy: it may read and change anything in the app, settings included. Only these stay yours: secret values, pairing a phone, and answering your approval cards. A worker you stopped stays stopped, in every mode. A main session hears once when its context passes 60, 75 and 90%; that is information, not a block.
 
 If you want to be asked first, turn it on:
 
@@ -17,7 +19,7 @@ claude-manager protect off        # the default
 | `ask` | ask you: every agent, session, mode (bypass included) and project | untouched |
 | `manager` | a worker is denied with the one `claude-manager grant` command its manager runs to allow it; a main session asks you | untouched |
 
-With protection on, an agent changing the protection itself asks you too: `protect <mode>`, `policy set`, `uninstall`, a worker's `grant`, the state files under `~/.claude-manager` that hold the mode, cells, grants and orders, and the dashboard's policy API. Every other claude-manager command is free. If plan mode or Claude Code's own prompts appear, that is your Claude Code mode, not claude-manager.
+With protection on, an agent changing the protection itself asks you too: `protect <mode>`, `policy set`, `uninstall`, what managers may grant (`app change policy.delegation`), a worker's `grant`, the state files under `~/.claude-manager` that hold the mode, cells, grants and orders, and the dashboard's policy API. Every other claude-manager command is free. If plan mode or Claude Code's own prompts appear, that is your Claude Code mode, not claude-manager.
 
 It is a seat belt, not a sandbox: it reads what a command says in one pass and prefers missing an exotic spelling over a false alarm.
 
@@ -27,7 +29,7 @@ It is a seat belt, not a sandbox: it reads what a command says in one pass and p
 - **Recursive delete:** `rm` with `-r`, `-R` or `--recursive`.
 - **Secret files:** `.env` files (not `.env.example`, `.sample`, `.template`, `.dist`), private keys, credential files. Read, Edit and Write count, and so do a command's file operands (`cat .env`, `echo A=1 >> .env`).
 
-Text is never an action: heredocs, `echo`, `grep` patterns, commit messages and file names that only look sensitive. Not seen: variables, aliases, functions, scripts on disk, and deletes other than `rm`.
+Text is never an action: heredocs, `echo`, `grep` patterns, commit messages and file names that only look sensitive. Not seen: variables, aliases, functions, scripts on disk, and deletes other than `rm`. A path is read as it is written, so a symlink in your dotfiles with another name than the secret or state file it points to isn't seen either. Install follows a symlinked `settings.json` and keeps the link.
 
 ## Cells
 
@@ -46,7 +48,7 @@ Agents are `main` (your session), your roles, and `unknown` (every other agent).
 
 These only matter in `ask` and `manager`; in `off` nothing is installed for them.
 
-- **Grant.** A manager runs `claude-manager grant <agent> <cap> --reason "..." --risk low|medium|high --reversible yes|no` (`grant_worker` in a host manager). It covers that session's workers for a limited time. The delegation says which capabilities it may grant: everything except `control` by default. One left out asks you.
+- **Grant.** A manager runs `claude-manager grant coder push --reason "the brief asks for the push" --risk medium --reversible no` (`grant_worker` in a host manager). It covers that session's workers for a limited time. The delegation says which capabilities it may grant: everything except `control` by default. One left out asks you.
 - **Order.** When you type an explicit command such as "push to origin", push is lifted for that session and the workers it sends, until the session ends or you revoke it.
 - **Allow for 24 hours** on a policy request lifts one cell for a day.
 

@@ -22,8 +22,8 @@ Without a split, every task in a Claude Code session runs on the same expensive 
 - **Tiered role swarm.** Each role has a tier: think (opus), work (sonnet) or basic (haiku).
 - **One-command model changes.** `tier set` changes the model ID behind a tier and re-applies every install.
 - **Safe install and uninstall.** `install --dry-run` previews changes. Files that claude-manager did not create are not overwritten without `--force`, and forced overwrites are backed up. `uninstall` reverts exactly what `install` wrote.
-- **Protection, off by default.** claude-manager never denies, asks or prompts: your Claude Code mode decides. It only records push/release, recursive folder delete and secret files. `claude-manager protect ask` makes those three ask you first, `protect manager` sends a worker to its manager instead. A seat belt, not a sandbox. `uninstall` restores `settings.json` byte for byte when it is unchanged since install.
-- **Chain of command.** Worker, manager, owner. Managers grant permissions within a delegated scope, with a reason and a risk check, and every decision goes to a log. An order you type in chat lasts until that session ends and covers its workers. Sleep mode (managers only by default) and service mode (`service install`) keep things running while you are away.
+- **Protection, off by default.** claude-manager never denies, asks or prompts: your Claude Code mode decides. It only records push/release, recursive folder delete and secret files, and shows them under "What happened". `claude-manager protect ask` makes those three ask you first, `protect manager` sends a worker to its manager instead. A seat belt, not a sandbox. `uninstall` restores `settings.json` byte for byte when it is unchanged since install.
+- **Your main session is the manager.** It starts workers, checks them and reports to you, and it can read and change everything in the app for you ([control.md](docs/control.md)); each change is recorded. Sleep mode (managers only by default) and service mode (`service install`) keep things running while you are away.
 - **Stalled-worker detection.** Hooks record a heartbeat per worker, and `workers status`, `mcp__cm__status` and dashboard badges show who is stalled. Managers get context nudges at 60, 75 and 90%, and a self-work meter flags a manager that does the work itself.
 - **Global memory.** Notes that apply to every project, kept next to each project's brain. Start-of-session notes fit a context budget, and your global notes stay owner-only. Manage them with `claude-manager brain` or the dashboard.
 - **Local analytics.** `sync` imports Claude Code transcripts into a local SQLite database. `stats` prints tokens and estimated cost by model, role, project or day.
@@ -54,7 +54,7 @@ The manager can also pick a cheaper or stronger model for a single task through 
 ## Requirements
 
 - **OS:** macOS and Linux, on x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update.
-- **Claude Code:** the `claude` CLI on your `PATH`. No minimum version is enforced for analytics, roles and policy. `doctor` only checks that `claude --version` runs.
+- **Claude Code:** the `claude` CLI on your `PATH`. No minimum version is enforced for analytics, roles and protection. `doctor` only checks that `claude --version` runs.
 - Managers and the `cm-smart` mod need Claude Code 2.1.332 or newer (the version they were tested with); `claude-manager doctor` warns on older versions.
 - **Install script:** `curl`, and either `sha256sum` or `shasum` for checksum verification.
 - **Dashboard:** a modern web browser.
@@ -98,9 +98,9 @@ claude-manager doctor    # checks the claude CLI, installs and settings.json
 
 1. Install the binary (see [Install](#install)) and run `claude-manager -v`.
 2. Run `claude-manager doctor`. Fix any `FAIL` line before you continue.
-3. Preview, then install the roles: `claude-manager install --dry-run`, then `claude-manager install`.
-4. Start a swarm session: `claude --agent manager`.
-5. Open the dashboard: `claude-manager dashboard`, then go to http://127.0.0.1:5757. It syncs on start and picks up new transcript data while it runs.
+3. Run `claude-manager install` (preview it with `--dry-run`).
+4. Open Claude and just work; your main session is the manager.
+5. Optional, open the dashboard: `claude-manager dashboard`, then go to http://127.0.0.1:5757. It syncs on start and picks up new transcript data while it runs.
 
 ## Commands at a glance
 
@@ -112,14 +112,15 @@ claude-manager doctor    # checks the claude CLI, installs and settings.json
 | Permissions | `protect`, `policy`, `orders`, `sleep`, `decisions`, `grant` |
 | Managers | `run`, `attach`, `workers`, `workers status`, `brain`, `host`, `budget`, `devices` |
 | Analytics | `dashboard`, `service`, `stats`, `sync`, `sessions`, `projects` |
-| Maintenance | `doctor`, `update` |
+| Control the app | `app`, `config`, `usage`, `open`, `agents`, `managers`, `claude`, `machine`, `privacy` |
+| Maintenance | `guide`, `doctor`, `update` |
 
 ## Dashboard gallery
 
 | | |
 |---|---|
 | ![Managers page with a Needs attention summary and a status per manager](README_ASSETS/managers.png) | ![Manager detail with chat and Workers, Rules, Decisions and Brain tabs](README_ASSETS/manager-detail.png) |
-| ![Permission policy page with the per-role matrix](README_ASSETS/policy.png) | ![Brain page with Global and This project tabs and a context budget](README_ASSETS/brain.png) |
+| ![Agents page with the tier hierarchy and agent list](README_ASSETS/agents.png) | ![Brain page with Global and This project tabs and a context budget](README_ASSETS/brain.png) |
 | ![Command palette opened with the keyboard shortcut](README_ASSETS/palette.png) | ![Mobile navigation drawer on a phone-sized screen](README_ASSETS/mobile-drawer.png) |
 
 More views are in [docs/dashboard.md](docs/dashboard.md#screenshots). The screenshots use generated demo data.
@@ -142,6 +143,7 @@ More views are in [docs/dashboard.md](docs/dashboard.md#screenshots). The screen
 - [Install, upgrade and uninstall](docs/install.md)
 - [CLI reference](docs/cli.md)
 - [Protection](docs/policy.md)
+- [Controlling the app from the command line](docs/control.md)
 - [Managers](docs/managers.md)
 - [Dashboard](docs/dashboard.md)
 - [Service mode](docs/service.md)

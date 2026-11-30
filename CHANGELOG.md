@@ -4,33 +4,45 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.0.0] - 2026-11-30
 
-### Added
+3.0 gets out of your way: install it, open Claude and work. Nothing is asked or blocked unless you turn it on.
 
-- A new built-in role, `releaser`. Your managers send it release work on your release order: gates, commit, merge, tag, push, CI and asset checks. It has no edit permission, and Push stays Ask until your order covers it.
-- Agent pages show access outside the project (Off, or On with its paths), separate from whether the agent is enabled. You can turn it off with Undo, or on after a confirm.
-
-### Changed
+### Breaking / Changed
 
 - **claude-manager no longer asks, denies or prompts by default**, for any agent, in any permission mode. Your Claude Code mode decides. It only records push/release, recursive folder delete and secret files. `claude-manager protect ask` makes those three ask you first; `protect manager` sends a worker to its manager with the command that grants it.
 - `install` and `update` move you to protection off, keep the cells you set by hand, end a sleep in progress and drop what 2.x wrote to `settings.json`.
-- A permission prompt Claude Code shows for a worker reaches you instead of being denied to its manager, and a session the host owns is no longer blocked when you resume it in a terminal.
-- **Upgrade: run `claude-manager install` once.** It writes `~/.claude/agents/releaser.md` and the matrix gains a `releaser` row. Your own `releaser.md` is kept, the preset is skipped, and `doctor` lists it.
+- **Policy is now Protection**: one card with Off, Ask me and Let the manager decide, applied at once with Undo. Below it, What happened lists what was recorded, with a count in the sidebar. The cells you set by hand, sleep mode and grants are under Advanced. `#/policy` still works; `#/policy/audit` opens the same page.
+- Your main session is the manager, with nothing to set up. `install` prints at most six lines and asks nothing.
+- A manager may change everything in the app, including the settings that open the dashboard to others or run a program. Each change is recorded under What happened. Only secret values, pairing a phone and your approval cards stay yours.
+- A permission prompt Claude Code shows for a worker reaches you instead of being denied to its manager. A host session you also open in a terminal is no longer blocked, only recorded.
+- The notes at 60, 75 and 90% of the context window also reach the main session with protection off.
+- `GET /api/policy` returns only `protect`, `config`, `rows`, `can_apply`, `sleep`, `orders` and `etag`. `PUT /api/policy` takes `protect`, `overrides` and `testCommands`, without a preview or `confirm`.
+- **Upgrade: run `claude-manager update` (or `install`) once.**
+
+### Added
+
+- Control everything without the dashboard: `app`, `config`, `usage`, `open`, `agents`, `managers`, `claude`, `machine` and `privacy`, with `--json` and `--dry-run`. Managers the host starts have the same as tools (`app_read`, `app_change`, `usage`, `open_link`). See docs/control.md.
+- `claude-manager guide` says who you are, what you can do and the exact command for it. `install` writes it as a Claude Code skill, and a mistyped command answers with one that works.
+- `claude-manager open protection` and `open manager <id> --tab rules` go straight to the Protection page or a manager's tab.
+- A new built-in role, `releaser`. Your managers send it release work on your release order: gates, commit, merge, tag, push, CI and asset checks. Your own `releaser.md` is kept, and the preset is skipped.
 
 ### Fixed
 
+- **2.x blocked ordinary work on first use**: searches, commit messages, heredocs and other text that only mentioned a push or a secret, reads outside the project, and built-in agents. The checks that did that are gone.
+- **Security: a worker's text could count as your order.** The note the host sends a manager about a stalled worker repeated names an agent had chosen (worker type, tool), and an order such as a push, or its revoke, could be read out of them. Text the app delivers is never read as your order now, and the note shows known names only. Affected: 2.1.0 to 2.3.1, managers the host runs.
+- A brain key, which starts with a dash, is accepted as a value on the command line.
 - The Claude page checks the file it actually opened, so a link swapped during a read or save can't expose a file outside the project. Windows still checks by path.
 - A file saved by an editor mid-read says "try again", and an unreadable file says so.
 - Cleanup skips an entry that was replaced or moved after the preview, and rechecks running sessions before each move.
 - Undo and open permission dialogs no longer overwrite a newer change.
-- Privacy mode withholds outside-access globs and file paths on the Agents and Policy pages.
+- Privacy mode withholds file paths on the Agents and Protection pages.
 - A preset no longer inherits permissions from a removed custom role of the same name.
 - On phones, text buttons and switches are at least 44 px tall (table headers, checkboxes and links in tables are not yet).
 
 ### Removed
 
-- **Breaking:** the strict, balanced and autonomous presets, `policy apply|enable|disable|set-flag|set-paths`, the hand-back guard, "Rules vs matrix", policy suggestions, paths outside the project (`extraPaths`) and the sleep night cells. The policy API takes `protect` instead of `preset` and the flags.
+- The strict, balanced and autonomous presets, the per-agent matrix, the set-up wizard, the preview, and every "set up", "not enforced" and "repair" banner or warning. `policy apply|enable|disable|set-flag|set-paths`, the hand-back guard, "Rules vs matrix", policy suggestions, paths outside the project (`extraPaths`) and the sleep night cells. `POST /api/policy/preview` and `DELETE /api/policy`.
 
 ## [2.3.1] - 2026-11-30
 
