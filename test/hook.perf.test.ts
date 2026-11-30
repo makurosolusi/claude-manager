@@ -195,6 +195,8 @@ test(`hook session-start, manager with a full global brain, p95 <= ${P95_LIMIT_M
   }));
   mkdirSync(join(e.app, "brain"), { recursive: true });
   writeFileSync(join(e.app, "brain", "_global.json"), JSON.stringify({ version: 1, seq: 200, items, candidates: [] }));
+  mkdirSync(join(e.app, "host"), { recursive: true }); // the installed hook believes only a session the host owns
+  writeFileSync(join(e.app, "host", "owned.json"), JSON.stringify({ "11111111-2222-4333-8444-555555555555": process.pid }));
   const procEnv = { ...e.env, CLAUDE_MANAGER_HOST_SESSION: "11111111-2222-4333-8444-555555555555" };
   const stdin = JSON.stringify({ hook_event_name: "SessionStart", session_id: "m", source: "startup", cwd: e.project });
   const run = async () => {

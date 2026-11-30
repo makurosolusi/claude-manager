@@ -87,10 +87,13 @@ function kernelDotDot(abs: string, fs: PolicyFs): string | null {
   return acc;
 }
 
+/** The kernel's own limit on one path. */
+const PATH_MAX = process.platform === "darwin" ? 1024 : 4096;
+
 /** Symlink-free absolute path, walking up to the nearest existing ancestor; null for a dangling link or no existing ancestor. */
 export function canonical(path: string, fs: PolicyFs): string | null {
   const abs = DOTDOT_RE.test(path) ? kernelDotDot(path, fs) : path;
-  if (abs === null) return null;
+  if (abs === null || Buffer.byteLength(abs) >= PATH_MAX) return null; // its links can't be followed here, only from its cwd
   const tail: string[] = [];
   for (let p = abs; ; p = dirname(p)) {
     const real = fs.realpath(p);
@@ -121,19 +124,23 @@ export function isControlPath(p: string): boolean {
 
 /** ENOENT-like errors mean "not there"; anything else is rethrown with the operation and path. */
 const ABSENT = new Set(["ENOENT", "ENOTDIR", "ELOOP", "EISDIR"]);
-function orNull<T>(op: string, path: string, fn: () => T): T | null {
+function orNull<T>(op: string, path: string, fn: () => T, tooLong = false): T | null {
   try {
     return fn();
   } catch (err) {
-    if (ABSENT.has((err as NodeJS.ErrnoException).code ?? "")) return null;
+    const code = (err as NodeJS.ErrnoException).code ?? "";
+    if (ABSENT.has(code) || (tooLong && code === "ENAMETOOLONG")) return null;
     throw new Error(`policy ${op} ${path}: ${(err as Error).message}`, { cause: err });
   }
 }
 
-/** Real `PolicyFs` for the hook (sync: one small call per check). */
+/**
+ * Real `PolicyFs` for the hook (sync: one small call per check). A name too long to exist is "not there" for the path
+ * checks; `info` and `listDir`, which must prove a directory empty, still throw.
+ */
 export const nodePolicyFs: PolicyFs = {
-  realpath: (p) => orNull("realpath", p, () => realpathSync.native(p)),
-  lexists: (p) => orNull("lstat", p, () => lstatSync(p)) !== null,
+  realpath: (p) => orNull("realpath", p, () => realpathSync.native(p), true),
+  lexists: (p) => orNull("lstat", p, () => lstatSync(p), true) !== null,
   readText: (p) => orNull("read", p, () => readFileSync(p, "utf8")),
   listDir: (p) => orNull("readdir", p, () => readdirSync(p)),
   info: (p) => orNull("lstat", p, () => {

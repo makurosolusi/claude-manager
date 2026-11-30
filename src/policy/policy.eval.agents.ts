@@ -1,4 +1,4 @@
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type { PolicyFs } from "./policy.types.ts";
 
 // Whether any agent file outside the user's own could define a row's agent, so that `agent_type` isn't proof of who runs.
@@ -27,16 +27,29 @@ function hasAgents(root: string, fs: PolicyFs): boolean {
   return fs.listDir(dir)?.length !== 0;
 }
 
-/** The main checkout of a linked worktree (its `.git` is a file), null when `dir` is not one; undefined when it can't be told. */
+/** The content of a small regular file without its final newline; undefined for anything else. */
+function smallFile(path: string, fs: PolicyFs): string | undefined {
+  const info = fs.info(path);
+  if (info?.kind !== "file" || info.size > MAX_GIT_FILE_BYTES) return undefined;
+  return fs.readText(path)?.replace(/\r?\n$/, "");
+}
+
+/**
+ * The main checkout of a linked worktree, null when `dir` (canonical) has no `.git` file; undefined when the file isn't
+ * proven to be a worktree git made: an absolute, canonical `<main>/.git/worktrees/<name>` whose `commondir` is that `.git`
+ * and whose `gitdir` names this file back. A submodule, a relative gitdir or a hand-written file is not proof.
+ */
 function mainCheckout(dir: string, fs: PolicyFs): string | null | undefined {
-  const info = fs.info(join(dir, ".git"));
+  const file = join(dir, ".git");
+  const info = fs.info(file);
   if (info === null || info.kind === "dir") return null;
-  if (info.kind !== "file" || info.size > MAX_GIT_FILE_BYTES) return undefined;
-  const gitdir = /^gitdir: (.+)$/m.exec(fs.readText(join(dir, ".git")) ?? "")?.[1]?.trim();
-  if (!gitdir) return undefined;
-  const common = /^(.*)\/worktrees\/[^/]+\/?$/.exec(resolve(dir, gitdir))?.[1];
-  if (common === undefined) return null; // a submodule, which shares no agents
-  return basename(common) === ".git" ? dirname(common) : undefined; // a worktree of a bare repository or a submodule
+  const gitdir = /^gitdir: (\/[^\r\n]+)$/.exec(smallFile(file, fs) ?? "")?.[1];
+  if (!gitdir || fs.realpath(gitdir) !== gitdir) return undefined; // a symlink, `..` or a trailing slash, or missing
+  const common = dirname(dirname(gitdir));
+  if (basename(dirname(gitdir)) !== "worktrees" || basename(common) !== ".git") return undefined; // bare, or a submodule's
+  const declared = smallFile(join(gitdir, "commondir"), fs);
+  if (declared !== "../.." && declared !== common) return undefined;
+  return smallFile(join(gitdir, "gitdir"), fs) === file ? dirname(common) : undefined;
 }
 
 /**

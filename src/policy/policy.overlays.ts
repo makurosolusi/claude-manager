@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir } from "../app.paths.ts";
+import { ensureHostDir } from "../host/host.paths.ts";
 import type { Capability, PolicyFs } from "./policy.types.ts";
 
 // Overlays (v2.0.0): time-boxed Allow cells on top of the matrix, in one file the hook reads. Sources: the owner's
@@ -100,6 +101,7 @@ export function writeOverlays(overlays: Overlay[], now: Date): Overlay[] {
  * write the file. The lock module loads on first use: the hook only reads overlays.
  */
 export async function updateOverlays(fs: PolicyFs, fn: (list: Overlay[]) => Overlay[], now: Date): Promise<Overlay[]> {
+  ensureHostDir(); // before the lock, which would create the dir with the default mode
   const { withFileLock } = await import("../storage/file.lock.ts");
   return withFileLock(`${overlaysPath()}.lock`, async () => {
     const before = readOverlays(fs);

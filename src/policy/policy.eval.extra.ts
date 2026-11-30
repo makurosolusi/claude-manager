@@ -90,7 +90,7 @@ export function inExtraPaths(target: string | null, entries: ExtraPath[] | undef
 export function ownAgent(row: string, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs): boolean {
   const home = absDir(env.HOME);
   const project = [absDir(snap.projectDir), absDir(env.CLAUDE_PROJECT_DIR)].filter((d) => d !== undefined);
-  if (!home || !project.length) return false;
+  if (!home || !project.length || env.CLAUDE_MANAGER_CONFIG_UNTRUSTED) return false;
   const userDir = configDir(env, home); // user scope follows CLAUDE_CONFIG_DIR
   try {
     if (fs.info(join(userDir, "agents", `${row}.md`))?.kind !== "file") return false;

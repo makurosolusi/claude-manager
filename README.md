@@ -13,7 +13,7 @@ Smart model roles and local usage analytics for Claude Code.
 Without a split, every task in a Claude Code session runs on the same expensive model. A manager/worker swarm needs the split: planning on a strong model, routine edits on a cheaper one. Building it by hand leaves four gaps:
 
 - **One model for every task.** Planning, coding and lookups all run on the same expensive model. claude-manager maps roles to three tiers: think (opus), work (sonnet) and basic (haiku).
-- **No role split.** Without roles, a swarm means writing agent files by hand. claude-manager installs six preset roles as Claude Code subagents, and `roles add` creates your own.
+- **No role split.** Without roles, a swarm means writing agent files by hand. claude-manager installs seven preset roles as Claude Code subagents, and `roles add` creates your own.
 - **No visibility into usage or cost.** You cannot see tokens or estimated cost per model, role or project. `stats` and the local dashboard show both.
 - **Model renames touch many files.** A new model ID means editing every role file. `tier set` changes one setting, and the role files stay the same.
 
@@ -46,6 +46,7 @@ Role (manager, coder, ...) -> Tier (think/work/basic) -> Alias (opus/sonnet/haik
 | coder | work | Everything except Agent and mcp__cm |
 | reviewer | work | Read, Grep, Glob, Bash |
 | writer | basic | Read, Grep, Glob, Edit, Write |
+| steward | work | Read, Grep, Glob, Edit, Write, Bash (Claude config: CLAUDE.md files and memory) |
 
 The manager can also pick a cheaper or stronger model for a single task through the Agent tool's `model` parameter.
 

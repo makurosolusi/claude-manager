@@ -21,7 +21,7 @@ export interface PolicyConfig {
   workersAskManager?: boolean;
   /** A main session started as a known role (`claude --agent manager`) reads that role's row (v2.0.0 owner switch); absent = true. */
   mainUsesAgentRow?: boolean;
-  /** The Stop hook pushes back once when a manager asks the owner for a cap the matrix allows (v2.2.0 owner switch); absent = true. */
+  /** The Stop hook pushes back once when a manager asks the owner for a cap the matrix allows (v2.3.0 owner switch); absent = true. */
   handbackGuard?: boolean;
   /** Worker `ask` outcomes become `deny` with "report to the manager" (v0.4.1); absent = false. */
   escalate?: boolean;
@@ -203,7 +203,12 @@ export interface PolicyEnv {
   CLAUDE_CODE_TMPDIR?: string;
   /** Set by the host on its manager child to that child's session id; gates the main row's `mcp__cm__*` tools. */
   CLAUDE_MANAGER_HOST_SESSION?: string;
+  /** Set by the installed hook for a config dir `install` never recorded (policy.hook.env.ts): `extraPaths` are off. */
+  CLAUDE_MANAGER_CONFIG_UNTRUSTED?: string;
 }
+
+/** Told when the overlays or orders file can't be read; it then lifts nothing. */
+export type OnUnreadable = (what: "overlays" | "orders", err: unknown) => void;
 
 /** Outcome of `decide`; `rule` is a fixed audit id (§2.7), `reason` never echoes the input. */
 export interface PolicyResult {

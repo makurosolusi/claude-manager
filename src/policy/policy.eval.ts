@@ -16,7 +16,7 @@ import { isDecision, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.prese
 import { agentBound, canonicalConfigDir, inExtraPaths, ownAgent } from "./policy.eval.extra.ts";
 /** Re-exported: callers parse the snapshot from here. */
 export { parseSnapshot } from "./policy.eval.snapshot.ts";
-import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
+import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 
 // Hook fast path (§3), v2.0.0 "simple policy": the matrix is the truth. A call touches a set of caps; each reads its
 // cell, then bypass (ask → allow), an owner order or an overlay lifts it to allow (never a deny); the strictest wins.
@@ -142,7 +142,7 @@ function tooLargeResult(input: HookInput, row: string): PolicyResult | null {
  * `default` outside the project, or in bypass for anything but an in-scope read.
  * `reason` never echoes input.
  */
-export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): PolicyResult {
+export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date(), onUnreadable?: OnUnreadable): PolicyResult {
   const { ctx } = sleepView(input, snap, fs, env, now);
   const cwd = absDir(input.cwd);
   const row = selectRow(input, snap, fs, env, cwd);
@@ -160,10 +160,19 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   // children too), logged as `order-worker:<cap>`. An owner "Allow 24 h" overlay lifts a worker on its own row only.
   // A manager grant (in delegation scope) lifts only workers: a manager never grants itself.
   const liftsThis = (o: Overlay) => (managerOf(o) !== null ? !main : o.by === OWNER_BY || main);
+  // A file that can't be read lifts nothing; it must not deny every call either (the agent could never report it).
+  const readable = <T>(what: "overlays" | "orders", read: () => T[]): T[] => {
+    try {
+      return read();
+    } catch (err) {
+      onUnreadable?.(what, err);
+      return [];
+    }
+  };
   const lift = (cap: Capability, cell: Decision): [Decision, string] | null => {
     if (main && cell === "ask" && bypass) return ["allow", "bypass"];
-    if ((orders ??= orderedCaps(fs, input.session_id, now)).includes(cap)) return ["allow", main ? "owner-order" : `${ORDER_WORKER_PREFIX}${cap}`];
-    overlays ??= overlaysFor(activeOverlays(fs, input.session_id, now, snap.delegate), ctx.asleep);
+    if ((orders ??= readable("orders", () => orderedCaps(fs, input.session_id, now))).includes(cap)) return ["allow", main ? "owner-order" : `${ORDER_WORKER_PREFIX}${cap}`];
+    overlays ??= overlaysFor(readable("overlays", () => activeOverlays(fs, input.session_id, now, snap.delegate)), ctx.asleep);
     const o = overlays.find((x) => x.row === row && x.cap === cap && liftsThis(x));
     return o ? ["allow", `overlay:${o.id}`] : null;
   };
@@ -202,7 +211,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
  */
 function inScope(cap: Capability, t: Pick<Touch, "paths" | "resolved">, input: HookInput, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs, row: string): boolean {
   if (t.paths.length && insideScratch(t.resolved, scratchRoot(input, env, fs))) return true;
-  const extra = extraMatcher(snap, env, fs, row);
+  // Only for a worker: a project's `"agent": "steward"` setting starts the main session as that row.
+  const extra = isMainSession(input) ? () => false : extraMatcher(snap, env, fs, row);
   const root = scopeRoot(snap, env, cwd, fs);
   // Every target (a shell `cp`/`diff` names two); Grep/Glob with no path: cwd.
   const targets = t.paths.length ? t.resolved : [cap === "read" && cwd ? canonical(cwd, fs) : null];
@@ -227,11 +237,11 @@ const PROMPT_TOOLS = ["Read", "Edit", "Write", "NotebookEdit"];
  * target in that row's `extraPaths` or the session scratchpad. Never in
  * plan mode or an unknown mode, with the sandbox disabled, or when the call touches any other cap.
  */
-export function promptRule(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): string | null {
+export function promptRule(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date(), onUnreadable?: OnUnreadable): string | null {
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
   if (isMainSession(input) || !PROMPT_TOOLS.includes(String(input.tool_name)) || ti.dangerouslyDisableSandbox) return null;
   if (typeof input.permission_mode !== "string" || !input.permission_mode || input.permission_mode === "plan") return null;
-  const { decision, row, rule } = decide(input, snap, fs, env, now);
+  const { decision, row, rule } = decide(input, snap, fs, env, now, onUnreadable);
   if (decision !== "allow" || row === UNKNOWN_ROW || !rule.startsWith(`role:${row}.`)) return null;
   const t = touches(input, snap, row, fs, env, absDir(input.cwd));
   if (t.caps.length !== 1 || !t.paths.length || !ownAgent(row, snap, env, absDir(input.cwd), fs)) return null;

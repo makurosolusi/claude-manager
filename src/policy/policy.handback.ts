@@ -1,6 +1,6 @@
 import type { Capability, Decision } from "./policy.types.ts";
 
-// Hand-back detector (v2.2.0): a manager that ends its turn asking the owner for something the matrix already allows.
+// Hand-back detector (v2.3.0): a manager that ends its turn asking the owner for something the matrix already allows.
 // Pure and light: the Stop hook loads it on every turn end.
 
 /** Phrases that hand a decision or an action back to the owner, English and Indonesian. */

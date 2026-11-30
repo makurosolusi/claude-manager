@@ -42,8 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - More ways of running the CLI from source need the settings permission: the common JavaScript runners, a directory change, a `package.json` script, a glob, a variable or stdin. Scripts that start the CLI themselves are not seen.
 - Writing a session-identity variable beside a CLI call needs the settings permission.
 
+- An overlays or orders file that can't be read no longer fails the check: it lifts nothing, and the hook notes it in stderr and the audit. A file name too long to exist no longer fails it either.
+- The host folder is created with mode 700 on a fresh install, and an existing 755 one is repaired the next time an overlay is written.
+
 ### Security
 
+- A cloned repository's `.claude/settings.json` could set `CLAUDE_MANAGER_HOME` and make the installed hooks read a policy from the repository. The hooks now use the directory their own binary is in, the home folder recorded at install, and only a host session the host owns. If you set `CLAUDE_MANAGER_HOME`, run `claude-manager install` or `update` with it set. `extraPaths` are off under a `CLAUDE_CONFIG_DIR` that no `install` or `update` ran with.
+- `extraPaths` never apply to the main session, so a project's `"agent": "steward"` setting gains nothing. A `.git` file turns them off unless it is a worktree git made, so submodules now do.
 - A padded command can no longer make the policy hook fail or overrun its timeout, which let the call run unchecked. Every check has a work limit, and running out counts against the command.
 - A row's `extraPaths` apply only while its agent is the one you installed (`~/.claude/agents/<row>.md`). Anything at all in `.claude/agents` of the project, the working directory, a folder above them, a worktree's main checkout or the managed folder turns them off, and the call runs on the `unknown` row. Worker permission prompts are then denied for every row. The steward therefore doesn't work in projects that have their own agents, including a project-scope claude-manager install. The steward's default paths no longer include agents, commands or skills, because those run code; add them yourself if you want them. A stored copy of the old default is migrated. Repeated `.bak-` suffixes, `.claude.json*` / `.credentials.json*` backups, `~/.claude/backups`, `.git` directories, other projects' `.claude` dirs, the agent files claude-manager installs and common credential files (`.npmrc`, `.netrc`, `.pypirc`, `~/.config/gh`, `~/.kube`, `~/.docker/config.json`, `~/.aws`, `~/.ssh`, `~/.gnupg`) can no longer be reached through `extraPaths`. Globs that match everything (`~/**`, `/**`, `**`) are refused.
 

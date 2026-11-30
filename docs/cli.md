@@ -77,6 +77,7 @@ An order is recorded when you type an explicit command such as "push to origin" 
 claude-manager policy set-flag workers-ask-manager on|off   # a worker's Ask goes to its manager (default on) or to you
 claude-manager policy set-flag main-uses-agent-row on|off   # `claude --agent manager` reads the manager row (default on)
 claude-manager policy set-flag handback-guard on|off        # a manager asking for an Allow cap is told once to do it (default on)
+claude-manager policy set-paths <row> <globs|none|default>  # paths outside the project a row's workers may read and edit
 claude-manager sleep on --until 07:00 --yes                 # managers the host starts
 claude-manager sleep on --all --yes                         # every Claude Code session on this machine
 claude-manager sleep status | report [--last] | off
@@ -128,6 +129,7 @@ claude-manager brain move <id> [--section <s>]     # between global and this pro
 claude-manager doctor                 # health checks; exits 1 if any check fails
 claude-manager update --check         # is a newer release available?
 claude-manager update                 # download, verify SHA256, replace the binary
+claude-manager update --yes           # when this build is newer than the installed one, run its install
 claude-manager help stats             # show the options for one command
 ```
 

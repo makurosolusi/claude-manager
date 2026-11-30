@@ -119,18 +119,66 @@ describe("extraPaths are off beside any agent but the user's own", () => {
     expect(rows({ cwd: inside }, { CLAUDE_PROJECT_DIR: inside })[0]).toBe("steward");
   });
 
-  test("a linked worktree: the main checkout counts; a submodule's .git file is fine; one that can't be told is off", () => {
-    const git = (text: string) => write(join(ctx.project, ".git"), text);
-    git(`gitdir: ${ctx.outside}/.git/worktrees/w\n`);
+  /** Makes ctx.project a worktree of ctx.outside, with git's own files; `over` replaces one of them. */
+  function worktree(over: { git?: string; commondir?: string; gitdir?: string } = {}) {
+    const dir = join(ctx.outside, ".git", "worktrees", "w");
+    write(join(dir, "commondir"), over.commondir ?? "../..\n");
+    write(join(dir, "gitdir"), over.gitdir ?? `${join(ctx.project, ".git")}\n`);
+    write(join(ctx.project, ".git"), over.git ?? `gitdir: ${dir}\n`);
+    return dir;
+  }
+
+  test("a real worktree: on, and the main checkout counts", () => {
+    worktree();
     expect(rows()).toEqual(ON);
     write(agents(ctx.outside, "x.md"));
     expect(rows()).toEqual(OFF);
-    git("gitdir: ../.git/modules/m\n");
+  });
+
+  test("a worktree made by git itself is recognised", () => {
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: ctx.outside }).exitCode; // test-only identity
+    expect([git("init", "-q"), git("commit", "-q", "--allow-empty", "-m", "x"), git("worktree", "add", "-q", join(ctx.root, "wt"))]).toEqual([0, 0, 0]);
+    const at = [{ cwd: join(ctx.root, "wt") }, { CLAUDE_PROJECT_DIR: join(ctx.root, "wt") }] as const;
+    expect(rows(...at)).toEqual(ON);
+    write(agents(ctx.outside, "x.md"));
+    expect(rows(...at)).toEqual(OFF);
+  });
+
+  test("any .git file that isn't a proven worktree: off", () => {
+    worktree();
     expect(rows()).toEqual(ON);
-    for (const text of ["what", "", "gitdir: /x/bare.git/worktrees/w\n", "gitdir: /x/.git/modules/m/worktrees/w\n", `gitdir: /x\n${"#".repeat(9000)}`]) {
-      git(text);
-      expect([text.slice(0, 40), ...rows()]).toEqual([text.slice(0, 40), ...OFF]);
+    const dir = join(ctx.outside, ".git", "worktrees", "w");
+    symlinkSync(ctx.outside, join(ctx.root, "link"));
+    for (const git of [
+      "what", "", "gitdir: ../.git/modules/m\n", "gitdir: ../outside/.git/worktrees/w\n", "gitdir: /x/bare.git/worktrees/w\n", `gitdir: ${dir}/\n`,
+      `gitdir: ${dir}/../w\n`, `gitdir: ${ctx.root}/link/.git/worktrees/w\n`, `gitdir: ${dir}\ngitdir: ${dir}\n`, `x\ngitdir: ${dir}\n`, `gitdir: ${dir}\n${"#".repeat(9000)}`,
+    ]) {
+      worktree({ git });
+      expect([git.slice(0, 60), ...rows()]).toEqual([git.slice(0, 60), ...OFF]);
     }
+    for (const over of [{ commondir: "/tmp/foreign/.git\n" }, { commondir: "../../../x/.git\n" }, { gitdir: "/elsewhere/.git\n" }, { gitdir: "" }]) {
+      worktree(over);
+      expect([over, ...rows()]).toEqual([over, ...OFF]);
+    }
+    worktree();
+    rmSync(join(dir, "commondir"));
+    expect(rows()).toEqual(OFF);
+    worktree();
+    rmSync(join(ctx.project, ".git"));
+    symlinkSync(join(ctx.outside, ".git"), join(ctx.project, ".git"));
+    expect(rows()).toEqual(OFF);
+  });
+
+  test("extraPaths never apply to the main session, whatever agent it was started as", () => {
+    const main = { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project };
+    for (const extra of [{}, { mainUsesAgentRow: false }]) {
+      const r = decide({ agent_type: "steward", session_id: "s", cwd: ctx.project, tool_name: "Write", tool_input: { file_path: join(ctx.home, ".claude", "CLAUDE.md") } }, { ...snap(), ...extra }, nodePolicyFs, main);
+      expect(r.decision).toBe("default");
+    }
+  });
+
+  test("a config dir the install never recorded: off", () => {
+    expect(rows({}, { CLAUDE_MANAGER_CONFIG_UNTRUSTED: "1" })).toEqual(OFF);
   });
 
   test("a managed agents dir", () => {

@@ -1,8 +1,9 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
-import { appDir } from "../app.paths.ts";
+import { appDir, claudeDir, home } from "../app.paths.ts";
 import { type DoctorCheck, fixRun } from "../commands/doctor.types.ts";
+import type { InstallPaths } from "../policy/policy.hook.env.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 
@@ -14,7 +15,8 @@ import { isCompiledBinary } from "../update/update.service.ts";
 export const liveBinPath = () => join(appDir(), "bin", "claude-manager");
 const liveInfoPath = () => join(appDir(), "bin", "live.json");
 
-export interface LiveInfo { version: string; sha256: string; from: string; at: string }
+/** The paths are what hooks trust instead of their environment (policy.hook.env.ts). */
+export interface LiveInfo extends InstallPaths { version: string; sha256: string; from: string; at: string }
 
 const BIN_DIR_MODE = 0o700;
 const EXEC_MODE = 0o755;
@@ -53,8 +55,9 @@ export async function promoteBinary(src: string): Promise<LiveInfo> {
     chmodSync(tmp, EXEC_MODE);
     const version = await probeVersion(tmp);
     const sha256 = new Bun.CryptoHasher("sha256").update(await Bun.file(tmp).arrayBuffer()).digest("hex");
+    const configDirs = [...new Set([...((await liveInfo())?.configDirs ?? []), resolve(claudeDir())])];
     renameSync(tmp, live);
-    const info: LiveInfo = { version, sha256, from: src, at: new Date().toISOString() };
+    const info: LiveInfo = { version, sha256, from: src, at: new Date().toISOString(), app: resolve(appDir()), home: resolve(home()), configDirs };
     await writeJson(liveInfoPath(), info);
     return info;
   } catch (err) {

@@ -9,7 +9,7 @@ import { clip, type Hit, scanText } from "./policy.conflicts.scan.ts";
 import { MAIN_ROW } from "./policy.presets.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicySnapshot } from "./policy.types.ts";
 
-// CLAUDE.md vs matrix (v2.2.0): rule lines in the owner's CLAUDE.md files that contradict the manager's matrix row.
+// CLAUDE.md vs matrix (v2.3.0): rule lines in the owner's CLAUDE.md files that contradict the manager's matrix row.
 // The line scanner is policy.conflicts.scan.ts.
 
 /** A rule line that disagrees with the matrix. `info`: worth knowing, nothing to fix (browser rules have no cell). */

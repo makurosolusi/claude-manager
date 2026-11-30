@@ -26,7 +26,7 @@ test("promotion copies the binary, records live.json and only then hooks use the
   const dist = standIn("dist", "1.2.3");
   expect(liveExecPath(dist)).toBe(dist);
   const info = await promoteBinary(dist);
-  expect(info).toMatchObject({ version: "1.2.3", from: dist });
+  expect(info).toMatchObject({ version: "1.2.3", from: dist, app: ctx.app, home: ctx.home, configDirs: [ctx.claude] });
   expect(info.sha256).toHaveLength(64);
   expect(await liveInfo()).toEqual(info);
   expect(liveExecPath(dist)).toBe(liveBinPath());
