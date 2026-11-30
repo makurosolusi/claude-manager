@@ -4,7 +4,7 @@ import { StaleConfigError, withConfigLock } from "../config/config.apply.ts";
 import { HttpError } from "../server/filter.params.ts";
 import { MAX_MD_VIEW_BYTES } from "./memory.read.ts";
 import { maskText } from "./secret.mask.ts";
-import { readPinned, type PinHooks } from "./pinned.read.ts";
+import { readPinnedBytes, type PinHooks } from "./pinned.read.ts";
 import { assertWritablePath, backupFile, backupSuffixFor, defaultWriteRoots, etagOf, isWithin, writeTextAtomic } from "./text.file.ts";
 
 // The one writer for the four canonical CLAUDE.md files (PLAN/17 §6). Which paths qualify is the caller's job (memory.read.ts
@@ -36,10 +36,11 @@ export async function writeMemoryFile(path: string, expectedEtag: string, text: 
   }
   return withConfigLock(async () => {
     assertWritablePath(path, roots);
-    const before = await readPinned(path, MAX_MD_VIEW_BYTES, ({ real }) => (roots ?? defaultWriteRoots(path, real)).some((r) => isWithin(r, real)), hooks);
+    const read = await readPinnedBytes(path, MAX_MD_VIEW_BYTES, ({ real }) => (roots ?? defaultWriteRoots(path, real)).some((r) => isWithin(r, real)), hooks);
+    const before = read?.bytes.toString("utf8");
     if (etagOf(before) !== expectedEtag) throw new StaleMemoryError(path);
     if (before !== undefined && maskText(before, { prose: true }).masked) throw new CliError(SECRET_REASON, 1, "conflict");
-    await backupFile(path, backupSuffixFor("md", scope, path), roots);
+    if (read) await backupFile(path, backupSuffixFor("md", scope, path), roots, read);
     await writeTextAtomic(path, text, roots);
     return etagOf(text);
   });

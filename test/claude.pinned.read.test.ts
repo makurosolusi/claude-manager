@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileView, resolveFile } from "../src/claude/file.resolve.ts";
 import { listSkills } from "../src/claude/md.catalog.ts";
-import { listMemory } from "../src/claude/memory.read.ts";
+import { listMemory, readFlag } from "../src/claude/memory.read.ts";
 import { writeMemoryFile } from "../src/claude/memory.write.ts";
-import { readPinned, withPinned, type Judge } from "../src/claude/pinned.read.ts";
+import { fdPathReader, FileUncheckedError, loadFdInfo, readPinned, withPinned, type FdInfo, type Judge } from "../src/claude/pinned.read.ts";
 import { etagOf } from "../src/claude/text.file.ts";
 import { claudeMemoryModule } from "../src/server/claude.memory.api.ts";
 import type { ClaudeProject } from "../src/server/claude.types.ts";
@@ -81,6 +81,67 @@ describe("readPinned", () => {
   });
 });
 
+describe("the kernel's descriptor path", () => {
+  const PATH_OFFSET = 176;
+  const FULL = 1200;
+  const answers = (n: number, path: string, fill = 0): FdInfo => (_fd, buf) => { buf.fill(fill, PATH_OFFSET); buf.write(path, PATH_OFFSET); return n; };
+
+  test("a failed load, a missing symbol, a throwing call, a short buffer or no path refuses the read with a clear 503", async () => {
+    const f = linked();
+    const good = readlinkReal(f.real);
+    const loads: (() => Promise<FdInfo>)[] = [
+      async () => { throw new Error("sandbox denied dlopen"); },
+      () => loadFdInfo(join(f.dir, "missing.dylib")),
+      async () => () => { throw new Error("bad call"); },
+      async () => answers(FULL - 1, good), // a plausible path in a short answer is not decoded
+      async () => answers(0, good),
+      async () => answers(-1, good),
+      async () => answers(FULL, ""),
+      async () => answers(FULL, "relative/a.md"),
+      async () => answers(FULL, "/", 0x61), // no terminator
+    ];
+    if (process.platform === "darwin") loads.push(() => loadFdInfo(undefined, "proc_no_such_symbol")); // the library loads, the symbol doesn't
+    for (const load of loads) {
+      let judged = 0;
+      const err = await readPinned(f.path, MAX, () => ++judged > 0, { fdPath: fdPathReader("darwin", load) }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(FileUncheckedError);
+      expect((err as FileUncheckedError).status).toBe(503);
+      expect((err as Error).message).toMatch(/^a\.md was not read: this system can't confirm which file it is \(.+\); open it in your editor$/);
+      expect(judged).toBe(0); // never judged on a looked-up path
+      expect(readFlag(err)).toBe("unchecked");
+    }
+    await expect(readPinned(f.path, MAX, yes, { fdPath: fdPathReader("freebsd") })).rejects.toBeInstanceOf(FileUncheckedError);
+  });
+
+  test("loads lazily and once, whether the load works or not", async () => {
+    const f = linked();
+    for (const load of [async () => answers(FULL, readlinkReal(f.real)), async () => { throw new Error("no"); }]) {
+      let loads = 0;
+      const fdPath = fdPathReader("darwin", () => (loads++, load()));
+      expect(loads).toBe(0);
+      const results = await Promise.allSettled([1, 2, 3].map(() => readPinned(f.path, MAX, yes, { fdPath })));
+      expect(new Set(results.map((r) => (r.status === "fulfilled" ? r.value : "refused"))).size).toBe(1);
+      expect(loads).toBe(1);
+    }
+  });
+
+  test("the hook command does not reach it: no module a hook loads statically imports bun:ffi or pinned.read", async () => {
+    const seen = new Set<string>();
+    const scanner = new Bun.Transpiler({ loader: "ts" });
+    const visit = (file: string) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const i of scanner.scanImports(readFileSync(file, "utf8"))) {
+        expect(i.path === "bun:ffi" && i.kind === "import-statement").toBe(false);
+        if (i.path.startsWith(".") && i.path.endsWith(".ts")) visit(join(dirname(file), i.path));
+      }
+    };
+    visit(join(import.meta.dir, "..", "src", "commands", "hook.command.ts"));
+    expect(seen.size).toBeGreaterThan(5);
+    expect([...seen].filter((p) => p.endsWith("pinned.read.ts"))).toEqual([]);
+  });
+});
+
 describe("the Claude page's reads", () => {
   function setup() {
     const { db, cwd } = makeProject(ctx.home);
@@ -118,6 +179,30 @@ describe("the Claude page's reads", () => {
     await refused(save({ beforeOpen: () => relink(path, out), afterOpen: () => relink(path, inside) }));
     await refused(save({ afterOpen: () => renameSync(put(`${inside}.tmp`, "editor\n"), inside) }));
     expect([readFileSync(inside, "utf8"), readFileSync(out, "utf8")]).toEqual(["editor\n", "outside text\n"]);
+  });
+
+  test("the backup holds the bytes and mode that were read, not the file swapped in before it is written", async () => {
+    const { cwd } = setup();
+    const bytes = Buffer.from([0x68, 0x69, 0xff, 0x0a]); // not UTF-8: the backup must stay byte-exact
+    const inside = put(join(cwd, "inside.md"), "");
+    writeFileSync(inside, bytes);
+    chmodSync(inside, 0o600);
+    const other = put(join(cwd, "other.md"), "swapped in\n");
+    chmodSync(other, 0o644);
+    const path = join(cwd, "CLAUDE.md");
+    for (const swap of [() => relink(path, other), () => unlinkSync(other)]) {
+      symlinkSync(inside, path);
+      writeFileSync(inside, bytes);
+      await writeMemoryFile(path, etagOf(bytes.toString("utf8")), "new\n", "project", undefined, { afterRead: swap });
+      unlinkSync(path);
+    }
+    const dir = join(ctx.app, "backups");
+    const backups = readdirSync(dir).filter((n) => n.endsWith("-CLAUDE.md"));
+    expect(backups.length).toBeGreaterThan(0);
+    for (const n of backups) {
+      expect(readFileSync(join(dir, n)).equals(bytes)).toBe(true);
+      expect(statSync(join(dir, n)).mode & 0o777).toBe(0o600);
+    }
   });
 
   test("a file without read permission: listed with its flag, GET and PUT answer a clear 403, the rest still lists", async () => {

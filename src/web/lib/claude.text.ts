@@ -6,6 +6,7 @@ const FLAGS: Record<string, { label: string; tip?: string }> = {
   secret: { label: "May hold secrets" },
   changed: { label: "Changed while reading", tip: "Reload to try again" },
   unreadable: { label: "Can't be read", tip: "Check its file permissions" },
+  unchecked: { label: "Can't be checked", tip: "Not read here; open it in your editor" },
   missing: { label: "File missing" },
   "manual-only": { label: "Run by hand only" },
 };

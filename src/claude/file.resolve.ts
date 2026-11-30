@@ -4,9 +4,9 @@ import { claudeDir } from "../app.paths.ts";
 import type { ClaudeProject, FileView, MdEntry } from "../server/claude.types.ts";
 import { listCommands, listSkills } from "./md.catalog.ts";
 import { enabledPluginRoots } from "./md.plugins.ts";
-import { canonicalMemoryPaths, CHANGED_FLAG, listMemoryFiles, MAX_MD_VIEW_BYTES, OUTSIDE_FLAG, readableFile, UNREADABLE_FLAG } from "./memory.read.ts";
+import { canonicalMemoryPaths, CHANGED_FLAG, listMemoryFiles, MAX_MD_VIEW_BYTES, OUTSIDE_FLAG, readableFile, UNCHECKED_FLAG, UNREADABLE_FLAG } from "./memory.read.ts";
 import { SECRET_REASON } from "./memory.write.ts";
-import { FileChangedError, FileUnreadableError, readPinned, type Judge, type PinHooks } from "./pinned.read.ts";
+import { FileChangedError, FileUncheckedError, FileUnreadableError, readPinned, type Judge, type PinHooks } from "./pinned.read.ts";
 import { maskDeep, maskText } from "./secret.mask.ts";
 import { etagOf } from "./text.file.ts";
 
@@ -51,6 +51,7 @@ export async function resolveFile(project: ClaudeProject | null, id: string): Pr
 function answerable(path: string, entry: MdEntry): MdEntry {
   if (entry.flags.includes(CHANGED_FLAG)) throw new FileChangedError();
   if (entry.flags.includes(UNREADABLE_FLAG)) throw new FileUnreadableError(path);
+  if (entry.flags.includes(UNCHECKED_FLAG)) throw new FileUncheckedError(path, "its listing could not check it");
   return entry;
 }
 

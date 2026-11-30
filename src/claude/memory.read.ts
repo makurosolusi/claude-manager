@@ -8,7 +8,7 @@ import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
 import { displayPath } from "./path.display.ts";
 import { maskText } from "./secret.mask.ts";
-import { FileChangedError, FileUnreadableError, readPinned, type Judge, type Pin } from "./pinned.read.ts";
+import { FileChangedError, FileUncheckedError, FileUnreadableError, readPinned, type Judge, type Pin } from "./pinned.read.ts";
 import { countLines, FileTooLargeError, isHardLinked, isUserDotfileLink, isUserSkillLink, isWithin, realPathOf } from "./text.file.ts";
 
 // CLAUDE.md files, rules, imports and auto memory Claude Code loads, in load order (PLAN/17 §2, §5, §8). Paths are
@@ -39,13 +39,15 @@ const isDir = (p: string) => stat(p).then((s) => s.isDirectory(), () => false);
 const kids = (dir: string) => readdir(dir).then((n) => n.sort(), () => [] as string[]);
 /** Flag on a canonical file whose real path is outside the allowed roots: listed, never read or served. */
 export const OUTSIDE_FLAG = "outside-project";
-/** Flags on a file whose read failed while listing: it changed under the read, or its permissions refuse it. */
+/** Flags on a file whose read failed while listing: it changed under the read, its permissions refuse it, or it can't be checked. */
 export const CHANGED_FLAG = "changed";
 export const UNREADABLE_FLAG = "unreadable";
+export const UNCHECKED_FLAG = "unchecked";
 
 /** The listing flag for a pinned read's error; undefined for an error that is not about this one file. */
 export const readFlag = (err: unknown): string | undefined =>
-  err instanceof FileTooLargeError ? "too-large" : err instanceof FileChangedError ? CHANGED_FLAG : err instanceof FileUnreadableError ? UNREADABLE_FLAG : undefined;
+  err instanceof FileTooLargeError ? "too-large" : err instanceof FileChangedError ? CHANGED_FLAG : err instanceof FileUnreadableError ? UNREADABLE_FLAG
+    : err instanceof FileUncheckedError ? UNCHECKED_FLAG : undefined;
 
 /** Claude Code config files by name, wherever they live: never served (their values are host control and secrets). */
 const CONFIG_NAME_RE = /^(?:settings(?:\.local)?\.json|managed-settings.*|\.claude\.json|\.mcp\.json)$/;

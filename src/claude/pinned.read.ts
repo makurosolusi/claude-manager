@@ -1,4 +1,3 @@
-import { dlopen, ptr } from "bun:ffi";
 import { constants, lstatSync, readlinkSync, realpathSync, type Stats } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { basename } from "node:path";
@@ -10,6 +9,7 @@ import { FileTooLargeError } from "./text.file.ts";
 
 const HTTP_FORBIDDEN = 403;
 const HTTP_CONFLICT = 409;
+const HTTP_UNAVAILABLE = 503;
 
 /** The file moved, was replaced or was rewritten around the read. An editor's atomic save looks like this too. */
 export class FileChangedError extends HttpError {
@@ -25,12 +25,20 @@ export class FileUnreadableError extends HttpError {
   }
 }
 
+/** The system can't say which file the descriptor is, so it can't be checked and is not read. */
+export class FileUncheckedError extends HttpError {
+  constructor(path: string, cause: unknown) {
+    super(HTTP_UNAVAILABLE, `${basename(path)} was not read: this system can't confirm which file it is (${cause instanceof Error ? cause.message : String(cause)}); open it in your editor`);
+    this.cause = cause;
+  }
+}
+
 /** What the open descriptor says about itself. */
 export interface Pin { real: string; nlink: number }
 /** True when the open file may be read; a refusal is a FileChangedError, since callers check the path before they open it. */
 export type Judge = (pin: Pin) => boolean;
-/** Test hooks: before the open, and between the open and its checks. */
-export interface PinHooks { beforeOpen?: () => void; afterOpen?: () => void }
+/** Test hooks: before the open, between the open and its checks, after the file is read and closed, and the kernel's answer. */
+export interface PinHooks { beforeOpen?: () => void; afterOpen?: () => void; afterRead?: () => void; fdPath?: (fd: number) => Promise<string> }
 
 /** O_NONBLOCK keeps a swapped-in pipe from hanging the open; 0 where the OS doesn't have it. */
 const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0);
@@ -42,19 +50,48 @@ const SWAPPED_CODES = ["ELOOP", "EMLINK", "EFTYPE", "ENXIO", "EOPNOTSUPP"];
 const PROC_PIDFDVNODEPATHINFO = 2;
 const VNODE_PATH_OFFSET = 176;
 const VNODE_FDINFO_BYTES = 1200;
-const libproc = () => dlopen("/usr/lib/libproc.dylib", { proc_pidfdinfo: { args: ["i32", "i32", "i32", "ptr", "i32"], returns: "i32" } }).symbols;
-let proc: ReturnType<typeof libproc> | undefined;
+const LIBPROC = "/usr/lib/libproc.dylib";
 
-/** The descriptor's real path, asked from the kernel; throws when it can't tell. */
-function descriptorPath(fd: number): string | undefined {
-  if (process.platform === "linux") return readlinkSync(`/proc/self/fd/${fd}`);
-  if (process.platform !== "darwin") return undefined;
-  const buf = Buffer.alloc(VNODE_FDINFO_BYTES);
-  proc ??= libproc();
-  const n = proc.proc_pidfdinfo(process.pid, fd, PROC_PIDFDVNODEPATHINFO, ptr(buf), buf.length);
-  const path = buf.toString("utf8", VNODE_PATH_OFFSET, buf.indexOf(0, VNODE_PATH_OFFSET));
-  if (n !== VNODE_FDINFO_BYTES || !path) throw new Error("proc_pidfdinfo gave no path for an open file");
-  return path;
+/** Fills `buf` with the descriptor's vnode info and returns the byte count the kernel wrote. */
+export type FdInfo = (fd: number, buf: Buffer) => number;
+
+/** Loads libproc; throws when the library or the symbol isn't there. */
+export async function loadFdInfo(lib = LIBPROC, symbol = "proc_pidfdinfo"): Promise<FdInfo> {
+  const { dlopen, ptr } = await import("bun:ffi");
+  const call = dlopen(lib, { [symbol]: { args: ["i32", "i32", "i32", "ptr", "i32"], returns: "i32" } }).symbols[symbol];
+  if (typeof call !== "function") throw new Error(`${lib} has no ${symbol}`);
+  return (fd, buf) => call(process.pid, fd, PROC_PIDFDVNODEPATHINFO, ptr(buf), buf.length);
+}
+
+/**
+ * Asks the kernel for the real path of an open descriptor; throws when it can't tell, so the caller refuses the read. The
+ * library is loaded by the first macOS read and once only: a failed load stays failed until the process restarts.
+ */
+export function fdPathReader(platform: string = process.platform, load: () => Promise<FdInfo> = loadFdInfo): (fd: number) => Promise<string> {
+  let info: Promise<FdInfo> | undefined;
+  return async (fd) => {
+    if (platform === "linux") return readlinkSync(`/proc/self/fd/${fd}`);
+    if (platform !== "darwin") throw new Error(`no descriptor path on ${platform}`);
+    const buf = Buffer.alloc(VNODE_FDINFO_BYTES);
+    const n = (await (info ??= load()))(fd, buf);
+    if (n !== VNODE_FDINFO_BYTES) throw new Error(`proc_pidfdinfo answered ${n} of ${VNODE_FDINFO_BYTES} bytes`);
+    const end = buf.indexOf(0, VNODE_PATH_OFFSET);
+    const path = end < 0 ? "" : buf.toString("utf8", VNODE_PATH_OFFSET, end);
+    if (!path.startsWith("/")) throw new Error("proc_pidfdinfo gave no path");
+    return path;
+  };
+}
+const kernelPath = fdPathReader();
+
+/** The path to judge. A failing kernel call refuses the read; it never falls back to looking the path up. */
+async function descriptorPath(fh: FileHandle, path: string, hooks: PinHooks): Promise<string | null> {
+  // ponytail: Windows has no descriptor path here, so it judges a looked-up one; GetFinalPathNameByHandle would close that.
+  if (process.platform === "win32" && !hooks.fdPath) return resolved(path);
+  try {
+    return await (hooks.fdPath ?? kernelPath)(fh.fd);
+  } catch (err) {
+    throw new FileUncheckedError(path, err);
+  }
 }
 
 /** The realpath of `path` now; null when it doesn't resolve. */
@@ -80,11 +117,10 @@ async function openFile(path: string): Promise<FileHandle | undefined> {
 }
 
 /** The open file's real path, judged; `path` must also still name that file (both exist, so they can't share an inode). */
-function judged(fh: FileHandle, path: string, st: Stats, judge: Judge): string {
+async function judged(fh: FileHandle, path: string, st: Stats, judge: Judge, hooks: PinHooks): Promise<string> {
   if (!st.isFile() || st.nlink === 0) throw new FileChangedError();
+  const real = await descriptorPath(fh, path, hooks);
   const now = resolved(path);
-  // ponytail: Windows has no descriptor path here, so it judges a looked-up one; GetFinalPathNameByHandle would close that.
-  const real = descriptorPath(fh.fd) ?? now;
   if (real === null || !judge({ real, nlink: st.nlink }) || now !== real) throw new FileChangedError();
   const there = lstatSync(real, { throwIfNoEntry: false });
   if (!there || there.ino !== st.ino || there.dev !== st.dev) throw new FileChangedError();
@@ -102,7 +138,7 @@ export async function withPinned<T>(path: string, judge: Judge, use: (fh: FileHa
   try {
     hooks.afterOpen?.();
     const st = await fh.stat();
-    const out = await use(fh, st, judged(fh, path, st, judge));
+    const out = await use(fh, st, await judged(fh, path, st, judge, hooks));
     const after = await fh.stat();
     if (after.size !== st.size || after.mtimeMs !== st.mtimeMs || after.nlink !== st.nlink) throw new FileChangedError();
     return out;
@@ -111,9 +147,19 @@ export async function withPinned<T>(path: string, judge: Judge, use: (fh: FileHa
   }
 }
 
-/** The text of `path` through `withPinned`; FileTooLargeError past `maxBytes`. */
-export const readPinned = (path: string, maxBytes: number, judge: Judge, hooks?: PinHooks): Promise<string | undefined> =>
-  withPinned(path, judge, (fh, st) => {
+/** A file's bytes and mode, both from the one descriptor they were read through. */
+export interface PinnedBytes { bytes: Buffer; mode: number }
+
+/** The bytes of `path` through `withPinned`; FileTooLargeError past `maxBytes`. */
+export async function readPinnedBytes(path: string, maxBytes: number, judge: Judge, hooks?: PinHooks): Promise<PinnedBytes | undefined> {
+  const out = await withPinned(path, judge, async (fh, st) => {
     if (st.size > maxBytes) throw new FileTooLargeError(path, st.size, maxBytes);
-    return fh.readFile("utf8");
+    return { bytes: await fh.readFile(), mode: st.mode & 0o7777 };
   }, hooks);
+  hooks?.afterRead?.();
+  return out;
+}
+
+/** The text of `path`, read as `readPinnedBytes` does. */
+export const readPinned = async (path: string, maxBytes: number, judge: Judge, hooks?: PinHooks): Promise<string | undefined> =>
+  (await readPinnedBytes(path, maxBytes, judge, hooks))?.bytes.toString("utf8");

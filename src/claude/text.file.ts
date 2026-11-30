@@ -178,15 +178,16 @@ export function backupSuffixFor(kind: string, scope: string, path: string): stri
  * Copies the current bytes of `path` (and its mode) to `backupPath(suffix)`, writes `<backup>.source` with the source's
  * display path, and keeps the newest MAX_FILE_BACKUPS for that suffix (names start with an ISO stamp, so they sort by
  * time). Returns the backup path; undefined when `path` doesn't exist. 409 first when the write would be refused
- * (`assertWritablePath`), so an outside target is never copied.
+ * (`assertWritablePath`), so an outside target is never copied. With `read` (what a pinned read returned) those bytes and
+ * that mode are saved and `path` is not read again.
  */
-export async function backupFile(path: string, suffix: string, allowedRoots?: string[]): Promise<string | undefined> {
+export async function backupFile(path: string, suffix: string, allowedRoots?: string[], read?: { bytes: Uint8Array; mode: number }): Promise<string | undefined> {
   assertWritablePath(path, allowedRoots);
   const file = Bun.file(path);
-  if (!(await file.exists())) return undefined;
+  if (!read && !(await file.exists())) return undefined;
   const backup = backupPath(suffix);
-  await Bun.write(backup, file);
-  const mode = await modeOf(path);
+  await Bun.write(backup, read?.bytes ?? file);
+  const mode = read?.mode ?? (await modeOf(path));
   if (mode !== undefined) await chmod(backup, mode);
   await Bun.write(`${backup}${BACKUP_SOURCE_EXT}`, `${display(path)}\n`);
   const dir = dirname(backup);
