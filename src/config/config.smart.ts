@@ -14,6 +14,8 @@ export interface SmartBudget {
   enabled: boolean;
   /** Set only when `enabled: false` was saved: that turns off every pause, per-manager limits included. */
   perManagerOff?: true;
+  /** Set when only the weekly limit is saved and `enabled` isn't: `dailyUsd` is then the default guide and pauses nothing. */
+  dailyOff?: true;
   /** Global daily limit across all managers. */
   dailyUsd: number;
   /** Global weekly limit; unset = none. */

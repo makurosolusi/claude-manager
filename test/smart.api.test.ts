@@ -108,7 +108,7 @@ describe("PUT /api/smart", () => {
     const body = await res.json();
     expect(body.smart).toMatchObject({ routing: "saver", planGuard: false });
     expect(body.etag).not.toBe(before);
-    expect((await savedSmart()).budget).toEqual({ dailyUsd: 10, enabled: true, weeklyUsd: 60, perManager: { [MID]: { dailyUsd: 3 } } });
+    expect((await savedSmart()).budget).toEqual({ dailyUsd: 10, weeklyUsd: 60, perManager: { [MID]: { dailyUsd: 3 } } });
   });
 
   test("weeklyUsd null clears the weekly limit", async () => {

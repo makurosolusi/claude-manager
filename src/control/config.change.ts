@@ -74,6 +74,17 @@ export interface ConfigChange { ok: true; key: string; from: unknown; to: unknow
 /** The saved value behind a dotted key; undefined when it isn't in config.json. */
 const rawOf = (c: Config, key: string): unknown => key.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), c);
 
+/** A copy of the config with one `smart.*` key set, or removed (null): what a dry run would leave. */
+function withSmart(c: Config, key: string, value: unknown): Config {
+  const next = structuredClone(c);
+  const path = key.split(".");
+  let at = next as unknown as Record<string, unknown>;
+  for (const k of path.slice(0, -1)) at = (at[k] = at[k] && typeof at[k] === "object" ? at[k] : {}) as Record<string, unknown>;
+  if (value === null) delete at[path.at(-1)!];
+  else at[path.at(-1)!] = value;
+  return next;
+}
+
 /** Sets (or, without `raw`, resets) one setting with the page's side effects. */
 export async function changeSetting(key: string | undefined, raw: { value: unknown } | null, o: { db: Database; caller: Caller; dryRun: boolean }): Promise<ConfigChange> {
   const s = settingOf(key);
@@ -86,8 +97,8 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
   const changed = smart ? (rawOf(config, s.key) ?? null) !== (raw ? to : null) : JSON.stringify(from) !== JSON.stringify(to);
   const out: ConfigChange = { ok: true, key: s.key, from, to, applies: s.applies, changed };
   if (o.dryRun) {
-    if (!s.op) withKey(s.key, to, !raw)(await loadConfig());
-    return { ...out, dryRun: true };
+    if (!s.op) withKey(s.key, to, !raw)(config);
+    return { ...out, ...(smart ? { to: s.get(withSmart(config, s.key, raw ? to : null)) } : {}), dryRun: true };
   }
   if (s.op) {
     if (out.changed || !raw) {

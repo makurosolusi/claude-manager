@@ -92,6 +92,8 @@ test("a saved budget choice never changes meaning: clearing and resetting remove
     expect(saved()).toEqual({ perManager: {} });
     expect((await now()).perManagerOff).toBeUndefined();
   }
+  save({ budget: "x" }); // hand-broken: a dry run still answers
+  expect((await cli(["reset", "smart.budget.dailyUsd", "--dry-run"])).code).toBe(0);
   // (d) enabled set to false with no key saved: saved, although it reads as false already
   save({});
   expect((await cli(["set", "smart.budget.enabled", "false", "--json"])).json).toMatchObject({ changed: true, to: false });
