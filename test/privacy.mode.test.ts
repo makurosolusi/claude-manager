@@ -10,7 +10,7 @@ import { handleRequest } from "../src/server/dashboard.api.ts";
 import { liveMeta } from "../src/server/dashboard.meta.ts";
 import type { AgentsResponse } from "../src/server/agents.types.ts";
 import type { MachineResponse } from "../src/server/machine.api.ts";
-import { maskPaths, setPrivacy } from "../src/server/privacy.state.ts";
+import { maskPaths, privatePath, setPrivacy } from "../src/server/privacy.state.ts";
 import { withProjectPaths } from "../src/server/project.env.ts";
 import { PrivacyChip } from "../src/web/components/privacy.control.tsx";
 import { ProcessesPanel } from "../src/web/components/machine.processes.tsx";
@@ -64,6 +64,15 @@ describe("privacy mode on the server", () => {
     expect(maskPaths("see https://example.com/a/b and 3/4")).toBe("see https://example.com/a/b and 3/4");
     setPrivacy(false);
     expect((await get<{ items: { title: string }[] }>("/api/sessions?archived=include")).items[0]!.title).toBe(title);
+  });
+
+  test("r151: project paths outside HOME render as [path]; one path (a manager cwd) shows as ~ or [path]", () => {
+    const page = withProjectPaths({ items: [{ project: "/srv/work/app" } as never, { project: `${ctx.home}/code/app` } as never], page: 1, pageSize: 50, total: 2 });
+    expect(page.items[0]).toMatchObject({ path_display: "[path]", parent: "[path]", name: "app" });
+    expect(page.items[1]).toMatchObject({ path_display: "~/code/app", parent: "~/code" });
+    expect([privatePath(`${ctx.home}/x`), privatePath("/srv/x"), privatePath("/")]).toEqual(["~/x", "[path]", "[path]"]);
+    setPrivacy(false);
+    expect(privatePath("/srv/x")).toBe("/srv/x");
   });
 
   test("/api/meta reports privacy so the top bar can show the chip", () => {

@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import type { Page, ProjectRow } from "./dashboard.types.ts";
+import { privatePath } from "./privacy.state.ts";
 import { describeProject, type PathEnv } from "./project.path.ts";
 
 /** Well-known temp roots beyond os.tmpdir(); /var/folders is macOS's per-user temp area. */
@@ -22,8 +23,14 @@ export function pathEnv(): PathEnv {
   return { home: process.env.HOME || homedir(), tmpDirs }; // HOME first, as app.paths does: Bun's homedir() ignores a HOME changed at runtime
 }
 
-/** Adds path_display/name/parent/kind/repo to usage rows; pure string work per row. */
+/** Adds path_display/name/parent/kind/repo to usage rows; pure string work per row. Privacy mode shows `[path]` outside HOME. */
 export function withProjectPaths(page: Page<Omit<ProjectRow, "path_display" | "name" | "parent" | "kind" | "repo">>): Page<ProjectRow> {
   const env = pathEnv();
-  return { ...page, items: page.items.map((r) => ({ ...r, ...describeProject(r.project, env) })) };
+  return {
+    ...page,
+    items: page.items.map((r) => {
+      const p = describeProject(r.project, env);
+      return { ...r, ...p, path_display: privatePath(p.path_display), parent: privatePath(p.parent), repo: p.repo === null ? null : privatePath(p.repo) };
+    }),
+  };
 }

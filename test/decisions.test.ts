@@ -4,6 +4,7 @@ import { decisionsCommand } from "../src/commands/decisions.command.ts";
 import { appendDecision, countDecisions, decisionProjects, decisionsPath, readDecisions } from "../src/policy/decisions.log.ts";
 import { isHostControl } from "../src/policy/policy.bash.host.ts";
 import { decisionsModule, routeDecisionProjects, routeDecisions } from "../src/server/decisions.api.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -171,5 +172,20 @@ describe("GET /api/decisions/projects", () => {
     expect(decisionsModule.isWrite("PUT", "/api/decisions/projects")).toBe(false);
     const res = decisionsModule.read(undefined as never, new URL("http://x/api/decisions/projects"));
     expect(await (res as Response).json()).toEqual({ projects: [] });
+  });
+  test("r151 privacy mode: projects as ~ (outside HOME hidden), items masked, a ~ filter still matches", async () => {
+    const home = process.env.HOME!;
+    appendDecision(ok({ project: `${home}/code/app` }));
+    appendDecision(ok({ project: "/work/a" }));
+    setPrivacy(true);
+    try {
+      expect(await routeDecisionProjects().json()).toEqual({ projects: ["~/code/app"] });
+      const page = (await routeDecisions(new URL("http://x/api/decisions?project=~/code/app")).json()) as { items: { project: string }[] };
+      expect(page.items.map((d) => d.project)).toEqual(["~/code/app"]);
+      const all = (await routeDecisions(new URL("http://x/api/decisions")).json()) as { items: { project: string }[] };
+      expect(all.items.map((d) => d.project).sort()).toEqual(["[path]", "~/code/app"]);
+    } finally {
+      setPrivacy(false);
+    }
   });
 });

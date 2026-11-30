@@ -11,6 +11,7 @@ import { actedBy } from "./devices.store.ts";
 import { bad, call, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { dismissHostWarning, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
 import type { ManagerRow, ManagersList } from "./managers.types.ts";
+import { privatePath } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/managers* (PLAN/10 §12): a thin proxy to the host socket. The transcript is read here, no host needed.
@@ -42,7 +43,7 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
     if (path === BASE) {
       const [{ managers }, others, config, hostHealth] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostHealthNow()]);
       const now = Date.now();
-      const rows = managers.map((m) => ({ ...(existsSync(m.cwd) ? m : { ...m, cwdMissing: true as const }), stalledWorkers: workerCounts(m.id, now).stalledWorkers }));
+      const rows = managers.map((m) => ({ ...(existsSync(m.cwd) ? m : { ...m, cwdMissing: true as const }), cwd: privatePath(m.cwd), stalledWorkers: workerCounts(m.id, now).stalledWorkers }));
       return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth, ...stoppedFlag() } satisfies ManagersList);
     }
     const idRes = await routeIdRead(path, url);

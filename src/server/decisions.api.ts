@@ -1,6 +1,7 @@
 import { DECISIONS, DEFAULT_LIMIT, decisionProjects, MAX_LIMIT, readDecisions, type Decision, type DecisionPage } from "../policy/decisions.log.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS } from "./policy.api.ts";
+import { isPrivacy, privatePath } from "./privacy.state.ts";
 
 // GET /api/decisions: the managers' decision log for the owner, newest first, read-only (the log has no write route).
 // ?project=&manager=&decision=&limit=&before= ; `before` is the `next` cursor of the previous page.
@@ -22,17 +23,23 @@ export function routeDecisions(url: URL, path?: string): Response {
   const before = int(q.get("before"));
   if (Number.isNaN(before)) return fail(STATUS.badRequest, "before must be the next value of the previous page");
   try {
-    const page = readDecisions({ project: q.get("project") || undefined, manager: q.get("manager") || undefined, decision: decision as Decision | undefined, limit, before }, path);
-    return Response.json(page satisfies DecisionsResponse);
+    const project = q.get("project") || undefined;
+    // Privacy mode lists projects as `~/...`: the filter value comes back in that form.
+    const real = project?.startsWith("~/") && process.env.HOME ? `${process.env.HOME}${project.slice(1)}` : project;
+    const page = readDecisions({ project: real, manager: q.get("manager") || undefined, decision: decision as Decision | undefined, limit, before }, path);
+    const items = isPrivacy() ? page.items.map((d) => ({ ...d, project: privatePath(d.project) })) : page.items;
+    return Response.json({ ...page, items } satisfies DecisionsResponse);
   } catch (err) {
     return fail(STATUS.internal, `Could not read the decision log: ${(err as Error).message}`);
   }
 }
 
-/** GET /api/decisions/projects: every project in the log, for the filter list. */
+/** GET /api/decisions/projects: every project in the log, for the filter list; privacy mode shows `~/...` and hides the rest. */
 export function routeDecisionProjects(path?: string): Response {
   try {
-    return Response.json({ projects: decisionProjects(path) } satisfies DecisionProjectsResponse);
+    const all = decisionProjects(path);
+    const projects = isPrivacy() ? [...new Set(all.map(privatePath))].filter((p) => p !== "[path]") : all;
+    return Response.json({ projects } satisfies DecisionProjectsResponse);
   } catch (err) {
     return fail(STATUS.internal, `Could not read the decision log: ${(err as Error).message}`);
   }
