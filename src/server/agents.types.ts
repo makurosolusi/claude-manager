@@ -16,7 +16,15 @@ export interface AgentRow {
   scopes: AgentScope[]; main_agent: boolean; usage: AgentUsage;
   /** Fields that differ from the role's default (owner overrides, plus `model` for a preset routed off its tier); [] for externals. */
   customized: ResetField[];
+  /** Plugin or repository an external file belongs to and where the file is; absent when there is no file. */
+  origin?: { plugin?: string; project?: string; path: string };
+  /** True when the user's Claude Code settings block this agent (`permissions.deny: ["Agent(name)"]`). */
+  denied?: boolean;
 }
+/** One session that used one agent: its runs there and the latest request. */
+export interface AgentUseRow { agent: string; session_id: string; title: string | null; project_cwd: string | null; main_agent: string | null; runs: number; last_ts: string }
+/** GET /api/agent-use answer. */
+export interface AgentUseResponse { items: AgentUseRow[]; truncated: boolean }
 /** A managed role's values before owner overrides: what a reset returns to. */
 export interface AgentDefaults { description: string; tools: string[] | null; disallowed_tools: string[] | null; color: string | null; prompt: string; tier: Tier }
 export interface AgentsResponse { items: AgentRow[]; truncated: boolean; etag: string; tiers: Record<Tier, string>; known_tools: string[]; warnings: string[]; installed: boolean }
