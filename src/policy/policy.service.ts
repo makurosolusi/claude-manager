@@ -85,7 +85,7 @@ export function migratePolicy(config: Config, now: Date): { config: Config; noti
   const kept = Object.values(policy.overrides).reduce((n, cells) => n + Object.keys(cells).length, 0);
   const next = clearSleep({ ...config, policy }, "off", now);
   const gone = old.extraPaths && Object.keys(old.extraPaths as object).length ? " Paths set with set-paths are no longer needed and were removed." : "";
-  return { config: next, notice: `Presets are gone; ${kept} cell(s) you set by hand were kept.${policy.sleep ? " Sleep mode was ended." : ""}${gone}` };
+  return { config: next, notice: `The old strict/balanced/autonomous presets are gone; ${kept} cell(s) you set by hand were kept.${policy.sleep ? " Sleep mode was ended." : ""}${gone}` };
 }
 
 /** The effective decision of one cell; undefined when the row doesn't exist. */

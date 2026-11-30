@@ -63,7 +63,10 @@ const SUMMARY: Record<(typeof GROUP_COMMANDS)[number], string> = {
 /** Runs `claude-manager <group> <verb> ...`; `app` runs the same operations. */
 export async function runGroup(group: string, args: string[], deps: CliDeps = {}): Promise<number> {
   const out = deps.out ?? ((t: string) => void console.log(t));
-  const [verb, ...rest] = args;
+  // `preset`, and `preset show` without a name, answer "which one, and which are there".
+  const flagsOnly = (a: string[]) => a.every((w) => w.startsWith("--"));
+  const asList = group === "preset" && (flagsOnly(args) || (args[0] === "show" && flagsOnly(args.slice(1))));
+  const [verb, ...rest] = asList ? ["list", ...args.filter((w) => w !== "show")] : args;
   return jsonErrors(args.includes("--json"), out, async () => {
     const found = OPS.find((o) => groupOf(o) === group && verbOf(o) === verb);
     if (found) return runOpCli(found, rest, deps);

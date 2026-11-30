@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { PROTECT_MODES } from "../policy/policy.presets.ts";
-import { MODES } from "../policy/preset.builtin.ts";
+import { MODE_TEXT, MODES } from "../policy/preset.builtin.ts";
+import type { PresetsResponse, PresetView } from "../server/presets.types.ts";
 import type { EtagSource, Field, Op, Values } from "./control.types.ts";
 
 // `claude-manager preset`: the permission presets of the Protection page.
@@ -26,9 +27,35 @@ function bodyOf({ cells, ...rest }: Values): Values {
   return { ...rest, overrides };
 }
 
+/** The active preset, the list, and what overrides it. */
+export function presetListText(result: unknown): string {
+  const { presets, active, current, notes, projects, why } = result as PresetsResponse;
+  const now = presets.find((p) => p.id === active);
+  const width = Math.max(...presets.map((p) => p.id.length));
+  return [
+    `Active: ${now ? `${now.name} (${now.id})` : "your own settings"}, mode ${current.label}, protection ${current.protect}`, "",
+    ...presets.map((p) => `${p.id === active ? "*" : " "} ${p.id.padEnd(width)}  ${p.ready ? "" : `${p.name}. `}${p.disabled ?? p.bestFor}`), "",
+    ...notes, ...(why ? [why] : []), ...projects.map((p) => `${p.name}: ${p.effect} (${p.path})`),
+    "Switch: claude-manager preset use <preset>",
+  ].join("\n");
+}
+
+const cellsText = (o: PresetView["overrides"]) => Object.entries(o).flatMap(([row, cells]) => Object.entries(cells).map(([cap, d]) => `${row}.${cap}=${d}`)).join(", ");
+
+/** One preset in plain sentences. */
+export function presetText(result: unknown): string {
+  const p = result as PresetView & { active: boolean };
+  const cells = cellsText(p.overrides);
+  return [
+    `${p.name} (${p.id})${p.active ? ", active" : ""}`, p.bestFor, ...(p.notes ? [p.notes] : []),
+    `By itself: ${p.itself}`, `Asks: ${p.asks}`, `Never: ${p.never}`, `Mode: ${MODE_TEXT[p.mode].label}. Protection: ${p.protect}.${cells ? ` Set by hand: ${cells}.` : ""}`,
+    ...(p.disabled ? [p.disabled] : []),
+  ].join("\n");
+}
+
 export const PRESET_OPS: readonly Op[] = [
-  { id: "preset.list", method: "GET", path: BASE, summary: "Every preset, the active one, and what overrides it (auto, manual, accept-edits, plan, skip and your own)" },
-  { id: "preset.show", method: "GET", path: `${BASE}/:preset`, summary: "One preset: what Claude does by itself, asks and never does" },
+  { id: "preset.list", method: "GET", path: BASE, text: presetListText, summary: "Every preset, the active one, and what overrides it (auto, manual, accept-edits, plan, skip and your own); preset alone does the same" },
+  { id: "preset.show", method: "GET", path: `${BASE}/:preset`, text: presetText, summary: "One preset: what Claude does by itself, asks and never does" },
   { id: "preset.use", method: "PUT", path: `${BASE}/:preset/use`, summary: "Switch to a preset for sessions started from now on, in all projects (skip needs --confirm true and your yes in a terminal)", etag: ETAG, before, fields: [CONFIRM] },
   { id: "preset.create", method: "POST", path: BASE, summary: "Create your own preset from what is in effect now, or from another one", etag: ETAG, before, body: bodyOf,
     fields: [{ name: "name", type: "text", required: true, hint: "preset name" }, { name: "from", type: "text", hint: "preset" }, ...FIELDS, { name: "use", type: "bool" }] },

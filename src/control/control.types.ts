@@ -34,6 +34,8 @@ export interface Op {
   path: string;
   summary: string;
   fields?: readonly Field[];
+  /** The result as plain text without --json; without it the result is printed as indented JSON. */
+  text?: (result: unknown) => string;
   /** Hard to undo: needs --yes, and shows `before` first. */
   destructive?: true;
   before?: (v: Values) => string;

@@ -52,9 +52,9 @@ const TEXT_MAX = 4000;
 const pretty = (v: unknown): string => (v === undefined ? "" : JSON.stringify(v, null, 2));
 const cut = (s: string) => (s.length > TEXT_MAX ? `${s.slice(0, TEXT_MAX)}\n... (${s.length - TEXT_MAX} more characters; --json prints all)` : s);
 
-export function printResult(r: RunResult, json: boolean, out: (t: string) => void): void {
+export function printResult(r: RunResult, json: boolean, out: (t: string) => void, text: Op["text"] = pretty): void {
   if (json) return out(JSON.stringify(r));
-  if (!r.dryRun) return out(cut(pretty(r.result ?? null)));
+  if (!r.dryRun) return out(cut(text(r.result ?? null)));
   out(`Would send: ${r.request!.method} ${r.request!.path}${r.request!.body === undefined ? "" : `\n${pretty(r.request!.body)}`}`);
   if (r.before !== undefined) out(`Now: ${cut(pretty(r.before))}`);
   if (r.result !== undefined) out(`Affects: ${cut(pretty(r.result))}`);
@@ -90,7 +90,7 @@ export function runOpCli(op: Op, args: string[], deps: CliDeps = {}): Promise<nu
           if (!ask("Do it? [y/N]")) return out("Cancelled, nothing changed."), 1;
         }
       }
-      printResult(await withOwnerYes(caller, deps.ask, () => run(dryRun && !isRead(op))), json, out);
+      printResult(await withOwnerYes(caller, deps.ask, () => run(dryRun && !isRead(op))), json, out, op.text);
       return 0;
     } finally {
       db.close();
