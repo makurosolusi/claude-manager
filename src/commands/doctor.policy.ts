@@ -57,13 +57,13 @@ function checkHook(rec: PolicyRecord, settings: Settings): DoctorCheck {
   return { ok: "warn", label: `policy hook runs without its environment guard, so a project's BUN_BE_BUN or BUN_OPTIONS can switch it off. ${fixRun("claude-manager install")}` };
 }
 
-async function checkSnapshot(rec: PolicyRecord, config: Config): Promise<{ check: DoctorCheck; matrix?: PolicyMatrix }> {
+async function checkSnapshot(rec: PolicyRecord, config: Config, skipped: string[]): Promise<{ check: DoctorCheck; matrix?: PolicyMatrix }> {
   const fix = APPLY_FIX;
   const raw = await readText(rec.compiledPath);
   if (raw === undefined) return { check: { ok: false, label: `policy snapshot ${rec.compiledPath} is missing: the hook cannot decide anything. ${fix}` } };
   try {
     const snap = parseSnapshot(raw);
-    const current = matrixOf(effectivePolicy(config as Config & { policy?: PolicyConfig }));
+    const current = matrixOf(effectivePolicy(config as Config & { policy?: PolicyConfig }, skipped));
     const binary = (await liveInfo())?.version ?? pkg.version;
     if (snap.compiledBy !== binary) {
       return { check: { ok: false, label: `policy compiled by ${snap.compiledBy}, binary is ${binary}: ${fixRun("claude-manager install")}` }, matrix: current };
@@ -113,7 +113,7 @@ async function checkLocalIgnored(settingsPath: string): Promise<DoctorCheck[]> {
 export async function checkPolicy(
   config: Config,
   rec: PolicyRecord | undefined,
-  opts: { cwd?: string; managed?: string[]; now?: Date; claudeVersion?: ClaudeVersion } = {},
+  opts: { cwd?: string; managed?: string[]; now?: Date; claudeVersion?: ClaudeVersion; skipped?: string[] } = {},
 ): Promise<DoctorCheck[]> {
   if (!rec) return [{ ok: "warn", label: `no permission policy: agents will prompt you for every tool. ${APPLY_FIX}` }];
   const cwd = opts.cwd ?? process.cwd();
@@ -124,7 +124,7 @@ export async function checkPolicy(
     ? [checkHook(rec, own.settings), ...checkEntries(rec, own.settings)]
     : [{ ok: false, label: `${own.error}. Fix: correct the file, then run "claude-manager policy apply balanced"` }];
   out.push(...(await liveVersionCheck()));
-  const snap = await checkSnapshot(rec, config);
+  const snap = await checkSnapshot(rec, config, opts.skipped ?? []);
   out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []));
   out.push(...(await checkLocalIgnored(rec.settingsPath)));
   out.push(...(await checkManaged(opts.managed ?? managedSettingsPaths())));

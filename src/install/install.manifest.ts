@@ -26,6 +26,8 @@ export interface InstallRecord {
   /** Brain lifecycle hook groups appended to this settings file; absent = none, so older manifests stay valid. */
   hooks?: { event: HookEvent; group: unknown }[];
   files: Record<string, FileRecord>;
+  /** Presets not installed because the owner's own agent file has that name; absent = none, so older manifests stay valid. */
+  skipped?: string[];
   /** backup absent = settings file did not exist before the first install. */
   settings: { backup?: string; keys: Record<string, KeyRecord> };
   installedAt: string;
@@ -61,6 +63,9 @@ export interface Manifest {
   /** Absent = no policy applied. Optional so v0.3.0 manifests stay valid. */
   policy?: PolicyRecord;
 }
+
+/** Preset names any install skipped in favour of the owner's own agent file. */
+export const skippedPresets = (m?: Pick<Manifest, "installs">): string[] => [...new Set(Object.values(m?.installs ?? {}).flatMap((r) => r.skipped ?? []))];
 
 const manifestPath = () => join(appDir(), "manifest.json");
 

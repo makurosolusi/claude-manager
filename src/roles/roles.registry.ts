@@ -42,8 +42,13 @@ export function defaultRoles(config: Config): Role[] {
     prompt: r.prompt ?? `You are the ${name} specialist. ${r.description}`,
     source: "custom",
   }));
-  return [...PRESET_ROLES, ...custom];
+  // A custom role stored under a preset's name (made before that preset shipped) wins: its row and settings stay as they were.
+  return [...PRESET_ROLES.filter((p) => !Object.hasOwn(config.customRoles, p.name)), ...custom];
 }
+
+/** True for a preset role; false for a custom role, also one that took a preset's name. */
+export const isPresetRole = (config: Config, name: string): boolean =>
+  PRESET_ROLES.some((r) => r.name === name) && !Object.hasOwn(config.customRoles, name);
 
 export const defaultRole = (config: Config, name: string): Role | undefined => defaultRoles(config).find((r) => r.name === name);
 

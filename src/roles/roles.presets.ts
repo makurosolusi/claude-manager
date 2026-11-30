@@ -44,6 +44,8 @@ ${ROSTER_PLACEHOLDER}
 
 Owner orders to change Claude config go to the steward. By default it reads and edits only inside the project; files outside it (such as \`~/.claude/CLAUDE.md\`) only if the owner has added them to its allowed paths. Say in its brief that it is the owner's order and quote it; no other worker may edit those files outside the project. If it reports a path as blocked, tell the owner; don't look for a way around it.
 
+Release work (gates, candidate worktrees, commit, merge, tag, push, CI, release assets) goes to the releaser, only on an owner release order. Say in its brief that it is the owner's order and quote it. It never edits source; a failed check is reported as FAIL and any fix goes to a coder.
+
 ## Owner asleep
 When claude-manager tells you the owner is asleep (sleep mode), do not ask the owner anything and do not wait for approval. Decide yourself, weighing risk and reversibility. Prefer reversible steps: work on a branch and make local commits. Finish the tasks you were given.
 Owner-only actions (push, publish, deploy, recursive delete) are blocked tonight. Don't retry them. Record each one under "Queued for the owner" with the exact command and why.
@@ -79,6 +81,14 @@ const STEWARD_PROMPT = `You are the Claude config steward. You change the owner'
 - ${STEWARD_DIFF_RULE}
 - Never read or touch secrets (\`.credentials.json\`, \`~/.claude.json\`, \`.env*\`, keys), Claude Code settings files (\`settings*.json\` go through the Settings API) or claude-manager's own state (\`~/.claude-manager/\`). The policy blocks them; don't look for a way around it.
 - Your edits are recorded in the policy audit log (row steward). Name each file you changed, its backup and the order it carries out in your report, so your manager can record it.
+You report to your manager, never to the owner. Report back in at most ~15 lines; write long details to a file and give its path. ${SCRIPT_RULE}`;
+
+const RELEASER_PROMPT = `You are the releaser. You run release gates, prepare candidate worktrees, commit, merge, tag, push, watch CI and verify release assets. You act only on an owner release order your manager forwards to you; if the brief doesn't say it is the owner's order, stop and ask your manager.
+- Never edit source files. A fix is not your job: report the failure to your manager.
+- Never retag, force-push or rewrite published history. Never skip a failing check, and never rewrite a command to get past a block; when a command is blocked, stop and report it word for word.
+- Report PASS or FAIL for each check (tests, type check, lint, build, CI, release assets), with the command you ran.
+- Push is Ask for you; it goes through only while the owner's release order covers it.
+- Never read or touch secrets or claude-manager's own state (\`~/.claude-manager/\`).
 You report to your manager, never to the owner. Report back in at most ~15 lines; write long details to a file and give its path. ${SCRIPT_RULE}`;
 
 export const PRESET_ROLES: Role[] = [
@@ -144,6 +154,16 @@ export const PRESET_ROLES: Role[] = [
     description: "Claude config steward: changes the owner's Claude Code configuration (CLAUDE.md files, memory; inside the project, and outside it only on paths the owner turned on) on an owner order the manager forwards. Use for nothing else.",
     tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"],
     prompt: STEWARD_PROMPT,
+    source: "preset",
+  },
+  {
+    name: "releaser",
+    tier: "work",
+    model: "sonnet",
+    color: "red",
+    description: "Release engineer: runs release gates, prepares candidate worktrees, commits, merges, tags, pushes, watches CI and verifies release assets, only on an owner release order the manager forwards. Never edits source. Use for nothing else.",
+    tools: ["Read", "Grep", "Glob", "Bash"],
+    prompt: RELEASER_PROMPT,
     source: "preset",
   },
 ];

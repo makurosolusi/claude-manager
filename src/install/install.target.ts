@@ -11,7 +11,7 @@ export interface Target {
 
 export type FileOp = {
   path: string;
-  op: "create" | "update" | "unchanged" | "conflict" | "remove" | "restore" | "keep-modified";
+  op: "create" | "update" | "unchanged" | "conflict" | "remove" | "restore" | "keep-modified" | "skipped";
 };
 
 export function resolveTarget(scope: string, cwd = process.cwd()): Target {
@@ -25,7 +25,11 @@ export function resolveTarget(scope: string, cwd = process.cwd()): Target {
 export function formatOps(ops: FileOp[]): string {
   const home = process.env.HOME;
   return ops
-    .map(({ op, path }) => `  ${op.padEnd(13)} ${home && path.startsWith(home) ? `~${path.slice(home.length)}` : path}`)
+    .map(({ op, path }) => {
+      const shown = home && path.startsWith(home) ? `~${path.slice(home.length)}` : path;
+      const note = op === "skipped" ? " (your own agent file: left alone, claude-manager's preset of that name is not installed)" : "";
+      return `  ${op.padEnd(13)} ${shown}${note}`;
+    })
     .join("\n");
 }
 

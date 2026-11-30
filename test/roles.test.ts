@@ -120,7 +120,7 @@ describe("preset prompts (v2.0.0)", () => {
     const byName = Object.fromEntries(PRESET_ROLES.map((r) => [r.name, r.prompt]));
     expect(byName.manager).toContain("Do quick checks yourself when they take 1–3 steps and produce short output");
     expect(byName.manager).toContain("your context is precious");
-    for (const name of ["coder", "reviewer", "researcher", "architect", "writer", "steward"]) {
+    for (const name of ["coder", "reviewer", "researcher", "architect", "writer", "steward", "releaser"]) {
       expect([name, byName[name]]).toEqual([name, expect.stringContaining("Report back in at most ~15 lines; write long details to a file and give its path.")]);
       expect([name, byName[name]]).toEqual([name, expect.stringContaining("You report to your manager, never to the owner.")]);
       expect([name, byName[name]]).toEqual([name, expect.stringContaining("write the script to a file in your scratchpad and run that file. Don't use inline heredocs")]);

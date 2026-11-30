@@ -1,5 +1,6 @@
 import pkg from "../../package.json" with { type: "json" };
 import type { Config } from "../config/config.store.ts";
+import { type Manifest, skippedPresets } from "../install/install.manifest.ts";
 import type { PolicyDesired } from "../install/settings.lists.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { delegationOf } from "./policy.delegation.ts";
@@ -36,10 +37,10 @@ export function desiredSettings(policy: PolicyConfig, rows: readonly PolicyRow[]
 }
 
 /** The compiled v2 snapshot (§2.6), stamped with the package version and the policy's sha256. `_manifest`: v1 callers. */
-export function compileSnapshot(config: Config, _manifest?: unknown): PolicySnapshot {
+export function compileSnapshot(config: Config, manifest?: Manifest): PolicySnapshot {
   const policy = requirePolicy(config);
   const { caps, maxTtlMin } = delegationOf(policy);
-  const rows = effectivePolicy(config);
+  const rows = effectivePolicy(config, skippedPresets(manifest));
   const snapshot: PolicySnapshot = {
     version: 2,
     compiledBy: pkg.version,
