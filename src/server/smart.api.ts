@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { hostBudgetState } from "../commands/dashboard.budget.tick.ts";
+import { pushSaved } from "../commands/dashboard.budget.tick.ts";
 import { applyConfig } from "../config/config.apply.ts";
 import { smartSettings, nextBudgetOverride } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
@@ -11,7 +11,7 @@ import { actedBy } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
 import { privateRecord } from "./privacy.state.ts";
-import { type BudgetView, budgetView } from "./smart.budget.api.ts";
+import { type BudgetView, budgetView, type SavedOnly } from "./smart.budget.api.ts";
 import { bad, isObj, putSmart, SMART_PATH } from "./smart.settings.api.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -29,18 +29,15 @@ const MODEL_ROUTE = /^\/api\/managers\/([^/]+)\/model$/;
 async function postOverride(db: Database, body: unknown, deps: SmartDeps): Promise<Response> {
   if (!isObj(body) || body.confirm !== true) return bad("confirm: true is required");
   const now = deps.now();
-  let view!: BudgetView; // stamped under the lock, after the write: no older state can pass for newer
+  let view!: BudgetView | undefined; // unset when it could not be read after the save; stamped under the lock, after the write: no older state can pass for newer
   try {
     await applyConfig((config) => {
       const current = smartSettings(config, now).settings.budgetOverride;
       return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: nextBudgetOverride(current, now) } } as Config;
     }, { underLock: async () => { view = await budgetView(db, deps.now()); } });
-    const { state } = view;
-    const pushed = await deps.call({ verb: "budget.state", args: { state: hostBudgetState(state, view.smart) } }).then(() => true, (e: unknown) => {
-      if (e instanceof HostDownError) return false; // host down: it enforces the next pushed state
-      throw e;
-    });
-    return Response.json({ ...view, state, pushed });
+    if (!view) return Response.json({ pushed: false, warnings: [] } satisfies SavedOnly);
+    // From here the +$5 is saved: a host that refuses it is never an error, or a retry would add it twice.
+    return Response.json({ ...view, pushed: await pushSaved(deps.call, view.state, view.smart) });
   } catch (e) {
     return errorResponse(e, `POST ${PATHS.override}`);
   }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
-import type { BudgetView } from "../../server/smart.budget.api.ts";
+import type { BudgetView, SavedOnly } from "../../server/smart.budget.api.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import type { BudgetCtl } from "./budget.model.ts";
 import { call } from "./managers.client.ts";
@@ -20,9 +20,9 @@ export interface SmartPatch {
 const enc = encodeURIComponent;
 export const getBudget = () => call<BudgetView>("GET", "/api/budget");
 /** Saves smart settings; `etag` is the one GET /api/budget returned (a stale one answers 412). */
-export const saveSmart = (patch: SmartPatch, etag: string) => sendJson<BudgetView>("PUT", "/api/smart", patch, etag);
+export const saveSmart = (patch: SmartPatch, etag: string) => sendJson<BudgetView | SavedOnly>("PUT", "/api/smart", patch, etag);
 /** "+$5 today": adds one override step to today's global daily limit. */
-export const addBudgetOverride = () => call<BudgetView & { pushed: boolean }>("POST", "/api/budget/override", { confirm: true });
+export const addBudgetOverride = () => call<(BudgetView & { pushed: boolean }) | SavedOnly>("POST", "/api/budget/override", { confirm: true });
 /** Sets a manager's model (a tier alias or full id); `null` clears it back to the role default. Applies from the next turn. */
 export const setManagerModel = (id: string, model: string | null) => call<ManagerRecord>("POST", `/api/managers/${enc(id)}/model`, { model });
 
@@ -32,8 +32,8 @@ export interface BudgetLive {
   view: BudgetView | undefined;
   error: Error | undefined;
   reload: () => void;
-  /** Replaces the view (a PUT or override answer already carries the fresh one). */
-  apply: (v: BudgetView) => void;
+  /** Replaces the view (a PUT or override answer already carries the fresh one; one that carries none loads it). */
+  apply: (v: BudgetView | SavedOnly) => void;
 }
 
 /** The budget view: fetched on load, and its `state` follows the host's `budget` socket event. */
@@ -48,7 +48,8 @@ export function useBudget(): BudgetLive {
     reload();
     return socket.on("budget", (f: { state: BudgetView["state"] }) => setView((v) => (v ? { ...v, state: f.state } : v)));
   }, [socket, reload]);
-  return { view, error, reload, apply: setView };
+  const apply = useCallback((v: BudgetView | SavedOnly) => { if (v.state) setView(v); else reload(); }, [reload]);
+  return { view, error, reload, apply };
 }
 
 /** The bar's controls; undefined while loading, when the budget is off, or when the view is unavailable. */
