@@ -1,5 +1,6 @@
 import type { ApiModule } from "./api.routes.ts";
-import { isPrivacy, setPrivacy } from "./privacy.state.ts";
+import { recordPrivacy } from "./dashboard.registry.ts";
+import { isPrivacy,setPrivacy } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // GET /api/privacy and PUT /api/privacy { on }: the privacy-mode switch of this dashboard process (not saved to config;
@@ -23,6 +24,7 @@ export const privacyModule: ApiModule = {
     const on = (checked.body as { on?: unknown } | null)?.on;
     if (typeof on !== "boolean") return Response.json({ error: "Could not change privacy mode. The body must be {\"on\": true} or {\"on\": false}. Send it again with a boolean." }, { status: HTTP_BAD_REQUEST });
     setPrivacy(on);
+    recordPrivacy(on);
     return Response.json({ on } satisfies PrivacyView, { headers: NO_STORE });
   },
 };

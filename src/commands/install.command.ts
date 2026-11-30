@@ -14,6 +14,7 @@ import { ensurePolicy } from "../policy/policy.apply.ts";
 import { canApplyHook } from "../policy/policy.hook.ts";
 import { assertAwake } from "../policy/policy.service.ts";
 import { restartServiceIfInstalled } from "../service/service.manager.ts";
+import { autoStatusLine } from "../statusline/statusline.service.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 
@@ -30,7 +31,7 @@ See what happens: claude-manager open`;
  * hooks on the downloaded file; the manifest holds the old hook groups, so they are replaced, not duplicated. Only
  * install and update call this: builds never go live. Must run in the binary being promoted (see update.command.ts).
  */
-export async function goLive(src: string, opts: { link?: boolean } = {}): Promise<LiveInfo & { protection: string; hostPid: number | null; serviceRestarted: boolean; linkLines: string[] }> {
+export async function goLive(src: string, opts: { link?: boolean } = {}): Promise<LiveInfo & { protection: string; statusLine: string | null; hostPid: number | null; serviceRestarted: boolean; linkLines: string[] }> {
   const info = await promoteBinary(src);
   await withConfigLock(async () => {
     try {
@@ -41,9 +42,10 @@ export async function goLive(src: string, opts: { link?: boolean } = {}): Promis
     }
   });
   const protection = await ensurePolicy();
+  const statusLine = await autoStatusLine(src);
   const hostPid = await restartHost();
   const serviceRestarted = await restartServiceIfInstalled();
-  return { ...info, protection, hostPid, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
+  return { ...info, protection, statusLine, hostPid, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
 }
 
 export const installCommand: Command = {
@@ -98,13 +100,14 @@ Options:
     // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
     const live = isCompiledBinary() ? await goLive(realpathSync(process.execPath), { link: !values["no-link"] }) : null;
     const protection = live ? live.protection : canApplyHook() ? await ensurePolicy() : null;
+    const statusLine = live ? live.statusLine : canApplyHook() ? await autoStatusLine() : null;
     const kept = ops.filter((o) => o.op === "keep-modified");
     // At most six lines, whatever was there before.
     console.log([
       `Installed claude-manager ${pkg.version} (${target.scope} scope).`,
       ...(kept.length ? [`Kept ${kept.length} of your own file(s) as they are: ${kept.map((o) => o.path).join(", ")}`] : []),
       ...(live?.linkLines.length ? [live.linkLines.join(" ")] : []),
-      ...(protection ? [protection] : []),
+      ...(protection || statusLine ? [[statusLine, protection].filter(Boolean).join(" ")] : []),
       INSTALL_NEXT_STEPS,
     ].join("\n"));
     return 0;

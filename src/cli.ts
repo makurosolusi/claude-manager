@@ -41,6 +41,11 @@ export async function run(argv: string[]): Promise<number> {
     (await import("./policy/policy.hook.env.ts")).pinInstalledHook(); // before anything reads the environment
     return (await import("./commands/hook.command.ts")).runHook(rest);
   }
+  // Same for the status line, which every session runs every few seconds; a project's env must not redirect it either.
+  if (cmd === "statusline" && !rest.length) {
+    (await import("./policy/policy.hook.env.ts")).pinInstalledHook();
+    return (await import("./statusline/statusline.run.ts")).runStatusLine();
+  }
   // Same for `mcp serve`: a long-lived stdio server per manager, so it skips the registry too.
   if (cmd === "mcp") return (await import("./commands/mcp.command.ts")).runMcp(rest);
   const { commandGroups, commands } = await import("./commands/commands.registry.ts");

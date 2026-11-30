@@ -1,0 +1,137 @@
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
+import { userSettingsPath } from "../claude/claude.paths.ts";
+import { patchSettingsFile, StaleSettingsError } from "../claude/settings.write.ts";
+import { backupSuffixFor, etagOf, readTextCapped, sameFile, writeTextAtomic } from "../claude/text.file.ts";
+import { CliError } from "../cli.error.ts";
+import { withConfigLock } from "../config/config.apply.ts";
+import { loadConfig, saveConfig, type StatusLineMode } from "../config/config.store.ts";
+import { wrapHook } from "../install/hook.command.form.ts";
+import { type InstallRecord, type KeyRecord, loadManifest, type Manifest, saveManifest } from "../install/install.manifest.ts";
+import { parseSettings } from "../install/install.target.ts";
+import { setKey } from "../install/settings.merge.ts";
+import { hookCommand, hookSource } from "../policy/policy.hook.ts";
+
+// Turns the status line on and off in the user settings file, and only there. What was there before is recorded in the
+// install manifest like every other key, so `off` and uninstall put it back.
+
+const KEY = "statusLine";
+const MAX_BYTES = 1024 * 1024;
+const REFRESH_SECONDS = 10;
+const NOT_INSTALLED = "claude-manager is not installed for this user. Run: claude-manager install";
+
+/** The word as the shell reads it back; Windows paths get forward slashes (Git Bash eats backslashes). */
+function shellWord(word: string): string {
+  const w = process.platform === "win32" ? word.replaceAll("\\", "/") : word;
+  return /^[\w@%+:,./-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`;
+}
+
+/** The value written to `statusLine`. It names no style: the command reads that, so changing it needs no settings write. */
+export function ownStatusLine(execPath?: string): Record<string, unknown> {
+  const plain = hookCommand(execPath, false, ["statusline"]);
+  const { command, args } = hookSource(execPath) === "binary" ? wrapHook(plain.command, plain.args) : plain;
+  return { type: "command", command: [command, ...args].map(shellWord).join(" "), refreshInterval: REFRESH_SECONDS };
+}
+
+const recordOf = (m: Manifest): InstallRecord | undefined => Object.values(m.installs).find((r) => r.scope === "user" && sameFile(r.settingsPath, userSettingsPath()));
+
+/** The user settings file and what we recorded about it. `mode` is the owner's recorded choice (null = none yet). */
+export interface StatusLineState {
+  mode: StatusLineMode | null;
+  state: "ours" | "yours" | "none";
+  installed: boolean;
+  etag: string;
+  value: unknown;
+  record: KeyRecord | undefined;
+}
+
+export async function statusLineState(): Promise<StatusLineState> {
+  const path = userSettingsPath();
+  const [text, manifest, config] = await Promise.all([readTextCapped(path, MAX_BYTES), loadManifest(), loadConfig()]);
+  const rec = recordOf(manifest);
+  const record = rec?.settings.keys[KEY];
+  const value = parseSettings(text, path)[KEY];
+  const state = value === undefined ? "none" : record && Bun.deepEquals(value, record.written) ? "ours" : "yours";
+  return { mode: config.statusLine?.mode ?? null, state, installed: rec !== undefined, etag: etagOf(text), value, record };
+}
+
+const updateRecord = (next: KeyRecord | undefined) =>
+  withConfigLock(async () => {
+    const manifest = await loadManifest();
+    const rec = recordOf(manifest);
+    if (!rec) throw new CliError(NOT_INSTALLED, 1, "conflict");
+    if (next) rec.settings.keys[KEY] = next;
+    else delete rec.settings.keys[KEY];
+    await saveManifest(manifest);
+  });
+
+const saveMode = (mode: StatusLineMode) => withConfigLock(async () => saveConfig({ ...(await loadConfig()), statusLine: { mode } }));
+
+/** After `off` or an Undo the content can equal an older copy of the file: then its exact bytes come back. */
+const restoreBytes = (path: string) =>
+  withConfigLock(async () => {
+    const dir = join(appDir(), "backups");
+    const now = await readTextCapped(path, MAX_BYTES);
+    if (now === undefined || !existsSync(dir)) return;
+    const value = parseSettings(now, path);
+    const suffix = `-${backupSuffixFor("settings", "user", path)}`;
+    for (const name of readdirSync(dir).filter((f) => f.endsWith(suffix)).sort().reverse()) {
+      const old = await Bun.file(join(dir, name)).text();
+      if (!Bun.deepEquals(parseSettings(old, name), value)) continue;
+      if (old !== now) await writeTextAtomic(path, old);
+      return;
+    }
+  });
+
+async function write(value: unknown, etag: string): Promise<void> {
+  const path = userSettingsPath();
+  const res = await patchSettingsFile(path, etag, (obj) => setKey(obj, KEY, value), { scope: "user" });
+  if (res.changed) await restoreBytes(path);
+}
+
+/** Switches the style or turns it off. `etag` is the settings file's: 412 when it changed since the caller read it. */
+export async function setStatusLine(mode: StatusLineMode, etag?: string, execPath?: string): Promise<void> {
+  const before = await statusLineState();
+  if (!before.installed) throw new CliError(NOT_INSTALLED, 1, "conflict");
+  if (etag !== undefined && etag !== before.etag) throw new StaleSettingsError(userSettingsPath());
+  if (mode === "off") {
+    // Only our line is taken out, and the one it replaced put back; a line that isn't ours stays.
+    if (before.state === "ours") await write(before.record!.prev, before.etag);
+    if (before.record) await updateRecord(undefined);
+  } else {
+    const written = ownStatusLine(execPath);
+    const prev = before.state === "ours" ? before.record!.prev : before.value;
+    // The record goes first: without the settings write it changes nothing (uninstall reverts only a value equal to `written`).
+    await updateRecord({ written, ...(prev === undefined ? {} : { prev }) });
+    await write(written, before.etag);
+  }
+  await saveMode(mode);
+}
+
+export const AUTO_ON = "Status line on (off: claude-manager statusline use off).";
+export const KEPT = "Your own status line is kept (ours: claude-manager statusline use standard).";
+
+/**
+ * Setup and update: on when the user has no status line and never turned ours off; a line of the user's own is left, said
+ * once. Ours removed by hand counts as off. Never fails the install: a problem comes back as the notice. Takes the config lock.
+ */
+export async function autoStatusLine(execPath?: string): Promise<string | null> {
+  try {
+    const s = await statusLineState();
+    if (!s.installed || s.mode === "off") return null;
+    if (s.state === "yours") {
+      await setStatusLine("off");
+      return KEPT;
+    }
+    if (s.state === "none" && s.record) {
+      await setStatusLine("off");
+      return null;
+    }
+    if (s.state === "ours" && s.mode !== null && Bun.deepEquals(s.value, ownStatusLine(execPath))) return null;
+    await setStatusLine(s.mode ?? "standard", undefined, execPath);
+    return s.state === "none" ? AUTO_ON : null;
+  } catch (err) {
+    return `Status line not set: ${(err as Error).message}`;
+  }
+}
