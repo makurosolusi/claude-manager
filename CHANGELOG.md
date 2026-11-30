@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Shell commands are classified by what they run. Heredoc bodies written with `cat`/`tee`/`git commit`/`gh`, `echo`/`printf` text and `grep`/`rg` patterns no longer count as settings changes or secrets. `eval "…"` is now judged by what it runs.
+- Shell commands are classified by what they run. Heredoc bodies written with `cat`/`tee`/`git commit`/`gh`, `echo`/`printf` text and `grep`/`rg` patterns no longer count as settings changes or secrets (…unless the text is then run as a script). `eval "…"` is now judged by what it runs.
 - The policy audit now records `block` decisions (hand-back and sleep continuations).
 - Redesigned the Claude page: a Scope switcher, search that follows you across tabs, grouped Settings with an Edit dialog (Preview, Diff and Undo), hook details, and 44 px tap targets on phones.
 - Skills linked in from outside `~/.claude` are view-only and say so when you try to save.
@@ -34,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Settings Edit dialog no longer reopens with a stale value.
 - `claude-manager update` run from a newer local build now says the build is newer than the installed binary and points to `install` (or runs it with `--yes`), instead of "up to date". It also reports when the installed binary is newer than the latest release.
 - A HOME override (such as a demo home) now renders project paths as `~`.
+- The hand-back guard applies only to manager sessions, and only to real hand-backs. Questions that offer a choice are left alone.
+- Policy reads heredoc headers properly, so a quoted, escaped or commented `<<` no longer hides the lines after it. It also catches a script written to a file and run in the same command.
+- Setting the session id inline, and more ways of running the CLI from source, now count as settings changes.
+- `overlays.json` is locked for every read-modify-write, so a grant from the CLI and one from the host can't overwrite each other.
+- Privacy mode also hides decision-log project paths, quotes from your CLAUDE.md, and manager working folders. Paths outside your home folder show as `[path]`.
 
 ### Security
 
