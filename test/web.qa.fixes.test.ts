@@ -14,6 +14,7 @@ import { SelectBox } from "../src/web/components/project.select.tsx";
 import { managerIdOf, withName } from "../src/web/components/shell.breadcrumb.tsx";
 import { Input } from "../src/web/components/ui/input.tsx";
 import { deliver, emptyDraft } from "../src/web/lib/home.draft.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
 import { NO_ANSWER, sendMessage, whyOf } from "../src/web/lib/managers.client.ts";
 import { managerStatus, runningOf } from "../src/web/lib/managers.status.ts";
 import { buildTree } from "../src/web/lib/projects.tree.ts";
@@ -32,7 +33,7 @@ const worker = (o: Partial<WorkerView> = {}): WorkerView => ({ taskId: "t1", age
 const earlier = (o: Partial<Earlier> = {}): Earlier => ({ items: [], before: undefined, loading: false, error: null, ...o });
 const NOW = Date.parse("2026-11-28T10:10:00Z");
 const realFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = realFetch; closeManagersSocket(); });
+afterEach(() => { globalThis.fetch = realFetch; resetSession(); closeManagersSocket(); });
 
 describe("a manager with workers running", () => {
   test("says it waits for them; a paused or ended worker does not count", () => {

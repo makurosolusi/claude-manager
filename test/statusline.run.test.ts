@@ -1,5 +1,5 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
 import { isPrivacy, setPrivacy } from "../src/server/privacy.state.ts";
@@ -32,6 +32,8 @@ beforeAll(async () => {
   bin = join(e.root, "claude-manager");
   await buildBinary(bin);
 }, 180_000);
+// Tests share one build, never each other's files: they must pass in any order.
+beforeEach(() => { rmSync(e.app, { recursive: true, force: true }); mkdirSync(e.app, { recursive: true }); });
 afterAll(() => e?.cleanup());
 
 test("bad input: one plain line, exit 0, nothing on stderr", async () => {

@@ -140,7 +140,7 @@ describe("workers client", () => {
       return url === "/api/session" ? json({ write: true, token: "tok" }) : json({ results: [] });
     }) as unknown as typeof fetch;
   });
-  afterEach(() => { globalThis.fetch = realFetch; });
+  afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
 
   test("stop-all sends the token and confirm:true as JSON", async () => {
     await stopAllWorkers("m 1", true);
