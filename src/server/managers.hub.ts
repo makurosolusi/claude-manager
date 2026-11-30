@@ -3,6 +3,7 @@ import { HostCallError, HostDownError, hostCall, hostSubscribe } from "../host/h
 import type { HostEvent } from "../host/host.types.ts";
 import { withHealthLinks } from "./managers.service.ts";
 import { WS_CLOSE, type ServerFrame } from "./managers.types.ts";
+import { privateApproval, privateRecord } from "./privacy.state.ts";
 
 // Host feeds behind GET /api/managers/ws (PLAN/10 §12): one host subscription per manager, fanned out to every
 // socket subscribed to it. While the host is down the re-subscribe backs off RESUBSCRIBE_MIN_MS → RESUBSCRIBE_MAX_MS.
@@ -58,7 +59,8 @@ export function createFeeds(opts: FeedOptions = {}) {
 
   function send(ws: Ws, frame: ServerFrame) {
     if (ws.readyState !== OPEN) return;
-    ws.send(JSON.stringify(frame));
+    const shown = frame.type === "status" ? { ...frame, manager: privateRecord(frame.manager) } : frame.type === "approval" ? { ...frame, approval: privateApproval(frame.approval) } : frame;
+    ws.send(JSON.stringify(shown));
     if (ws.getBufferedAmount() > o.maxBuffered) ws.close(WS_CLOSE.tooSlow, `send buffer over ${o.maxBuffered} bytes; reconnect to re-sync`);
   }
 

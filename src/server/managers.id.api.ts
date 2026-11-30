@@ -5,7 +5,7 @@ import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } 
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
-import { privatePath } from "./privacy.state.ts";
+import { privateApproval, privateRecord } from "./privacy.state.ts";
 
 // The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
 
@@ -34,6 +34,9 @@ export function isIdWriteRoute(method: string, path: string): boolean {
 }
 
 export const call = <T>(req: HostCall) => hostCallAs<T>(req);
+/** `call` for a verb that answers with a manager record. */
+export const callRecord = async (req: HostCall) => privateRecord(await call<ManagerRecord>(req));
+
 function transcript(id: string, url: URL): Response {
   const path = findTranscript(id);
   if (!path) return fail(HTTP.notFound, `no transcript for session ${id}`);
@@ -50,7 +53,7 @@ function transcript(id: string, url: URL): Response {
 /** The host's `status` view (with its health warnings) plus health links. */
 async function detail(id: string): Promise<ManagerDetail> {
   const view = await call<Omit<ManagerDetail, "health"> & { health?: Warning[] }>({ verb: "status", args: { managerId: id } });
-  return { ...view, manager: { ...view.manager, cwd: privatePath(view.manager.cwd) }, health: withHealthLinks(view.health ?? []) };
+  return { ...view, manager: privateRecord(view.manager), approvals: view.approvals.map(privateApproval), health: withHealthLinks(view.health ?? []) };
 }
 
 /** GET /:id, /:id/transcript (alias /:id/messages); undefined when the path is not one of them. */
@@ -69,21 +72,21 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
     return Response.json(await call({ verb: "send", args: { managerId, text: str(body, "text"), uuid, by } }), { status: HTTP.accepted });
   }
   if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
-  if (sub === "stop") return Response.json(await call<ManagerRecord>({ verb: "stop", args: { managerId } }));
+  if (sub === "stop") return Response.json(await callRecord({ verb: "stop", args: { managerId } }));
   if (sub === "pin") {
     if (typeof body.on !== "boolean") throw new CliError("on: expected true or false");
-    return Response.json(await call<ManagerRecord>({ verb: "pin", args: { managerId, pinned: body.on } }));
+    return Response.json(await callRecord({ verb: "pin", args: { managerId, pinned: body.on } }));
   }
   if (sub === "rename") {
     const name = body.name;
     if (name !== null && typeof name !== "string") throw new CliError("name: expected a string or null");
     if (name !== null && (cleanManagerName(name).length < 1 || cleanManagerName(name).length > MANAGER_NAME_MAX)) throw new CliError(`name: use 1-${MANAGER_NAME_MAX} characters`);
-    return Response.json(await call<ManagerRecord>({ verb: "rename", args: { managerId, name, by } }));
+    return Response.json(await callRecord({ verb: "rename", args: { managerId, name, by } }));
   }
   const how = body.how as RecoverHow;
   if (!RECOVER_HOW.includes(how)) throw new CliError(`how: use one of ${RECOVER_HOW.join(", ")}`);
   if (body.note !== undefined && typeof body.note !== "boolean") throw new CliError("note: expected true or false");
-  return Response.json(await call<ManagerRecord>({ verb: "recover", args: { managerId, how, note: body.note as boolean | undefined } }), { status: HTTP.created });
+  return Response.json(await callRecord({ verb: "recover", args: { managerId, how, note: body.note as boolean | undefined } }), { status: HTTP.created });
 }
 
 /** POST /:id/<action> (the path was checked by isManagersWriteRoute). `by` = "loopback" or the paired device id. */

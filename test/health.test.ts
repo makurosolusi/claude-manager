@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { CONTEXT_WARN_PCT, health, orphansWarning, stateCorruptWarning, versionBelow, type HealthContext } from "../src/host/health.ts";
+import { health, orphansWarning, stateCorruptWarning, versionBelow, type HealthContext } from "../src/host/health.ts";
 import { CONTEXT_CHECKPOINT_PCT } from "../src/host/host.brain.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 
@@ -11,7 +11,7 @@ const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
 });
 const ctx = (over: Partial<HealthContext> = {}): HealthContext => ({
   now: NOW, transcriptExists: true, vaultCopy: true, cleanupPeriodDays: 30, transcriptMtimeMs: NOW - DAY, contextPct: 10,
-  resumeBroken: false, brainFailure: null, claudeVersion: "2.1.300", minClaudeVersion: "2.1.100", policyInstalled: true,
+  resumeBroken: false, brainFailure: null, claudeVersion: "2.1.300", minClaudeVersion: "2.1.100",
   managedBlocking: [], crashMaxResumes: 3, ...over,
 });
 const exit = (reason: NonNullable<ManagerRecord["exit"]>["reason"], detail?: string) => ({ code: 1, signal: null, at: "2026-11-28T11:00:00Z", reason, detail });
@@ -98,12 +98,9 @@ describe("health", () => {
   test("owner exit raises nothing", () => {
     expect(health(rec({ exit: exit("owner") }), ctx())).toEqual([]);
   });
-  test("context nearly full offers Checkpoint now", () => {
-    expect(CONTEXT_WARN_PCT).toBe(90);
-    expect(CONTEXT_CHECKPOINT_PCT).toBe(80); // the host checkpoints first, the owner is warned later
-    const [w] = health(rec(), ctx({ contextPct: CONTEXT_WARN_PCT }));
-    expect(w?.primaryAction).toEqual({ label: "Checkpoint now", verb: "checkpoint", args: {} });
-    expect(health(rec(), ctx({ contextPct: CONTEXT_WARN_PCT - 1 }))).toEqual([]);
+  test("a filling context raises nothing: the host checkpoints by itself", () => {
+    expect(CONTEXT_CHECKPOINT_PCT).toBe(80);
+    expect(health(rec(), ctx({ contextPct: 99 }))).toEqual([]);
   });
   test("brain failing offers Retry with the cause", () => {
     const [w] = health(rec(), ctx({ brainFailure: "budget exceeded" }));
@@ -116,12 +113,6 @@ describe("health", () => {
     expect(w?.primaryAction.label).toBe("Update Claude Code");
     expect(health(rec(), ctx({ claudeVersion: null }))).toEqual([]);
   });
-  test("policy not installed offers Enable policy", () => {
-    const [w] = health(rec(), ctx({ policyInstalled: false }));
-    expect(w?.code).toBe("policy-missing");
-    expect(w?.message).toContain("double-writer guard is off");
-    expect(w?.primaryAction.label).toBe("Enable policy");
-  });
   test("managed settings blocking", () => {
     const [w] = health(rec(), ctx({ managedBlocking: ["hooks", "permissions"] }));
     expect(w?.code).toBe("managed-blocking");
@@ -129,9 +120,9 @@ describe("health", () => {
   });
   test("every warning has exactly one non-empty primary action", () => {
     const all = health(rec({ exit: exit("crash-loop") }), ctx({
-      transcriptExists: false, resumeBroken: true, contextPct: 90, brainFailure: "x", claudeVersion: "1.0.0", policyInstalled: false, managedBlocking: ["a"],
+      transcriptExists: false, resumeBroken: true, contextPct: 90, brainFailure: "x", claudeVersion: "1.0.0", managedBlocking: ["a"],
     }));
-    expect(codes(all).length).toBeGreaterThanOrEqual(7);
+    expect(codes(all).length).toBe(6);
     for (const w of all) {
       expect(w.primaryAction.label).not.toBe("");
       expect(w.primaryAction.verb).not.toBe("");

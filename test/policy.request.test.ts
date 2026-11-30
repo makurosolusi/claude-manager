@@ -14,15 +14,15 @@ import { previewRequest, staleChanges, WATCH_MIN_DENIES, watcherCandidates } fro
 import {
   policyRequestsPath, readRequests, REQUESTS_KEEP_ANSWERED, REQUESTS_PRUNE_DAYS, writeRequests,
 } from "../src/policy/policy.requests.store.ts";
-import { applyPreset, disablePolicy, setCell } from "../src/policy/policy.service.ts";
+import { setCell } from "../src/policy/policy.service.ts";
 import type { PolicyChange, PolicyRequest } from "../src/policy/policy.types.ts";
-import { baseConfig } from "./policy.eval.fixture.ts";
+import { baseConfig, disablePolicy, withCells } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
 const NOW = new Date("2026-11-28T12:00:00.000Z"); // test-only
 const DAY = 86_400_000;
-const balanced = (c: Config = baseConfig()) => applyPreset(c, "balanced", "user");
+const balanced = (c: Config = baseConfig()) => withCells(c);
 const change = (row: string, capability: string, decision: string) => ({ row, capability, decision });
 const toolError = (config: Config, changes: unknown) => {
   const r = validateRequest(config, changes);

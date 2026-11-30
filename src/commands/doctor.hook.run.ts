@@ -1,6 +1,5 @@
 import type { PolicyRecord } from "../install/install.manifest.ts";
 import { HOOK_ARGS } from "../policy/policy.hook.ts";
-import { MAX_PATH_CHARS } from "../policy/policy.bash.limits.ts";
 import { load } from "./doctor.policy.settings.ts";
 import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 
@@ -10,8 +9,8 @@ import { type DoctorCheck, fixRun } from "./doctor.types.ts";
 
 const RUN_TIMEOUT_MS = 10_000;
 const FIX = fixRun("claude-manager install");
-/** Nothing is read: a path over the limit is denied before any cell is looked at, whatever the matrix says. */
-const INPUT = JSON.stringify({ hook_event_name: "PreToolUse", session_id: "doctor-check", permission_mode: "default", tool_name: "Read", tool_input: { file_path: `/${"a".repeat(MAX_PATH_CHARS)}` } });
+/** A tool with no cell: nothing is decided or recorded. */
+const INPUT = JSON.stringify({ hook_event_name: "PreToolUse", session_id: "doctor-check", permission_mode: "default", tool_name: "TodoWrite", tool_input: {} });
 
 type Hook = { command?: unknown; args?: unknown };
 const isPolicyHook = (h: Hook): h is { command: string; args: string[] } =>
@@ -23,16 +22,14 @@ function commands(settings: unknown): { command: string; args: string[] }[] {
   return Array.isArray(groups) ? groups.flatMap((g) => ((g as { hooks?: Hook[] } | null)?.hooks ?? []).filter(isPolicyHook)) : [];
 }
 
-/** Null when the command answers the probe with a deny, else what it did instead. */
+/** Null when the command runs cleanly, else what it did instead. */
 async function problem(h: { command: string; args: string[] }, timeoutMs: number): Promise<string | null> {
   try {
     const proc = Bun.spawn([h.command, ...h.args], { stdin: new Blob([INPUT]), stdout: "pipe", stderr: "pipe", env: process.env, timeout: timeoutMs });
-    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    const code = await proc.exited;
     if (proc.signalCode) return `was stopped by ${proc.signalCode}`;
-    if (code !== 0) return `exits ${code}`;
-    return (JSON.parse(out) as { hookSpecificOutput?: { permissionDecision?: unknown } } | null)?.hookSpecificOutput?.permissionDecision === "deny" ? null : "gives no decision";
+    return code === 0 ? null : `exits ${code}`;
   } catch (err) {
-    if (err instanceof SyntaxError) return "gives no decision";
     return `can't be started (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})`;
   }
 }
@@ -44,7 +41,7 @@ export async function checkHookRuns(rec: Pick<PolicyRecord, "settingsPath"> | un
   if (!found.length) return [];
   for (const h of found) {
     const p = await problem(h, timeoutMs);
-    if (p) return [{ ok: false, label: `the installed policy hook ${p}, so the policy is OFF: agents' calls run on Claude Code's own rules. ${FIX}` }];
+    if (p) return [{ ok: false, label: `the installed policy hook ${p}, so nothing is recorded or asked: agents' calls run on Claude Code's own rules. ${FIX}` }];
   }
-  return [{ ok: true, label: "the installed policy hook runs and decides" }];
+  return [{ ok: true, label: "the installed policy hook runs" }];
 }

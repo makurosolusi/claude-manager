@@ -73,8 +73,8 @@ describe("grants.set", () => {
   });
 
   test("a cap outside the delegation scope is rejected and nothing is written", async () => {
-    const err = await failure(setup().set({ caps: ["shell", "push"] }));
-    expect(err.message).toContain("push is outside the delegated scope");
+    const err = await failure(setup().set({ caps: ["shell", "control"] }));
+    expect(err.message).toContain("control is outside the delegated scope");
     expect(readOverlays(nodePolicyFs)).toEqual([]);
   });
 

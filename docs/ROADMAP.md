@@ -6,7 +6,7 @@ Nothing here is scheduled. Items under "Post-1.0" are ideas that were triaged an
 
 Done:
 - Stalled-worker detection (heartbeats, `workers status`, `mcp__cm__status`, dashboard badges)
-- Context nudge at 60/75/90%
+- Goal, tasks, decisions and running workers restored after a compaction
 - Manager self-work meter
 - Manager decisions in the sleep report
 - Decisions project filter and Saved · Undo for "What managers may grant"

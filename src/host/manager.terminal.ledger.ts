@@ -2,7 +2,7 @@ import { awayDecision, BY_TERMINAL, toCliResult, type Approval } from "./approva
 import type { UiEvent } from "./chat.events.ts";
 import type { ManagerRecord, PermissionDecision } from "./host.types.ts";
 import { RegistryCore, SHUTTING_DOWN_MESSAGE } from "./manager.lifecycle.ts";
-import { kindOf, workerDecision } from "./manager.permission.ts";
+import { kindOf } from "./manager.permission.ts";
 import { adoptTranscript } from "./manager.spawn.ts";
 import type { RelayRequest, TermLive } from "./manager.types.ts";
 import { ledgerTime } from "./workers.ledger.ts";
@@ -38,10 +38,7 @@ export abstract class TerminalLedger extends RegistryCore {
       managerId, requestId: `relay-${crypto.randomUUID()}`, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
       ...(req.agentId ? { agentId: req.agentId } : {}),
     }, now);
-    const snapshot = this.d.loadSnapshot();
-    // Same worker rule as chat mode (manager.permission.ts): every worker prompt is denied at once, no approval event.
-    const worker = req.agentId ? workerDecision(snapshot) : null;
-    const away = worker ?? awayDecision(a, snapshot, rec.cwd, now);
+    const away = awayDecision(a, this.d.loadSnapshot(), rec.cwd, now);
     if (away) this.d.approvals.resolve(a.id, away, now);
     else this.d.onEvent({ type: "approval", managerId, approval: a });
     const wait = this.settled(rec, a).then(toCliResult);

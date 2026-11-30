@@ -7,11 +7,13 @@ import { INJECT_MAX_CHARS } from "../src/brain/brain.inject.ts";
 import { brainQueueFile } from "../src/brain/brain.paths.ts";
 import { readBrain, readMeta, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainItem, type BrainSectionId } from "../src/brain/brain.types.ts";
+import { writeBeat } from "../src/policy/heartbeat.ts";
+import { capsule, CAPSULE_MAX } from "../src/policy/resume.capsule.ts";
 import { orderPath, writeOrder } from "../src/policy/policy.orders.ts";
-import { writeOwned } from "../src/host/host.owned.ts";
+import { HOST_SESSION_ENV, writeOwned } from "../src/host/host.owned.ts";
+import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
-import { cwdKey } from "../src/policy/policy.scratch.ts";
-import { hookEnv, runHookProc } from "./hook.fixture.ts";
+import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -48,13 +50,26 @@ function seed(cwd: string, sections: Partial<Record<BrainSectionId, string[]>>) 
   return key;
 }
 
+test("a host session opened in a terminal too is one notice, never a block; its own child, a dead host and others are quiet", () => {
+  const notices = () => (existsSync(policyAuditFilePath()) ? readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l).rule) : []);
+  const start = (env: Record<string, string>, owned: Record<string, number>) => run("session-start", input(project()), env, owned);
+  mkdirSync(ctx.app, { recursive: true });
+  start({ [HOST_SESSION_ENV]: SID }, { [SID]: process.pid });
+  start({}, {});
+  start({}, { [SID]: 2 ** 22 + 1 });
+  expect(notices()).toEqual([]);
+  expect(start({}, { [SID]: process.pid })).toContain("SessionStart");
+  expect(notices()).toEqual(["notice:two-writers"]);
+});
+
 describe("manager gate", () => {
   test("non-manager sessions, subagents and summarizer runs print nothing and queue nothing", () => {
     const cwd = project();
     seed(cwd, { goal: ["Ship it"] });
     const plain = input(cwd, { agent_type: "coder", source: "startup" });
     for (const e of ["session-start", "pre-compact", "stop", "session-end"] as const) {
-      expect([e, run(e, plain)]).toEqual([e, ""]);
+      if (e !== "session-start") expect([e, run(e, plain)]).toEqual([e, ""]);
+      else expect(run(e, plain)).not.toContain("Ship it"); // only who it is (hook.identity.test.ts)
       expect([e, run(e, input(cwd, { agent_id: "sub1", source: "startup" }))]).toEqual([e, ""]); // subagent, even with agent_type manager
       expect([e, run(e, input(cwd, { source: "startup" }), { CLAUDE_MANAGER_BRAIN_RUN: "1", CLAUDE_MANAGER_HOST_SESSION: SID })]).toEqual([e, ""]);
     }
@@ -87,19 +102,19 @@ describe("session-start", () => {
   test("resume with an unchanged etag prints nothing; startup and a changed brain inject again", () => {
     const cwd = project();
     const key = seed(cwd, { goal: ["A"] });
-    expect(run("session-start", input(cwd, { source: "startup" }))).not.toBe("");
+    expect(run("session-start", input(cwd, { source: "startup" }))).toContain("- A");
     writeMeta(key, { ...readMeta(key), injected: { etag: readBrain(key).etag, at: "2026-11-28T00:00:00Z" } }); // as the host records it
-    expect(run("session-start", input(cwd, { source: "resume" }))).toBe("");
-    expect(run("session-start", input(cwd, { source: "startup" }))).not.toBe("");
+    expect(run("session-start", input(cwd, { source: "resume" }))).not.toContain("- A");
+    expect(run("session-start", input(cwd, { source: "startup" }))).toContain("- A");
     const view = readBrain(key);
     view.sections.goal.push(item(9, "B"));
     writeBrain(key, view, view.etag);
     expect(run("session-start", input(cwd, { source: "resume" }))).toContain("- B");
   });
 
-  test("an empty brain prints nothing and writes no meta", () => {
+  test("an empty brain adds nothing and writes no meta", () => {
     const cwd = project();
-    expect(run("session-start", input(cwd, { source: "startup" }))).toBe("");
+    expect(JSON.parse(run("session-start", input(cwd, { source: "startup" }))).hookSpecificOutput.additionalContext).toStartWith("You are the manager of");
     expect(readMeta(projectKeyOf(cwd)).injected).toBeUndefined();
   });
 
@@ -110,6 +125,50 @@ describe("session-start", () => {
     const out = JSON.parse(run("session-start", input(cwd, { source: "startup" }))).hookSpecificOutput.additionalContext as string;
     expect(out.length).toBeLessThanOrEqual(INJECT_MAX_CHARS);
     expect(out).toMatch(/\d+ more notes in the archive: `.*brain search <words>`/);
+  });
+});
+
+test("the resume capsule works with protection off, through the real entry", async () => {
+  const e = hookEnv(true, { protect: "off" });
+  try {
+    mkdirSync(join(e.app, "heartbeat", SID), { recursive: true });
+    await Bun.write(join(e.app, "heartbeat", SID, "ag1.json"), JSON.stringify({ v: 1, ts: Date.now(), ev: "tool", type: "coder", cwd: "/w/tree-a" }));
+    const stdin = new Blob([JSON.stringify(input(e.project, { agent_type: "coder", source: "compact" }))]);
+    const p = Bun.spawn([process.execPath, CLI, "hook", "session-start"], { cwd: REPO, env: e.env, stdin, stdout: "pipe" });
+    expect(await new Response(p.stdout).text()).toContain("- ag1 (coder), idle 0 min");
+  } finally {
+    e.cleanup();
+  }
+});
+
+describe("resume capsule", () => {
+  const beat = (ev: "tool" | "stop", agoMin = 0) => ({ v: 1 as const, ts: Date.now() - agoMin * 60_000, ev, type: "coder", cwd: "/w/tree-a" });
+  const start = (i: Record<string, unknown>) => run("session-start", i);
+
+  test("after a compaction a plain session with a running worker gets it; others and workers don't", () => {
+    const cwd = project();
+    seed(cwd, { goal: ["Ship it"], tasks: ["Finish A"], decisions: ["Use Bun"] });
+    const plain = input(cwd, { agent_type: "coder", source: "compact" });
+    writeBeat(SID, "ag2", beat("stop"));
+    expect(start(plain)).not.toContain("Ship it");
+    expect(run("pre-compact", plain)).toBe("");
+    writeBeat(SID, "ag1", beat("tool", 3));
+    const text = JSON.parse(start(plain)).hookSpecificOutput.additionalContext as string;
+    for (const s of ["- Ship it", "- Finish A", "- Use Bun", "- ag1 (coder), idle 3 min", "- /w/tree-a"]) expect(text).toContain(s);
+    expect(text).not.toContain("ag2");
+    expect(run("pre-compact", plain)).toBe(PRESERVE_INSTRUCTIONS);
+    expect(start({ ...plain, source: "startup" })).not.toContain("Ship it");
+    for (const e of ["session-start", "pre-compact"] as const) expect(run(e, { ...plain, agent_id: "ag1" })).toBe("");
+    expect(queued()).toEqual([]);
+  });
+
+  test("stays under 3000 characters, keeps the workers and is empty without content", () => {
+    const b = emptyBrain();
+    b.sections.tasks = Array.from({ length: 30 }, (_, n) => item(n + 1, `${n} ${"x".repeat(250)}`));
+    const out = capsule(b, new Map(Array.from({ length: 60 }, (_, n) => [`ag${n}`, beat("tool")])), Date.now());
+    expect(out.length).toBeLessThanOrEqual(CAPSULE_MAX);
+    for (const s of ["- ag0 (coder)", "- 29 x", "/w/tree-a", " more)"]) expect(out).toContain(s);
+    expect(capsule(emptyBrain(), new Map(), 0)).toBe("");
   });
 });
 
@@ -214,20 +273,4 @@ describe("process", () => {
     }
   }, 60_000);
 
-  test("pre-tool-use passes CLAUDE_CODE_TMPDIR, so a session scratchpad under it is allowed", async () => {
-    const e = hookEnv();
-    try {
-      const tmp = join(e.root, "tmproot");
-      const dir = join(tmp, `claude-${process.getuid!()}`, cwdKey(e.project), SID, "scratchpad");
-      mkdirSync(dir, { recursive: true });
-      const stdin = JSON.stringify({ session_id: SID, agent_id: "a", agent_type: "nobody", tool_name: "Write", tool_input: { file_path: join(dir, "n.md") }, cwd: e.project });
-      const withTmp = await runHookProc([process.execPath, CLI], { ...e.env, CLAUDE_CODE_TMPDIR: tmp }, stdin);
-      expect(JSON.parse(withTmp.stdout).hookSpecificOutput.permissionDecision).toBe("allow");
-      const without = await runHookProc([process.execPath, CLI], e.env, stdin);
-      // Without it the path is outside the project: a worker reports it to its manager.
-      expect(JSON.parse(without.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
-    } finally {
-      e.cleanup();
-    }
-  });
 });

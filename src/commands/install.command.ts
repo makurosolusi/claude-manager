@@ -1,38 +1,37 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
+import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { restartHost } from "../host/host.ensure.ts";
-import { loadManifest } from "../install/install.manifest.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
 import { wrapHook } from "../install/hook.command.form.ts";
 import { liveBinPath, type LiveInfo, promoteBinary } from "../install/live.binary.ts";
 import { linkLive } from "../install/live.link.ts";
-import { applyPolicy } from "../policy/policy.apply.ts";
+import { ensurePolicy } from "../policy/policy.apply.ts";
+import { canApplyHook } from "../policy/policy.hook.ts";
 import { assertAwake } from "../policy/policy.service.ts";
 import { restartServiceIfInstalled } from "../service/service.manager.ts";
+import { autoStatusLine } from "../statusline/statusline.service.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 
-/** What `install` prints when it is done: one recommendation, then the two ways in. */
-export const INSTALL_NEXT_STEPS = `
-Next steps:
-  claude-manager policy apply balanced   Recommended: per-role permissions, so agents stop prompting for every tool
-  claude-manager dashboard               Usage, cost and agents in the browser
-  claude --agent manager                 Start a swarm session`;
+/** What `install` says last: nothing to choose, nothing to set up. */
+export const INSTALL_NEXT_STEPS = `Open Claude and just work; your main session is the manager.
+See what happens: claude-manager open`;
 
 /**
  * The three steps every install and update runs, in order, so the binary, the snapshot and the host agree (session
  * consistency): (1) promote `src` to the live binary and re-render every recorded install so all hooks point at the live
- * path; (2) recompile the policy snapshot by re-applying an enabled policy (stamped with this binary's version); (3)
+ * path; (2) create, migrate or re-apply the policy (off unless the owner chose otherwise; stamped with this binary's version); (3)
  * restart a running host so it runs the live binary, and an installed dashboard service, so it doesn't serve a stale build;
  * (4) unless `link` is false, link `claude-manager` on PATH to the live binary (live.link.ts), so the terminal runs the hooks' binary. An install written before this binary was live has its lifecycle
  * hooks on the downloaded file; the manifest holds the old hook groups, so they are replaced, not duplicated. Only
  * install and update call this: builds never go live. Must run in the binary being promoted (see update.command.ts).
  */
-export async function goLive(src: string, opts: { link?: boolean } = {}): Promise<LiveInfo & { hostPid: number | null; serviceRestarted: boolean; linkLines: string[] }> {
+export async function goLive(src: string, opts: { link?: boolean } = {}): Promise<LiveInfo & { protection: string; statusLine: string | null; hostPid: number | null; serviceRestarted: boolean; linkLines: string[] }> {
   const info = await promoteBinary(src);
   await withConfigLock(async () => {
     try {
@@ -42,11 +41,11 @@ export async function goLive(src: string, opts: { link?: boolean } = {}): Promis
       throw Object.assign(new CliError(`${problem}. Fix: run "claude-manager install --force"`), { cause: err });
     }
   });
-  const config = await loadConfig();
-  if (config.policy?.enabled && (await loadManifest()).policy) await applyPolicy((c) => c);
+  const protection = await ensurePolicy();
+  const statusLine = await autoStatusLine(src);
   const hostPid = await restartHost();
   const serviceRestarted = await restartServiceIfInstalled();
-  return { ...info, hostPid, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
+  return { ...info, protection, statusLine, hostPid, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
 }
 
 export const installCommand: Command = {
@@ -64,7 +63,7 @@ the binary on PATH to it. A file there that is not claude-manager is never touch
 Options:
   --scope <user|project>  user = ~/.claude (default), project = ./.claude
   --main-agent <role>     Also make <role> the main session agent (e.g. manager).
-                          Without it, start a swarm with: claude --agent manager
+                          Not needed: any main session can manage workers
   --no-link               Do not put the binary on PATH (skips the link in
                           $CLAUDE_MANAGER_INSTALL_DIR, default ~/.local/bin)
   --force                 Back up and overwrite files and settings keys not managed by
@@ -94,18 +93,23 @@ Options:
       return ops;
     };
     const ops = values["dry-run"] ? await write() : await withConfigLock(write);
-    console.log(values["dry-run"] ? "Dry run, nothing written:" : `Installed (${target.scope} scope):`);
-    console.log(formatOps(ops));
-    if (values["dry-run"]) return 0;
-    // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
-    if (isCompiledBinary()) {
-      const live = await goLive(realpathSync(process.execPath), { link: !values["no-link"] });
-      console.log(`\nLive binary ${live.version}: hooks now run it, not ${live.from}`);
-      if (live.hostPid !== null) console.log(`host restarted on the live binary (pid ${live.hostPid})`);
-      if (live.serviceRestarted) console.log("dashboard service restarted on the live binary");
-      for (const line of live.linkLines) console.log(line);
+    if (values["dry-run"]) {
+      console.log(`Dry run, nothing written:\n${formatOps(ops)}`);
+      return 0;
     }
-    console.log(INSTALL_NEXT_STEPS);
+    // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
+    const live = isCompiledBinary() ? await goLive(realpathSync(process.execPath), { link: !values["no-link"] }) : null;
+    const protection = live ? live.protection : canApplyHook() ? await ensurePolicy() : null;
+    const statusLine = live ? live.statusLine : canApplyHook() ? await autoStatusLine() : null;
+    const kept = ops.filter((o) => o.op === "keep-modified");
+    // At most six lines, whatever was there before.
+    console.log([
+      `Installed claude-manager ${pkg.version} (${target.scope} scope).`,
+      ...(kept.length ? [`Kept ${kept.length} of your own file(s) as they are: ${kept.map((o) => o.path).join(", ")}`] : []),
+      ...(live?.linkLines.length ? [live.linkLines.join(" ")] : []),
+      ...(protection || statusLine ? [[statusLine, protection].filter(Boolean).join(" ")] : []),
+      INSTALL_NEXT_STEPS,
+    ].join("\n"));
     return 0;
   },
 };

@@ -71,7 +71,7 @@ const getBudget = async (mod: Mod) => (await mod.read(db, new URL(`${BASE}/api/b
 
 describe("GET /api/budget", () => {
   test("computes the state from seeded requests with the override and per-manager limit", async () => {
-    await seedConfig({ budget: { dailyUsd: 10, perManager: { [MID]: { dailyUsd: 2 } } }, budgetOverride: { date: TODAY, extraUsd: 5 } });
+    await seedConfig({ budget: { enabled: true, dailyUsd: 10, perManager: { [MID]: { dailyUsd: 2 } } }, budgetOverride: { date: TODAY, extraUsd: 5 } });
     seedManagers("other");
     spend(MID, 8);
     spend("other", 6);
@@ -115,6 +115,20 @@ describe("PUT /api/smart", () => {
     await seedConfig({ budget: { weeklyUsd: 60 } });
     expect((await put(fakeHost().mod, { budget: { weeklyUsd: null } })).status).toBe(200);
     expect((await savedSmart()).budget.weeklyUsd).toBeUndefined();
+  });
+
+  test("null removes the saved key and never enables; a saved off stays off", async () => {
+    await seedConfig({ budget: { weeklyUsd: null } }); // a null already on disk is no limit either
+    expect((await (await getBudget(fakeHost().mod)).json()).settings.enabled).toBe(false);
+    for (const body of [{ weeklyUsd: null },{ dailyUsd: null }, { dailyUsd: null, weeklyUsd: null }]) {
+      for (const enabled of [{ enabled: false }, { enabled: true }, {}]) {
+        await seedConfig({ budget: { ...enabled, dailyUsd: 10, weeklyUsd: 60 } });
+        expect((await put(fakeHost().mod, { budget: body })).status).toBe(200);
+        const want: Record<string, unknown> = { ...enabled, dailyUsd: 10, weeklyUsd: 60 };
+        for (const k of Object.keys(body)) delete want[k];
+        expect((await savedSmart()).budget).toEqual(want as never);
+      }
+    }
   });
 
   test("400 for unknown keys at every level, wrong types and a non-object body; nothing is written", async () => {
@@ -163,7 +177,7 @@ describe("PUT /api/smart", () => {
 
 describe("POST /api/budget/override", () => {
   test("stacks +$5 on the same day and pushes the fresh state to the host", async () => {
-    await seedConfig({ budget: { dailyUsd: 10 } });
+    await seedConfig({ budget: { enabled: true, dailyUsd: 10 } });
     seedManagers("s1");
     spend("s1", 9);
     const { mod, sent } = fakeHost();
@@ -177,7 +191,7 @@ describe("POST /api/budget/override", () => {
   });
 
   test("pushes the same state the tick would: full perManager; a weekly pause survives the +$5 (it only raises the daily limit)", async () => {
-    await seedConfig({ budget: { dailyUsd: 10, weeklyUsd: 20 } });
+    await seedConfig({ budget: { enabled: true, dailyUsd: 10, weeklyUsd: 20 } });
     seedManagers("s1");
     spend("s1", 21, 30); // yesterday: over the weekly limit, nothing today
     const { mod, sent } = fakeHost();

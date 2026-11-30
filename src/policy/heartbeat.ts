@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
-import { agentCli } from "./policy.cli.command.ts";
 import type { HookInput } from "./policy.types.ts";
 
 // Worker heartbeats (v2.1.0): the hooks write one small JSON file per worker, `heartbeat/<key>/<agentId>.json`, and the
@@ -21,7 +20,6 @@ export const BASH_DEFAULT_WAIT_MS = 120_000;
 export const BASH_MAX_WAIT_MS = 600_000;
 const ID_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const EVENTS: readonly string[] = ["start", "tool", "stop"];
-const MIN_MS = 60_000;
 
 export interface Beat { v: 1; ts: number; ev: "start" | "tool" | "stop"; type: string; tool?: string; waitMs?: number; cwd?: string }
 export type WorkerState = "working" | "waiting-shell" | "stalled" | "done" | "ended";
@@ -110,7 +108,7 @@ const listDir = (dir: string): string[] => {
     throw new Error(`list heartbeats ${dir}: ${(err as Error).message}`, { cause: err });
   }
 };
-/** Beat files only: `_context.json` is the context nudge's own. */
+/** Beat files only: `_context.json` is the context marker. */
 const beatFiles = (dir: string) => listDir(dir).filter((f) => f.endsWith(".json") && !f.startsWith("_"));
 
 /** Every worker's last beat in one session, by agent id; torn or vanished files are skipped. */
@@ -142,7 +140,7 @@ export function workerHealth(b: Beat, now: number): { state: WorkerState; idleMs
   return { state: "working", idleMs };
 }
 
-/** Beat and marker files (`_context.json` too): a manager that only runs the context nudge is still alive. */
+/** Beat and marker files (`_context.json` too): a manager that only writes its context marker is still alive. */
 const jsonFiles = (dir: string) => listDir(dir).filter((f) => f.endsWith(".json"));
 
 /**
@@ -179,14 +177,4 @@ export function beatSessions(maxAgeMs: number, now = Date.now(), sweep = false):
     out.push({ key, newest, ...(cwd ? { cwd } : {}) });
   }
   return out.sort((a, b) => b.newest - a.newest);
-}
-
-const check = () => `mcp__cm__status / \`${agentCli()} workers status\``;
-const who = (w: { agentId: string; type: string; idleMs: number; tool?: string }) =>
-  `${w.type || "worker"} (${w.agentId}) has been idle ${Math.floor(w.idleMs / MIN_MS)} min${w.tool ? `, last tool ${w.tool}` : ""}`;
-
-/** The wake-up text for one or more stalled workers. */
-export function stallText(ws: { agentId: string; type: string; idleMs: number; tool?: string }[]): string {
-  if (ws.length === 1) return `Worker ${who(ws[0]!)}. Check it (${check()}), then TaskStop it and relaunch with a smaller brief.`;
-  return `${ws.length} workers went quiet: ${ws.map(who).join("; ")}. Check them (${check()}), then TaskStop each stuck one and relaunch it with a smaller brief.`;
 }

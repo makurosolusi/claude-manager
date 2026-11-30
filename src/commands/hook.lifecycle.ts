@@ -5,12 +5,16 @@ import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { isManagerAgent } from "../managers/manager.kind.ts";
+import { beatKey, readBeats, type Beat } from "../policy/heartbeat.ts";
+import { capsule, runningWorkers } from "../policy/resume.capsule.ts";
 import { settleTaskStops } from "../policy/heartbeat.stop.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
-import { workerIdentity } from "../policy/policy.identity.ts";
+import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
 import type { HookInput } from "../policy/policy.types.ts";
+import { pidAlive } from "../storage/file.lock.owner.ts";
+import { appendAudit, auditLine } from "./hook.audit.ts";
 import { readStdin } from "./hook.command.ts";
-import { conflictsNote, identityNote, loadSnapshot } from "./hook.snapshot.blocks.ts";
+import { loadSnapshot } from "./hook.snapshot.blocks.ts";
 
 // Fast path like `hook pre-tool-use`: no config store, no sqlite, never the host socket (PLAN/10 §7.4).
 
@@ -25,7 +29,8 @@ export const QUEUE_LINE_MAX_BYTES = 512;
 /** Env var set on the summarizer's own runs: their lifecycle hooks must do nothing. */
 export const BRAIN_RUN_ENV = "CLAUDE_MANAGER_BRAIN_RUN";
 /** Plain stdout of PreCompact becomes compaction instructions (code.claude.com/docs/en/hooks). */
-export const PRESERVE_INSTRUCTIONS = "Preserve the goal, open tasks, decisions and the current step.";
+export const PRESERVE_INSTRUCTIONS =
+  "Keep in the summary: the goal and open tasks, the owner's latest orders and decisions, the next step, the ids of running workers, and worker results not yet reported to the owner.";
 
 const SOURCES: readonly string[] = ["startup", "resume", "compact", "fork", "new"];
 const SESSION_RE = /^[A-Za-z0-9_-]{1,100}$/;
@@ -66,9 +71,34 @@ function enqueue(input: LifecycleInput, env: Env, trigger: LifecycleEvent, force
 
 const context = (hookEventName: string, text: string) => (text ? JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: text } }) : "");
 
+/** This session's workers' beats; none when they can't be read (one stderr line). */
+function beatsOf(input: LifecycleInput, env: Env): Map<string, Beat> {
+  try {
+    const key = beatKey(input, env);
+    return key ? readBeats(key) : new Map();
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: worker heartbeats skipped (${(err as Error).message})\n`);
+    return new Map();
+  }
+}
+
+/** After a compaction: where this session was, for a manager or any main session with running workers. */
+function resumeCapsule(input: LifecycleInput, env: Env, manager: boolean): string {
+  if (input.source !== "compact") return "";
+  const beats = beatsOf(input, env);
+  const now = Date.now();
+  if (!manager && !runningWorkers(beats, now).length) return "";
+  let brain = null;
+  try {
+    brain = readBrain(projectKey(input, env));
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: brain left out of the resume capsule (${(err as Error).message})\n`);
+  }
+  return capsule(brain, beats, now);
+}
+
 /**
- * SessionStart `additionalContext`: the brain summary, then the manager identity; both for managers only, a plain session gets neither.
- * Empty = nothing to say. Read only: the host records `meta.injected` (at the child's init, after this hook ran), so the
+ * SessionStart `additionalContext`: the brain summary (managers only), the resume capsule, then who this session is (every main session). Read only: the host records `meta.injected` (at the child's init, after this hook ran), so the
  * hook and the host never race on meta.json.
  */
 function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string {
@@ -79,9 +109,14 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  const identity = manager ? identityNote(input, env) : "";
-  const conflicts = manager ? conflictsNote(input, env) : "";
-  return context("SessionStart", [summary, identity, conflicts].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+  return context("SessionStart", [summary, resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+}
+
+/** A session the running host owns was opened here too: both write one transcript. Never blocked, only recorded once per start. */
+function noteSecondWriter(input: LifecycleInput, env: Env, owned: OwnedMap): void {
+  const id = typeof input.session_id === "string" && Object.hasOwn(owned, input.session_id) ? input.session_id : null;
+  if (!id || env[HOST_SESSION_ENV] === id || !pidAlive(owned[id]!)) return;
+  appendAudit(auditLine({ session_id: id, tool_name: "claude" }, { row: "main", cap: null, rule: "notice:two-writers", decision: "notice" }));
 }
 
 const isSubagent = (input: LifecycleInput) => input.agent_id !== undefined && input.agent_id !== null;
@@ -89,15 +124,19 @@ const isSubagent = (input: LifecycleInput) => input.agent_id !== undefined && in
 /** Stdout for one lifecycle event; throws on any failure (the caller fails open). */
 export function handleLifecycle(event: LifecycleEvent, input: LifecycleInput, env: Env, owned: OwnedMap, mainAgent?: string): string {
   if (env[BRAIN_RUN_ENV]) return "";
-  if (event === "subagent-start") return context("SubagentStart", workerIdentity(loadSnapshot(), input, env));
+  if (event === "subagent-start") return context("SubagentStart", workerIdentity(loadSnapshot(), input));
   const manager = isManagerSession(input, env, owned, mainAgent);
-  if (event === "session-start") return isSubagent(input) ? "" : sessionStart(input, env, manager);
+  if (event === "session-start") {
+    if (isSubagent(input)) return "";
+    noteSecondWriter(input, env, owned);
+    return sessionStart(input, env, manager);
+  }
   if (event === "session-end" && !isSubagent(input)) {
     // An owner order lasts until its session ends; prune also sweeps sessions that died without this hook.
     dropOrder(input.session_id);
     pruneOrders();
   }
-  if (!manager) return "";
+  if (!manager) return event === "pre-compact" && !isSubagent(input) && runningWorkers(beatsOf(input, env), Date.now()).length ? PRESERVE_INSTRUCTIONS : "";
   if (event === "pre-compact") {
     enqueue(input, env, event, true);
     return PRESERVE_INSTRUCTIONS;

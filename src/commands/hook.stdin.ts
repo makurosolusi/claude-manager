@@ -1,9 +1,7 @@
-/** Stdin larger than this is denied, never let through unchecked: 16 MB still fits a large legitimate Write. */
+/** Stdin larger than this is not read: 16 MB still fits a large legitimate Write. */
 export const HOOK_STDIN_MAX_BYTES = 16 * 1024 * 1024;
-/** PreToolUse reason for an input over the cap (it can't be checked, so it never runs). */
-export const TOO_LARGE_REASON = "claude-manager: hook input too large to check; denied";
 
-/** Stdin over HOOK_STDIN_MAX_BYTES: the callers deny instead of failing open. */
+/** Stdin over HOOK_STDIN_MAX_BYTES; a hook then says nothing. */
 export class StdinTooLargeError extends Error {
   override name = "StdinTooLargeError";
 }

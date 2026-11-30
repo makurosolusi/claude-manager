@@ -9,7 +9,7 @@ import { shouldAutoStart, startHostThen } from "@/lib/host.autostart.ts";
 import { dismissHostWarning, ManagersApiError, startHost } from "@/lib/managers.client.ts";
 import { useManagersLive } from "@/lib/managers.live.ts";
 import type { PageProps } from "@/lib/page.props.ts";
-import { useBudgetCtl } from "@/lib/smart.client.ts";
+import { useBudget, useBudgetCtl } from "@/lib/smart.client.ts";
 import { refreshInbox, useDeviceNames, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
 
 const open = (id: string) => { location.hash = hashHref(`/managers/${encodeURIComponent(id)}`); };
@@ -23,7 +23,8 @@ export function ManagersPage({ since, range }: PageProps) {
   const [dialog, setDialog] = useState<"new" | null>(null);
   const [hostBusy, setHostBusy] = useState(false);
   const cont = useContinue();
-  const budget = useBudgetCtl();
+  const spend = useBudget();
+  const budget = useBudgetCtl(spend);
 
   // Host down: with managers known, restart it once on our own. With none, just show the empty state: New manager starts the host.
   const hostDown = live.error instanceof ManagersApiError && live.error.startHost;
@@ -80,6 +81,7 @@ export function ManagersPage({ since, range }: PageProps) {
         onAnswered={refreshInbox}
         onDismiss={onDismiss}
         budget={budget}
+        spent={spend.view?.state.perManager}
       />
       <NewManagerDialog open={dialog === "new" && canWrite} onClose={() => setDialog(null)} managers={live.data?.managers ?? []} since={since} range={range} onStarted={(m) => open(m.id)} />
     </div>

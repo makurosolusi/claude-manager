@@ -12,7 +12,6 @@ import { emptyBrain } from "../src/brain/brain.types.ts";
 import { actorFromEnv, brainCommand } from "../src/commands/brain.command.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { brainTools } from "../src/mcp/mcp.brain.ts";
-import { isHostControl } from "../src/policy/policy.bash.host.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -136,8 +135,8 @@ describe("brain CLI", () => {
     const dir = mkdtempSync(join(tmpdir(), "cm-brain-cli-"));
     process.env.CLAUDE_MANAGER_HOST_SESSION = MANAGER;
     try {
-      expect(await capture(["add", "--global", "Reply", "in", "short", "lines"])).toBe("added g1");
-      expect(await capture(["add", "--project", dir, "Docs live in docs/"])).toBe("added b1");
+      expect(await capture(["add", "--global", "Reply", "in", "short", "lines"])).toBe("added g1. Saved");
+      expect(await capture(["add", "--project", dir, "Docs live in docs/"])).toBe("added b1. Saved");
       const all = await capture(["list", "--project", dir]);
       expect(all).toContain(`g1      global   `);
       expect(all).toContain(`manager:${MANAGER}  Reply in short lines`);
@@ -170,19 +169,5 @@ describe("brain MCP tools", () => {
     expect(gone.isError).toBe(true);
     expect(gone.content[0]!.text).toContain("no global note g9");
     expect(JSON.parse(readFileSync(join(process.env.CLAUDE_MANAGER_HOME!, "brain", "_global.json"), "utf8")).items).toHaveLength(1);
-  });
-});
-
-describe("bash allowlist", () => {
-  test("brain list and search are read-only with exact args; writes are control", () => {
-    for (const cmd of ["claude-manager brain list", "claude-manager brain list --global --json", "claude-manager brain search force push --project /x"]) {
-      expect(isHostControl(cmd)).toBe(false);
-      expect(isHostControl(cmd, true)).toBe(false);
-    }
-    for (const cmd of ["claude-manager brain add x", "claude-manager brain rm g1", "claude-manager brain pin g1", "claude-manager brain move b2",
-      "claude-manager brain list --evil", "claude-manager brain search", "claude-manager brain list --project", "claude-manager brain search -x"]) {
-      expect(isHostControl(cmd)).toBe(true);
-    }
-    expect(isHostControl("claude-manager brain add x", true)).toBe(true);
   });
 });

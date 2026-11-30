@@ -1,7 +1,6 @@
 import type { Capability, DelegationConfig, PolicyRequest } from "../../policy/policy.types.ts";
-import { HIGH_RISK_CAPS } from "../../policy/policy.delegation.ts";
 import type { Overlay } from "../../policy/policy.overlays.ts";
-import { CAPABILITIES } from "../../policy/policy.presets.ts";
+import { CAPABILITIES, GUARDED_CAPS } from "../../policy/policy.presets.ts";
 import { call } from "./managers.client.ts";
 import { sendJson } from "./api.write.ts";
 
@@ -9,7 +8,7 @@ export const AUTHORITY_PATH = "/api/authority";
 /** Every capability the owner can delegate, in display order. */
 export const SCOPE_CAPS: readonly Capability[] = CAPABILITIES;
 /** Push, secrets, control and delete: delegable, marked high risk. */
-export const isHighRisk = (cap: Capability) => HIGH_RISK_CAPS.includes(cap);
+export const isHighRisk = (cap: Capability) => GUARDED_CAPS.includes(cap);
 const MINUTE_MS = 60_000;
 
 export type DelegationPatch = Partial<DelegationConfig>;
@@ -51,26 +50,12 @@ export const toggleCap = (caps: readonly Capability[], cap: Capability, on: bool
 export const byLabel = (by: string): string =>
   by === "owner" ? "You" : by === "sleep" ? "Sleep mode" : by.startsWith("manager:") ? `Manager ${by.slice(8, 16)}` : by;
 
-/** The unexpired overlay on `row.cap` that lasts longest, or undefined. */
-export const cellOverlay = (overlays: readonly Overlay[], row: string, cap: Capability, now = Date.now()): Overlay | undefined =>
-  overlays.filter((o) => o.row === row && o.cap === cap && Date.parse(o.until) > now).sort((a, b) => Date.parse(b.until) - Date.parse(a.until))[0];
-
 const DAY_MS = 86_400_000;
 /** Local 24 h "HH:MM" of an ISO time, with the date ("2 Jan 15:00") when it is more than a day away. */
 export const clock = (iso: string, now = Date.now()): string => {
   const hm = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
   return Date.parse(iso) - now > DAY_MS ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", ...hm }) : new Date(iso).toLocaleTimeString([], hm);
 };
-
-/** Short cell label next to the clock icon: "until 07:00", or "until Jan 2" when more than a day away (the tooltip has the time). */
-export const overlayLabel = (o: Pick<Overlay, "until">, now = Date.now()): string =>
-  `until ${Date.parse(o.until) - now > DAY_MS ? new Date(o.until).toLocaleDateString([], { day: "numeric", month: "short" }) : clock(o.until, now)}`;
-
-/** Tooltip of a temporary permission: "Allowed until 07:00 by Manager 1a2b3c4d. Reason: run the build." */
-export function overlayTip(o: Pick<Overlay, "until" | "by" | "reason">): string {
-  const who = o.by === "owner" ? "you" : o.by === "sleep" ? "sleep mode" : byLabel(o.by);
-  return `Allowed until ${clock(o.until)} by ${who}.${o.reason ? ` Reason: ${o.reason}.`.replace(/\.\.$/, ".") : ""}`;
-}
 
 /** "3d 4h" / "2h 5m" / "45m" / "expired". */
 export function timeLeft(until: string, now = Date.now()): string {

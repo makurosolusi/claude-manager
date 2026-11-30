@@ -10,11 +10,11 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy, previewPolicy } from "../src/policy/policy.apply.ts";
 import { effectivePolicy } from "../src/policy/policy.effective.ts";
-import { SECRET_DENY_RULES } from "../src/policy/policy.presets.ts";
 import { canApplyHook, DEV_POLICY_ENV, HOOK_MATCHER, hookCommand, hookSource, SOURCE_HOOK_ERROR } from "../src/policy/policy.hook.ts";
 import {
-  applyPreset, disablePolicy, enablePolicy, setCell, setOverrides, setWorkersAskManager, setTestCommands,
+  setCell, setOverrides, setProtect, setTestCommands,
 } from "../src/policy/policy.service.ts";
+import { disablePolicy } from "./policy.eval.fixture.ts";
 import { policySnapshotPath as compiledPolicyPath } from "../src/policy/policy.paths.ts";
 import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
@@ -23,7 +23,7 @@ const ctx = useTempHome();
 const userSettings = () => join(ctx.claude, "settings.json");
 const read = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : undefined);
 const json = (p: string) => JSON.parse(readFileSync(p, "utf8"));
-const balanced = (c: Config) => applyPreset(c, "balanced", "user");
+const balanced = (c: Config) => setProtect(c, "ask");
 const installUser = async () => install(resolveTarget("user"), await loadConfig());
 const reasonOf = async (fn: () => unknown) => {
   try {
@@ -36,10 +36,17 @@ const reasonOf = async (fn: () => unknown) => {
 };
 
 describe("pure transforms", () => {
-  test("owner push allow is stored and effective honours it; presets keep push at ask", async () => {
+  test("the guarded cells ask while protection is on and are left alone while off; an owner cell wins in every mode", async () => {
+    for (const mode of ["off", "ask", "manager"] as const) {
+      for (const r of effectivePolicy(setProtect(await loadConfig(), mode))) {
+        for (const [cap, cell] of Object.entries(r.cells)) {
+          const want = mode !== "off" && ["push", "delete", "secrets", "control"].includes(cap) ? "ask" : "default";
+          expect([r.row, cap, cell]).toEqual([r.row, cap, { decision: want, source: "preset" }]);
+        }
+      }
+    }
     const config = balanced(await loadConfig());
     const pushOf = (c: Config, row: string) => effectivePolicy(c).find((r) => r.row === row)!.cells.push;
-    expect(pushOf(config, "coder")).toEqual({ decision: "ask", source: "preset" });
     const set = setCell(config, "coder", "push", "allow");
     expect(set.policy!.overrides).toEqual({ coder: { push: "allow" } });
     expect(pushOf(set, "coder")).toEqual({ decision: "allow", source: "override" });
@@ -49,31 +56,32 @@ describe("pure transforms", () => {
     expect((await reasonOf(() => setOverrides(config, { coder: { push: "yes" } }))).reason).toBe("invalid");
   });
 
-  test("setCell: a value equal to the preset drops the override; unknown row is 404", async () => {
+  test("setCell stores every value set by hand, also one equal to the mode's rule; only default clears it; unknown row is 404", async () => {
     const config = balanced(await loadConfig());
-    const set = setCell(config, "coder", "shell", "allow");
-    expect(set.policy!.overrides).toEqual({ coder: { shell: "allow" } });
-    expect(setCell(set, "coder", "shell", "ask").policy!.overrides).toEqual({});
-    expect(setCell(config, "coder", "edit", "default").policy!.overrides).toEqual({ coder: { edit: "default" } });
+    const set = setCell(config, "coder", "push", "allow");
+    expect(set.policy!.overrides).toEqual({ coder: { push: "allow" } });
+    const asked = setCell(set, "coder", "push", "ask");
+    expect(asked.policy!.overrides).toEqual({ coder: { push: "ask" } });
+    expect(setProtect(asked, "off").policy!.overrides).toEqual({ coder: { push: "ask" } }); // a mode change keeps it
+    expect(setCell(asked, "coder", "push", "default").policy!.overrides).toEqual({});
+    expect(setCell(setOverrides(config, { coder: { push: "default" } }), "coder", "push", "default").policy!.overrides).toEqual({});
+    expect(setCell(config, "coder", "edit", "default").policy!.overrides).toEqual({});
     expect((await reasonOf(() => setCell(config, "nobody", "edit", "ask"))).reason).toBe("not_found");
     expect((await reasonOf(() => setCell(config, "coder", "fly", "ask"))).reason).toBe("invalid");
     expect(config.policy!.overrides).toEqual({});
   });
 
-  test("applyPreset resets overrides, keeps testCommands; enable/disable need a policy", async () => {
+  test("a mode change keeps the cells and testCommands; disable needs a policy; a 2.x field or a bad mode is refused", async () => {
     const base = await loadConfig();
     expect((await reasonOf(() => disablePolicy(base))).reason).toBe("conflict");
     const custom = setTestCommands(setCell(balanced(base), "coder", "shell", "allow"), ["make check"]);
-    const reset = applyPreset(custom, "strict", "user");
-    expect(reset.policy).toEqual({ enabled: true, preset: "strict", scope: "user", overrides: {}, testCommands: ["make check"] });
-    expect((await reasonOf(() => setTestCommands(reset, ["bun test; rm x"]))).reason).toBe("invalid");
-    expect(enablePolicy(disablePolicy(reset)).policy).toEqual(reset.policy);
-  });
-
-  test("workersAskManager survives a preset change and refuses junk", async () => {
-    const off = setWorkersAskManager(balanced(await loadConfig()), false);
-    expect(applyPreset(off, "strict", "user").policy!.workersAskManager).toBe(false);
-    expect((await reasonOf(() => setCell({ ...off, policy: { ...off.policy!, workersAskManager: "yes" as never } }, "coder", "shell", "ask"))).reason).toBe("invalid");
+    const next = setProtect(custom, "manager");
+    expect(next.policy).toEqual({ enabled: true, protect: "manager", scope: "user", overrides: { coder: { shell: "allow" } }, testCommands: ["make check"] });
+    expect((await reasonOf(() => setTestCommands(next, ["bun test; rm x"]))).reason).toBe("invalid");
+    expect(setProtect(disablePolicy(next), "manager").policy).toEqual(next.policy);
+    for (const extra of [{ workersAskManager: true }, { preset: "balanced" }, { protect: "strict" }]) {
+      expect((await reasonOf(() => setCell({ ...next, policy: { ...next.policy!, ...extra } as never }, "coder", "shell", "ask"))).reason).toBe("invalid");
+    }
   });
 
   test("hookSource and canApplyHook agree with what hookCommand enforces", () => {
@@ -129,9 +137,7 @@ describe("applyPolicy", () => {
     expect(result.plan.changes).toEqual(preview.changes);
     expect(json(compiledPolicyPath())).toEqual(preview.snapshot!);
     const settings = json(userSettings());
-    expect(settings.permissions.ask).toBeUndefined();
-    expect(settings.permissions.deny).toEqual([...SECRET_DENY_RULES]);
-    expect(settings.permissions.defaultMode).toBeUndefined();
+    expect(settings.permissions).toBeUndefined();
     expect(settings.hooks.PreToolUse).toEqual([preview.hook]);
     expect(preview.hook!.matcher).toBe(HOOK_MATCHER);
     expect(preview.changes.every((c) => c.path === userSettings() && c.op === "add")).toBe(true);
@@ -166,12 +172,6 @@ describe("applyPolicy", () => {
     expect(json(userSettings()).hooks.PreToolUse).toEqual([{ ...old, matcher: HOOK_MATCHER }]);
   });
 
-  test("accept-edits opt-in writes permissions.defaultMode only when asked", async () => {
-    await installUser();
-    await applyPolicy((c) => applyPreset(c, "balanced", "user", { defaultMode: "acceptEdits" }));
-    expect(json(userSettings()).permissions.defaultMode).toBe("acceptEdits");
-  });
-
   test("stale etag (settings or config edited after preview) is StaleConfigError", async () => {
     await installUser();
     const { etag } = await previewPolicy(balanced(await loadConfig()));
@@ -201,11 +201,11 @@ describe("applyPolicy", () => {
     const edited = json(userSettings());
     edited.hooks.PreToolUse[0].hooks[0].timeout = 30;
     writeFileSync(userSettings(), JSON.stringify(edited));
-    await applyPolicy(enablePolicy);
+    await applyPolicy(balanced);
     const groups = json(userSettings()).hooks.PreToolUse;
     expect(groups).toHaveLength(1);
     expect(groups[0].hooks[0].timeout).toBe(5);
-    const again = await applyPolicy(enablePolicy);
+    const again = await applyPolicy(balanced);
     expect(json(userSettings()).hooks.PreToolUse).toHaveLength(1);
     expect(again.plan.changes.map((c) => c.op)).not.toContain("add");
   });
@@ -221,7 +221,7 @@ describe("applyPolicy", () => {
     expect(existsSync(compiledPolicyPath())).toBe(false);
     expect((await loadManifest()).policy).toBeUndefined();
     expect((await loadConfig()).policy).toMatchObject({ enabled: false, overrides: { coder: { shell: "allow" } } });
-    await applyPolicy(enablePolicy);
+    await applyPolicy(balanced);
     expect([read(userSettings()), read(compiledPolicyPath())]).toEqual(applied);
   });
 
@@ -241,17 +241,16 @@ describe("applyPolicy", () => {
     await install(resolveTarget("project", repo), await loadConfig());
     const committed = join(repo, ".claude", "settings.json");
     const before = read(committed);
-    const project = (c: Config) => applyPreset(c, "balanced", "project", { projectDir: repo });
-    const { plan } = await applyPolicy(project);
+    const at = (projectDir: string) => (c: Config) => setProtect({ ...c, policy: undefined }, "ask", { scope: "project", projectDir });
+    const { plan } = await applyPolicy(at(repo));
     const local = join(repo, ".claude", "settings.local.json");
     expect(plan.settingsPath).toBe(local);
-    expect(json(local).permissions.ask).toBeUndefined();
+    expect(json(local).permissions).toBeUndefined();
     expect(read(committed)).toBe(before);
     expect(existsSync(userSettings())).toBe(false);
-    expect(json(compiledPolicyPath()).projectDir).toBe(repo);
     const sub = join(repo, "src");
     mkdirSync(sub);
-    const err = await reasonOf(() => applyPolicy((c) => applyPreset(c, "balanced", "project", { projectDir: sub })));
+    const err = await reasonOf(() => applyPolicy(at(sub)));
     expect(err).toEqual({ reason: "invalid", message: `${sub} is not a git root: project scope policy must live at the repository root` });
   });
 });

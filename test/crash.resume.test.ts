@@ -117,7 +117,7 @@ describe("automatic crash resume", () => {
     await s.until(() => s.sent.length === 2, "the note's turn");
     expect(s.sent[1]).toBe(note);
     expect(s.rec(m.id).note).toBeUndefined();
-    await s.reg.send(m.id, "next", "u-2");
+    await s.reg.send(m.id, "next", "u-2", "owner");
     expect(s.sent).toEqual(["write a long essay", note, "next"]);
   }, 20_000);
 
@@ -131,7 +131,7 @@ describe("automatic crash resume", () => {
     expect(s.timers).toEqual([]);
     const note = s.rec(m.id).note!;
     await s.reg.send(m.id, "hello", "u-2");
-    await s.reg.send(m.id, "again", "u-3");
+    await s.reg.send(m.id, "again", "u-3", "owner");
     expect(s.sent.slice(1)).toEqual([`${note}\n\nhello`, "again"]);
   }, 20_000);
 

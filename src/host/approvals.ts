@@ -65,7 +65,7 @@ export const timeoutMessage = (min: number) =>
 
 /** Away while asleep: deny at once with the sleep wording (never waits for an answer that won't come). */
 export function awayDecision(_approval: Approval, snapshot: PolicySnapshot | null, cwd: string, now: Date): ApprovalDecision | null {
-  if (!snapshot?.sleep || !asleepAt(snapshot, now, [cwd])) return null;
+  if (!snapshot?.sleep || snapshot.protect === "off" || !asleepAt(snapshot, now, [cwd])) return null;
   return {
     decision: "deny", by: "away",
     message: `The owner is asleep until ${clockOf(snapshot.sleep.until)}. Don't wait for an answer: decide yourself or add this under "Queued for the owner" in your sleep report, then continue.`,

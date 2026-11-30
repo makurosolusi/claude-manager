@@ -1,5 +1,32 @@
 # Install, upgrade and uninstall
 
+## Install script
+
+```bash
+curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh -s -- --version 2.3.1 --quiet
+```
+
+The script prints one step per stage (detecting the platform, resolving the version, downloading, verifying the SHA-256 checksum, installing), with a progress bar for the download when stderr is a terminal. When output is piped, or `CI`, `NO_COLOR` or `TERM=dumb` is set, it prints plain lines with no control characters.
+
+| Option | Env | Effect |
+|---|---|---|
+| `-V`, `--version X` | `CLAUDE_MANAGER_VERSION` | Release to install (default `latest`) |
+| `-f`, `--force` | `CLAUDE_MANAGER_FORCE=1` | Reinstall when up to date; replace a file that is not claude-manager |
+| `-q`, `--quiet` | `CLAUDE_MANAGER_QUIET=1` | Print only warnings and errors |
+| `-h`, `--help` | | Usage |
+| | `CLAUDE_MANAGER_INSTALL_DIR` | Destination directory (default `~/.local/bin`) |
+
+Behavior:
+
+- It shows what it replaces (`Updating 2.2.0 -> 2.3.1`) and stops with "already up to date" before downloading when the installed version matches. `--force` reinstalls.
+- It checks write permission and free space first, downloads into a temp directory next to the destination, verifies the checksum, then renames the file into place. The temp directory is removed on failure, Ctrl-C and `SIGTERM`. A checksum mismatch deletes the download and installs nothing. Without `sha256sum` or `shasum` it refuses to install.
+- Transient network errors are retried three times and a partial download is resumed. It honors `HTTPS_PROXY`. It uses `curl`, or `wget` when curl is missing.
+- It refuses unsupported systems with the reason: Windows (Git Bash), musl Linux (Alpine) and unknown architectures. On an Intel shell under Rosetta it installs the native arm64 build.
+- It never uses `sudo`, never edits shell profiles and never runs `claude-manager install` for you. It ends with the next steps: a PATH line when needed, `claude-manager install` and `claude-manager doctor`.
+- If `<dir>/claude-manager` is a link to the live binary (`claude-manager install` creates it), the script replaces the link with the downloaded file and warns that hooks keep running the old version until you run `claude-manager install`, which relinks it. "Already up to date" compares with the version behind the link.
+- A file at the destination that does not print a version is left alone unless you pass `--force`. A directory is never replaced.
+
 ## Manual install
 
 Download `claude-manager-<os>-<arch>` and `SHA256SUMS` from the Releases page, then verify and install:
@@ -22,8 +49,7 @@ Hooks run a private copy at `~/.claude-manager/bin/claude-manager`, which only `
 
 ## Hooks
 
-`install` adds lifecycle hooks to `settings.json`, each running `claude-manager hook <name>` from the live copy: `session-start`, `pre-compact`, `stop`, `session-end` and, new in 1.0.0, the async `user-prompt-submit`. The last one records [owner orders](policy.md#owner-orders); it never prints, never blocks a prompt and does not store the prompt text. `uninstall` removes the hooks byte for byte, and `doctor` checks that each one points at the live binary. Older installs get the new hook when you run `claude-manager install` again.
-
+`install` adds lifecycle hooks to `settings.json`, each running `claude-manager hook <name>` from the live copy: `session-start`, `pre-compact`, `stop` and `session-end`, plus one that records what happened. While [protection](policy.md) is on, the async `user-prompt-submit` is added; it records your orders, never prints, never blocks a prompt and does not store the prompt text. `uninstall` removes the hooks byte for byte, and `doctor` checks that each one points at the live binary.
 ## Upgrading
 
 ```bash

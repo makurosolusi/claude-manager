@@ -1,31 +1,25 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { PolicySnapshot } from "../src/policy/policy.types.ts";
 
 // test-only: hand-written snapshot so these tests don't depend on how the matrix is compiled.
-const row = (o: Record<string, string>) => ({ read: "allow", edit: "default", test: "default", shell: "default", web: "default", agents: "default", git: "default", push: "ask", mcp: "default", secrets: "deny", control: "ask", ...o });
-
-export function makeSnapshot(project: string) {
+export function makeSnapshot(over: Partial<PolicySnapshot> = {}): PolicySnapshot {
   return {
-    version: 2,
-    compiledBy: "test",
-    configSha: "test",
-    matrix: { main: row({}), unknown: row({}), coder: row({ edit: "allow", web: "ask", shell: "deny", mcp: "ask" }) },
-    testCommands: ["bun test"],
-    projectDir: project,
-    delegate: { caps: [], maxTtlMin: 120 },
+    version: 3, compiledBy: "test", configSha: "test", protect: "ask", matrix: { main: {}, unknown: {}, coder: { edit: "allow", web: "ask", shell: "deny", secrets: "deny" } },
+    testCommands: ["bun test"], delegate: { caps: ["push", "delete", "secrets"], maxTtlMin: 120 }, ...over,
   };
 }
 
 /** Temp HOME with app dir, project dir and (optionally) a snapshot; runs the real CLI entry in a subprocess. */
-export function hookEnv(withSnapshot = true) {
+export function hookEnv(withSnapshot = true, over: Partial<PolicySnapshot> = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "cm-hook-")));
   const home = join(root, "home");
   const app = join(home, ".claude-manager");
   const project = join(root, "project");
   mkdirSync(app, { recursive: true });
   mkdirSync(project, { recursive: true });
-  if (withSnapshot) writeFileSync(join(app, "policy.compiled.json"), JSON.stringify(makeSnapshot(project)));
+  if (withSnapshot) writeFileSync(join(app, "policy.compiled.json"), JSON.stringify(makeSnapshot(over)));
   const env = { PATH: process.env.PATH ?? "", HOME: home, CLAUDE_MANAGER_HOME: app, CLAUDE_PROJECT_DIR: project };
   const auditLines = (): string[] => {
     try {

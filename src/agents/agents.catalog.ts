@@ -16,6 +16,7 @@ import type {
 } from "../server/agents.types.ts";
 import { BUILTIN_AGENT_INFO } from "../roles/roles.builtins.ts";
 import { parseAgentFile } from "./agent.frontmatter.ts";
+import { deniedAgents, pluginAgents, repoOf } from "./agents.origin.ts";
 
 /** Cap on rows returned by the list; the table paginates client-side. */
 export const MAX_AGENTS = 500;
@@ -170,8 +171,9 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
 
   const rows: AgentRow[] = [];
   const extras = new Map<string, Extra>();
+  const denied = await deniedAgents();
   const row = (r: Omit<AgentRow, "usage" | "main_agent">): AgentRow => ({
-    ...r, usage: toUsage(usageBy.get(r.name)), main_agent: mains.has(r.name),
+    ...r, usage: toUsage(usageBy.get(r.name)), main_agent: mains.has(r.name), ...(denied(r.name) ? { denied: true } : {}),
   });
 
   const defaults = new Map(defaultRoles(config).map((r) => [r.name, r]));
@@ -206,8 +208,20 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
       ...empty(), name, kind: "external", source: "file", status: "enabled",
       description: m.description ?? null, color: m.color ?? null, alias: m.model ?? null, model_id: aliasModelId(config, m.model),
       tools: m.tools ?? null, disallowed_tools: m.disallowedTools ?? null,
+      origin: { path: file.path, ...(file.project ? { project: repoOf(file.path) } : {}) },
     }));
     extras.set(name, { prompt: meta.body, prompt_source: "file", file_path: file.path, warnings: meta.warning ? [`${file.path}: ${meta.warning}`] : [], defaults: null });
+  }
+
+  for (const { name, plugin, path, file } of await pluginAgents(warnings)) {
+    if (rows.some((r) => r.name === name)) continue;
+    const m = file.meta;
+    rows.push(row({
+      ...empty(), name, kind: "external", source: "plugin", status: "enabled", description: m.description ?? null, color: m.color ?? null,
+      alias: m.model ?? null, model_id: aliasModelId(config, m.model), tools: m.tools ?? null, disallowed_tools: m.disallowedTools ?? null,
+      origin: { plugin, path },
+    }));
+    extras.set(name, { prompt: file.body, prompt_source: "file", file_path: path, warnings: file.warning ? [`${path}: ${file.warning}`] : [], defaults: null });
   }
 
   const known = new Set(rows.map((r) => r.name));

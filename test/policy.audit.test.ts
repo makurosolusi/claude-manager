@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { dbPath } from "../src/app.paths.ts";
-import { auditPage, auditSummary } from "../src/db/policy.repository.ts";
+import { auditPage } from "../src/db/policy.repository.ts";
 import { openDb, SCHEMA_VERSION } from "../src/db/db.schema.ts";
 import { ingestPolicyAudit, policyAuditPath } from "../src/ingest/policy.audit.ingest.ts";
 import { useTempHome } from "./test.home.ts";
@@ -202,17 +202,5 @@ describe("repository", () => {
     const p3 = auditPage(db, {}, { page: 3, pageSize: 2 });
     expect([p1.items.length, p1.total, p3.items.length, p3.total]).toEqual([2, 5, 1, 5]);
     expect(auditPage(db, { decisions: ["deny"], since: iso(7.5) }, page).total).toBe(1);
-  });
-
-  test("summary counts per role and decision within the window", async () => {
-    const db = await seeded();
-    expect(auditSummary(db, iso(100))).toEqual([
-      { role: "coder", decision: "allow", count: 1 },
-      { role: "coder", decision: "ask", count: 1 },
-      { role: "coder", decision: "deny", count: 1 },
-      { role: "reviewer", decision: "allow", count: 1 },
-      { role: "reviewer", decision: "deny", count: 1 },
-    ]);
-    expect(auditSummary(db, iso(8.5)).reduce((n, r) => n + r.count, 0)).toBe(3);
   });
 });

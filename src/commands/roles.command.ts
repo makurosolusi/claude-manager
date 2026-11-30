@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { applyConfig, type ConfigBuild } from "../config/config.apply.ts";
 import { type Config, isTier, loadConfig, TIERS } from "../config/config.store.ts";
+import { callerOf, withOwnerYes } from "../control/control.caller.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { roleModel } from "../roles/roles.render.ts";
 import { addRole, API_FIELD, disableRole, enableRole, setRoleModel } from "../roles/roles.service.ts";
@@ -25,7 +26,8 @@ function list(config: Config): void {
 }
 
 async function save(build: ConfigBuild, message: string): Promise<number> {
-  const { applied } = await applyConfig(build);
+  const caller = callerOf();
+  const { applied } = await withOwnerYes(caller, undefined, () => applyConfig(build, { caller }));
   console.log(`${message}; re-applied ${applied} install(s)`);
   return 0;
 }

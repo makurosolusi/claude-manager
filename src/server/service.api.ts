@@ -2,6 +2,7 @@ import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { defaultDeps, serviceOp, serviceStatus, type ServiceDeps, type ServiceOp } from "../service/service.manager.ts";
 import { RESTART_EXIT_CODE } from "../service/service.units.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { maskDeep } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // GET /api/service and POST /api/service/{install,uninstall,restart}: service mode from the dashboard (service.manager.ts).
@@ -34,7 +35,7 @@ export function makeServiceModule(deps: () => ServiceDeps = defaultDeps, exit: (
     read: async (_db, url) => {
       if (clean(url.pathname) !== SERVICE_PATH) return fail(HTTP.notFound, `unknown endpoint ${url.pathname}`);
       try {
-        return Response.json(await serviceStatus(deps()), { headers: { "Cache-Control": "no-store" } });
+        return Response.json(maskDeep(await serviceStatus(deps())), { headers: { "Cache-Control": "no-store" } });
       } catch (err) {
         return errorResponse(err, "status");
       }
@@ -48,9 +49,9 @@ export function makeServiceModule(deps: () => ServiceDeps = defaultDeps, exit: (
         if (op === "restart" && d.supervised) {
           const status = await serviceStatus(d);
           setTimeout(() => exit(RESTART_EXIT_CODE), EXIT_DELAY_MS);
-          return Response.json({ ...status, running: true });
+          return Response.json(maskDeep({ ...status, running: true }));
         }
-        return Response.json(await serviceOp(op!, port, d));
+        return Response.json(maskDeep(await serviceOp(op!, port, d)));
       } catch (err) {
         return errorResponse(err, op!);
       }

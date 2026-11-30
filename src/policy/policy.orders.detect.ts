@@ -2,6 +2,7 @@
 // ("push ke origin", "buat release", "izinkan edit", "sleep on"). Conservative by design: questions, negations,
 // hypotheticals, long or quoted text and anything the host or Claude Code delivered order nothing. Pure, node-free.
 import { BRAIN_NOTICE } from "../brain/brain.inject.ts";
+import { APP_MARK } from "./policy.orders.delivered.ts";
 import { ORDER_CAPS, type OrderCap } from "./policy.orders.ts";
 
 /** Longer prompts are specs or pasted text, where an action word is far more often a mention than an order. */
@@ -10,11 +11,10 @@ export const ORDER_PROMPT_MAX_CHARS = 600;
 const PART_MAX_WORDS = 8;
 
 /**
- * Turns the host writes as user messages (src/host): notes, policy answers, crash/takeover turns and worker resumes all
- * start with `[claude-manager]` (workers.control.ts PREFIX, host.policy.ts, crash.recovery.ts, host.brain.inject.ts);
- * a first turn with the brain summary prepended carries the brain header and BRAIN_NOTICE (brain.inject.ts).
+ * Every turn the host itself writes as a user message (src/host) starts with APP_MARK: `RegistryDelivery.deliver` puts it
+ * on, whoever wrote the text, and records the turn (policy.orders.delivered.ts); a first turn with the brain summary prepended carries the brain header and BRAIN_NOTICE (brain.inject.ts).
  */
-const HOST_MARKERS = ["[claude-manager]", "# project brain (claude-manager)", BRAIN_NOTICE.toLowerCase()];
+const HOST_MARKERS = [APP_MARK, "# project brain (claude-manager)", BRAIN_NOTICE.toLowerCase()];
 /**
  * Claude Code also fires UserPromptSubmit for turns no human typed (hooks docs, checked 2026-11-29): a background
  * subagent's completion notification, a message from another session, a scheduled task or `/loop` iteration. Their
@@ -123,8 +123,9 @@ export function detectOrder(prompt: string): OrderCap[] {
 }
 
 /**
- * The caps a negated clause names: "jangan push dulu", "don't push yet", "stop release", "jangan ubah policy". Read from
- * any prompt, typed or delivered, since revoking only takes rights away. Pasted and quoted text are dropped.
+ * The caps a negated clause names: "jangan push dulu", "don't push yet", "stop release", "jangan ubah policy". Callers
+ * drop turns the host delivered first (`wasDelivered`); a marker in the text hides nothing here. Pasted and quoted text
+ * are dropped.
  */
 export function detectRevoke(prompt: string): OrderCap[] {
   const found = new Set<OrderCap>();

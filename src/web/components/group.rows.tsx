@@ -38,7 +38,7 @@ export function GroupRows<T>({ spec: g, columns, primary, rowH, renderRow, cellC
   const Chevron = g.open ? ChevronDown : ChevronRight;
   return (
     <tbody id={id}>
-      <tr className="h-9 border-b bg-muted/40">
+      <tr className="h-9 max-sm:h-11 border-b bg-muted/40">
         {columns.map((c, i) => (
           <td key={c.id} className={cn("px-3 text-[13px]", cellClass(c), i === fill && "w-full max-w-0")}>
             {i === primary ? (
@@ -48,7 +48,7 @@ export function GroupRows<T>({ spec: g, columns, primary, rowH, renderRow, cellC
                   aria-expanded={g.open}
                   aria-controls={id}
                   onClick={g.onToggle}
-                  className={cn("flex min-w-0 items-center gap-2 rounded-sm text-left font-medium outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", !g.action && "w-full")}
+                  className={cn("flex min-w-0 items-center gap-2 max-sm:min-h-11 rounded-sm text-left font-medium outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", !g.action && "w-full")}
                 >
                   <span className="sr-only">Subtotal </span>
                   <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />

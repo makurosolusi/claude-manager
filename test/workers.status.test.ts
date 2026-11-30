@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { runWorkers } from "../src/commands/workers.command.ts";
 import { runWorkersStatus } from "../src/commands/workers.status.ts";
 import { writeBeat, type Beat } from "../src/policy/heartbeat.ts";
-import { isHostControl } from "../src/policy/policy.bash.host.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -60,18 +59,5 @@ describe("workers status", () => {
     const ensure = async () => { throw new Error("host must not be needed"); };
     expect(await runWorkers(["status", "--session", "sess-a", "--json"], { out: (t) => void out.push(t), ensure })).toBe(0);
     expect(JSON.parse(out[0]!)).toHaveLength(4);
-  });
-});
-
-describe("allowlist", () => {
-  test("workers status is read-only, with --json, --session and an id", () => {
-    for (const c of ["workers status", "workers status --json", "workers status --session abc-123", "workers status --session abc-123 --json"]) {
-      expect(isHostControl(`claude-manager ${c}`)).toBe(false);
-    }
-  });
-  test("workers stop and every other workers subcommand stay control", () => {
-    for (const c of ["workers stop m1 t1", "workers pause m1 t1", "workers status --force", "workers status extra", "workers status --session", "workers status --session a b"]) {
-      expect(isHostControl(`claude-manager ${c}`)).toBe(true);
-    }
   });
 });

@@ -2,7 +2,7 @@ import { CliError } from "../cli.error.ts";
 import { chatArgv } from "./chat.argv.ts";
 import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
-import { appendNote } from "./manager.delivery.ts";
+import { appendNote, type TurnFrom } from "./manager.delivery.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
@@ -34,7 +34,7 @@ export class ManagerRegistry extends RegistryWorkers {
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
     const pinned = pinnedFor(this.state, projectKeyOf(o.cwd));
     if (pinned && !o.separate) {
-      if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID());
+      if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID(), "owner");
       return { ...pinned };
     }
     return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}) }, "new", o.prompt)) };
@@ -60,11 +60,11 @@ export class ManagerRegistry extends RegistryWorkers {
     return { ...rec };
   }
 
-  /** Sends one user turn; a manager with no child is restored (vault) and resumed first. Never waits for `init`. */
-  async send(id: string, text: string, uuid: string): Promise<void> {
+  /** Sends one user turn, the app's unless `from` is "owner"; a manager with no child is restored (vault) and resumed first. Never waits for `init`. */
+  async send(id: string, text: string, uuid: string, from: TurnFrom = "app"): Promise<void> {
     this.get(id);
     checkMessage(text, `message ${uuid}`);
-    await this.deliver(id, uuid, text);
+    await this.deliver(id, uuid, text, from);
   }
 
   /** Sends the pending note alone as a turn (the automatic crash resume); no-op when none is pending. */

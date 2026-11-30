@@ -18,7 +18,7 @@ useTempHome();
 const stops: Array<() => void> = [];
 afterEach(() => stops.splice(0).forEach((s) => s()));
 
-const labels = async (config: Config, policy: boolean) => (await checkHost(config, policy)).map((c) => `${c.ok === true ? "ok" : c.ok === "warn" ? "warn" : "FAIL"} ${c.label}`);
+const labels = async (config: Config, _policy?: boolean) => (await checkHost(config)).map((c) => `${c.ok === true ? "ok" : c.ok === "warn" ? "warn" : "FAIL"} ${c.label}`);
 const withManager = () => saveState({ version: 1, managers: [{ id: ID } as never], pins: {} });
 const serve = (managers = 0) => {
   const server = serveHost({ handlers: { ping: () => ({ pid: 4242, startedAt: "t", uptimeMs: 0, managers, version: "x" }) }, log: () => {} });
@@ -65,14 +65,6 @@ describe("doctor host section", () => {
     mkdirSync(vaultDir(), { recursive: true });
     writeFileSync(join(vaultDir(), `${ID}.jsonl`), "x".repeat(1024 * 1024));
     expect(await labels(LOCAL, true)).toContain("ok vault: 1 session, 1.0 MiB");
-  });
-
-  test("managers without a policy hook warn that the policy guard is off, with the preset in the fix", async () => {
-    withManager();
-    const warn = (await labels(LOCAL, false)).find((l) => l.includes("policy guard is off"));
-    expect(warn).toStartWith("warn policy guard is off: agents will prompt for every tool");
-    expect(warn).toEndWith('Fix: run "claude-manager policy apply balanced"');
-    expect((await labels(LOCAL, true)).some((l) => l.includes("policy guard"))).toBe(false);
   });
 
   test("a corrupt state.json is a FAIL with the fix, never a throw", async () => {

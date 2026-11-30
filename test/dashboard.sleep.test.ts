@@ -8,7 +8,8 @@ import { openDb } from "../src/db/db.schema.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy, sleepOn } from "../src/policy/policy.apply.ts";
-import { applyPreset, disablePolicy, setOverrides } from "../src/policy/policy.service.ts";
+import { setOverrides, setProtect } from "../src/policy/policy.service.ts";
+import { disablePolicy } from "./policy.eval.fixture.ts";
 import { appendReport, REPORT_READ_MAX } from "../src/policy/sleep.store.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { sleepView } from "../src/server/policy.sleep.api.ts";
@@ -58,7 +59,7 @@ beforeEach(async () => {
   repo = realpathSync(join(ctx.home, "repo"));
   process.chdir(repo); // PUT uses the dashboard's git root
   await install(resolveTarget("user"), await loadConfig());
-  await applyPolicy((c) => applyPreset(c, "balanced", "user"));
+  await applyPolicy((c) => setProtect(c, "ask"));
 });
 afterEach(() => {
   process.chdir(cwd);
@@ -97,30 +98,29 @@ describe("PUT /api/policy/sleep", () => {
     expect(state()).toEqual(before);
   });
 
-  test("409 preconditions: already asleep, policy off; Autonomous is allowed; messages come from the service", async () => {
+  test("409 preconditions: already asleep, policy disabled; protection off is allowed; messages come from the service", async () => {
     expect((await put()).status).toBe(200);
     const again = await put();
     expect(again.status).toBe(409);
     expect(await error(again)).toContain("sleep mode is already on until");
     await send("DELETE");
 
-    await applyPolicy((c) => applyPreset(c, "autonomous", "user"));
+    await applyPolicy((c) => setProtect(c, "off"));
     expect((await put()).status).toBe(200);
-    expect((await loadConfig()).policy!.preset).toBe("autonomous");
     await send("DELETE");
 
     await applyPolicy((c) => disablePolicy(c));
     const before = state();
     const off = await put();
     expect(off.status).toBe(409);
-    expect(await error(off)).toContain("sleep mode needs the permission policy on");
+    expect(await error(off)).toContain("not set up yet");
     expect(state()).toEqual(before);
   });
 
   test("with scope all a project-scope policy sleeps at user scope, and wake puts it back", async () => {
     const overrides = { coder: { shell: "allow" as const } };
     await install(resolveTarget("project", repo), await loadConfig());
-    await applyPolicy((c) => setOverrides(applyPreset(c, "balanced", "project", { projectDir: repo }), overrides));
+    await applyPolicy((c) => setOverrides({ ...c, policy: { enabled: true, protect: "ask", scope: "project", projectDir: repo, overrides: {} } }, overrides));
     const awake = (await loadConfig()).policy!;
     expect((await put({ until: ahead(2 * HOUR), scope: "all", confirm: true })).status).toBe(200);
     const asleep = (await loadConfig()).policy!;

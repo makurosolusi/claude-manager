@@ -1,6 +1,6 @@
 import type { Subprocess } from "bun";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
@@ -21,6 +21,29 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 test("compiled binary prints version and help", () => {
   expect(Bun.spawnSync([bin, "-v"]).stdout.toString().trim()).toBe(pkg.version);
   expect(Bun.spawnSync([bin, "--help"]).stdout.toString()).toContain("Usage:");
+});
+
+test("compiled guide answers in a fresh home in under 200 ms, without writing there", () => {
+  const home = mkdtempSync(join(tmpdir(), "cm-guide-home-"));
+  try {
+    const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CLAUDE_MANAGER_HOME: join(home, ".claude-manager") };
+    const times = Array.from({ length: 5 }, () => {
+      const t = performance.now();
+      const p = Bun.spawnSync([bin, "guide"], { env, cwd: home });
+      expect(p.stdout.toString()).toContain("## Who you are");
+      return performance.now() - t;
+    });
+    console.log(`compiled guide: best ${Math.min(...times).toFixed(0)} ms, worst ${Math.max(...times).toFixed(0)} ms`);
+    expect(Math.min(...times)).toBeLessThan(200); // the best run: a loaded machine slows any of them
+    expect(existsSync(join(home, ".claude-manager"))).toBe(false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("compiled binary reads the page map from the web bundle's route table", () => {
+  const pages = JSON.parse(Bun.spawnSync([bin, "open", "--list", "--json"]).stdout.toString()).pages as { page: string; sidebar: string; tabs?: string[] }[];
+  expect(pages.find((p) => p.page === "claude")).toMatchObject({ sidebar: "System > Claude", tabs: expect.arrayContaining(["memory"]) });
 });
 
 // The install lifecycle runs the compiled binary against a throwaway HOME and a stub `claude` (never the real one, never real dotfiles).
@@ -151,7 +174,14 @@ describe("compiled dashboard", () => {
       expect(html).toContain('<div id="root">');
       const css = html.match(/href="([^"]+\.css)"/)?.[1];
       expect(css).toBeDefined();
-      expect(html).toMatch(/<script[^>]+src="[^"]+\.js"/);
+      // The build splits chunks, so the page's script may import a shared one: each must be served too.
+      const scripts = [html.match(/<script[^>]+src="([^"]+\.js)"/)![1]!];
+      for (const src of scripts) {
+        const r = await fetch(new URL(src, `${url}/`));
+        expect({ src, status: r.status, type: r.headers.get("content-type") }).toEqual({ src, status: 200, type: expect.stringContaining("javascript") });
+        const imports = new Bun.Transpiler({ loader: "js" }).scanImports(await r.text()).filter((i) => i.kind === "import-statement");
+        for (const i of imports) if (!scripts.includes(i.path)) scripts.push(i.path);
+      }
 
       const sheet = await fetch(new URL(css as string, `${url}/`));
       expect(sheet.status).toBe(200);

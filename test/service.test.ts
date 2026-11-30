@@ -2,7 +2,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runService } from "../src/commands/service.command.ts";
-import { isHostControl } from "../src/policy/policy.bash.host.ts";
 import { recordTccProbe, removeServiceIfInstalled, rotateServiceLog, restartServiceIfInstalled, serviceOp, serviceStatus } from "../src/service/service.manager.ts";
 import { parseLaunchctlPrint, parseSystemctlShow } from "../src/service/service.platform.ts";
 import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath } from "../src/service/service.units.ts";
@@ -236,11 +235,5 @@ describe("command", () => {
     expect(await runService(["status", "--json"], deps)).toBe(0);
     expect(JSON.parse(log.mock.calls[0]![0] as string)).toMatchObject({ supported: true, installed: false, running: false });
     log.mockRestore();
-  });
-
-  test("policy: service calls are host control", () => {
-    expect(isHostControl("claude-manager service install")).toBe(true);
-    expect(isHostControl("claude-manager service uninstall")).toBe(true);
-    expect(isHostControl("~/.claude-manager/bin/claude-manager service restart")).toBe(true);
   });
 });

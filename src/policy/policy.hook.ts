@@ -5,13 +5,10 @@ import type { ExtraHook, HookGroup } from "../install/settings.hooks.ts";
 import { conflict } from "./policy.service.ts";
 
 /**
- * Tools the hook sees (§2.4). Read tools are included so read cells (and the secret floor on Read) are enforced.
+ * Tools the hook sees: those with a cell, plus the worker heartbeat.
  * `mcp__.*` puts the matcher on Claude Code's regex path, which is unanchored (`RegExp.test`), so it is wrapped in
  * `^(…)$`: unanchored, `Write` would also spawn the hook for `TodoWrite` (code.claude.com/docs/en/hooks, Matcher patterns).
- * The scheduling tools (code.claude.com/docs/en/tools-reference, checked 2026-11-29: `CronCreate` schedules a prompt in
- * the session, `ScheduleWakeup` the next `/loop` iteration's prompt, `RemoteTrigger` a cloud scheduled task) are in it
- * because a scheduled prompt fires UserPromptSubmit like a typed one (policy.eval.owner.ts `scheduleFloor`).
- * `Monitor` and `PowerShell` run a `command` like Bash (policy.bash.ts SHELL_TOOLS); a `Bash` matcher alone does not
+ * `Monitor` and `PowerShell` run a `command` like Bash (policy.eval.ts SHELL_TOOLS); a `Bash` matcher alone does not
  * decide a Monitor call (hooks docs, checked 2026-11-29: its allow has no effect there; match Monitor itself).
  */
 export const HOOK_MATCHER =
@@ -64,12 +61,18 @@ export function hookGroup(execPath?: string, devHook?: boolean): HookGroup {
 export const SLEEP_HOOK_ARGS: readonly string[] = ["hook", "sleep"];
 export const SLEEP_ASK_MATCHER = "^AskUserQuestion$";
 
-/** The sleep-mode groups (spec PLAN/09 §2.4): AskUserQuestion guard, Stop, SessionStart (all sources), UserPromptSubmit. */
-export function sleepHooks(execPath?: string, devHook?: boolean): ExtraHook[] {
+/** Records owner orders (hook.prompt.ts); installed only while protection is on. Async: it never blocks the prompt. */
+export function promptHook(execPath?: string, devHook?: boolean): ExtraHook {
+  const { command, args } = hookCommand(execPath, devHook, ["hook", "user-prompt-submit"]);
+  return { event: "UserPromptSubmit", group: { hooks: [{ type: "command", command, args, timeout: HOOK_TIMEOUT_SECONDS, async: true }] } };
+}
+
+/** The sleep-mode groups: Stop, SessionStart (all sources), UserPromptSubmit; with protection on (`guard`) the AskUserQuestion guard. */
+export function sleepHooks(execPath?: string, devHook?: boolean, guard = true): ExtraHook[] {
   const { command, args } = hookCommand(execPath, devHook, SLEEP_HOOK_ARGS);
   const hooks = () => [{ type: "command" as const, command, args: [...args], timeout: HOOK_TIMEOUT_SECONDS }];
   return [
-    { event: "PreToolUse", group: { matcher: SLEEP_ASK_MATCHER, hooks: hooks() } },
+    ...(guard ? [{ event: "PreToolUse" as const, group: { matcher: SLEEP_ASK_MATCHER, hooks: hooks() } }] : []),
     { event: "Stop", group: { hooks: hooks() } },
     { event: "SessionStart", group: { hooks: hooks() } },
     { event: "UserPromptSubmit", group: { hooks: hooks() } },

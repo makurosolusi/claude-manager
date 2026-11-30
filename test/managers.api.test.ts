@@ -106,7 +106,7 @@ describe("managers REST, happy path", () => {
     const r = await call(req("GET", "/api/managers"));
     warn.mockRestore();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ managers: [record({ cwd: "/tmp/p" })].map((m) => ({ ...m, cwdMissing: true, stalledWorkers: 0 })), others: [], max: 4, hostHealth: [] });
+    expect(r.body).toEqual({ managers: [record({ cwd: "/tmp/p" })].map((m) => ({ ...m, cwdMissing: true, stalledWorkers: 0, workers: 0 })), others: [], max: 4, hostHealth: [] });
   });
 
   test("GET /api/managers: stalledWorkers counts stalled workers of that manager, never ended ones", async () => {
@@ -148,7 +148,7 @@ describe("managers REST, happy path", () => {
     expect(r.body).toEqual({ manager: record(), events: [], openCalls: [], approvals: [], health: [] });
     setPrivacy(true);
     const hidden = await call(req("GET", `/api/managers/${ID}`)).finally(() => setPrivacy(false));
-    expect((hidden.body.manager as ManagerRecord).cwd).toBe("[path]");
+    expect((hidden.body.manager as ManagerRecord).cwd).toMatch(/^\[path [0-9a-f]{8}\]$/);
     expect((await call(req("GET", `/api/managers/${OTHER}`))).status).toBe(404);
     expect((await call(req("GET", "/api/managers/not-an-id"))).status).toBe(404);
   });

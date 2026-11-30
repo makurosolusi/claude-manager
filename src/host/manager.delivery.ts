@@ -1,10 +1,12 @@
 import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
+import { markForgotten } from "./host.forgotten.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { dropOrder } from "../policy/policy.orders.ts";
-import { bracketedPaste, TerminalChildren } from "./manager.terminal.ts";
+import { forgetDelivered, markApp } from "../policy/policy.orders.delivered.ts";
+import { bracketedPaste, sanitizePaste, TerminalChildren } from "./manager.terminal.ts";
 import type { LiveChild as Live, TermLive } from "./manager.types.ts";
 import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
 import { forgetVault } from "./vault.ts";
@@ -19,6 +21,17 @@ export function appendNote(pending: string | undefined, note: string): string {
   return (pending ? `${pending}\n\n${note}` : note).slice(-NOTE_MAX_CHARS);
 }
 
+/** Who wrote a turn's text. "app" is the default everywhere: only the host's `send` and `start` verbs carry the owner's words. */
+export type TurnFrom = "owner" | "app";
+
+/** The turn to deliver, or null when there is nothing. `app` unless every part is the owner's own words; then it is marked. */
+function turnOf(rec: ManagerRecord, note: string | null, text: string | null, from: TurnFrom): { body: string; app: boolean } | null {
+  const body = [note, text].filter((s): s is string => !!s).join("\n\n");
+  if (!body) return null;
+  const app = (!!text && from !== "owner") || (!!note && note !== rec.ownerNote);
+  return { body: app ? markApp(body) : body, app };
+}
+
 /**
  * The registry's internals between the child lifecycle and the verbs: launching a record, bringing a child back,
  * delivering a turn with its pending note, cancelling a pending resume and dropping a record.
@@ -27,19 +40,20 @@ export abstract class RegistryDelivery extends TerminalChildren {
   /**
    * One turn: a pending note (crash, host restart or owner) goes once, ahead of `text`, then is cleared. `recover { note }`
    * sends the note itself as `text`, so it is not doubled. `text: null` = the note alone, or nothing. A terminal-mode
-   * manager gets it as a bracketed paste plus Enter (`deliverTerminal`).
+   * manager gets it as a bracketed paste plus Enter (`deliverTerminal`). Unless it is the owner's own words alone, the
+   * turn is marked and recorded as the app's (`turnOf`), so the prompt hook never reads an order or revoke from it.
    */
-  protected async deliver(id: string, uuid: string, text: string | null): Promise<void> {
+  protected async deliver(id: string, uuid: string, text: string | null, from: TurnFrom = "app"): Promise<void> {
     this.cancelResume(id);
     await this.locks.withWriter(id, async () => {
       const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
-      if (rec.mode === "terminal") return this.deliverTerminal(rec, text);
-      const note = rec.note && rec.note !== text ? rec.note : null;
-      const body = [note, text].filter((s): s is string => !!s).join("\n\n");
-      if (!body) return;
+      if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from);
+      const turn = turnOf(rec, rec.note && rec.note !== text ? rec.note : null, text, from);
+      if (!turn) return;
       const live = await this.ensureLive(rec);
       delete rec.note;
-      this.sendLive(rec, live, body, uuid); // persists through the status change
+      delete rec.ownerNote;
+      this.sendLive(rec, live, turn.body, uuid, turn.app); // persists through the status change
     });
   }
 
@@ -48,19 +62,25 @@ export abstract class RegistryDelivery extends TerminalChildren {
    * input or the dialog, so it is kept in `rec.note` (like a note) and sent on release or the next ledger `stop`. The
    * note is cleared only once its paste reached the PTY (`noteFlushed`); a note already in the hold queue isn't repeated.
    */
-  private async deliverTerminal(rec: ManagerRecord, text: string | null): Promise<void> {
+  private async deliverTerminal(rec: ManagerRecord, text: string | null, from: TurnFrom): Promise<void> {
     if (!rec.note && !text) return;
     const t = await this.ensureTerminal(rec);
     if (this.typingBlocked(rec.id, t)) {
-      if (text && text !== rec.note) rec.note = appendNote(rec.note, text);
+      if (text && text !== rec.note) {
+        const owner = from === "owner" && (!rec.note || rec.note === rec.ownerNote);
+        rec.note = appendNote(rec.note, text);
+        if (owner) rec.ownerNote = rec.note;
+        else delete rec.ownerNote;
+      }
       t.held = true;
       return this.persist();
     }
     const note = rec.note && rec.note !== text && rec.note !== t.queuedNote ? rec.note : null;
-    const body = [note, text].filter((s): s is string => !!s).join("\n\n");
+    const turn = turnOf(rec, note, text, from);
     t.held = false;
-    if (!body) return;
-    this.paste(rec, t, body);
+    if (!turn) return;
+    if (turn.app) this.recordApp(rec, sanitizePaste(turn.body));
+    this.paste(rec, t, turn.body);
     if (!note) return;
     t.queuedNote = note;
     if (t.ready) this.noteFlushed(rec, t);
@@ -133,7 +153,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.syncOwned();
       await this.locks.withWriter(rec.id, async () => {
         const live = this.spawn(rec, mode, await this.modFor(rec.id));
-        if (prompt) this.sendLive(rec, live, prompt, crypto.randomUUID());
+        if (prompt) this.sendLive(rec, live, prompt, crypto.randomUUID(), false);
       });
     } catch (err) {
       await this.drop(rec.id).catch((dropErr: unknown) => this.log(`manager ${rec.id}: cleanup after a failed start failed: ${msg(dropErr)}`));
@@ -156,10 +176,12 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.lastWorkers.delete(id);
       reconcilePins(this.state);
       this.guard(id, "updating owned.json", () => this.syncOwned());
+      this.guard(id, "recording that it was forgotten", () => markForgotten(id));
       this.guard(id, "removing the MCP config", () => rmSync(mcpConfigPath(id), { force: true }));
       this.guard(id, "removing the carried workers file", () => saveCarried(id, []));
       this.guard(id, "removing the vault copy", () => forgetVault(id));
       this.guard(id, "removing the owner order", () => dropOrder(id)); // a host order has no expiry; it ends with its manager
+      this.guard(id, "removing the delivered-turn record", () => forgetDelivered(id));
       this.persist();
     });
   }

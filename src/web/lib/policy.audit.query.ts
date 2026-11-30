@@ -5,15 +5,15 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { DEFAULT_RANGE, type Range } from "@/lib/range.ts";
 import { tableParams, type TableSpec, type TableState } from "@/lib/table.query.ts";
 
-export const POLICY_AUDIT_PATH = "/policy/audit";
+const NOTICES_PATH = "/policy";
 /** Facet ids; each is the URL key and the API param (`cap` is served from `facets.capability`). */
-export const AUDIT_FACET_IDS = ["decision", "role", "cap", "tool"] as const;
-export const AUDIT_DECISIONS = ["allow", "ask", "deny", "error", "block"] as const;
+export const AUDIT_FACET_IDS = ["decision", "role", "cap"] as const;
+export const AUDIT_DECISIONS = ["notice", "allow", "ask", "deny", "error", "block"] as const;
 
 /** URL contract of the audit table (no sorting or grouping: the server orders by time). */
 export const AUDIT_SPEC: TableSpec = {
   sorts: [], defaultSort: "ts", defaultDir: "desc", groups: [],
-  facets: { decision: AUDIT_DECISIONS, role: "free", cap: "free", tool: "free" },
+  facets: { decision: AUDIT_DECISIONS, role: "free", cap: "free" },
 };
 
 /** `/api/policy/audit` request for the table state; the endpoint takes `size`, not `pageSize`. `range` is ignored by the server and keeps a range change a new resource. */
@@ -23,8 +23,8 @@ export function auditApi(since: string, s: TableState, range: Range): { path: st
   return { path: "/api/policy/audit", query };
 }
 
-export const auditHref = (s: TableState, range: Range): string =>
-  hashHref(POLICY_AUDIT_PATH, { range: range === DEFAULT_RANGE ? undefined : range, ...tableParams(s, AUDIT_SPEC) });
+export const auditHref = (s: TableState, range: Range, path = NOTICES_PATH): string =>
+  hashHref(path, { range: range === DEFAULT_RANGE ? undefined : range, ...tableParams(s, AUDIT_SPEC) });
 
 /** Facet options (with server counts) for one dimension. */
 export function auditFacet(data: AuditResponse | undefined, id: (typeof AUDIT_FACET_IDS)[number]): { value: string; count: number }[] {
@@ -33,5 +33,5 @@ export function auditFacet(data: AuditResponse | undefined, id: (typeof AUDIT_FA
 
 /** Subtitle count; "—" on error so a stale total is never shown. */
 export function auditCountLabel(total: number | undefined, failed: boolean): string {
-  return failed ? "—" : total === undefined ? "Loading…" : plural(total, "decision");
+  return failed ? "—" : total === undefined ? "Loading…" : plural(total, "notice");
 }

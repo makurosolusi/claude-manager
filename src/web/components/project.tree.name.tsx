@@ -40,14 +40,14 @@ export function TreeName({ r, q, href, via, onToggle }: Props) {
             tabIndex={-1}
             aria-label={`${open ? "Collapse" : "Expand"} ${node.display}`}
             onClick={(e) => { e.stopPropagation(); onToggle(); }}
-            className="-m-1 shrink-0 rounded-sm p-1 text-muted-foreground hover:text-foreground max-sm:p-2"
+            className="-m-1 shrink-0 rounded-sm p-1 text-muted-foreground hover:text-foreground max-sm:-mx-2 max-sm:-my-3 max-sm:px-[15px] max-sm:py-[15px]"
           >
             <Chevron aria-hidden className="size-3.5" />
           </button>
         ) : <span aria-hidden className="w-3.5 shrink-0" />}
         {!node.row && <Icon aria-hidden className={cn("size-4 shrink-0", node.bucket === "temp" ? TONE_CLASSES.warning.text : "text-muted-foreground")} />}
         {node.row && href ? (
-          <a href={href} tabIndex={-1} title={node.row.path_display} className="min-w-0 truncate hover:underline">{name}</a>
+          <a href={href} tabIndex={-1} title={node.row.path_display} className="min-w-0 truncate hover:underline max-sm:-my-3 max-sm:py-3">{name}</a>
         ) : (
           <span title={node.display} className={cn("min-w-0 truncate", !node.row && "font-medium")}>{name}</span>
         )}

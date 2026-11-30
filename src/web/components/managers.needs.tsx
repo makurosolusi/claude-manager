@@ -20,8 +20,9 @@ interface Props {
 
 const NEEDS_HREF = hashHref("/managers/needs-you");
 const name = (managers: readonly ManagerRecord[], id: string | null) => {
-  const cwd = managers.find((m) => m.id === id)?.cwd;
-  return cwd ? cwd.split("/").filter(Boolean).at(-1) ?? cwd : "Policy";
+  const m = managers.find((x) => x.id === id);
+  const cwd = m?.cwd;
+  return m?.name ? m.name : cwd ? cwd.split("/").filter(Boolean).at(-1) ?? cwd : "Policy";
 };
 
 /** One row per pending approval, policy request or needs-you manager, using the shared compact cards; Open leads to the full list. */

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { loadState } from "../host/host.state.ts";
 import type { ClaudeProject } from "../server/claude.types.ts";
 import { HttpError } from "../server/filter.params.ts";
+import { pathOfId, privatePath } from "../server/privacy.state.ts";
 import { pathEnv } from "../server/project.env.ts";
 import { describeProject } from "../server/project.path.ts";
 import { gitRoot } from "./claude.paths.ts";
@@ -64,13 +65,14 @@ function toProject({ cwd, manager }: KnownCwd): ClaudeProject {
 }
 
 /** GET /api/claude/projects. */
-export const knownProjects = (db: Database): ClaudeProject[] => knownCwds(db).map(toProject);
+export const knownProjects = (db: Database): ClaudeProject[] =>
+  knownCwds(db).map(toProject).map((p) => ({ ...p, cwd: privatePath(p.cwd), path_display: privatePath(p.path_display), root: p.root && privatePath(p.root) }));
 
 /** `?project=`: null when absent; the matching project (git root computed only for it); else 404. */
 export function projectParam(db: Database, url: URL): ClaudeProject | null {
   const cwd = url.searchParams.get("project");
   if (cwd === null || cwd === "") return null;
-  const hit = knownCwds(db).find((p) => p.cwd === cwd);
+  const hit = knownCwds(db).find((p) => p.cwd === pathOfId(cwd));
   if (!hit) throw new HttpError(HTTP_NOT_FOUND, "unknown project: pick one from GET /api/claude/projects");
   return toProject(hit);
 }

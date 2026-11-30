@@ -68,7 +68,8 @@ function trie(rows: readonly ProjectRow[], home: string | null): TreeNode[] {
   for (const r of rows) {
     let n = root;
     for (const seg of r.project.split("/").filter(Boolean)) {
-      const path = `${n.path}/${seg}`;
+      // Privacy mode sends `~/…` (and `[path 1a2b3c4d]`), which start without a slash.
+      const path = n === root && !r.project.startsWith("/") ? seg : `${n.path}/${seg}`;
       let k = n.kids.get(seg);
       if (!k) n.kids.set(seg, (k = { path, row: null, kids: new Map() }));
       n = k;

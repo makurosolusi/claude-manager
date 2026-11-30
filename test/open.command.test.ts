@@ -1,0 +1,125 @@
+import type { Database } from "bun:sqlite";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import { runOpen } from "../src/commands/open.command.ts";
+import { commands } from "../src/commands/commands.registry.ts";
+import { linkFor, linkMap, PAGE_INFO } from "../src/control/open.links.ts";
+import { openDb } from "../src/db/db.schema.ts";
+import { saveState, loadState } from "../src/host/host.state.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { parseHash } from "../src/web/lib/hash.route.ts";
+import { tabOf } from "../src/web/lib/manager.tabs.ts";
+import { activityTab } from "../src/web/pages/activity.page.tsx";
+import { seedUsage } from "./control.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+const MID = "4b0cf840-1111-4222-8333-444455556666";
+let db: Database;
+beforeEach(() => { db = openDb(); });
+afterEach(() => db.close());
+
+const ENTRY = { pid: process.pid, port: 5799, startedAt: "2026-11-30T00:00:00Z", version: "t", agentSession: null };
+async function cli(args: string[], up: boolean, opened: string[] = [], start?: () => Promise<void>) {
+  const lines: string[] = [];
+  let on = up;
+  try {
+    const code = await runOpen(args, { out: (t) => void lines.push(t), browse: (u) => void opened.push(u), running: () => (on ? ENTRY : null), start: async () => { await start?.(); on = true; } });
+    return { code, text: lines.join("\n") };
+  } catch (err) {
+    if (!(err instanceof CliError)) throw err;
+    return { code: err.exitCode, text: err.message };
+  }
+}
+
+test("the map has every page app.routes.tsx renders, each with a place in the sidebar and a real command", async () => {
+  const src = await Bun.file(join(import.meta.dir, "..", "src", "web", "app.routes.tsx")).text();
+  const rendered = [...src.matchAll(/path === "([^"]+)"/g)].map((m) => m[1]!);
+  const params = [...src.matchAll(/path\.match\(\/\^([^(]+)\(/g)].map((m) => m[1]!.replaceAll("\\/", "/"));
+  const rows = await linkMap();
+  expect(rendered.filter((p) => !rows.some((r) => r.path === p))).toEqual([]);
+  expect(params.filter((p) => !rows.some((r) => r.path.startsWith(`${p}:`)))).toEqual([]);
+  expect(params.length).toBeGreaterThan(3);
+  for (const r of rows) {
+    const [, cmd, sub] = r.command.split(" ");
+    expect([r.path, !!r.what, r.sidebar.includes(" > "), new RegExp(`\\b${sub ?? cmd}\\b`).test(commands.find((c) => c.name === cmd)?.usage ?? "")]).toEqual([r.path, true, true, true]);
+  }
+  expect(Object.keys(PAGE_INFO).filter((p) => !p.includes(":") && !rendered.includes(p))).toEqual([]);
+});
+
+test("every ?tab= and --show the map offers is one the page reads", async () => {
+  const rows = await linkMap();
+  expect(rows.find((r) => r.page === "claude")!.tabs).toEqual(["settings", "memory", "skills", "commands", "plugins", "mcp", "hooks"]);
+  let pages = "";
+  for await (const f of new Bun.Glob("*.page.tsx").scan(join(import.meta.dir, "..", "src", "web", "pages"))) pages += await Bun.file(join(import.meta.dir, "..", "src", "web", "pages", f)).text();
+  for (const p of rows.flatMap((r) => r.params ?? [])) {
+    const [k, v] = p.split("=");
+    expect([p, pages.includes(`params.get("${k}") === "${v}"`)]).toEqual([p, true]);
+  }
+});
+
+test("every page without a record resolves to its own hash", async () => {
+  for (const r of (await linkMap()).filter((x) => !x.needs)) expect(parseHash(await linkFor(db, { page: r.page })).path).toBe(r.path);
+});
+
+test("home is the default, overview is the usage page, activity takes a tab and memory a folder", async () => {
+  for (const q of [{}, { page: "home" }, { page: "/" }]) expect(await linkFor(db, q)).toBe("#/");
+  expect(await linkFor(db, { page: "overview" })).toBe("#/analytics");
+  expect(await linkFor(db, { page: "analytics" })).toBe("#/analytics");
+  expect(await linkFor(db, { page: "activity" })).toBe("#/activity");
+  expect(await linkFor(db, { page: "activity", tab: "answers" })).toBe("#/activity?tab=answers");
+  expect((await linkMap()).find((r) => r.page === "activity")!.tabs!.map((t) => activityTab(new URLSearchParams({ tab: t })))).toEqual(["notices", "decisions", "answers"]);
+  expect(await linkFor(db, { page: "memory" })).toBe("#/memory");
+  expect(await linkFor(db, { page: "memory", id: "/w/app" })).toBe(`#/memory/${projectKeyOf("/w/app")}`);
+  expect((await linkMap()).find((r) => r.page === "roles")!.sidebar).toBe("Work > Agents");
+});
+
+test("records: session by a start of its id, manager by name, agent, brain by folder, tab, view and project", async () => {
+  seedUsage(db, [{ session: "abc-123", cwd: "/w/app" }]);
+  const state = loadState();
+  saveState({ ...state, managers: [{ id: MID, cwd: "/w/app", name: "Night shift", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "suspended", transcriptPath: null, createdAt: "2026-11-28T10:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [] }] } as never);
+  expect(await linkFor(db, { page: "session", id: "abc", tab: "agents" })).toBe("#/sessions/abc-123?tab=agents");
+  expect(await linkFor(db, { page: "managers", id: "night shift" })).toBe(`#/managers/${MID}`);
+  expect(await linkFor(db, { page: "manager", id: "4b0cf840" })).toBe(`#/managers/${MID}`);
+  expect(await linkFor(db, { page: "agents", id: "coder", param: "edit=1" })).toBe("#/agents/coder?edit=1");
+  expect(await linkFor(db, { page: "brain", id: "/w/app", tab: "global" })).toBe(`#/managers/brain/${projectKeyOf("/w/app")}?tab=global`);
+  expect(await linkFor(db, { page: "claude", tab: "memory", project: "/w/app" })).toBe("#/claude?tab=memory&project=%2Fw%2Fapp");
+  expect(await linkFor(db, { page: "policy", param: "sleep=report" })).toBe("#/policy?sleep=report");
+  expect(await linkFor(db, { page: "protection" })).toBe("#/policy");
+  expect(await linkFor(db, { page: "protection", param: "view=what-happened" })).toBe("#/policy?view=what-happened");
+  const link = await linkFor(db, { page: "manager", id: "night shift", tab: "rules" });
+  expect([link, tabOf(link), tabOf(`#/managers/${MID}`)]).toEqual([`#/managers/${MID}?tab=rules`, "rules", null]);
+});
+
+test("an unknown page, record, tab or view is refused with the command that lists them", async () => {
+  for (const q of [{ page: "nope" }, { page: "claude", tab: "x" }, { page: "policy", param: "x=1" }, { page: "session" }, { page: "machine", id: "x" }]) expect(linkFor(db, q)).rejects.toThrow("claude-manager open --list");
+  expect(linkFor(db, { page: "agent", id: "ghost" })).rejects.toThrow("claude-manager agents list");
+  expect(linkFor(db, { page: "manager", id: "ghost" })).rejects.toThrow("claude-manager managers list");
+});
+
+test("plain open opens the running dashboard and prints the address; --print opens nothing", async () => {
+  const opened: string[] = [];
+  expect(await cli(["machine"], true, opened)).toEqual({ code: 0, text: "http://127.0.0.1:5799/#/machine" });
+  expect(opened).toEqual(["http://127.0.0.1:5799/#/machine"]);
+  expect((await cli(["machine", "--print"], true, opened)).code).toBe(0);
+  expect(opened).toHaveLength(1);
+});
+
+test("nothing is started without --start: the address is printed with how to start it", async () => {
+  const opened: string[] = [];
+  let started = 0;
+  const r = await cli(["policy"], false, opened, async () => void started++);
+  expect([r.code, opened, started]).toEqual([0, [], 0]);
+  expect(r.text).toContain("http://127.0.0.1:5757/#/policy");
+  expect(r.text).toContain("claude-manager dashboard");
+  expect(await cli(["policy", "--start"], false, opened, async () => void started++)).toMatchObject({ code: 0 });
+  expect([opened, started]).toEqual([["http://127.0.0.1:5799/#/policy"], 1]);
+});
+
+test("--list and --json have a stable shape; wrong usage exits 2", async () => {
+  expect(Object.keys(JSON.parse((await cli(["--list", "--json"], false)).text))).toEqual(["ok", "pages"]);
+  expect(JSON.parse((await cli(["live", "--json", "--print"], true)).text)).toEqual({ ok: true, url: "http://127.0.0.1:5799/#/live", running: true, opened: false });
+  expect((await cli(["--nope"], true)).code).toBe(2);
+  expect((await cli(["nope"], true)).code).toBe(2);
+});

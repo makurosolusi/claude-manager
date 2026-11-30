@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { MANAGERS_DEFAULTS, managersSettings, type ManagersSettings } from "../config/config.managers.ts";
 import { smartSettings } from "../config/config.smart.ts";
@@ -6,15 +5,13 @@ import { loadConfig, loadConfigSync } from "../config/config.store.ts";
 import { modSpawnExtras } from "../mod/mod.install.ts";
 import { writeModState, type ModState } from "../mod/mod.state.ts";
 import { loadManifest, type InstallRecord } from "../install/install.manifest.ts";
-import { parseSnapshot } from "../policy/policy.eval.ts";
-import { policySnapshotPath } from "../policy/policy.paths.ts";
-import type { PolicySnapshot } from "../policy/policy.types.ts";
+import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
-import { healthContext, readClaudeVersion, readPolicyInstalled, type HostFacts } from "./health.context.ts";
+import { healthContext, readClaudeVersion, type HostFacts } from "./health.context.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
@@ -28,6 +25,7 @@ import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
+import { managerMode } from "../policy/preset.facts.ts";
 import { BEAT_SWEEP_MS, beatSessions } from "../policy/heartbeat.ts";
 import { stallTicker, STALL_INTERVAL_MS } from "./workers.stall.ts";
 import { runNotify, type NotifyKind } from "./notify.ts";
@@ -84,16 +82,6 @@ function loadSettings(): ManagersSettings {
   }
 }
 
-/** A broken policy file must not hang approvals: log it and ask the owner. */
-function loadSnapshot(): PolicySnapshot | null {
-  try {
-    return existsSync(policySnapshotPath()) ? parseSnapshot(readFileSync(policySnapshotPath(), "utf8")) : null;
-  } catch (err) {
-    hostLog(`policy snapshot unreadable, asking the owner: ${msg(err)}`);
-    return null;
-  }
-}
-
 /**
  * Builds the manager host's daemon options. The install manifest is read before the socket opens: the first turn's
  * brain injection depends on it (SessionStart hook or prepended summary), so an early `start` can't get both.
@@ -138,11 +126,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       notify("turn_end", e.managerId);
     }
   };
-  // The claude version is read once; the policy record is re-read on the vault tick. Both stay cached between.
-  const facts: HostFacts = { claudeVersion: null, policyInstalled: true, crashMaxResumes: settings.crashMaxResumes };
+  // The claude version is read once.
+  const facts: HostFacts = { claudeVersion: null, crashMaxResumes: settings.crashMaxResumes };
   void (o.claudeVersion ?? readClaudeVersion)().then((v) => void (facts.claudeVersion = v)).catch((err: unknown) => log(`claude version unknown: ${msg(err)}`));
-  const refreshPolicy = () => readPolicyInstalled().then((v) => void (facts.policyInstalled = v)).catch((err: unknown) => log(`policy install unknown: ${msg(err)}`));
-  void refreshPolicy();
   const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec)];
 
   const restore = (id: string) => {
@@ -152,6 +138,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   };
   // A broken state.json never stops the host: it is saved aside and the managers come back from owned.json.
   const hostWarnings: Warning[] = [];
+  const dismiss = ({ code }: { code: string }) => {
+    const i = hostWarnings.findIndex((w) => w.code === code);
+    if (i >= 0) hostWarnings.splice(i, 1);
+    return { dismissed: i >= 0 };
+  };
   const loaded = o.registry?.state ? null : loadStateOrRecover(() => rebuildFromOwned({ now: new Date(), log }));
   if (loaded?.corrupt) hostWarnings.push(stateCorruptWarning(loaded.corrupt));
   // Before each spawn: the mod state (so the new session's plan guard has its model) and the mod's dir and env.
@@ -160,14 +151,23 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     const config = loadConfigSync();
     return modSpawnExtras(smartSettings(config).settings, config.tiers, { log, ...(o.claudeVersion ? { runVersion: o.claudeVersion } : {}) });
   };
+  const permissionMode = (rec: ManagerRecord) => {
+    try {
+      return managerMode(rec.cwd, loadConfigSync().policy);
+    } catch (err) {
+      return void log(`manager ${rec.id}: preset unreadable, starting in the default mode: ${msg(err)}`);
+    }
+  };
   const reg = (registry = new ManagerRegistry({
-    claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
+    permissionMode, claudeBin,approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
     firstTurn: (rec, text) => brain.firstTurn(rec, text), addDirs: (rec) => brain.addDirs(rec),
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
   budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase,
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
+    notice: (code, message) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); },
+    withdraw: (code) => void dismiss({ code }),
   });
   budget.writeMod();
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
@@ -193,7 +193,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
-      void refreshPolicy();
       void refreshInstalls();
     }, VAULT_COPY_INTERVAL_MS),
   ];
@@ -207,11 +206,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants,
     stopping: () => shuttingDown, log,
   });
-  const dismiss: HostHandler<"health.dismiss"> = (args) => {
-    const i = hostWarnings.findIndex((w) => w.code === args.code);
-    if (i >= 0) hostWarnings.splice(i, 1);
-    return { dismissed: i >= 0 };
-  };
   return {
     handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss },
     managers: () => reg.list(),

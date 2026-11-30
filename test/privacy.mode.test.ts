@@ -20,6 +20,7 @@ import { withProjectPaths } from "../src/server/project.env.ts";
 import { PrivacyChip } from "../src/web/components/privacy.control.tsx";
 import { ProcessesPanel } from "../src/web/components/machine.processes.tsx";
 import { useTempHome } from "./test.home.ts";
+const NAME = expect.stringMatching(/^\[path [0-9a-f]{8}\]$/) as unknown as string;
 
 // test-only fixtures: a demo HOME and synthetic rows, never real data.
 const ctx = useTempHome();
@@ -112,7 +113,7 @@ describe("privacy mode on the server", () => {
   });
 
   test("a known path with spaces is hidden whole", () => {
-    expect(maskKnown("/srv/my dir/x.md is not on disk", ["/srv/my dir/x.md"])).toBe("[path] is not on disk");
+    expect(maskKnown("/srv/my dir/x.md is not on disk", ["/srv/my dir/x.md"])).toEqual(expect.stringMatching(/^\[path [0-9a-f]{8}\] is not on disk$/));
   });
 
   test("session titles with an absolute path are masked, live and in the list", async () => {
@@ -127,9 +128,9 @@ describe("privacy mode on the server", () => {
 
   test("r151: project paths outside HOME render as [path]; one path (a manager cwd) shows as ~ or [path]", () => {
     const page = withProjectPaths({ items: [{ project: "/srv/work/app" } as never, { project: `${ctx.home}/code/app` } as never], page: 1, pageSize: 50, total: 2 });
-    expect(page.items[0]).toMatchObject({ path_display: "[path]", parent: "[path]", name: "app" });
+    expect(page.items[0]).toMatchObject({ path_display: NAME, parent: NAME, name: "app" });
     expect(page.items[1]).toMatchObject({ path_display: "~/code/app", parent: "~/code" });
-    expect([privatePath(`${ctx.home}/x`), privatePath("/srv/x"), privatePath("/")]).toEqual(["~/x", "[path]", "[path]"]);
+    expect([privatePath(`${ctx.home}/x`), privatePath("/srv/x"), privatePath("/")]).toEqual(["~/x", NAME, NAME]);
     setPrivacy(false);
     expect(privatePath("/srv/x")).toBe("/srv/x");
   });

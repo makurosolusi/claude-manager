@@ -25,9 +25,9 @@ function hookGroup(command: string) {
   return { matcher: HOOK_MATCHER, hooks: [{ type: "command", ...wrapHook(command, ["hook", "pre-tool-use"]), timeout: 5 }] };
 }
 
-/** A v2 snapshot as compileSnapshot stamps it; `more` overrides fields. */
+/** A snapshot as compileSnapshot stamps it; `more` overrides fields. */
 const snapshotOf = (config: Config, matrix: unknown, more: Record<string, unknown> = {}) => ({
-  version: 2, compiledBy: pkg.version, configSha: sha256(JSON.stringify(config.policy ?? null)), matrix, testCommands: [],
+  version: 3, protect: "ask",compiledBy: pkg.version, configSha: sha256(JSON.stringify(config.policy ?? null)), matrix, testCommands: [],
   delegate: { caps: [], maxTtlMin: 120 }, ...more,
 });
 
@@ -56,11 +56,9 @@ const run = async (s: Awaited<ReturnType<typeof setup>>) => checkPolicy(s.config
 const manifestOf = (policy?: PolicyRecord) => ({ installs: {}, policy });
 const labels = (cs: { label: string }[]) => cs.map((c) => c.label).join("\n");
 
-test("no policy: exactly one warn line with the fix command", async () => {
+test("no policy: one line, no warning", async () => {
   const cs = await checkPolicy(await loadConfig(), manifestOf(), { cwd: ctx.home, managed: [] });
-  expect(cs).toHaveLength(1);
-  expect(cs[0]!.ok).toBe("warn");
-  expect(cs[0]!.label).toContain('"claude-manager policy apply balanced"');
+  expect(cs.map((c) => c.ok)).toEqual([true]);
 });
 
 test("healthy policy: every check passes", async () => {
@@ -140,13 +138,6 @@ test("a live binary of another version adds an info line", async () => {
   expect((await run(s)).find((x) => x.label.startsWith("live binary is 0.0.1"))?.ok).toBe(true);
 });
 
-test("rule removed by hand warns", async () => {
-  const s = await setup();
-  write(settingsOf(), { hooks: { PreToolUse: [s.rec.hook!.group] } });
-  const c = (await run(s)).find((x) => x.label.includes("removed from"));
-  expect(c?.ok).toBe("warn");
-});
-
 test("unparseable settings file fails with the parse error", async () => {
   const s = await setup();
   write(settingsOf(), "{ nope");
@@ -165,30 +156,11 @@ test("snapshot missing, invalid and stale all fail; current is ok", async () => 
   expect((await run(s)).find((x) => x.label.includes("missing") && x.label.includes("snapshot"))?.ok).toBe(false);
 });
 
-test("defaultMode bypassPermissions warns; acceptEdits and auto are info only", async () => {
-  const s = await setup({ permissions: { ask: ["Bash(git push *)"], defaultMode: "bypassPermissions" } });
-  const bypass = (await run(s)).find((x) => x.label.includes("bypassPermissions"));
-  expect(bypass?.ok).toBe("warn");
-  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"], defaultMode: "acceptEdits" }, hooks: { PreToolUse: [s.rec.hook!.group] } });
-  const info = (await run(s)).find((x) => x.label.includes("subagent permissionMode is ignored"));
-  expect(info?.ok).toBe(true);
-  expect(labels(await run(s))).not.toContain("bypassPermissions");
-});
-
-test("bare deny on Edit conflicts with a policy edit allow; scoped deny and no deny do not", async () => {
-  const s = await setup();
-  const editAllowers = Object.entries(s.matrix).filter(([, c]) => c.edit === "allow").map(([r]) => r);
-  expect(editAllowers.length).toBeGreaterThan(0);
-  const withDeny = (rule: string) =>
-    write(settingsOf(), { permissions: { ask: ["Bash(git push *)"], deny: [rule] }, hooks: { PreToolUse: [s.rec.hook!.group] } });
-  withDeny("Edit");
-  const c = (await run(s)).find((x) => x.label.includes("has no effect"));
-  expect(c?.ok).toBe("warn");
-  expect(c!.label).toContain(`${editAllowers[0]}.edit`);
-  withDeny("Edit(**)");
-  expect((await run(s)).some((x) => x.label.includes("has no effect"))).toBe(true);
-  withDeny("Edit(src/**)");
-  expect((await run(s)).some((x) => x.label.includes("has no effect"))).toBe(false);
+test("never nags about the owner's mode or that protection is off", async () => {
+  const s = await setup({ permissions: { defaultMode: "bypassPermissions", deny: ["Edit"] } });
+  const cs = await run(s);
+  expect(cs.map((c) => c.ok)).toEqual([true, true]);
+  expect(labels(cs)).not.toMatch(/bypass|protect/i);
 });
 
 test("managed settings: absent is silent, present warns softly, blocking hooks fails", async () => {
@@ -226,7 +198,7 @@ test("a source-run hook fails (workers can edit the checkout); with the dev opt-
   s.rec.hook = { group };
   write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
   const strict = (await withoutDevOptIn(() => run(s))).find((x) => x.label.includes("source checkout"));
-  expect(strict).toEqual({ ok: false, label: expect.stringContaining('Re-apply it from the installed binary. Fix: run "claude-manager policy apply balanced"') });
+  expect(strict).toEqual({ ok: false, label: expect.stringContaining('Re-apply it from the installed binary. Fix: run "claude-manager install"') });
   expect((await run(s)).find((x) => x.label.includes("source checkout"))?.ok).toBe("warn");
 });
 
@@ -258,7 +230,7 @@ describe("sleep mode checks", () => {
   const withSleep = (s: Awaited<ReturnType<typeof setup>>, hours: number): Config => ({
     ...s.config,
     policy: {
-      enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true,
+      enabled: true, protect: "ask", scope: "user", overrides: {},
       sleep: { since: untilOf(-1), until: untilOf(hours), projectDir: ctx.home, maxContinues: 10 },
     },
   } as Config);
@@ -275,6 +247,20 @@ describe("sleep mode checks", () => {
     const cs = await sleepRun(s, 8, "2.1.319 (Claude Code)");
     expect(cs.find((c) => c.label.startsWith("sleep mode on until"))).toEqual({ ok: "warn", label: expect.stringContaining(clockOf(untilOf(8))) });
     expect(cs.find((c) => c.label.includes("supports denyInsteadOfPrompting"))?.ok).toBe(true);
+  });
+
+  test("the line says who is covered: the host's managers, or every session", async () => {
+    const s = await setup();
+    const line = async (scope: "managers" | "all", hours: number) => {
+      const c = withSleep(s, hours);
+      c.policy!.sleep!.scope = scope;
+      return (await checkPolicy(c, manifestOf(s.rec), { cwd: ctx.home, managed: [], now: NOW, claudeVersion: async () => "2.2.0" })).find((x) => x.label.startsWith("sleep mode "))!.label;
+    };
+    expect(await line("all", 8)).toContain("every Claude Code session on this machine denies");
+    expect(await line("managers", 8)).toContain("managers the host starts deny");
+    expect(await line("managers", 8)).not.toContain("every Claude Code session");
+    expect(await line("managers", -1)).toContain("managers the host starts are still denied prompts");
+    expect(await line("all", -1)).toContain("prompts are still denied");
   });
 
   test("expired but not finalized: warns with the fix command", async () => {
@@ -330,7 +316,7 @@ describe("sleep mode checks", () => {
       `permissions.denyInsteadOfPrompting is on in ${settingsOf()}: every prompt on this machine is denied instead of asked. Fix: remove it from ${settingsOf()} if you did not set it`,
     );
     // FAIL: a lastSleep in config
-    const ended = { ...s.config, policy: { enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true, lastSleep: { since: untilOf(-9), until: untilOf(-1), projectDir: ctx.home, maxContinues: 10, endedAt: untilOf(-1), how: "off" } } } as Config;
+    const ended = { ...s.config, policy: { enabled: true, protect: "ask", scope: "user", overrides: {}, lastSleep: { since: untilOf(-9), until: untilOf(-1), projectDir: ctx.home, maxContinues: 10, endedAt: untilOf(-1), how: "off" } } } as Config;
     const failed = hit(await stray(s.rec, ended));
     expect(failed?.ok).toBe(false);
     expect(failed?.label).toBe(

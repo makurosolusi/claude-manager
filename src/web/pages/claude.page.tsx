@@ -8,6 +8,7 @@ import { MemoryTab } from "@/components/claude.memory.tsx";
 import { PluginsTab } from "@/components/claude.plugins.tsx";
 import { SettingsTab } from "@/components/claude.settings.tsx";
 import { SkillsTab } from "@/components/claude.skills.tsx";
+import { StatusLineCard } from "@/components/claude.statusline.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { useWriteStatus } from "@/lib/agent.write.ts";
@@ -45,6 +46,7 @@ export function ClaudePage({ params }: { params: URLSearchParams }) {
         <LayerChips project={known} />
       </div>
       <ClaudeTabs tab={tab} project={project} q={q} />
+      {tab === "settings" && !q && <StatusLineCard project={project} readOnly={readOnly} />}
       <ClaudeTabBody tab={tab} project={project} readOnly={readOnly} q={q} />
     </div>
   );

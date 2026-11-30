@@ -1,92 +1,99 @@
-import { useState } from "react";
-import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { useEffect, useState } from "react";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
-import { PolicyAuthority } from "@/components/policy.authority.tsx";
-import { PolicyCause } from "@/components/policy.cause.tsx";
-import { PolicyConflicts } from "@/components/policy.conflicts.tsx";
-import { PolicyDecisions } from "@/components/policy.decisions.tsx";
-import { PolicyDiff } from "@/components/policy.diff.tsx";
-import { inputFromConfig, usePolicyFlow } from "@/components/policy.flow.tsx";
-import { PolicyActions } from "@/components/policy.header.tsx";
-import { PolicyMatrix } from "@/components/policy.matrix.tsx";
-import { PolicySuggestions } from "@/components/policy.suggestions.tsx";
-import { PolicySleep } from "@/components/policy.sleep.tsx";
-import { DEFAULT_SETUP, formFromConfig, PolicySetup, PolicySummary, type SetupForm } from "@/components/policy.setup.tsx";
 import { Panel } from "@/components/panel.tsx";
+import { PolicyAuthority } from "@/components/policy.authority.tsx";
+import { PolicyDecisions } from "@/components/policy.decisions.tsx";
+import { PolicySleep } from "@/components/policy.sleep.tsx";
+import { PresetSection } from "@/components/preset.section.tsx";
+import { ProtectionCard } from "@/components/protection.card.tsx";
+import { ProtectionCells } from "@/components/protection.cells.tsx";
+import { WhatHappened } from "@/components/protection.notices.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { NAV_ICON } from "@/lib/icon.map.ts";
-import { useApi } from "@/lib/api.client.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { tryAgain } from "@/lib/error.copy.ts";
-import { CLI_HINT, DEV_HINT, SOURCE_NOTICE } from "@/lib/policy.status.ts";
+import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { PageProps } from "@/lib/page.props.ts";
-import { PRESET_LABEL } from "../../policy/policy.presets.ts";
-import type { PolicyResponse } from "../../server/policy.types.ts";
+import { usePolicy, usePolicyWrite } from "@/lib/policy.use.ts";
+import type { Failure } from "@/lib/policy.write.ts";
+import { usePresets, usePresetWrite } from "@/lib/presets.use.ts";
+import { modeSaved } from "@/lib/protection.text.ts";
+import type { PolicyMatrix } from "../../policy/policy.types.ts";
 
-const SUBTITLE = "Choose what each agent may do without asking you.";
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/** Permission policy view of Agents: status, setup with preview and confirm, sleep mode, the matrix, suggestions and what managers may grant. */
-export function PolicyPage({ dataVersion, params, roles }: PageProps) {
+/** "Done · Undo"; Undo goes once it is used or a newer change reached the page. */
+export function UndoNotice({ text, canUndo, busy, onUndo, onClose }: { text: string; canUndo: boolean; busy: boolean; onUndo: () => void; onClose: () => void }) {
+  return (
+    <NoticeBar tone="success" onClose={onClose}>
+      <span className="inline-flex flex-wrap items-center gap-2">
+        {text}
+        {canUndo && <Button size="xs" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={onUndo}>Undo</Button>}
+      </span>
+    </NoticeBar>
+  );
+}
+
+function FailureNotice({ failure, onClose, onReload }: { failure: Failure; onClose: () => void; onReload: () => void }) {
+  return (
+    <NoticeBar tone="danger" onClose={onClose}>
+      {failure.text}
+      {failure.reload && <Button size="xs" variant="outline" className="ml-2" onClick={() => { onClose(); onReload(); }}>Reload</Button>}
+    </NoticeBar>
+  );
+}
+
+/** Protection: pick a preset, what happened, and everything rare under Advanced. `#/policy` is the address since 2.x. */
+export function PolicyPage(props: PageProps) {
+  const { dataVersion, params } = props;
   const [retry, setRetry] = useState(0);
-  const [form, setForm] = useState<SetupForm>(DEFAULT_SETUP);
-  const [changing, setChanging] = useState(false);
-  const [hideSource, setHideSource] = useState(false);
-  const write = useWriteMode();
-  const { data, error, loading } = useApi<PolicyResponse>("/api/policy", {}, dataVersion + retry);
-  const flow = usePolicyFlow(data, () => setRetry((n) => n + 1));
-  const readOnly = write === false;
-  const status = data?.status;
-  const showSetup = write === true && !!data && status !== "blocked" && (status === "not_set_up" || params.get("setup") === "1" || changing);
-  const stored = data?.config;
-  const reapply = () => stored && flow.preview(inputFromConfig(stored), stored.preset);
+  const [note, setNote] = useState<string | null>(null);
+  const tick = dataVersion + retry;
+  const refetch = () => setRetry((n) => n + 1);
+  const { data, error, loading } = usePolicy(tick);
+  const presets = usePresets(tick);
+  const write = usePolicyWrite(data, refetch);
+  const preset = usePresetWrite(presets.data, refetch);
+  const busy = write.busy || preset.busy;
+  const writable = useWriteMode() === true;
+  const advanced = params.get("view") === "advanced" || params.get("sleep") === "report";
+  const happened = params.get("view") === "what-happened";
+  const target = !data ? null : advanced ? "advanced" : happened ? "what-happened" : null;
+  useEffect(() => { if (target) document.getElementById(target)?.scrollIntoView(); }, [target]);
+  const done = (text: string) => { setNote(text); refetch(); };
+  const cells = (next: PolicyMatrix, text: string) => { preset.close(); write.save({ overrides: next }, text, { overrides: data?.config?.overrides ?? {} }, "Undone · back as it was"); };
+  const failed = error ?? presets.error;
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.policy} title="Permission policy" description={SUBTITLE} actions={data && (
-        <PolicyActions status={data.status} enabled={!!stored?.enabled} canSwitch={write === true && !!stored} readOnly={readOnly} busy={flow.busy} canApply={data.can_apply}
-          onToggle={() => (stored?.enabled ? flow.setAsk("disable") : reapply())} />
-      )} />
-      {data && !data.can_apply && !hideSource && (
-        <NoticeBar tone="warning" onClose={() => setHideSource(true)}>
-          {SOURCE_NOTICE}
-          <span className="mt-1 block font-mono text-xs">{DEV_HINT}</span>
-        </NoticeBar>
+      <PageHeader icon={NAV_ICON.policy} title="Protection" description="Pick what Claude does by itself and what it asks you first." />
+      {preset.saved && <UndoNotice text={preset.saved.text} canUndo={preset.canUndo} busy={busy} onUndo={preset.undo} onClose={preset.close} />}
+      {write.saved && <UndoNotice text={write.saved.text} canUndo={!write.saved.undone && write.canUndo} busy={busy} onUndo={write.undo} onClose={write.close} />}
+      {note && <NoticeBar tone="success" onClose={() => setNote(null)}>{note}</NoticeBar>}
+      {preset.failure && <FailureNotice failure={preset.failure} onClose={() => preset.setFailure(null)} onReload={refetch} />}
+      {write.failure && <FailureNotice failure={write.failure} onClose={() => write.setFailure(null)} onReload={refetch} />}
+      {(loading || presets.loading) && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+      {failed && !(data && presets.data) && (
+        <Panel title="Couldn't load the protection"><p className="text-sm text-muted-foreground">{tryAgain(failed.message)}</p>
+          <div><Button variant="outline" onClick={refetch}>Retry</Button></div></Panel>
       )}
-      {flow.notice && <NoticeBar tone={flow.notice.tone} onClose={() => flow.setNotice(null)}>{flow.notice.text}</NoticeBar>}
-      {flow.failure && (
-        <NoticeBar tone="danger" onClose={() => flow.setFailure(null)}>
-          {flow.failure.text}
-          {flow.failure.reload && <Button size="xs" variant="outline" className="ml-2" onClick={() => { flow.setFailure(null); flow.setPending(null); setRetry((n) => n + 1); }}>Reload</Button>}
-        </NoticeBar>
+      {data && presets.data && <PresetSection data={presets.data} policy={data} writable={writable} busy={busy} error={preset.failure?.text ?? null}
+        onChange={(c) => { write.close(); return preset.save(c); }} />}
+      <div id="what-happened" className="scroll-mt-16"><WhatHappened {...props} /></div>
+      {data && (
+        <details id="advanced" key={String(advanced)} open={advanced} className="scroll-mt-16 rounded-lg border bg-card">
+          <summary className={`min-h-11 cursor-pointer px-4 py-3 text-[13px] font-medium text-muted-foreground ${FOCUS}`}>Advanced</summary>
+          <div className="flex flex-col gap-4 px-4 pb-4">
+            <p className="text-sm text-muted-foreground">Protection and choices set by hand are saved in your own preset when one is active. On a ready preset they become your settings.</p>
+            <ProtectionCard policy={data} writable={writable} busy={busy}
+              onChange={(mode) => { preset.close(); write.save({ protect: mode }, modeSaved(mode, false), { protect: data.protect }, modeSaved(data.protect, true)); }} />
+            <Panel title="Set by hand"><ProtectionCells policy={data} writable={writable} busy={busy} onSave={cells} /></Panel>
+            <PolicySleep policy={data} writable={writable} reportOpen={params.get("sleep") === "report"} onFailure={write.fail} onDone={done} />
+            <PolicyAuthority readOnly={!writable} tick={tick} onDone={done} onFailure={write.fail} />
+            <PolicyDecisions tick={tick} />
+          </div>
+        </details>
       )}
-      {loading && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-      {error && !data && (
-        <Panel title="Couldn't load the policy"><p className="text-sm text-muted-foreground">{tryAgain(error.message)}</p>
-          <div><Button variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry</Button></div></Panel>
-      )}
-      {data && <PolicyCause policy={data} readOnly={readOnly} busy={flow.busy} onReapply={reapply} />}
-      {readOnly && status !== "enforced" && <p className="font-mono text-xs text-muted-foreground">{CLI_HINT}</p>}
-      {stored && !showSetup && !flow.pending && (
-        <PolicySummary config={stored} onChange={write === true && status !== "blocked" ? () => { setForm(formFromConfig(stored)); setChanging(true); } : undefined} />
-      )}
-      {showSetup && !flow.pending && <PolicySetup form={form} onChange={setForm} busy={flow.busy} canApply={data?.can_apply !== false} onPreview={() => flow.fromForm(form)} />}
-      {flow.pending && <PolicyDiff preview={flow.pending.data} title="Confirm & apply" busy={flow.busy} onApply={() => flow.setAsk("apply")} onCancel={() => flow.setPending(null)} />}
-      {data && <PolicySleep policy={data} writable={write === true} reportOpen={params.get("sleep") === "report"} onFailure={flow.fail}
-        onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} />}
-      {data && status !== "not_set_up" && <PolicyConflicts tick={dataVersion + retry} />}
-      {data && status !== "not_set_up" && <PolicyMatrix policy={data} roles={roles} editable={write === true && status !== "blocked"} tick={dataVersion + retry}
-        onChanged={() => setRetry((n) => n + 1)} onFailure={(e) => flow.fail(e)} />}
-      {data && status === "enforced" && <PolicySuggestions policy={data} readOnly={write !== true} tick={dataVersion + retry}
-        onChanged={() => setRetry((n) => n + 1)} onFailure={(e) => flow.fail(e)} />}
-      {data && <PolicyAuthority readOnly={write !== true} tick={dataVersion + retry}
-        onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}
-      {data && <PolicyDecisions tick={dataVersion + retry} />}
-      <ConfirmDialog open={flow.ask === "apply"} busy={flow.busy} title="Apply policy?" confirmLabel="Apply"
-        body={flow.pending && `Apply ${PRESET_LABEL[flow.pending.input.preset]} to ${flow.pending.data.settings_path}? Running sessions pick it up within seconds.`}
-        onConfirm={flow.apply} onCancel={() => flow.setAsk(null)} />
-      <ConfirmDialog open={flow.ask === "disable"} busy={flow.busy} destructive title="Turn off the policy?" confirmLabel="Turn off"
-        body="Workers will ask you for every tool again. Your choices are kept for when you turn it back on." onConfirm={flow.disable} onCancel={() => flow.setAsk(null)} />
     </div>
   );
 }

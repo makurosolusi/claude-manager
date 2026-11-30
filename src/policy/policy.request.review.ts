@@ -2,7 +2,7 @@ import type { Config } from "../config/config.store.ts";
 import type { AskCount } from "../db/policy.repository.ts";
 import { previewPolicy, type SettingsChange } from "./policy.apply.ts";
 import { effectivePolicy, matrixOf } from "./policy.effective.ts";
-import { CAPABILITIES, isCapability, MAIN_ROW, OWNER_ONLY_CAPS } from "./policy.presets.ts";
+import { CAPABILITIES, isCapability, GUARDED_CAPS, MAIN_ROW } from "./policy.presets.ts";
 import { cellValue, setCell } from "./policy.service.ts";
 import type { Capability, Decision, PolicyChange, PolicyRequest } from "./policy.types.ts";
 
@@ -38,8 +38,9 @@ export async function previewRequest(config: Config, req: Pick<PolicyRequest, "c
   const cells: CellDiff[] = [];
   for (const [row, after] of Object.entries(matrixOf(plan.rows))) {
     for (const cap of CAPABILITIES) {
-      const was = Object.hasOwn(before, row) ? before[row]![cap] : "default";
-      if (was !== after[cap]) cells.push({ row, capability: cap, before: was, after: after[cap] });
+      const was = before[row]?.[cap] ?? "default";
+      const now = after[cap] ?? "default";
+      if (was !== now) cells.push({ row, capability: cap, before: was, after: now });
     }
   }
   return { cells, settings: plan.changes, snapshotOnly: Bun.deepEquals(plan.changes, current.changes), etag: plan.etag };
@@ -59,7 +60,7 @@ export function watcherCandidates(counts: AskCount[], requests: PolicyRequest[],
       (r.status === "pending" || (r.status === "denied" && Date.parse(r.answeredAt ?? r.createdAt) >= quietFrom)));
   const minutes = Math.round(WATCH_WINDOW_MS / 60_000);
   return counts
-    .filter((c) => c.count >= WATCH_MIN_DENIES && c.role !== MAIN_ROW && isCapability(c.cap) && !OWNER_ONLY_CAPS.includes(c.cap))
+    .filter((c) => c.count >= WATCH_MIN_DENIES && c.role !== MAIN_ROW && isCapability(c.cap) && !GUARDED_CAPS.includes(c.cap))
     .filter((c) => !covered(c.role, c.cap))
     .map((c) => ({
       change: { row: c.role, capability: c.cap as Capability, decision: "allow" as const },

@@ -9,6 +9,8 @@ export interface BudgetState {
   limitTodayUsd: number;
   /** Keyed by manager id; `limitTodayUsd` unset = no per-manager limit (the global one still applies). */
   perManager: Record<string, { level: BudgetLevel; spentTodayUsd: number; limitTodayUsd?: number }>;
+  /** Set while the global budget is off: the daily guide in USD. Crossing it raises one notice a day, nothing is paused. */
+  guideUsd?: number;
   /** ISO time it was computed. */
   at: string;
 }

@@ -30,8 +30,6 @@ export interface AuditFilter {
 
 export interface AuditFacets { decision: FacetCount[]; role: FacetCount[]; capability: FacetCount[]; tool: FacetCount[] }
 export type AuditPage = Page<AuditRow> & { facets: AuditFacets };
-export interface AuditSummaryRow { role: string; decision: string; count: number }
-
 type Dim = "role" | "decision" | "cap" | "tool";
 
 const IN = (col: string, param: string) => `($${param} IS NULL OR ${col} IN (SELECT value FROM json_each($${param})))`;
@@ -103,42 +101,12 @@ export function askCounts(db: Database, since: string): AskCount[] {
     .all({ since });
 }
 
-export interface BlockCount { role: string; cap: string; denied: number; asked: number; recent: number; lastAt: string }
-
-/**
- * Deny and ask decisions per role and capability since `since` (ISO), one grouped query. `recent`
- * counts those at or after `recentSince` (defaults to `since`); feeds the Policy page suggestions. Rows without a capability are left out.
- */
-export function blockCounts(db: Database, since: string, recentSince = since): BlockCount[] {
-  return db
-    .query<BlockCount, Params>(
-      `SELECT role, cap,
-         COALESCE(SUM(decision = 'deny'), 0) AS denied,
-         COALESCE(SUM(decision = 'ask'), 0) AS asked,
-         COALESCE(SUM(ts >= $recent), 0) AS recent,
-         MAX(ts) AS lastAt
-       FROM policy_decisions WHERE decision IN ('deny', 'ask') AND ts >= $since AND cap IS NOT NULL
-       GROUP BY role, cap ORDER BY role, cap LIMIT ${SUMMARY_LIMIT}`,
-    )
-    .all({ since, recent: recentSince });
-}
-
 /** Decisions a manager's grant allowed (rule `delegated:*`) since `since` (ISO), one grouped query per role. */
 export function delegatedUses(db: Database, since: string): Array<{ role: string; count: number }> {
   return db
     .query<{ role: string; count: number }, Params>(
       `SELECT role, COUNT(*) AS count FROM policy_decisions WHERE rule LIKE 'delegated:%' AND ts >= $since
        GROUP BY role ORDER BY role LIMIT ${SUMMARY_LIMIT}`,
-    )
-    .all({ since });
-}
-
-/** Decision counts per role since `since` (ISO); feeds the Agents permission surfaces and the policy banner. */
-export function auditSummary(db: Database, since: string): AuditSummaryRow[] {
-  return db
-    .query<AuditSummaryRow, Params>(
-      `SELECT role, decision, COUNT(*) AS count FROM policy_decisions WHERE ts >= $since
-       GROUP BY role, decision ORDER BY role, decision LIMIT ${SUMMARY_LIMIT}`,
     )
     .all({ since });
 }

@@ -1,5 +1,6 @@
 import { homedir, userInfo } from "node:os";
-import { displayPath } from "../claude/path.display.ts";
+import { displayPath, tildifyDeep } from "../claude/path.display.ts";
+import { CliError } from "../cli.error.ts";
 
 // Privacy mode (screenshots, screen sharing): one flag per dashboard process. Every server module that holds machine
 // details asks `isPrivacy()` before it reads or sends them, so the API never carries the data (CSS hiding would still ship it).
@@ -37,11 +38,60 @@ export function maskPaths(text: string): string {
   });
 }
 
-/** One path as the page may show it in privacy mode: `~/...` under HOME, else `[path]`; unchanged outside privacy mode. */
+// A path outside HOME is named by its content: the same in every process, so a stale tab or bookmark can never mean
+// another folder. This keeps the way back, for the names this process gave out; null = two paths share that name.
+// ponytail: kept for the life of the process, one entry per path shown.
+const outside = new Map<string, string | null>();
+const NAME_CHARS = 8;
+const shortHash = (path: string): string => new Bun.CryptoHasher("sha256").update(path).digest("hex").slice(0, NAME_CHARS);
+
+/** The name of a path outside HOME, `[path 1a2b3c4d]`; `hash` is replaced in tests only. */
+export function nameOutside(path: string, hash: (path: string) => string = shortHash): string {
+  const name = `[path ${hash(path)}]`;
+  const known = outside.get(name);
+  outside.set(name, known === undefined || known === path ? path : null);
+  return name;
+}
+
+/** One path as the page may show it in privacy mode: `~/...` under HOME, else its `[path 1a2b3c4d]` name; unchanged outside privacy mode. */
 export function privatePath(path: string): string {
   if (!on) return path;
   const shown = displayPath(path);
-  return shown.startsWith("~") ? shown : "[path]";
+  return shown.startsWith("~") ? shown : nameOutside(path);
+}
+
+/** The path a `privatePath` name stands for; anything that is no such name is returned as is. A name that leads to no single folder is a 400: it must never be guessed. */
+export function pathOfId(id: string): string {
+  if (id === "~" || id.startsWith("~/")) return `${process.env.HOME || homedir()}${id.slice(1)}`;
+  if (!id.startsWith("[path")) return id;
+  const path = outside.get(id);
+  if (!path) throw new CliError(`no single folder is known as "${id}": reload the page and choose it again`);
+  return path;
+}
+
+/** A manager record as the page may see it. */
+export const privateRecord = <T extends { cwd: string; transcriptPath: string | null }>(m: T): T =>
+  ({ ...m, cwd: privatePath(m.cwd), transcriptPath: m.transcriptPath && privatePath(m.transcriptPath) });
+
+/** A session row as the page may see it: no absolute path in the title or the project. */
+export const privateSession = <T extends { title: string | null; project_cwd: string | null }>(s: T): T =>
+  ({ ...s, title: maskTitle(s.title), project_cwd: s.project_cwd && privatePath(s.project_cwd) });
+
+interface AskedQuestion { question?: unknown; options?: { label?: unknown }[] }
+/**
+ * An approval as the page may see it: HOME hidden, the rest readable, since the owner decides by it. A question's text and
+ * its options' labels are what the answer is matched by, so they stay as they are.
+ */
+export function privateApproval(a: unknown): unknown {
+  if (!on) return a;
+  const shown = tildifyDeep(a);
+  const { kind, input } = (a ?? {}) as { kind?: unknown; input?: { questions?: AskedQuestion[] } };
+  if (kind !== "question" || !Array.isArray(input?.questions)) return shown;
+  (shown as { input: { questions: unknown[] } }).input.questions = input.questions.map((q) => ({
+    ...(tildifyDeep(q) as object), question: q.question,
+    ...(Array.isArray(q.options) ? { options: q.options.map((o) => ({ ...(tildifyDeep(o) as object), label: o.label })) } : {}),
+  }));
+  return { ...(shown as object), ...("answers" in (a as object) ? { answers: (a as { answers: unknown }).answers } : {}) };
 }
 
 /** `maskPaths` after hiding `paths` whole, so one with spaces in it is not left half visible. */

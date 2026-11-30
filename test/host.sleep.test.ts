@@ -30,7 +30,7 @@ const project = () => {
 };
 /** A snapshot asleep in `dir` for 2 h (or ended an hour ago). */
 const asleepIn = (dir: string, scope: SleepScope = "managers", untilMs = 2 * HOUR): PolicySnapshot =>
-  snapshotFor("balanced", {}, { sleep: { since: new Date().toISOString(), until: new Date(Date.now() + untilMs).toISOString(), projectDir: dir, maxContinues: 3, scope } });
+  snapshotFor("ask", {}, { sleep: { since: new Date().toISOString(), until: new Date(Date.now() + untilMs).toISOString(), projectDir: dir, maxContinues: 3, scope } });
 const settingsOf = (cmd: string[]) => (cmd.includes("--settings") ? JSON.parse(cmd[cmd.indexOf("--settings") + 1]!) : null);
 
 describe("sleepSpawnSettings", () => {
@@ -43,7 +43,7 @@ describe("sleepSpawnSettings", () => {
   });
   test("nothing when awake, for scope all (the user settings hold it), outside the project, or without a policy", () => {
     const dir = project();
-    expect(sleepSpawnSettings(snapshotFor("balanced"), dir, new Date(), () => {}, BIN)).toBeNull();
+    expect(sleepSpawnSettings(snapshotFor("ask"), dir, new Date(), () => {}, BIN)).toBeNull();
     expect(sleepSpawnSettings(asleepIn(dir, "all"), dir, new Date(), () => {}, BIN)).toBeNull();
     expect(sleepSpawnSettings(asleepIn(dir, "managers", -HOUR), dir, new Date(), () => {}, BIN)).toBeNull();
     expect(sleepSpawnSettings(asleepIn("/elsewhere/repo"), dir, new Date(), () => {}, BIN)).toBeNull();

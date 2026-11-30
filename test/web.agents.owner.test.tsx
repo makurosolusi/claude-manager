@@ -1,0 +1,198 @@
+import { describe, expect, test } from "bun:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { AgentRow } from "../src/server/agents.types.ts";
+import { AgentCard } from "../src/web/components/agent.card.tsx";
+import { UsedBy } from "../src/web/components/agent.usedby.tsx";
+import { addPreferCoder, AgentsInsight } from "../src/web/components/agents.insight.tsx";
+import { AgentsCompare } from "../src/web/components/agents.compare.tsx";
+import { isTableLayout } from "../src/web/components/agents.list.tsx";
+import { AgentsTabs } from "../src/web/components/agents.tabs.tsx";
+import type { Notice } from "../src/web/lib/agent.write.ts";
+import { builtinInsight, INSIGHT_MIN_USD, PREFER_CODER_NOTE } from "../src/web/lib/agents.insight.ts";
+import { agentTab, deleteAnswer, editAnswer, modelText, openTab, ownerLabel, ownerLink, parseCompare, purposeText, statusText, tabTotals, toggleCompare, usesByAgent } from "../src/web/lib/agents.owner.ts";
+import { AGENTS_SPEC } from "../src/web/lib/agents.table.ts";
+import type { GlobalBrainApi } from "../src/web/lib/brain.global.client.ts";
+import { parseTableQuery } from "../src/web/lib/table.query.ts";
+
+const usage = { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null };
+const mk = (o: Partial<AgentRow> & { name: string }): AgentRow => ({
+  kind: "external", source: null, status: "enabled", description: "Does things", color: null, tier: null, pin: null, alias: null, model_id: null,
+  tools: null, disallowed_tools: null, scopes: [], main_agent: false, usage, customized: [], ...o,
+});
+const installed: AgentRow["scopes"] = [{ scope: "user", path: "/u/a.md", state: "installed" }];
+const cost = (cost_usd: number, unpriced = 0) => ({ ...usage, requests: 4, cost_usd, unpriced });
+const preset = mk({ name: "coder", kind: "preset", tier: "work", alias: "sonnet", model_id: "claude-sonnet-5-5", scopes: installed, usage: cost(5) });
+const custom = mk({ name: "ui-ux", kind: "custom", tier: "work", scopes: installed });
+const builtin = mk({ name: "general-purpose", source: "builtin", usage: cost(98) });
+const plugin = mk({ name: "acme:lint", source: "plugin", origin: { plugin: "acme", path: "/p/lint.md" } });
+const pluginGone = mk({ name: "old:lint", source: "plugin" });
+const project = mk({ name: "cart", source: "file", origin: { project: "shop", path: "/w/shop/.claude/agents/cart.md" } });
+const own = mk({ name: "mine", source: "file", origin: { path: "/h/.claude/agents/mine.md" } });
+const ghost = mk({ name: "ghost", source: "unknown", description: null });
+const all = [preset, custom, builtin, plugin, pluginGone, project, own, ghost];
+
+describe("ownership", () => {
+  test("every agent has one owner and one tab", () => {
+    expect(all.map((r) => [ownerLabel(r), agentTab(r)])).toEqual([
+      ["claude-manager", "team"], ["Yours", "team"], ["Claude Code", "builtin"], ["Plugin: acme", "plugins"], ["Plugin: old", "plugins"],
+      ["Project: shop", "plugins"], ["Yours", "team"], ["Owner unknown", "plugins"],
+    ]);
+  });
+  test("edit and delete answers give the reason", () => {
+    expect(all.map((r) => editAnswer(r, true).yes)).toEqual([true, true, false, false, false, false, false, false]);
+    expect(all.map((r) => deleteAnswer(r, true).yes)).toEqual([false, true, false, false, false, false, false, false]);
+    expect(editAnswer(builtin, true).why).toBe("it is part of Claude Code");
+    expect(editAnswer(plugin, true).why).toBe("the plugin acme owns it");
+    expect(editAnswer(project, true).why).toBe("it belongs to the repository shop");
+    expect(editAnswer(own, true).why).toContain("your own file");
+    expect(deleteAnswer(preset, true).why).toBe("it ships with claude-manager. Turn it off instead");
+    expect(editAnswer(custom, false)).toEqual({ yes: false, why: "the dashboard is read-only" });
+    expect(deleteAnswer(custom, false).yes).toBe(false);
+  });
+  test("status says why it is off or unknown", () => {
+    expect(all.map((r) => statusText(r).word)).toEqual(["Active", "Active", "Active", "Active", "Unknown", "Active", "Active", "Unknown"]);
+    expect(statusText({ ...preset, status: "disabled" })).toEqual({ word: "Off", why: "turned off in claude-manager" });
+    expect(statusText({ ...builtin, denied: true })).toEqual({ word: "Off", why: "blocked in your Claude Code settings" });
+    expect(statusText({ ...preset, scopes: [{ ...installed[0]!, state: "missing" }] }).word).toBe("Off");
+  });
+  test("purpose and model are always words", () => {
+    expect(purposeText(ghost)).toBe("No description from Claude Code");
+    expect(purposeText({ ...project, description: null })).toBe("No description in its file");
+    expect(modelText(builtin)).toBe("Same model as the session that starts it");
+    expect(modelText({ ...builtin, alias: "inherit" })).toBe("Same model as the session that starts it");
+    expect(modelText(preset)).toBe("sonnet-5-5, the model of the work tier");
+    expect(modelText({ ...preset, pin: "claude-opus-5-5", model_id: "claude-opus-5-5" })).toBe("Always opus-5-5");
+    expect(modelText(ghost)).toContain("Not known");
+  });
+  test("only plugin and project agents link to their owner", () => {
+    expect(all.map((r) => ownerLink(r)?.label ?? null)).toEqual([null, null, null, "Open in plugin", "Open in plugin", "Open in project", null, null]);
+    expect(ownerLink(plugin)!.href).toBe("#/claude?tab=plugins&q=acme");
+  });
+});
+
+describe("tabs", () => {
+  const open = (q: string) => { const p = new URLSearchParams(q); return openTab(p, all, parseTableQuery(p, AGENTS_SPEC)); };
+  test("named tab wins, old filters open the first tab they match", () => {
+    expect([open(""), open("tab=plugins"), open("tab=usage&q=coder"), open("tab=nope")]).toEqual(["team", "plugins", "usage", "team"]);
+    expect([open("kind=preset"), open("tier=work"), open("q=general"), open("q=acme"), open("q=zzz"), open("kind=external&q=cart")]).toEqual(["team", "team", "builtin", "plugins", "team", "plugins"]);
+  });
+  test("totals stay apart", () => {
+    const of = (id: string) => tabTotals(all.filter((r) => agentTab(r) === id));
+    expect(of("team")).toEqual({ count: 3, requests: 4, cost: 5, unpriced: 0 });
+    expect(of("builtin")).toEqual({ count: 1, requests: 4, cost: 98, unpriced: 0 });
+    expect(of("plugins").count).toBe(4);
+  });
+  test("links mark the open tab and keep only range and comparison", () => {
+    const html = renderToStaticMarkup(<AgentsTabs tab="builtin" params={new URLSearchParams("q=x&range=7d&compare=a")} counts={{ team: 3 }} />);
+    expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(html).toContain("#/agents?tab=usage&amp;range=7d&amp;compare=a");
+    expect(html).not.toContain("q=x");
+    expect(html).toContain("min-h-11");
+  });
+  test("cards by default, table behind the toggle and for old grouped links", () => {
+    expect(["", "layout=table", "group=kind", "group=kind&layout=cards"].map((q) => isTableLayout(new URLSearchParams(q)))).toEqual([false, true, true, false]);
+  });
+});
+
+describe("compare", () => {
+  test("at most three distinct names", () => {
+    expect(parseCompare(new URLSearchParams("compare=a,b,a,c,d"))).toEqual(["a", "b", "c"]);
+    expect(toggleCompare(["a", "b"], "c")).toEqual(["a", "b", "c"]);
+    expect(toggleCompare(["a", "b", "c"], "d")).toEqual(["a", "b", "c"]);
+    expect(toggleCompare(["a", "b"], "a")).toEqual(["b"]);
+  });
+  test("an unknown name says so", () => {
+    const html = renderToStaticMarkup(<AgentsCompare names={["coder", "nobody"]} items={all} write usesOf={() => ({ rows: [] })} onRemove={() => {}} onClear={() => {}} />);
+    expect(html).toContain("No agent with this name.");
+    expect(html).toContain("claude-manager");
+  });
+});
+
+describe("card", () => {
+  const card = (row: AgentRow, write = true, compareFull = false) => renderToStaticMarkup(
+    <AgentCard row={row} etag="e" write={write} uses={{ rows: [] }} compared={false} compareFull={compareFull} onCompare={() => {}} onNotice={() => {}} onReload={() => {}} />);
+  test("a built-in explains itself and offers no write action", () => {
+    const html = card(builtin);
+    for (const s of ["Claude Code", "Active", "no, because it is part of Claude Code.", "Same model as the session that starts it"]) expect(html).toContain(s);
+    for (const s of ["Disable", "Enable", "Delete agent", "?edit=1"]) expect(html).not.toContain(s);
+    expect(html).not.toContain("—");
+  });
+  test("actions only where they work", () => {
+    expect(card(preset)).toContain("Disable");
+    expect(card(preset)).not.toContain("Delete agent");
+    expect(card(custom)).toContain("Delete agent");
+    expect(card(plugin)).toContain("Open in plugin");
+    expect(card(preset, false)).not.toContain("?edit=1");
+    expect(card(plugin)).toContain("/p/lint.md");
+  });
+  test("a full comparison says why Compare is off", () => {
+    expect(card(preset, true, true)).toContain("Three agents are already being compared");
+  });
+});
+
+describe("used by", () => {
+  const u = (session_id: string, agent = "coder") => ({ agent, session_id, title: null, project_cwd: "/w/app", main_agent: "manager", runs: 2, last_ts: "2026-11-29T00:00:00.000Z" });
+  test("groups by agent, shows two and counts the rest", () => {
+    const rows = usesByAgent([u("s1"), u("s2"), u("x", "writer"), u("s3")]).get("coder")!;
+    expect(rows.map((r) => r.session_id)).toEqual(["s1", "s2", "s3"]);
+    const html = renderToStaticMarkup(<UsedBy uses={{ rows }} requests={3} />);
+    expect(html).toContain("and 1 more session");
+    expect(html).toContain("by manager");
+  });
+  test("empty states tell unused from cut off, and errors are announced", () => {
+    const text = (p: Parameters<typeof UsedBy>[0]) => renderToStaticMarkup(<UsedBy {...p} />);
+    expect(text({ uses: { rows: [] }, requests: 0 })).toContain("No session in 30 days.");
+    expect(text({ uses: { rows: [], truncated: true }, requests: 4 })).toContain("Not among the 200 newest uses.");
+    expect(text({ uses: { error: new Error("x") }, requests: 0 })).toContain('role="alert"');
+  });
+});
+
+describe("insight", () => {
+  const other = (c: number) => mk({ name: "Explore", source: "builtin", usage: cost(c) });
+  test("real numbers, share and model, with the one action", () => {
+    const i = builtinInsight([preset, builtin, other(2)])!;
+    expect(i.text).toStartWith("general-purpose used $98.00 (est.) in 30 days, 98.0% of built-in cost. It runs on the session's model");
+    expect(i.preferCoder).toBe(true);
+  });
+  test("thresholds: minimum cost and half of the tab's cost", () => {
+    expect(builtinInsight([])).toBeNull();
+    expect(builtinInsight([other(0)])).toBeNull();
+    expect(builtinInsight([other(INSIGHT_MIN_USD - 0.01)])).toBeNull();
+    expect(builtinInsight([other(INSIGHT_MIN_USD)])).not.toBeNull();
+    const third = (n: string) => mk({ name: n, source: "builtin", usage: cost(40) });
+    expect(builtinInsight([third("a"), third("b"), third("c")])).toBeNull();
+    expect(builtinInsight([mk({ ...plugin, usage: cost(999) })])).toBeNull();
+  });
+  test("no coder, a coder that is off or another agent on top: no action", () => {
+    expect(builtinInsight([builtin])!.preferCoder).toBe(false);
+    expect(builtinInsight([builtin, { ...preset, status: "disabled" }])!.preferCoder).toBe(false);
+    expect(builtinInsight([other(50), preset])!.preferCoder).toBe(false);
+  });
+  test("unpriced requests are named", () => {
+    expect(builtinInsight([{ ...builtin, usage: cost(98, 3) }])!.text).toContain("3 requests without a known price are left out.");
+  });
+  test("read-only shows the line without the action", () => {
+    const insight = builtinInsight([preset, builtin]);
+    expect(renderToStaticMarkup(<AgentsInsight insight={insight} write={false} onNotice={() => {}} />)).not.toContain("Prefer coder for coding work</button>");
+    expect(renderToStaticMarkup(<AgentsInsight insight={insight} write onNotice={() => {}} />)).toContain("Prefer coder for coding work</button>");
+  });
+
+  const run = async (merged: boolean, fail = false) => {
+    const calls: unknown[] = [], notices: Notice[] = [];
+    const api = {
+      add: async (t: string) => { if (fail) throw new Error("disk full"); calls.push(["add", t]); return { result: { item: { id: "g7" }, merged } }; },
+      item: async (id: string, a: string) => { calls.push([a, id]); return {}; },
+    } as unknown as GlobalBrainApi;
+    await addPreferCoder((x) => notices.push(x), api);
+    return { calls, notices };
+  };
+  test("the action adds the note and Undo removes that note", async () => {
+    const { calls, notices } = await run(false);
+    await notices[0]!.undo!();
+    expect(calls).toEqual([["add", PREFER_CODER_NOTE], ["remove", "g7"]]);
+  });
+  test("a note the brain already had is never removed, and a failure says why", async () => {
+    expect((await run(true)).notices[0]!.undo).toBeUndefined();
+    expect((await run(false, true)).notices[0]).toMatchObject({ tone: "danger", text: "Couldn't add the note. disk full. Try again." });
+  });
+});

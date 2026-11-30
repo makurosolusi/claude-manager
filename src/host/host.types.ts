@@ -49,6 +49,8 @@ export interface ManagerRecord {
   forkedFrom?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
   note?: string;
+  /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */
+  ownerNote?: string;
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
   model?: string;
   /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
@@ -151,10 +153,10 @@ export interface HostVerbs {
   "brain.get": { args: { key: string }; result: BrainView };
   /** Newest first; `limit` defaults to 50. */
   "brain.history": { args: { key: string; limit?: number }; result: { items: BrainHistoryLine[] } };
-  /** Replaces every section as the owner. 412 stale etag, 400 over the caps. */
-  "brain.put": { args: { key: string; sections: unknown; etag: string }; result: BrainView };
+  /** Replaces every section, as the owner unless `by` names a manager. 412 stale etag, 400 over the caps. */
+  "brain.put": { args: { key: string; sections: unknown; etag: string; by?: string }; result: BrainView };
   /** `pin`/`unpin` take `id`; `undo` takes the history line's `ts`. 404 unknown id or ts, 409 nothing to undo. */
-  "brain.item": { args: { key: string; id?: string; action: "pin" | "unpin" | "undo"; ts?: string }; result: BrainView };
+  "brain.item": { args: { key: string; id?: string; action: "pin" | "unpin" | "undo"; ts?: string; by?: string }; result: BrainView };
   /**
    * Continue an outside session here (§6.5). `resume` adopts it under its own id; `fork` branches it under a new id
    * (`forkedFrom` = `sessionId`). `cwd` defaults to the transcript's. 404 unknown session; 409 alive in `claude agents`,

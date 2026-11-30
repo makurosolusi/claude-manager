@@ -17,7 +17,7 @@ function Head({ c, sort, onSort }: { c: Column<FlatRow>; sort: Sort; onSort: (s:
   return (
     <th scope="col" aria-sort={c.sortKey ? (active ? (sort.dir === "asc" ? "ascending" : "descending") : "none") : undefined} className={cn(HEAD, colClass(c), MOBILE_COL_W[c.id], "max-sm:whitespace-normal max-sm:leading-tight", c.align !== "right" && "text-left")}>
       {!c.sortKey ? c.header : (
-        <button type="button" onClick={() => onSort(nextSort(sort, c.sortKey!))} className={cn("group/sort inline-flex items-center gap-1 rounded-sm outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", active && "text-foreground", c.align === "right" && "flex-row-reverse")}>
+        <button type="button" onClick={() => onSort(nextSort(sort, c.sortKey!))} className={cn("group/sort inline-flex items-center gap-1 rounded-sm max-sm:min-h-11 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", active && "text-foreground", c.align === "right" && "flex-row-reverse")}>
           {c.header}
           <Icon aria-hidden className={cn("size-3", !active && "opacity-0 group-hover/sort:opacity-60")} />
         </button>

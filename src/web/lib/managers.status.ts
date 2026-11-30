@@ -1,7 +1,7 @@
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ToneKey } from "./color.tokens.ts";
-import { fmtDuration } from "./format.ts";
+import { fmtDuration, plural } from "./format.ts";
 
 // One status vocabulary for a manager row (docs/ux.md): label, tone and the reason line. Pure: `now` is passed in.
 
@@ -58,14 +58,17 @@ function exited(m: Source, now: number): RowStatus {
   return row("ended", "Ended", "neutral", why ? ENDED[why] ?? m.exit?.detail : undefined);
 }
 
-/** Label, tone and reason of one manager row; a missing folder wins over every other state. */
-export function managerStatus(m: Source, now: number): RowStatus {
+/** Workers a manager waits for (a paused one does not work). */
+export const runningOf = (list: readonly { status: string }[] | null | undefined): number => (list ?? []).filter((w) => w.status === "running" || w.status === "stopping").length;
+
+/** Label, tone and reason of one manager row; a missing folder wins over every other state. `workers` = how many run for it. */
+export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
   if (m.cwdMissing) return row("folder-missing", "Folder missing", "danger", "Its folder no longer exists. Forget it.");
   switch (m.status) {
     case "starting": return row("starting", "Starting", "info");
     case "working": return row("working", "Working", "info");
     case "needs_you": return row("needs_you", "Needs you", "warning", "Waiting for an answer");
-    case "waiting": return row("idle", "Idle", "success", "Ready for your next message");
+    case "waiting": return workers > 0 ? row("idle", `Waiting for ${plural(workers, "worker")}`, "info", "You can message it now") : row("idle", "Idle", "success", "Ready for your next message");
     case "stuck": {
       const n = minutesSince(m.lastEventAt ?? m.createdAt, now);
       return row("stuck", "Stuck", "warning", n === null ? "No progress" : `No progress for ${n} min`);

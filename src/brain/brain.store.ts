@@ -13,7 +13,7 @@ import {
   ensureBrainDir,
 } from "./brain.paths.ts";
 import { parseBrain, renderBrain } from "./brain.render.ts";
-import { BRAIN_SECTIONS, emptyBrain, type Brain, type BrainHistoryLine, type BrainListRow, type BrainMeta, type BrainView } from "./brain.types.ts";
+import { BRAIN_SECTIONS, emptyBrain, type Brain, type BrainHistoryLine, type BrainItem,type BrainListRow, type BrainMeta, type BrainView } from "./brain.types.ts";
 
 /** HTTP-style exit code on the CliError for a stale etag (the API maps it to 412). */
 export const BRAIN_STALE_CODE = 412;
@@ -97,14 +97,17 @@ export function readBrain(key: string): BrainView {
 /**
  * Writes the whole brain atomically (tmp + rename, 0600) if the file still has `expectedEtag`; a stale etag throws
  * CliError 412 ("conflict"), a brain over the caps throws CliError ("invalid").
+ * `line` goes to the history first: what rolls out of the brain is in the archive before it leaves brain.md, whatever
+ * fails between (a line whose write failed only repeats notes that are still live).
  * ponytail: the check and the rename aren't locked; the host is the only writer and serializes brain writes.
  */
-export function writeBrain(key: string, brain: Brain, expectedEtag: string): BrainView {
+export function writeBrain(key: string, brain: Brain, expectedEtag: string, line?: BrainHistoryLine): BrainView {
   const current = readBrainText(key);
   if (current.etag !== expectedEtag) throw new CliError(`brain ${key} changed since it was read; reload and try again`, BRAIN_STALE_CODE, "conflict");
-  const problems = brainProblems(brain);
+  const problems = brainProblems(brain, current.brain);
   if (problems.length) throw new CliError(`brain ${key} is over its limits: ${problems.slice(0, 5).join("; ")}`);
   const maxId = Math.max(0, ...BRAIN_SECTIONS.flatMap((s) => brain.sections[s].map((i) => Number(i.id.slice(1)))));
+  if (line) appendHistory(key, line);
   writeAtomic(key, brainFile(key), renderBrain({ seq: Math.max(brain.seq || 0, maxId), sections: brain.sections }));
   return readBrain(key);
 }
@@ -141,21 +144,38 @@ export function readHistory(key: string, limit = BRAIN_HISTORY_DEFAULT_LIMIT): B
   return out;
 }
 
+/** Why a manager may not undo `line`; null when it may: the owner's lines, and any note the owner wrote or pinned, stay the owner's. */
+function ownersLine(line: BrainHistoryLine, brain: Brain): string | null {
+  // A manager's own undo carries its session; one without is the owner's.
+  if (line.source === "owner" || (line.source === "restore" && !line.session)) return "only the owner can undo the owner's change";
+  const owners = (i: BrainItem | undefined) => i && (i.src === "owner" || i.pinned);
+  for (const op of line.inverse ?? []) {
+    const id = op.op === "restore" ? op.item.id : op.op === "add" ? undefined : op.id;
+    const section = BRAIN_SECTIONS.find((s) => brain.sections[s].some((i) => i.id === id));
+    const live = section && brain.sections[section].find((i) => i.id === id);
+    if (op.op === "pin" || owners(live) || (op.op === "restore" && owners(op.item))) return "only the owner can change a note the owner wrote or pinned";
+    if (section === "decisions") return "only the owner can change a decision";
+  }
+  return null;
+}
+
 /**
  * Undoes the history line with `ts` by applying its inverse as source `owner`, and records a `restore` line (which can
- * itself be undone). 404 when no such line, 409 when it has nothing to undo or none of it still applies.
+ * itself be undone). 404 when no such line, 409 when it has nothing to undo or none of it still applies. `session` = a
+ * manager asks: refused when it would touch what is the owner's.
  */
-export function undo(key: string, ts: string, now = new Date()): BrainView {
+export function undo(key: string, ts: string, now = new Date(), session?: string): BrainView {
   const line = readHistory(key, Number.MAX_SAFE_INTEGER).find((l) => l.ts === ts);
   if (!line) throw new CliError(`no brain history entry at ${ts}`, 1, "not_found");
   if (!line.inverse?.length) throw new CliError(`brain history entry ${ts} has nothing to undo`, 1, "conflict");
   const current = readBrain(key);
+  const refused = session ? ownersLine(line, current) : null;
+  if (refused) throw new CliError(refused, 1, "conflict");
   const at = now.toISOString();
   const res = applyOps(current, line.inverse, { source: "owner", now: at });
   if (!res.applied.length) throw new CliError(`brain history entry ${ts} can't be undone: ${res.rejected[0]?.reason ?? "no change"}`, 1, "conflict");
-  const view = writeBrain(key, res.brain, current.etag);
-  appendHistory(key, { ts: at, source: "restore", undoes: ts, ops: res.applied, inverse: res.inverse });
-  return view;
+  return writeBrain(key, res.brain, current.etag,
+    { ts: at, source: "restore", ...(session ? { session } : {}), undoes: ts, ops: res.applied, inverse: res.inverse, ...(res.rolled.length ? { rolled: res.rolled } : {}) });
 }
 
 /** Every project with a brain.md: key, cwd (from meta), last write and item counts; newest first. */

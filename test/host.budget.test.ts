@@ -205,6 +205,12 @@ describe("HostBudget.apply", () => {
 });
 
 describe("HostBudget.gate and remainingUsd", () => {
+  test("remainingUsd: a manager's own limit counts without a global one", () => {
+    const s = setup([{ id: "a" }, { id: "b" }]);
+    s.budget.apply(state("ok", { a: entry("ok", 2, 4), b: entry("ok", 2) }, 10, 0));
+    expect([s.budget.remainingUsd("a"), s.budget.remainingUsd("b")]).toEqual([4, null]);
+  });
+
   test("no state yet: no gate, no limit", () => {
     const s = setup([{ id: "a" }]);
     expect(() => s.budget.gate("a", "send")).not.toThrow();

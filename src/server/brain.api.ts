@@ -2,10 +2,11 @@ import { BRAIN_HISTORY_DEFAULT_LIMIT, listBrains, readBrain, readHistory } from 
 import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { actorOf } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { hostErrorResponse, isObject } from "./managers.service.ts";
+import { privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
-
 // Project brains (v0.6.1): reads go straight to the files (work read-only and while the host is down); writes go
 // through the write guard to the host, the only brain writer. POST /api/managers/:id/checkpoint lives here because
 // managers.api.ts is at its line limit; this module sits before the managers module in API_MODULES.
@@ -31,6 +32,8 @@ const isCheckpoint = (p: string) => {
   const m = CHECKPOINT_ROUTE.exec(clean(p));
   return !!m && isSafeSessionId(m[1]);
 };
+const hideCwd = <T extends { cwd?: string; meta?: { cwd?: string } }>(b: T): T =>
+  ({ ...b, ...(b.cwd ? { cwd: privatePath(b.cwd) } : {}), ...(b.meta?.cwd ? { meta: { ...b.meta, cwd: privatePath(b.meta.cwd) } } : {}) });
 const isWritePath = (p: string) => [KEY_ROUTE, ITEM_ROUTE, UNDO_ROUTE].some((re) => re.test(clean(p))) || isCheckpoint(p);
 
 /**
@@ -39,9 +42,9 @@ const isWritePath = (p: string) => [KEY_ROUTE, ITEM_ROUTE, UNDO_ROUTE].some((re)
  */
 function readRoute(url: URL): Response {
   const path = clean(url.pathname);
-  if (path === BRAIN) return Response.json({ items: listBrains() });
+  if (path === BRAIN) return Response.json({ items: listBrains().map(hideCwd) });
   const view = KEY_ROUTE.exec(path);
-  if (view) return Response.json(readBrain(view[1]!));
+  if (view) return Response.json(hideCwd(readBrain(view[1]!)));
   const hist = HISTORY_ROUTE.exec(path);
   if (!hist) return notFound("route");
   const raw = url.searchParams.get("limit");
@@ -84,7 +87,9 @@ export function makeBrainModule(call: BrainHostCaller): ApiModule {
       const planned = plan(pathname, checked.body);
       if (planned instanceof Response) return planned;
       try {
-        return Response.json(await call(planned));
+        const by = actorOf(req); // a command or an MCP tool; a page has none
+        const out = await call(by && planned.verb !== "checkpoint" ? { ...planned, args: { ...planned.args, by } } : planned);
+        return Response.json(isObject(out) ? hideCwd(out) : out);
       } catch (err) {
         return hostErrorResponse(err, `brain ${planned.verb}`);
       }

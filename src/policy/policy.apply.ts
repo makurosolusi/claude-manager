@@ -1,7 +1,6 @@
-import { existsSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { rename, rm } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
-import { appDir } from "../app.paths.ts";
+import { dirname, isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { checkPolicy } from "../commands/doctor.policy.ts";
 import { type ConfigBuild, StaleConfigError, withConfigLock } from "../config/config.apply.ts";
@@ -17,15 +16,16 @@ import {
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import { policySnapshotPath } from "./policy.paths.ts";
-import { nodePolicyFs } from "./policy.eval.paths.ts";
-import { type Overlay, updateOverlays, withNight } from "./policy.overlays.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
-import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setSleep } from "./policy.service.ts";
-import { nightOverlaysFor } from "./policy.sleep.ts";
+import type { Caller } from "../control/control.caller.ts";
+import { assertOwnerLoosens } from "./policy.owner.ts";
+import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setProtect, setSleep } from "./policy.service.ts";
+import { syncPresets } from "./preset.service.ts";
+import { disownEditedMode, disownOldMode, startOnAuto, yieldPreset } from "./preset.settings.ts";
 import { pruneSleeps } from "./sleep.store.ts";
-import type { PolicyRow, PolicySnapshot, SleepScope } from "./policy.types.ts";
+import type { PolicyRow, PolicySnapshot, Protect, SleepScope } from "./policy.types.ts";
 
 /** One planned settings change in one file (§5 `SettingsChange`). */
 export type SettingsChange = { path: string } & ListChange;
@@ -142,7 +142,7 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
   const moved = prior && prior.settingsPath !== path ? prior : undefined;
   const changes = moved ? revertChanges(moved, (await readSettings(moved.settingsPath)).settings) : [];
   const { raw, settings } = await readSettings(path);
-  const write = { path, desired: desiredSettings(next.policy, base.rows, undefined, opts.devHook), prior: moved ? undefined : adoptEditedHook(settings, prior) };
+  const write = { path, desired: desiredSettings(next.policy, undefined, opts.devHook), prior: moved ? undefined : disownEditedMode(adoptEditedHook(settings, prior), settings) };
   const dry = await applyPolicySettings(path, write.desired, write.prior, { dryRun: true });
   changes.push(...dry.changes.map((c) => ({ path, ...c })));
   const plan = {
@@ -151,29 +151,13 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
   return { plan, write, revert: moved };
 }
 
-/** Migrates a v1 policy and ends an expired sleep; preview and apply both plan from this. */
-const finalizeExpired = (config: Config, now: Date, manifest: Manifest): Config =>
-  finalizeExpiredSleep(migratePolicy(config, now, skippedPresets(manifest)).config, now);
+/** Migrates a 2.x policy and ends an expired sleep; preview and apply both plan from this. */
+const finalizeExpired = (config: Config, now: Date): Config => finalizeExpiredSleep(migratePolicy(config, now).config, now);
 
 /** What `applyPolicy` would write for `next`; writes nothing. */
 export async function previewPolicy(next: Config, opts: PolicyWriteOpts = {}): Promise<PolicyPlan> {
-  const manifest = await loadManifest();
-  return (await planChange(finalizeExpired(next, new Date(), manifest), manifest, await readText(configPath()), opts)).plan;
-}
-
-/** v1 files v2 no longer reads: the order lift marker and the per-manager grants. Removed on the first v2 apply. */
-const V1_LEFTOVERS = () => [join(appDir(), "orders", ".lifted.json"), join(appDir(), "host", "grants")];
-
-/** After a write: adds the migrated overlays, sets the night overlays to match `next`, removes v1 leftovers (logged). */
-async function syncOverlays(next: Config, rows: PolicyRow[], migrated: Overlay[], now: Date): Promise<void> {
-  const p = next.policy;
-  const night = p?.enabled && p.sleep ? nightOverlaysFor(p.preset, rows, p.sleep, p.mainUsesAgentRow) : [];
-  await updateOverlays(nodePolicyFs, (list) => withNight([...list, ...migrated], night), now);
-  if (migrated.length) process.stderr.write(`claude-manager: moved ${migrated.length} temporary cell(s) to overlays\n`);
-  for (const path of V1_LEFTOVERS().filter((x) => existsSync(x))) {
-    rmSync(path, { recursive: true, force: true });
-    process.stderr.write(`claude-manager: removed v1 policy file ${path}\n`);
-  }
+  const manifest = disownOldMode(next, await loadManifest());
+  return (await planChange(finalizeExpired(next, new Date()), manifest, await readText(configPath()), opts)).plan;
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -205,17 +189,19 @@ async function rollback(err: unknown, before: Map<string, string | undefined>): 
  * (it covers the target settings file, so it needs the plan), then write snapshot → settings → config → manifest.
  * Any failure restores the snapshot, settings and config bytes; the manifest is written last, atomically.
  */
-export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expectedEtag?: string; now?: Date } = {}): Promise<PolicyApplyResult> {
+export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expectedEtag?: string; now?: Date; /** Who asked; absent = the owner's page or the host. */ caller?: Caller } = {}): Promise<PolicyApplyResult> {
   return withConfigLock(async () => {
     const cfgPath = configPath();
     const configText = await readText(cfgPath);
     const config = await loadConfig();
-    const manifest = await loadManifest();
+    const manifest = disownOldMode(config, await loadManifest());
     const stateEtag = await currentEtag(config, manifest, configText);
-    // Every write migrates v1 and ends an expired sleep first, so it is never compiled back into denyInsteadOfPrompting.
+    // Every write migrates 2.x and ends an expired sleep first, so it is never compiled back into denyInsteadOfPrompting.
     const now = opts.now ?? new Date();
-    const migration = migratePolicy(config, now, skippedPresets(manifest));
-    const next = finalizeExpired(await build(migration.config, structuredClone(manifest)), now, manifest);
+    const migration = migratePolicy(config, now);
+    const current = await yieldPreset(migration.config, manifest);
+    const next = finalizeExpired(syncPresets(await build(current, structuredClone(manifest)), current), now);
+    await assertOwnerLoosens(current, next, opts.caller);
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;
@@ -242,14 +228,33 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     } catch (err) {
       throw await rollback(err, before);
     }
-    try { // not part of the rollback: the policy write stands, so an overlay failure is a warning only
-      await syncOverlays(next, plan.rows, migration.overlays, now);
-    } catch (err) {
-      process.stderr.write(`claude-manager: warning: policy applied, but updating the overlays failed: ${message(err)}\n`);
-    }
+    if (migration.notice) process.stderr.write(`claude-manager: ${migration.notice}\n`);
     const etag = await currentEtag(next, manifest);
     return { config: next, plan: { ...plan, changes, etag }, etag };
   });
+}
+
+export const PROTECTION_LINE: Record<Protect, string> = {
+  off: "Protection is off: agents can do anything your Claude Code mode allows. Turn it on: claude-manager protect ask",
+  ask: "Protection: ask. Push/release, deleting folders and secret files ask you first. Turn it off: claude-manager protect off",
+  manager: "Protection: manager. Workers need their manager's grant for push/release, deleting folders and secret files; your own session asks you. Turn it off: claude-manager protect off",
+};
+
+/** New policy home: user scope when installed there, else the first project install at a git root; null = nowhere. */
+export function policyHome(manifest: Manifest): { scope: "user" | "project"; projectDir?: string } | null {
+  const installs = Object.values(manifest.installs);
+  if (installs.some((i) => i.scope === "user")) return { scope: "user" };
+  const dir = installs.map((i) => dirname(dirname(i.settingsPath))).find((d) => existsSync(join(d, ".git")));
+  return dir ? { scope: "project", projectDir: dir } : null;
+}
+
+/** Install and update: creates the policy (off) when there is none, migrates a 2.x one, re-applies any other. Returns the line to show. */
+export async function ensurePolicy(): Promise<string> {
+  const { config } = await applyPolicy(async (c, m) => {
+    const home = policyHome(m);
+    return c.policy || !home ? c : startOnAuto(setProtect(c, "off", home));
+  });
+  return PROTECTION_LINE[config.policy?.enabled ? config.policy.protect : "off"];
 }
 
 /** 409 unless the stored policy is enforced: no managed-settings block, no drift (spec PLAN/09 §2.3; same inputs as the API status). */
@@ -258,7 +263,7 @@ async function assertEnforced(config: Config, manifest: Manifest, managed: strin
     const keys = blockingKeys(parseSettings(await readText(path), path));
     if (keys.length) conflict(`Blocked by your organization's managed settings (${path} sets ${keys.join(", ")}): ask your administrator`);
   }
-  const fix = 'Run "claude-manager policy enable"';
+  const fix = 'Run "claude-manager install"';
   if (!manifest.policy) conflict(`policy is not enforced: policy is on in config.json but was never written to settings. ${fix}`);
   const failed = (await checkPolicy(config, manifest, { managed: [] })).find((c) => c.ok === false);
   if (failed) conflict(`policy is not enforced: ${failed.label}. ${fix}`);

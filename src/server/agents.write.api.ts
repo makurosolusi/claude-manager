@@ -1,7 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { buildAgentDetail, type UsageRow } from "../agents/agents.catalog.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
-import { applyConfig, type ConfigBuild, StaleConfigError } from "../config/config.apply.ts";
+import { callerOfRequest } from "./access.guard.ts";
+import { applyConfig,type ConfigBuild, StaleConfigError } from "../config/config.apply.ts";
 import type { Config } from "../config/config.store.ts";
 import { agentUsage } from "../db/agents.repository.ts";
 import { assertRoleName } from "../roles/roles.registry.ts";
@@ -70,7 +71,7 @@ export async function routeAgentsWrite(req: Request, db: Database, pathname: str
   try {
     const usage = agentUsage(db, agentUsageSince());
     const build = buildFor(req.method, body, name, usage);
-    const { applied, config, etag } = await applyConfig(build, { expectedEtag: ifMatch, skipUnchanged: true });
+    const { applied, config, etag } = await applyConfig(build, { expectedEtag: ifMatch, skipUnchanged: true, caller: callerOfRequest(req) });
     if (req.method === "DELETE") return Response.json({ removed: name, applied, etag });
     const agentName = name ?? (body as AgentInput).name;
     const detail = await buildAgentDetail(config, agentName, usage, catalogOpts());

@@ -7,7 +7,7 @@ import { type Asking, type Ask, RowDialogs, RowNoticeBar } from "@/components/ma
 import { HostHealthStrip } from "@/components/managers.host.health.tsx";
 import { NeedsYouStrip } from "@/components/managers.needs.tsx";
 import { EmptyManagers, HostDownPanel, ListSkeleton, ReadOnlyHint, ReconnectBanner } from "@/components/managers.states.tsx";
-import { ManagerCards, ManagersTable } from "@/components/managers.table.tsx";
+import { ManagerCards, ManagersTable, type ManagersViewProps } from "@/components/managers.table.tsx";
 import { SummaryStrip, type HostState } from "@/components/managers.summary.tsx";
 import { TerminalManagers } from "@/components/managers.terminal.list.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -45,6 +45,8 @@ export interface ManagersViewState {
   onDismiss?: (code: string) => void;
   /** Today's spend against the daily limit; hidden while loading or when the budget is off. */
   budget?: BudgetCtl;
+  /** Today's spend per manager. */
+  spent?: ManagersViewProps["spent"];
 }
 
 const hostOf = (s: ManagersViewState["live"]): HostState => (s.error ? "stopped" : !s.connected ? "reconnecting" : "running");
@@ -62,14 +64,14 @@ export function ManagersView(p: ManagersViewState) {
   const hostDown = live.error instanceof ManagersApiError && live.error.startHost;
   const byOwner = hostDown && live.error instanceof ManagersApiError && live.error.stoppedByOwner;
   const attention = attentionItems(p.approvals, p.requests, rows, others, now);
-  const table = { rows, home: homeFromCwds(rows.map((m) => m.cwd)), summaries: live.summaries, health: live.health, selfWork, canWrite, ctl, ask };
+  const table = { rows, home: homeFromCwds(rows.map((m) => m.cwd)), summaries: live.summaries, spent: p.spent, health: live.health, selfWork, canWrite, ctl, ask };
 
   return (
     <div className="flex flex-col gap-4 pb-20 md:pb-0">
       <PageHeader
         title="Managers"
         icon={Bot}
-        description="Managers plan work and hand it to workers. Each one follows the rules on the Policy page."
+        description="Managers plan work and hand it to workers. Your main Claude session is one too."
         actions={canWrite && <Button onClick={p.onNew} className="hidden md:inline-flex"><Plus aria-hidden />New manager</Button>}
       />
       {p.readOnly && <ReadOnlyHint />}

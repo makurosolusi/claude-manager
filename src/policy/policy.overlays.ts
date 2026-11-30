@@ -5,7 +5,7 @@ import { ensureHostDir } from "../host/host.paths.ts";
 import type { Capability, PolicyFs } from "./policy.types.ts";
 
 // Overlays (v2.0.0): time-boxed Allow cells on top of the matrix, in one file the hook reads. Sources: the owner's
-// "Allow for 24 h" (`by: "owner"`), manager grants (`by: "manager:<sessionId>"`) and sleep's night cells (`by: "sleep"`).
+// "Allow for 24 h" (`by: "owner"`) and manager grants (`by: "manager:<sessionId>"`).
 // An overlay never lifts an owner Deny; `decide` enforces that. Hook fast path: node:fs only, no config, no sqlite.
 
 /** One overlay: `row.cap` reads as allow until `until` (ISO). */
@@ -17,7 +17,7 @@ export const OVERLAYS_VERSION = 1;
 /** Size cap: a bigger file is not ours, so no overlay applies. */
 export const OVERLAYS_MAX_CHARS = 512 * 1024;
 export const OVERLAY_REASON_MAX = 300;
-export const OWNER_BY = "owner", SLEEP_BY = "sleep", MANAGER_BY_PREFIX = "manager:";
+export const OWNER_BY = "owner", MANAGER_BY_PREFIX = "manager:";
 const MINUTE_MS = 60_000;
 
 /** `~/.claude-manager/host/overlays.json`. */
@@ -109,6 +109,3 @@ export async function updateOverlays(fs: PolicyFs, fn: (list: Overlay[]) => Over
     return JSON.stringify(after) === JSON.stringify(before) ? after : writeOverlays(after, now);
   });
 }
-
-/** `list` with its sleep overlays replaced by `night`. */
-export const withNight = (list: Overlay[], night: Overlay[]): Overlay[] => [...list.filter((o) => o.by !== SLEEP_BY), ...night];

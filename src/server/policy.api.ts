@@ -1,29 +1,23 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
-import { checkPolicy } from "../commands/doctor.policy.ts";
 import { parseSince } from "../commands/stats.command.ts";
 import { StaleConfigError } from "../config/config.apply.ts";
-import { type Config, loadConfig } from "../config/config.store.ts";
-import { auditPage, auditSummary } from "../db/policy.repository.ts";
+import { loadConfig } from "../config/config.store.ts";
+import { auditPage } from "../db/policy.repository.ts";
 import { POLICY_AUDIT_DAYS } from "../ingest/policy.audit.ingest.ts";
-import { loadManifest, type Manifest, skippedPresets } from "../install/install.manifest.ts";
+import { loadManifest, skippedPresets } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { currentEtag, type SettingsChange } from "../policy/policy.apply.ts";
-import { canApplyHook, hookSource } from "../policy/policy.hook.ts";
+import { canApplyHook } from "../policy/policy.hook.ts";
 import { effectivePolicy } from "../policy/policy.effective.ts";
 import { listOrders } from "../policy/policy.orders.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
-import type { HookGroup } from "../install/settings.hooks.ts";
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
 import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
-import { ownerConflicts } from "../policy/policy.conflicts.owner.ts";
-import { isPrivacy, maskDeep, maskKnown, maskPaths, privatePath } from "./privacy.state.ts";
-import type { AuditResponse, PolicyConfig, PolicyConflict, PolicyResponse, PolicyRow, PolicyStatus } from "./policy.types.ts";
-
-/** GET: CLAUDE.md lines that contradict the manager's matrix row. */
-export const CONFLICTS_PATH = "/api/policy/conflicts";
+import { isPrivacy, maskDeep, maskPaths, privatePath } from "./privacy.state.ts";
+import type { AuditResponse, PolicyConfig, PolicyResponse } from "./policy.types.ts";
 
 export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, internal: 500 } as const;
 const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
@@ -56,28 +50,9 @@ export async function managedBlocks(paths = managedSettingsPaths()): Promise<str
   return out;
 }
 
-async function status(config: Config, manifest: Manifest): Promise<{ status: PolicyStatus; reasons: string[]; warnings: string[] }> {
-  const blocked = await managedBlocks();
-  if (!config.policy) return { status: "not_set_up", reasons: [], warnings: blocked };
-  if (!config.policy.enabled) return { status: "disabled", reasons: [], warnings: blocked };
-  if (blocked.length) return { status: "blocked", reasons: blocked, warnings: [] };
-  if (!manifest.policy) return { status: "drift", reasons: ["policy is on in config.json but was never written to settings"], warnings: [] };
-  const checks = await checkPolicy(config, manifest, { managed: [] });
-  const reasons = checks.filter((c) => c.ok === false).map((c) => c.label);
-  const warnings = checks.filter((c) => c.ok === "warn").map((c) => c.label);
-  return { status: reasons.length ? "drift" : "enforced", reasons, warnings };
-}
-
-const since30d = () => parseSince(`${POLICY_AUDIT_DAYS}d`);
-
-/** Rows as a response may carry them: in privacy mode the `extraPaths` globs are replaced by their count. */
-export const privateRows = (rows: PolicyRow[]): PolicyRow[] =>
-  !isPrivacy() ? rows : rows.map((r) => (r.extraPaths ? { ...r, extraPaths: { globs: [], source: r.extraPaths.source, hidden: r.extraPaths.globs.length } } : r));
-
-/** The stored policy, without `extraPaths` in privacy mode. */
-function privateConfig(policy: PolicyConfig | undefined): PolicyConfig | undefined {
-  if (!policy || !isPrivacy()) return policy;
-  const { extraPaths: _hidden, ...rest } = policy;
+/** The stored policy, its paths shortened in privacy mode. */
+function privateConfig(rest: PolicyConfig): PolicyConfig {
+  if (!isPrivacy()) return rest;
   const at = <T extends { projectDir?: string }>(o: T): T => (o.projectDir ? { ...o, projectDir: privatePath(o.projectDir) } : o);
   const asleep = <T extends NonNullable<PolicyConfig["sleep"]>>({ restore: _dir, ...s }: T) => at(s as T);
   return { ...at(rest), ...(rest.sleep ? { sleep: asleep(rest.sleep) } : {}), ...(rest.lastSleep ? { lastSleep: asleep(rest.lastSleep) } : {}) };
@@ -87,28 +62,15 @@ function privateConfig(policy: PolicyConfig | undefined): PolicyConfig | undefin
 export const privateChanges = (changes: SettingsChange[]): SettingsChange[] =>
   !isPrivacy() ? changes : changes.map((c) => ({ ...c, path: privatePath(c.path), value: maskDeep(c.value) }) as SettingsChange);
 
-/** Full GET /api/policy body from fresh config and manifest; audit counts are whatever the dashboard sync loop last ingested (no ingest here: it would share a connection with sync's open transaction). */
+/** Full GET /api/policy body from fresh config and manifest. */
 export async function policyResponse(db: Database): Promise<PolicyResponse> {
   const [config, manifest] = await Promise.all([loadConfig(), loadManifest()]);
-  const rec = manifest.policy;
-  const hook = (rec?.hook?.group as HookGroup | undefined)?.hooks?.[0];
-  const now = await status(config, manifest);
-  const known = [...(rec ? [rec.settingsPath, rec.compiledPath] : []), ...(hook ? [hook.command] : [])];
-  const text = (s: string) => maskKnown(s, known);
   const sleep = sleepView(db, config.policy);
   return {
-    ...now,
-    reasons: now.reasons.map(text),
-    warnings: now.warnings.map(text),
-    config: privateConfig(config.policy) ?? null,
-    ...(isPrivacy() ? { globs_hidden: true as const } : {}),
-    rows: privateRows(effectivePolicy(config, skippedPresets(manifest))),
-    settings_path: rec ? privatePath(rec.settingsPath) : null,
-    hook_command: hook ? text([hook.command, ...(hook.args ?? [])].join(" ")) : null,
-    hook_source: hookSource(),
+    protect: config.policy?.enabled ? (config.policy.protect ?? "off") : "off",
+    config: config.policy ? privateConfig(config.policy) : null,
+    rows: effectivePolicy(config, skippedPresets(manifest)),
     can_apply: canApplyHook(),
-    installed_scopes: [...new Set(Object.values(manifest.installs).map((i) => i.scope))],
-    audit_summary: auditSummary(db, since30d()),
     sleep: sleep && { ...sleep, projectDir: privatePath(sleep.projectDir) },
     orders: listOrders().map(({ session, order }) => ({ session, caps: order.caps, at: order.at })),
     etag: await currentEtag(config, manifest),
@@ -139,17 +101,12 @@ function audit(db: Database, url: URL): AuditResponse {
   return { items: items.map(({ agent_id: _a, ...row }) => row), total, page: pq.page, size: pq.pageSize, facets };
 }
 
-/** GET /api/policy, /api/policy/audit, /api/policy/conflicts and /api/policy/sleep/report; works in read-only mode. */
+/** GET /api/policy, /api/policy/audit and /api/policy/sleep/report; works in read-only mode. */
 export async function routePolicyRead(db: Database, url: URL): Promise<Response> {
   const path = trim(url.pathname);
   try {
     if (path === "/api/policy") return Response.json(await policyResponse(db));
     if (path === "/api/policy/audit") return Response.json(audit(db, url));
-    if (path === CONFLICTS_PATH) {
-      const list = ownerConflicts(await loadConfig());
-      // Privacy mode: the owner's rule text stays off the page; the count and where each line is stay.
-      return Response.json((isPrivacy() ? list.map((c) => ({ ...c, quote: "", file: privatePath(c.file) })) : list) satisfies PolicyConflict[]);
-    }
     if (path === SLEEP_REPORT_PATH) return Response.json(sleepReport(url, (await loadConfig()).policy));
     return fail(STATUS.notFound, `unknown endpoint ${path}`);
   } catch (err) {

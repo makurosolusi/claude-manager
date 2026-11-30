@@ -40,7 +40,12 @@ export interface Config extends Partial<ManagersSettings> {
   archiveEmptySessions?: boolean;
   /** v0.7.0 smart settings (PLAN/15), kept raw; `smartSettings` validates. Absent = all defaults. */
   smart?: Partial<import("./config.smart.ts").SmartSettings>;
+  /** The status line the owner chose; absent = never set up. "off" is remembered: setup and update leave it off. */
+  statusLine?: { mode: StatusLineMode };
 }
+
+export type StatusLineMode = "standard" | "minimal" | "off";
+const STATUS_LINE_MODES: readonly unknown[] = ["standard", "minimal", "off"];
 
 /** The effective `archiveEmptySessions` (absent = true). */
 export const archivesEmpty = (config: Config): boolean => config.archiveEmptySessions ?? true;
@@ -62,6 +67,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(hidden.length ? { hiddenProjects: hidden } : {}),
     ...(typeof saved.archiveEmptySessions === "boolean" ? { archiveEmptySessions: saved.archiveEmptySessions } : {}),
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
+    ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }

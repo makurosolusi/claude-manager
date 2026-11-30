@@ -138,10 +138,12 @@ describe("budget page", () => {
     html(createElement(BudgetSettings, { view: view(smart), managers: [rec()], readOnly, busy: false, save: async () => true }));
 
   test("shows the limits form, routing and plan guard, and no triage", () => {
-    const out = page();
+    const on = smartDefaults();
+    on.budget.enabled = true;
+    const out = page(false, on);
     expect(out).toContain("Daily limit (USD)");
     expect(out).toContain("Weekly limit (USD)");
-    expect(out).toContain("Budget on");
+    expect(out).toContain("Pause managers at these limits");
     expect(out).toContain("Save limits");
     expect(out).toContain("code/web");
     expect(out).toContain("Routing mode");
@@ -158,10 +160,11 @@ describe("budget page", () => {
   });
 
   test("a limits draft becomes a PUT body: empty weekly clears, empty manager rows are dropped, bad input names the field", () => {
-    expect(limitsPatch({ dailyUsd: "25", weeklyUsd: "", perManager: { a: { dailyUsd: "3", weeklyUsd: "" }, b: { dailyUsd: "", weeklyUsd: "" } } }))
+    const now = { enabled: true, dailySaved: true as const, dailyUsd: 20, weeklyUsd: 60, perManager: {} };
+    expect(limitsPatch({ dailyUsd: "25", weeklyUsd: "", perManager: { a: { dailyUsd: "3", weeklyUsd: "" }, b: { dailyUsd: "", weeklyUsd: "" } } }, now))
       .toEqual({ budget: { dailyUsd: 25, weeklyUsd: null, perManager: { a: { dailyUsd: 3 } } } });
-    expect(limitsPatch({ dailyUsd: "", weeklyUsd: "", perManager: {} })).toHaveProperty("error");
-    expect(limitsPatch({ dailyUsd: "5", weeklyUsd: "x", perManager: {} })).toHaveProperty("error");
+    expect(limitsPatch({ dailyUsd: "", weeklyUsd: "", perManager: {} }, now)).toHaveProperty("error");
+    expect(limitsPatch({ dailyUsd: "5", weeklyUsd: "x", perManager: {} }, now)).toHaveProperty("error");
     expect(parseLimit("0")).toBeUndefined();
   });
 

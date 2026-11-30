@@ -21,12 +21,14 @@ Open a manager from the Managers page to chat with it. The header shows:
 
 A new manager has no messages yet, so the chat shows an empty state with example prompts; a click fills the message box and never sends. The chips above the box ("Delegate a task", "Ask for a status update", "Wrap up and report") insert text and say so on hover.
 
-The right rail has four tabs:
+The page has four tabs: Team, Timeline, Memory and Abilities. From 1024 px wide, the chat is the right column and the open tab fills the main area (Team by default). Below that, Chat is a fifth tab and the default.
 
-- **Workers.** The manager's background workers. A stalled one shows how long it has been idle; an ended worker (stopped, completed or failed) has no badge.
-- **Rules.** Its role, what its workers may do (Allowed, Ask the manager or Blocked, per worker role, from the Policy page), what it may grant and for how many minutes, the temporary permissions it gave, and what only you can do (`push, publish, deploy, release, recursive delete`). It ends with the own-work meter, hidden while every count is zero, and links to change the policy and what managers may grant.
-- **Decisions.** Its last 20 decisions, newest first, each with the decision, the reason and when. **See all on the Policy page** opens the full log.
-- **Brain.** The project brain.
+- **Team.** The manager, with its status, and under it its background workers. A stalled worker shows how long it has been idle; an ended worker (stopped, completed or failed) has no badge. Each worker has the actions described under [Controlling workers](#controlling-workers) and **Message via manager**, which puts text in the chat box without sending it.
+- **Timeline.** What this manager did, newest first and grouped by day: decisions, delegations, memory changes and approvals (up to 100 entries per source). A source that fails to load says so and the others still show. **See all decisions on the Protection page** opens the full log.
+- **Memory.** The project brain: its summary and recent history. **Open brain** goes to the brain page, where you edit and undo. **Checkpoint now** updates the brain from this session (hidden when the dashboard is read-only).
+- **Abilities.** In plain sentences: the model it runs on, the protection in effect and the cells you set by hand, what it may grant (only while protection is "Let the manager decide"), its budget, and its team count. It also lists the temporary permissions it gave, and ends with the own-work meter, hidden while every count is zero.
+
+`claude-manager open manager <id> --tab abilities` opens a tab. The pre-3.0 names (`workers`, `rules`, `decisions`, `brain`) still work and map to Team, Abilities, Timeline and Memory.
 
 ## Phone access
 
@@ -46,7 +48,7 @@ A built-in mod, `cm-smart` (a Claude Code plugin loaded only into manager sessio
 - **Routing.** Explore runs on the basic tier (haiku) and general-purpose on the work tier (sonnet), unless the Agent call names a model. `smart.routing` is `auto` (default), `saver` (also refuses upgrades) or `off`.
 - **Plan guard.** Entering plan mode would otherwise switch a haiku manager to Sonnet (about $0.12 against $0.0027 for one turn). Plan turns are pinned to the manager's model (`smart.planGuard`).
 - **Model picker.** Haiku, Sonnet, Opus or the role default (the manager role's own tier, so a coder manager runs on the work tier), each with a cost hint. Chat managers switch at once. Terminal-mode managers switch within a few seconds while the mod and plan guard are active, otherwise on restart; the TUI status line keeps showing the start model. The picker wins over `/model` typed in the TUI. The default stays Opus.
-- **Budgets.** $20/day for all managers together by default, plus optional weekly (the 7 local days ending today) and per-manager limits. Only manager sessions count (ids in `host/state.json` plus ids with their own `budget.perManager` limit), including their workers and subagents. Your own interactive Claude sessions never count, unpriced requests count as $0, and the day starts at local midnight. A forgotten manager without its own limit drops out of the totals. At 80% you get a warning and saver routing. At 100% the manager pauses once it is quiet (no open turn, running workers or agents, or pending approvals), so background work is not cut. At 150% the turn is interrupted at once. **+$5 today** adds to the limit until midnight. A budget pause is never auto-resumed, and your answer to a paused manager's policy request is delivered as exactly one turn. A budget pause survives a host restart, and crash auto-resume respects it. Chat managers also get `--max-budget-usd` as a backstop; if it ends a turn, the manager stops and the next message restarts it with a fresh cap. Terminal managers get prompts dropped by the mod. Spend is a list-price estimate from transcripts.
+- **Budgets.** Off by default: spend is tracked and one notice a day appears once managers pass $20, but nothing is paused. A daily or weekly limit you save pauses all managers together, and only the one you saved (a weekly limit adds no daily one). Turning pausing on without a daily limit (`budget.enabled: true`) pauses at $20 a day. Per-manager limits pause too. Turning pausing off (`budget.enabled: false`) stops every pause until you turn it on, or run `budget set` with a limit. The weekly window is the 7 local days ending today. Only manager sessions count (ids in `host/state.json` plus ids with their own `budget.perManager` limit), including their workers and subagents. Your own interactive Claude sessions never count, unpriced requests count as $0, and the day starts at local midnight. A forgotten manager without its own limit drops out of the totals. At 80% you get a warning and saver routing. At 100% the manager pauses once it is quiet (no open turn, running workers or agents, or pending approvals), so background work is not cut. At 150% the turn is interrupted at once. **+$5 today** adds to the limit until midnight. A budget pause is never auto-resumed, and your answer to a paused manager's policy request is delivered as exactly one turn. A budget pause survives a host restart, and crash auto-resume respects it. Chat managers also get `--max-budget-usd` as a backstop; if it ends a turn, the manager stops and the next message restarts it with a fresh cap. Terminal managers get prompts dropped by the mod. Spend is a list-price estimate from transcripts.
 - **Enforcement needs the dashboard.** The dashboard pushes spend to the host about every 5 s. With it closed, the last pushed state applies only for the rest of that day; a pause from yesterday never blocks today. A terminal manager's pause may wait for the next push. Limit: `/clear` in a terminal-mode manager starts a new Claude session that claude-manager does not track, so its spend drops out of the budget.
 - **Chips.** A budget bar on Managers and in sessions, a "ran on Sonnet · $0.08" chip when a turn used another model, and a 5-hour rate-limit chip. The Budget page is `#/managers/budget`.
 - **`/cm`** inside a manager session shows spend, budget, model and routing at no token cost.
@@ -61,22 +63,21 @@ The `smart.*`, host and dashboard settings are listed in [configuration.md](conf
 
 ## Workers, grants and decisions
 
-Workers answer to their manager, and only the manager answers to you. A worker's permission Ask becomes a deny that tells it to report to its manager; its prompts never reach you. Every agent is told at start who it is, who its manager is and where to report.
+Every agent is told at start who it is and where to report: workers to their manager, the manager to you. By default nothing is asked or denied. With `claude-manager protect manager`, a worker that wants to push, delete a folder or touch a secret file is sent to its manager ([policy.md](policy.md)). A prompt Claude Code itself shows for a worker reaches you as usual.
 
-- **Grants.** The manager calls `grant_worker` to give a worker a capability inside the delegation scope you set on the Policy page ("What managers may grant"). A reason and a risk check are required. A manager can't grant to itself.
-- **Decisions.** `grant_worker` and `record_decision` write to the append-only log that `claude-manager decisions list` and the Policy page's **Manager decisions** card show. Workers can't write to it.
+- **Grants.** The manager calls `grant_worker` to give a worker a capability inside the delegation scope ("What managers may grant", Protection page, Advanced). Only counts while protection is `manager`; in `ask` the owner answers. A reason and a risk check are required. A manager can't grant to itself.
+- **Decisions.** `grant_worker` and `record_decision` write to the append-only log that `claude-manager decisions list` and the Protection page's **Manager decisions** card (Advanced) show. Workers can't write to it.
 - **Quick checks.** The manager has Bash and does quick checks itself instead of delegating them. Workers keep their reports to about 15 lines and don't use inline heredocs.
-- **Switch.** `claude-manager policy set-flag workers-ask-manager off` sends worker asks to you again.
 
-**Your orders cover the workers.** When you type an order in a manager's chat ("update claude-manager and run QA", "push to origin"), the push and/or control it names are allowed for that manager and for the workers it sends in that session, until that session ends or you revoke the order. Workers of other sessions are not covered, a Block still holds, and each worker use is logged as "allow (your order)". See [Owner orders](policy.md#owner-orders).
+**Your orders cover the workers** (with protection on). When you type an order in a manager's chat ("update claude-manager and run QA", "push to origin"), the push and/or control it names are allowed for that manager and for the workers it sends in that session, until that session ends or you revoke the order. Workers of other sessions are not covered, a Block still holds, and each worker use is logged as "allow (your order)". See [policy.md](policy.md#grants-orders-and-the-24-h-allow).
 
 ```bash
 claude-manager decisions list --project   # this project's decisions, newest first
 ```
 
-**Your Claude config goes to the steward.** Workers can't read or edit files outside the project, and your own Claude config lives outside every project. When you order a change to a CLAUDE.md file or memory, the manager sends it to the `steward` role (the Claude config steward, on Sonnet). By default it reads and edits only inside the project. It reaches `~/.claude/CLAUDE.md`, memory or another project's files only after you turn those paths on ([`extraPaths`](policy.md#paths-outside-the-project-extrapaths), with the command and its risk), and never secrets, Claude Code settings or claude-manager's own state. Before each edit it writes a dated backup next to the file (`CLAUDE.md.bak-2026-11-30`), changes only what you ordered, keeps the file's language, structure and rule numbering, and reports a short unified diff. Its edits show in the policy audit as the `steward` row; the backups are the undo. The paths apply only while the user-scope `steward` agent is installed and the project has no agents of its own. Anything in `.claude/agents` of the project or a folder above it turns them off, a project-scope claude-manager install included; the steward then runs as `unknown` and its identity text says so. A prompt from Claude Code itself is denied back to the manager like any worker's. Send it those orders from another project. `/add-dir` loads the added folder's agents, also for a subfolder of the project, and the policy can't see that: add only folders you trust. Don't use it for project code.
+**Your Claude config goes to the steward.** When you order a change to a CLAUDE.md file or memory, the manager sends it to the `steward` role (the Claude config steward, on Sonnet). Before each edit it writes a dated backup next to the file (`CLAUDE.md.bak-2026-11-30`), changes only what you ordered, keeps the file's language, structure and rule numbering, and reports a short unified diff. The backups are the undo. Don't use it for project code.
 
-**Release work goes to the releaser.** When you order a release, the manager sends the work to the `releaser` role (on Sonnet): it runs the release gates, prepares candidate worktrees, commits, merges, tags, pushes, watches CI and verifies the release assets, and reports PASS or FAIL per check. It acts only on your release order, which the manager forwards and quotes. It never edits source, never retags or force-pushes, never skips a failing check and never rewrites a command to get past a block. Its row has read, test, shell and git on Allow, edit, secrets and control on Block, push and delete on Ask; your order lifts push (see [Owner orders](policy.md#owner-orders)). Two limits to know. Shell Allow can still write files, because a shell command can redirect output or run a tool that writes; the Edit block stops the Edit and Write tools, not everything Bash can do, so the releaser's no-edit rule rests on its prompt as well as the matrix. And Claude Code identifies an agent by its name: anything running under the name `releaser` gets this row. If you already have your own `~/.claude/agents/releaser.md`, install leaves it alone and doesn't install the preset (`doctor` lists it); that agent then runs as `unknown`. A custom role you created called `releaser` keeps its own row and settings.
+**Release work goes to the releaser.** When you order a release, the manager sends the work to the `releaser` role (on Sonnet): it runs the release gates, prepares candidate worktrees, commits, merges, tags, pushes, watches CI and verifies the release assets, and reports PASS or FAIL per check. It acts only on your release order, which the manager forwards and quotes. It never edits source, never retags or force-pushes, never skips a failing check and never rewrites a command to get past a block. These rules rest on its prompt and its tool list (no Edit or Write). If you already have your own `~/.claude/agents/releaser.md`, install leaves it alone and doesn't install the preset (`doctor` lists it); that agent then runs as `unknown`. A custom role you created called `releaser` keeps its own row and settings.
 
 Details are in [policy.md](policy.md).
 
@@ -106,11 +107,11 @@ Each project has a small memory at `~/.claude-manager/brain/<key>/brain.md`, so 
 
 - New and resumed managers get a summary of up to 6,000 characters, through the SessionStart hook or prepended to the first turn.
 - A cheap haiku pass (at most $0.05 per run) updates it after a turn that changed something (rate-limited), at 80% context, on compaction, at exit and at session end. A manager's own `BRAIN-UPDATE` block applies without a model call.
-- Pinned items cannot be changed by models, and models can only add decisions. Every change goes into history with Undo, and secret-looking text is rejected.
-- Global notes apply to every project and are managed from the Brain page (Global tab) or `claude-manager brain` ([cli.md](cli.md#brain-notes)). Start-of-session context has a budget (Global 1000, Project 1600 characters); pinned notes always load, the rest sit in the archive and are found with `brain search`.
-- Plain Claude sessions are not managers: they get no manager identity and no brain at start.
+- Models and managers cannot change or remove pinned items or notes you wrote (they can mark your tasks done), and can only add decisions. Notes past the limits move to the archive. Every change goes into history with Undo, and secret-looking text is rejected.
+- Global notes apply to every project and are managed from the Memory page (Global) or the Global tab of a brain page, or with `claude-manager brain` ([cli.md](cli.md#brain-notes)). Start-of-session context has a budget (Global 1000, Project 1600 characters); pinned notes always load, the rest sit in the archive and are found with `brain search`.
+- Plain Claude sessions are not managers: they get no manager identity and no brain at start (with workers running, they get the resume block below after a compaction).
 - `brainMirrorToAutoMemory` optionally mirrors the brain into Claude Code's auto memory. It honours `storePromptText: false`.
-- The dashboard has a Brain page, a Brain tab in the session rail, **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
+- The dashboard has a Brain page, a Memory tab on each manager page (Memory in the sidebar lists every project), **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
 - `claude-manager install` also installs the SessionStart, PreCompact, Stop and SessionEnd hooks. `uninstall` restores settings byte for byte when they are unchanged since install.
 
 ## Automatic resume
@@ -127,7 +128,7 @@ claude-manager workers stop|pause|resume <manager> <task> [--force]
 claude-manager workers stop <manager> --all --yes
 ```
 
-The Workers rail in the dashboard has the same actions: Pause, Resume, Stop, Force stop and Stop all (both confirm). The API is `/api/managers/:id/workers*`. Every action is audited. Claude Code has no real pause, so a pause is a stop that keeps the transcript, and resume continues it. A manager cannot stop a worker in the middle of a git or owner-only command (`worker:unsafe-stop`).
+The Team tab in the dashboard has the same actions: Pause, Resume, Stop, Force stop and Stop all (both confirm). The API is `/api/managers/:id/workers*`. Every action is audited. Claude Code has no real pause, so a pause is a stop that keeps the transcript, and resume continues it. A manager cannot stop a worker in the middle of a git or owner-only command (`worker:unsafe-stop`).
 
 Terminal-mode managers use the same controls. Subagent start and stop hooks keep a ledger, and stop and pause use a "drain": the stopped worker's next tool call is denied with "end now with a short report". Terminal-mode worker stops use the same timeout and retry as chat mode.
 
@@ -144,12 +145,12 @@ Hooks write a heartbeat for every worker (last activity time, last tool). A work
 
 Known limit: Claude Code's `asyncRewake` did not wake an idle main session in our test (Claude Code 2.1.332), so an idle interactive manager is not woken automatically. It relies on the CronCreate rule, `workers status` and the dashboard.
 
-## Context nudge
+## Context and compaction
 
-At 60%, 75% and 90% context, the manager is told once per band to delegate more, write memory out and consider a fresh session. `mcp__cm__status` reports the current percentage.
+Claude Code compacts a long session by itself; nobody has to do anything. Right after, a session with workers (and every manager) gets its goal, open tasks, decisions, running workers and their directories back. `mcp__cm__status` reports the current context percentage.
 
 ## Self-work meter
 
-The Managers page shows "Own work: N edits · N shell · N reads · N dispatches" per manager. A "Doing the work itself" badge appears when the manager does more than it delegates.
+The Managers page shows "Own work: N edits · N shell · N reads · N dispatches" per manager. A "Doing the work itself" badge appears when the manager does more than it delegates. The Abilities tab ends with the same line.
 
 Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; QR pairing and Take over are not available.

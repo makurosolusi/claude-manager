@@ -26,7 +26,7 @@ test("checkboxes: all 12 in plain words, checked from the scope; push, secrets, 
   expect(html.match(/type="checkbox"/g)).toHaveLength(12);
   expect(html.match(/checked=""/g)).toHaveLength(2);
   expect(html.match(/High risk/g)).toHaveLength(8); // badge text + its title, four times
-  for (const name of ["Read files", "Run shell commands", "Push and publish", "Change claude-manager settings", "Delete folders"]) expect(html).toContain(`<span>${name}</span>`);
+  for (const name of ["Read files", "Run shell commands", "Push and publish", "Change this protection", "Delete folders"]) expect(html).toContain(`<span>${name}</span>`);
   expect(html).not.toMatch(/font-mono">(push|control)</);
 });
 

@@ -1,26 +1,10 @@
-import type { AgentKind, AgentRow, AgentScope } from "../../server/agents.types.ts";
-import { ToneBadge } from "@/components/tone.badge.tsx";
+import type { AgentRow, AgentScope } from "../../server/agents.types.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { toolsLabel, toolsTitle } from "@/lib/agents.table.ts";
-import { CUSTOM_ROLE_ICON, NAV_ICON, ROLE_ICON, UI_ICON } from "@/lib/icon.map.ts";
 
-const KIND_LABEL: Record<AgentKind, string> = { preset: "Preset", custom: "Custom", external: "External" };
-const KIND_ICON = { preset: NAV_ICON.roles, custom: CUSTOM_ROLE_ICON, external: ROLE_ICON.subagent! };
-const NOT_MANAGED = "Not managed by claude-manager";
 /** Scope states that need attention (a warning dot beside the chip). */
 export const ATTENTION: AgentScope["state"][] = ["edited", "shadowed", "missing"];
-
-/** Kind label with icon; external agents add only a lock whose tooltip says they are not managed. */
-export function KindCell({ kind }: { kind: AgentKind }) {
-  const Icon = KIND_ICON[kind];
-  return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]">
-      <Icon aria-hidden className="size-3.5 text-muted-foreground" />{KIND_LABEL[kind]}
-      {kind === "external" && <span title={NOT_MANAGED} className="inline-flex"><UI_ICON.lock aria-hidden className="size-3 text-muted-foreground" /><span className="sr-only">{NOT_MANAGED}</span></span>}
-    </span>
-  );
-}
 
 /** Tools as text ("All tools", "Read-only · 3", "Read, Edit +1"); the title lists every tool. */
 export function ToolsCell({ row }: { row: Pick<AgentRow, "name" | "source" | "tools" | "disallowed_tools"> }) {
@@ -44,6 +28,3 @@ export function ScopeCell({ scopes }: { scopes: AgentScope[] }) {
   if (!scopes.length) return <span className="text-fg-subtle">—</span>;
   return <span className="inline-flex gap-1">{scopes.map((s) => <ScopeChip key={s.scope} scope={s} />)}</span>;
 }
-
-/** "Disabled" chip for a switched-off preset. */
-export const DisabledChip = () => <ToneBadge tone="neutral" icon={UI_ICON.empty}>Disabled</ToneBadge>;

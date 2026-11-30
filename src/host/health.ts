@@ -30,7 +30,6 @@ export interface HealthContext {
   brainFailure: string | null;
   claudeVersion: string | null;
   minClaudeVersion: string;
-  policyInstalled: boolean;
   /** Settings keys that managed (enterprise) settings override; empty = none. */
   managedBlocking: string[];
   crashMaxResumes: number;
@@ -40,8 +39,6 @@ const MS_PER_DAY = 86_400_000;
 const MS_PER_SEC = 1000;
 /** Warn this many days before Claude Code would delete the transcript. */
 export const CLEANUP_MARGIN_DAYS = 5;
-/** `context-full` from this fill; the host already forced a checkpoint at 80 % (host.brain CONTEXT_CHECKPOINT_PCT). */
-export const CONTEXT_WARN_PCT = 90;
 
 const act = (label: string, verb: string, args: Record<string, unknown>): PrimaryAction => ({ label, verb, args });
 const resume = (label: string, note = false) => act(label, "recover", { how: "resume", ...(note ? { note: true } : {}) });
@@ -66,7 +63,7 @@ export function versionBelow(a: string, b: string): boolean {
   return false;
 }
 
-/** Every warning for one manager (§7.5, plus policy, version and managed-settings checks); each has exactly one primary action. */
+/** Every warning for one manager (§7.5, plus version and managed-settings checks); each has exactly one primary action. */
 export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   const out: Warning[] = [];
   const add = (code: string, severity: Severity, message: string, primaryAction: PrimaryAction) => out.push({ code, severity, message, primaryAction });
@@ -94,12 +91,10 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
     add("bg-session", "warn", "This session is running in the background in another claude process.", act("Copy to a new manager", "continue", { sessionId: record.id, mode: "fork" }));
   }
 
-  if (ctx.contextPct !== null && ctx.contextPct >= CONTEXT_WARN_PCT) add("context-full", "warn", `Context is ${Math.round(ctx.contextPct)}% full.`, act("Checkpoint now", "checkpoint", {}));
   if (ctx.brainFailure) add("brain-failing", "warn", `Brain checkpoints are failing: ${ctx.brainFailure}`, act("Retry", "checkpoint", {}));
   if (ctx.claudeVersion !== null && versionBelow(ctx.claudeVersion, ctx.minClaudeVersion)) {
     add("claude-outdated", "error", `Claude Code ${ctx.claudeVersion} is older than the required ${ctx.minClaudeVersion}.`, act("Update Claude Code", "claude.update", {}));
   }
-  if (!ctx.policyInstalled) add("policy-missing", "warn", "The policy is on but not applied, so the double-writer guard is off.", act("Enable policy", "policy.enable", {}));
   if (ctx.managedBlocking.length) add("managed-blocking", "warn", `Managed settings override: ${ctx.managedBlocking.join(", ")}.`, act("Review managed settings", "settings.managed", { keys: ctx.managedBlocking }));
   return out;
 }

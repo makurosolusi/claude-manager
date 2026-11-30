@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import type { PermissionMode } from "../policy/policy.types.ts";
 import { PERMISSION_ARGV } from "./chat.permission.ts";
 
 /** Flags every chat child gets (verified against claude 2.1.332, spike F2). */
@@ -29,6 +30,7 @@ export interface ChatArgvOptions {
   addDirs?: string[];
   /** The claude-manager mod dir (`modSpawnExtras`), passed as `--plugin-dir`; absolute. */
   pluginDir?: string;
+  permissionMode?: PermissionMode;
 }
 
 /** An absolute plugin dir, so the value can never be read as a flag. */
@@ -58,7 +60,7 @@ export function chatArgv(o: ChatArgvOptions): string[] {
   if (o.agent) out.push("--agent", o.agent);
   if (o.model) out.push("--model", o.model);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
-  out.push(...PERMISSION_ARGV);
+  out.push(...PERMISSION_ARGV, ...(o.permissionMode ? ["--permission-mode", o.permissionMode] : []));
   if (o.settingsJson) out.push("--settings", o.settingsJson);
   for (const d of o.addDirs ?? []) out.push("--add-dir", d);
   if (o.pluginDir) out.push("--plugin-dir", o.pluginDir);

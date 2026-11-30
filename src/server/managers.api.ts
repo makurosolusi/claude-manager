@@ -5,13 +5,12 @@ import { gitRoot } from "../commands/policy.command.apply.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { ensureHost } from "../host/host.ensure.ts";
-import type { ManagerRecord } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { actedBy } from "./devices.store.ts";
-import { bad, call, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
+import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { dismissHostWarning, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
 import type { ManagerRow, ManagersList } from "./managers.types.ts";
-import { privatePath } from "./privacy.state.ts";
+import { pathOfId, privateRecord } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/managers* (PLAN/10 §12): a thin proxy to the host socket. The transcript is read here, no host needed.
@@ -43,7 +42,7 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
     if (path === BASE) {
       const [{ managers }, others, config, hostHealth] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostHealthNow()]);
       const now = Date.now();
-      const rows = managers.map((m) => ({ ...(existsSync(m.cwd) ? m : { ...m, cwdMissing: true as const }), cwd: privatePath(m.cwd), stalledWorkers: workerCounts(m.id, now).stalledWorkers }));
+      const rows = managers.map((m) => ({ ...privateRecord(m), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now) }));
       return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth, ...stoppedFlag() } satisfies ManagersList);
     }
     const idRes = await routeIdRead(path, url);
@@ -56,7 +55,7 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
 
 /** POST /api/managers body → `start` args; `cwd` defaults to the dashboard's git root. */
 function startArgs(body: Record<string, unknown>) {
-  const cwd = body.cwd === undefined ? gitRoot() : str(body, "cwd");
+  const cwd = body.cwd === undefined ? gitRoot() : pathOfId(str(body, "cwd"));
   if (!cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
   const agent = body.agent === undefined ? undefined : str(body, "agent");
   if (agent !== undefined && !AGENT_RE.test(agent)) throw new CliError("agent: use 1-64 letters, digits, _ . : or -");
@@ -70,7 +69,7 @@ function continueArgs(body: Record<string, unknown>) {
   const sessionId = str(body, "sessionId");
   if (!isSafeSessionId(sessionId)) throw new CliError("sessionId: must be a UUID");
   if (body.mode !== "resume" && body.mode !== "fork") throw new CliError("mode: use one of resume, fork");
-  const cwd = body.cwd === undefined ? undefined : str(body, "cwd");
+  const cwd = body.cwd === undefined ? undefined : pathOfId(str(body, "cwd"));
   if (cwd !== undefined && !cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
   return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}) };
 }
@@ -86,8 +85,8 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");
     if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
-    if (path === BASE) return Response.json(await call<ManagerRecord>({ verb: "start", args: startArgs(body) }), { status: HTTP.created });
-    if (path === CONTINUE_PATH) return Response.json(await call<ManagerRecord>({ verb: "continue", args: continueArgs(body) }), { status: HTTP.created });
+    if (path === BASE) return Response.json(await callRecord({ verb: "start", args: startArgs(body) }), { status: HTTP.created });
+    if (path === CONTINUE_PATH) return Response.json(await callRecord({ verb: "continue", args: continueArgs(body) }), { status: HTTP.created });
     return await routeIdAction(path, body, actedBy(req));
   } catch (err) {
     return hostErrorResponse(err, `${req.method} ${path}`);

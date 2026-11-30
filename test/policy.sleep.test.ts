@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
 import {
-  applySleep, assertSleep, asleepAt, clockOf, nightOverlays, nightRows, overlaysFor, parseSleep, parseUntil, SLEEP_DONE_MARKER, sleepContext,
+  applySleep, assertSleep, asleepAt, clockOf, parseSleep, parseUntil, SLEEP_DONE_MARKER, sleepContext,
   sleepRoots, stopDecision, type StopInput,
 } from "../src/policy/policy.sleep.ts";
-import { type Overlay, writeOverlays } from "../src/policy/policy.overlays.ts";
-import type { HookInput, PolicyRow, PolicySnapshot } from "../src/policy/policy.types.ts";
+import type { HookInput, PolicySnapshot } from "../src/policy/policy.types.ts";
 import { snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
 // test-only: local wall times, so clockOf gives "07:30" in any machine zone.
@@ -15,50 +14,18 @@ const AFTER = new Date(2026, 10, 29, 8, 0);
 const AT = "07:30";
 
 const { ctx, write } = useProject();
-const asleep = (): PolicySnapshot => snapshotFor("balanced", {}, { sleep: { since: NOW.toISOString(), until: UNTIL, projectDir: ctx.project, maxContinues: 10 } });
+const asleep = (): PolicySnapshot => snapshotFor("ask", {}, { sleep: { since: NOW.toISOString(), until: UNTIL, projectDir: ctx.project, maxContinues: 10 } });
 const main = (snap: PolicySnapshot, tool_name: string, tool_input: unknown, more: HookInput = {}, now = NOW) =>
   decide({ tool_name, tool_input, cwd: ctx.project, ...more }, snap, nodePolicyFs, { HOME: ctx.home }, now);
 const queued = (noun: string) =>
   `claude-manager sleep mode: the owner is asleep until ${AT}. ${noun} is owner-only tonight; do not retry. ` +
   `Add it under "Queued for the owner" in your sleep report (exact command and why), then continue with other work.`;
 
-describe("night overlays", () => {
-  const row = (cells: Partial<Record<string, [string, "preset" | "override"]>>): PolicyRow => ({
-    row: "main", kind: "main",
-    cells: Object.fromEntries(["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp", "secrets", "control"].map((c) => {
-      const [decision, source] = cells[c] ?? ["default", "preset"];
-      return [c, { decision, source }];
-    })) as PolicyRow["cells"],
-  });
-  const caps = (o: Overlay[]) => o.map((x) => x.cap).sort();
-  test("main gets read, edit, git and agents until wake (strict keeps git); test, shell and push never", () => {
-    const night = nightOverlays("balanced", row({ read: ["allow", "preset"] }), { until: UNTIL });
-    expect(caps(night)).toEqual(["agents", "edit", "git"]);
-    expect(night[0]).toMatchObject({ row: "main", by: "sleep", until: UNTIL, id: "sleep:main.edit" });
-    expect(caps(nightOverlays("strict", row({}), { until: UNTIL }))).toEqual(["agents", "edit", "read"]);
-  });
-  test("nightRows: managers = the row host managers read; all = main and that row", () => {
-    expect(nightRows("managers", undefined)).toEqual(["manager"]);
-    expect(nightRows("managers", false)).toEqual(["main"]);
-    expect(nightRows("all", true)).toEqual(["main", "manager"]);
-    expect(nightRows(undefined, false)).toEqual(["main"]);
-    expect(caps(nightOverlays("strict", { ...row({}), row: "manager" }, { until: UNTIL }))).toEqual(["agents", "read"]);
-  });
-  test("a cell the owner set is never loosened", () => {
-    expect(caps(nightOverlays("balanced", row({ edit: ["deny", "override"], git: ["ask", "override"] }), { until: UNTIL }))).toEqual(["agents", "read"]);
-  });
-  test("night overlays count only while asleep", () => {
-    const list: Overlay[] = [{ id: "a", row: "main", cap: "edit", until: UNTIL, by: "sleep" }, { id: "b", row: "coder", cap: "web", until: UNTIL, by: "owner" }];
-    expect(overlaysFor(list, true)).toEqual(list);
-    expect(overlaysFor(list, false).map((o) => o.id)).toEqual(["b"]);
-  });
-});
-
 describe("decide while asleep: main row", () => {
   test("owner-only push and `git -C . push` → queued deny", () => {
     for (const command of ["git push", "git -C . push", "npm publish"]) {
       expect([command, main(asleep(), "Bash", { command })]).toEqual([command, {
-        decision: "deny", row: "main", cap: "push", rule: "asleep:queued:role:main.push", reason: queued("Push"),
+        decision: "deny", row: "main", cap: "push", rule: "asleep:queued:protect:push", reason: queued("Push"),
       }]);
     }
   });
@@ -67,21 +34,6 @@ describe("decide while asleep: main row", () => {
     expect(r).toMatchObject({ decision: "deny", cap: "push", reason: queued("Push") });
     expect(r.reason).not.toContain("zz-marker");
   });
-  test("secret → the main secrets cell (deny)", () => {
-    expect(main(asleep(), "Read", { file_path: `${ctx.project}/.env` })).toMatchObject({ decision: "deny", rule: "role:main.secrets", cap: "secrets" });
-  });
-  test("the night edit overlay holds in the project only", () => {
-    writeOverlays([{ id: "sleep:main.edit", row: "main", cap: "edit", until: UNTIL, by: "sleep" }], NOW);
-    expect(main(asleep(), "Edit", { file_path: `${ctx.project}/a.ts` })).toMatchObject({ decision: "allow", rule: "asleep:role:main.edit" });
-    expect(main(asleep(), "Edit", { file_path: `${ctx.outside}/a.ts` })).toMatchObject({ decision: "default", rule: "outside-project" });
-    expect(main(asleep(), "Edit", { file_path: `${ctx.project}/.git/config` })).toMatchObject({ decision: "default", rule: "outside-project" });
-    expect(main(snapshotFor("balanced"), "Edit", { file_path: `${ctx.project}/a.ts` })).toMatchObject({ decision: "default", rule: "role:main.edit" });
-  });
-  test("AskUserQuestion → deny on main and worker rows", () => {
-    const reason = `The owner is asleep until ${AT}. Decide yourself, log the decision in your sleep report and continue.`;
-    expect(main(asleep(), "AskUserQuestion", { questions: [] })).toMatchObject({ decision: "deny", row: "main", rule: "asleep:ask-user", reason });
-    expect(main(asleep(), "AskUserQuestion", {}, { agent_id: "a1", agent_type: "coder" })).toMatchObject({ decision: "deny", row: "coder", rule: "asleep:ask-user" });
-  });
 });
 
 describe("decide while asleep: unchanged outcomes", () => {
@@ -89,7 +41,7 @@ describe("decide while asleep: unchanged outcomes", () => {
     ["Edit", { file_path: "a.ts" }, {}], ["Bash", { command: "git push" }, {}], ["WebFetch", { url: "x" }, {}],
     ["Bash", { command: "ls" }, { agent_id: "a1", agent_type: "coder" }], ["AskUserQuestion", {}, {}],
   ];
-  const awake = (_snap: PolicySnapshot) => snapshotFor("balanced");
+  const awake = (_snap: PolicySnapshot) => snapshotFor("ask");
   test("another project → awake behaviour", () => {
     for (const [tool, input, more] of sample) {
       const other = { cwd: ctx.outside, ...more };
@@ -100,33 +52,26 @@ describe("decide while asleep: unchanged outcomes", () => {
   test("a sibling directory sharing the prefix is another project", () => {
     const sibling = `${ctx.project}-two`;
     write(`${sibling}/x`);
-    expect(main(asleep(), "Bash", { command: "git push" }, { cwd: sibling })).toMatchObject({ decision: "ask", rule: "role:main.push" });
+    expect(main(asleep(), "Bash", { command: "git push" }, { cwd: sibling })).toMatchObject({ decision: "ask", rule: "protect:push" });
   });
   test("CLAUDE_PROJECT_DIR inside the project counts", () => {
     const r = decide({ tool_name: "Bash", tool_input: { command: "git push" }, cwd: ctx.outside }, asleep(), nodePolicyFs,
       { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project }, NOW);
-    expect(r.rule).toBe("asleep:queued:role:main.push");
+    expect(r.rule).toBe("asleep:queued:protect:push");
   });
   test("a set CLAUDE_PROJECT_DIR wins over cwd; cwd is only the fallback", () => {
     const env = (dir?: string) => ({ HOME: ctx.home, ...(dir ? { CLAUDE_PROJECT_DIR: dir } : {}) });
     expect(sleepRoots({ cwd: ctx.project }, env(ctx.outside), nodePolicyFs)).toEqual([ctx.outside]);
     expect(sleepRoots({ cwd: ctx.project }, env(), nodePolicyFs)).toEqual([ctx.project]);
     const r = decide({ tool_name: "Bash", tool_input: { command: "git push" }, cwd: ctx.project }, asleep(), nodePolicyFs, env(ctx.outside), NOW);
-    expect(r).toMatchObject({ decision: "ask", rule: "role:main.push" });
+    expect(r).toMatchObject({ decision: "ask", rule: "protect:push" });
   });
   test("after until → awake", () => {
     for (const [tool, input, more] of sample) expect(main(asleep(), tool, input, more, AFTER)).toEqual(main(awake(asleep()), tool, input, more, AFTER));
   });
-  test("worker rows are unchanged", () => {
-    const snap = asleep();
-    for (const [tool, input] of [["Bash", { command: "ls" }], ["Bash", { command: "git push" }], ["Edit", { file_path: `${ctx.project}/a.ts` }]] as const) {
-      const more = { agent_id: "a1", agent_type: "coder" };
-      expect(main(snap, tool, input, more)).toEqual(main(awake(snap), tool, input, more));
-    }
-  });
   test("applySleep is a no-op when awake", () => {
     const r = { decision: "ask" as const, row: "main", cap: "push" as const, rule: "owner-only:push", reason: "x" };
-    expect(applySleep(r, { asleep: false, until: UNTIL, tool: "Bash", main: true })).toBe(r);
+    expect(applySleep(r, { asleep: false, until: UNTIL })).toBe(r);
   });
 });
 
@@ -137,7 +82,7 @@ describe("asleepAt", () => {
     expect(asleepAt(asleep(), AFTER, [ctx.project])).toBe(false);
     expect(asleepAt(asleep(), NOW, [ctx.outside])).toBe(false);
     expect(asleepAt(asleep(), NOW, [])).toBe(false);
-    expect(asleepAt(snapshotFor("balanced"), NOW, [ctx.project])).toBe(false);
+    expect(asleepAt(snapshotFor("ask"), NOW, [ctx.project])).toBe(false);
   });
 });
 
@@ -219,7 +164,7 @@ describe("parseSleep and parseSnapshot", () => {
   test("missing → undefined; valid → the known fields; a v1 mainRow is ignored", () => {
     expect(parseSleep(undefined)).toBeUndefined();
     const snap = asleep();
-    expect(parseSnapshot(JSON.stringify(snapshotFor("balanced"))).sleep).toBeUndefined();
+    expect(parseSnapshot(JSON.stringify(snapshotFor("ask"))).sleep).toBeUndefined();
     expect(parseSnapshot(JSON.stringify(snap)).sleep).toEqual(snap.sleep!);
     expect(parseSleep({ ...snap.sleep, extra: 1, since: NOW.toISOString(), mainRow: { read: "allow" } })).toEqual(snap.sleep!);
   });
@@ -250,6 +195,6 @@ describe("sleepContext", () => {
   test("another project or no window → null", () => {
     expect(sleepContext(asleep(), NOW, [ctx.outside])).toBeNull();
     expect(sleepContext(asleep(), AFTER, [ctx.outside])).toBeNull();
-    expect(sleepContext(snapshotFor("balanced"), NOW, [ctx.project])).toBeNull();
+    expect(sleepContext(snapshotFor("ask"), NOW, [ctx.project])).toBeNull();
   });
 });

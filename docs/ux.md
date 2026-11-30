@@ -39,7 +39,9 @@ Follows GOV.UK content guidance and Nielsen heuristic 2 (match the real world).
 |---|---|
 | overlay | Temporary permission |
 | authority, delegation | What managers may grant |
-| control cap | Change claude-manager settings |
+| policy, matrix | Protection (the one setting); Set by hand (an owner's cell) |
+| audit, notice | What happened |
+| control cap | Change this protection |
 | escalate | (removed, do not show) |
 | triage | (removed, do not show) |
 | floor | (don't use; say what is blocked and why) |
@@ -80,9 +82,8 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 **Confirm** only when the action is irreversible or loses data:
 - Empty trash, delete sessions permanently, uninstall.
 - Stop the service.
-- Allow on Push, Secrets or Control cells in the policy matrix.
 
-**Everything else applies immediately** and shows a success notice, "Done · Undo", for about 8 s (`NOTICE_AUTO_DISMISS_MS.success`). Archive, hide project and policy edits follow this. Undo must restore the exact previous state.
+**Everything else applies immediately** and shows a success notice, "Done · Undo", for about 8 s (`NOTICE_AUTO_DISMISS_MS.success`). Archive, hide project and Protection edits follow this. Undo must restore the exact previous state.
 
 **Confirm copy rules** (`ConfirmDialog`):
 - **Title** names the action: "Empty trash?"
@@ -148,7 +149,7 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 - **Tables scroll inside their card** (`overflow-x-auto` on the card body), never the page. Long cells truncate with a tooltip.
 - **Nav is a drawer on phones.** The app has more than five destinations, so Material 3 calls for a drawer, not a bottom bar. Below 1024 px a menu button in the 48 px top bar (`aria-label` "Open menu", `aria-expanded`) opens a native `<dialog>` with the same grouped links. It closes on the backdrop, the X button, Esc and any navigation, and focus returns to the menu button. Rows are at least 44 px and the slide uses `motion-safe:`.
 - **Menu button mirrors the Needs-you count**, so a waiting approval is visible with the drawer closed.
-- **From 1024 px the nav is a sidebar** with three groups (Monitor, Control, System): a 56 px icon rail at 1024 to 1279 px, and at 1280 px and up 240 px expanded or the rail, by the stored preference (`cm-sidebar`). In the rail, link labels stay for screen readers and show in a tooltip on hover and focus.
+- **From 1024 px the nav is a sidebar** with four groups (Work, Protection, Analytics, System): a 56 px icon rail at 1024 to 1279 px, and at 1280 px and up 240 px expanded or the rail, by the stored preference (`cm-sidebar`). In the rail, link labels stay for screen readers and show in a tooltip on hover and focus.
 - **The page scrolls on the window**, never inside `<main>`, so sticky table headers sit at `top-12`, right under the top bar.
 - Dialogs fit `calc(100vw - 2rem)`. Primary actions stay reachable without scrolling.
 - Tap targets follow section 6. Spacing between adjacent targets is at least 8 px.
@@ -157,7 +158,7 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 
 - Every action shows **pending** (button disabled with "Working…" or the spinner), then **done** (NoticeBar `success`, with Undo when reversible) or **failed** (NoticeBar `danger`, with the fix).
 - Keep the user's input on failure. Never clear a form that did not save.
-- **Nothing changes silently.** Background changes, such as sync, auto-archive or a policy change by another tab, are shown as a notice or a visible badge.
+- **Nothing changes silently.** Background changes, such as sync, auto-archive or a Protection change by another tab, are shown as a notice or a visible badge.
 - Optimistic UI is fine only when Undo exists and a failure rolls back with a message.
 - **Read-only mode** hides write controls and shows one "Read-only" chip in the top bar. Do not scatter disabled buttons with repeated explanations.
 - Disabled controls that stay visible say why ("Needs the installed binary").

@@ -50,6 +50,6 @@ export async function checkSmart(config: Partial<Config>, deps: SmartCheckDeps =
     out.push({ ok: true, label: `budget: on, today ${(deps.level ?? dbLevel(config, now))()}` });
     // Only the dashboard's sync loop computes spend (the host just enforces the state it is pushed).
     out.push({ ok: true, label: "Budgets are enforced while the dashboard runs (it refreshes spend every few seconds)" });
-  } else out.push({ ok: true, label: "budget: off (no spend limits enforced)" });
+  } else out.push({ ok: true, label: "budget: off (no spend limits enforced; a notice appears past the daily guide)" });
   return out;
 }

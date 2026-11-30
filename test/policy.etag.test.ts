@@ -3,9 +3,10 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { run } from "../src/cli.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { applyPolicy, currentEtag } from "../src/policy/policy.apply.ts";
-import { loadConfig } from "../src/config/config.store.ts";
+import { type Config, loadConfig } from "../src/config/config.store.ts";
 import { loadManifest } from "../src/install/install.manifest.ts";
-import { applyPreset, disablePolicy, enablePolicy, setCell } from "../src/policy/policy.service.ts";
+import { setCell, setProtect } from "../src/policy/policy.service.ts";
+import { disablePolicy } from "./policy.eval.fixture.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { PolicyResponse, PolicyWriteResult } from "../src/server/policy.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -43,7 +44,7 @@ async function step(method: string, path: string, etag: string, body?: unknown) 
   expect(r.etag).toBe(await getEtag());
   return r.etag;
 }
-const PUT = { preset: "balanced", scope: "user", confirm: true };
+const PUT = { protect: "ask" };
 
 beforeEach(async () => {
   db = openDb();
@@ -52,25 +53,24 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 test("applyPolicy: enable -> disable -> enable -> set, each with the previous returned etag, never 412", async () => {
-  let { etag } = await applyPolicy((c) => applyPreset(c, "balanced", "user"), { expectedEtag: await getEtag() });
-  for (const build of [disablePolicy, enablePolicy, disablePolicy, (c: Parameters<typeof setCell>[0]) => setCell(c, "coder", "edit", "ask")]) {
+  const ask = (c: Config) => setProtect(c, "ask");
+  let { etag } = await applyPolicy(ask, { expectedEtag: await getEtag() });
+  for (const build of [disablePolicy, ask, disablePolicy, (c: Parameters<typeof setCell>[0]) => setCell(c, "coder", "edit", "ask")]) {
     ({ etag } = await applyPolicy(build, { expectedEtag: etag }));
     expect(etag).toBe(await currentEtag(await loadConfig(), await loadManifest()));
   }
 });
 
-test("API: PUT -> DELETE -> PUT and DELETE -> PATCH -> PUT chain the returned etags", async () => {
+test("API: PUT -> PUT -> PATCH -> PUT chain the returned etags", async () => {
   let etag = await step("PUT", "/api/policy", await getEtag(), PUT);
-  etag = await step("DELETE", "/api/policy", etag);
-  etag = await step("PUT", "/api/policy", etag, PUT);
-  etag = await step("DELETE", "/api/policy", etag);
+  etag = await step("PUT", "/api/policy", etag, { protect: "off" });
   etag = await step("PATCH", "/api/policy/rows/coder", etag, { edit: "ask" });
   await step("PUT", "/api/policy", etag, PUT);
 });
 
 test("a disabled policy's etag still covers its settings file: a hand edit before enable is 412", async () => {
-  let etag = await step("PUT", "/api/policy", await getEtag(), PUT);
-  etag = await step("DELETE", "/api/policy", etag);
+  await step("PUT", "/api/policy", await getEtag(), PUT);
+  const { etag } = await applyPolicy(disablePolicy);
   const settings = Bun.file(`${process.env.CLAUDE_CONFIG_DIR}/settings.json`);
   await Bun.write(settings, `${await settings.text()}\n`);
   expect((await send("PUT", "/api/policy", etag, PUT)).status).toBe(412);

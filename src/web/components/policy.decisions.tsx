@@ -71,7 +71,7 @@ export function DecisionFiltersBar({ filters, projects, onChange }: { filters: D
   );
 }
 
-/** Policy page card: the managers' decision log, newest first, for the owner to review. Read-only. */
+/** Advanced on the Protection page: the managers' decision log, newest first, for the owner to review. Read-only. */
 export function PolicyDecisions({ tick }: { tick: number }) {
   const [filters, setFilters] = useState<DecisionFilters>({});
   const [more, setMore] = useState<{ key: string; items: DecisionRecord[]; next?: number }>({ key: "", items: [] });

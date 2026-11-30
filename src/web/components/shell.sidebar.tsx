@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
+import { NoticesBadge } from "@/components/notices.badge.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
@@ -11,7 +12,8 @@ import { activeNav, NAV_GROUPS, type NavItem } from "@/lib/shell.routes.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-function NavLink({ item, active, range, rail, tall }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean }) {
+function NavLink({ item, active, range, rail, tall, tick = 0 }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; tick?: number }) {
+  const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
   const link = (
     <a
       href={hashHref(item.path, { range: rangeParam(range) })}
@@ -23,15 +25,19 @@ function NavLink({ item, active, range, rail, tall }: { item: NavItem; active: b
     >
       <item.icon aria-hidden className="size-4 shrink-0" />
       <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
-      {item.badge && <NeedsBadge className={rail ? "absolute top-1 right-1.5" : "ml-auto"} />}
+      {item.badge === "needs" && <NeedsBadge className={badge} />}
+      {item.badge === "notices" && <NoticesBadge tick={tick} className={badge} />}
     </a>
   );
   // Rail: the label is sr-only, so show it in a tooltip on hover and keyboard focus.
   return rail ? <Tooltip side="right" className="w-full" content={item.label}>{link}</Tooltip> : link;
 }
 
+/** Refresh tick of the nav counts: changes when the server saw new data. */
+export const navTick = (meta: SyncMeta | undefined): number => Date.parse(meta?.changed_at ?? "") || 0;
+
 /** Main navigation: a heading and a list of links per group. `rail` hides labels (sr-only), `tall` makes 44px rows for the drawer. */
-export function NavGroups({ path, range, rail, tall }: { path: string; range: Range; rail?: boolean; tall?: boolean }) {
+export function NavGroups({ path, range, rail, tall, tick }: { path: string; range: Range; rail?: boolean; tall?: boolean; tick?: number }) {
   const id = useId();
   const active = activeNav(path);
   return (
@@ -41,7 +47,7 @@ export function NavGroups({ path, range, rail, tall }: { path: string; range: Ra
           <h2 id={`${id}-${g.id}`} className={rail ? "sr-only" : "px-3 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase"}>{g.label}</h2>
           <ul aria-labelledby={`${id}-${g.id}`} className="flex flex-col">
             {g.items.map((item) => (
-              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} /></li>
+              <li key={item.path}><NavLink item={item} active={item.path === active} range={range} rail={rail} tall={tall} tick={tick} /></li>
             ))}
           </ul>
         </div>
@@ -61,7 +67,7 @@ export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onDevice
         <span aria-hidden className="size-2.5 shrink-0 rounded-[2px] bg-brand" />
         <span className={cn("font-mono text-[13px] font-semibold", rail && "sr-only")}>claude-manager</span>
       </a>
-      <NavGroups path={path} range={range} rail={rail} />
+      <NavGroups path={path} range={range} rail={rail} tick={navTick(meta)} />
       <SidebarFooter rail={rail} meta={meta} onDevices={onDevices} />
       {canToggle && (
         <button

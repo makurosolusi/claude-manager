@@ -1,6 +1,6 @@
 # CLI reference
 
-`claude-manager --help` groups the commands as Setup, Permissions, Managers, Analytics and Maintenance. `claude-manager <command> --help` (or `help <command>`) shows the options of one command. Permissions are in [policy.md](policy.md) and managers in [managers.md](managers.md).
+`claude-manager --help` groups the commands as Setup, Permissions, Managers, Analytics, Maintenance and Control the app ([control.md](control.md)). `claude-manager <command> --help` (or `help <command>`) shows the options of one command. Permissions are in [policy.md](policy.md) and managers in [managers.md](managers.md).
 
 ## Role setup
 
@@ -42,7 +42,7 @@ claude-manager dashboard --read-only                      # disable all writes (
 claude-manager dashboard --privacy                        # hide machine details for screenshots (see docs/dashboard.md)
 ```
 
-- `stats --by` takes `model`, `role`, `project` or `day` (default `model`).
+- `stats --by` takes `model`, `role`, `project`, `day` or `session` (default `model`).
 - `--since` takes `7d`, `24h` or a date (default `30d`). `--limit` caps rows (default 20).
 - `--project` matches projects whose path contains the text.
 - `stats` syncs first, so a separate `sync` is optional.
@@ -69,26 +69,30 @@ claude-manager orders              # active owner orders (add --json for machine
 claude-manager orders clear        # revoke every order now
 ```
 
-An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. Until that session ends or you revoke it, it lifts push or control for that main or manager session and the workers it sends in that session. Workers can't run `orders` at all. See [Owner orders](policy.md#owner-orders).
+An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. Until that session ends or you revoke it, it lifts push or control for that main or manager session and the workers it sends in that session. Orders only exist while protection is on. See [policy.md](policy.md#grants-orders-and-the-24-h-allow).
 
-## Policy flags, sleep and decisions
+## Protection, sleep and decisions
 
 ```bash
-claude-manager policy set-flag workers-ask-manager on|off   # a worker's Ask goes to its manager (default on) or to you
-claude-manager policy set-flag main-uses-agent-row on|off   # `claude --agent manager` reads the manager row (default on)
-claude-manager policy set-flag handback-guard on|off        # a manager asking for an Allow cap is told once to do it (default on)
-claude-manager policy set-paths <row> <globs|none|default>  # paths outside the project a row's workers may read and edit
+claude-manager preset list                                  # auto, manual, accept-edits, plan, skip and your own
+claude-manager preset use plan                              # the starting mode of new sessions; also show, create, edit, delete, undo
+claude-manager protect [ask|manager|off]                    # show or set the mode (default off: never asks or denies)
+claude-manager policy set <agent> <capability> <allow|ask|deny|default>  # your own choice for one cell, in every mode
+claude-manager policy show                                  # the mode and the cells you set
+claude-manager policy audit --since 7d                      # what was asked, denied or noticed
 claude-manager sleep on --until 07:00 --yes                 # managers the host starts
 claude-manager sleep on --all --yes                         # every Claude Code session on this machine
-claude-manager sleep status | report [--last] | off
+claude-manager sleep status | off
+claude-manager sleep report [--last]
 claude-manager decisions list [--project] [--decision <d>] [--limit 20]
-claude-manager decisions add --worker <row> --decision <d> --reason "..." --risk <level> \
+claude-manager decisions add --worker <row> --decision <d> --reason "<why, 10+ chars>" --risk <level> \
   --reversible yes|no --outside-project yes|no --secrets yes|no
-claude-manager grant <row> <cap,...> --reason "..." --risk <level> --reversible yes|no [--ttl <min>]
-claude-manager grant list | revoke <id>
+claude-manager grant <row> <cap,...> --reason "<why, 10+ chars>" --risk <level> --reversible yes|no [--ttl <min>]
+claude-manager grant list
+claude-manager grant revoke <id>
 ```
 
-`decisions` is the append-only log of manager decisions on worker permission needs. A worker can't run `decisions add`. `grant` is `grant_worker` for an interactive manager session: it lifts this session's workers on `<row>` inside the delegation scope and records the grant. A worker can't run it. See [policy.md](policy.md).
+`decisions` is the append-only log of manager decisions on worker permission needs. `grant` is `grant_worker` for an interactive manager session: it lifts this session's workers on `<row>` inside the delegation scope and records the grant; it counts only while protection is `manager`. With protection on, a worker that runs it asks you. See [policy.md](policy.md).
 
 ## Service
 
@@ -98,6 +102,18 @@ claude-manager service logs [-n 50] [-f]
 ```
 
 Runs the dashboard under launchd or systemd. See [service.md](service.md).
+
+## Guide and the Claude Code skill
+
+```bash
+claude-manager guide                  # who you are here, workers, agents, current state, what you can do
+claude-manager guide blocked          # a topic: what to do, with examples that work as they are
+claude-manager guide grant --json     # one command, for scripts
+```
+
+`guide` is read-only and offline, and works without the host. Host managers have the same text as the `guide` tool. A wrong command or flag prints a `Try:` line with the correct one.
+
+A user-scope `install` (and each update) also writes the Claude Code skill `~/.claude/skills/claude-manager/SKILL.md`, so a session knows it is the manager and looks commands up before using them. A skill of your own with that name is never replaced, one you edited is kept, and `uninstall` removes only the file it wrote.
 
 ## Workers status and hooks
 
@@ -122,6 +138,16 @@ claude-manager brain move <id> [--section <s>]     # between global and this pro
 ```
 
 `--global` limits `list`, `search` and `add` to notes for every project; `--project <dir>` picks the project (default: this directory). Notes are loaded at the start of a session within a budget (Global 1000 and Project 1600 characters); pinned notes always load, and the rest wait in the archive, where `search` finds them. Managers use the same command, and each note records who wrote it. `doctor` warns when a project's notes no longer fit the budget. See [Project brain](managers.md#project-brain).
+
+## Status line
+
+```bash
+claude-manager statusline use standard    # or minimal; "off" hides it and setup never turns it on again
+claude-manager statusline status          # what is on, and why it may not show in this folder
+claude-manager statusline preview         # both styles with made-up numbers
+```
+
+It is the line under the prompt in Claude Code: model, context, limits, sleep, workers, what needs you. A status line of your own is kept aside and comes back with `use off`. Only the user settings are written, with a backup; `uninstall` restores them. Without a subcommand the command prints the line from Claude Code's JSON on stdin; Claude Code runs that.
 
 ## Maintenance
 

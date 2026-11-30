@@ -129,14 +129,12 @@ describe("termSettings", () => {
 
   test("every group is present; Notification has the prompt matcher; relay only when enabled", () => {
     const s = termSettings(exec, "manager");
-    for (const ev of ["PreToolUse", "SessionStart", "PreCompact", "Stop", "SessionEnd", "SubagentStart", "SubagentStop", "UserPromptSubmit", "Notification"]) {
+    for (const ev of ["PreToolUse", "SessionStart", "PreCompact", "Stop", "SessionEnd", "SubagentStart", "SubagentStop", "UserPromptSubmit", "Notification"]) { // UserPromptSubmit: the term ledger
       expect([ev, s.hooks[ev]?.length ?? 0]).not.toEqual([ev, 0]);
     }
     expect(s.hooks.Notification![0]!.matcher).toBe(TERM_NOTIFY_MATCHER);
     expect(s.hooks.SubagentStart!.at(-1)!.hooks[0]!.args!.slice(-2)).toEqual(["hook", "term"]);
-    // Only the installed workers-only group, no relay (that one asks the host).
-    expect(s.hooks.PermissionRequest).toHaveLength(1);
-    expect(s.hooks.PermissionRequest![0]!.hooks[0]!.args!.slice(-3)).toEqual(["hook", "permission-request", "--workers-only"]);
+    expect(s.hooks.PermissionRequest).toBeUndefined();
     const r = termSettings(exec, "manager", { permissionRelay: true, approvalTimeoutMin: 5 });
     const relay = r.hooks.PermissionRequest!.at(-1)!.hooks[0]!;
     expect(relay.args!.slice(-4)).toEqual(["hook", "permission-request", "--timeout-min", "5"]);
@@ -147,6 +145,6 @@ describe("termSettings", () => {
     const s = termSettings(exec, "manager");
     expect(s.hooks.PreToolUse![0]).toEqual(hookGroup(exec));
     for (const h of lifecycleHooks(exec, "manager")) expect(s.hooks[h.event]).toContainEqual(h.group);
-    expect(s.hooks.Stop).toHaveLength(3); // lifecycle stop + hand-back + term stop, distinct args
+    expect(s.hooks.Stop).toHaveLength(2); // lifecycle stop + term stop, distinct args
   });
 });

@@ -3,9 +3,8 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
-import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, OVERRIDE_LABEL, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
+import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, OVERRIDE_LABEL, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
 import type { AttentionItem } from "@/lib/managers.attention.ts";
 
 export type HostState = "running" | "reconnecting" | "stopped";
@@ -27,7 +26,7 @@ function BudgetCell({ budget: b, canWrite }: { budget: BudgetCtl; canWrite: bool
   const level = levelFor(b.state);
   return (
     <div role="group" aria-label="Budget" data-level={level} className="flex flex-col gap-1.5 text-sm">
-      <span className="font-medium tabular-nums">Today est. {fmtUsd(b.state.spentTodayUsd)} of {fmtUsd(b.state.limitTodayUsd)}</span>
+      <span className="font-medium tabular-nums">Today est. {spentText(b.state)}</span>
       <span role="meter" aria-label="Budget used today" aria-valuemin={0} aria-valuemax={100} aria-valuenow={usedPct(b.state)} className="h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-muted">
         <span className={cn("block h-full rounded-full", TONE_CLASSES[LEVEL_TONE[level]].dot)} style={{ width: `${usedPct(b.state)}%` }} />
       </span>

@@ -112,18 +112,17 @@ describe.skipIf(process.platform === "win32")("the compiled hook in a hostile pr
     type Settings = { hooks: Record<string, HookGroup[]> };
     const hooks = () => Object.values((JSON.parse(readFileSync(path, "utf8")) as Settings).hooks).flat().flatMap((g) => g.hooks).filter((h) => h.command !== "mine.sh");
     run("install", "--no-link");
-    run("policy", "apply", "balanced", "--yes");
     const fresh = hooks();
-    // As 2.2.0 wrote it: plain commands and no hand-back group, in the settings and the manifest.
+    // As 2.2.0 wrote it: plain commands, in the settings and the manifest.
     const old = (v: unknown): unknown => {
-      if (Array.isArray(v)) return v.filter((x) => !JSON.stringify(x).includes('"handback"') || Array.isArray(x)).map(old);
+      if (Array.isArray(v)) return v.map(old);
       if (!v || typeof v !== "object") return v;
       return Object.fromEntries(Object.entries(unwrapHook(v)).map(([k, x]) => [k, old(x)]));
     };
     for (const f of [path, join(app, "manifest.json")]) writeFileSync(f, `${JSON.stringify(old(JSON.parse(readFileSync(f, "utf8"))), null, 2)}\n`);
     const before = hooks();
     expect(before.every((h) => isPlainHook(h))).toBe(true);
-    expect(before).toHaveLength(fresh.length - 1);
+    expect(before).toHaveLength(fresh.length);
 
     const key = (h: object) => JSON.stringify(h);
     run("install", "--no-link");

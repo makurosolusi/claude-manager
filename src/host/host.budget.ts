@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dayStart, levelOf } from "../budget/budget.eval.ts";
 import { CliError } from "../cli.error.ts";
-import { BUDGET_RUNAWAY_RATIO } from "../config/config.smart.ts";
+import { BUDGET_RUNAWAY_RATIO, localDate } from "../config/config.smart.ts";
 import type { ModState } from "../mod/mod.state.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { Warning } from "./health.ts";
@@ -46,8 +46,13 @@ export interface HostBudgetDeps {
    * Omitted = memory only (tests).
    */
   statePath?: string;
+  /** Raises a host notice (once per call). */
+  notice?: (code: string, message: string) => void;
+  /** Takes a host notice back (a no-op when it is gone). */
+  withdraw?: (code: string) => void;
 }
 
+const OVER_GUIDE = "budget-over-guide";
 /** The host's copy of the last pushed budget state. */
 export const budgetStatePath = () => join(hostDir(), "budget.json");
 
@@ -101,15 +106,15 @@ export class HostBudget {
 
   /**
    * USD a new child may spend before the runaway ratio (the `--max-budget-usd` backstop); null = no limit known
-   * (no state yet, or the budget is off: the dashboard sends `limitTodayUsd: 0` then).
+   * (no state yet, or neither a global daily limit, sent as `limitTodayUsd: 0`, nor one of its own).
    */
   remainingUsd(managerId: string): number | null {
     const s = this.fresh();
-    if (!s || !(s.limitTodayUsd > 0)) return null;
-    let left = s.limitTodayUsd * BUDGET_RUNAWAY_RATIO - s.spentTodayUsd;
+    if (!s) return null;
+    let left = s.limitTodayUsd > 0 ? s.limitTodayUsd * BUDGET_RUNAWAY_RATIO - s.spentTodayUsd : Infinity;
     const own = s.perManager[managerId];
     if (own?.limitTodayUsd !== undefined) left = Math.min(left, own.limitTodayUsd * BUDGET_RUNAWAY_RATIO - own.spentTodayUsd);
-    return Math.max(0, left);
+    return left === Infinity ? null : Math.max(0, left);
   }
 
   /** 409 when the manager (or, for `null`, the global budget) is paused or runaway. Owner policy turns don't come through here. */
@@ -127,11 +132,18 @@ export class HostBudget {
     const mine = own?.limitTodayUsd !== undefined && ratio(own.spentTodayUsd, own.limitTodayUsd) >= ratio(s.spentTodayUsd, s.limitTodayUsd);
     const [spent, limit] = mine ? [own!.spentTodayUsd, own!.limitTodayUsd!] : [s.spentTodayUsd, s.limitTodayUsd];
     this.d.log(`budget: refused ${action}${managerId ? ` for ${managerId}` : ""} (${level})`);
-    throw new CliError(`budget paused for today: ${usd(spent)} of ${usd(limit)}. Add +$5 in the dashboard or run claude-manager budget add`, 1, "conflict");
+    throw new CliError(`budget paused for today: ${usd(spent)}${limit > 0 ? ` of ${usd(limit)}` : ", over the weekly limit"}. Add +$5 in the dashboard or run claude-manager budget add`, 1, "conflict");
+  }
+
+  /** A push computed before the state in effect (a slow tick after a save). A state in effect from the future means the clock went back: it gives way. */
+  private outdated(state: BudgetState): boolean {
+    const current = this.state ? Date.parse(this.state.at) : NaN;
+    return current <= (this.d.now ?? (() => new Date()))().getTime() && Date.parse(state.at) < current;
   }
 
   /** Enforces a new state: warn = saver routing, paused = stop once quiet, runaway = interrupt and stop now. */
   apply(state: BudgetState): void {
+    if (this.outdated(state)) return this.d.log(`budget: ignored a state from ${state.at}, older than the one in effect`);
     this.state = state;
     try {
       if (this.d.statePath) writeWorkersJson(this.d.statePath, state);
@@ -143,6 +155,7 @@ export class HostBudget {
       if (level === "runaway") this.halt(m.id, true);
       else if (level === "paused") this.pauseWhenQuiet(m.id);
     }
+    this.noticeOverGuide(state);
     this.writeMod();
     this.d.onEvent({ type: "budget", state });
   }
@@ -185,6 +198,22 @@ export class HostBudget {
     const ev = e.type === "ev" ? (e.ev as UiEvent) : null;
     if (ev?.type === "turn_end" && ev.subtype === MAX_BUDGET_SUBTYPE) this.halt(e.managerId, false, "the --max-budget-usd cap ended the turn");
     else if (at(this.level(e.managerId), "paused")) this.pauseWhenQuiet(e.managerId);
+  }
+
+  /** Local date of the last over-guide notice; a host restart may repeat it once (ponytail: not persisted). */
+  private noticedDay = "";
+
+  /** With the global budget off, crossing the daily guide gives one notice a day and nothing else. */
+  private noticeOverGuide(s: BudgetState): void {
+    const guide = s.guideUsd;
+    // "Nothing was paused" is only true while no limit pauses anything (a manager's own one included), and only for the guide it named.
+    const paused = at(s.level, "paused");
+    if (paused || guide === undefined || s.spentTodayUsd < guide) this.d.withdraw?.(OVER_GUIDE);
+    if (paused || !this.d.notice || !(guide !== undefined && guide > 0) || s.spentTodayUsd < guide) return;
+    const day = localDate((this.d.now ?? (() => new Date()))());
+    if (day === this.noticedDay) return;
+    this.noticedDay = day;
+    this.d.notice(OVER_GUIDE, `Spent ${usd(s.spentTodayUsd)} today, past the ${usd(guide)} daily guide. Nothing was paused. Set a budget to pause at a limit.`);
   }
 
   /**
@@ -233,6 +262,7 @@ export function checkState(v: unknown): BudgetState {
   if (!obj(v)) throw bad("must be an object");
   if (typeof v.level !== "string" || !(v.level in RANK)) throw bad("level must be ok, warn, paused or runaway");
   if (!num(v.spentTodayUsd) || !num(v.limitTodayUsd)) throw bad("spentTodayUsd and limitTodayUsd must be numbers");
+  if (v.guideUsd !== undefined && !num(v.guideUsd)) throw bad("guideUsd must be a number");
   if (typeof v.at !== "string" || !obj(v.perManager)) throw bad("at must be a string and perManager an object");
   for (const [id, m] of Object.entries(v.perManager)) {
     if (!obj(m) || typeof m.level !== "string" || !(m.level in RANK) || !num(m.spentTodayUsd) || (m.limitTodayUsd !== undefined && !num(m.limitTodayUsd))) {

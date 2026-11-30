@@ -18,7 +18,12 @@ export class ManagersApiError extends Error {
   }
 }
 
-type Method = "GET" | "POST" | "PUT" | "DELETE";
+/** What the owner reads when the request never got an answer. */
+export const NO_ANSWER = "The dashboard did not answer";
+/** An error in the owner's words: what the server said, without the request it was about. */
+export const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.serverMessage : e instanceof Error ? e.message : String(e));
+
+type Method ="GET" | "POST" | "PUT" | "DELETE";
 interface ErrBody { error?: string; action?: string; hostStoppedByOwner?: boolean }
 
 async function once(method: Method, path: string, body: unknown): Promise<Response> {
@@ -31,7 +36,8 @@ async function once(method: Method, path: string, body: unknown): Promise<Respon
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (err) {
-    throw new Error(`${method} ${path} failed: network error (${(err as Error).message})`, { cause: err });
+    console.warn(`${method} ${path} failed: network error (${(err as Error).message})`);
+    throw new ManagersApiError(method, path, 0, NO_ANSWER);
   }
 }
 

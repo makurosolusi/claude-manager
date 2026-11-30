@@ -41,27 +41,38 @@ export async function run(argv: string[]): Promise<number> {
     (await import("./policy/policy.hook.env.ts")).pinInstalledHook(); // before anything reads the environment
     return (await import("./commands/hook.command.ts")).runHook(rest);
   }
+  // Same for the status line, which every session runs every few seconds; a project's env must not redirect it either.
+  if (cmd === "statusline" && !rest.length) {
+    (await import("./policy/policy.hook.env.ts")).pinInstalledHook();
+    return (await import("./statusline/statusline.run.ts")).runStatusLine();
+  }
   // Same for `mcp serve`: a long-lived stdio server per manager, so it skips the registry too.
   if (cmd === "mcp") return (await import("./commands/mcp.command.ts")).runMcp(rest);
+  if (cmd === "-v" || cmd === "--version") {
+    console.log(pkg.version);
+    return 0;
+  }
   const { commandGroups, commands } = await import("./commands/commands.registry.ts");
   if (!cmd || cmd === "-h" || cmd === "--help") {
     console.log(renderHelp(commandGroups));
-    return 0;
-  }
-  if (cmd === "-v" || cmd === "--version") {
-    console.log(pkg.version);
     return 0;
   }
   if (cmd === "help") {
     console.log(rest[0] ? findCommand(commands, rest[0]).usage : renderHelp(commandGroups));
     return 0;
   }
-  const command = findCommand(commands, cmd);
+  const { tryUnknown, withTry } = await import("./guide/guide.hint.ts");
+  const command = commands.find((c) => c.name === cmd);
+  if (!command) throw new CliError(`unknown command "${cmd}". Run "${BIN} --help".\nTry: ${tryUnknown(commands, cmd, rest)}`);
   if (rest.includes("-h") || rest.includes("--help")) {
     console.log(command.usage);
     return 0;
   }
-  return command.run(rest);
+  try {
+    return await command.run(rest);
+  } catch (err) {
+    throw withTry(err, command, rest);
+  }
 }
 
 if (import.meta.main) {

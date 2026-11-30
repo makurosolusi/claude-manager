@@ -1,23 +1,27 @@
 import type { LucideIcon } from "lucide-react";
 import { NAV_ICON } from "./icon.map.ts";
 
-export interface NavItem { path: string; label: string; icon: LucideIcon; /** Shows the Needs-you count. */ badge?: true }
+export interface NavItem { path: string; label: string; icon: LucideIcon; /** The count it shows: what waits for the owner, or unread notices. */ badge?: "needs" | "notices" }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }
 
 /** Sidebar and drawer destinations, grouped by what the owner does there. */
 export const NAV_GROUPS: NavGroup[] = [
-  { id: "monitor", label: "Monitor", items: [
-    { path: "/", label: "Overview", icon: NAV_ICON.overview },
+  { id: "work", label: "Work", items: [
+    { path: "/", label: "Home", icon: NAV_ICON.home },
+    { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },
+    { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
+    { path: "/activity", label: "Activity", icon: NAV_ICON.activity, badge: "notices" },
+    { path: "/memory", label: "Memory", icon: NAV_ICON.memory },
+  ] },
+  { id: "protection", label: "Protection", items: [
+    { path: "/policy", label: "Protection", icon: NAV_ICON.policy },
+  ] },
+  { id: "analytics", label: "Analytics", items: [
+    { path: "/analytics", label: "Usage", icon: NAV_ICON.overview },
     { path: "/projects", label: "Projects", icon: NAV_ICON.projects },
     { path: "/sessions", label: "Sessions", icon: NAV_ICON.sessions },
-    { path: "/roles", label: "Roles", icon: NAV_ICON.roles },
-  ] },
-  { id: "control", label: "Control", items: [
-    { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: true },
-    { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
-    { path: "/policy", label: "Policy", icon: NAV_ICON.policy },
   ] },
   { id: "system", label: "System", items: [
     { path: "/claude", label: "Claude", icon: NAV_ICON.claude },
@@ -27,16 +31,19 @@ export const NAV_GROUPS: NavGroup[] = [
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 
-/** Nav item path that `path` belongs to (detail pages belong to their list; /live belongs to Managers); undefined for unknown paths. */
+/** Nav item path that `path` belongs to (detail pages belong to their list; /live belongs to Managers, /roles to Agents); undefined for unknown paths. */
 export function activeNav(path: string): string | undefined {
   if (path === "/") return "/";
   if (under(path, "/live")) return "/managers";
+  if (path === "/roles") return "/agents";
   return NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path !== "/" && under(path, i.path))?.path;
 }
 
 /** Pages whose data is filtered by the time range; the top bar shows the picker only there. */
-const RANGE_PATHS = ["/", "/projects", "/sessions", "/roles", "/policy/audit"];
-export const showRange = (path: string): boolean => RANGE_PATHS.includes(path);
+const RANGE_PATHS = ["/analytics", "/projects", "/sessions", "/roles", "/policy", "/activity"];
+/** The Agents page filters its usage tab by range too. */
+export const showRange = (path: string, params?: URLSearchParams): boolean =>
+  RANGE_PATHS.includes(path) || (path === "/agents" && params?.get("tab") === "usage");
 
 const MANAGERS: Crumb = { label: "Managers", path: "/managers" };
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
@@ -47,13 +54,16 @@ export function crumbs(path: string): Crumb[] {
   const session = sub("/sessions"), agent = sub("/agents");
   if (session) return [{ label: "Sessions", path: "/sessions" }, { label: session }];
   if (agent) return [{ label: "Agents", path: "/agents" }, { label: agent }];
-  if (path === "/policy/audit") return [{ label: "Policy", path: "/policy" }, { label: "Audit" }];
+  if (sub("/policy")) return crumbs("/policy");
   if (path === "/managers/needs-you") return [MANAGERS, { label: "Needs you" }];
   if (path === "/managers/budget") return [MANAGERS, { label: "Budget" }];
   if (path.startsWith("/managers/brain/")) return [MANAGERS, { label: "Brain" }];
   const manager = sub("/managers");
   if (manager) return [MANAGERS, { label: manager }];
   if (path === "/live") return [MANAGERS, { label: "Live" }];
+  if (path === "/roles") return [{ label: "Agents", path: "/agents" }, { label: "Roles" }];
+  const memory = sub("/memory");
+  if (memory) return [{ label: "Memory", path: "/memory" }, { label: memory === "_global" ? "Global" : "Notes" }];
   const item = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path === path);
   return [{ label: item?.label ?? "Not found" }];
 }

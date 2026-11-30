@@ -62,7 +62,8 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
   const older = olderThanLive(earlier.items, chat);
   const streaming = Object.entries(chat.streaming);
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
-  const empty = older.length === 0 && chat.messages.length === 0 && streaming.length === 0 && shownPending.length === 0 && chat.turn !== "running";
+  // With a transcript not read to its start, nothing here does not mean nothing was said.
+  const empty = !showLoadEarlier(hasTranscript, earlier.before) && older.length === 0 && chat.messages.length === 0 && streaming.length === 0 && shownPending.length === 0 && chat.turn !== "running";
   return (
     <ol className="flex flex-col gap-4" aria-label="Conversation">
       {showLoadEarlier(hasTranscript, earlier.before) && (

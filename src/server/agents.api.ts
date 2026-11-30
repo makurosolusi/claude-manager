@@ -20,7 +20,9 @@ const AGENT_PATH = /^\/api\/agents(?:\/([^/]+))?$/;
 const fail = (status: number, error: string) => Response.json({ error: maskPaths(error) }, { status });
 
 /** A row as the page may show it: file paths shortened in privacy mode. */
-const privateRow = <T extends AgentRow>(a: T): T => ({ ...a, scopes: a.scopes.map((s) => ({ ...s, path: privatePath(s.path) })) });
+const privateRow = <T extends AgentRow>(a: T): T => ({
+  ...a, scopes: a.scopes.map((s) => ({ ...s, path: privatePath(s.path) })), ...(a.origin ? { origin: { ...a.origin, path: privatePath(a.origin.path) } } : {}),
+});
 
 /** `privateRow` for a detail: also its file path, and the paths named in its warnings. */
 export function privateDetail(d: AgentDetail): AgentDetail {

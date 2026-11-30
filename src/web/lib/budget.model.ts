@@ -18,7 +18,19 @@ export const isPaused = (l: BudgetLevel): boolean => l === "paused" || l === "ru
 /** Level a manager is governed by: its own entry (the worst of its limits and the global one), else the overall level. */
 export const levelFor = (s: BudgetState, managerId?: string): BudgetLevel => (managerId && s.perManager[managerId]?.level) || s.level;
 export const usedPct = (s: BudgetState): number => (s.limitTodayUsd > 0 ? Math.min(100, Math.round((s.spentTodayUsd / s.limitTodayUsd) * 100)) : 0);
-export const todayText = (s: BudgetState): string => `Today ${fmtUsd(s.spentTodayUsd)} of ${fmtUsd(s.limitTodayUsd)}`;
+/** "$4.20 of $20.00", or "$4.20" without a daily limit. */
+export const spentText = (s: BudgetState): string => (s.limitTodayUsd > 0 ? `${fmtUsd(s.spentTodayUsd)} of ${fmtUsd(s.limitTodayUsd)}` : fmtUsd(s.spentTodayUsd));
+export const todayText = (s: BudgetState): string => `Today ${spentText(s)}`;
+/** The PUT body that turns pausing on: a saved limit pauses by itself, so `enabled: true` is saved only when there is none. */
+export const turnOn = (b: SmartSettings["budget"]): { enabled: true | null } => ({ enabled: b.dailySaved || b.weeklyUsd !== undefined ? null : true });
+/** The line above the budget form: today's spend when global limits pause, else what an off budget still does. */
+export function budgetLine(s: SmartSettings["budget"], state: BudgetState): string {
+  if (s.enabled && s.dailyOff) return `Today ${fmtUsd(state.spentTodayUsd)}. No daily limit; the weekly limit pauses.`;
+  if (s.enabled) return todayText(state);
+  if (s.perManagerOff) return "Budget is off: nothing is paused. Spend is only tracked.";
+  const own = Object.values(s.perManager).some((m) => m.dailyUsd !== undefined || m.weeklyUsd !== undefined);
+  return `${todayText(state)}. No global limit pauses; ${own ? "per-manager limits still pause" : "nothing is paused"}. One notice a day once spend passes ${fmtUsd(s.dailyUsd)}.`;
+}
 export const levelNote = (l: BudgetLevel): string | null => (l === "warn" ? "Saver mode on" : isPaused(l) ? "Paused by budget" : null);
 
 export interface ModelChoice { value: string | null; label: string; hint: string }
@@ -60,7 +72,7 @@ type Limits = SmartSettings["budget"];
 export interface LimitsDraft { dailyUsd: string; weeklyUsd: string; perManager: Record<string, { dailyUsd: string; weeklyUsd: string }> }
 const txt = (n: number | undefined): string => (n === undefined ? "" : String(n));
 export const draftOf = (b: Limits): LimitsDraft => ({
-  dailyUsd: txt(b.dailyUsd),
+  dailyUsd: b.dailySaved ? txt(b.dailyUsd) : "",
   weeklyUsd: txt(b.weeklyUsd),
   perManager: Object.fromEntries(Object.entries(b.perManager).map(([id, l]) => [id, { dailyUsd: txt(l.dailyUsd), weeklyUsd: txt(l.weeklyUsd) }])),
 });
@@ -72,11 +84,16 @@ export function parseLimit(s: string): number | null | undefined {
   return Number.isFinite(n) && n > 0 ? n : undefined;
 }
 
-/** The PUT body for a limits draft, or an error naming the bad field. Managers with no limit are dropped. */
-export function limitsPatch(d: LimitsDraft): { budget: { dailyUsd: number; weeklyUsd: number | null; perManager: Limits["perManager"] } } | { error: string } {
+/**
+ * The PUT body for a limits draft, or an error naming the bad field: only what differs from `now`, so saving one field
+ * never saves the prefilled rest. Managers with no limit are dropped.
+ */
+export function limitsPatch(d: LimitsDraft, now: Limits): { budget: { dailyUsd?: number; weeklyUsd?: number | null; perManager?: Limits["perManager"] } } | { error: string } {
   const daily = parseLimit(d.dailyUsd);
   const weekly = parseLimit(d.weeklyUsd);
-  if (daily === null || daily === undefined) return { error: "Daily limit must be a number above 0." };
+  const was = draftOf(now);
+  const dailyEdited = d.dailyUsd.trim() !== was.dailyUsd;
+  if (dailyEdited && (daily === null || daily === undefined)) return { error: "Daily limit must be a number above 0." };
   if (weekly === undefined) return { error: "Weekly limit must be a number above 0, or empty for none." };
   const perManager: Limits["perManager"] = {};
   for (const [id, l] of Object.entries(d.perManager)) {
@@ -84,5 +101,11 @@ export function limitsPatch(d: LimitsDraft): { budget: { dailyUsd: number; weekl
     if (dd === undefined || ww === undefined) return { error: "Manager limits must be numbers above 0, or empty for none." };
     if (dd !== null || ww !== null) perManager[id] = { ...(dd === null ? {} : { dailyUsd: dd }), ...(ww === null ? {} : { weeklyUsd: ww }) };
   }
-  return { budget: { dailyUsd: daily, weeklyUsd: weekly, perManager } };
+  const limitsOf = (m: Limits["perManager"]) => JSON.stringify(Object.keys(m).sort().map((id) => [id, m[id]!.dailyUsd ?? null, m[id]!.weeklyUsd ?? null]));
+  return {
+    budget: {
+      ...(dailyEdited ? { dailyUsd: daily! } : {}), ...(d.weeklyUsd.trim() !== was.weeklyUsd ? { weeklyUsd: weekly } : {}),
+      ...(limitsOf(perManager) !== limitsOf(now.perManager) ? { perManager } : {}),
+    },
+  };
 }

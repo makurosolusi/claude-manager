@@ -12,8 +12,9 @@ import { DENY_INSTEAD_KEY, desiredSettings } from "../src/policy/policy.compile.
 import { claudeVersionAtLeast, HOOK_MATCHER, hookCommand, SLEEP_HOOK_ARGS, sleepHooks } from "../src/policy/policy.hook.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import {
-  applyPreset, clearSleep, disablePolicy, finalizeExpiredSleep, setSleep, setTestCommands,
+  clearSleep, finalizeExpiredSleep, setProtect, setSleep, setTestCommands,
 } from "../src/policy/policy.service.ts";
+import { disablePolicy } from "./policy.eval.fixture.ts";
 import { SLEEP_DEFAULT_CONTINUES } from "../src/policy/policy.sleep.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -23,8 +24,9 @@ const settingsFile = () => join(ctx.claude, "settings.json");
 const read = (p: string) => (existsSync(p) ? readFileSync(p, "utf8") : undefined);
 const json = (p: string) => JSON.parse(readFileSync(p, "utf8"));
 const NO_MANAGED = { managed: [] as string[] }; // test-only: never read the machine's managed settings
-const balanced = (c: Config) => applyPreset(c, "balanced", "user");
-const strict = (c: Config) => applyPreset(c, "strict", "user");
+const balanced = (c: Config) => setProtect(c, "ask");
+const strict = (c: Config) => setProtect(c, "manager");
+const inProject = (c: Config, projectDir: string) => setProtect(c, "ask", { scope: "project", projectDir });
 
 /** A git root inside the temp HOME (realpath'd: macOS tmp lives under a /var symlink). */
 function repo(): string {
@@ -59,14 +61,14 @@ describe("pure transforms", () => {
     for (const config of [base, disablePolicy(balanced(base))]) {
       const err = await errorOf(() => setSleep(config, { projectDir: dir }, now));
       expect(err).toMatchObject({ reason: "conflict" });
-      expect(err.message).toContain("sleep mode needs the permission policy on");
+      expect(err.message).toContain("not set up yet");
     }
     const asleep = setSleep(balanced(base), { projectDir: dir }, now);
     expect((await errorOf(() => setSleep(asleep, { projectDir: dir }, now))).message).toContain("sleep mode is already on until");
-    const managers = setSleep(applyPreset(base, "balanced", "project", { projectDir: dir }), { projectDir: dir }, now).policy!;
+    const managers = setSleep(inProject(base, dir), { projectDir: dir }, now).policy!;
     expect(managers).toMatchObject({ scope: "project", projectDir: dir, sleep: { scope: "managers" } }); // nothing moves
     expect(managers.sleep).not.toHaveProperty("restore");
-    const project = setSleep(applyPreset(base, "balanced", "project", { projectDir: dir }), { projectDir: dir, scope: "all" }, now).policy!;
+    const project = setSleep(inProject(base, dir), { projectDir: dir, scope: "all" }, now).policy!;
     expect(project).toMatchObject({ scope: "user", sleep: { restore: { scope: { projectDir: dir } } } });
     expect(project.projectDir).toBeUndefined();
     const woke = clearSleep({ ...base, policy: project }, "off", now).policy!;
@@ -115,10 +117,9 @@ describe("pure transforms", () => {
     expect(done.lastSleep).toMatchObject({ how: "auto", endedAt: until.toISOString(), until: until.toISOString() });
   });
 
-  test("sleep survives applyPreset; disable ends it", async () => {
+  test("sleep survives a mode change; disable ends it", async () => {
     const asleep = setSleep(balanced(await loadConfig()), { projectDir: dir }, now);
     expect(strict(asleep).policy!.sleep).toEqual(asleep.policy!.sleep);
-    expect(applyPreset(asleep, "autonomous", "user").policy!.sleep).toEqual(asleep.policy!.sleep);
     const off = disablePolicy(asleep).policy!;
     expect(off.enabled).toBe(false);
     expect(off.sleep).toBeUndefined();
@@ -138,18 +139,27 @@ describe("pure transforms", () => {
 });
 
 describe("compile", () => {
+  test("with protection off, a scope all sleep adds only the hooks that continue and report: no deny key, no question guard", async () => {
+    const base = setProtect(await loadConfig(), "off");
+    expect(desiredSettings(base.policy!).extraHooks).toEqual([]);
+    const on = desiredSettings(setSleep(base, { projectDir: "/work/repo", scope: "all" }, new Date()).policy!);
+    expect(on.keys).toEqual({});
+    expect(on.extraHooks!.map((x) => x.event)).toEqual(["Stop", "SessionStart", "UserPromptSubmit"]);
+  });
+
   test("desiredSettings adds the key and 4 sleep groups only while asleep with scope all; main group identical", async () => {
     const base = balanced(await loadConfig());
     const awake = base.policy!;
     const asleep = setSleep(base, { projectDir: "/work/repo", scope: "all" }, new Date()).policy!;
-    const off = desiredSettings(awake, []), on = desiredSettings(asleep, []);
-    expect(desiredSettings(setSleep(base, { projectDir: "/work/repo" }, new Date()).policy!, [])).toEqual(off); // managers: nothing
-    expect(off.extraHooks).toBeUndefined();
+    const off = desiredSettings(awake), on = desiredSettings(asleep);
+    expect(desiredSettings(setSleep(base, { projectDir: "/work/repo" }, new Date()).policy!)).toEqual(off); // managers: nothing
+    expect(off.extraHooks!.map((x) => x.event)).toEqual(["UserPromptSubmit"]); // owner orders
+    expect(off.entries).toEqual([]);
     expect(off.keys).toEqual({});
     expect(on.keys).toEqual({ [DENY_INSTEAD_KEY]: true });
     expect(JSON.stringify(on.hook)).toBe(JSON.stringify(off.hook));
     expect(on.extraHooks!.map((x) => [x.event, x.group.matcher])).toEqual([
-      ["PreToolUse", "^AskUserQuestion$"], ["Stop", undefined], ["SessionStart", undefined], ["UserPromptSubmit", undefined],
+      ["UserPromptSubmit", undefined], ["PreToolUse", "^AskUserQuestion$"], ["Stop", undefined], ["SessionStart", undefined], ["UserPromptSubmit", undefined],
     ]);
     expect(on.extraHooks!.every((x) => !("matcher" in x.group) || x.event === "PreToolUse")).toBe(true);
   });
@@ -195,7 +205,7 @@ describe("sleepOn / sleepOff", () => {
     const drift = await errorOf(() => sleepOn({ projectDir: dir }, NO_MANAGED));
     expect(drift).toMatchObject({ reason: "conflict" });
     expect(drift.message).toStartWith("policy is not enforced: policy hook missing");
-    expect(drift.message).toContain('Run "claude-manager policy enable"');
+    expect(drift.message).toContain('Run "claude-manager install"');
     expect(read(configPath())).toBe(cfg);
   });
 
@@ -230,7 +240,7 @@ describe("sleepOn / sleepOff", () => {
     const adds = preview.changes.filter((c) => c.op === "add").map((c) => c.list);
     expect(adds.sort()).toEqual(["hooks.PreToolUse", "hooks.SessionStart", "hooks.Stop", "hooks.UserPromptSubmit"]);
     expect(preview.changes).toContainEqual({ path: settingsFile(), op: "set", list: DENY_INSTEAD_KEY, value: true });
-    expect((await loadManifest()).policy!.extraHooks).toHaveLength(4);
+    expect((await loadManifest()).policy!.extraHooks).toHaveLength(5);
     expect(result.config.policy!.sleep!.projectDir).toBe(dir);
   });
 
@@ -256,7 +266,7 @@ describe("sleepOn / sleepOff", () => {
     expect(json(settingsFile()).hooks.PreToolUse).toEqual([mainBefore]);
     expect(off.config.policy!.sleep).toBeUndefined();
     expect(off.config.policy!.lastSleep!.how).toBe("off");
-    expect((await loadManifest()).policy!.extraHooks).toBeUndefined();
+    expect((await loadManifest()).policy!.extraHooks).toHaveLength(1); // owner orders
   });
 
   test("a user's own denyInsteadOfPrompting and Stop hook survive on → off", async () => {
@@ -266,7 +276,7 @@ describe("sleepOn / sleepOff", () => {
     writeFileSync(settingsFile(), JSON.stringify(mine, null, 2));
     const before = await enforced();
     await sleepOn({ projectDir: dir, scope: "all" }, NO_MANAGED);
-    expect(json(settingsFile()).hooks.Stop).toHaveLength(4); // the user's, install's brain stop and hand-back groups, the sleep group
+    expect(json(settingsFile()).hooks.Stop).toHaveLength(3); // the user's, install's brain stop group, the sleep group
     await sleepOff(NO_MANAGED);
     expect(read(settingsFile())).toBe(before);
   });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AlertTriangle, Bot, GitBranch } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -12,7 +12,7 @@ import type { WorkerResult, WorkerVerb } from "@/lib/workers.client.ts";
 import type { WorkerStatus, WorkerView } from "../../host/workers.types.ts";
 
 const TONE: Record<WorkerStatus, ToneKey> = { running: "info", paused: "warning", stopping: "warning", stopped: "neutral", completed: "success", failed: "danger" };
-const BTN = "max-sm:min-h-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const BTN = "max-lg:min-h-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /** Whether an outcome is a failure (refused by the guard, or the host hit an error). */
 export const isBad = (r: WorkerResult) => r.outcome === "refused" || r.outcome === "error";
@@ -37,6 +37,24 @@ export interface RowProps {
   /** Inline outcome of the last action on this row: a result or an error text. */
   note?: { text: string; bad: boolean };
   onAct: (verb: WorkerVerb, force?: boolean) => void;
+  /** "Message via manager" for a worker that still runs. */
+  onMessage?: () => void;
+}
+
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex min-w-0 gap-1"><dt className="shrink-0">{label}</dt><dd className="min-w-0 break-words">{children}</dd></div>
+);
+
+/** Last tool, start, end and what it reported; a value the host did not report reads "—". */
+function Facts({ w }: { w: WorkerView }) {
+  return (
+    <dl className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+      <Fact label="Last tool:"><span className="font-mono">{w.lastTool ?? "—"}</span></Fact>
+      <Fact label="Started:"><RelativeTime iso={w.startedAt} /></Fact>
+      <Fact label="Ended:"><RelativeTime iso={w.endedAt ?? null} /></Fact>
+      <Fact label="Result:"><span className="whitespace-pre-wrap">{w.result ?? "—"}</span></Fact>
+    </dl>
+  );
 }
 
 /** Amber "Stalled · idle 7 min": the worker's heartbeat went silent. */
@@ -52,11 +70,11 @@ function Activity({ w, readOnly }: { w: WorkerView; readOnly: boolean }) {
 }
 
 /** One background worker: type, what it does, state badge, who changed it, last tool, age, and the buttons its state allows. */
-export function WorkerRow({ worker: w, readOnly, busy, note, onAct }: RowProps) {
+export function WorkerRow({ worker: w, readOnly, busy, note, onAct, onMessage }: RowProps) {
   const [confirm, setConfirm] = useState(false);
   const live = w.status === "running" || w.status === "paused";
   const canResume = w.status === "paused" || (w.status === "stopped" && (w.by === "owner" || w.by === "host"));
-  const startedAt = new Date(w.startedAt).toISOString();
+  const who = w.description ? `${w.type}: ${w.description}` : w.type; // several workers share a role
   return (
     <li className="flex min-w-0 flex-col gap-1 px-4 py-3">
       <span className="flex items-center gap-2 text-sm font-medium">
@@ -68,18 +86,16 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct }: RowProps) 
           {live || w.status === "stopping" ? <ToneBadge tone={TONE[w.status]} icon={Bot}>{w.status === "stopping" ? "stopping…" : w.status}</ToneBadge> : <span className="text-xs font-normal text-muted-foreground">{w.status}</span>}
         </span>
       </span>
-      {w.description && <span className="truncate text-xs text-muted-foreground">{w.description}</span>}
-      <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-        {w.by && <span>by {w.by}</span>}
-        {w.lastTool && <span className="truncate font-mono">{w.lastTool}</span>}
-        <RelativeTime iso={startedAt} />
-      </span>
+      <span className="text-sm break-words">{w.description || "—"}</span>
+      {w.by && <span className="text-xs text-muted-foreground">by {w.by}</span>}
+      <Facts w={w} />
       {live && <Activity w={w} readOnly={readOnly} />}
       {!readOnly && (
         <span className="flex flex-wrap gap-2 pt-1">
-          {w.status === "running" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onAct("pause")} className={BTN}>Pause</Button>}
-          {canResume && <Button size="sm" variant="outline" disabled={busy} onClick={() => onAct("resume")} className={BTN}>Resume</Button>}
-          {live && <Button size="sm" variant="outline" disabled={busy || w.unsafe} onClick={() => onAct("stop")} className={BTN}>Stop</Button>}
+          {w.status === "running" && <Button size="sm" variant="outline" disabled={busy} aria-label={`Pause ${who}`} onClick={() => onAct("pause")} className={BTN}>Pause</Button>}
+          {canResume && <Button size="sm" variant="outline" disabled={busy} aria-label={`Resume ${who}`} onClick={() => onAct("resume")} className={BTN}>Resume</Button>}
+          {live && <Button size="sm" variant="outline" disabled={busy || w.unsafe} aria-label={`Stop ${who}`} onClick={() => onAct("stop")} className={BTN}>Stop</Button>}
+          {live && onMessage && <Button size="sm" variant="outline" aria-label={`Message via manager: ${who}`} onClick={onMessage} className={BTN}>Message via manager</Button>}
           {live && w.stalled && <Stalled w={w} />}
           {live && w.unsafe && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(true)} className={BTN}>Force stop</Button>}
         </span>

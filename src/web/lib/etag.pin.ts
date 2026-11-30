@@ -9,6 +9,3 @@ export const writeTag = (pin: SavePin | null, page: string): string => (pin && p
  * refetched one, so a newer change the page has not seen yet is a 412 instead of being overwritten.
  */
 export const canUndo = (pin: SavePin | null, page: string): boolean => !!pin && (page === pin.etag || page === pin.page);
-
-/** Shown in an open dialog whose page changed underneath it. */
-export const CHANGED_ELSEWHERE = "This was changed elsewhere. Close this and reopen it to see the current value.";

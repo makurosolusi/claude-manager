@@ -7,6 +7,7 @@ const NOW = new Date(2026, 10, 25, 15, 30);
 const spend = (o: Partial<BudgetSpend> = {}): BudgetSpend => ({ totalToday: 0, totalWeek: 0, perManager: {}, ...o });
 const settings = (f?: (s: SmartSettings) => void): SmartSettings => {
   const s = smartDefaults();
+  s.budget.enabled = true; // the default is notify-only
   s.budget.dailyUsd = 10;
   f?.(s);
   return s;
@@ -86,14 +87,14 @@ describe("evaluateBudget", () => {
     expect(evaluateBudget(spend({ totalWeek: 20 }), s, NOW).level).toBe("paused");
   });
 
-  test("disabled is always ok", () => {
+  test("disabled switches the global limits off; a manager's own limit still holds", () => {
     const s = settings((x) => {
       x.budget.enabled = false;
       x.budget.perManager = { m1: { dailyUsd: 1 } };
     });
     const st = evaluateBudget(spend({ totalToday: 999, totalWeek: 999, perManager: { m1: { today: 999, week: 999 } } }), s, NOW);
-    expect(st.level).toBe("ok");
-    expect(st.perManager.m1?.level).toBe("ok");
+    expect(st.level).toBe("runaway");
+    expect(st.perManager.m1?.level).toBe("runaway");
   });
 });
 

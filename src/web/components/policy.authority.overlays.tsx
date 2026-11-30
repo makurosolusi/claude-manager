@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button.tsx";
 import { byLabel, clock, timeLeft } from "@/lib/authority.client.ts";
-import { CAP_VERB } from "@/lib/policy.matrix.ts";
+import { CAP_VERB } from "@/lib/protection.text.ts";
 import type { Overlay } from "../../policy/policy.overlays.ts";
 
 const BTN = "min-h-11 sm:min-h-0";

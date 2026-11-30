@@ -81,11 +81,14 @@ export async function checkSleep(
   }
   const at = clockOf(sleep.until);
   const expired = (opts.now ?? new Date()).getTime() >= Date.parse(sleep.until);
-  const out: DoctorCheck[] = [expired
-    ? { ok: "warn", label: `sleep mode ended at ${at} but prompts are still denied. ${fixRun("claude-manager sleep off")}` }
-    : { ok: "warn", label: `sleep mode on until ${at}: every Claude Code session on this machine denies instead of prompting until then. ${fixRun("claude-manager sleep off")}` }];
+  const managers = sleep.scope === "managers"; // no scope = an older sleep, which covered every session
+  const what = expired
+    ? `sleep mode ended at ${at} but ${managers ? "managers the host starts are still denied prompts" : "prompts are still denied"}`
+    : `sleep mode on until ${at}: ${managers ? "managers the host starts deny" : "every Claude Code session on this machine denies"} instead of prompting until then`;
+  const out: DoctorCheck[] = [{ ok: "warn", label: `${what}. ${fixRun("claude-manager sleep off")}` }];
   const hooks = await checkSleepHooks(opts.rec ?? (await loadManifest()).policy);
   if (hooks) out.push(hooks);
+  if (config.policy!.protect === "off") return hooks ? [hooks] : []; // nothing is denied: no prompt can be lost
   const { ok, version } = await claudeVersionAtLeast(MIN_DENY_INSTEAD_VERSION, opts.claudeVersion);
   if (ok === null) out.push({ ok: "warn", label: `could not read the Claude Code version; sleep mode needs ${MIN_DENY_INSTEAD_VERSION}+ for denyInsteadOfPrompting. ${CLAUDE_UPDATE_FIX}` });
   else if (!ok) {

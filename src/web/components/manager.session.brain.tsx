@@ -1,5 +1,6 @@
 import { Save } from "lucide-react";
 import type { BrainItem, BrainSections } from "../../brain/brain.types.ts";
+import { BrainHistory } from "@/components/brain.history.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { BrainApi } from "@/lib/brain.client.ts";
 import { brainSummary } from "@/lib/brain.model.ts";
@@ -45,7 +46,7 @@ export function BrainSummary({ sections }: { sections: BrainSections }) {
   );
 }
 
-/** The rail's Brain tab: summary, **Open brain**, and **Checkpoint now** (owner only). */
+/** The Memory tab: summary, history, **Open brain**, and **Checkpoint now** (owner only). */
 export function BrainPanel({ brainKey, managerId, readOnly, refresh, checkpointBusy, onCheckpoint, api }: BrainPanelProps) {
   const { load } = useBrain(brainKey ?? null, api, refresh);
   return (
@@ -53,7 +54,11 @@ export function BrainPanel({ brainKey, managerId, readOnly, refresh, checkpointB
       {!brainKey || load.state === "none" ? (
         <p className="text-sm text-muted-foreground">No brain for this project yet. It fills in as this manager works.</p>
       ) : load.state === "ready" ? (
-        <BrainSummary sections={load.view.sections} />
+        <>
+          <BrainSummary sections={load.view.sections} />
+          {/* Undo and editing stay on the brain page, which handles a stale save. */}
+          <BrainHistory items={load.history} readOnly busy={null} onUndo={() => {}} />
+        </>
       ) : load.state === "loading" ? (
         <p role="status" className="text-sm text-muted-foreground">Loading…</p>
       ) : (

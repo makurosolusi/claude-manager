@@ -20,15 +20,14 @@ type Env = Record<string, string | undefined>;
 /** `host/workers/<managerId>.json` (written by src/host/workers.*): `{ unsafe: string[], drain?: { id, why }[] }`. */
 export const workersFilePath = (managerId: string) => join(appDir(), "host", "workers", `${managerId}.json`);
 
-/** The `why` of `agentId` in the drain list, or null. Missing file = null; a bad file = null plus one stderr line (fail open). */
+/** The `why` of `agentId` in the drain list, or null. A missing or bad file = null (fail open). */
 function drainWhy(managerId: string, agentId: string): "stop" | "pause" | null {
   let text: string;
   try {
     text = readFileSync(workersFilePath(managerId), "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    process.stderr.write(`claude-manager hook: drain check skipped (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
-    return null;
+    throw err; // the hook goes on without the drain
   }
   if (text.length > STATE_MAX_CHARS) return null;
   try {
@@ -37,15 +36,14 @@ function drainWhy(managerId: string, agentId: string): "stop" | "pause" | null {
     const hit = drain.find((d) => d && typeof d === "object" && (d as { id?: unknown }).id === agentId) as { why?: unknown } | undefined;
     if (!hit) return null;
     return hit.why === "pause" ? "pause" : "stop";
-  } catch (err) {
-    process.stderr.write(`claude-manager hook: drain check skipped (${(err as Error).name})\n`);
-    return null;
+  } catch {
+    return null; // a torn file: the host rewrites it
   }
 }
 
 /**
  * Deny for a subagent call whose `agent_id` is in its manager's drain list. The manager is the host session env, else
- * `session_id`. Main-session calls (no `agent_id`) are never drained. Never throws.
+ * `session_id`. Main-session calls (no `agent_id`) are never drained.
  */
 export function drainResult(input: HookInput, env: Env): PolicyResult | null {
   if (typeof input.agent_id !== "string" || !input.agent_id) return null;

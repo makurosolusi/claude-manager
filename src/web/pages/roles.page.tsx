@@ -39,13 +39,13 @@ const tokens = (r: TieredRow) => r.input + r.output + r.cache_read + r.cache_wri
 const countOf = (n: number, noun: string) => `${fmtInt(n)} ${noun}${n === 1 ? "" : "s"}`;
 
 /** Spend and usage by role and model: one table, switchable between By role, By model and By tier, aggregated client-side from one fetch. */
-export function RolesPage({ since, range, dataVersion, params, tiers, roles }: PageProps) {
+export function RolesPage({ since, range, dataVersion, params, tiers, roles, path }: PageProps & { /** Set by the page that shows this as a tab: links stay on it and it has the title. */ path?: string }) {
   const [retry, setRetry] = useState(0);
   /** Per view: keys whose open state differs from the default (open, or collapsed for big sets). */
   const [flipped, setFlipped] = useState<Record<string, string[]>>({});
   const { hidden, density, toggleCol, setDensity } = useViewPrefs(TABLE_ID);
   const { data, error, loading, stale } = useApi<Page<RoleRow>>("/api/roles", { since, range, page: 1, pageSize: ROLES_FETCH_SIZE }, dataVersion + retry);
-  const route = { path: "/roles", params: params ?? new URLSearchParams() };
+  const route = { path: path ?? "/roles", params: params ?? new URLSearchParams() };
   const state: TableState = parseTableQuery(route.params, SPEC);
   const view = parseView(route.params);
   /** `group` is the pre-v0.3 spelling of `view`; writing any state drops it. */
@@ -83,11 +83,11 @@ export function RolesPage({ since, range, dataVersion, params, tiers, roles }: P
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader
+      {path ? <p className="text-[13px] text-muted-foreground">{RANGE_LABEL[range]}{counts && ` · ${counts}`}</p> : <PageHeader
         icon={NAV_ICON.roles} title="Roles"
-        description={<>{RANGE_LABEL[range]} · Spend and usage by agent role and model. Manage agents on the <a href="#/agents" className="rounded-sm underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">Agents page</a>.</>}
+        description={<>{RANGE_LABEL[range]} · Spend and usage by agent role and model. Manage agents on the <a href="#/agents" className="rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">Agents page</a>.</>}
         actions={counts && <span className="text-[13px] text-muted-foreground tabular-nums">{counts}</span>}
-      />
+      />}
       <div className="flex flex-wrap items-center gap-2">
         <ViewSwitch value={view} onChange={(v) => go({}, v)} />
         <div className="sm:ml-auto"><ExpandAllButton allOpen={allOpen} onClick={() => setFlips(flipsFor(keys, !allOpen, collapsed))} /></div>

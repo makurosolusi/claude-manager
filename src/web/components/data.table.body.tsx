@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn.ts";
 
 const DEFAULT_SKELETON_ROWS = 8;
 // Static strings so Tailwind's scanner sees every class.
-const HIDE = { sm: "max-sm:hidden", md: "max-md:hidden", lg: "max-lg:hidden", "2xl": "max-2xl:hidden" } as const;
+const HIDE = { sm: "max-sm:hidden", md: "max-md:hidden", lg: "max-lg:hidden", "2xl": "max-2xl:hidden", wide: "max-[1700px]:hidden" } as const;
 const ROW_H = { compact: "h-9", comfortable: "h-11" } as const;
 
 /** Alignment, width and responsive-hide classes shared by header and body cells. */
@@ -60,7 +60,7 @@ export function TableBody<T>(p: DataTableProps<T> & { columns: Column<T>[] }) {
         {columns.map((c, i) => (
           <td key={c.id} className={cn("px-3 text-[13px]", colClass(c), i === fi && "w-full max-w-0")}>
             {i === pi && href ? (
-              <a href={href} className="block min-w-0 truncate rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+              <a href={href} className="block min-w-0 truncate max-sm:flex max-sm:min-h-11 max-sm:items-center rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
                 {c.cell(r)}
               </a>
             ) : (

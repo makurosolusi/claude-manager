@@ -19,7 +19,7 @@ export interface Column<T> {
   primary?: boolean;
   /** Takes the leftover width and truncates (`w-full max-w-0`); default = the primary column. Give the primary column a `width` when another column fills. */
   fill?: boolean;
-  hideBelow?: "sm" | "md" | "lg" | "2xl";
+  hideBelow?: "sm" | "md" | "lg" | "2xl" | "wide";
   hideable?: boolean; // default true; the primary column is never hideable
   total?: (rows: T[]) => ReactNode; // present on any column = a footer row with totals
 }
@@ -60,13 +60,13 @@ function HeaderCell<T>({ c, sort, onSort }: { c: Column<T>; sort?: Sort; onSort?
       scope="col"
       aria-sort={sortable ? (active ? ARIA_SORT[sort!.dir] : "none") : undefined}
       // sticky only ≥sm: below that the wrapper scrolls horizontally, which would trap a sticky header.
-      className={cn("z-10 h-9 border-b bg-[var(--table-bg,var(--background))] px-3 text-xs font-medium whitespace-nowrap text-muted-foreground sm:sticky sm:top-12", colClass(c), c.align !== "right" && "text-left")}
+      className={cn("z-10 h-9 max-sm:h-11 border-b bg-[var(--table-bg,var(--background))] px-3 text-xs font-medium whitespace-nowrap text-muted-foreground sm:sticky sm:top-12", colClass(c), c.align !== "right" && "text-left")}
     >
       {!sortable ? c.header : (
         <button
           type="button"
           onClick={() => onSort(nextSort(sort, c.sortKey!))}
-          className={cn("group/sort inline-flex items-center gap-1 rounded-sm outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", active && "text-foreground", c.align === "right" && "flex-row-reverse")}
+          className={cn("group/sort inline-flex items-center gap-1 max-sm:min-h-11 rounded-sm outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", active && "text-foreground", c.align === "right" && "flex-row-reverse")}
         >
           {c.header}
           <Icon aria-hidden className={cn("size-3", !active && "opacity-0 group-hover/sort:opacity-60 group-focus-visible/sort:opacity-60")} />

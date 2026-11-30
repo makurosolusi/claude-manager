@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { appendFileSync, readFileSync } from "node:fs";
 import { decisionsCommand } from "../src/commands/decisions.command.ts";
 import { appendDecision, countDecisions, decisionProjects, decisionsPath, readDecisions } from "../src/policy/decisions.log.ts";
-import { isHostControl } from "../src/policy/policy.bash.host.ts";
 import { decisionsModule, routeDecisionProjects, routeDecisions } from "../src/server/decisions.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { useTempHome } from "./test.home.ts";
+const OUTSIDE = expect.stringMatching(/^\[path [0-9a-f]{8}\]$/) as unknown as string;
 
 useTempHome();
 const RISK = { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" } as const;
@@ -102,19 +102,6 @@ describe("decisions command", () => {
   });
 });
 
-describe("bash host classification", () => {
-  test("decisions add/list are not host control; other claude-manager calls stay control", () => {
-    expect(isHostControl(`claude-manager decisions add --worker coder --decision declined --reason "not in the brief" --risk low --reversible yes --outside-project no --secrets no`)).toBe(false);
-    expect(isHostControl("claude-manager decisions list --project --limit 50")).toBe(false);
-    expect(isHostControl("claude-manager decisions rm x")).toBe(true);
-    expect(isHostControl("claude-manager policy apply")).toBe(true);
-    expect(isHostControl("claude-manager decisions list && claude-manager policy apply")).toBe(true);
-    // From a worker (subagent), add is control: it can't forge its manager's decisions.
-    expect(isHostControl("claude-manager decisions add --worker coder --decision granted --reason forged", true)).toBe(true);
-    expect(isHostControl("claude-manager decisions list", true)).toBe(false);
-  });
-});
-
 describe("GET /api/decisions", () => {
   const get = async (qs: string) => {
     const res = routeDecisions(new URL(`http://x/api/decisions${qs}`));
@@ -182,11 +169,11 @@ describe("GET /api/decisions/projects", () => {
     appendDecision(ok({ project: "/work/a" }));
     setPrivacy(true);
     try {
-      expect(await routeDecisionProjects().json()).toEqual({ projects: ["~/code/app"] });
+      expect(await routeDecisionProjects().json()).toEqual({ projects: expect.arrayContaining(["~/code/app", OUTSIDE]) });
       const page = (await routeDecisions(new URL("http://x/api/decisions?project=~/code/app")).json()) as { items: { project: string }[] };
       expect(page.items.map((d) => d.project)).toEqual(["~/code/app"]);
       const all = (await routeDecisions(new URL("http://x/api/decisions")).json()) as { items: { project: string }[] };
-      expect(all.items.map((d) => d.project).sort()).toEqual(["[path]", "~/code/app"]);
+      expect(all.items.map((d) => d.project).sort()).toEqual([OUTSIDE, "~/code/app"]);
     } finally {
       setPrivacy(false);
     }

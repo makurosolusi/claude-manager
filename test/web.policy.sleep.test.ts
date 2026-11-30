@@ -16,9 +16,8 @@ const view = (state: SleepView["state"], over: Partial<SleepView> = {}): SleepVi
   state, since: iso(-1), until: iso(8), projectDir: "/work/acme", maxContinues: 10, counts, sessions: [], ...over,
 });
 const policy = (over: Partial<PolicyResponse> = {}): PolicyResponse => ({
-  status: "enforced", reasons: [], rows: [], settings_path: "/s", hook_command: "x", hook_source: "binary", can_apply: true,
-  installed_scopes: ["user"], warnings: [], audit_summary: [], sleep: null, etag: "e1",
-  config: { enabled: true, preset: "balanced", scope: "user", overrides: {} },
+  protect: "ask", rows: [], can_apply: true, sleep: null, etag: "e1",
+  config: { enabled: true, protect: "ask", scope: "user", overrides: {} },
   ...over,
 });
 
@@ -46,16 +45,11 @@ test("sleepBanner read-only: same text, no button, CLI hint for asleep and expir
   expect(sleepBanner(policy({ sleep: view("ended", { endedAt: iso(0) }) }), true)!.cta?.action).toBe("report");
 });
 
-const cfg = (c: object, over: Partial<PolicyResponse> = {}) =>
-  policy({ config: { enabled: true, preset: "balanced", scope: "user", overrides: {}, ...c }, ...over });
-
-test("sleepBlocker: an off, missing or broken policy blocks; every preset and scope is fine", () => {
+test("sleepBlocker: only a source run or a missing install blocks", () => {
   expect(sleepBlocker(policy())).toBeNull();
   expect(sleepBlocker(policy({ can_apply: false }))).toContain("installed binary");
-  expect(sleepBlocker(policy({ status: "not_set_up", config: null }))).toContain("Set up a policy");
-  expect(sleepBlocker(policy({ status: "drift" }))).toContain("Repair the policy");
-  expect(sleepBlocker(cfg({ enabled: false }, { status: "disabled" }))).toContain("Turn the policy on");
-  for (const c of [{ preset: "autonomous" }, { scope: "project", projectDir: "/p" }]) expect(sleepBlocker(cfg(c))).toBeNull();
+  expect(sleepBlocker(policy({ config: null }))).toContain("claude-manager install");
+  expect(sleepBlocker(policy({ protect: "off" }))).toBeNull();
 });
 
 const render = (p: PolicyResponse, writable = true) =>
@@ -65,29 +59,29 @@ const render = (p: PolicyResponse, writable = true) =>
 const submit = (html: string) => /<button[^>]* type="submit"[^>]*>([^<]*)<\/button>/.exec(html);
 const isDisabled = (button: RegExpExecArray) => / disabled=""/.test(button[0]);
 
-test("Autonomous: the plain start button is enabled, no Switch-to hint", () => {
-  const html = render(cfg({ preset: "autonomous" }));
-  const button = submit(html)!;
-  expect(button[1]).toBe("Start sleep mode");
-  expect(isDisabled(button)).toBe(false);
-  expect(html).not.toContain("Switch to");
+test("the start button is enabled, also with protection off", () => {
+  for (const protect of ["off", "ask"] as const) {
+    const button = submit(render(policy({ protect })))!;
+    expect(button[1]).toBe("Start sleep mode");
+    expect(isDisabled(button)).toBe(false);
+  }
   expect(isDisabled(submit(render(policy({ can_apply: false })))!)).toBe(true); // the check itself can fail
 });
 
 test("read-only hides the start button", () => {
-  const html = render(cfg({}), false);
+  const html = render(policy(), false);
   expect(submit(html)).toBeNull();
   expect(html).not.toContain("<form");
   expect(html).toContain("Sleep mode is off.");
 });
 
 test("before starting: plain copy, wake at 07:00 with quick chips, a preview of the night, extra rounds under Advanced", () => {
-  const html = render(policy({ rows: [{ row: "coder", kind: "preset", cells: Object.fromEntries(["read", "edit", "test", "shell", "web", "agents", "git", "push", "mcp", "secrets", "control", "delete"].map((c) => [c, { decision: c === "push" ? "ask" : "allow", source: "preset" }])) } as never] })).replaceAll("&#x27;", "'");
+  const html = render(policy()).replaceAll("&#x27;", "'");
   expect(html).toContain("While you're away, agents keep working. Anything that would ask you is skipped and saved for the morning report.");
   expect(html).toMatch(/type="time"[^>]*value="07:00"/);
   for (const chip of [">6 h<", ">8 h<", " 07:00</button>"]) expect(html).toContain(chip);
-  expect(html).toContain("Your own session may read and edit files, use git and start agents without asking.");
-  expect(html).toContain("Saved for you: anything set to Ask (push).");
+  expect(html).toContain("Saved for you: anything that would ask you.");
+  expect(render(policy({ protect: "off" }))).toContain("Protection is off, so nothing");
   expect(html).toMatch(/<details[^>]*><summary[^>]*>Advanced<\/summary>[\s\S]*Keep going after a manager stops: up to[\s\S]*value="10"[\s\S]*more rounds/);
   expect(html).toContain("When a manager finishes, it is sent back to work this many times");
   expect(submit(html)![1]).toBe("Start sleep mode");

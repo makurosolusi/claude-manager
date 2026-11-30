@@ -5,7 +5,7 @@ import { WorkerRegistry } from "../src/host/workers.registry.ts";
 import { stallTicker } from "../src/host/workers.stall.ts";
 import { handleMessage } from "../src/mcp/mcp.server.ts";
 import { buildTools } from "../src/mcp/mcp.tools.ts";
-import { contextNudge, NUDGE_GROWTH_BYTES } from "../src/policy/context.nudge.ts";
+import { GROWTH_BYTES, noteContext } from "../src/policy/context.nudge.ts";
 import { BEAT_SWEEP_MS, beatDir, STALE_AFTER_MS, beatSessions, writeBeat, type Beat } from "../src/policy/heartbeat.ts";
 import { agentCall, answered, bash, BG, MID, result } from "./workers.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -40,11 +40,11 @@ describe("mcp status", () => {
 });
 
 describe("mcp status with a real nudge marker", () => {
-  test("contextPct is the pct that contextNudge wrote", async () => {
+  test("contextPct is the pct that noteContext wrote", async () => {
     const tp = join(process.env.HOME!, "t.jsonl");
     const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 130_000 };
-    writeFileSync(tp, `${JSON.stringify({ type: "user", pad: "x".repeat(NUDGE_GROWTH_BYTES + 10) })}\n${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-4-5", usage } })}\n`);
-    contextNudge({ session_id: MID, transcript_path: tp }, {});
+    writeFileSync(tp, `${JSON.stringify({ type: "user", pad: "x".repeat(GROWTH_BYTES + 10) })}\n${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-4-5", usage } })}\n`);
+    noteContext({ session_id: MID, transcript_path: tp }, {});
     const t = buildTools({ managerId: MID, call: async () => ({}), loadConfig: () => ({}) as never });
     const r = (await handleMessage(t, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "status", arguments: {} } })) as { result: { content: { text: string }[] } };
     expect(JSON.parse(r.result.content[0]!.text).contextPct).toBe(65);

@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { addNote, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
+import { actorOfBy, addNote,editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
 import type { MemoryItem, MemoryScope } from "../brain/brain.memory.types.ts";
 import { toSectionId } from "../brain/brain.update.ts";
 import { CliError } from "../cli.error.ts";
+import { callerOf } from "../control/control.caller.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import type { Command } from "./command.types.ts";
 
@@ -26,11 +27,8 @@ const OPTIONS = {
   section: { type: "string" }, pin: { type: "boolean", default: false }, off: { type: "boolean", default: false },
 } as const;
 
-/** The writer from this process's env only: the host manager id, else the Claude Code session, else the owner's terminal. */
-export function actorFromEnv(env: NodeJS.ProcessEnv = process.env): Actor {
-  const id = env.CLAUDE_MANAGER_HOST_SESSION || env.CLAUDE_CODE_SESSION_ID;
-  return id ? `manager:${id}` : "owner";
-}
+/** The writer, as every control command sees it. */
+export const actorFromEnv = (env: NodeJS.ProcessEnv = process.env): Actor => actorOfBy(callerOf(env).by);
 
 const scopeOfId = (id: string | undefined): MemoryScope => {
   if (!id || !/^[gb]\d+$/.test(id)) throw new CliError(`expected a note id like g3 or b12\n${USAGE}`);
@@ -46,7 +44,7 @@ const sectionOf = (raw: string | undefined) => {
 
 const line = (n: MemoryItem) => {
   const when = (n.lastUsedAt ?? n.createdAt).slice(0, 10);
-  return `${n.id.padEnd(5)} ${n.pinned ? "*" : " "} ${n.scope === "global" ? "global " : "project"}  ${when}  ${n.uses}x  ${n.source.by}  ${n.text}`;
+  return `${n.id.padEnd(5)} ${n.pinned ? "*" : " "} ${n.scope === "global" ? "global " : "project"}  ${when}  ${n.uses}x  ${n.source.by}  ${n.text}${n.archived ? " (archived)" : ""}`;
 };
 
 function print(notes: MemoryItem[], json: boolean, empty: string): number {
@@ -69,7 +67,7 @@ async function run(args: string[]): Promise<number> {
       return print(await searchNotes(pos.join(" "), { scope, key }), v.json, "No notes match.");
     case "add": {
       const r = await addNote({ scope: scope ?? "project", text: pos.join(" "), actor, key, section: sectionOf(v.section), pinned: v.pin });
-      console.log(r.merged ? `already noted as ${r.item.id}: ${r.item.text}` : `added ${r.item.id}`);
+      console.log(r.merged ? `already noted as ${r.item.id}: ${r.item.text}` : `added ${r.item.id}. ${r.saved}`);
       return 0;
     }
     case "edit":

@@ -34,11 +34,8 @@ describe("cli dispatch", () => {
     for (const c of commands) expect(out).toMatch(new RegExp(`^  ${c.name} `, "m"));
   });
 
-  test("install's next steps make exactly one recommendation", () => {
-    expect(INSTALL_NEXT_STEPS).toContain("claude-manager policy apply balanced");
-    expect(INSTALL_NEXT_STEPS).toContain("claude-manager dashboard");
-    expect(INSTALL_NEXT_STEPS).toContain("claude --agent manager");
-    expect(INSTALL_NEXT_STEPS.match(/Recommended/g)).toHaveLength(1);
+  test("install's last words ask for nothing", () => {
+    expect(INSTALL_NEXT_STEPS).toBe("Open Claude and just work; your main session is the manager.\nSee what happens: claude-manager open");
   });
 
   test("unknown command exits 1 with clean message", () => {

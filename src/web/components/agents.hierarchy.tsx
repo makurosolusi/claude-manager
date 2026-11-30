@@ -31,7 +31,7 @@ function MainNode({ a, multiple }: { a: AgentRow; multiple: boolean }) {
   return (
     <div className={NODE} title={multiple ? "Main agent in at least one install" : undefined}>
       <UI_ICON.crown aria-hidden className="size-4 shrink-0" />
-      <a href={`#/agents/${encodeURIComponent(a.name)}`}><RoleBadge role={a.name} /></a>
+      <a href={`#/agents/${encodeURIComponent(a.name)}`} className="max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"><RoleBadge role={a.name} /></a>
       <Icon aria-hidden className={cn("size-4 shrink-0", family.text)} />
       <span className={cn("truncate font-mono text-xs", family.text)}>{[a.alias, a.model_id].filter((v, i, r) => v && r.indexOf(v) === i).join(" → ") || "inherit"}</span>
     </div>
@@ -43,7 +43,7 @@ function Chips({ agents }: { agents: AgentRow[] }) {
     <ul className="flex flex-wrap gap-1.5">
       {agents.map((a) => (
         <li key={a.name} className={a.status === "disabled" ? "opacity-60" : undefined}>
-          <a href={`#/agents/${encodeURIComponent(a.name)}`}><RoleBadge role={a.name} /></a>
+          <a href={`#/agents/${encodeURIComponent(a.name)}`} className="max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"><RoleBadge role={a.name} /></a>
         </li>
       ))}
     </ul>

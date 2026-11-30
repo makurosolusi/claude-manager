@@ -10,7 +10,14 @@ export interface ManagerBudget {
 }
 
 export interface SmartBudget {
+  /** On = the global limits pause managers; off = spend is only tracked and `dailyUsd` raises one notice a day. Per-manager limits always apply. */
   enabled: boolean;
+  /** Set only when `enabled: false` was saved: that turns off every pause, per-manager limits included. */
+  perManagerOff?: true;
+  /** Set when only the weekly limit is saved and `enabled` isn't: `dailyUsd` is then the default guide and pauses nothing. */
+  dailyOff?: true;
+  /** Set when `dailyUsd` is the owner's saved limit, not the default. */
+  dailySaved?: true;
   /** Global daily limit across all managers. */
   dailyUsd: number;
   /** Global weekly limit; unset = none. */
@@ -49,7 +56,8 @@ export const OVERRIDE_USD_RANGE = [0, 1_000] as const;
 export const smartDefaults = (): SmartSettings => ({
   routing: "auto",
   planGuard: true,
-  budget: { enabled: true, dailyUsd: DEFAULT_DAILY_BUDGET_USD, perManager: {} },
+  // Off by default: the $20 is a guide (one notice a day when crossed); nothing pauses until the owner saves a budget.
+  budget: { enabled: false, dailyUsd: DEFAULT_DAILY_BUDGET_USD, perManager: {} },
   budgetOverride: { date: "", extraUsd: 0 },
 });
 

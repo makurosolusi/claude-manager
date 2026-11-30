@@ -89,8 +89,7 @@ const USER_DOTFILES = ["settings.json", "settings.local.json", "CLAUDE.md"];
 /**
  * True for a user-scope file (literal path directly in claudeDir()) that is a symlink to a same-named, non-secret file under
  * HOME: the dotfiles-repo setup. Project-scope links never qualify. Nothing here tells a link the owner made from one an
- * agent made: that is the policy's shell floor for `.claude` paths (`namesClaudeDir` / `namesClaudeConfig` in
- * src/policy/policy.bash.claudecfg.ts, `~/.claude` paths included) plus the edit floor for files under the dir.
+ * agent made (3.0 removed the shell and edit floors that did); the target must still be same-named, non-secret, under HOME.
  * `pinned` is the real path of a descriptor opened from `path`; without it the path is looked up.
  */
 export function isUserDotfileLink(path: string, pinned?: string): boolean {

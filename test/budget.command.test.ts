@@ -40,7 +40,7 @@ describe("budget show", () => {
     await run(["set", "--manager", "m1", "--daily", "10", "--weekly", "50"]);
     const { code, text } = await run([]);
     expect(code).toBe(0);
-    expect(text).toContain("budget on  level runaway"); // m1: 18 of 10
+    expect(text).toContain("budget off  level runaway"); // m1: 18 of 10
     expect(text).toContain("today  $18.00 / $20.00");
     expect(text).toContain("week   $20.00 / no limit");
     expect(text).toContain("manager m1  today $18.00 / $10.00  week $20.00  runaway");
@@ -52,7 +52,7 @@ describe("budget show", () => {
     seed("owner", 90); // not a manager session: not counted
     await run(["set", "--weekly", "100"]);
     const j = JSON.parse((await run(["--json"])).text);
-    expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: 20 }, week: { spentUsd: 4, limitUsd: 100 } });
+    expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: null }, week: { spentUsd: 4, limitUsd: 100 } });
   });
 });
 
@@ -64,6 +64,13 @@ describe("budget set", () => {
     expect((await smart()).budget.enabled).toBe(false);
     await run(["set", "--on"]);
     expect((await smart()).budget).toMatchObject({ enabled: true, dailyUsd: 35 });
+  });
+
+  test("a per-manager limit saved while limits are off says so and names the way to turn them on", async () => {
+    await run(["set", "--off"]);
+    const { text } = await run(["set", "--manager", "a", "--daily", "7"]);
+    expect(text).toContain("limits are off");
+    expect(text).toContain("budget set --on");
   });
 
   test("--manager writes per-manager limits and leaves the global ones alone", async () => {
@@ -93,6 +100,7 @@ describe("budget set", () => {
 
 describe("budget add", () => {
   test("stacks +$5 and pushes the new state to the host", async () => {
+    await run(["set", "--daily", "20"]); // saving a limit turns pausing on, so the host is sent a limit
     await run(["add"]);
     const { text, calls } = await run(["add"]);
     expect((await smart()).budgetOverride.extraUsd).toBe(10);

@@ -30,7 +30,7 @@ export function withProjectPaths(page: Page<Omit<ProjectRow, "path_display" | "n
     ...page,
     items: page.items.map((r) => {
       const p = describeProject(r.project, env);
-      return { ...r, ...p, path_display: privatePath(p.path_display), parent: privatePath(p.parent), repo: p.repo === null ? null : privatePath(p.repo) };
+      return { ...r, ...p, project: privatePath(r.project), path_display: privatePath(p.path_display), parent: privatePath(p.parent), repo: p.repo === null ? null : privatePath(p.repo) };
     }),
   };
 }

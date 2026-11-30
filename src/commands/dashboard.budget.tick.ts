@@ -45,14 +45,29 @@ export const budgetManagerIds = (settings: SmartSettings): string[] =>
 export const budgetStateOf = (db: Database, settings: SmartSettings, now: Date, ids = budgetManagerIds(settings)): BudgetState =>
   evaluateBudget(budgetSpend(db, ids, now), settings, now);
 
-/** What the host receives: the evaluated state, with `limitTodayUsd` 0 ("no limit") when the budget is off. */
+/** What the host receives: the evaluated state, with `limitTodayUsd` 0 ("no limit") when no daily limit pauses. */
 export const hostBudgetState = (state: BudgetState, settings: SmartSettings): BudgetState =>
-  settings.budget.enabled ? state : { ...state, limitTodayUsd: 0 };
+  settings.budget.enabled && !settings.budget.dailyOff ? state : { ...state, limitTodayUsd: 0, guideUsd: state.limitTodayUsd || settings.budget.dailyUsd + settings.budgetOverride.extraUsd };
+
+/**
+ * Tells the host about limits that were just saved, so it neither pauses nor refuses by the old ones until the next sync.
+ * The save stands either way: false when the host is down or refused (the next sync pushes it again).
+ */
+export async function pushSaved(call: BudgetTickDeps["call"], state: BudgetState, settings: SmartSettings): Promise<boolean> {
+  try {
+    await call({ verb: "budget.state", args: { state: hostBudgetState(state, settings) } });
+    return true;
+  } catch (err) {
+    if (!(err instanceof HostDownError)) console.warn(`budget: saved, but the host did not take it yet: ${(err as Error).message}`);
+    return false;
+  }
+}
 
 /**
  * Sync-loop step (after sync): computes spend, evaluates the budget and pushes it to the host (`budget.state`). Skipped
  * read-only. A down host is skipped silently (it keeps its last state); anything else comes back as one sync warning.
- * With the budget off, `limitTodayUsd` is sent as 0, which the host reads as "no limit".
+ * `now` is taken before the config is read (a save stamps after its write), so a tick that read the old limits is always
+ * older than the save and the host ignores it. With the budget off, `limitTodayUsd` is sent as 0, which the host reads as "no limit".
  */
 export async function budgetTick(db: Database, readOnly: boolean, now = new Date(), deps: Partial<BudgetTickDeps> = {}): Promise<string | null> {
   if (readOnly) return null;

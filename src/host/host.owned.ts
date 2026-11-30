@@ -2,7 +2,7 @@ import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:
 import { join } from "node:path";
 import { ensureHostDir, hostDir } from "./host.paths.ts";
 
-// Double-writer guard data (PLAN/10 §6.3). Light on purpose: the PreToolUse hook imports this on its fast path.
+// Which sessions the host owns. Light on purpose: the hooks import this on their fast path.
 
 /** sessionId -> pid of the host that owns it. */
 export type OwnedMap = Record<string, number>;
@@ -49,21 +49,3 @@ export function writeOwned(map: OwnedMap, path = ownedPath()): void {
   }
 }
 
-/** True when the host owns `sessionId` and this process is not that host child (a terminal `claude --resume`). */
-export function isHostOwnedElsewhere(sessionId: string, env: Record<string, string | undefined> = process.env, path = ownedPath()): boolean {
-  if (!sessionId) return false;
-  return Object.hasOwn(readOwned(path), sessionId) && env[HOST_SESSION_ENV] !== sessionId;
-}
-
-/** `isHostOwnedElsewhere` that never throws: an unreadable owned.json comes back as `error` so the caller picks fail-open or fail-closed. */
-export function isHostOwnedElsewhereSafe(
-  sessionId: string,
-  env: Record<string, string | undefined> = process.env,
-  path = ownedPath(),
-): { owned: boolean; error?: string } {
-  try {
-    return { owned: isHostOwnedElsewhere(sessionId, env, path) };
-  } catch (err) {
-    return { owned: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}

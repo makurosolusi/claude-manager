@@ -6,7 +6,7 @@ import { StopAllDialog } from "../src/web/components/manager.session.worker.list
 import { LiveWorkers } from "../src/web/components/manager.session.worker.list.tsx";
 import { callThenRefresh, createWorkerSync, fetchWorkers, refreshWorkers } from "../src/web/components/manager.session.worker.sync.ts";
 import { WorkerRow, isBad, resultText, stopAllText } from "../src/web/components/manager.session.worker.row.tsx";
-import { WorkersRail } from "../src/web/components/manager.session.workers.tsx";
+import { TeamPanel } from "../src/web/components/manager.team.tsx";
 import { emptyView, setWorkerViews, touchesWorkers, withWorkerViews } from "../src/web/components/manager.session.model.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
@@ -84,7 +84,9 @@ describe("worker rows", () => {
 
 describe("workers panel", () => {
   const rail = (workerViews: WorkerView[] | null, workers = [] as never[]) =>
-    renderToStaticMarkup(createElement(WorkersRail, { workers, workerViews, tools: {}, brain: { managerId: "m1", readOnly: false, refresh: 0, checkpointBusy: false, onCheckpoint: noop }, manager: { id: "m1", agent: "manager" } }));
+    renderToStaticMarkup(createElement(TeamPanel, { workers, workerViews, tools: {}, readOnly: false, manager: {
+      id: "m1", cwd: "/a/b", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null, createdAt: "2026-11-28T10:00:00Z", lastEventAt: null, pid: 1, exit: null, restarts: [],
+    } }));
 
   test("status workers render with Stop all in the header", () => {
     const html = rail([w(), w({ taskId: "t2", status: "completed" })]);

@@ -2,7 +2,8 @@ import { dirname } from "node:path";
 import { rm } from "node:fs/promises";
 import { CliError } from "../cli.error.ts";
 import { configPath, loadConfig, saveConfig } from "../config/config.store.ts";
-import { clearSleep } from "../policy/policy.service.ts";
+import { planRemoveSkill } from "../guide/guide.skill.ts";
+import { clearSleep, migratePolicy } from "../policy/policy.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { loadManifest, saveManifest } from "./install.manifest.ts";
 import { getKey, pruneEmptySections, revertKey } from "./settings.merge.ts";
@@ -17,7 +18,10 @@ import { type FileOp, parseSettings, readText, type Target } from "./install.tar
  */
 async function endSleep(): Promise<void> {
   try {
-    const config = await loadConfig();
+    // A 2.x policy is migrated first: `clearSleep` refuses its old fields. The migration ends the sleep too.
+    const stored = await loadConfig();
+    const { config } = stored.policy?.sleep ? migratePolicy(stored, new Date()) : { config: stored };
+    if (config !== stored) await saveConfig(config);
     if (config.policy?.sleep) await saveConfig(clearSleep(config, "off", new Date()));
   } catch (err) {
     throw new Error(`uninstall: end sleep mode in ${configPath()}: ${(err as Error).message}`, { cause: err });
@@ -63,6 +67,12 @@ export async function uninstall(target: Target, opts: { dryRun?: boolean } = {})
       if (rec.backup) await Bun.write(path, Bun.file(rec.backup));
       else await rm(path, { force: true });
     });
+  }
+
+  const skill = record.skill && (await planRemoveSkill(record.skill));
+  if (skill) {
+    ops.push(skill.op);
+    if (skill.write) writes.push(skill.write);
   }
 
   if (raw !== undefined) {
