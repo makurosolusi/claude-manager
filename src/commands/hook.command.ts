@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import { contextNudge } from "../policy/context.nudge.ts";
+import { noteContext } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { noteTaskStop } from "../policy/heartbeat.stop.ts";
 import { drainResult } from "../policy/policy.drain.ts";
@@ -12,13 +12,9 @@ import { readStdin } from "./hook.stdin.ts";
 export { appendAudit, HOOK_AUDIT_MAX_BYTES, safe, type AuditLine } from "./hook.audit.ts";
 export { HOOK_STDIN_MAX_BYTES, readStdin, StdinTooLargeError } from "./hook.stdin.ts";
 
-/** Exact PreToolUse output (code.claude.com/docs/en/hooks); empty string = no decision and no context. */
-function render(r: PolicyResult | null, context: string): string {
-  const decided = !!r && r.decision !== "default";
-  if (!decided && !context) return "";
-  const decision = decided ? { permissionDecision: r.decision, permissionDecisionReason: r.reason } : {};
-  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", ...decision, ...(context ? { additionalContext: context } : {}) } });
-}
+/** Exact PreToolUse output (code.claude.com/docs/en/hooks); empty string = no decision. */
+const render = (r: PolicyResult | null): string =>
+  !r || r.decision === "default" ? "" : JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: r.decision, permissionDecisionReason: r.reason } });
 
 /** A worker's `tool` beat, written before the decision so denied calls count as activity. */
 function beat(input: HookInput): void {
@@ -35,8 +31,8 @@ function record(input: HookInput, r: PolicyResult): void {
 
 /**
  * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0, and any failure is silence:
- * Claude Code's own permission flow decides. With protection off no decision is printed (a cell the owner set and an
- * owner's worker stop aside), only the main session's context nudge; with it on a failure is also one stderr line.
+ * Claude Code's own permission flow decides. With protection off nothing is printed at all (a cell the owner set and an
+ * owner's worker stop aside); with it on a failure is also one stderr line.
  */
 export async function runPreToolUse(): Promise<number> {
   const snap = loadSnapshot();
@@ -56,8 +52,8 @@ export async function runPreToolUse(): Promise<number> {
   attempt("heartbeat", () => beat(input));
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
   const result = attempt("drain check", () => drainResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
-  const context = result?.decision === "deny" ? "" : (attempt("context nudge", () => contextNudge(input, process.env)) ?? "");
-  process.stdout.write(render(result, context));
+  if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
+  process.stdout.write(render(result));
   if (result) attempt("audit", () => record(input, result));
   return 0;
 }

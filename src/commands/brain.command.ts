@@ -46,7 +46,7 @@ const sectionOf = (raw: string | undefined) => {
 
 const line = (n: MemoryItem) => {
   const when = (n.lastUsedAt ?? n.createdAt).slice(0, 10);
-  return `${n.id.padEnd(5)} ${n.pinned ? "*" : " "} ${n.scope === "global" ? "global " : "project"}  ${when}  ${n.uses}x  ${n.source.by}  ${n.text}`;
+  return `${n.id.padEnd(5)} ${n.pinned ? "*" : " "} ${n.scope === "global" ? "global " : "project"}  ${when}  ${n.uses}x  ${n.source.by}  ${n.text}${n.archived ? " (archived)" : ""}`;
 };
 
 function print(notes: MemoryItem[], json: boolean, empty: string): number {
@@ -69,7 +69,7 @@ async function run(args: string[]): Promise<number> {
       return print(await searchNotes(pos.join(" "), { scope, key }), v.json, "No notes match.");
     case "add": {
       const r = await addNote({ scope: scope ?? "project", text: pos.join(" "), actor, key, section: sectionOf(v.section), pinned: v.pin });
-      console.log(r.merged ? `already noted as ${r.item.id}: ${r.item.text}` : `added ${r.item.id}`);
+      console.log(r.merged ? `already noted as ${r.item.id}: ${r.item.text}` : `added ${r.item.id}. ${r.saved}`);
       return 0;
     }
     case "edit":

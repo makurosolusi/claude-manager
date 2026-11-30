@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Your main session is the manager, with nothing to set up. `install` prints at most six lines and asks nothing.
 - A manager may change everything in the app, including the settings that open the dashboard to others or run a program. Each change is recorded under What happened. Only secret values, pairing a phone and your approval cards stay yours.
 - A permission prompt Claude Code shows for a worker reaches you instead of being denied to its manager. A host session you also open in a terminal is no longer blocked, only recorded.
-- The notes at 60, 75 and 90% of the context window also reach the main session with protection off.
+- The notes at 60, 75 and 90% of the context window and the "context full" warning are gone: Claude Code compacts by itself, and a session with workers gets its goal, tasks, decisions and running workers back right after, with protection off too.
+- A brain never refuses a note for size or number: long notes are split, repeats merge, and the oldest unpinned notes move to an archive that `brain search` reads. Nobody else's write moves your notes.
 - `GET /api/policy` returns only `protect`, `config`, `rows`, `can_apply`, `sleep`, `orders` and `etag`. `PUT /api/policy` takes `protect`, `overrides` and `testCommands`, without a preview or `confirm`.
 - **Upgrade: run `claude-manager update` (or `install`) once.**
 

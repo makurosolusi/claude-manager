@@ -159,15 +159,12 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     expect(lines.every((l) => l.decision === "notice")).toBe(true);
   });
 
-  test("off: a full context is told to the main session once, never to a worker, and decides nothing", async () => {
+  test("off: a filling context is told to nobody", async () => {
     const transcript = join(root, "t.jsonl");
     const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 130_000 };
     writeFileSync(transcript, `${"x".repeat(300 * 1024)}\n${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-4-5", usage } })}\n`);
     const input = (agent: string) => JSON.stringify({ ...inputOf(agent, "default", sh("ls")), session_id: "s-nudge", transcript_path: transcript });
-    expect((await ask(input("coder"))).raw).toBe("");
-    const first = await ask(input("main"));
-    expect([first.out, first.raw]).toEqual(["", expect.stringContaining("Context is at ~65%")]);
-    expect((await ask(input("main"))).raw).toBe("");
+    for (const who of ["coder", "main"]) expect((await ask(input(who))).raw).toBe("");
   });
 
   test("an owner's cell is honoured while off", async () => {

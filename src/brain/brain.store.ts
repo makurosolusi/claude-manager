@@ -102,7 +102,7 @@ export function readBrain(key: string): BrainView {
 export function writeBrain(key: string, brain: Brain, expectedEtag: string): BrainView {
   const current = readBrainText(key);
   if (current.etag !== expectedEtag) throw new CliError(`brain ${key} changed since it was read; reload and try again`, BRAIN_STALE_CODE, "conflict");
-  const problems = brainProblems(brain);
+  const problems = brainProblems(brain, current.brain);
   if (problems.length) throw new CliError(`brain ${key} is over its limits: ${problems.slice(0, 5).join("; ")}`);
   const maxId = Math.max(0, ...BRAIN_SECTIONS.flatMap((s) => brain.sections[s].map((i) => Number(i.id.slice(1)))));
   writeAtomic(key, brainFile(key), renderBrain({ seq: Math.max(brain.seq || 0, maxId), sections: brain.sections }));
@@ -154,7 +154,7 @@ export function undo(key: string, ts: string, now = new Date()): BrainView {
   const res = applyOps(current, line.inverse, { source: "owner", now: at });
   if (!res.applied.length) throw new CliError(`brain history entry ${ts} can't be undone: ${res.rejected[0]?.reason ?? "no change"}`, 1, "conflict");
   const view = writeBrain(key, res.brain, current.etag);
-  appendHistory(key, { ts: at, source: "restore", undoes: ts, ops: res.applied, inverse: res.inverse });
+  appendHistory(key, { ts: at, source: "restore", undoes: ts, ops: res.applied, inverse: res.inverse, ...(res.rolled.length ? { rolled: res.rolled } : {}) });
   return view;
 }
 

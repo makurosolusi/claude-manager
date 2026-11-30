@@ -1,9 +1,10 @@
 import { CliError } from "../cli.error.ts";
-import { applyOps } from "./brain.ops.ts";
-import { addTo, cleanText, findIn, mutateGlobal, readGlobal, readUsage, touchNotes, withMemoryLock } from "./brain.global.store.ts";
-import { nearDuplicate, normalizeText } from "./brain.score.ts";
-import { appendHistory, readBrain, writeBrain } from "./brain.store.ts";
-import { BRAIN_SECTIONS, type BrainItem, type BrainItemSrc, type BrainOp, type BrainSectionId, type BrainView } from "./brain.types.ts";
+import { savedLine } from "./brain.fit.ts";
+import { addTo, archiveGlobal, findIn, mutateGlobal, piecesOf, readGlobal, readUsage, touchNotes, undoAdd, withMemoryLock } from "./brain.global.store.ts";
+import { applyOps, archivedIn } from "./brain.ops.ts";
+import { normalizeText } from "./brain.score.ts";
+import { appendHistory, readBrain, readHistory, writeBrain } from "./brain.store.ts";
+import { BRAIN_SECTIONS, type ApplyOpsResult, type BrainItem, type BrainItemSrc, type BrainOp, type BrainSectionId, type BrainView } from "./brain.types.ts";
 import type { MemoryItem, MemoryScope, MemorySource, UsageMap } from "./brain.memory.types.ts";
 
 // Note CRUD over both layers for the CLI, the MCP tools and the dashboard. Global notes: `_global.json`. Project notes
@@ -39,14 +40,22 @@ export function listNotes(o: { scope?: MemoryScope; key?: string }): MemoryItem[
   return out;
 }
 
-/** Notes holding every word of `query` (case and punctuation ignored); each hit gets one use. */
+/** Notes that rolled out of either layer. */
+function archivedNotes({ scope, key }: { scope?: MemoryScope; key?: string }): MemoryItem[] {
+  const out = scope === "project" ? [] : [...(readGlobal().brain.archived ?? [])];
+  if (scope !== "global" && key) out.push(...archivedIn(readHistory(key, Infinity), readBrain(key)).map((i) => toNote(key, i.section, i, {})));
+  return out.map((i) => ({ ...i, archived: true }));
+}
+
+/** Notes holding every word of `query` (case and punctuation ignored), the archive last; each live hit gets one use. */
 export async function searchNotes(query: string, o: { scope?: MemoryScope; key?: string }, now = new Date()): Promise<MemoryItem[]> {
   const words = normalizeText(query).split(" ").filter(Boolean);
   if (!words.length) throw new CliError("search needs at least one word");
-  const hits = listNotes(o).filter((n) => words.every((w) => normalizeText(n.text).includes(w)));
-  const g = hits.filter((n) => n.scope === "global").map((n) => n.id);
-  const p = hits.filter((n) => n.scope === "project").map((n) => n.id);
-  if (hits.length) await touchNotes(g, o.key && p.length ? { key: o.key, ids: p } : null, now.toISOString());
+  const hits = [...listNotes(o), ...archivedNotes(o)].filter((n) => words.every((w) => normalizeText(n.text).includes(w)));
+  const live = hits.filter((n) => !n.archived);
+  const g = live.filter((n) => n.scope === "global").map((n) => n.id);
+  const p = live.filter((n) => n.scope === "project").map((n) => n.id);
+  if (live.length) await touchNotes(g, o.key && p.length ? { key: o.key, ids: p } : null, now.toISOString());
   return hits;
 }
 
@@ -57,17 +66,16 @@ const needKey = (key: string | undefined) => {
 };
 
 /** Applies ops to project `key` as `actor` and records one history line; any rejection is a 400 (409 for pin rules). */
-function writeProject(key: string, ops: BrainOp[], actor: Actor, now: string): BrainView {
+function writeProject(key: string, ops: BrainOp[], actor: Actor, now: string): ApplyOpsResult & { view: BrainView } {
   const cur = readBrain(key);
   const { source, session } = sourceOf(actor);
   const res = applyOps(cur, ops, { source, ...(session ? { session } : {}), now });
   if (res.rejected.length) throw new CliError(`project brain ${key}: ${res.rejected.map((r) => r.reason).join("; ")}`);
   const view = writeBrain(key, res.brain, cur.etag);
-  appendHistory(key, { ts: now, source: actor === "owner" ? "owner" : "brain-update", ...(session ? { session } : {}), ops: res.applied, inverse: res.inverse });
-  return view;
+  appendHistory(key, { ts: now, source: actor === "owner" ? "owner" : "brain-update", ...(session ? { session } : {}), ops: res.applied, inverse: res.inverse, ...(res.rolled.length ? { rolled: res.rolled } : {}) });
+  return { ...res, view };
 }
 
-const newestIn = (v: BrainView, section: BrainSectionId) => v.sections[section].at(-1)!;
 const findProject = (key: string, id: string) => {
   const v = readBrain(key);
   for (const s of BRAIN_SECTIONS) {
@@ -93,43 +101,70 @@ const ownerOnly = (what: string) => new CliError(`only the owner can ${what}`);
 /** A manager may change only global notes it wrote itself; the owner may change any. */
 const mayChange = (n: MemoryItem, actor: Actor) => actor === "owner" || n.source.by === actor;
 
-/** Adds a note, or returns the near-duplicate already in that layer (`merged: true`). */
-export async function addNote(inp: AddInput): Promise<{ item: MemoryItem; merged: boolean }> {
+/** A stored note and the one-line result to show; `merged` = it repeats `item`, which was already there. */
+export interface AddResult {
+  item: MemoryItem;
+  merged: boolean;
+  saved: string;
+}
+
+const result = (item: MemoryItem, merged: boolean, rolled: { id: string }[], fresh: (id: string) => boolean): AddResult =>
+  ({ item, merged, saved: savedLine(rolled.filter((r) => !fresh(r.id)).length, rolled.some((r) => r.id === item.id)) });
+
+/** `addNote` plus the way back. */
+async function place(inp: AddInput): Promise<AddResult & { undo: () => Promise<unknown> }> {
   const now = (inp.now ?? new Date()).toISOString();
   if (inp.scope === "global") {
     if (inp.pinned && inp.actor !== "owner") throw ownerOnly("pin a global note");
-    return (await mutateGlobal((b) => addTo(b, inp.text, { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) }, now, inp.pinned), inp.etag)).result;
+    const p = (await mutateGlobal((b) => addTo(b, inp.text, { by: inp.actor, ...(inp.key ? { project: inp.key } : {}) }, now, inp.pinned), inp.etag)).result;
+    return { ...result(p.item, p.merged, p.rolled, (id) => p.made.includes(id)), undo: () => mutateGlobal((b) => undoAdd(b, p)) };
   }
   const key = needKey(inp.key);
-  const text = cleanText(inp.text);
   return withMemoryLock(() => {
     const view = readBrain(key);
-    const notes = projectNotes(view, readUsage(key));
-    const dup = notes.find((n) => nearDuplicate(n.text, text));
-    if (dup) return { item: dup, merged: true };
+    const pieces = piecesOf(inp.text, projectNotes(view, readUsage(key)));
+    const text = pieces.filter((p) => !p.dup).map((p) => p.text).join(" ");
+    const same = { ...result(pieces[0]!.dup ?? ({} as MemoryItem), true, [], () => false), undo: async () => undefined };
+    if (!text) return same;
     const section = inp.section ?? DEFAULT_SECTION;
-    const ops: BrainOp[] = [{ op: "add", section, text }];
-    if (inp.pinned) ops.push({ op: "pin", id: `b${view.seq + 1}`, pinned: true }); // the id the add takes
-    const after = writeProject(key, ops, inp.actor, now);
-    return { item: toNote(key, section, newestIn(after, section), {}), merged: false };
+    const res = writeProject(key, [{ op: "add", section, text, ...(inp.pinned ? { pinned: true } : {}) }], inp.actor, now);
+    const fresh = (id: string) => Number(id.slice(1)) > view.seq;
+    const item = [...res.rolled, ...res.view.sections[section]].filter((i) => fresh(i.id)).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))[0]!;
+    return { ...result(toNote(key, section, item, {}), false, res.rolled, fresh), undo: () => withMemoryLock(() => writeProject(key, res.inverse, "owner", new Date().toISOString())) };
   });
 }
 
-/** Changes the text of a note. */
+/** Adds a note, or returns the near-duplicate already in that layer (`merged: true`). Nothing is refused for size. */
+export async function addNote(inp: AddInput): Promise<AddResult> {
+  const { undo: _, ...res } = await place(inp);
+  return res;
+}
+
+/** Changes the text of a note; a text another note already has archives this one and returns that one. */
 export async function editNote(scope: MemoryScope, id: string, text: string, actor: Actor, key?: string, now = new Date(), etag?: string): Promise<MemoryItem> {
   if (scope === "global") {
     return (await mutateGlobal((b) => {
       const n = b.items[findIn(b.items, id)]!;
       if (!mayChange(n, actor)) throw ownerOnly(`change a note written by ${n.source.by}`);
+      const pieces = piecesOf(text, b.items.filter((i) => i.id !== id));
+      if (pieces.length === 1 && pieces[0]!.dup && !n.pinned) {
+        archiveGlobal(b, [id]);
+        return pieces[0]!.dup;
+      }
       // The editor becomes the author, so the owner sees who wrote the text that is injected now.
-      return Object.assign(n, { text: cleanText(text), source: { ...n.source, by: actor, editedAt: now.toISOString() } });
+      Object.assign(n, { text: pieces[0]!.text, source: { ...n.source, by: actor, editedAt: now.toISOString() } });
+      const more = pieces.slice(1).map((p) => p.text).join(" ");
+      if (more) addTo(b, more, n.source, now.toISOString());
+      return n;
     }, etag)).result;
   }
   const k = needKey(key);
   return withMemoryLock(() => {
-    const { section } = findProject(k, id);
-    writeProject(k, [{ op: "update", id, text }], actor, now.toISOString());
-    return toNote(k, section, findProject(k, id).item, readUsage(k));
+    const { section, item } = findProject(k, id);
+    const { view, rolled } = writeProject(k, [{ op: "update", id, text }], actor, now.toISOString());
+    const live = view.sections[section];
+    const dup = () => piecesOf(text, live)[0]!.dup;
+    return toNote(k, section, live.find((i) => i.id === id) ?? dup() ?? rolled.find((i) => i.id === id) ?? item, readUsage(k));
   });
 }
 
@@ -167,8 +202,8 @@ export async function pinNote(scope: MemoryScope, id: string, pinned: boolean, a
 }
 
 /**
- * Moves a note to the other layer: add to the target first, then remove from the source, so a full or refusing target
- * leaves the note where it was. A refused removal undoes the add. `etag` guards the global side.
+ * Moves a note to the other layer: add to the target first, then remove from the source. A refused removal undoes the
+ * add, what it rolled included. `etag` guards the global side.
  */
 export async function moveNote(from: MemoryScope, id: string, actor: Actor, key: string | undefined, section?: BrainSectionId, etag?: string): Promise<MemoryItem> {
   const k = needKey(key);
@@ -176,11 +211,11 @@ export async function moveNote(from: MemoryScope, id: string, actor: Actor, key:
   const note = from === "global" ? gl[findIn(gl, id)]! : findProject(k, id).item;
   const to: MemoryScope = from === "global" ? "project" : "global";
   const pinned = to === "global" && actor === "owner" && !!note.pinned;
-  const added = await addNote({ scope: to, text: note.text, actor, key: k, pinned, ...(section ? { section } : {}), ...(to === "global" && etag ? { etag } : {}) });
+  const added = await place({ scope: to, text: note.text, actor, key: k, pinned, ...(section ? { section } : {}), ...(to === "global" && etag ? { etag } : {}) });
   try {
     await removeNote(from, id, actor, k, undefined, from === "global" ? etag : undefined);
   } catch (err) {
-    if (!added.merged) await removeNote(to, added.item.id, "owner", k);
+    if (!added.merged) await added.undo();
     throw err;
   }
   return added.item;
@@ -190,6 +225,6 @@ export async function moveNote(from: MemoryScope, id: string, actor: Actor, key:
 export async function decideCandidate(id: string, promote: boolean, now = new Date(), etag?: string): Promise<MemoryItem | null> {
   return (await mutateGlobal((b) => {
     const [c] = b.candidates.splice(findIn(b.candidates, id), 1);
-    return promote ? addTo(b, c!.text, c!.source, now.toISOString()).item : null;
+    return promote ? addTo(b, c!.text, c!.source, now.toISOString(), false, true).item : null; // the owner's own write
   }, etag)).result;
 }

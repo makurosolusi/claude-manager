@@ -100,5 +100,5 @@ export function budgetUse(view: BrainView, now = Date.now()): BudgetUse {
 export function budgetWarning(view: BrainView, now = Date.now()): string | null {
   const u = budgetUse(view, now);
   const over = u.global.archived + u.project.archived;
-  return over ? `Brain for ${view.cwd ?? view.key}: ${over} notes don't fit the start-of-session budget (Global ${u.global.used}/${u.global.max} · Project ${u.project.used}/${u.project.max}). Pin what matters, remove what is stale.` : null;
+  return over ? `Brain for ${view.cwd ?? view.key}: ${over} notes don't fit the start-of-session budget (Global ${u.global.used}/${u.global.max} · Project ${u.project.used}/${u.project.max}). The rest stay searchable.` : null;
 }

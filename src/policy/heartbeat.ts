@@ -108,7 +108,7 @@ const listDir = (dir: string): string[] => {
     throw new Error(`list heartbeats ${dir}: ${(err as Error).message}`, { cause: err });
   }
 };
-/** Beat files only: `_context.json` is the context nudge's own. */
+/** Beat files only: `_context.json` is the context marker. */
 const beatFiles = (dir: string) => listDir(dir).filter((f) => f.endsWith(".json") && !f.startsWith("_"));
 
 /** Every worker's last beat in one session, by agent id; torn or vanished files are skipped. */
@@ -140,7 +140,7 @@ export function workerHealth(b: Beat, now: number): { state: WorkerState; idleMs
   return { state: "working", idleMs };
 }
 
-/** Beat and marker files (`_context.json` too): a manager that only runs the context nudge is still alive. */
+/** Beat and marker files (`_context.json` too): a manager that only writes its context marker is still alive. */
 const jsonFiles = (dir: string) => listDir(dir).filter((f) => f.endsWith(".json"));
 
 /**

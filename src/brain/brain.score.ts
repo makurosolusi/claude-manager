@@ -32,9 +32,14 @@ export const isStale = (i: MemoryItem, now: number) => !i.pinned && days(i.lastU
 export const normalizeText = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const words = (t: string) => new Set(normalizeText(t).split(" ").filter(Boolean));
 
-/** Same text after normalizing, or word sets overlapping at least DUP_OVERLAP. */
+/** Words that change what a note says: two texts that differ in one are two notes. */
+const HARD_WORD = /\d|^(?:no|not|never|don|without|jangan|tidak|bukan)$/;
+const hardWords = (t: string) => normalizeText(t).split(" ").filter((w) => HARD_WORD.test(w)).join(" ");
+
+/** Same text after normalizing, or word sets overlapping at least DUP_OVERLAP with the same numbers and negations. */
 export function nearDuplicate(a: string, b: string): boolean {
   if (normalizeText(a) === normalizeText(b)) return true;
+  if (hardWords(a) !== hardWords(b)) return false;
   const wa = words(a);
   const wb = words(b);
   if (!wa.size || !wb.size) return false;

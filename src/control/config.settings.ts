@@ -16,7 +16,7 @@ export interface Setting {
   default: unknown;
   summary: string;
   /** When a running process sees it. */
-  applies: "now" | "host restart" | "dashboard restart" | "new sessions";
+  applies: "now" | "host restart" | "dashboard restart" | "next start";
   get: (c: Config) => unknown;
   /** The operation the page uses, with this value's inputs; absent = a plain key of config.json. */
   op?: (value: unknown) => { id: string; values: Record<string, unknown> };
@@ -46,7 +46,7 @@ const smart = (c: Config) => smartSettings(c).settings;
 const D = smartDefaults();
 const budget = (input: string) => (value: unknown) => ({ id: "budget.set", values: { [input]: value } });
 const tier = (t: Tier): Setting => ({
-  key: `tiers.${t}`, type: "text", default: DEFAULT_TIER_MODELS[t], summary: `Model ID behind the ${t} tier`, applies: "new sessions",
+  key: `tiers.${t}`, type: "text", default: DEFAULT_TIER_MODELS[t], summary: `Model ID behind the ${t} tier`, applies: "next start",
   get: (c) => c.tiers[t], op: (value) => ({ id: "tiers.set", values: { tier: t, model: value } }),
 });
 

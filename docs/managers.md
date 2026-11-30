@@ -107,7 +107,7 @@ Each project has a small memory at `~/.claude-manager/brain/<key>/brain.md`, so 
 - A cheap haiku pass (at most $0.05 per run) updates it after a turn that changed something (rate-limited), at 80% context, on compaction, at exit and at session end. A manager's own `BRAIN-UPDATE` block applies without a model call.
 - Pinned items cannot be changed by models, and models can only add decisions. Every change goes into history with Undo, and secret-looking text is rejected.
 - Global notes apply to every project and are managed from the Brain page (Global tab) or `claude-manager brain` ([cli.md](cli.md#brain-notes)). Start-of-session context has a budget (Global 1000, Project 1600 characters); pinned notes always load, the rest sit in the archive and are found with `brain search`.
-- Plain Claude sessions are not managers: they get no manager identity and no brain at start.
+- Plain Claude sessions are not managers: they get no manager identity and no brain at start (with workers running, they get the resume block below after a compaction).
 - `brainMirrorToAutoMemory` optionally mirrors the brain into Claude Code's auto memory. It honours `storePromptText: false`.
 - The dashboard has a Brain page, a Brain tab in the session rail, **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
 - `claude-manager install` also installs the SessionStart, PreCompact, Stop and SessionEnd hooks. `uninstall` restores settings byte for byte when they are unchanged since install.
@@ -143,9 +143,9 @@ Hooks write a heartbeat for every worker (last activity time, last tool). A work
 
 Known limit: Claude Code's `asyncRewake` did not wake an idle main session in our test (Claude Code 2.1.332), so an idle interactive manager is not woken automatically. It relies on the CronCreate rule, `workers status` and the dashboard.
 
-## Context nudge
+## Context and compaction
 
-At 60%, 75% and 90% context, the manager is told once per band to delegate more, write memory out and consider a fresh session. `mcp__cm__status` reports the current percentage.
+Claude Code compacts a long session by itself; nobody has to do anything. Right after, a session with workers (and every manager) gets its goal, open tasks, decisions, running workers and their directories back. `mcp__cm__status` reports the current context percentage.
 
 ## Self-work meter
 

@@ -96,7 +96,7 @@ export const TOPICS: Record<string, Topic> = {
     aliases: ["log", "decision", "keputusan"],
   },
   brain: {
-    summary: "Notes that survive compaction and new sessions",
+    summary: "Notes that outlive compaction and this session",
     text: ["Save decisions, conventions and the plan here, never secrets. A global note applies to every project."],
     commands: ["brain list", "brain search", "brain add", "brain edit", "brain rm"],
     aliases: ["notes", "memory", "catatan", "ingatan"],

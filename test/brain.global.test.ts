@@ -135,8 +135,8 @@ describe("brain CLI", () => {
     const dir = mkdtempSync(join(tmpdir(), "cm-brain-cli-"));
     process.env.CLAUDE_MANAGER_HOST_SESSION = MANAGER;
     try {
-      expect(await capture(["add", "--global", "Reply", "in", "short", "lines"])).toBe("added g1");
-      expect(await capture(["add", "--project", dir, "Docs live in docs/"])).toBe("added b1");
+      expect(await capture(["add", "--global", "Reply", "in", "short", "lines"])).toBe("added g1. Saved");
+      expect(await capture(["add", "--project", dir, "Docs live in docs/"])).toBe("added b1. Saved");
       const all = await capture(["list", "--project", dir]);
       expect(all).toContain(`g1      global   `);
       expect(all).toContain(`manager:${MANAGER}  Reply in short lines`);

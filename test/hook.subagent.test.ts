@@ -76,7 +76,7 @@ describe("hook subagent-beat / subagent-stop / pre-tool-use beats (CLI)", () => 
     expect(r.stderr).toContain("heartbeat skipped");
   });
 
-  test("main session: the context nudge rides on the output, and is skipped on deny", async () => {
+  test("main session: the context percentage is recorded and nothing is said about it", async () => {
     e = hookEnv(true, { matrix: { main: { secrets: "deny" } } });
     const t = join(e.root, "t.jsonl");
     const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 130_000 };
@@ -86,9 +86,7 @@ describe("hook subagent-beat / subagent-stop / pre-tool-use beats (CLI)", () => 
     const denied = JSON.parse((await runHookProc(CLI, e.env, main({ file_path: join(e.project, ".env") }))).stdout).hookSpecificOutput;
     expect(denied.permissionDecision).toBe("deny");
     expect(denied.additionalContext).toBeUndefined();
-    const out = JSON.parse((await runHookProc(CLI, e.env, main({ file_path: join(e.project, "a.ts") }, "Edit"))).stdout).hookSpecificOutput;
-    expect(out).toEqual({ hookEventName: "PreToolUse", additionalContext: expect.stringMatching(/^Context is at ~65% \(130k of 200k\)\./) });
-    expect(JSON.parse(readFileSync(join(e.app, "heartbeat", "s1", "_context.json"), "utf8")).band).toBe(60);
-    expect((await runHookProc(CLI, e.env, main({ file_path: join(e.project, "a.ts") }, "Edit"))).stdout).toBe(""); // once per band
+    expect((await runHookProc(CLI, e.env, main({ file_path: join(e.project, "a.ts") }, "Edit"))).stdout).toBe("");
+    expect(JSON.parse(readFileSync(join(e.app, "heartbeat", "s1", "_context.json"), "utf8")).pct).toBe(65);
   });
 });
