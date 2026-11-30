@@ -92,7 +92,7 @@ claude-manager grant list
 claude-manager grant revoke <id>
 ```
 
-`decisions` is the append-only log of manager decisions on worker permission needs. `grant` is `grant_worker` for an interactive manager session: it lifts this session's workers on `<row>` inside the delegation scope and records the grant. With protection on, a worker that runs it asks you. See [policy.md](policy.md).
+`decisions` is the append-only log of manager decisions on worker permission needs. `grant` is `grant_worker` for an interactive manager session: it lifts this session's workers on `<row>` inside the delegation scope and records the grant; it counts only while protection is `manager`. With protection on, a worker that runs it asks you. See [policy.md](policy.md).
 
 ## Service
 

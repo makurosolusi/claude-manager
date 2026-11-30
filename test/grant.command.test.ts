@@ -38,6 +38,14 @@ const refused = async (args: string[]) => {
 };
 
 describe("claude-manager grant", () => {
+  test("in ask mode it says the owner answers; in manager mode it doesn't", async () => {
+    await grantCommand.run(GRANT);
+    expect(String(log.mock.calls.at(-1)![0])).not.toContain("no effect");
+    await saveConfig({ ...baseConfig(), policy: policyConfig("ask") });
+    await grantCommand.run(GRANT);
+    expect(String(log.mock.calls.at(-1)![0])).toContain("no effect while protection is ask: the owner answers");
+  });
+
   test("writes a session overlay that lifts this session's worker, and records the decision", async () => {
     expect(workerLs().decision).not.toBe("allow");
     expect(await grantCommand.run(GRANT)).toBe(0);

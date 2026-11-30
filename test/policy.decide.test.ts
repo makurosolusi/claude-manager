@@ -62,6 +62,7 @@ describe("lifts", () => {
     expect(worker(snapshotFor("manager", {}, scope), "git push", "s-2")).toBe("deny");
     expect(worker(snapshotFor("manager", {}, scope), "rm -rf x")).toBe("ask"); // delete isn't delegated
     expect(worker(snapshotFor("manager"))).toBe("ask");
+    for (const protect of ["off", "ask"] as const) expect([protect, worker(snapshotFor(protect, { coder: { push: "ask" } }, scope))]).toEqual([protect, "ask"]); // there the owner answers
   });
 
   test("an owner order lifts push for the session and its workers", () => {

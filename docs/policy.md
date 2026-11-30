@@ -2,7 +2,7 @@
 
 By default claude-manager never denies, asks or prompts, for any agent, in any permission mode. Your Claude Code mode decides. It only records three things so you can see them later: push/release, recursive folder delete, and reading or writing a secret file. A manager's changes to the app are recorded too, and so is a host session that was also opened in a terminal. The record holds the agent, the session and the time; never the command or a path. Read it under "What happened" on the Protection page (`claude-manager open protection`) or with `claude-manager policy audit`.
 
-A manager is your deputy: it may read and change anything in the app, settings included. Only these stay yours: secret values, pairing a phone, and answering your approval cards. A worker you stopped stays stopped, in every mode. A main session hears once when its context passes 60, 75 and 90%; that is information, not a block.
+A manager is your deputy: it may read and change anything in the app, settings included. Only these stay yours: secret values, pairing a phone, answering your approval cards, switching skip permissions on, a new `allow`, weakening a cell you set, and uninstalling while cells are set or protection is on. A worker you stopped stays stopped, in every mode. A main session hears once when its context passes 60, 75 and 90%; that is information, not a block.
 
 If you want to be asked first, turn it on:
 
@@ -19,9 +19,11 @@ claude-manager protect off        # the default
 | `ask` | ask you: every agent, session, mode (bypass included) and project | untouched |
 | `manager` | a worker is denied with the one `claude-manager grant` command its manager runs to allow it; a main session asks you | untouched |
 
-With protection on (`ask` or `manager`), changing the protection itself is a fourth thing that asks you: `protect <mode>`, a `preset` change, `policy set`, `uninstall`, what managers may grant (`app change policy.delegation`), a worker's `grant`, the state files under `~/.claude-manager` that hold the mode, cells, grants and orders, and the dashboard's policy API. Every other claude-manager command is free. If plan mode or Claude Code's own prompts appear, that is your Claude Code mode, not claude-manager.
+With protection on (`ask` or `manager`), changing the protection itself is a fourth thing that asks you: `protect <mode>`, a `preset` change, `policy set`, `uninstall`, what managers may grant (`app change policy.delegation`), a worker's `grant`, `devices pair`, the state files under `~/.claude-manager` that hold the mode, cells, grants and orders, every write to the dashboard's API, and the host's socket. Every other claude-manager command is free. If plan mode or Claude Code's own prompts appear, that is your Claude Code mode, not claude-manager.
 
 It is a seat belt, not a sandbox: it reads what a command says in one pass and prefers missing an exotic spelling over a false alarm.
+
+This is a fence, not a wall. Any program running as your user can call the local dashboard API or the host's socket, fake a terminal, or edit the files, and claude-manager can't tell it from you. With protection on, every write to the API and every use of the host's socket it can see in a command asks you; with protection off nothing does.
 
 ## Presets
 
@@ -49,7 +51,7 @@ All five keep protection off. Your own presets add a protection mode, cells and 
 - The mode is written only to your user settings, because Claude Code ignores `auto` and `bypassPermissions` in project files. A project's own mode, a managed setting and a flag such as `--permission-mode` still win; the page lists the projects. `uninstall` restores what you had.
 - Where Auto isn't available, Claude Code starts in Manual, and the page says why when the reason is in a settings file, your model or your version. The plan, provider, server-side switches, and MDM or server-managed settings can't be seen from here.
 - Running sessions keep their mode (change it with Shift+Tab). Managers started from the dashboard start in the active preset's mode; without one they ask as before.
-- An agent may switch presets, but only you can switch skip permissions on.
+- An agent may switch presets, but only you can switch skip permissions on, add an `allow`, or weaken or drop a cell (in effect or in a preset). Your own command asks for a yes in the terminal (`--confirm true` alone is not enough); the page needs one confirm for skip.
 - Subagents follow the session's mode, as Claude Code decides: in `auto`, `acceptEdits`, `bypassPermissions` and `plan` they use it too.
 
 ## What counts
@@ -62,12 +64,12 @@ Text is never an action: heredocs, `echo`, `grep` patterns, commit messages and 
 
 ## Cells
 
-A cell is your own choice for one agent and capability. It is honoured in every mode, `off` included, and nothing but you sets one.
+A cell is your own choice for one agent and capability. It is honoured in every mode, `off` included. An agent may make one stricter; only you weaken one, add an `allow`, or disable a role that has cells.
 
 ```bash
 claude-manager policy set coder web deny
 claude-manager policy set reviewer push allow
-claude-manager policy set coder push default    # leave it to Claude Code, also while protection is on
+claude-manager policy set coder push default    # clear the cell
 claude-manager policy show                      # the mode and only the cells you set
 ```
 
@@ -77,7 +79,7 @@ Agents are `main` (your session), your roles, and `unknown` (every other agent).
 
 These only matter in `ask` and `manager`; in `off` nothing is installed for them.
 
-- **Grant.** A manager runs `claude-manager grant coder push --reason "the brief asks for the push" --risk medium --reversible no` (`grant_worker` in a host manager). It covers that session's workers for a limited time. The delegation says which capabilities it may grant: everything except `control` by default. One left out asks you.
+- **Grant.** A manager runs `claude-manager grant coder push --reason "the brief asks for the push" --risk medium --reversible no` (`grant_worker` in a host manager). It covers that session's workers for a limited time. The delegation says which capabilities it may grant: everything except `control` by default. One left out asks you. A grant counts only in `manager`; in `ask` you answer yourself, and the command says so.
 - **Order.** When you type an explicit command such as "push to origin", push is lifted for that session and the workers it sends, until the session ends or you revoke it.
 - **Allow for 24 hours** on a policy request lifts one cell for a day.
 
@@ -101,4 +103,4 @@ Hooks inherit the variables a project sets in `.claude/settings.json`, so the in
 
 ## Coming from 2.x
 
-`install` or `update` moves you to `off` and says so in one line. Cells you set by hand are kept; presets, their cells, the flags and the paths set with `set-paths` are gone (your old `config.json` is in `~/.claude-manager/backups`). A sleep in progress is ended. `policy apply <preset>` only says that presets are gone.
+`install` or `update` moves you to `off` and says so in one line. Cells you set by hand are kept; presets, their cells, the flags and the paths set with `set-paths` are gone (your old `config.json` is in `~/.claude-manager/backups`). The starting mode you had stays in your settings. A sleep in progress is ended. `policy apply <preset>` only says that presets are gone.

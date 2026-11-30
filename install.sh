@@ -61,10 +61,11 @@ cleanup() {
   [ -z "$TMP" ] || rm -rf "$TMP"
 }
 
-# Prints the semver inside `$1 -v`, or nothing when $1 is not a claude-manager that answers.
+# Prints the version `$1 -v` answers, or nothing when $1 is not a claude-manager: it prints the bare version and nothing
+# else, so another program's "mytool 1.2.3" is not one.
 version_of() {
   [ -x "$1" ] || return 0
-  "$1" -v </dev/null 2>/dev/null | sed -n 's/.*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[0-9A-Za-z.+-]*\).*/\1/p' | head -n 1
+  "$1" -v </dev/null 2>/dev/null | head -n 1 | sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[0-9A-Za-z.+-]*\)$/\1/p'
 }
 
 human_mb() { awk -v b="${1:-0}" 'BEGIN { printf "%.1f MB", b / 1048576 }'; }
@@ -243,7 +244,7 @@ inspect_destination() {
   if [ -e "$dest" ] || [ -L "$dest" ]; then
     old_version="$(version_of "$dest")"
     if [ -z "$old_version" ] && [ "$FORCE" != 1 ]; then
-      fail "$dest exists but does not look like claude-manager (it printed no version)" \
+      fail "$dest exists but does not look like claude-manager (-v did not print a bare version)" \
         "It was left untouched. Move it away, or run this again with --force to replace it."
     fi
   fi
