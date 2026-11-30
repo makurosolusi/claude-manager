@@ -13,6 +13,10 @@ bun run dev dashboard   # run the dashboard from source
 
 In development, `bunfig.toml` runs Tailwind for the dashboard's HTML import. Compiled builds pass the Tailwind plugin through `scripts/build.ts` instead. The binary ignores `.env` and `bunfig.toml` in the user's working directory.
 
+## Browser QA
+
+QA scenarios (scratch scripts in the gitignored `dist/qa/`) that need headless Chrome must start it with `launchQaChrome` from `scripts/qa.chrome.ts`, never a bare `chrome --headless`. It records each instance in `dist/qa/chrome.pids.json` and reaps instances older than an hour on every launch. Stop one with `stopQaChrome(pid)`, or sweep with `reapQaChrome()`. Set `CHROME_BIN` to use a non-default Chrome.
+
 ## Releasing
 
 1. Bump `version` in `package.json`.

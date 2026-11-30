@@ -4,12 +4,15 @@ import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { assertAwake } from "../policy/policy.service.ts";
+import { liveBinPath, probeVersion } from "../install/live.binary.ts";
+import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../update/update.local.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 import { goLive } from "./install.command.ts";
 
 /** Internal flag: the new binary runs install's three go-live steps itself, so the snapshot carries its version. */
 const FINISH_FLAG = "finish";
+const LIVE_PROBE_TIMEOUT_MS = 2_000;
 
 /** Runs `<target> update --finish` and fails with its exit code. */
 async function finishIn(target: string, noLink: boolean): Promise<void> {
@@ -21,7 +24,7 @@ async function finishIn(target: string, noLink: boolean): Promise<void> {
 export const updateCommand: Command = {
   name: "update",
   summary: "Update the claude-manager binary to the latest release",
-  usage: `Usage: claude-manager update [--check] [--no-link]
+  usage: `Usage: claude-manager update [--check] [--no-link] [--yes]
 
 Downloads the latest GitHub release for this OS/arch, verifies its SHA256
 checksum, replaces the running binary in place (macOS and Linux), then has the
@@ -30,9 +33,10 @@ running host, and refresh the PATH link to the live binary. Refused while sleep 
 
 Options:
   --check    Only report whether a newer release is available
-  --no-link  Do not (re)link the binary on PATH to the live binary`,
+  --no-link  Do not (re)link the binary on PATH to the live binary
+  --yes      When this build is newer than the installed one, run its "install" instead of only saying so`,
   async run(args) {
-    const { values } = parseArgs({ args, options: { check: { type: "boolean", default: false }, "no-link": { type: "boolean", default: false }, [FINISH_FLAG]: { type: "boolean", default: false } } });
+    const { values } = parseArgs({ args, options: { check: { type: "boolean", default: false }, "no-link": { type: "boolean", default: false }, yes: { type: "boolean", default: false }, [FINISH_FLAG]: { type: "boolean", default: false } } });
     if (values[FINISH_FLAG]) {
       const live = await goLive(realpathSync(process.execPath), { link: !values["no-link"] });
       console.log(`live binary ${live.version}${live.hostPid === null ? "" : `; host restarted (pid ${live.hostPid})`}`);
@@ -47,8 +51,25 @@ Options:
     }
 
     const current = pkg.version;
+    // The running binary may be a newer local build than the installed one: compare with the live binary first.
+    const live = await readLive(liveBinPath(), (bin) => probeVersion(bin, LIVE_PROBE_TIMEOUT_MS));
+    const self = process.execPath;
+    // Source runs (bun) are not a build to install; only compiled binaries get the local verdict.
+    const local = isCompiledBinary() ? localBuildVerdict(current, self, sameFile(self, liveBinPath()), live) : undefined;
+    if (local) {
+      console.log(local.message);
+      if (values.yes && !values.check && local.offerInstall) {
+        return await Bun.spawn([self, "install", ...(values["no-link"] ? ["--no-link"] : [])], { stdin: "inherit", stdout: "inherit", stderr: "inherit", env: process.env }).exited;
+      }
+      return 0;
+    }
     const tag = await fetchLatestTag();
     const latest = tag.replace(/^v/, "");
+    const ahead = liveAheadMessage(live, latest);
+    if (ahead) {
+      console.log(ahead);
+      return 0;
+    }
     if (compareVersions(tag, current) <= 0) {
       console.log(`up to date (${current})`);
       return 0;
