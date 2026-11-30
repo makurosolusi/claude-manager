@@ -23,7 +23,7 @@ import type { Caller } from "../control/control.caller.ts";
 import { assertOwnerLoosens } from "./policy.owner.ts";
 import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setProtect, setSleep } from "./policy.service.ts";
 import { syncPresets } from "./preset.service.ts";
-import { disownEditedMode, startOnAuto, yieldPreset } from "./preset.settings.ts";
+import { disownEditedMode, disownOldMode, startOnAuto, yieldPreset } from "./preset.settings.ts";
 import { pruneSleeps } from "./sleep.store.ts";
 import type { PolicyRow, PolicySnapshot, Protect, SleepScope } from "./policy.types.ts";
 
@@ -156,7 +156,7 @@ const finalizeExpired = (config: Config, now: Date): Config => finalizeExpiredSl
 
 /** What `applyPolicy` would write for `next`; writes nothing. */
 export async function previewPolicy(next: Config, opts: PolicyWriteOpts = {}): Promise<PolicyPlan> {
-  const manifest = await loadManifest();
+  const manifest = disownOldMode(next, await loadManifest());
   return (await planChange(finalizeExpired(next, new Date()), manifest, await readText(configPath()), opts)).plan;
 }
 
@@ -194,7 +194,7 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     const cfgPath = configPath();
     const configText = await readText(cfgPath);
     const config = await loadConfig();
-    const manifest = await loadManifest();
+    const manifest = disownOldMode(config, await loadManifest());
     const stateEtag = await currentEtag(config, manifest, configText);
     // Every write migrates 2.x and ends an expired sleep first, so it is never compiled back into denyInsteadOfPrompting.
     const now = opts.now ?? new Date();

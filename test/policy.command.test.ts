@@ -78,8 +78,10 @@ describe("policy", () => {
     await run("set", "coder", "push", "default");
     expect((await loadConfig()).policy!.overrides).toEqual({});
     await protect("ask");
-    await run("set", "coder", "push", "default"); // now it differs from the rule (ask)
-    expect((await run("show")).out).toContain("coder push default");
+    await run("set", "coder", "push", "ask"); // equal to the rule now, and still set by hand
+    expect((await run("show")).out).toContain("coder push ask");
+    await run("set", "coder", "push", "default");
+    expect((await run("show")).out).not.toContain("coder push");
     expect(await fail(() => run("set", "coder", "push", "sometimes"))).toContain("bad decision");
     expect(await fail(() => run("set", "ghost", "push", "ask"))).toContain('unknown policy row "ghost"');
   });
