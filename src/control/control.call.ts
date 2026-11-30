@@ -7,6 +7,7 @@ import { liveMeta } from "../server/dashboard.meta.ts";
 import { listDashboards, type DashboardEntry } from "../server/dashboard.registry.ts";
 import { createSessionToken, TOKEN_HEADER } from "../server/write.guard.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
+import type { Caller } from "./control.caller.ts";
 import type { Api, ApiResult } from "./control.types.ts";
 
 // The dashboard API called in this process: the same routes, guards, locks and side effects as the page, no server needed.
@@ -27,14 +28,14 @@ const headersFor = (port: number, token: string, etag?: string) => ({
   host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, [TOKEN_HEADER]: token, "content-type": "application/json", ...(etag === undefined ? {} : { "if-match": etag }),
 });
 
-/** An `Api` on this process's own route table; `by` is recorded where the page records the device. */
-export function localApi(db: Database, by: string): Api {
+/** An `Api` on this process's own route table; `by` is recorded where the page records the device, `caller` decides what it may loosen. */
+export function localApi(db: Database, by: string, caller?: Caller): Api {
   const port = loadConfigSync().dashboardPort ?? DEFAULT_DASHBOARD_PORT;
   const token = createSessionToken();
   const meta = liveMeta(META);
   return async (method, path, body, etag) => {
     const req = new Request(`http://127.0.0.1:${port}${path}`, { method, headers: headersFor(port, token, etag), ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    markActor(req, by);
+    markActor(req, by, caller);
     const res = await handleRequest(req, db, port, meta, { readOnly: false, token });
     if (!res) throw new Error(`no API route for ${method} ${path}`);
     return result(res);

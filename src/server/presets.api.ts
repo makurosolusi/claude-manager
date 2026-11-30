@@ -10,9 +10,8 @@ import { canApplyHook } from "../policy/policy.hook.ts";
 import { BUILTINS, builtinDef, MODE_TEXT } from "../policy/preset.builtin.ts";
 import { type FactDeps, modeOverrides, presetFacts, type PresetFacts } from "../policy/preset.facts.ts";
 import { activePreset, createPreset, deletePreset, editPreset, findPreset, type PresetInput, undoPresets, usePreset } from "../policy/preset.service.ts";
-import { conflict } from "../policy/policy.service.ts";
 import type { PresetDef } from "../policy/policy.types.ts";
-import { actorOf } from "./access.guard.ts";
+import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { privatePath } from "./privacy.state.ts";
@@ -85,14 +84,6 @@ function changeOf(method: string, path: string, body: unknown, { env }: PresetFa
   return (c, m) => editPreset(c, key, input, env, { confirm: sure, skipped: skippedPresets(m) });
 }
 
-const byAgent = (req: Request): boolean => actorOf(req)?.startsWith("manager:") ?? false;
-/** An agent may change presets but not switch skip permissions on: that is the owner's consent, like answering an approval. */
-const ownersOnly = (build: ConfigBuild, { env }: PresetFacts): ConfigBuild => async (c, m) => {
-  const next = await build(c, m);
-  if (next.policy?.presets?.active?.mode === "bypassPermissions" && env.userMode !== "bypassPermissions") conflict("Only the owner switches skip permissions on. Ask them to pick it on the Protection page.");
-  return next;
-};
-
 /** The module, with the machine facts injectable for tests. */
 export function makePresetsModule(deps: FactDeps = {}): ApiModule {
   const show = async (db: Database, key: string) => {
@@ -121,7 +112,7 @@ export function makePresetsModule(deps: FactDeps = {}): ApiModule {
         if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
         const facts = await presetFacts(deps);
         const change = changeOf(req.method, path, checked.body, facts);
-        await applyPolicy(byAgent(req) ? ownersOnly(change, facts) : change, { expectedEtag: ifMatch });
+        await applyPolicy(change, { expectedEtag: ifMatch, caller: callerOfRequest(req) });
         return Response.json(await presetsResponse(db, deps));
       } catch (err) {
         return err instanceof URIError ? fail(STATUS.badRequest, "invalid preset name") : errorResponse(err, `${req.method} ${path}`);

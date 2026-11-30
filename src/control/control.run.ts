@@ -102,7 +102,7 @@ async function beforeOf(op: Op, v: Values, api: ReturnType<typeof localApi>): Pr
 export async function runOp(op: Op, raw: Values, deps: RunDeps): Promise<RunResult> {
   const { db, caller, dryRun = false } = deps;
   const v = checkValues(op, raw);
-  const api = op.live ? liveApi() : localApi(db, caller.by);
+  const api = op.live ? liveApi() : localApi(db, caller.by, caller);
   const request = requestOf(op, v, caller);
   if (isRead(op)) {
     const r = await api("GET", request.path);

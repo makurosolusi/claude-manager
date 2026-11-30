@@ -19,6 +19,8 @@ import { policySnapshotPath } from "./policy.paths.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
+import type { Caller } from "../control/control.caller.ts";
+import { assertOwnerLoosens } from "./policy.owner.ts";
 import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setProtect, setSleep } from "./policy.service.ts";
 import { syncPresets } from "./preset.service.ts";
 import { disownEditedMode, startOnAuto, yieldPreset } from "./preset.settings.ts";
@@ -187,7 +189,7 @@ async function rollback(err: unknown, before: Map<string, string | undefined>): 
  * (it covers the target settings file, so it needs the plan), then write snapshot → settings → config → manifest.
  * Any failure restores the snapshot, settings and config bytes; the manifest is written last, atomically.
  */
-export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expectedEtag?: string; now?: Date } = {}): Promise<PolicyApplyResult> {
+export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expectedEtag?: string; now?: Date; /** Who asked; absent = the owner's page or the host. */ caller?: Caller } = {}): Promise<PolicyApplyResult> {
   return withConfigLock(async () => {
     const cfgPath = configPath();
     const configText = await readText(cfgPath);
@@ -199,6 +201,7 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     const migration = migratePolicy(config, now);
     const current = await yieldPreset(migration.config, manifest);
     const next = finalizeExpired(syncPresets(await build(current, structuredClone(manifest)), current), now);
+    await assertOwnerLoosens(current, next, opts.caller);
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;

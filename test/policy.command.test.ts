@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
-import { PRESETS_GONE, policyCommand } from "../src/commands/policy.command.ts";
+import { PRESETS_GONE, runPolicy } from "../src/commands/policy.command.ts";
 import { protectCommand } from "../src/commands/protect.command.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
@@ -27,7 +27,7 @@ async function captured(run: () => number | Promise<number>): Promise<{ out: str
     log.mockRestore();
   }
 }
-const run = (...args: string[]) => captured(() => policyCommand.run(args));
+const run = (...args: string[]) => captured(() => runPolicy(args, { env: {}, ask: () => true })); // the owner at a terminal
 const protect = (...args: string[]) => captured(() => protectCommand.run(args));
 const fail = async (p: () => Promise<unknown>) => {
   try {

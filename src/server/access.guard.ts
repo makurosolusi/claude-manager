@@ -1,5 +1,6 @@
 import { networkInterfaces } from "node:os";
 import type { ManagersSettings } from "../config/config.managers.ts";
+import type { Caller } from "../control/control.caller.ts";
 import { LOCAL_HOSTS } from "./write.guard.ts";
 
 // Phone access (PLAN/10 §10): Host/Origin allowlists for the bind address, and the per-request device gate.
@@ -75,10 +76,15 @@ const INFO = new WeakMap<Request, RequestInfo>();
 /** Handlers called without the gate (unit tests on a loopback bind) see a loopback request. */
 export const requestInfo = (req: Request): RequestInfo => INFO.get(req) ?? { ip: "unknown", loopback: true };
 
-const ACTORS = new WeakMap<Request, string>();
+const ACTORS = new WeakMap<Request, Caller>();
 /** Names who sends a request built in this process (`claude-manager app`, MCP); never set for one that came over HTTP. */
-export const markActor = (req: Request, by: string): void => { ACTORS.set(req, by); INFO.set(req, { ip: "local", loopback: false }); };
-export const actorOf = (req: Request): string | undefined => ACTORS.get(req);
+export const markActor = (req: Request, by: string, caller: Caller = { agent: by.startsWith("manager:"), id: null, by }): void => {
+  ACTORS.set(req, caller);
+  INFO.set(req, { ip: "local", loopback: false });
+};
+export const actorOf = (req: Request): string | undefined => ACTORS.get(req)?.by;
+/** The sender of a request built in this process; undefined = it came over HTTP, so it counts as the owner's page. */
+export const callerOfRequest = (req: Request): Caller | undefined => ACTORS.get(req);
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 

@@ -6,6 +6,7 @@ import { type Manifest, skippedPresets } from "../install/install.manifest.ts";
 import { applyPolicy, policyHome } from "../policy/policy.apply.ts";
 import { assertCells, isProtect, PROTECT_MODES } from "../policy/policy.presets.ts";
 import { setCell, setOverrides, setProtect, setTestCommands } from "../policy/policy.service.ts";
+import { callerOfRequest } from "./access.guard.ts";
 import { errorResponse, fail, managedBlocks, policyResponse, privateChanges, STATUS, trim } from "./policy.api.ts";
 import { SLEEP_PATH, sleepWrite } from "./policy.sleep.api.ts";
 import type { PolicyInput, PolicyWriteResult } from "./policy.types.ts";
@@ -69,7 +70,7 @@ export async function routePolicyWrite(req: Request, db: Database, pathname: str
     }
     const build = writeBuild(req.method, path, checked.body);
     await assertNotBlocked();
-    const { plan, etag } = await applyPolicy(build, { expectedEtag: ifMatch });
+    const { plan, etag } = await applyPolicy(build, { expectedEtag: ifMatch, caller: callerOfRequest(req) });
     const result: PolicyWriteResult = { policy: await policyResponse(db), changes: privateChanges(plan.changes), etag };
     return Response.json(result);
   } catch (err) {

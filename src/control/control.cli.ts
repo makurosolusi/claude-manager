@@ -4,13 +4,13 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { openDb } from "../db/db.schema.ts";
 import type { ensureHost } from "../host/host.ensure.ts";
-import { callerOf } from "./control.caller.ts";
+import { type Ask, callerOf, terminalAsk, withOwnerYes } from "./control.caller.ts";
 import { type Op, isRead, pathParams, type Values } from "./control.types.ts";
 import { checkValues, runOp, type RunResult } from "./control.run.ts";
 import { synopsis } from "./control.usage.ts";
 
 /** Seams for tests. */
-export interface CliDeps { out?: (t: string) => void; env?: NodeJS.ProcessEnv; ensure?: typeof ensureHost; ask?: ((q: string) => boolean) | null }
+export interface CliDeps { out?: (t: string) => void; env?: NodeJS.ProcessEnv; ensure?: typeof ensureHost; ask?: Ask }
 
 const EXIT_USAGE = 2;
 const usage = (op: Op, problem: string) => new CliError(`${op.id}: ${problem}\nUsage: claude-manager ${synopsis(op)}`, EXIT_USAGE);
@@ -61,8 +61,6 @@ export function printResult(r: RunResult, json: boolean, out: (t: string) => voi
   out("Dry run, nothing changed.");
 }
 
-const terminalAsk = (q: string) => /^y(es)?$/i.test((prompt(q) ?? "").trim());
-
 /** Runs `body`; with --json a failure is one JSON line on stdout as well as the exit code. */
 export async function jsonErrors(json: boolean, out: (t: string) => void, body: () => Promise<number>): Promise<number> {
   try {
@@ -87,12 +85,12 @@ export function runOpCli(op: Op, args: string[], deps: CliDeps = {}): Promise<nu
       if (op.destructive && !dryRun) {
         if (!json) printPlan(await run(true), out);
         if (!yes) {
-          const ask = deps.ask !== undefined ? deps.ask : process.stdin.isTTY && !json && !caller.agent ? terminalAsk : null;
+          const ask = deps.ask !== undefined ? deps.ask : !json && !caller.agent ? terminalAsk() : null;
           if (!ask) throw new CliError(`${op.id} is hard to undo; nothing changed. Add --yes to do it, or --dry-run to see what it changes.\nUsage: claude-manager ${synopsis(op)}`, EXIT_USAGE);
           if (!ask("Do it? [y/N]")) return out("Cancelled, nothing changed."), 1;
         }
       }
-      printResult(await run(dryRun && !isRead(op)), json, out);
+      printResult(await withOwnerYes(caller, deps.ask, () => run(dryRun && !isRead(op))), json, out);
       return 0;
     } finally {
       db.close();

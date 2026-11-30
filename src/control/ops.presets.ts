@@ -29,7 +29,7 @@ function bodyOf({ cells, ...rest }: Values): Values {
 export const PRESET_OPS: readonly Op[] = [
   { id: "preset.list", method: "GET", path: BASE, summary: "Every preset, the active one, and what overrides it (auto, manual, accept-edits, plan, skip and your own)" },
   { id: "preset.show", method: "GET", path: `${BASE}/:preset`, summary: "One preset: what Claude does by itself, asks and never does" },
-  { id: "preset.use", method: "PUT", path: `${BASE}/:preset/use`, summary: "Switch to a preset for sessions started from now on, in all projects (skip needs --confirm true)", etag: ETAG, before, fields: [CONFIRM] },
+  { id: "preset.use", method: "PUT", path: `${BASE}/:preset/use`, summary: "Switch to a preset for sessions started from now on, in all projects (skip needs --confirm true and your yes in a terminal)", etag: ETAG, before, fields: [CONFIRM] },
   { id: "preset.create", method: "POST", path: BASE, summary: "Create your own preset from what is in effect now, or from another one", etag: ETAG, before, body: bodyOf,
     fields: [{ name: "name", type: "text", required: true, hint: "preset name" }, { name: "from", type: "text", hint: "preset" }, ...FIELDS, { name: "use", type: "bool" }] },
   { id: "preset.edit", method: "PATCH", path: `${BASE}/:preset`, summary: "Change your own preset; the active one is applied at once", etag: ETAG, before, body: bodyOf,
