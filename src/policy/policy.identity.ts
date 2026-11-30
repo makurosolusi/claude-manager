@@ -1,5 +1,5 @@
 import { SESSION_ID_RE } from "./policy.agents.ts";
-import { agentCli } from "./policy.cli.command.ts";
+import { AGENT_CLI, agentCli } from "./policy.cli.command.ts";
 import type { HookInput, PolicySnapshot } from "./policy.types.ts";
 
 // Start text (SessionStart / SubagentStart `additionalContext`): who the agent is, who it reports to, what asks the owner.
@@ -22,15 +22,23 @@ export function workerIdentity(snap: PolicySnapshot | null, input: HookInput): s
     .slice(0, WORKER_IDENTITY_MAX);
 }
 
-/** SessionStart context for every main session. */
-export function managerIdentity(snap: PolicySnapshot | null, env: Env): string {
-  const cli = agentCli();
-  const grant = isHosted(env) ? "grant_worker" : `${cli} grant <agent> <cap> --reason "<why>" --risk low|medium|high --reversible yes|no`;
-  const guard = {
-    off: "",
-    ask: ` These ask the owner: ${ASKS}.`,
-    manager: ` These ask the owner: ${ASKS}. A worker's goes to you: allow it with \`${grant}\`. Granting within your delegation is your job, not a bypass.`,
-  }[snap?.protect ?? "off"];
-  return `You are the manager of the workers (subagents) you start: give each a time cap; they report to you, you report to the owner.${guard} To look at and manage them: \`${cli} workers status --json\`. Run \`${cli} guide\` before using any claude-manager command.`
-    .slice(0, MANAGER_IDENTITY_MAX);
+/**
+ * SessionStart context for every main session. Off PATH the command is an absolute path of any length, so it is written
+ * once, up front, and always kept; the sentences after it are added whole, most important first, while the budget lasts.
+ */
+export function managerIdentity(snap: PolicySnapshot | null, env: Env, cli = agentCli()): string {
+  const guide = ` Run \`${cli} guide\` before using any claude-manager command.${cli === AGENT_CLI ? "" : " Always use that path."}`;
+  const grant = isHosted(env) ? "grant_worker" : `${AGENT_CLI} grant <agent> <cap> --reason "<why>" --risk low|medium|high --reversible yes|no`;
+  const protect = snap?.protect ?? "off";
+  const rest = [
+    ...(protect === "manager" ? [` Allow a worker's blocked command with \`${grant}\`.`, " Granting within your delegation is your job, not a bypass."] : []),
+    ...(protect !== "off" ? [` These ask the owner: ${ASKS}.`] : []),
+    ` See your workers: \`${AGENT_CLI} workers status --json\`.`,
+  ];
+  let text = `You are the manager of the workers (subagents) you start: give each a time cap; they report to you, you report to the owner.${guide}`;
+  for (const sentence of rest) {
+    if (text.length + sentence.length > MANAGER_IDENTITY_MAX) break;
+    text += sentence;
+  }
+  return text;
 }

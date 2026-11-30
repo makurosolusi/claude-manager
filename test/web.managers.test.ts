@@ -262,7 +262,7 @@ describe("managers client", () => {
       return url === "/api/session" ? json({ write: true, token: "tok" }) : reply(url);
     }) as unknown as typeof fetch;
   });
-  afterEach(() => { globalThis.fetch = realFetch; });
+  afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
 
   test("writes send the token header and a JSON body", async () => {
     reply = () => json({ accepted: true });

@@ -69,6 +69,9 @@ export function pathOfId(id: string): string {
   return path;
 }
 
+/** `pathOfId` for a read's filter: a name that leads to no single folder is kept as it is, which is no folder's path, so it matches nothing. */
+export const pathFilter = (id: string): string => (id.startsWith("[path") ? outside.get(id) ?? id : pathOfId(id));
+
 /** A manager record as the page may see it. */
 export const privateRecord = <T extends { cwd: string; transcriptPath: string | null }>(m: T): T =>
   ({ ...m, cwd: privatePath(m.cwd), transcriptPath: m.transcriptPath && privatePath(m.transcriptPath) });

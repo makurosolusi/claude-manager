@@ -124,14 +124,16 @@ describe("budget add", () => {
     };
     const { code, text } = await run(["add"], { call });
     expect(code).toBe(0);
-    expect(text).toContain("host not running");
+    expect(text).toContain("host not updated");
     expect((await smart()).budgetOverride.extraUsd).toBe(5);
   });
 
-  test("any other host error propagates", async () => {
+  test("any other host error is no failure either: the +$5 is saved, and a retry would add it twice", async () => {
     const call = async () => {
       throw new Error("boom");
     };
-    await expect(run(["add"], { call })).rejects.toThrow("boom");
+    const { code, text } = await run(["add"], { call });
+    expect([code, (await smart()).budgetOverride.extraUsd]).toEqual([0, 5]);
+    expect(text).toContain("host not updated");
   });
 });

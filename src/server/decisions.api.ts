@@ -2,7 +2,7 @@ import { DECISIONS, DEFAULT_LIMIT, decisionProjects, MAX_LIMIT, readDecisions, t
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS } from "./policy.api.ts";
 import { CliError } from "../cli.error.ts";
-import { isPrivacy, pathOfId, privatePath } from "./privacy.state.ts";
+import { isPrivacy, pathFilter, privatePath } from "./privacy.state.ts";
 
 // GET /api/decisions: the managers' decision log for the owner, newest first, read-only (the log has no write route).
 // ?project=&manager=&decision=&limit=&before= ; `before` is the `next` cursor of the previous page.
@@ -25,7 +25,7 @@ export function routeDecisions(url: URL, path?: string): Response {
   if (Number.isNaN(before)) return fail(STATUS.badRequest, "before must be the next value of the previous page");
   try {
     const project = q.get("project") || undefined;
-    const page = readDecisions({ project: project && pathOfId(project), manager: q.get("manager") || undefined, decision: decision as Decision | undefined, limit, before }, path);
+    const page = readDecisions({ project: project && pathFilter(project), manager: q.get("manager") || undefined, decision: decision as Decision | undefined, limit, before }, path);
     const items = isPrivacy() ? page.items.map((d) => ({ ...d, project: privatePath(d.project) })) : page.items;
     return Response.json({ ...page, items } satisfies DecisionsResponse);
   } catch (err) {

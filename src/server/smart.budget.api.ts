@@ -19,6 +19,9 @@ export interface BudgetView {
   warnings: string[];
 }
 
+/** A save whose view could not be read afterwards: the save stands, the page loads the view again. */
+export interface SavedOnly { state?: undefined; pushed: false; warnings: string[] }
+
 /** Reads the config fresh (never cached across midnight) and computes the view. */
 export async function budgetView(db: Database, now: Date): Promise<BudgetView> {
   const [config, text] = await Promise.all([loadConfig(), readText(configPath())]);

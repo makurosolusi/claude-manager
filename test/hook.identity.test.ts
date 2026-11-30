@@ -7,7 +7,7 @@ import { emptyBrain } from "../src/brain/brain.types.ts";
 import { handleLifecycle } from "../src/commands/hook.lifecycle.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { MANAGER_IDENTITY_MAX, managerIdentity, WORKER_IDENTITY_MAX, workerIdentity } from "../src/policy/policy.identity.ts";
-import { agentCli } from "../src/policy/policy.cli.command.ts";
+import { agentCli, resolveAgentCli } from "../src/policy/policy.cli.command.ts";
 import { hookEnv, makeSnapshot } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -44,6 +44,29 @@ describe("start text", () => {
     expect(managerIdentity(snap("manager"), {})).toContain("is your job, not a bypass");
     expect(managerIdentity(snap("manager"), { CLAUDE_MANAGER_HOST_SESSION: SID })).toContain("`grant_worker`");
   });
+});
+
+describe("the guide line always reaches the manager", () => {
+  const homes = ["/h", "/tmp/cm-home-XXXXXX", "/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T/cm-home-XXXXXX", "/" + "h".repeat(199), "/" + "h".repeat(1000)];
+  for (const home of homes) for (const onPath of [true, false]) {
+    test(`home of ${home.length} characters, ${onPath ? "on" : "off"} PATH`, () => {
+      process.env.CLAUDE_MANAGER_HOME = join(home, ".claude-manager");
+      const cli = resolveAgentCli(onPath ? "/usr/bin/claude-manager" : null);
+      expect(cli).toBe(onPath ? "claude-manager" : `${home}/.claude-manager/bin/claude-manager`);
+      for (const s of [null, snap("off"), snap("ask"), snap("manager")]) for (const env of [{}, { CLAUDE_MANAGER_HOST_SESSION: SID }]) {
+        const text = managerIdentity(s, env, cli);
+        expect(text).toContain(`Run \`${cli} guide\` before using any claude-manager command.`);
+        expect(text).toEndWith(".");
+        expect(text.split("`").length % 2).toBe(1); // no command cut in half
+        if (onPath || home.length <= 200) expect(text.length).toBeLessThanOrEqual(MANAGER_IDENTITY_MAX);
+        if (s?.protect === "manager" && (onPath || home.length <= 200)) expect(text).toContain("Allow a worker's blocked command with");
+        if (onPath || home.length < 20) {
+          if (onPath || home === "/h" && s?.protect !== "manager") expect(text).toContain("workers status --json");
+          if (s && s.protect !== "off") expect(text).toContain("These ask the owner: ");
+        }
+      }
+    });
+  }
 });
 
 describe("hooks", () => {

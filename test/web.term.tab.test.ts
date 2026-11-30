@@ -127,7 +127,7 @@ describe("switch anyway", () => {
       return new Response(JSON.stringify(url === "/api/session" ? { write: true, token: "tok" } : { id: "m1", mode: "terminal" }), { status: 200 });
     }) as unknown as typeof fetch;
   });
-  afterEach(() => { globalThis.fetch = realFetch; });
+  afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
 
   test("setMode sends force only when asked", async () => {
     await setMode("m1", "terminal");

@@ -41,7 +41,7 @@ export interface ApplyOptions {
   skipUnchanged?: boolean;
   /** Who asked, for a change that can drop a role's cells; absent = the owner's page or the host. */
   caller?: Caller;
-  /** Runs last, still under the lock, once config.json holds the result (also when nothing changed). It must not write config. */
+  /** Runs last, still under the lock, once config.json holds the result (also when nothing changed). It must not write config. If it throws, the save still stands: it is logged, never reported as a failed save (a retry would apply the change twice). */
   underLock?: () => Promise<void>;
 }
 
@@ -153,7 +153,11 @@ export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promis
   };
   return withConfigLock(async () => {
     const result = await write();
-    await opts.underLock?.();
+    try {
+      await opts.underLock?.();
+    } catch (err) {
+      console.warn(`config: saved, but the step after the save failed: ${message(err)}`);
+    }
     return result;
   });
 }

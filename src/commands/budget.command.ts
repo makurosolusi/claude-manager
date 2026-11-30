@@ -5,10 +5,10 @@ import { BUDGET_USD_RANGE, nextBudgetOverride, smartSettings, type SmartSettings
 import { loadConfig, type Config } from "../config/config.store.ts";
 import { CliError } from "../cli.error.ts";
 import { openDb } from "../db/db.schema.ts";
-import { hostCall, HostDownError } from "../host/host.client.ts";
+import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import type { Command } from "./command.types.ts";
-import { budgetManagerIds, budgetSpend, hostBudgetState, pushSaved } from "./dashboard.budget.tick.ts";
+import { budgetManagerIds, budgetSpend, pushSaved } from "./dashboard.budget.tick.ts";
 
 const USAGE = `Usage: claude-manager budget [--json]
        claude-manager budget set [--daily <usd>] [--weekly <usd>] [--manager <id> ...] [--off|--on]
@@ -77,7 +77,7 @@ async function set(values: { daily?: string; weekly?: string; manager?: string[]
   if (ids.length && daily === undefined && weekly === undefined) throw new CliError("budget set: --manager needs --daily or --weekly");
   if (daily === undefined && weekly === undefined && !values.on && !values.off) throw new CliError(`budget set: nothing to change\n${USAGE}`);
   const now = clock();
-  let saved!: Awaited<ReturnType<typeof view>>; // stamped under the lock, after the write: no older state can pass for newer
+  let saved!: Awaited<ReturnType<typeof view>> | undefined; // unset when it could not be read after the save; stamped under the lock, after the write: no older state can pass for newer
   await applyConfig((config: Config) => {
     const raw = isObj(config.smart) ? (config.smart as Record<string, unknown>) : {};
     const budget: Record<string, unknown> = { ...(isObj(raw.budget) ? raw.budget : {}) };
@@ -94,6 +94,7 @@ async function set(values: { daily?: string; weekly?: string; manager?: string[]
     return { ...config, smart: { ...raw, budget } } as unknown as Config; // raw config.smart is validated by smartSettings on read
   }, { underLock: async () => { saved = await view(clock()); } });
   if (ids.length && smartSettings(await loadConfig(), now).settings.budget.perManagerOff) out("note: limits are off (budget.enabled is false), so this limit pauses nothing. Run: claude-manager budget set --on");
+  if (!saved) return out("budget updated; the host takes it on the next sync"), 0;
   await pushSaved(call, saved.state, saved.settings);
   out("budget updated");
   return show(false, now, out);
@@ -102,20 +103,15 @@ async function set(values: { daily?: string; weekly?: string; manager?: string[]
 /** Owner "+$5 today": writes the override, then pushes the new state; a down host picks it up on the next sync. */
 async function add(clock: () => Date, call: (req: HostCall) => Promise<unknown>, out: (t: string) => void): Promise<number> {
   const now = clock();
-  let settings!: SmartSettings;
-  let saved!: Awaited<ReturnType<typeof view>>; // stamped under the lock, as in `set`
+  let override!: SmartSettings["budgetOverride"];
+  let saved!: Awaited<ReturnType<typeof view>> | undefined; // stamped under the lock, as in `set`
   await applyConfig((config: Config) => {
-    settings = smartSettings(config, now).settings;
-    return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: nextBudgetOverride(settings.budgetOverride, now) } } as Config;
+    override = nextBudgetOverride(smartSettings(config, now).settings.budgetOverride, now);
+    return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: override } } as Config;
   }, { underLock: async () => { saved = await view(clock()); } });
-  const { settings: next, state } = saved;
-  try {
-    await call({ verb: "budget.state", args: { state: hostBudgetState(state, next) } });
-    out(`budget override +${usd(next.budgetOverride.extraUsd)} today; host updated`);
-  } catch (e) {
-    if (!(e instanceof HostDownError)) throw e;
-    out(`budget override +${usd(next.budgetOverride.extraUsd)} today; host not running (it applies on the next sync)`);
-  }
+  // The +$5 is saved: nothing after this is an error, or a retry would add it twice.
+  const pushed = !!saved && (await pushSaved(call, saved.state, saved.settings));
+  out(`budget override +${usd(override.extraUsd)} today; ${pushed ? "host updated" : "host not updated (it applies on the next sync)"}`);
   return 0;
 }
 
