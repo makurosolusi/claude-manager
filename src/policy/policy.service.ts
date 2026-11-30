@@ -2,7 +2,7 @@ import { isAbsolute } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import { assertDelegation, delegationOf } from "./policy.delegation.ts";
-import { effectivePolicy } from "./policy.effective.ts";
+import { assertRow, effectivePolicy } from "./policy.effective.ts";
 import { assertExtraPaths, assertExtraPathsMap, chosenExtraPaths, migrateExtraPaths } from "./policy.extrapaths.ts";
 import { OWNER_BY, type Overlay } from "./policy.overlays.ts";
 import {
@@ -89,7 +89,7 @@ function assertStoredSleep(v: unknown): void {
  * overrides on every row and drops the key; turns each unexpired temporary allow into an owner
  * overlay, putting its cell back to the value it had before. `overlays` = the ones to add (empty when nothing changed).
  */
-export function migratePolicy(config: Config, now: Date): { config: Config; overlays: Overlay[] } {
+export function migratePolicy(config: Config, now: Date, skipped: readonly string[] = []): { config: Config; overlays: Overlay[] } {
   const raw = config.policy as (PolicyConfig & Record<string, unknown>) | undefined;
   if (!raw) return { config, overlays: [] };
   const temporary = Array.isArray(raw.temporary) ? (raw.temporary as unknown as Array<Record<string, unknown>>) : [];
@@ -99,7 +99,7 @@ export function migratePolicy(config: Config, now: Date): { config: Config; over
   delete policy.protectRecursiveDelete;
   if (rmAskOff) {
     const overrides = (policy.overrides = structuredClone(policy.overrides ?? {}));
-    for (const { row } of effectivePolicy({ ...config, policy })) (overrides[row] ??= {}).delete ??= "allow";
+    for (const { row } of effectivePolicy({ ...config, policy }, skipped)) (overrides[row] ??= {}).delete ??= "allow";
   }
   const d = policy.delegation as Record<string, unknown> | undefined;
   if (d) {
@@ -119,7 +119,7 @@ export function migratePolicy(config: Config, now: Date): { config: Config; over
   for (const t of temporary) {
     const row = String(t.row), cap = t.cap as Capability;
     if (!isCapability(cap) || !isDecision(t.from)) continue;
-    if (cellValue(next, row, cap) === t.decision) next = setCell(next, row, cap, t.from);
+    if (cellValue(next, row, cap, skipped) === t.decision) next = setCell(next, row, cap, t.from, skipped);
     if (t.decision === "allow" && Date.parse(String(t.until)) > now.getTime()) {
       overlays.push({ id: crypto.randomUUID(), row, cap, until: String(t.until), by: OWNER_BY, reason: "Allowed for 24 h (migrated)" });
     }
@@ -128,8 +128,8 @@ export function migratePolicy(config: Config, now: Date): { config: Config; over
 }
 
 /** The effective decision of one cell; undefined when the row doesn't exist. */
-export const cellValue = (config: Config, row: string, cap: Capability): Decision | undefined =>
-  effectivePolicy(config).find((r) => r.row === row)?.cells[cap].decision;
+export const cellValue = (config: Config, row: string, cap: Capability, skipped: readonly string[] = []): Decision | undefined =>
+  effectivePolicy(config, skipped).find((r) => r.row === row)?.cells[cap].decision;
 
 const withPolicy = (config: Config, policy: PolicyConfig): Config => {
   assertPolicy(policy);
@@ -196,14 +196,11 @@ export function applyPreset(
   return withPolicy(config, policy);
 }
 
-/** 404 unless `row` is main, an enabled role or unknown. */
-function assertRow(config: Config, row: string): void {
-  if (!effectivePolicy(config).some((r) => r.row === row)) throw new CliError(`unknown policy row "${row}". Rows: main, your enabled roles, unknown`, 1, "not_found");
-}
+// Below, `skipped` = the presets install left out (`skippedPresets` of the manifest): they have no row, so setting one is refused.
 
 /** Throws unless `row.cap` exists; returns the capability. */
-export function assertCell(config: Config, row: string, cap: string): Capability {
-  assertRow(config, row);
+export function assertCell(config: Config, row: string, cap: string, skipped: readonly string[] = []): Capability {
+  assertRow(config, row, skipped);
   if (!isCapability(cap)) throw new CliError(`unknown capability "${cap}". Known: ${CAPABILITIES.join(", ")}`);
   return cap;
 }
@@ -212,9 +209,9 @@ export function assertCell(config: Config, row: string, cap: string): Capability
  * Sets one cell. A value equal to the preset drops the override, so the cell reads `source: "preset"` again;
  * `default` is a real value ("no hook decision"), not "back to preset".
  */
-export function setCell(config: Config, row: string, cap: string, decision: string): Config {
+export function setCell(config: Config, row: string, cap: string, decision: string, skipped: readonly string[] = []): Config {
   const policy = requirePolicy(config);
-  const c = assertCell(config, row, cap);
+  const c = assertCell(config, row, cap, skipped);
   if (!isDecision(decision)) throw new CliError(`bad decision "${decision}". Use ${DECISIONS.join(", ")}`);
   assertCells({ [c]: decision }, row);
   const base = effectivePolicy({ ...config, policy: { ...policy, overrides: {} } }).find((r) => r.row === row)!.cells;
@@ -227,11 +224,13 @@ export function setCell(config: Config, row: string, cap: string, decision: stri
   return withPolicy(config, { ...policy, overrides });
 }
 
-/** Replaces all overrides; every row must exist. */
-export function setOverrides(config: Config, overrides: unknown): Config {
+/** Replaces all overrides; every row must exist. A skipped row's `stored` cells sent back unchanged pass (the page echoes them), and stay inert. */
+export function setOverrides(config: Config, overrides: unknown, skipped: readonly string[] = [], stored: PolicyConfig["overrides"] = {}): Config {
   const policy = requirePolicy(config);
   assertOverrides(overrides);
-  for (const row of Object.keys(overrides)) assertRow(config, row);
+  for (const [row, cells] of Object.entries(overrides)) {
+    if (!(skipped.includes(row) && Object.hasOwn(stored, row) && Bun.deepEquals(stored[row], cells))) assertRow(config, row, skipped);
+  }
   return withPolicy(config, { ...policy, overrides: structuredClone(overrides) });
 }
 
@@ -244,9 +243,9 @@ export function setTestCommands(config: Config, testCommands: unknown): Config {
 }
 
 /** Sets one row's `extraPaths` globs ([] = none); null drops the override, back to the default, which is none. 404 for an unknown row. */
-export function setExtraPaths(config: Config, row: string, globs: unknown): Config {
+export function setExtraPaths(config: Config, row: string, globs: unknown, skipped: readonly string[] = []): Config {
   const policy = requirePolicy(config);
-  assertRow(config, row);
+  assertRow(config, row, skipped);
   const extraPaths = structuredClone(policy.extraPaths ?? {});
   if (globs === null) delete extraPaths[row];
   else {

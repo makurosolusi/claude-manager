@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { loadConfig } from "../config/config.store.ts";
 import { type InstallRecord, loadManifest } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
@@ -89,6 +90,9 @@ async function checkInstalls(): Promise<DoctorCheck[]> {
     } catch (err) {
       checks.push({ ok: false, label: `${(err as Error).message}. Fix: correct the file, then run "claude-manager doctor"` });
     }
+    for (const name of rec.skipped ?? []) {
+      checks.push({ ok: "warn", label: `${rec.scope} scope: your own agent ${join(rec.agentsDir, `${name}.md`)} kept; the preset ${name} is not installed and has no policy row, so it runs as unknown. Rename your agent, then ${fixRun("claude-manager install")}` });
+    }
     checks.push(...checkLifecycle(rec));
   }
   return checks;
@@ -116,7 +120,7 @@ export const doctorCommand: Command = {
       ["Claude Code", [await checkClaude(claudeVersion), checkProvider()]],
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name))],
-      ["Permission policy", [...(await checkPolicy(config, manifest.policy, { claudeVersion })), ...(await checkHookRuns(manifest.policy))]],
+      ["Permission policy", [...(await checkPolicy(config, manifest, { claudeVersion })), ...(await checkHookRuns(manifest.policy))]],
       ["Rules vs matrix", checkRules(config)],
       ["Manager host", await checkHost(config, manifest.policy !== undefined)],
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],

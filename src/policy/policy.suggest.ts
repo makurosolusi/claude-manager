@@ -51,7 +51,8 @@ export const recentStart = (now: Date) => new Date(now.getTime() - SUGGEST_RECEN
  */
 export function suggest(
   counts: BlockCount[], config: Config, requests: PolicyRequest[], now: Date, hidden: (row: string, cap: Capability) => boolean = () => false,
-): Suggestion[] {
+  skipped: readonly string[] = [],
+):Suggestion[] {
   if (!config.policy?.enabled) return [];
   const quietFrom = now.getTime() - SUGGEST_DENIED_QUIET_MS;
   const covered = (row: string, cap: string) =>
@@ -60,7 +61,7 @@ export function suggest(
   const out: Array<Suggestion & { score: number }> = [];
   for (const c of counts) {
     if (!isCapability(c.cap) || covered(c.role, c.cap) || hidden(c.role, c.cap)) continue;
-    const from = cellValue(config, c.role, c.cap);
+    const from = cellValue(config, c.role, c.cap, skipped);
     const to = from && nextStep(from);
     if (!from || !to) continue;
     const blocked = c.denied;

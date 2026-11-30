@@ -1,14 +1,16 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
 import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
 import { activeNav, crumbs, NAV_GROUPS, showRange } from "../src/web/lib/shell.routes.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // The managers socket (behind the nav badge) reads `location` when first created during render.
 const g = globalThis as { location?: unknown };
 const hadLocation = "location" in g;
 beforeAll(() => { if (!hadLocation) g.location = { protocol: "http:", host: "127.0.0.1:5755", hostname: "127.0.0.1", port: "5755", hash: "" }; });
+afterEach(closeManagersSocket);
 afterAll(() => { if (!hadLocation) delete g.location; });
 
 // Every route renderPage in app.routes.tsx handles, with the nav item that must be highlighted.

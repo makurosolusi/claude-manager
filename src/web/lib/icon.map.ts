@@ -3,7 +3,7 @@ import {
   ChevronsRight, ChevronsUpDown, CircleCheck, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
   Cpu, DatabaseZap, Download, Ellipsis, Feather, FilePen, FilePlus, FileText, FolderGit2, FolderOpen, FolderSearch, FunnelX,
   Gauge, Gem, GitBranch, Globe, Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
-  MessageSquare, MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, RotateCcw, Rows3, Rows4, Scissors,
+  MessageSquare, MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, Rocket, RotateCcw, Rows3, Rows4, Scissors,
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
   Laptop, Menu, PanelLeftClose, PanelLeftOpen, Server, ServerOff, Shield, Smartphone, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
 } from "lucide-react";
@@ -15,7 +15,7 @@ export const FAMILY_ICON: Record<ModelFamily, LucideIcon> = { opus: Gem, sonnet:
 export const TIER_ICON: Record<TierKey, LucideIcon> = { think: Brain, work: Hammer, basic: Zap, other: CircleHelp };
 /** Icon per preset role. */
 export const ROLE_ICON: Record<string, LucideIcon> = {
-  manager: Workflow, architect: Compass, coder: Code, reviewer: ShieldCheck, researcher: Telescope, writer: PenLine, steward: BookKey,
+  manager: Workflow, architect: Compass, coder: Code, reviewer: ShieldCheck, researcher: Telescope, writer: PenLine, steward: BookKey, releaser: Rocket,
   main: SquareTerminal, subagent: Bot,
 };
 /** Icon for any non-preset (custom or built-in) role. */

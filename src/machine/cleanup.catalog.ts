@@ -1,3 +1,4 @@
+import { constants, type Stats } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { CleanupId } from "../server/machine.types.ts";
@@ -21,7 +22,7 @@ const COPY_RE = /\.(orphaned|superseded)-/;
 const LEGACY_DIRS = ["todos", "statsig", "logs", "image-cache"];
 
 /** One entry as measured now; `rel` is relative to `rootDir(root)`. `partial` = why its walk is incomplete (never selected). */
-export interface Candidate { root: TrashRoot; rel: string; abs: string; isDir: boolean; ino: number; newestMs: number; bytes: number; ids: string[]; markerMs: number | null; partial: string | null }
+export interface Candidate { root: TrashRoot; rel: string; abs: string; isDir: boolean; sig: string; newestMs: number; bytes: number; ids: string[]; markerMs: number | null; partial: string | null }
 /** What a selector sees: the clock, N in days, and the protected set. */
 export interface SelectCtx { nowMs: number; days: number; prot: Protected }
 interface Item { root: TrashRoot; retention: boolean; list: () => Promise<string[]>; age: (c: Candidate, ctx: SelectCtx) => boolean }
@@ -123,6 +124,15 @@ const statOrNull = (root: TrashRoot, rel: string, abs: string) => lstat(abs).cat
   throw new Error(`cleanup: stat ${root}/${rel}: ${err.message}`, { cause: err });
 });
 
+/** What an entry is, to tell a replacement from it: an inode number alone is given out again (at once on Linux). `mode` holds the type. */
+const sigOf = (st: Stats) => [st.dev, st.ino, st.mtimeMs, st.size, st.mode & constants.S_IFMT].join(":");
+
+/** The entry's `Candidate.sig` as it is now; null when it is gone. */
+export async function signature(root: TrashRoot, rel: string): Promise<string | null> {
+  const st = await statOrNull(root, rel, join(rootDir(root), rel));
+  return st && sigOf(st);
+}
+
 /** Measures one entry without following links; null when it is gone. `deadlineMs` (performance.now() time) ends a dir walk. */
 export async function inspect(root: TrashRoot, rel: string, deadlineMs = Infinity): Promise<Candidate | null> {
   const abs = join(rootDir(root), rel);
@@ -134,7 +144,7 @@ export async function inspect(root: TrashRoot, rel: string, deadlineMs = Infinit
   if (w?.partial && !(await statOrNull(root, rel, abs))) return null;
   const marker = root === "plugins" && isDir ? await lstat(join(abs, ".orphaned_at")).then((s) => s.mtimeMs, () => null) : null;
   return {
-    root, rel, abs, isDir, ino: st.ino, newestMs: Math.max(st.mtimeMs, w?.newestMtimeMs ?? 0), bytes: w ? w.bytes : st.blocks > 0 ? st.blocks * 512 : st.size,
+    root, rel, abs, isDir, sig: sigOf(st), newestMs: Math.max(st.mtimeMs, w?.newestMtimeMs ?? 0), bytes: w ? w.bytes : st.blocks > 0 ? st.blocks * 512 : st.size,
     ids: (rel.match(UUID_RE) ?? []).map((id) => id.toLowerCase()), markerMs: marker, partial: w?.partial ? (w.reason ?? "partial") : null,
   };
 }

@@ -15,11 +15,11 @@ export const TAP = "max-sm:min-h-11";
 export const Scroll = ({ children }: { children: ReactNode }) => <div className="overflow-x-auto">{children}</div>;
 
 /** Native-style switch (same look as the Policy page ones); callers only render it when the viewer may write. */
-export function Switch({ on, label, busy, onToggle }: { on: boolean; label: string; busy?: boolean; onToggle: () => void }) {
+export function Switch({ on, label, busy, title, onToggle }: { on: boolean; label: string; busy?: boolean; title?: string; onToggle: () => void }) {
   return (
     // The button is the 44px hit area on phones; the visible track sits centred inside it.
     <button
-      type="button" role="switch" aria-checked={on} aria-label={label} disabled={busy} onClick={onToggle}
+      type="button" role="switch" aria-checked={on} aria-label={label} disabled={busy} title={title} onClick={onToggle}
       className="group flex shrink-0 items-center justify-center outline-hidden disabled:opacity-50 max-sm:size-11"
     >
       <span className={cn("relative block h-5 w-9 rounded-full border transition-colors group-focus-visible:outline-2 group-focus-visible:outline-solid group-focus-visible:outline-ring", on ? "bg-tone-success border-tone-success" : "bg-muted")}>

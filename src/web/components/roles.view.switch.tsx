@@ -27,7 +27,7 @@ export function ViewSwitch({ value, onChange }: { value: RolesView; onChange: (v
             tabIndex={on ? 0 : -1}
             onClick={() => onChange(v)}
             className={cn(
-              "h-10 flex-1 rounded-sm px-3 text-sm font-medium whitespace-nowrap outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-7",
+              "h-10 max-sm:min-h-11 flex-1 rounded-sm px-3 text-sm font-medium whitespace-nowrap outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-7",
               on ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
             )}
           >
@@ -43,7 +43,7 @@ export function ViewSwitch({ value, onChange }: { value: RolesView; onChange: (v
 export function ExpandAllButton({ allOpen, onClick }: { allOpen: boolean; onClick: () => void }) {
   const Icon = allOpen ? ChevronsDownUp : ChevronsUpDown;
   return (
-    <button type="button" onClick={onClick} className="inline-flex h-10 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-8">
+    <button type="button" onClick={onClick} className="inline-flex h-10 max-sm:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-8">
       <Icon aria-hidden className="size-4" />
       {allOpen ? "Collapse all" : "Expand all"}
     </button>

@@ -2,28 +2,26 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { useTempHome } from "./test.home.ts";
 
+// Every check holds whichever test runs first: the state of one test is looked at by the hooks around the next one.
 describe("useTempHome", () => {
   const ctx = useTempHome();
-  const seen: { home: string | undefined; exists: boolean; app: string | undefined }[] = [];
+  let last: string | undefined;
   // Registered after useTempHome: a host/daemon shutdown hook looks like this and must still see a live HOME.
   afterEach(() => {
-    seen.push({ home: process.env.HOME, exists: existsSync(process.env.HOME ?? "/nonexistent"), app: process.env.CLAUDE_MANAGER_HOME });
-  });
-
-  test("first test runs inside the temp home", () => {
     expect(process.env.HOME).toBe(ctx.home);
-    expect(process.env.CLAUDE_MANAGER_HOME).toBe(ctx.app);
-  });
-
-  test("a later afterEach hook saw the temp home still present", () => {
-    expect(seen).toHaveLength(1);
-    expect(seen[0]!.exists).toBe(true);
-    expect(seen[0]!.home).toMatch(/cm-home-/);
-    expect(seen[0]!.app).toContain(".claude-manager");
-  });
-
-  test("the previous temp home is removed by the next beforeEach", () => {
-    expect(existsSync(seen[0]!.home!)).toBe(false);
+    expect(process.env.HOME).toMatch(/cm-home-/);
     expect(existsSync(ctx.home)).toBe(true);
+    expect(process.env.CLAUDE_MANAGER_HOME).toContain(".claude-manager");
+    last = ctx.home;
   });
+
+  for (const n of [1, 2]) {
+    test(`test ${n} runs inside its own temp home; the previous one is gone`, () => {
+      expect(process.env.HOME).toBe(ctx.home);
+      expect(process.env.CLAUDE_MANAGER_HOME).toBe(ctx.app);
+      expect(existsSync(ctx.home)).toBe(true);
+      expect(ctx.home).not.toBe(last ?? "");
+      expect(last !== undefined && existsSync(last)).toBe(false);
+    });
+  }
 });

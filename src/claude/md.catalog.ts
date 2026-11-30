@@ -1,11 +1,12 @@
-import { readdir, stat } from "node:fs/promises";
+import { readdir, stat, type FileHandle } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { frontmatterMap } from "../agents/agent.frontmatter.ts";
 import { claudeDir } from "../app.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
 import type { ClaudeProject, MdEntry } from "../server/claude.types.ts";
 import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
-import { OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
+import { CHANGED_FLAG, OUTSIDE_FLAG, readableFile, readFlag } from "./memory.read.ts";
+import { withPinned } from "./pinned.read.ts";
 import { MAX_MD_EDIT_BYTES } from "./memory.write.ts";
 import { enabledPluginRoots, isObj, settingsObjects } from "./md.plugins.ts";
 import { displayPath } from "./path.display.ts";
@@ -75,26 +76,47 @@ async function findCommands(dir: string, prefix = "", depth = 0): Promise<Found[
   return out;
 }
 
-async function describe(f: Found, kind: "skill" | "command", scope: MdEntry["scope"], plugin?: string): Promise<MdEntry> {
-  const file = Bun.file(f.path);
-  const whole = file.size <= MAX_LINES_BYTES ? await file.text() : undefined;
-  const head = whole?.slice(0, HEAD_BYTES) ?? (await file.slice(0, HEAD_BYTES).text());
+async function headOf(fh: FileHandle): Promise<string> {
+  const buf = Buffer.alloc(HEAD_BYTES);
+  const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0);
+  return buf.toString("utf8", 0, bytesRead);
+}
+
+/** The row of one file, read pinned; a file that changes under the read or can't be read gets a row with just that flag. */
+async function describe(f: Found, roots: string[], kind: "skill" | "command", scope: MdEntry["scope"], plugin?: string): Promise<MdEntry> {
+  try {
+    const row = await withPinned(f.path, (pin) => readableFile(f.path, roots, pin), async (fh, st, real) => {
+      const whole = st.size <= MAX_LINES_BYTES ? await fh.readFile("utf8") : undefined;
+      const head = whole?.slice(0, HEAD_BYTES) ?? (await headOf(fh));
+      return rowOf(f, { size: st.size, whole, head, linked: isUserSkillLink(f.path, real) }, kind, scope, plugin);
+    });
+    return row ?? bare(CHANGED_FLAG, f, kind, scope, plugin);
+  } catch (err) {
+    const flag = readFlag(err);
+    if (!flag) throw new Error(`list ${kind} ${f.name}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    return bare(flag, f, kind, scope, plugin);
+  }
+}
+
+interface ReadMd { size: number; whole: string | undefined; head: string; linked: boolean }
+
+function rowOf(f: Found, { size, whole, head, linked }: ReadMd, kind: "skill" | "command", scope: MdEntry["scope"], plugin?: string): MdEntry {
   const fm = frontmatterMap(head);
   const body = head.replace(/^---[\s\S]*?\n---\s*/, "").split("\n").find((l) => l.trim() && !l.startsWith("#"));
   const description = fm.description || body?.trim() || null;
   // PUT /file edits user and project files that fit the edit cap and needed no masking (the served text must round-trip).
-  const editable = (scope === "user" || scope === "project") && whole !== undefined && file.size <= MAX_MD_EDIT_BYTES && !maskText(whole, { prose: true }).masked
-    && !isUserSkillLink(f.path); // a skill linked in from ~/.agents etc. is view-only
+  const editable = (scope === "user" || scope === "project") && whole !== undefined && size <= MAX_MD_EDIT_BYTES && !maskText(whole, { prose: true }).masked
+    && !linked; // a skill linked in from ~/.agents etc. is view-only
   return {
-    id: idOf(f.path), kind, name: plugin ? `${plugin}:${f.name}` : f.name, scope, plugin, path_display: display(f.path), bytes: file.size,
+    id: idOf(f.path), kind, name: plugin ? `${plugin}:${f.name}` : f.name, scope, plugin, path_display: display(f.path), bytes: size,
     lines: countLines(whole), description: description === null ? null : maskText(description, { prose: true }).text, flags: flagsOf(fm), editable,
   };
 }
 
-/** A row for a file outside the allowed roots: nothing of it is read, so no description, size or line count. */
-const outside = (f: Found, kind: "skill" | "command", scope: MdEntry["scope"], plugin?: string): MdEntry => ({
+/** A row for a file that was not read (outside the allowed roots, or the read failed): no description, size or line count. */
+const bare = (flag: string, f: Found, kind: "skill" | "command", scope: MdEntry["scope"], plugin?: string): MdEntry => ({
   id: idOf(f.path), kind, name: plugin ? `${plugin}:${f.name}` : f.name, scope, plugin, path_display: display(f.path), bytes: 0, lines: 0,
-  description: null, flags: [OUTSIDE_FLAG], editable: false,
+  description: null, flags: [flag], editable: false,
 });
 
 async function collect(kind: "skill" | "command", project: ClaudeProject | null): Promise<MdEntry[]> {
@@ -114,7 +136,7 @@ async function collect(kind: "skill" | "command", project: ClaudeProject | null)
       if (out.length >= MAX_MD_ENTRIES) return out;
       if (seen.has(f.path)) continue;
       seen.add(f.path);
-      out.push(readableFile(f.path, roots) ? await describe(f, kind, s.scope, s.plugin) : outside(f, kind, s.scope, s.plugin));
+      out.push(readableFile(f.path, roots) ? await describe(f, roots, kind, s.scope, s.plugin) : bare(OUTSIDE_FLAG, f,kind, s.scope, s.plugin));
     }
   }
   return out;

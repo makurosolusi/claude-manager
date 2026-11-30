@@ -27,6 +27,12 @@ export function useManagersSocket(): ManagersSocket {
   return current;
 }
 
+/** Closes the shared socket (tests): a static render opens it but runs no effect that would ever close it. */
+export function closeManagersSocket(): void {
+  socket?.close();
+  socket = null;
+}
+
 export interface Inbox {
   approvals: Approval[];
   requests: RequestView[];

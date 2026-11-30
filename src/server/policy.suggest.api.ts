@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { loadConfig } from "../config/config.store.ts";
 import { blockCounts } from "../db/policy.repository.ts";
+import { loadManifest, skippedPresets } from "../install/install.manifest.ts";
 import { isCapability } from "../policy/policy.presets.ts";
 import { readRequests } from "../policy/policy.requests.store.ts";
 import { recentStart, suggest, windowStart } from "../policy/policy.suggest.ts";
@@ -23,7 +24,7 @@ async function listItems(db: Database, at: Date): Promise<Response> {
   try {
     const counts = blockCounts(db, windowStart(at), recentStart(at));
     const dismissed = readDismissed(at);
-    const items = suggest(counts, await loadConfig(), readRequests(), at, (row, cap) => isDismissed(dismissed, row, cap));
+    const items = suggest(counts, await loadConfig(), readRequests(), at, (row, cap) => isDismissed(dismissed, row, cap), skippedPresets(await loadManifest()));
     return Response.json({ items });
   } catch (err) {
     return fail(HTTP.internal, `GET ${SUGGESTIONS_PATH}: ${(err as Error).message}`);
