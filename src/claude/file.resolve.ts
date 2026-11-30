@@ -41,9 +41,9 @@ export async function resolveFile(project: ClaudeProject | null, id: string): Pr
     const path = entry.path_display.startsWith("~/") ? join(home(), entry.path_display.slice(2)) : entry.path_display;
     const roots = [claudeDir(), ...(project ? [project.root, project.cwd] : []), ...(await enabledPluginRoots(project)).map((p) => p.installPath)];
     // Pinned before the check and the same after it, so the pinned file is the one that was checked; no pin, no read.
-    const id = identityOf(path);
-    const servable = id !== undefined && readableFile(path, roots) && Bun.deepEquals(identityOf(path), id);
-    return { path, entry, canonical: false, servable, id: servable ? id : undefined };
+    const pin = identityOf(path);
+    const servable = pin !== undefined && readableFile(path, roots) && Bun.deepEquals(identityOf(path), pin);
+    return { path, entry, canonical: false, servable, id: servable ? pin : undefined };
   }
   return undefined;
 }
