@@ -21,17 +21,18 @@ const unknownKey = (o: Record<string, unknown>, allowed: string[], where: string
   return k ? bad(`${where}: unknown field "${k}"`) : undefined;
 };
 
-/** Merges a validated PUT body into the raw `config.smart`; `weeklyUsd: null` clears the weekly limit. */
+const withoutNulls = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
+
+/** Merges a validated PUT body into the raw `config.smart`; null removes the saved key and enables nothing. */
 function mergeSmart(raw: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
-  const budget = { ...(isObj(raw.budget) ? raw.budget : {}), ...(isObj(b.budget) ? b.budget : {}) };
-  if (budget.weeklyUsd === null) delete budget.weeklyUsd;
+  const budget = withoutNulls({ ...(isObj(raw.budget) ? raw.budget : {}), ...(isObj(b.budget) ? b.budget : {}) });
   // Changing a global limit is choosing to be paused at it, unless the same PUT says otherwise.
   const inB = isObj(b.budget) ? b.budget : {};
   const was = isObj(raw.budget) ? raw.budget : {};
-  const changed = (k: "dailyUsd" | "weeklyUsd") => inB[k] !== undefined && inB[k] !== (was[k] ?? null);
+  const changed = (k: "dailyUsd" | "weeklyUsd") => inB[k] !== undefined && inB[k] !== null && inB[k] !== was[k];
   if (inB.enabled === undefined && (changed("dailyUsd") || changed("weeklyUsd"))) budget.enabled = true;
   const { confirm: _confirm, ...rest } = b;
-  return { ...raw, ...rest, ...(b.budget ? { budget } : {}) };
+  return withoutNulls({ ...raw, ...rest, ...(b.budget ? { budget } : {}) });
 }
 
 /** Warnings the PUT introduced (not already in config.json): clamps are reported, anything else is a 400. */

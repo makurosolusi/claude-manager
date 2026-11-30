@@ -225,10 +225,36 @@ describe("what this machine allows", () => {
     put(join(cwd, ".claude", "settings.json"), { permissions: { defaultMode: "plan" } });
     expect(await at()).toBe("plan");
     put(join(cwd, ".claude", "settings.json"), { permissions: { defaultMode: "bypassPermissions" } });
-    expect(await at()).toBe("default"); // ignored there: Manual
+    expect(await at()).toBe("bypassPermissions"); // ignored there: the owner's own pick
     put(join(cwd, ".claude", "settings.json"), {});
     managed({ permissions: { disableBypassPermissionsMode: "disable" } });
     expect(await at()).toBe("default");
+  });
+  test("auto and skip in a project or local file are ignored for managers: the user's mode stays", async () => {
+    await fresh();
+    await use("plan");
+    const cwd = join(ctx.home, "work");
+    const at = async () => managerMode(cwd, (await loadConfig()).policy, () => [managedPath()]);
+    for (const file of ["settings.json", "settings.local.json"]) {
+      for (const m of ["auto", "bypassPermissions"]) {
+        put(join(cwd, ".claude", file), { permissions: { defaultMode: m } });
+        expect([file, m, await at()]).toEqual([file, m, "plan"]);
+      }
+    }
+    put(join(cwd, ".claude", "settings.json"), { permissions: { defaultMode: "acceptEdits" } });
+    expect(await at()).toBe("acceptEdits"); // the local file's skip doesn't hide the project's own mode
+  });
+  test("a picked mode that left the user file leaves managers on the host's own default", async () => {
+    await fresh();
+    const at = async () => managerMode(ctx.home, (await loadConfig()).policy, () => [managedPath()]);
+    for (const id of ["skip", "accept-edits"]) {
+      await use(id, { confirm: true });
+      put(userPath(), { theme: "dark" });
+      expect([id, await at()]).toEqual([id, undefined]);
+    }
+    await use("accept-edits");
+    put(userPath(), { permissions: { defaultMode: "plan" } });
+    expect(await at()).toBeUndefined(); // set by hand since
   });
   test("a project-scope install can't set a user mode and says why", async () => {
     await fresh();

@@ -1,4 +1,5 @@
 import { applyOps } from "../brain/brain.ops.ts";
+import { actorOfBy, sourceOf } from "../brain/brain.memory.ts";
 import { BRAIN_KEY_RE } from "../brain/brain.paths.ts";
 import * as store from "../brain/brain.store.ts";
 import { BRAIN_STALE_CODE } from "../brain/brain.store.ts";
@@ -6,7 +7,8 @@ import { BRAIN_SECTIONS, type BrainItem, type BrainOp, type BrainView } from "..
 import { CliError } from "../cli.error.ts";
 import type { HostHandler, HostHandlers } from "./host.socket.ts";
 
-// The `checkpoint` and `brain.*` host verbs. Owner writes go through `applyOps` (source owner) and one history line.
+// The `checkpoint` and `brain.*` host verbs. Writes go through `applyOps` as the caller (`by`; none = the
+// owner's page) and one history line.
 
 const invalidKey = (key: unknown) => new CliError(`no brain for key ${JSON.stringify(String(key).slice(0, 60))}`, 1, "not_found");
 
@@ -45,28 +47,28 @@ export function diffOps(cur: BrainView, sections: unknown): BrainOp[] {
 
 /** The verb handlers; `checkpoint` is the host's forced run for one manager. */
 export function brainHandlers(d: { now: () => number; checkpoint: (managerId: string) => { queued: boolean; reason?: string } }): HostHandlers {
-  const write = (key: string, ops: BrainOp[], etag?: string): BrainView => {
+  const write = (key: string, ops: BrainOp[], by: string | undefined, etag?: string): BrainView => {
     const cur = store.readBrain(key);
     if (etag !== undefined && etag !== cur.etag) throw new CliError(`brain ${key} changed since it was read; reload and try again`, BRAIN_STALE_CODE, "conflict");
     const at = new Date(d.now()).toISOString();
-    const res = applyOps(cur, ops, { source: "owner", now: at });
+    const who = sourceOf(actorOfBy(by));
+    const res = applyOps(cur, ops, { ...who, now: at });
     if (res.rejected.length) throw new CliError(`brain ${key}: ${res.rejected.map((r) => r.reason).slice(0, 5).join("; ")}`);
     if (!res.applied.length) return cur;
-    const view = store.writeBrain(key, res.brain, cur.etag);
-    store.appendHistory(key, { ts: at, source: "owner", ops: res.applied, inverse: res.inverse, ...(res.rolled.length ? { rolled: res.rolled } : {}) });
-    return view;
+    return store.writeBrain(key, res.brain, cur.etag,
+      { ts: at, ...who, source: who.source === "owner" ? "owner" : "brain-update", ops: res.applied, inverse: res.inverse, ...(res.rolled.length ? { rolled: res.rolled } : {}) });
   };
   const item: HostHandler<"brain.item"> = (args) => {
     const key = keyOf(args);
     if (args.action === "undo") {
       if (typeof args.ts !== "string" || !args.ts) throw new CliError("ts must be a non-empty string");
-      return store.undo(key, args.ts, new Date(d.now()));
+      return store.undo(key, args.ts, new Date(d.now()), sourceOf(actorOfBy(args.by)).session);
     }
     if (args.action !== "pin" && args.action !== "unpin") throw new CliError('action must be "pin", "unpin" or "undo"');
     if (typeof args.id !== "string" || !args.id) throw new CliError("id must be a non-empty string");
     const cur = store.readBrain(key);
     if (!BRAIN_SECTIONS.some((s) => cur.sections[s].some((i) => i.id === args.id))) throw new CliError(`no brain item ${args.id}`, 1, "not_found");
-    return write(key, [{ op: "pin", id: args.id, pinned: args.action === "pin" }]);
+    return write(key, [{ op: "pin", id: args.id, pinned: args.action === "pin" }], args.by);
   };
   return {
     checkpoint: (args) => d.checkpoint(String((args as { managerId?: unknown })?.managerId ?? "")),
@@ -75,7 +77,7 @@ export function brainHandlers(d: { now: () => number; checkpoint: (managerId: st
     "brain.put": (args) => {
       const key = keyOf(args);
       if (typeof args.etag !== "string") throw new CliError("etag must be a string");
-      return write(key, diffOps(store.readBrain(key), args.sections), args.etag);
+      return write(key, diffOps(store.readBrain(key), args.sections), args.by, args.etag);
     },
     "brain.item": item,
   };

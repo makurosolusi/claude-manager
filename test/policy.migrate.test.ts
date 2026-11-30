@@ -49,7 +49,7 @@ describe("migration from 2.x", () => {
     expect(next.notice).toContain("Sleep mode was ended");
   });
 
-  test("the 2.x settings footprint goes: deny rules, defaultMode, denyInsteadOfPrompting; uninstall gives the bytes back", async () => {
+  test("the 2.x settings footprint goes: deny rules, denyInsteadOfPrompting; the saved defaultMode stays, after uninstall too", async () => {
     const path = join(ctx.claude, "settings.json");
     mkdirSync(ctx.claude, { recursive: true });
     const original = '{\n   "theme": "dark",  "permissions": { "deny": ["Bash(x)"] }\n}';
@@ -80,7 +80,8 @@ describe("migration from 2.x", () => {
     expect(await ensurePolicy()).toStartWith("Protection is off");
     expect(err.mock.calls.filter(([l]) => String(l).includes("Presets are gone"))).toHaveLength(1);
     const now = JSON.parse(readFileSync(path, "utf8"));
-    expect(now.permissions).toEqual({ deny: ["Bash(x)"] });
+    expect(now.permissions).toEqual({ deny: ["Bash(x)"], defaultMode: "acceptEdits" }); // the owner's saved choice keeps its meaning
+    expect((await loadManifest()).policy!.keys).toEqual({});
     expect(now.hooks.PreToolUse).toHaveLength(1);
     expect(now.hooks.PreToolUse[0]).not.toEqual(stale);
     expect(JSON.stringify(now)).not.toContain("handback");
@@ -93,7 +94,7 @@ describe("migration from 2.x", () => {
     expect(readFileSync(path, "utf8")).toBe(text);
 
     await uninstall(resolveTarget("user"));
-    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(JSON.parse(original));
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ theme: "dark", permissions: { deny: ["Bash(x)"], defaultMode: "acceptEdits" } });
     expect(existsSync(policySnapshotPath())).toBe(false);
   });
 

@@ -146,15 +146,14 @@ export function assertCell(config: Config, row: string, cap: string, skipped: re
   return cap;
 }
 
-/** Sets one cell. A value equal to the mode's rule drops the override. */
+/** Sets one cell; it is stored whatever the mode's rule says, so it outlives a mode change. "default" clears it. */
 export function setCell(config: Config, row: string, cap: string, decision: string, skipped: readonly string[] = []): Config {
   const policy = requirePolicy(config);
   const c = assertCell(config, row, cap, skipped);
   if (!isDecision(decision)) throw new CliError(`bad decision "${decision}". Use ${DECISIONS.join(", ")}`);
-  const base = cellValue({ ...config, policy: { ...policy, overrides: {} } }, row, c, skipped);
   const overrides = structuredClone(policy.overrides);
   const cells: Partial<Record<Capability, Decision>> = Object.hasOwn(overrides, row) ? overrides[row]! : {};
-  if (base === decision) delete cells[c];
+  if (decision === "default") delete cells[c];
   else cells[c] = decision;
   if (Object.keys(cells).length) overrides[row] = cells;
   else delete overrides[row];

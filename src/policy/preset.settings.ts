@@ -47,6 +47,13 @@ export function disownEditedMode(prior: PolicySettingsRecord | undefined, settin
   return { ...prior, keys };
 }
 
+/** A 2.x policy's starting mode was the owner's choice: the migration stops managing it, and it stays in the settings. */
+export function disownOldMode(config: Config, manifest: Manifest): Manifest {
+  if (!config.policy || config.policy.protect !== undefined || !manifest.policy) return manifest;
+  const { [MODE_KEY]: _theirs, ...keys } = manifest.policy.keys;
+  return { ...manifest, policy: { ...manifest.policy, keys } };
+}
+
 /** The keys an active preset writes: the mode, in user scope only. */
 export const presetKeys = (p: NonNullable<Config["policy"]>): Record<string, PermissionMode> =>
   p.scope === "user" && !p.sleep?.restore && p.presets?.active?.mode ? { [MODE_KEY]: p.presets.active.mode } : {};

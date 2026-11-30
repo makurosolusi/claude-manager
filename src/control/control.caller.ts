@@ -1,12 +1,38 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { CliError } from "../cli.error.ts";
 import { appendAudit } from "../commands/hook.audit.ts";
 import { policyAuditFilePath } from "../policy/policy.paths.ts";
 
 // Who runs a control command, from this process's own env only (no flag picks it), and the audit line of a manager's change.
 
 /** `by` is what the host and the audit record: "manager:<id>" for an agent session, "cli" for the owner's terminal. */
-export interface Caller { agent: boolean; id: string | null; by: string }
+export interface Caller {
+  agent: boolean; id: string | null; by: string;
+  /** Set by a refused change: what only a yes in a terminal allows. `confirmed` = that same text, once the owner said yes. */
+  needs?: string; confirmed?: string;
+}
+
+/** Asks in the terminal; null when nobody is there to answer. */
+export type Ask = ((q: string) => boolean) | null;
+export const terminalAsk = (): Ask =>
+  process.stdin.isTTY && process.stdout.isTTY ? (q) => /^y(es)?$/i.test((prompt(q) ?? "").trim()) : null;
+
+/**
+ * Runs `fn`; a change that needs the owner's yes is asked about and run again with exactly that confirmed. An agent is
+ * never asked. `callerOf` reads the env, which a command can clear (`env -u CLAUDECODE ...`), so a flag alone never loosens.
+ */
+export async function withOwnerYes<T>(caller: Caller, ask: Ask | undefined, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    const asker = ask === undefined ? terminalAsk() : ask;
+    if (!caller.needs || caller.agent || !asker) throw err;
+    if (!asker(`This allows: ${caller.needs}. Do it? [y/N]`)) throw new CliError("Cancelled, nothing changed.");
+    caller.confirmed = caller.needs;
+    return fn();
+  }
+}
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 

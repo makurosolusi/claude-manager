@@ -92,14 +92,17 @@ export function modeOverrides(cwd: string, managed?: () => string[]): ModeOverri
 
 /**
  * The mode a manager the host starts in `cwd` runs in: what Claude Code would pick there, else the active preset's.
+ * Auto and skip count only from the user or managed files: a project can't give itself either.
  * undefined = no preset is active (a 2.x/3.0 user who picked none, or one who set a mode by hand): the host keeps its own default.
  */
 export function managerMode(cwd: string, policy: Config["policy"], managed?: () => string[]): PermissionMode | undefined {
   const active = policy?.enabled ? policy.presets?.active : undefined;
   if (!active) return undefined;
   const files = modeFiles(cwd, managed);
-  const top = files.findLast((f) => modeOf(getKey(f.settings, MODE_KEY)));
-  let mode = (top && modeOf(getKey(top.settings, MODE_KEY))) ?? active.mode ?? "auto";
-  if (mode === "bypassPermissions" && ((top && top.scope !== "user" && top.scope !== "managed") || files.some((f) => disables(f.settings, "disableBypassPermissionsMode")))) mode = "default";
-  return mode;
+  if (active.mode && modeOf(getKey(files.find((f) => f.scope === "user")?.settings ?? {}, MODE_KEY)) !== active.mode) return undefined;
+  const mode = files.flatMap((f) => {
+    const m = modeOf(getKey(f.settings, MODE_KEY));
+    return m && !((f.scope === "project" || f.scope === "local") && USER_ONLY_MODES.includes(m)) ? [m] : [];
+  }).at(-1) ?? "auto";
+  return mode === "bypassPermissions" && files.some((f) => disables(f.settings, "disableBypassPermissionsMode")) ? "default" : mode;
 }

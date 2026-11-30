@@ -56,12 +56,15 @@ describe("pure transforms", () => {
     expect((await reasonOf(() => setOverrides(config, { coder: { push: "yes" } }))).reason).toBe("invalid");
   });
 
-  test("setCell: a value equal to the mode's rule drops the override; unknown row is 404", async () => {
+  test("setCell stores every value set by hand, also one equal to the mode's rule; only default clears it; unknown row is 404", async () => {
     const config = balanced(await loadConfig());
     const set = setCell(config, "coder", "push", "allow");
     expect(set.policy!.overrides).toEqual({ coder: { push: "allow" } });
-    expect(setCell(set, "coder", "push", "ask").policy!.overrides).toEqual({});
-    expect(setCell(config, "coder", "push", "default").policy!.overrides).toEqual({ coder: { push: "default" } });
+    const asked = setCell(set, "coder", "push", "ask");
+    expect(asked.policy!.overrides).toEqual({ coder: { push: "ask" } });
+    expect(setProtect(asked, "off").policy!.overrides).toEqual({ coder: { push: "ask" } }); // a mode change keeps it
+    expect(setCell(asked, "coder", "push", "default").policy!.overrides).toEqual({});
+    expect(setCell(setOverrides(config, { coder: { push: "default" } }), "coder", "push", "default").policy!.overrides).toEqual({});
     expect(setCell(config, "coder", "edit", "default").policy!.overrides).toEqual({});
     expect((await reasonOf(() => setCell(config, "nobody", "edit", "ask"))).reason).toBe("not_found");
     expect((await reasonOf(() => setCell(config, "coder", "fly", "ask"))).reason).toBe("invalid");

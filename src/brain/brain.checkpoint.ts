@@ -187,22 +187,18 @@ export class Checkpointer {
       }
       const res = applyOps(current, fast ?? model?.ops ?? [], { source, session: session.slice(0, SESSION_TAG_CHARS), now: when() });
       for (const r of res.rejected) this.deps.log?.("warn", `brain op rejected for ${key}: ${r.reason}`);
+      const line: BrainHistoryLine = { ts: when(), source: fast ? "brain-update" : "checkpoint", session, trigger: job.trigger, ops: res.applied, inverse: res.inverse };
+      if (res.rolled.length) line.rolled = res.rolled;
+      if (model) Object.assign(line, { model: model.model, cost_usd: model.costUsd });
       try {
-        view = res.applied.length ? this.store.writeBrain(key, res.brain, current.etag) : current;
+        view = res.applied.length ? this.store.writeBrain(key, res.brain, current.etag, line) : current;
       } catch (err) {
         if (!isStale(err) || tries === 1) throw new Error(`brain checkpoint ${key}: write failed: ${msg(err)}`, { cause: err });
         continue; // 412: the brain changed while the model ran; re-read and re-apply once
       }
       applied = res.applied;
-      if (applied.length || model) {
-        const line: BrainHistoryLine = { ts: when(), source: fast ? "brain-update" : "checkpoint", session, trigger: job.trigger, ops: applied, inverse: res.inverse };
-        if (res.rolled.length) {
-          line.rolled = res.rolled;
-          this.deps.log?.("info", `brain checkpoint for ${key}: ${savedLine(res.rolled.length)}`);
-        }
-        if (model) Object.assign(line, { model: model.model, cost_usd: model.costUsd });
-        this.store.appendHistory(key, line);
-      }
+      if (res.rolled.length) this.deps.log?.("info", `brain checkpoint for ${key}: ${savedLine(res.rolled.length)}`);
+      if (!applied.length && model) this.store.appendHistory(key, line); // nothing changed, but the run cost something
     }
     const suggested = model ? globalCandidates(applied) : [];
     if (suggested.length) {

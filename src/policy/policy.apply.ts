@@ -19,9 +19,11 @@ import { policySnapshotPath } from "./policy.paths.ts";
 import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
+import type { Caller } from "../control/control.caller.ts";
+import { assertOwnerLoosens } from "./policy.owner.ts";
 import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setProtect, setSleep } from "./policy.service.ts";
 import { syncPresets } from "./preset.service.ts";
-import { disownEditedMode, startOnAuto, yieldPreset } from "./preset.settings.ts";
+import { disownEditedMode, disownOldMode, startOnAuto, yieldPreset } from "./preset.settings.ts";
 import { pruneSleeps } from "./sleep.store.ts";
 import type { PolicyRow, PolicySnapshot, Protect, SleepScope } from "./policy.types.ts";
 
@@ -154,7 +156,7 @@ const finalizeExpired = (config: Config, now: Date): Config => finalizeExpiredSl
 
 /** What `applyPolicy` would write for `next`; writes nothing. */
 export async function previewPolicy(next: Config, opts: PolicyWriteOpts = {}): Promise<PolicyPlan> {
-  const manifest = await loadManifest();
+  const manifest = disownOldMode(next, await loadManifest());
   return (await planChange(finalizeExpired(next, new Date()), manifest, await readText(configPath()), opts)).plan;
 }
 
@@ -187,18 +189,19 @@ async function rollback(err: unknown, before: Map<string, string | undefined>): 
  * (it covers the target settings file, so it needs the plan), then write snapshot → settings → config → manifest.
  * Any failure restores the snapshot, settings and config bytes; the manifest is written last, atomically.
  */
-export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expectedEtag?: string; now?: Date } = {}): Promise<PolicyApplyResult> {
+export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expectedEtag?: string; now?: Date; /** Who asked; absent = the owner's page or the host. */ caller?: Caller } = {}): Promise<PolicyApplyResult> {
   return withConfigLock(async () => {
     const cfgPath = configPath();
     const configText = await readText(cfgPath);
     const config = await loadConfig();
-    const manifest = await loadManifest();
+    const manifest = disownOldMode(config, await loadManifest());
     const stateEtag = await currentEtag(config, manifest, configText);
     // Every write migrates 2.x and ends an expired sleep first, so it is never compiled back into denyInsteadOfPrompting.
     const now = opts.now ?? new Date();
     const migration = migratePolicy(config, now);
     const current = await yieldPreset(migration.config, manifest);
     const next = finalizeExpired(syncPresets(await build(current, structuredClone(manifest)), current), now);
+    await assertOwnerLoosens(current, next, opts.caller);
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;
