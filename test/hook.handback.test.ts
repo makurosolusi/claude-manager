@@ -95,6 +95,9 @@ describe("hook handback (subprocess)", () => {
       expect(JSON.parse(first.stdout)).toEqual({ decision: "block", reason: handbackReason(["push"]) });
       const again = await run(stop("Tests green. Should I push?", { cwd: e.project, stop_hook_active: true }));
       expect(again.stdout).toBe("");
+      // Over the 256 KB cap the guard is skipped (never a block, never a wait).
+      const huge = await run(stop(`${"x".repeat(300 * 1024)} Should I push?`, { cwd: e.project }));
+      expect(huge).toEqual({ stdout: "", code: 0 });
       const lines = e.auditLines().map((l) => JSON.parse(l));
       expect(lines).toHaveLength(1);
       expect(lines[0]).toMatchObject({ role: "main", tool: "Stop", cap: "push", decision: "block", rule: "handback:push" });

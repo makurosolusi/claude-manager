@@ -8,8 +8,8 @@ export class StdinTooLargeError extends Error {
   override name = "StdinTooLargeError";
 }
 
-/** Reads at most cap+1 bytes of stdin and throws when the input is over the cap. */
-export async function readStdin(): Promise<string> {
+/** Reads at most max+1 bytes of stdin (default HOOK_STDIN_MAX_BYTES) and throws StdinTooLargeError when the input is over it. */
+export async function readStdin(max = HOOK_STDIN_MAX_BYTES): Promise<string> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   const reader = Bun.stdin.stream().getReader();
@@ -18,7 +18,7 @@ export async function readStdin(): Promise<string> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > HOOK_STDIN_MAX_BYTES) throw new StdinTooLargeError(`stdin exceeds ${HOOK_STDIN_MAX_BYTES} bytes`);
+      if (size > max) throw new StdinTooLargeError(`stdin exceeds ${max} bytes`);
       chunks.push(value);
     }
   } finally {

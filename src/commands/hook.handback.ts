@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { absDir } from "../policy/policy.eval.paths.ts";
 import { cellOf, nodePolicyFs, parseSnapshot, selectRow } from "../policy/policy.eval.ts";
-import { handbackBlock, handbackReason } from "../policy/policy.handback.ts";
+import { handbackBlock, handbackCaps, handbackReason } from "../policy/policy.handback.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { asleepAt, sleepCovers, sleepRoots } from "../policy/policy.sleep.ts";
 import type { Capability, HookInput, PolicyEnv, PolicySnapshot } from "../policy/policy.types.ts";
@@ -10,6 +10,9 @@ import { readStdin } from "./hook.stdin.ts";
 
 // `claude-manager hook handback` (Stop, synchronous): snapshot read only, no config store, no sqlite.
 
+/** Stdin over this skips the guard (no block; blocking is its only effect): a hand-back reads the last 600 chars, never a huge dump. */
+const HANDBACK_STDIN_MAX_BYTES = 256 * 1024;
+
 interface StopInput extends HookInput {
   last_assistant_message?: unknown;
   stop_hook_active?: unknown;
@@ -17,17 +20,21 @@ interface StopInput extends HookInput {
 
 export interface Handback { caps: Capability[]; row: string }
 
+/** Snapshot-free checks, cheapest first: main session, no stop hook already continued, and a trigger phrase in the message tail. */
+function mayHandBack(input: StopInput): boolean {
+  if (input.stop_hook_active === true || (input.agent_id !== undefined && input.agent_id !== null)) return false;
+  return typeof input.last_assistant_message === "string" && handbackCaps(input.last_assistant_message).length > 0;
+}
+
 /**
  * The caps to push back on, or null. Main session only; never while a stop hook already continued this turn
  * (`stop_hook_active`, so at most once per turn), with the flag off, or while asleep (the sleep hook owns Stop then).
  */
 export function handbackFor(input: StopInput, snap: PolicySnapshot, env: PolicyEnv, now = new Date()): Handback | null {
-  if (snap.handbackGuard === false || input.stop_hook_active === true) return null;
-  if (input.agent_id !== undefined && input.agent_id !== null) return null;
-  if (typeof input.last_assistant_message !== "string") return null;
+  if (!mayHandBack(input) || snap.handbackGuard === false) return null;
   if (snap.sleep && sleepCovers(snap.sleep, env.CLAUDE_MANAGER_HOST_SESSION) && asleepAt(snap, now, sleepRoots(input, env, nodePolicyFs))) return null;
   const row = selectRow(input, snap, nodePolicyFs, env, absDir(input.cwd));
-  const caps = handbackBlock(input.last_assistant_message, (cap) => cellOf(snap, row, cap));
+  const caps = handbackBlock(input.last_assistant_message as string, (cap) => cellOf(snap, row, cap));
   return caps ? { caps, row } : null;
 }
 
@@ -35,10 +42,11 @@ export function handbackFor(input: StopInput, snap: PolicySnapshot, env: PolicyE
 export async function runHandbackHook(): Promise<number> {
   let out = "";
   try {
-    const parsed: unknown = JSON.parse(await readStdin());
+    const parsed: unknown = JSON.parse(await readStdin(HANDBACK_STDIN_MAX_BYTES));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     const input = parsed as StopInput;
-    const hit = handbackFor(input, parseSnapshot(readFileSync(policySnapshotPath(), "utf8")), process.env as PolicyEnv);
+    // Nothing to push back on: exit before the snapshot is read.
+    const hit = mayHandBack(input) ? handbackFor(input, parseSnapshot(readFileSync(policySnapshotPath(), "utf8")), process.env as PolicyEnv) : null;
     if (hit) {
       // Stop "block" + reason keeps Claude working with the reason as its next instruction (code.claude.com/docs/en/hooks, checked 2026-11-30).
       out = JSON.stringify({ decision: "block", reason: handbackReason(hit.caps) });
