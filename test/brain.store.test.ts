@@ -49,15 +49,21 @@ describe("applyOps rules", () => {
     const taken = applyOps(one.brain, [{ op: "remove", id: "b16" }], owner);
     const full = applyOps(taken.brain, [add("risks", "owner's new one")], owner).brain;
     expect(applyOps(full, taken.inverse, owner).rolled.map((i) => i.text)).toEqual(["newer"]);
-    // File cap: the owner's notes fill it, so a model's longer text becomes an (archived) note of its own.
+    // File cap too.
     const big = applyOps(emptyBrain(), [add("state", "short"), ...Array.from({ length: 50 }, (_, i) => add("decisions", `${i} ${"y".repeat(290)}`))], owner).brain;
     const r = applyOps(big, Array.from({ length: 10 }, (_, i) => add("state", `${i} ${"z".repeat(280)}`)), model);
     const kept = (b: Brain) => b.sections.decisions.length + b.sections.state.filter((i) => i.src === "owner").length;
     expect([kept(r.brain), brainProblems(r.brain)]).toEqual([kept(big), []]);
-    const id = big.sections.decisions[0]!.id;
-    const u = applyOps({ ...big, sections: { ...big.sections, decisions: big.sections.decisions.slice(1), state: [{ id, text: "owner line", src: "owner", at: NOW }, ...big.sections.state, { id: "b900", text: "w".repeat(250), src: "owner", at: NOW }] } }, [{ op: "update", id, text: "v".repeat(300) }], model);
-    expect([u.rejected, u.rolled.map((i) => [i.src, i.text])]).toEqual([[], [["model", "v".repeat(300)]]]);
-    expect(u.brain.sections.state[0]!.text).toBe("owner line");
+  });
+
+  test("a model or manager never changes or removes a note the owner wrote, only marks a task done", () => {
+    const b = applyOps(emptyBrain(), [add("state", "owner line"), add("tasks", "owner task")], owner).brain;
+    for (const who of [model, { ...model, source: "update" as const }]) {
+      const r = applyOps(b, [{ op: "update", id: "b1", text: "x" }, { op: "remove", id: "b1" }, { op: "update", id: "b2", text: "y" }, { op: "remove", id: "b2" }], who);
+      expect([r.applied, r.brain, r.rejected.every((x) => x.reason === "only the owner can change a note the owner wrote")]).toEqual([[], b, true]);
+      expect(applyOps(b, [{ op: "done", id: "b2" }], who).brain.sections.tasks).toEqual([]);
+    }
+    expect(applyOps(b, [{ op: "update", id: "b1", text: "x" }], owner).brain.sections.state[0]).toMatchObject({ text: "x", src: "owner" });
   });
 
   test("a full section rolls its oldest unpinned note; all pinned archives the new one; both undo", () => {
@@ -132,7 +138,7 @@ describe("applyOps rules", () => {
 
   test("the inverse undoes a mixed batch", () => {
     let b = applyOps(emptyBrain(), [add("goal", "g"), add("tasks", "t1"), add("tasks", "t2")], owner).brain;
-    const r = applyOps(b, [{ op: "update", id: "b1", text: "g2" }, { op: "done", id: "b2" }, add("risks", "r"), { op: "remove", id: "b3" }], model);
+    const r = applyOps(b, [{ op: "update", id: "b1", text: "g2" }, { op: "done", id: "b2" }, add("risks", "r"), { op: "remove", id: "b3" }], owner);
     expect(r.applied.length).toBe(4);
     const back = applyOps(r.brain, r.inverse, owner);
     expect(back.rejected).toEqual([]);

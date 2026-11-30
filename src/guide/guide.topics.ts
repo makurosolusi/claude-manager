@@ -144,6 +144,7 @@ export const INTENTS: Intent[] = [
 ];
 export const ACT_RULE =
   "The owner's clear instruction is the go-ahead: do it and report what changed and how to undo it, instead of explaining how they could do it. " +
+  "Don't hand chores to the owner: no 'open a session', 'run this', 'wait' or 'tidy up' when you can do it. " +
   "Before something that can't be undone, say in one line what will happen, then do it when they ordered it. Not sure which command: run the guide.";
 
 /** Shown with their example in the overview and the skill: everything else is one step from these. */

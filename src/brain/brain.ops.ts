@@ -116,21 +116,15 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
   }
   if (!owner && hit.item.pinned) return "item is pinned";
   if (!owner && hit.section === "decisions") return "decisions are append-only";
+  if (!owner && hit.item.src === "owner" && op.op !== "done") return "only the owner can change a note the owner wrote";
   if (op.op === "update") {
     const fit = fitNote(op.text, b.sections[hit.section].filter((i) => !run.named.has(i.id)));
     if ("reason" in fit) return fit.reason;
-    const owned = run.owned.has(op.id);
-    if (fit.pieces.length === 1 && fit.pieces[0]!.dup && !hit.item.pinned) return owned ? [] : [roll(b, hit.section, hit.index, run)]; // says what another note says
-    const texts = fit.pieces.map((p) => p.text);
-    const [first, ...more] = texts;
-    const old = { ...hit.item };
+    if (fit.pieces.length === 1 && fit.pieces[0]!.dup && !hit.item.pinned) return [roll(b, hit.section, hit.index, run)]; // says what another note says
+    const [first, ...more] = fit.pieces.map((p) => p.text);
     delete hit.item.session;
     Object.assign(hit.item, { text: first, ...stamp });
-    if (owned && bytes(renderBrain(b)) > BRAIN_CAPS.fileBytes) {
-      b.sections[hit.section][hit.index] = old; // no room to rewrite the owner's note: the new text is a note of its own
-      return addPieces(b, hit.section, texts, stamp, run);
-    }
-    if (!owned) run.fresh.add(op.id);
+    run.fresh.add(op.id);
     return [...addPieces(b, hit.section, more, stamp, run), before];
   }
   if (op.op === "done" && hit.section !== "tasks") return "done applies to tasks only";
@@ -154,7 +148,7 @@ function settle(b: Brain, run: Run): BrainOp[] {
 
 /**
  * Applies `ops` in order; each is accepted or rejected on its own. Owners may change pins and decisions; models
- * (`model`, `update`) may not, and never roll an owner's note. No op is refused for size or number: long
+ * (`model`, `update`) may not, and never change or roll a note the owner wrote (a task they may mark done). No op is refused for size or number: long
  * notes are split, repeats merge, and once all ops are in, `settle` archives notes until the caps hold. Settling last
  * lets an undo put everything back before anything rolls.
  */

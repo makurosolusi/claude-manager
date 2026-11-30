@@ -105,7 +105,7 @@ Each project has a small memory at `~/.claude-manager/brain/<key>/brain.md`, so 
 
 - New and resumed managers get a summary of up to 6,000 characters, through the SessionStart hook or prepended to the first turn.
 - A cheap haiku pass (at most $0.05 per run) updates it after a turn that changed something (rate-limited), at 80% context, on compaction, at exit and at session end. A manager's own `BRAIN-UPDATE` block applies without a model call.
-- Pinned items cannot be changed by models, and models can only add decisions. Every change goes into history with Undo, and secret-looking text is rejected.
+- Models and managers cannot change or remove pinned items or notes you wrote (they can mark your tasks done), and can only add decisions. Notes past the limits move to the archive. Every change goes into history with Undo, and secret-looking text is rejected.
 - Global notes apply to every project and are managed from the Brain page (Global tab) or `claude-manager brain` ([cli.md](cli.md#brain-notes)). Start-of-session context has a budget (Global 1000, Project 1600 characters); pinned notes always load, the rest sit in the archive and are found with `brain search`.
 - Plain Claude sessions are not managers: they get no manager identity and no brain at start (with workers running, they get the resume block below after a compaction).
 - `brainMirrorToAutoMemory` optionally mirrors the brain into Claude Code's auto memory. It honours `storePromptText: false`.
