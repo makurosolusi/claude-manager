@@ -1,3 +1,4 @@
+import { maskText } from "../claude/secret.mask.ts";
 import { readBeats, workerHealth } from "../policy/heartbeat.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
@@ -14,6 +15,15 @@ export { workersUnsafePath, writeUnsafeFile } from "./workers.unsafe.ts"; // for
 
 /** Finished workers kept per manager; older finished ones drop. */
 export const WORKERS_KEEP_FINISHED = 50;
+/** Longest worker result a view carries, in characters. */
+export const WORKER_RESULT_MAX = 500;
+/** A worker's report as clients may see it, or null when it says nothing. Masked whole before the cut: half a secret no longer looks like one. */
+export function workerResult(text: string): string | null {
+  // Claude Code's own trailer (agent id, usage) is not part of the report, and neither is its "launched" receipt.
+  const report = text.replace(/(?:^|\n)agentId: [\s\S]*$/, "").trim();
+  if (!report || /^Async agent launched|async_launched/.test(report)) return null;
+  return maskText(report).text.slice(0, WORKER_RESULT_MAX);
+}
 
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 const AGENT_ID_TEXT = /agentId:\s*([\w-]+)/;
@@ -38,10 +48,12 @@ interface Rec {
   resumed: boolean; // the host resumed it: a later stop of it is not carried to the next child
   lastNote: string | null; // why the host put it back to `running` (an unconfirmed stop)
   runId: string | null; // a SendMessage revival keeps the task id and starts a new run (spike W-F6)
+  callId: string | null; // the real Agent call (a carried worker's `toolUseId` is its task id)
+  endedAt: string | null; result: string | null; // both of the latest run
 }
 
 const idOf = (r: Rec) => r.taskId ?? r.agentId ?? r.toolUseId;
-const fresh = (now: number) => ({ openBash: null, confirmed: false, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null });
+const fresh = (now: number) => ({ openBash: null, confirmed: false, activeAt: now, stopTo: null, resumed: false, lastNote: null, runId: null, callId: null, endedAt: null, result: null });
 
 export interface WorkerRegistryOptions {
   managerId: string;
@@ -96,6 +108,7 @@ export class WorkerRegistry {
       r.agentId ??= AGENT_ID_TEXT.exec(ev.preview)?.[1] ?? null;
       if (ev.isError) this.finish(r, "failed");
       else if (!r.background && !ev.preview.includes("async_launched")) this.finish(r, "completed");
+      if (FINAL.has(r.status) && (ev.isError || !r.background)) r.result = workerResult(ev.preview) ?? r.result;
     } else if (ev.type === "task") {
       const r = (ev.toolUseId && this.recs.get(ev.toolUseId)) || this.lookup(ev.taskId) || (ev.agentId ? this.lookup(ev.agentId) : null);
       if (!r) return; // a task that is not an Agent call (a background shell)
@@ -103,13 +116,15 @@ export class WorkerRegistry {
       if (ev.agentId && SAFE_ID.test(ev.agentId)) r.agentId ??= ev.agentId;
       if (ev.runId && ev.runId !== r.runId) {
         // A new run of an ended worker (SendMessage revived it): running again, and carried again once stopped.
-        if ((r.runId || ev.phase === "started") && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null, resumed: false });
+        if ((r.runId || ev.phase === "started") && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null, resumed: false, endedAt: null, result: null });
         r.runId = ev.runId;
       }
       Object.assign(r, { confirmed: true, activeAt: this.o.now() });
       // The stop_task ack confirms nothing (spike W-F2); this event, about 1 ms later, does.
       if (ev.status === "stopped" && r.status === "stopping") this.finish(r, r.stopTo ?? "stopped");
       else if (ev.status === "completed" || ev.status === "failed" || ev.status === "stopped") this.finish(r, ev.status);
+      // A run that reported nothing repeats its description as the summary.
+      if (ev.status && FINAL.has(r.status) && ev.summary && ev.summary !== r.description) r.result ??= workerResult(ev.summary);
     } else if (ev.type === "worker") {
       const r = this.recs.get(ev.parentToolUseId) ?? (ev.agentId ? this.lookup(ev.agentId) : null);
       if (!r) return;
@@ -148,7 +163,8 @@ export class WorkerRegistry {
     if (!r) return false;
     const resumed = r.resumed || (status === "running" && canResume(r));
     Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, resumed, lastNote: null });
-    if (status === "stopped") r.openBash = null;
+    if (status === "stopped") Object.assign(r, { openBash: null, endedAt: r.endedAt ?? this.nowIso() });
+    if (status === "running") Object.assign(r, { endedAt: null, result: null });
     this.timeouts.disarm(r.toolUseId);
     const giveUp = () => {
       Object.assign(r, { status: "running", stopTo: null, lastNote: STOP_NOT_CONFIRMED });
@@ -198,6 +214,7 @@ export class WorkerRegistry {
         ...fresh(this.o.now()), toolUseId: v.taskId, taskId: v.taskId, agentId: v.agentId && SAFE_ID.test(v.agentId) ? v.agentId : null,
         type: b.type || v.type, description: v.description, prompt: capBytes(b.prompt, WORKER_PROMPT_MAX_BYTES), background: true,
         status: v.status, by: v.by, startedAt: v.startedAt, lastTool: v.lastTool,
+        callId: v.toolUseId ?? null, endedAt: v.endedAt ?? null, result: v.result ?? null,
       });
     }
   }
@@ -215,9 +232,9 @@ export class WorkerRegistry {
     const input = (t.input && typeof t.input === "object" ? t.input : {}) as Record<string, unknown>;
     const s = (v: unknown, d: string) => (typeof v === "string" && v ? v : d);
     this.recs.set(t.id, {
-      ...fresh(this.o.now()), toolUseId: t.id, taskId: null, agentId: null, type: s(input.subagent_type, "general-purpose"),
+      ...fresh(this.o.now()), toolUseId: t.id, callId: t.id, taskId: null, agentId: null, type: s(input.subagent_type, "general-purpose"),
       description: s(input.description, ""), prompt: s(input.prompt, ""), background: input.run_in_background === true,
-      status: "running", by: null, startedAt: new Date(this.o.now()).toISOString(), lastTool: null,
+      status: "running", by: null, startedAt: this.nowIso(), lastTool: null,
     });
     const finished = [...this.recs.values()].filter((r) => FINAL.has(r.status));
     for (const r of finished.slice(0, Math.max(0, finished.length - WORKERS_KEEP_FINISHED))) this.recs.delete(r.toolUseId);
@@ -226,10 +243,12 @@ export class WorkerRegistry {
   /** A CLI-reported end; never overrides an end already recorded (the host's stop wins over the CLI's late report). */
   private finish(r: Rec, status: WorkerStatus): boolean {
     if (FINAL.has(r.status)) return false;
-    Object.assign(r, { status, openBash: null, stopTo: null, lastNote: null });
+    Object.assign(r, { status, openBash: null, stopTo: null, lastNote: null, ...(FINAL.has(status) ? { endedAt: this.nowIso() } : {}) });
     this.timeouts.disarm(r.toolUseId);
     return true;
   }
+
+  private nowIso(): string { return new Date(this.o.now()).toISOString(); }
 
   private lookup(id: string): Rec | null {
     for (const r of this.recs.values()) if (r.toolUseId === id || r.taskId === id || r.agentId === id) return r;
@@ -240,7 +259,8 @@ export class WorkerRegistry {
     return {
       taskId: idOf(r), agentId: r.agentId, type: r.type, description: r.description, status: r.status, by: r.by, startedAt: r.startedAt,
       lastTool: r.lastTool, unsafe: r.openBash !== null && isUnsafeCall(r.openBash), transcriptPath: r.agentId ? this.transcriptOf(r.agentId) : null,
-      ...(r.lastNote ? { lastNote: r.lastNote } : {}),
+      ...(r.lastNote ? { lastNote: r.lastNote } : {}), ...(r.callId ? { toolUseId: r.callId } : {}),
+      ...(r.endedAt ? { endedAt: r.endedAt } : {}), ...(r.result ? { result: r.result } : {}),
     };
   }
 

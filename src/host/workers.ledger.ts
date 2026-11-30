@@ -90,6 +90,7 @@ export function firstUserText(path: string): string | null {
 interface Rec {
   agentId: string; type: string; startedAt: string; status: WorkerStatus; by: WorkerView["by"];
   stopTo: "stopped" | "paused" | null; transcript: string | null; lastNote: string | null;
+  endedAt: string | null;
 }
 
 export interface TerminalWorkersOptions {
@@ -164,6 +165,8 @@ export class TerminalWorkers {
     const r = (this.refresh(), this.recs.get(id));
     if (!r) return false;
     Object.assign(r, { status, by, stopTo: status === "stopping" ? stopTo : null, lastNote: null });
+    if (status === "stopped") r.endedAt ??= new Date().toISOString();
+    if (status === "running") r.endedAt = null;
     this.timeouts.disarm(id);
     const giveUp = () => {
       Object.assign(r, { status: "running", stopTo: null, lastNote: STOP_NOT_CONFIRMED });
@@ -233,10 +236,10 @@ export class TerminalWorkers {
     const r = this.recs.get(id);
     if (l.ev === "subagent_start") {
       // A start of a known, ended worker is its revival (SendMessage): running again.
-      if (r && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null });
+      if (r && !LIVE.has(r.status)) Object.assign(r, { status: "running", stopTo: null, lastNote: null, endedAt: null });
       if (!r) {
         const startedAt = new Date(ledgerTime(l)).toISOString();
-        this.recs.set(id, { agentId: id, type: l.agent_type || "general-purpose", startedAt, status: "running", by: null, stopTo: null, transcript: null, lastNote: null });
+        this.recs.set(id, { agentId: id, type: l.agent_type || "general-purpose", startedAt, status: "running", by: null, stopTo: null, transcript: null, lastNote: null, endedAt: null });
       }
     } else if (l.ev === "subagent_stop") {
       // An internal agent's stop has an empty agent_type and no start (spike S6): ignored.
@@ -245,6 +248,7 @@ export class TerminalWorkers {
       this.timeouts.disarm(id);
       if (r.status === "stopping") Object.assign(r, { status: r.stopTo ?? "stopped", stopTo: null });
       else if (r.status === "running") r.status = "completed";
+      if (FINAL.has(r.status) && ledgerTime(l)) r.endedAt ??= new Date(ledgerTime(l)).toISOString();
     }
   }
 
@@ -252,7 +256,7 @@ export class TerminalWorkers {
     const transcriptPath = r.transcript && existsSync(r.transcript) ? r.transcript : this.transcriptOf(r.agentId);
     return {
       taskId: r.agentId, agentId: r.agentId, type: r.type, description: "", status: r.status, by: r.by, startedAt: r.startedAt,
-      lastTool: null, unsafe: false, transcriptPath, ...(r.lastNote ? { lastNote: r.lastNote } : {}),
+      lastTool: null, unsafe: false, transcriptPath, ...(r.lastNote ? { lastNote: r.lastNote } : {}), ...(r.endedAt ? { endedAt: r.endedAt } : {}),
     };
   }
 

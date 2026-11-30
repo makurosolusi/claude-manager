@@ -10,7 +10,7 @@ describe("WorkerRegistry", () => {
     r.onEvent(result("toolu_a1", "Async agent launched successfully.\nagentId: agent1"));
     expect(r.list()).toEqual([{
       taskId: "agent1", agentId: "agent1", type: "Explore", description: "Check the repo", status: "running", by: null,
-      startedAt: "2026-11-28T10:00:00.000Z", lastTool: null, unsafe: false, transcriptPath: null,
+      startedAt: "2026-11-28T10:00:00.000Z", lastTool: null, unsafe: false, transcriptPath: null, toolUseId: "toolu_a1",
     }]);
     r.onEvent({ type: "task", phase: "started", taskId: "task-9", toolUseId: "toolu_a1", agentId: "agent1" });
     r.onEvent({ type: "task", phase: "progress", taskId: "task-9", summary: "working" });
