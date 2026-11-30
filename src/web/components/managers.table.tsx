@@ -1,3 +1,4 @@
+import type { BudgetState } from "../../host/host.types.ts";
 import type { HealthItem, ManagerRow } from "../../server/managers.types.ts";
 import { costText, NameCell, ReasonLine, RunsIn, StatusBadge } from "@/components/managers.cells.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
@@ -17,6 +18,8 @@ export interface ManagersViewProps {
   rows: readonly ManagerRow[];
   home: string | null;
   summaries: Record<string, RowSummary>;
+  /** Today's spend per manager; undefined while unknown. */
+  spent?: BudgetState["perManager"];
   health: Record<string, HealthItem>;
   selfWork: Record<string, SelfWork>;
   canWrite: boolean;
@@ -30,12 +33,15 @@ const LINK = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid
 /** Everything one row shows, from the record plus live data. */
 function useRow(p: ManagersViewProps, m: ManagerRow) {
   const now = useNow();
-  const status = managerStatus(m, now);
   const s = p.summaries[m.id];
-  const workers = s?.workers ?? 0;
+  // An Agent call that runs in the background ends at once, so the heartbeats are counted too.
+  // A manager that is not running has none, whatever its last events said.
+  const off = m.status === "suspended" || m.status === "exited";
+  const workers = off ? 0 : Math.max(s?.workers ?? 0, m.workers ?? 0);
+  const status = managerStatus(m, now, workers);
   const reason = <ReasonLine r={reasonOf(status, p.health[m.id], p.selfWork[m.id])} canWrite={p.canWrite} busy={p.ctl.busyId === m.id} onAction={(a) => p.ctl.health(m, a)} />;
   const menu = (className?: string) => p.canWrite && <RowMenu m={m} status={status} workers={workers} ctl={p.ctl} ask={p.ask} className={className} />;
-  return { now, status, s, workers: workersLine(s?.workers, m.stalledWorkers), reason, menu };
+  return { now, status, cost: costText(p.spent?.[m.id]?.spentTodayUsd), workers: workersLine(s || m.workers !== undefined ? workers : undefined, m.stalledWorkers), reason, menu };
 }
 
 function Row(p: ManagersViewProps & { m: ManagerRow }) {
@@ -46,7 +52,7 @@ function Row(p: ManagersViewProps & { m: ManagerRow }) {
       <TableCell className="max-w-[24rem]"><a href={href(m)} onClick={(e) => e.stopPropagation()} className={`block min-w-0 ${LINK}`}><NameCell m={m} home={p.home} /></a></TableCell>
       <TableCell onClick={(e) => e.stopPropagation()} className="cursor-default"><span className="flex flex-col items-start gap-1"><StatusBadge s={r.status} />{r.reason}</span></TableCell>
       <TableCell className="tabular-nums">{r.workers}</TableCell>
-      <TableCell className="tabular-nums">{costText(r.s)}</TableCell>
+      <TableCell className="tabular-nums">{r.cost}</TableCell>
       <TableCell><RelativeTime iso={m.lastEventAt ?? m.createdAt} /></TableCell>
       <TableCell className="hidden lg:table-cell"><RunsIn mode={m.mode} /></TableCell>
       <TableCell onClick={(e) => e.stopPropagation()} className="cursor-default text-right">{r.menu()}</TableCell>
@@ -79,7 +85,7 @@ function Card(p: ManagersViewProps & { m: ManagerRow }) {
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <a href={href(m)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><NameCell m={m} home={p.home} /><span className="shrink-0"><StatusBadge s={r.status} /></span></a>
         {r.reason}
-        <span className="text-xs text-muted-foreground tabular-nums">{r.workers} · {costText(r.s)} · {fmtRelative(m.lastEventAt ?? m.createdAt, r.now)}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">{r.workers} · {r.cost} · {fmtRelative(m.lastEventAt ?? m.createdAt, r.now)}</span>
       </div>
       {r.menu("shrink-0")}
     </li>

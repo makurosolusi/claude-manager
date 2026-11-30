@@ -10,7 +10,6 @@ import { fmtUsd } from "@/lib/format.ts";
 import { projectLabel } from "@/lib/managers.list.ts";
 import type { Reason } from "@/lib/managers.reason.ts";
 import type { RowStatus, StatusKey } from "@/lib/managers.status.ts";
-import type { RowSummary } from "@/lib/managers.live.ts";
 
 const ICON: Record<StatusKey, LucideIcon> = {
   starting: LoaderCircle, working: LoaderCircle, needs_you: CircleAlert, idle: CircleCheck, stuck: TriangleAlert, sleeping: CirclePause,
@@ -66,5 +65,5 @@ export function RunsIn({ mode }: { mode: ManagerRow["mode"] }) {
   );
 }
 
-/** "est. $0.42"; "—" until known. */
-export const costText = (s: RowSummary | undefined): string => (s ? `est. ${fmtUsd(s.costUsd)}` : "—");
+/** A manager's spend from the database, the same number on every page ("est. $0.42 today"); "—" until known. */
+export const costText = (todayUsd: number | undefined): string => (todayUsd === undefined ? "—" : `est. ${fmtUsd(todayUsd)} today`);

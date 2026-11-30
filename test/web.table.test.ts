@@ -116,6 +116,11 @@ test("TablePagination: a single page shows only the count and noun, no buttons o
   expect(html).not.toContain("<select");
 });
 
+test("TablePagination: one row is singular", () => {
+  const html = renderToString(createElement(TablePagination, { page: 1, pageSize: 50, total: 1, noun: "notices", label: "T", onPage: () => {}, onPageSize: () => {} })).replaceAll("<!-- -->", "");
+  expect(html).toContain("1 notice<");
+});
+
 test("TablePagination: size select only when it can change something", () => {
   expect(pager({ total: 131 })).toContain("<select");
   expect(pager({ total: 131 })).toContain("Showing 1");

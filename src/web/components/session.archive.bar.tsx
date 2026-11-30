@@ -66,7 +66,7 @@ export function ArchiveSettings({ tick, onSaved }: { tick: number; onSaved: () =
   };
   return (
     <span className="ml-2 inline-flex flex-wrap items-center gap-x-2">
-      <label className="inline-flex items-center gap-1.5">
+      <label className="inline-flex items-center gap-1.5 max-sm:min-h-11">
         <input type="checkbox" checked={data.archiveEmptySessions} disabled={busy} onChange={(e) => change(e.target.checked)} className={cn("size-4 accent-primary", FOCUS)} />
         Archive empty sessions automatically
       </label>

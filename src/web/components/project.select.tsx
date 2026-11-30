@@ -10,7 +10,9 @@ const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-soli
 export function SelectBox({ state, label, onPick, roving }: { state: "all" | "some" | "none"; label: string; onPick: (shift: boolean) => void; roving?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { if (ref.current) ref.current.indeterminate = state === "some"; }, [state]);
+  // Phones: the label is the 44px target. Its padding is taken back by the margin, so the cell keeps its size.
   return (
+    <label onClick={(e) => e.stopPropagation()} className="inline-flex align-middle max-sm:-m-3 max-sm:cursor-pointer max-sm:p-3">
     <input
       ref={ref}
       type="checkbox"
@@ -23,6 +25,7 @@ export function SelectBox({ state, label, onPick, roving }: { state: "all" | "so
       readOnly
       className={cn("size-4 cursor-pointer accent-primary max-sm:size-5", FOCUS)}
     />
+    </label>
   );
 }
 
@@ -39,7 +42,7 @@ export function RowHideAction({ unhide, name, onClick, roving }: { unhide: boole
       aria-label={label}
       title={label}
       onClick={(e) => { e.stopPropagation(); onClick(); }}
-      className={cn("shrink-0 max-sm:min-h-11 max-sm:min-w-9", !unhide && "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100 [tr:focus-within_&]:opacity-100 [tr:hover_&]:opacity-100")}
+      className={cn("shrink-0 max-sm:min-h-11 max-sm:min-w-11", !unhide && "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100 [tr:focus-within_&]:opacity-100 [tr:hover_&]:opacity-100")}
     >
       <Icon aria-hidden />
       {unhide && "Unhide"}

@@ -25,7 +25,7 @@ function ToolGrid({ known, checked, onToggle }: { known: string[]; checked: stri
   return (
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-3">
       {all.map((t) => { const Icon = toolIcon(t); return (
-        <label key={t} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-sm has-checked:border-ring has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring">
+        <label key={t} className="flex min-h-9 max-sm:min-h-11 cursor-pointer items-center gap-2 rounded-md border px-2 py-1 text-sm has-checked:border-ring has-checked:bg-accent has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring">
           <input type="checkbox" checked={checked.includes(t)} onChange={() => onToggle(t)} className="sr-only" />
           <Icon aria-hidden className="size-3.5 shrink-0" /><span className="truncate font-mono text-xs">{t}</span>
         </label>
@@ -51,7 +51,7 @@ export function ToolFields({ state, set, knownTools, error, mcpError, onTouch, s
     <Group id={id} legend="Tools" error={error} action={toolsMark}>
       <div role="radiogroup" aria-label="Tools mode" className="flex flex-wrap gap-x-4 gap-y-2">
         {modes.map(([m, label]) => (
-          <label key={m} className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-sm">
+          <label key={m} className="inline-flex min-h-6 max-sm:min-h-11 cursor-pointer items-center gap-1.5 text-sm">
             <input type="radio" name={`${id}-mode`} checked={state.toolsMode === m} onChange={() => { onTouch(); set({ toolsMode: m }); }} className={cn("accent-primary", FOCUS)} />{label}
           </label>
         ))}

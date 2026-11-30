@@ -31,7 +31,7 @@ export function ModelFields({ state, set, tiers, isPreset, error, onTouch, mark 
     <Group id={id} legend="Model" error={error} hint="Which model this agent runs on." action={mark}>
       <div role="radiogroup" aria-label="Model mode" className="flex flex-wrap gap-x-4 gap-y-2">
         {modes.map(([m, label]) => (
-          <label key={m} className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-sm">
+          <label key={m} className="inline-flex min-h-6 max-sm:min-h-11 cursor-pointer items-center gap-1.5 text-sm">
             <input type="radio" name={`${id}-mode`} checked={state.modelMode === m} onChange={() => setMode(m)} className={cn("accent-primary", FOCUS)} />{label}
           </label>
         ))}

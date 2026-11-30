@@ -10,7 +10,7 @@ import { pageQuery, sessionFilter, sessionGroupBy, sessionQuery, wantsFacets } f
 import type { ArchiveResult, SessionGroups, SessionSettingsResponse, SessionsResponse } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
-import { maskTitle } from "./privacy.state.ts";
+import { privateId, privateSession } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ARCHIVE_PATH = "/api/sessions/archive";
@@ -40,13 +40,16 @@ export function sessionsResponse(db: Database, url: URL, now = Date.now()): Sess
   const f = sessionFilter(url, configuredArchiveEmpty());
   const q = sessionQuery(url);
   const found = sessionsPage(db, f, pageQuery(url), q, now);
-  const page = { ...found, items: found.items.map((s) => ({ ...s, title: maskTitle(s.title) })) }; // privacy mode: no absolute paths in titles
-  return wantsFacets(url) ? { ...page, facets: sessionFacets(db, f, q.q, now) } : page;
+  const page = { ...found, items: found.items.map(privateSession) };
+  if (!wantsFacets(url)) return page;
+  const facets = sessionFacets(db, f, q.q, now);
+  return { ...page, facets: { ...facets, project: facets.project.map((p) => ({ ...p, value: privateId(p.value) })) } };
 }
 
 /** GET /api/sessions/groups: same filters (archived included) as the list. */
 export function sessionGroupsResponse(db: Database, url: URL, now = Date.now()): SessionGroups {
-  return sessionGroups(db, sessionGroupBy(url), sessionFilter(url, configuredArchiveEmpty()), sessionQuery(url).q, now);
+  const found = sessionGroups(db, sessionGroupBy(url), sessionFilter(url, configuredArchiveEmpty()), sessionQuery(url).q, now);
+  return found.by === "project" ? { ...found, groups: found.groups.map((g) => ({ ...g, key: g.key.startsWith("/") ? privateId(g.key) : g.key })) } : found;
 }
 
 /** GET /api/sessions/settings: the effective flag and the config etag for If-Match; works read-only. Archive and forget are write-only. */

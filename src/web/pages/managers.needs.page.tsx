@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Inbox } from "lucide-react";
+import type { ManagerRow } from "../../server/managers.types.ts";
 import { NeedsError } from "@/components/needs.host.down.tsx";
 import { NeedsHistory } from "@/components/needs.history.tsx";
 import { NeedsView } from "@/components/needs.view.tsx";
@@ -11,22 +12,23 @@ import { groupPending, pendingId, type Pending } from "@/lib/needs.group.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
-/** Manager id → cwd for group titles; empty when the host can't be asked (the ids are shown instead). */
-function useCwds(): Record<string, string> {
-  const [cwds, setCwds] = useState<Record<string, string>>({});
+/** Manager id → folder and owner's name for group titles; empty when the host can't be asked (the ids are shown instead). */
+function useTitles() {
+  const [titles, setTitles] = useState<{ cwds: Record<string, string>; names: Record<string, string> }>({ cwds: {}, names: {} });
   useEffect(() => {
     let alive = true;
-    listManagers().then((r) => alive && setCwds(Object.fromEntries(r.managers.map((m) => [m.id, m.cwd]))), (e: unknown) => console.warn(`manager names unavailable: ${(e as Error).message}`));
+    const put = (managers: readonly ManagerRow[]) => setTitles({ cwds: Object.fromEntries(managers.map((m) => [m.id, m.cwd])), names: Object.fromEntries(managers.flatMap((m) => (m.name ? [[m.id, m.name]] : []))) });
+    listManagers().then((r) => alive && put(r.managers), (e: unknown) => console.warn(`manager names unavailable: ${(e as Error).message}`));
     return () => { alive = false; };
   }, []);
-  return cwds;
+  return titles;
 }
 
 /** `#/managers/needs-you`: every pending approval and policy request, grouped per manager, oldest first, plus History. */
 export function NeedsYouPage(_props: PageProps) {
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
-  const cwds = useCwds();
+  const { cwds, names } = useTitles();
   const write = useWriteMode();
   const [seen, setSeen] = useState<Pending[]>([]);
   const groups = useMemo(() => groupPending(inbox.approvals, inbox.requests, seen), [inbox.approvals, inbox.requests, seen]);
@@ -42,7 +44,7 @@ export function NeedsYouPage(_props: PageProps) {
       {write === false && count === 0 && <ApprovalReadOnlyHint />}
       {inbox.error && <NeedsError error={inbox.error} canStart={write === true} />}
       {!inbox.loaded && !inbox.error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-      {inbox.loaded && <NeedsView groups={groups} cwds={cwds} deviceNames={deviceNames} readOnly={write === false} />}
+      {inbox.loaded && <NeedsView groups={groups} cwds={cwds} names={names} deviceNames={deviceNames} readOnly={write === false} />}
       <NeedsHistory requests={inbox.requests} names={deviceNames} />
     </>
   );

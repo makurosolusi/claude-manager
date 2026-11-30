@@ -12,7 +12,7 @@ import { ACTION_LABEL, actionsFor, stopNeedsConfirm } from "@/lib/managers.actio
 import type { Activity } from "@/lib/managers.live.ts";
 import { reasonOf } from "@/lib/managers.reason.ts";
 import type { RowCtl } from "@/lib/managers.row.use.ts";
-import { managerStatus } from "@/lib/managers.status.ts";
+import { managerStatus, runningOf } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
 
 const LIVE: readonly WorkerView["status"][] = ["running", "stopping", "paused"];
@@ -34,7 +34,7 @@ export interface CardProps {
 
 /** One manager on Home: what it does, who works for it, its last message, today's cost, and Open / Stop / Resume. */
 export function HomeCard({ m, name, detail, activity, health, spentUsd, canWrite, ctl, ask }: CardProps) {
-  const status = managerStatus(m, useNow());
+  const status = managerStatus(m, useNow(), runningOf(detail?.workers));
   const workers = (detail?.workers ?? []).filter((w) => LIVE.includes(w.status));
   const a = actionsFor(m, status);
   const busy = ctl.busyId === m.id;

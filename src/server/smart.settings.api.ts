@@ -4,6 +4,7 @@ import { smartSettings } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
 import { errorResponse, fail, STATUS } from "./policy.api.ts";
 import { budgetView } from "./smart.budget.api.ts";
+import { pushSaved } from "../commands/dashboard.budget.tick.ts";
 import type { SmartDeps } from "./smart.api.ts";
 
 // PUT /api/smart (split out of smart.api.ts): If-Match; routing, planGuard, budget; unknown key 400; stale 412;
@@ -59,7 +60,9 @@ export async function putSmart(req: Request, db: Database, body: unknown, deps: 
       clamped = found.clamped;
       return { ...config, smart: next } as Config;
     }, { expectedEtag: ifMatch, skipUnchanged: true });
-    return Response.json({ ...(await budgetView(db, now)), warnings: clamped });
+    const view = await budgetView(db, now);
+    if (body.budget !== undefined) await pushSaved(deps.call, view.state, view.smart);
+    return Response.json({ ...view, warnings: clamped });
   } catch (e) {
     return e instanceof HttpValidation ? bad(e.message) : errorResponse(e, `PUT ${SMART_PATH}`);
   }

@@ -23,7 +23,7 @@ export function TablePagination(p: { page: number; pageSize: number; total: numb
   }, [p.total, p.page, last]);
   if (p.total <= 0) return null;
   const sizes = p.sizes ?? PAGE_SIZES;
-  if (last === 1) return <p className="pt-3 text-sm text-muted-foreground tabular-nums">{fmtInt(p.total)} {p.noun ?? "rows"}</p>;
+  if (last === 1) return <p className="pt-3 text-sm text-muted-foreground tabular-nums">{fmtInt(p.total)} {p.total === 1 ? (p.noun ?? "rows").replace(/s$/, "") : p.noun ?? "rows"}</p>;
   const from = (page - 1) * p.pageSize + 1;
   const to = Math.min(page * p.pageSize, p.total);
   const go = (n: number, label: string, Icon: typeof ChevronLeft, off: boolean) => (
@@ -67,7 +67,7 @@ export function TablePagination(p: { page: number; pageSize: number; total: numb
         <select
           value={p.pageSize}
           onChange={(e) => p.onPageSize(Number(e.target.value))}
-          className="h-8 rounded-md border bg-background px-2 text-foreground outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="h-8 max-sm:h-11 rounded-md border bg-background px-2 text-foreground outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {sizes.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>

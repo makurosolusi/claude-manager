@@ -55,10 +55,10 @@ export function sessionColumns(now: number, roles?: readonly RoleMeta[], hrefOf?
     { id: "agents", header: "Agents", cell: (r) => <span className={cn(!r.agents && "text-fg-subtle")}>{fmtInt(r.agents)}</span>, align: "right", sortKey: "agents", width: "w-16", hideBelow: "md" },
     { id: "requests", header: "Requests", cell: (r) => fmtInt(r.requests), align: "right", sortKey: "requests", width: "w-20", hideBelow: "md" },
     { id: "tokens", header: "Tokens", cell: (r) => <TokenCell usage={r} />, align: "right", sortKey: "tokens", width: "w-20", hideBelow: "sm" },
-    { id: "cache", header: "Cache hit", cell: (r) => <span className={cn("tabular-nums", TONE_CLASSES[cacheLevel(cacheHitRate(r))].text)}>{fmtPct(cacheHitRate(r))}</span>, align: "right", width: "w-20", hideBelow: "lg" },
+    { id: "cache", header: "Cache hit", cell: (r) => <span className={cn("tabular-nums", TONE_CLASSES[cacheLevel(cacheHitRate(r))].text)}>{fmtPct(cacheHitRate(r))}</span>, align: "right", width: "w-20", hideBelow: "wide" },
     { id: "cost", header: <><span className="max-sm:hidden">Cost (est.)</span><span className="sm:hidden">Cost</span></>, cell: (r) => <CostCell usd={r.cost_usd} unpriced={r.unpriced} />, align: "right", sortKey: "cost", width: cn("w-28", COMPACT), hideable: false },
-    { id: "started", header: "Started", cell: (r) => <AbsoluteTime iso={r.first_ts} now={now} />, align: "right", width: "w-36", hideBelow: "md" },
+    { id: "started", header: "Started", cell: (r) => <AbsoluteTime iso={r.first_ts} now={now} />, align: "right", width: "w-36", hideBelow: "wide" },
     { id: "last", header: <span title={sortHint}>{HEADER_LABEL.last}</span>, cell: (r) => <LastActiveCell iso={r.last_ts} now={now} />, align: "right", sortKey: "last", width: "w-32", hideBelow: "sm" },
-    { id: "duration", header: "Duration", cell: (r) => <DurationCell first={r.first_ts} last={r.last_ts} now={now} />, align: "right", width: "w-24", hideBelow: "lg" },
+    { id: "duration", header: "Duration", cell: (r) => <DurationCell first={r.first_ts} last={r.last_ts} now={now} />, align: "right", width: "w-24", hideBelow: "wide" },
   ];
 }

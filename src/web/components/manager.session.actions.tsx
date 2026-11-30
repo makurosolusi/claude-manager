@@ -3,7 +3,7 @@ import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
 import { continueAs, type ContinueMode } from "@/lib/health.action.ts";
-import { fetchTranscript, forget, interrupt, ManagersApiError, pin, recover, rename, sendMessage, stop } from "@/lib/managers.client.ts";
+import { fetchTranscript, forget, interrupt, ManagersApiError, pin, recover, rename, sendMessage, stop, whyOf } from "@/lib/managers.client.ts";
 import { setMode, type Mode } from "@/lib/managers.term.ts";
 
 /** A message sent from this tab, shown with "sending…" until the host replays it (same uuid) to every client. */
@@ -55,6 +55,13 @@ export const NOTE_MS = 5000;
 /** What the checkpoint route's answer reads as in the session view. */
 export const checkpointNote = (r: CheckpointResult): string => (r.queued ? "Queued" : r.reason ?? "Nothing to checkpoint");
 
+/**
+ * A manager whose live events are gone (the host restarted) but whose transcript exists: its newest page is loaded without
+ * asking. Tried once: a failure leaves the "Load earlier" button, and its reason, to the owner.
+ */
+export const showsHistory = (o: { ready: boolean; hasTranscript: boolean; messages: number; earlier: Earlier }): boolean =>
+  o.ready && o.hasTranscript && o.messages === 0 && o.earlier.before === undefined && !o.earlier.loading && o.earlier.error === null;
+
 /** Runs `call`, then hands its result to `after`. Not `after?.(await call())`: an optional call skips its arguments, so `call` would never run. */
 export async function runStep<T>(call: () => Promise<T>, after?: (r: T) => void): Promise<void> {
   const r = await call();
@@ -78,7 +85,7 @@ export function useSessionActions(id: string) {
     try {
       await runStep(call, after);
     } catch (e) {
-      setError((e as Error).message);
+      setError(whyOf(e));
     } finally {
       setBusy(null);
     }
@@ -93,7 +100,7 @@ export function useSessionActions(id: string) {
     } catch (e) {
       // No transcript yet (a fresh manager) is the start of the conversation, not an error.
       if (e instanceof ManagersApiError && e.status === 404) setEarlier((x) => ({ ...x, before: null, loading: false }));
-      else setEarlier((x) => ({ ...x, loading: false, error: (e as Error).message }));
+      else setEarlier((x) => ({ ...x, loading: false, error: whyOf(e) }));
     }
   };
 
@@ -103,7 +110,7 @@ export function useSessionActions(id: string) {
       setPending((list) => [...list, { key, text }]);
       sendMessage(id, text).then(
         (r) => patch(key, { uuid: r.uuid }),
-        (e: unknown) => patch(key, { error: (e as Error).message }),
+        (e: unknown) => patch(key, { error: whyOf(e) }),
       );
     },
     dismissPending: (key) => setPending((list) => list.filter((x) => x.key !== key)),

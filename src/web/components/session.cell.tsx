@@ -33,7 +33,7 @@ export function SessionCell({ id, title, projectCwd, href, lastTs, now }: Sessio
     <span className={twoLines ? "flex min-w-0 flex-col max-sm:gap-0.5 max-sm:py-2 sm:block" : "block min-w-0"}>
       <span className="flex min-w-0 items-baseline gap-2">
         {href ? (
-          <a href={href} title={name || id} className="min-w-0 truncate rounded-sm outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+          <a href={href} title={name || id} className="min-w-0 truncate rounded-sm max-sm:-my-3 max-sm:py-3 outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
             {label}
           </a>
         ) : (
