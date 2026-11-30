@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isHostControl, recursiveRm, secretCmd, touchesPush } from "../src/policy/policy.bash.ts";
-import { MAX_COMMAND_CHARS } from "../src/policy/policy.bash.limits.ts";
+import { callsAt, segmentWords } from "../src/policy/policy.bash.launch.ts";
+import { Budget, MAX_COMMAND_CHARS } from "../src/policy/policy.bash.limits.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
 
@@ -18,7 +19,7 @@ const INPUTS: Record<string, string> = {
   words64: "xargs bun; ls " + many(64, (i) => `d${i}/${"a/".repeat(400)} `), dirs16: many(16, (i) => `cd d${i};`) + "xargs bun; ls " + many(60, (i) => `e${i}/${"a/".repeat(200)} `),
   cliDirs: "bun x; ls " + many(20000, (i) => `b${i}/cli `), cliDirs3k: "bun x; ls " + many(3000, (i) => `b${i}/cli `), cliDirs16: many(5, (i) => `cd d${i};`) + "bun -; ls " + many(20000, (i) => `b${i}/cli `),
   big: "bun ".repeat(250000), big8k: "bun ".repeat(8000), bigNl: "bun x\n".repeat(20000), bigNl5k: "bun x\n".repeat(5000), bigNl2: "ls x\n".repeat(20000), bunrun: many(3000, (i) => `npm run s${i};`),
-  gitLines: "git x\n".repeat(5000), execs: "exec -z q ".repeat(3000), envs: "env --chdir q ".repeat(2200), envSplit: "env -Senv ".repeat(3000), shells: "bash x ".repeat(4000), shellC: "bash -c ".repeat(4000),
+  bunLines: "bun\n".repeat(8000), envLines: "env -x a\n".repeat(3500), npmLines: "npm x\n".repeat(5000), gitLines: "git x\n".repeat(5000), execs: "exec -z q ".repeat(3000), envs: "env --chdir q ".repeat(2200), envSplit: "env -Senv ".repeat(3000), shells: "bash x ".repeat(4000), shellC: "bash -c ".repeat(4000),
   aliases: ";a=".repeat(10000) + "claude-manager-", alias2: ";a=/claude-manager".repeat(1800), commit: "git " + "-x ".repeat(10000), slashes: "a" + "/".repeat(32000), hosts: "a/api ".repeat(5000),
   names: "credentials.json".repeat(2000), keys: "x" + ".key".repeat(8000), dotted: "a.".repeat(16000), envnames: ":a.env.".repeat(4500), quotes: "'a'".repeat(10000), exec2: "find . " + "-exec bun x ".repeat(2500),
   flags: "bun " + "-a b ".repeat(6000), npx: "npx ".repeat(8000), vars: "$A ".repeat(10000), nested: "bun exec ".repeat(3600), live: "ls /x/bin/claude-manager ".repeat(1300),
@@ -93,6 +94,31 @@ describe("padded commands through the real hook", () => {
     const r = Bun.spawnSync([bin, "hook", "pre-tool-use"], { stdin: Buffer.from(nested), env: e.env });
     expect(JSON.parse(r.stdout.toString()).hookSpecificOutput.permissionDecision).toBe("deny");
     expect(JSON.parse(e.auditLines().at(-1)!)).toMatchObject({ decision: "deny", rule: "hook-error:parse" });
+  });
+});
+
+describe("starts of one segment share what they read", () => {
+  test("launcher lines are read to the end within the work limit, not cut off by it", () => {
+    expect(touchesPush(`${"bun x\n".repeat(5000)}; ls git`)).toBe(true); // `bun x` hands out every rest: out of budget, counted
+    expect(touchesPush(`${"env -x a\n".repeat(3400)}; ls git`)).toBe(false); // read in full now; it ran out before
+    expect(touchesPush(`${"env -x a\n".repeat(3400)}; git push`)).toBe(true);
+    expect(recursiveRm(`${"bun x\n".repeat(5000)}; ls rm`)).toBe(false);
+  });
+
+  test("sharing finds exactly the calls that reading each start alone finds", () => {
+    const VOCAB = ["git", "push", "env", "-x", "-S", "-Sgit", "-u", "sudo", "xargs", "bun", "x", "nice", "-n", "5", "timeout", "flock", "bash", "-c", "a=1", "exec", "-a", "--chdir", "if", "\n", "\n"];
+    let seed = 7; // test-only: a fixed LCG, so a failure repeats
+    const next = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    for (let i = 0; i < 3000; i++) {
+      const seg = Array.from({ length: 1 + next(14) }, () => VOCAB[next(VOCAB.length)]).join(" ");
+      const { words, starts } = segmentWords(seg);
+      const read = (seen?: Set<string>) => {
+        const hits = new Set<number>();
+        for (const s of starts) for (const at of callsAt(words, s, { word: /^git$/, assigns: [], opaque: true, budget: new Budget(1e6), ...(seen ? { seen } : {}) })) hits.add(at);
+        return [...hits].sort((a, b) => a - b);
+      };
+      expect([seg, read(new Set())]).toEqual([seg, read()]);
+    }
   });
 });
 

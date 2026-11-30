@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from "node:fs";
+import { constants, lstatSync, realpathSync, statSync } from "node:fs";
 import { chmod, mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
@@ -43,35 +43,60 @@ export async function readTextCapped(path: string, maxBytes: number): Promise<st
   return file.text();
 }
 
-/** The identity of a checked file: its realpath plus the `ino`/`dev` of the stat taken during the check. */
-export interface FileIdentity { real: string; ino: number; dev: number }
+/** A checked file: the path as listed, the realpath it had, and the stat taken then (which a later file can share: see readPinned). */
+export interface FileIdentity { path: string; real: string; ino: number; dev: number }
 
 /** The identity of `path` now, or undefined when it can't be stat-ed (missing, loop). */
 export function identityOf(path: string): FileIdentity | undefined {
   try {
     const real = realPathOf(path);
     const { ino, dev } = statSync(real);
-    return { real, ino, dev };
+    return { path, real, ino, dev };
   } catch (err) {
     if (err instanceof Error) return undefined; // not checkable: the caller falls back to a plain read
     throw err;
   }
 }
 
+/** O_NOFOLLOW refuses a symlink in the last part, O_NONBLOCK keeps a swapped-in pipe from hanging the open; 0 where the OS has neither. */
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+const changed = () => new HttpError(409, "file changed while reading; try again");
+
 /**
- * Reads the checked realpath (never the link again) and refuses when the opened file is not the one the check saw
- * (ino/dev differ: swapped between check and read). `beforeOpen` is a test hook that runs between check and read.
+ * Reads the checked realpath (never the link again) through one descriptor, and refuses when that is not the file the
+ * check approved. Comparing with the checked ino/dev isn't enough: a deleted file's inode number is given out again (at
+ * once on Linux). So, with the file open, the listed path and the realpath must both still resolve to the checked
+ * realpath, and the file there must be the open one. Those two exist at the same time, so they can't share a number.
+ * `beforeOpen` is a test hook that runs between check and read, `afterOpen` one between the open and its verification.
  */
-export async function readPinned(id: FileIdentity, maxBytes: number, beforeOpen?: () => void): Promise<string> {
+export async function readPinned(id: FileIdentity, maxBytes: number, beforeOpen?: () => void, afterOpen?: () => void): Promise<string> {
   beforeOpen?.();
-  const fh = await open(id.real, "r");
+  const fh = await open(id.real, OPEN_FLAGS).catch((err: unknown) => {
+    const code = (err as NodeJS.ErrnoException).code ?? "";
+    if (isMissing(err) || code === "ELOOP" || code === "EMLINK" || code === "EFTYPE" || code === "ENXIO") throw changed(); // gone, or a link or socket now (EFTYPE and EMLINK: BSD names)
+    throw new Error(`open ${id.real}: ${msg(err)}`, { cause: err });
+  });
   try {
+    afterOpen?.();
     const st = await fh.stat();
-    if (st.ino !== id.ino || st.dev !== id.dev) throw new HttpError(409, "file changed while reading; try again");
+    if (!st.isFile() || st.nlink > 1 || st.ino !== id.ino || st.dev !== id.dev) throw changed();
+    if (resolved(id.path) !== id.real || resolved(id.real) !== id.real) throw changed();
+    const there = lstatSync(id.real, { throwIfNoEntry: false });
+    if (!there || there.ino !== st.ino || there.dev !== st.dev) throw changed();
     if (st.size > maxBytes) throw new FileTooLargeError(id.real, st.size, maxBytes);
     return await fh.readFile("utf8");
   } finally {
     await fh.close();
+  }
+}
+
+/** The realpath of `path` now; null when it doesn't resolve. */
+function resolved(path: string): string | null {
+  try {
+    return realpathSync.native(path);
+  } catch (err) {
+    if (err instanceof Error) return null; // gone or a loop: the caller refuses
+    throw err;
   }
 }
 

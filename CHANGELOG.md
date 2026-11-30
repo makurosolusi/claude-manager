@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2026-11-30
+
+2.3.0 was tagged but never released. 2.3.1 contains everything listed under 2.3.0 in [CHANGELOG.md](https://github.com/makurosolusi/claude-manager/blob/main/CHANGELOG.md), plus the fixes below; read that section too.
+
+### Changed
+
+- **Upgrade: run `claude-manager update` (or `install`) once.** The hooks in your Claude settings change to a new command form, checks are stricter, and shell commands over 32,768 characters are refused. `claude-manager doctor` then shows whether the hook runs.
+
+### Fixed
+
+- The Claude page could show another file when a skill or command file was swapped for a link between the check and the read, on systems that reuse inode numbers at once (Linux). The file is now read through one descriptor that is verified while it is open.
+- A command of thousands of launcher lines (`bun x` on each line) took the policy hook several times longer than other padded commands. Each line is now read once.
+
 ## [2.3.0] - 2026-11-30
 
 ### Added
