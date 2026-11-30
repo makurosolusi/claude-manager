@@ -116,7 +116,7 @@ const namesControl = (flat: string) => HOST_SOCK_RE.test(flat) || APP_DIR_PATH_R
  */
 export function isHostControl(cmd: string, fromWorker = false, cwd?: string): boolean {
   const plain = unquote(stripData(cmd));
-  // A shell with no `-c` or `xargs` runs text the command may hold as data (`printf 'claude-manager x' > s; bash s`).
+  // A shell with no `-c` or `xargs` runs text the command may hold as data (printf the CLI call into a file, then `bash` it).
   const named = unquote(cmd).toLowerCase();
   // The installed binary's path names the app dir: read-only calls through it and `ls`/`stat` of it are not control.
   const flat = maskLiveBinary(plain.toLowerCase(), (args) => isReadOnlyCall(args, fromWorker));
