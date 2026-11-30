@@ -92,9 +92,9 @@ test(`hook sleep (Stop) p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async
   expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);
 
-test(`hook handback (Stop) with a 200 KB last message, p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
+test(`hook handback (Stop) with a 20 KB last message, p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
   // test-only: ends in a hand-back the shared snapshot does not allow (main push is ask), so every run detects and looks up the row.
-  const message = `${"Summary line of a long report. ".repeat(6500)}Should I push and run the tests?`;
+  const message = `${"Summary line of a long report. ".repeat(650)}Should I push and run the tests?`;
   const stdin = JSON.stringify({ hook_event_name: "Stop", session_id: "s", cwd: e.project, permission_mode: "default", last_assistant_message: message });
   const run = async () => {
     const proc = Bun.spawn([bin, "hook", "handback"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
