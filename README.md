@@ -65,12 +65,16 @@ The manager can also pick a cheaper or stronger model for a single task through 
 curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh
 ```
 
-The script picks the binary for your OS and arch, verifies it against `SHA256SUMS`, and installs it.
+The script picks the binary for your OS and arch, shows a progress bar, verifies it against `SHA256SUMS`, installs it atomically, and ends with the next steps. It skips the download when you are already up to date.
 
-| Env | Default | Meaning |
+| Env or option | Default | Meaning |
 |---|---|---|
-| `CLAUDE_MANAGER_VERSION` | `latest` | Release to install, e.g. `0.1.0` or `v0.1.0` |
+| `CLAUDE_MANAGER_VERSION`, `--version X` | `latest` | Release to install, e.g. `0.1.0` or `v0.1.0` |
 | `CLAUDE_MANAGER_INSTALL_DIR` | `~/.local/bin` | Where the binary goes. The script warns if this directory is not in `PATH`. |
+| `CLAUDE_MANAGER_QUIET=1`, `--quiet` | off | Print only warnings and errors. Pass options with `sh -s -- --quiet`. |
+| `--force` | off | Reinstall when up to date |
+
+Details, errors and the symlink case are in [docs/install.md](docs/install.md#install-script).
 
 To install manually, download `claude-manager-<os>-<arch>` and `SHA256SUMS` from the Releases page, then verify and install:
 
