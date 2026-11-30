@@ -10,9 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A new built-in role, `steward` (Claude config steward). Your managers send it your orders to change your Claude config: CLAUDE.md files, memory, agents, commands and skills. It backs up each file before it edits it, changes only what you ordered and reports a diff.
 - Per-row `extraPaths` in the permission policy: paths outside the project that a row may read and edit. The steward row has your Claude config paths by default. Secrets, Claude Code settings and `~/.claude-manager` are always excluded. Change them with `claude-manager policy set-paths <row> <globs|none|default>` or the API. The Policy page shows them under the row.
+- Hand-back guard: a manager that ends its turn asking you for something its matrix row already allows is told once to do it and report back. Turn it off with `policy set-flag handback-guard off` or the `handbackGuard` API field.
+- "Rules vs matrix": CLAUDE.md lines that contradict the manager's matrix now show at manager session start, in `doctor`, at `GET /api/policy/conflicts`, and as a notice on the Policy page.
+- `claude-manager dashboard --privacy` (config `dashboardPrivacy`), plus a top-bar switch, hides machine details for screenshots and screen sharing. The server withholds leftover processes, env warnings, outside agents, and absolute paths in session titles.
+- Headless QA browsers left running with a temp or `dist/qa/` profile show as "QA browser left over" with a Stop action. `doctor` warns about them.
+- `claude-manager grant <row> <caps> --reason … --risk … --reversible …`, with `grant list` and `grant revoke <id>`, lets an interactive manager session grant its workers inside the delegation scope. Workers can't run it.
+- The steward can make dated backups (`cp f f.bak-YYYY-MM-DD`) and run `diff -u` on paths it is allowed to touch, without shell access.
+- `update --yes`, plus `scripts/qa.chrome.ts`, a browser-QA helper that reaps stale headless Chrome instances.
 
 ### Changed
 
+- Shell commands are classified by what they run. Heredoc bodies written with `cat`/`tee`/`git commit`/`gh`, `echo`/`printf` text and `grep`/`rg` patterns no longer count as settings changes or secrets. `eval "…"` is now judged by what it runs.
+- The policy audit now records `block` decisions (hand-back and sleep continuations).
 - Redesigned the Claude page: a Scope switcher, search that follows you across tabs, grouped Settings with an Edit dialog (Preview, Diff and Undo), hook details, and 44 px tap targets on phones.
 - Skills linked in from outside `~/.claude` are view-only and say so when you try to save.
 
@@ -23,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "Update available" no longer shows when the installed plugin is newer, and version numbers such as 10.10.10 are shown in full.
 - `hooks.SessionStart` is no longer hidden as a secret.
 - The Settings Edit dialog no longer reopens with a stale value.
+- `claude-manager update` run from a newer local build now says the build is newer than the installed binary and points to `install` (or runs it with `--yes`), instead of "up to date". It also reports when the installed binary is newer than the latest release.
+- A HOME override (such as a demo home) now renders project paths as `~`.
 
 ### Security
 
