@@ -3,6 +3,7 @@ import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { fileOp } from "./policy.bash.fileops.ts";
 import { unquote } from "./policy.bash.host.ts";
 import { cliCalls, OPAQUE_CALL } from "./policy.bash.launch.ts";
+import { trueWhenSpent } from "./policy.bash.limits.ts";
 import type { Capability } from "./policy.types.ts";
 
 // Shell command text → the caps it touches (§3). Hook fast path: presets, the commit-message stripper, host control and
@@ -16,14 +17,15 @@ const SEG_END = String.raw`(?=$|[\s'"/;&|()<>\x60~,}:\]#-])`;
 const SEG_END_DOT = String.raw`(?=$|[\s'"/;&|()<>\x60~,}:\]#.-])`;
 const WORD_END = String.raw`(?=$|[\s'"/;&|()<>\x60,}:\]#])`;
 const CODE_EXT = "(?:ts|tsx|js|mjs|cjs|jsx|py|rs|go|md)";
-const suffixed = (name: string) => String.raw`${name}(?![\w.~-]*\.${CODE_EXT}${WORD_END})(?:[.~-][\w.~-]*)?${SEG_END}`;
+// The runs are bounded by NAME_MAX (255): a longer one is no file name, and an unbounded one backtracks quadratically.
+const suffixed = (name: string) => String.raw`${name}(?![\w.~-]{0,255}\.${CODE_EXT}${WORD_END})(?:[.~-][\w.~-]{0,255})?${SEG_END}`;
 export const SECRET_CMD_RE = new RegExp(
   [
     `${SEG_START}(?:\\.env(?!\\.example${SEG_END})(?:rc)?|\\.ssh|\\.aws|\\.gcp)${SEG_END_DOT}`,
     String.raw`${SEG_START}(?!(?:process|import\.meta|bun|deno)\.env)[\w.-]+\.env${SEG_END}`,
     `${SEG_START}id_(?:rsa|dsa|ecdsa|ed25519)`,
     suffixed(String.raw`\.(?:pem|key|p12|pfx)`),
-    suffixed(String.raw`(?:credentials|service-account)[\w.-]*?\.json`),
+    suffixed(String.raw`(?:credentials|service-account)[\w.-]{0,255}?\.json`),
   ].join("|"),
 );
 /** True when a shell command names a secret path anywhere in its text. */
@@ -60,7 +62,10 @@ const PUSH_HINT_RE = /git|gh|publish|vercel|deploy|docker/;
 export function touchesPush(cmd: string): boolean {
   const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
   if (!PUSH_HINT_RE.test(flat)) return false;
-  return PUSH_CALLS.some(([re, hit]) => [...cliCalls(flat, re, false, false)].some((args) => hit(args.split(" ").filter(Boolean))));
+  return trueWhenSpent(() => PUSH_CALLS.some(([re, hit]) => {
+    for (const args of cliCalls(flat, re, false, false)) if (hit(args.split(" ").filter(Boolean))) return true;
+    return false;
+  }));
 }
 
 /** §3 step 4: simple = no metacharacter (or stray quote) left after dropping single-quoted spans. */
@@ -114,10 +119,12 @@ const RECURSIVE_FLAG_RE = /^-[a-z]*r[a-z]*$/;
 export function recursiveRm(cmd: string): boolean {
   const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
   if (!flat.includes("rm")) return false;
-  for (const args of cliCalls(flat, RM_RE, false, false)) {
-    if (args === OPAQUE_CALL || args.split(" ").some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w))) return true;
-  }
-  return false;
+  return trueWhenSpent(() => {
+    for (const args of cliCalls(flat, RM_RE, false, false)) {
+      if (args === OPAQUE_CALL || args.split(" ").some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w))) return true;
+    }
+    return false;
+  });
 }
 
 /**

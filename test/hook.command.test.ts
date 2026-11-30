@@ -60,16 +60,16 @@ describe("hook pre-tool-use: decisions", () => {
 });
 
 describe("hook pre-tool-use: fail-open", () => {
-  test("bad JSON: empty output, exit 0, one error audit line", async () => {
+  test("bad JSON: denied, exit 0, one audit line", async () => {
     e = hookEnv();
     const r = await call("{not json");
-    expect(r.stdout).toBe("");
+    expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
     expect(r.code).toBe(0);
     expect(r.stderr.split("\n").filter(Boolean)).toHaveLength(1);
     expect(r.stderr).not.toContain("not json");
     const rec = JSON.parse(e.auditLines()[0]!);
     expect(Object.keys(rec).sort()).toEqual(KEYS);
-    expect(rec).toMatchObject({ decision: "error", rule: "hook-error:parse", role: "unknown" });
+    expect(rec).toMatchObject({ decision: "deny", rule: "hook-error:parse", role: "unknown" });
   });
 
   test("missing snapshot: empty output, exit 0, error audit line", async () => {

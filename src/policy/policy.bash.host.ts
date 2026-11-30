@@ -2,6 +2,7 @@ import { appDir } from "../app.paths.ts";
 import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { isClaudeConfigCall, namesClaudeConfig, normalizePaths, realPathCached } from "./policy.bash.claudecfg.ts";
 import { cliCalls } from "./policy.bash.launch.ts";
+import { trueWhenSpent } from "./policy.bash.limits.ts";
 import { maskLiveBinary } from "./policy.bash.livebin.ts";
 import { runsSourceCli } from "./policy.bash.srccli.ts";
 
@@ -25,7 +26,19 @@ const APP_DIR_PATH_RE = /(?:^|[\s/=<>@:,(`;&|])\.claude-manager(?=$|[\s/;&|()<>`
  * hand: the host session (`decisions add` records it) or the Claude Code session (`grant` keys overlays to it, so
  * setting it would grant another session's workers). ponytail: other aliasing (`ln -s`, a function, a script) is not seen.
  */
-const CLI_ALIAS_RE = /(?:^|[\s;&|(`])[a-z_][\w-]*=(?:\S*\/)?claude-manager(?=$|[\s;&|()<>`@])|claude_manager_host_session=|claude_code_session_id=/;
+const IDENTITY_SET_RE = /claude_manager_host_session=|claude_code_session_id=/;
+const ALIAS_ASSIGN_RE = /(?:^|[;&|(`])[a-z_][\w-]*=/g;
+const CLI_NAME_RE = /claude-manager(?=$|[;&|()<>`@])/g;
+function storesCli(flat: string): boolean {
+  if (IDENTITY_SET_RE.test(flat)) return true;
+  return flat.split(/\s+/).some((w) => {
+    if (!w.includes("claude-manager") || !w.includes("=")) return false;
+    // One pass per word: the value starts at the first assignment, and the name ends it directly or as a path's last part.
+    const ends = new Set([...w.matchAll(ALIAS_ASSIGN_RE)].map((m) => m.index + m[0].length));
+    const first = Math.min(...[...ends].slice(0, 1), Infinity);
+    return [...w.matchAll(CLI_NAME_RE)].some((m) => ends.has(m.index) || (w[m.index - 1] === "/" && m.index > first));
+  });
+}
 /**
  * An identity variable named other than by a plain expansion (`+=`, `read X`, `for X in`, `printf -v X`, `unset X`,
  * `env -u X`, `${X:=v}`): a possible write, so no CLI call beside it is read-only. ponytail: a name built at run time
@@ -100,6 +113,10 @@ const namesControl = (flat: string) => HOST_SOCK_RE.test(flat) || APP_DIR_PATH_R
  * `fromWorker` (a subagent's call): `decisions add` and `grant` (not their `list`) are control too. `cwd` resolves a relative `src/cli.ts`.
  */
 export function isHostControl(cmd: string, fromWorker = false, cwd?: string): boolean {
+  return trueWhenSpent(() => hostControl(cmd, fromWorker, cwd));
+}
+
+function hostControl(cmd: string, fromWorker: boolean, cwd: string | undefined): boolean {
   const plain = unquote(stripCommitMessages(cmd));
   // A shell with no `-c` or `xargs` runs text the command may hold in a commit message or behind the masked live binary.
   const named = unquote(cmd).toLowerCase();
@@ -113,7 +130,7 @@ export function isHostControl(cmd: string, fromWorker = false, cwd?: string): bo
   if (flat.includes("claude")) {
     for (const args of cliCalls(flat, CLAUDE_WORD_RE, false, false)) if (isClaudeConfigCall(args.split(" "))) return true;
   }
-  if (CLI_ALIAS_RE.test(flat)) return true;
+  if (storesCli(flat)) return true;
   if (runsSourceCli(plain, unquote(cmd), cwd, readOnly)) return true;
   if (!named.includes("claude-manager")) return false;
   for (const args of cliCalls(flat, undefined, false, true, named)) if (!readOnly(args)) return true;

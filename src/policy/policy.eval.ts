@@ -1,6 +1,7 @@
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { inHostManager, isCmTool } from "./policy.agents.ts";
 import { bashCaps, bashFileOps, isHostControl, secretCmd, SHELL_TOOLS, touchesPush } from "./policy.bash.ts";
+import { MAX_COMMAND_CHARS, MAX_PATH_CHARS } from "./policy.bash.limits.ts";
 import { scopeFileOps } from "./policy.bash.fileops.ts";
 import { isDashboardUrl } from "./policy.bash.claudecfg.ts";
 import { absDir, canonical, isControlPath, isSecretGlob, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
@@ -122,6 +123,16 @@ function touches(input: HookInput, snap: PolicySnapshot, row: string, fs: Policy
   return { caps: [...caps], paths, resolved, hostManager };
 }
 
+/** A deny for input no legitimate call needs, checked before any scan: padding must not outlast the hook's timeout. */
+function tooLargeResult(input: HookInput, row: string): PolicyResult | null {
+  const ti = isRecord(input.tool_input) ? input.tool_input : {};
+  const long = (v: unknown, max: number) => typeof v === "string" && v.length > max;
+  const deny = (rule: string, reason: string): PolicyResult => ({ decision: "deny", row, cap: null, rule, reason: `claude-manager: ${reason}` });
+  if (SHELL_TOOLS.includes(String(input.tool_name)) && long(ti.command, MAX_COMMAND_CHARS)) return deny("command-too-large", "command too large to check; put it in a script file");
+  if (PATH_FIELDS.some((k) => long(ti[k], MAX_PATH_CHARS))) return deny("path-too-long", "path too long to check");
+  return null;
+}
+
 /**
  * PreToolUse decision for one hook input (§3, v2.0.0). No I/O except through `fs`. `default` = no hook output.
  * Each touched cap reads its cell; bypass lifts ask, an order or overlay lifts ask/default (main: orders, owner and sleep
@@ -135,6 +146,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   const { ctx } = sleepView(input, snap, fs, env, now);
   const cwd = absDir(input.cwd);
   const row = selectRow(input, snap, fs, env, cwd);
+  const tooLarge = tooLargeResult(input, row);
+  if (tooLarge) return tooLarge;
   const t = touches(input, snap, row, fs, env, cwd);
   if (!t.caps.length) return applySleep({ decision: "default", row, cap: null, rule: "unknown-tool", reason: "" }, ctx);
   let orders: Capability[] | undefined, overlays: Overlay[] | undefined;

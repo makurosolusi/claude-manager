@@ -95,12 +95,12 @@ describe("r157: any runner whose target is, or may be, the checkout's entry is c
     }
   });
 
-  test("past the work budget: control near a checkout, plain elsewhere, and quick", () => {
+  test("past the work budget: control anywhere, and quick", () => {
     const cm = checkout();
     const started = performance.now();
     for (const c of ["find . " + "-exec bun x ".repeat(2000), "bun " + "-a run ".repeat(2000), "bun " + "-a dev2 ".repeat(5000)]) {
       expect([c.slice(0, 12), isHostControl(c, true, cm)]).toEqual([c.slice(0, 12), true]);
-      expect(isHostControl(c, true, other())).toBe(false);
+      expect(isHostControl(c, true, other())).toBe(true);
     }
     expect(performance.now() - started).toBeLessThan(3000);
     expect(isHostControl("cat > notes.txt\n" + "lorem ipsum dolor\n".repeat(4000), true, cm)).toBe(false);

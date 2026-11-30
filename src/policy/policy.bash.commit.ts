@@ -75,9 +75,12 @@ function readWord(s: string): Token | null {
   return { raw, kind: "word", value, single: parts === 1 };
 }
 
+/** More words than this before `commit` are not a commit call a person writes; its message then stays in the scan. */
+const MAX_COMMIT_WORDS = 64;
+
 /** True when the segment's words so far are `git [global opts] commit`. */
 function isGitCommit(words: string[]): boolean {
-  if (words[0] !== "git") return false;
+  if (words[0] !== "git" || words.length > MAX_COMMIT_WORDS) return false;
   for (let i = 1; i < words.length; i++) {
     const w = words[i]!;
     if (w === "commit") return i === words.length - 1;
