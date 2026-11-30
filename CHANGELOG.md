@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- A new built-in role, `releaser`. Your managers send it release work on your release order: gates, commit, merge, tag, push, CI and asset checks. It has no edit permission, and Push stays Ask until your order covers it.
+- Agent pages show access outside the project (Off, or On with its paths), separate from whether the agent is enabled. You can turn it off with Undo, or on after a confirm.
+
+### Changed
+
+- **Upgrade: run `claude-manager install` once.** It writes `~/.claude/agents/releaser.md` and the matrix gains a `releaser` row. Your own `releaser.md` is kept, the preset is skipped, and `doctor` lists it.
+
+### Fixed
+
+- The Claude page checks the file it actually opened, so a link swapped during a read or save can't expose a file outside the project. Windows still checks by path.
+- A file saved by an editor mid-read says "try again", and an unreadable file says so.
+- Cleanup skips an entry that was replaced or moved after the preview, and rechecks running sessions before each move.
+- Undo and open permission dialogs no longer overwrite a newer change.
+- Privacy mode withholds outside-access globs and file paths on the Agents and Policy pages.
+- A preset no longer inherits permissions from a removed custom role of the same name.
+- Phone buttons and toggles are at least 44 px.
+
 ## [2.3.1] - 2026-11-30
 
 2.3.0 was tagged but never released. 2.3.1 contains everything listed under 2.3.0 in [CHANGELOG.md](https://github.com/makurosolusi/claude-manager/blob/main/CHANGELOG.md), plus the fixes below; read that section too.
