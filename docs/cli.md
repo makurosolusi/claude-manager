@@ -81,9 +81,11 @@ claude-manager sleep status | report [--last] | off
 claude-manager decisions list [--project] [--decision <d>] [--limit 20]
 claude-manager decisions add --worker <row> --decision <d> --reason "..." --risk <level> \
   --reversible yes|no --outside-project yes|no --secrets yes|no
+claude-manager grant <row> <cap,...> --reason "..." --risk <level> --reversible yes|no [--ttl <min>]
+claude-manager grant list | revoke <id>
 ```
 
-`decisions` is the append-only log of manager decisions on worker permission needs. A worker can't run `decisions add`. See [policy.md](policy.md).
+`decisions` is the append-only log of manager decisions on worker permission needs. A worker can't run `decisions add`. `grant` is `grant_worker` for an interactive manager session: it lifts this session's workers on `<row>` inside the delegation scope and records the grant. A worker can't run it. See [policy.md](policy.md).
 
 ## Service
 

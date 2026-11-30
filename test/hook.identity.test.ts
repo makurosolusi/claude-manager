@@ -75,9 +75,10 @@ describe("managerIdentity", () => {
     expect(text).toContain("owner-only actions (push, publish, deploy, release, recursive delete)");
   });
 
-  test("a terminal manager is told grant_worker is not available", () => {
+  test("a terminal manager is told to grant with the CLI", () => {
     const text = managerIdentity(snap("/p"), { cwd: "/p" }, {});
-    expect(text).toContain("grant_worker is not available");
+    expect(text).toContain(" grant <row> <cap,...> --reason");
+    expect(text).not.toContain("grant_worker");
     expect(text).not.toContain("list_workers");
   });
 

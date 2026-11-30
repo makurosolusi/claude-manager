@@ -6,6 +6,7 @@ import { dashboardCommand } from "./dashboard.command.ts";
 import { decisionsCommand } from "./decisions.command.ts";
 import { devicesCommand } from "./devices.command.ts";
 import { doctorCommand } from "./doctor.command.ts";
+import { grantCommand } from "./grant.command.ts";
 import { hostCommand } from "./host.command.ts";
 import { installCommand } from "./install.command.ts";
 import { ordersCommand } from "./orders.command.ts";
@@ -26,7 +27,7 @@ import { workersCommand } from "./workers.command.ts";
 /** The `--help` sections, in order; every command is in exactly one. */
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, tierCommand] },
-  { title: "Permissions", commands: [policyCommand, ordersCommand, sleepCommand, decisionsCommand] },
+  { title: "Permissions", commands: [policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand] },
   { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [doctorCommand, updateCommand] },

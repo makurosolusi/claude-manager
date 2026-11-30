@@ -79,6 +79,8 @@ const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   // `add` is append-only, not read-only (the log has no edit or delete path): a main or manager session may record.
   // A worker's `decisions add` is control (isReadOnlyCall), so it can't forge its manager's decisions.
   ["decisions", sub("add", "list")],
+  // A main or manager session grants its own workers inside the delegation (`grant`); a worker's is control.
+  ["grant", (a) => a.length > 0],
 ]);
 /** Registered commands that just print usage on `-h`/`--help` (cli.ts checks it before `run`). */
 const HELP_ONLY = ["install", "uninstall", "dashboard", "run", "update", "attach"];
@@ -86,7 +88,7 @@ const HELP_ONLY = ["install", "uninstall", "dashboard", "run", "update", "attach
 /** True when one `claude-manager` call's argument text (lowercased, unquoted) is on the read-only allowlist. */
 function isReadOnlyCall(argText: string, fromWorker: boolean): boolean {
   const all = argText.trim().split(/\s+/).filter(Boolean);
-  if (fromWorker && all[0] === "decisions" && all[1] !== "list") return false;
+  if (fromWorker && (all[0] === "decisions" || all[0] === "grant") && all[1] !== "list") return false;
   if (all.some((w) => w.startsWith("#"))) return false; // a comment or a literal `#`: can't tell which words bash passes
   const [cmd = "", ...args] = all;
   if (!cmd || GLOBAL_READ_ONLY.includes(cmd)) return true;
@@ -110,7 +112,7 @@ const namesControl = (flat: string) => HOST_SOCK_RE.test(flat) || APP_DIR_PATH_R
 
 /**
  * True when shell text touches `control`: host socket, app dir path, Claude config, dashboard API, or a mutating CLI call.
- * `fromWorker` (a subagent's call): `decisions add` is control too. `cwd` resolves a relative `src/cli.ts`.
+ * `fromWorker` (a subagent's call): `decisions add` and `grant` (not their `list`) are control too. `cwd` resolves a relative `src/cli.ts`.
  */
 export function isHostControl(cmd: string, fromWorker = false, cwd?: string): boolean {
   const plain = unquote(stripData(cmd));
