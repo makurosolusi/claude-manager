@@ -16,7 +16,7 @@ export function toManager(row: string, cap: Capability, rule: string, snap: Poli
       "and why. Never ask the owner. Your manager will do it or take it to the owner.";
     return { decision: "deny", row, cap, rule: `to-manager:${rule}`, reason };
   }
-  const next = snap.delegate.caps.includes(cap) ? `Your manager can grant it: grant_worker agentType=${row} caps=[${cap}] with a reason.`
+  const next = snap.delegate.caps.includes(cap) ? `Your manager can grant it: grant_worker agentType=${row} caps=[${cap}], or claude-manager grant ${row} ${cap}, with a reason.`
     : `Only the owner can allow ${noun}. Your manager will run it or take it to the owner.`;
   const reason = `claude-manager: ${row} needs its manager's OK for ${noun}. Stop this step. Report to your manager the exact command and why. ` +
     `Never ask the owner, and don't retry until your manager says it is granted. ${next}`;

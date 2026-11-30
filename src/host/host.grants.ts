@@ -2,29 +2,23 @@ import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { SESSION_ID_RE } from "../policy/policy.agents.ts";
-import { delegationOf } from "../policy/policy.delegation.ts";
 import { nodePolicyFs } from "../policy/policy.eval.paths.ts";
-import {
-  delegationProblem, MANAGER_BY_PREFIX, managerOf, type Overlay, OVERLAY_REASON_MAX, readOverlays, updateOverlays,
-} from "../policy/policy.overlays.ts";
-import { CAPABILITIES, isCapability, MAIN_ROW } from "../policy/policy.presets.ts";
-import type { Capability } from "../policy/policy.types.ts";
+import { grantOverlays } from "../policy/policy.grant.ts";
+import { MANAGER_BY_PREFIX, managerOf, type Overlay, readOverlays, updateOverlays } from "../policy/policy.overlays.ts";
+import { MAIN_ROW } from "../policy/policy.presets.ts";
 import { appendApprovalAudit, type ApprovalAuditLine } from "./approvals.audit.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { HostEvent } from "./host.types.ts";
 import { DEFAULT_AGENT } from "./manager.spawn.ts";
 
 // Overlay verbs on the host (v2.0.0): `grants.set/list/revoke` read and write `host/overlays.json` (policy.overlays.ts),
-// the file the hook reads. A manager grant is valid only inside the owner's delegation scope and TTL.
+// the file the hook reads. A manager grant is valid only inside the owner's delegation scope and TTL (policy.grant.ts).
 
-/** Grant length when the manager names none (capped at the delegation's maxTtlMin). */
-export const DEFAULT_GRANT_TTL_MIN = 120;
+export { DEFAULT_GRANT_TTL_MIN, POLICY_OFF } from "../policy/policy.grant.ts";
 const NAME_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
-const MINUTE_MS = 60_000;
 const notFound = (what: string) => new CliError(`${what} not found`, 1, "not_found");
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-export const POLICY_OFF = "the policy is off, so grants have no effect; ask the owner to turn the policy on";
 
 export interface HostGrantsDeps {
   loadConfig: () => Config | Promise<Config>;
@@ -45,13 +39,6 @@ export interface HostGrantsDeps {
 export async function mainSessionRows(): Promise<string[]> {
   const installs = Object.values((await loadManifest()).installs);
   return [MAIN_ROW, DEFAULT_AGENT, ...installs.flatMap((r) => (r.mainAgent ? [r.mainAgent] : []))];
-}
-
-function capsOf(v: unknown): Capability[] {
-  if (!Array.isArray(v) || !v.length) throw new CliError("caps must list at least one capability");
-  const bad = v.find((c) => !isCapability(c));
-  if (bad !== undefined) throw new CliError(`unknown capability ${JSON.stringify(bad)}; known: ${CAPABILITIES.join(", ")}`);
-  return [...new Set(v as Capability[])];
 }
 
 /** Who revokes: the manager itself (no `by`, or "mcp"), else the owner as `owner` or `owner:<device>`. */
@@ -82,30 +69,16 @@ export class HostGrants {
   async set(args: unknown): Promise<{ overlays: Overlay[] }> {
     const a = isRecord(args) ? args : {};
     const managerId = this.known(a.managerId);
-    const row = a.row ?? a.agentType;
-    if (typeof row !== "string" || !NAME_RE.test(row)) throw new CliError("agentType must be 1 to 64 letters, digits or _.:-");
-    // A manager grant on a row a main session reads would lift the manager itself (or the owner's own session).
-    if ((await (this.d.mainRows ?? mainSessionRows)()).includes(row)) {
-      throw new CliError(`agentType "${row}" is a main-session row; managers grant only worker rows. Ask the owner with request_policy_change`);
-    }
-    if (this.d.agentOf?.(managerId) === row) throw new CliError(`agentType "${row}" is the row this manager runs as; a manager never grants itself. Ask the owner with request_policy_change`);
-    const caps = capsOf(a.caps);
-    const reason = typeof a.reason === "string" ? a.reason.trim().slice(0, OVERLAY_REASON_MAX) : "";
+    const mainRows = await (this.d.mainRows ?? mainSessionRows)();
     const config = await this.d.loadConfig();
-    if (!config.policy?.enabled) throw new CliError(POLICY_OFF, 1, "conflict");
-    const scope = delegationOf(config.policy);
-    const ttlMin = a.ttlMin === undefined ? Math.min(DEFAULT_GRANT_TTL_MIN, scope.maxTtlMin) : a.ttlMin;
-    if (typeof ttlMin !== "number" || !Number.isFinite(ttlMin) || ttlMin <= 0) throw new CliError("ttlMin must be a positive number of minutes");
+    const req = {
+      managerId, row: a.row ?? a.agentType, caps: a.caps, ttlMin: a.ttlMin, reason: a.reason, mainRows,
+      ownRow: this.d.agentOf?.(managerId), escalate: "ask the owner with request_policy_change",
+    };
+    grantOverlays(req, config, this.now()); // refuse before queueing; checked again at write time
     return this.serial(() => {
       const now = this.now();
-      const until = new Date(now.getTime() + ttlMin * MINUTE_MS).toISOString();
-      const added = caps.map((cap): Overlay => ({
-        id: crypto.randomUUID(), row, cap, until, by: `${MANAGER_BY_PREFIX}${managerId}`, ...(reason ? { reason } : {}),
-      }));
-      for (const o of added) {
-        const why = delegationProblem(o, scope, now);
-        if (why) throw new CliError(`${why}; ask the owner with request_policy_change`);
-      }
+      const added = grantOverlays(req, config, now);
       updateOverlays(nodePolicyFs, (list) => [...list, ...added], now);
       for (const o of added) this.audit("grants.set", "grant", managerId, o, now);
       this.d.emit({ type: "grants", managerId });

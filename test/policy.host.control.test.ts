@@ -27,6 +27,8 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
   service: { read: [], owner: ["", "install", "status", "status --json", "start", "stop", "restart", "logs -f", "uninstall"] },
   dashboard: { read: ["--help"], owner: ["", "--port 9000", "--read-only"] },
   decisions: { read: ["list", "list --project --limit 50", "add --worker coder --decision declined --reason not-in-brief --risk low", "--help"], owner: ["", "rm x", "edit x", "clear"] },
+  // main/manager only: a worker's grant (not grant list) is control (test/grant.command.test.ts)
+  grant: { read: ["list", "revoke g1", "coder shell --reason why-it-is-needed --risk low --reversible yes", "--help"], owner: [""] },
   devices: { read: ["list"], owner: ["", "pair", `revoke ${MID}`, "revoke --all"] },
   host: { read: ["status", "status --json"], owner: ["", "start", "stop", "serve"] },
   run: { read: ["--help"], owner: ["", "--continue", MID] },

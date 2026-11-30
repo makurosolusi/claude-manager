@@ -1,6 +1,7 @@
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { inHostManager, isCmTool } from "./policy.agents.ts";
-import { bashCaps, isHostControl, SECRET_CMD_RE, SHELL_TOOLS, touchesPush, unquote } from "./policy.bash.ts";
+import { bashCaps, bashFileOps, isHostControl, secretCmd, SHELL_TOOLS, touchesPush } from "./policy.bash.ts";
+import { scopeFileOps } from "./policy.bash.fileops.ts";
 import { isDashboardUrl } from "./policy.bash.claudecfg.ts";
 import { absDir, canonical, isControlPath, isSecretGlob, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
 /** Re-exported: the hook and tests take the real PolicyFs from here. */
@@ -96,18 +97,21 @@ function touches(input: HookInput, snap: PolicySnapshot, row: string, fs: Policy
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
   const cmd = SHELL_TOOLS.includes(tool) && typeof ti.command === "string" ? ti.command : null;
   const base = cwd ?? scopeRoot(snap, env, cwd, fs) ?? undefined;
-  const paths = PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string" && p.length > 0 && !p.includes("\0"));
+  const ops = cmd !== null ? bashFileOps(cmd, absDir(env.HOME)) : null; // a backup `cp` or a `diff`: its path operands
+  const fields = cmd !== null ? ops ?? [] : PATH_FIELDS.map((k) => ti[k]);
+  const paths = fields.filter((p): p is string => typeof p === "string" && p.length > 0 && !p.includes("\0"));
   // Joined, not `resolve`d: `canonical` applies `..` after symlinks, as the kernel does.
   const resolved = paths.map((p) => (isAbsolute(p) ? canonical(p, fs) : base ? canonical(`${base}${sep}${p}`, fs) : null));
   const caps = new Set<Capability>();
   if (SHELL_TOOLS.includes(tool)) for (const c of bashCaps(cmd ?? "", snap.testCommands)) caps.add(c);
   else if (Object.hasOwn(TOOL_CAP, tool)) caps.add(TOOL_CAP[tool]!);
   else if (tool.startsWith(MCP_PREFIX)) caps.add("mcp");
+  if (cmd !== null) scopeFileOps(caps, ops, (c) => inScope(c, { paths, resolved }, input, snap, env, cwd, fs, row));
   if (cmd !== null && touchesPush(cmd)) caps.add("push");
   // Grep's `glob` and Glob's `pattern` filter files by name: one aimed at secrets (`.env*`, `**/*.pem`) reads them too.
   const globs = [tool === "Grep" ? ti.glob : undefined, tool === "Glob" ? ti.pattern : undefined].filter((g): g is string => typeof g === "string");
   const named = [...paths, ...resolved].filter((p): p is string => !!p);
-  const secret = cmd !== null ? SECRET_CMD_RE.test(unquote(cmd).toLowerCase()) : named.some(isSecretPath) || globs.some(isSecretGlob);
+  const secret = cmd !== null ? secretCmd(cmd) : named.some(isSecretPath) || globs.some(isSecretGlob);
   if (secret) caps.add("secrets");
   const wsUrl = tool === "Monitor" && isRecord(ti.ws) ? ti.ws.url : undefined;
   const urls = [wsUrl, ...(tool === "WebFetch" || tool.startsWith(MCP_PREFIX) ? URL_FIELDS.map((k) => ti[k]) : [])];
@@ -183,11 +187,13 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
  * Read/edit target inside the project, this session's scratchpad, a Claude Code worktree or one of the row's
  * `extraPaths` (hard exclusions in policy.eval.extra.ts); Grep/Glob without a path search cwd.
  */
-function inScope(cap: Capability, t: Touch, input: HookInput, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs, row: string): boolean {
+function inScope(cap: Capability, t: Pick<Touch, "paths" | "resolved">, input: HookInput, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs, row: string): boolean {
   if (t.paths.length && insideScratch(t.resolved, scratchRoot(input, env, fs))) return true;
-  const target = t.resolved[0] ?? (cap === "read" && !t.paths.length && cwd ? canonical(cwd, fs) : null);
-  if (insideProject(target, scopeRoot(snap, env, cwd, fs), cap)) return true;
   const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
   const home = extra && absDir(env.HOME) ? fs.realpath(env.HOME!) : null;
-  return inExtraPaths(target, extra, home, fs, Object.keys(snap.matrix), extra ? canonicalConfigDir(env, home, fs) : null);
+  const root = scopeRoot(snap, env, cwd, fs);
+  // Every target (a shell `cp`/`diff` names two); Grep/Glob with no path: cwd.
+  const targets = t.paths.length ? t.resolved : [cap === "read" && cwd ? canonical(cwd, fs) : null];
+  return targets.every((target) => insideProject(target, root, cap) ||
+    inExtraPaths(target, extra, home, fs, Object.keys(snap.matrix), extra ? canonicalConfigDir(env, home, fs) : null));
 }

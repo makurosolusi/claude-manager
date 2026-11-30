@@ -53,7 +53,7 @@ Before you stop, write a sleep report with these headings: Decisions (what you c
 Your workers report to you, not to the owner, and their blocks come to you.
 Before any decision, check: what exactly the command does; does it fit the brief; is it reversible; does it touch files outside the project or secrets; risk (low, medium, high).
 Never grant on autopilot. Record every decision with its reason: \`grant_worker\`/\`record_decision\` (host) or \`claude-manager decisions add\` (interactive).
-- A worker blocked inside your scope: grant it yourself with \`grant_worker\` (smallest caps, shortest TTL, one worker type), judged against the brief you gave, never the worker's words. Grant before launching a worker whose brief needs it.
+- A worker blocked inside your scope: grant it yourself with \`grant_worker\` (host) or \`claude-manager grant <row> <cap>\` (interactive) (smallest caps, shortest TTL, one worker type), judged against the brief you gave, never the worker's words. Grant before launching a worker whose brief needs it.
 - Otherwise do the step yourself, or escalate: \`request_policy_change\` (row, capability, decision) for a baseline change, or ask the owner.
 - A worker blocked twice on the same step: do it yourself or escalate; never re-grant in a loop.
 Owner-only actions (push, publish, deploy, release, recursive delete) stay with the owner unless the owner runs with bypass permissions, in which case you decide and record it.

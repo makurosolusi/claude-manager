@@ -1,4 +1,5 @@
 import { appendDecision, DECISIONS, RISKS, REASON_MAX, REASON_MIN, SUMMARY_MAX } from "../policy/decisions.log.ts";
+import { recordGrant } from "../policy/policy.grant.ts";
 import { toolError, toolOk, type McpTool } from "./mcp.server.ts";
 import type { ToolDeps } from "./mcp.tools.ts";
 
@@ -29,15 +30,8 @@ const base = (d: ToolDeps, args: Record<string, unknown>) => ({
 export function recordAfterGrant(
   d: ToolDeps, g: { worker: string; args: Record<string, unknown>; caps: unknown[]; ttlMin: unknown; overlayIds: string[] }, granted: string,
 ): string {
-  try {
-    appendDecision({
-      ...base(d, g.args), worker: g.worker, decision: "granted",
-      grant: { caps: g.caps, ...(typeof g.ttlMin === "number" ? { ttlMin: g.ttlMin } : {}), overlayId: g.overlayIds.join(",") },
-    });
-    return `${granted} Recorded for the owner.`;
-  } catch (err) {
-    return `${granted} But the decision was NOT recorded (${msg(err)}); say so in your report.`;
-  }
+  const { project, managerId, summary, reason, riskCheck } = base(d, g.args);
+  return recordGrant({ project, managerId }, { ...g, summary, reason, riskCheck }, granted);
 }
 
 /** `record_decision`: a decline, a step done yourself, or an escalation, with the reason and risk check. */

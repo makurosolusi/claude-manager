@@ -1,5 +1,6 @@
 import { SHELL_META_RE, TEST_COMMAND_MAX_CHARS } from "./policy.presets.ts";
-import { stripCommitMessages } from "./policy.bash.commit.ts";
+import { stripData } from "./policy.bash.data.ts";
+import { fileOp } from "./policy.bash.fileops.ts";
 import { unquote } from "./policy.bash.host.ts";
 import { cliCalls, OPAQUE_CALL } from "./policy.bash.launch.ts";
 import type { Capability } from "./policy.types.ts";
@@ -25,6 +26,8 @@ export const SECRET_CMD_RE = new RegExp(
     suffixed(String.raw`(?:credentials|service-account)[\w.-]*?\.json`),
   ].join("|"),
 );
+/** True when a shell command names a secret path; data it only carries (policy.bash.data.ts) doesn't count. */
+export const secretCmd = (cmd: string) => SECRET_CMD_RE.test(unquote(stripData(cmd)).toLowerCase());
 const GIT_LOCAL = ["add", "commit", "switch", "checkout", "restore", "stash", "branch"];
 
 export { isHostControl, unquote } from "./policy.bash.host.ts";
@@ -55,7 +58,7 @@ const PUSH_HINT_RE = /git|gh|publish|vercel|deploy|docker/;
 
 /** True when a command-position segment pushes, publishes, releases, merges a PR or deploys (`grep release x` doesn't). */
 export function touchesPush(cmd: string): boolean {
-  const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
+  const flat = unquote(stripData(cmd)).toLowerCase();
   if (!PUSH_HINT_RE.test(flat)) return false;
   return PUSH_CALLS.some(([re, hit]) => [...cliCalls(flat, re, false, false)].some((args) => hit(args.split(" ").filter(Boolean))));
 }
@@ -109,7 +112,7 @@ const RECURSIVE_FLAG_RE = /^-[a-z]*r[a-z]*$/;
  * substitution (`$(echo rm)`). Quoted text holding a separator before `rm -r` (`grep 'a|rm -r' f`) reads as a call: fails safe.
  */
 export function recursiveRm(cmd: string): boolean {
-  const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
+  const flat = unquote(stripData(cmd)).toLowerCase();
   if (!flat.includes("rm")) return false;
   for (const args of cliCalls(flat, RM_RE, false, false)) {
     if (args === OPAQUE_CALL || args.split(" ").some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w))) return true;
@@ -119,7 +122,8 @@ export function recursiveRm(cmd: string): boolean {
 
 /**
  * The caps of a shell command's segments: `test` for a configured test command, `git` for local git, `push` for a push
- * call, `shell` for anything else (a segment with `$`, a backtick, `()`, a redirect or `&` too). A command whose
+ * call, `read`/`edit` for a backup `cp` or a `diff` (fileOp; `decide` keeps them only in scope), `shell` for anything
+ * else (a segment with `$`, a backtick, `()`, a redirect or `&` too). A command whose
  * segments are all classified never touches `shell`, so a push Allow alone runs `git push origin main`. A recursive
  * `rm` (recursiveRm) adds `delete` and `shell`, whatever else the command holds (`rm -rf $DIR`).
  * ponytail: text heuristics; `git push --receive-pack=...` still runs what the owner's push Allow trusts.
@@ -135,7 +139,19 @@ export function bashCaps(cmd: string, testCommands: string[]): Capability[] {
     else if (tests.some((t) => line === t || line.startsWith(`${t} `))) caps.add("test");
     else if (ws[0] === "git" && GIT_LOCAL.includes(ws[1] ?? "")) caps.add("git");
     else if (pushSegment(ws)) caps.add("push");
-    else caps.add("shell");
+    else caps.add(fileOp(ws)?.cap ?? "shell");
   }
   return caps.size ? [...caps] : ["shell"];
+}
+
+const MOVES_RE = /(?:^|[\s;&|(])(?:cd|pushd|popd)(?:$|\s)/;
+/**
+ * Path operands of the command's file operations (fileOp), `~/` expanded with `home`; null when one can't be resolved
+ * (`~` without a HOME, or a relative path after a `cd`, which moves what it names).
+ */
+export function bashFileOps(cmd: string, home: string | undefined): string[] | null {
+  const paths = splitSegments(cmd).flatMap((s) => (isSimple(s) ? fileOp(squash(s).split(" "))?.paths ?? [] : []));
+  const moved = MOVES_RE.test(cmd);
+  if (paths.some((p) => (p.startsWith("~") ? !home : moved && !p.startsWith("/")))) return null;
+  return paths.map((p) => (p.startsWith("~/") ? `${home}${p.slice(1)}` : p));
 }

@@ -14,10 +14,10 @@ const MESSAGE_EQ = "--message=";
 /** `git` global options that take the next word as their value. */
 const GIT_OPTS_WITH_VALUE = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"];
 
-type Token = { raw: string; kind: "blank" | "sep" | "word" | "rest"; value: string; single: boolean };
+export type Token = { raw: string; kind: "blank" | "sep" | "word" | "rest"; value: string; single: boolean };
 
 /** Splits into blanks, separators and words; the first unreadable character ends it with one `rest` token. */
-function tokenize(cmd: string): Token[] {
+export function tokenize(cmd: string): Token[] {
   const out: Token[] = [];
   let i = 0;
   while (i < cmd.length) {
