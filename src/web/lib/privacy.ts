@@ -1,4 +1,8 @@
 import { ApiWriteError } from "@/lib/api.write.ts";
+import { useApi } from "@/lib/api.client.ts";
+
+/** Privacy mode on this dashboard (false until `/api/privacy` answers, so paths stay hidden only once known to be hidden: callers hide while `undefined`). */
+export const usePrivacy = (tick = 0): boolean | undefined => useApi<{ on: boolean }>("/api/privacy", {}, tick).data?.on;
 
 /** Tooltip of the privacy switch. */
 export const PRIVACY_HINT = "Privacy mode: hides machine details for screenshots.";

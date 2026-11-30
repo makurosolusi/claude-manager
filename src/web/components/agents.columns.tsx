@@ -1,6 +1,7 @@
 import type { AgentRow } from "../../server/agents.types.ts";
 import { ToolsCell } from "@/components/agent.cells.tsx";
 import { AgentNameCell } from "@/components/agent.name.cell.tsx";
+import { outsideView } from "@/lib/agent.outside.ts";
 import { CostCell } from "@/components/cost.cell.tsx";
 import type { Column } from "@/components/data.table.tsx";
 import { ModelChain } from "@/components/model.chain.tsx";
@@ -57,7 +58,7 @@ export function agentColumns(roles: readonly RoleMeta[] | undefined, tiers: Tier
       id: "agent", header: "Agent", primary: true, sortKey: "name", width: "w-56 max-w-56",
       cell: (r) => (
         <span className="block min-w-0">
-          <AgentNameCell row={r} roles={roles} showMain={showMain} />
+          <AgentNameCell row={r} roles={roles} showMain={showMain} outside={outsideView(policy, r)} />
           {r.description && <span className="mt-0.5 line-clamp-1 whitespace-normal text-xs text-muted-foreground lg:hidden">{r.description}</span>}
         </span>
       ),
