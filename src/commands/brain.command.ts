@@ -1,9 +1,10 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { addNote, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
+import { actorOfBy, addNote,editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
 import type { MemoryItem, MemoryScope } from "../brain/brain.memory.types.ts";
 import { toSectionId } from "../brain/brain.update.ts";
 import { CliError } from "../cli.error.ts";
+import { callerOf } from "../control/control.caller.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import type { Command } from "./command.types.ts";
 
@@ -26,11 +27,8 @@ const OPTIONS = {
   section: { type: "string" }, pin: { type: "boolean", default: false }, off: { type: "boolean", default: false },
 } as const;
 
-/** The writer from this process's env only: the host manager id, else the Claude Code session, else the owner's terminal. */
-export function actorFromEnv(env: NodeJS.ProcessEnv = process.env): Actor {
-  const id = env.CLAUDE_MANAGER_HOST_SESSION || env.CLAUDE_CODE_SESSION_ID;
-  return id ? `manager:${id}` : "owner";
-}
+/** The writer, as every control command sees it. */
+export const actorFromEnv = (env: NodeJS.ProcessEnv = process.env): Actor => actorOfBy(callerOf(env).by);
 
 const scopeOfId = (id: string | undefined): MemoryScope => {
   if (!id || !/^[gb]\d+$/.test(id)) throw new CliError(`expected a note id like g3 or b12\n${USAGE}`);

@@ -3,7 +3,7 @@ import { savedLine } from "./brain.fit.ts";
 import { addTo, archiveGlobal, findIn, mutateGlobal, piecesOf, readGlobal, readUsage, touchNotes, undoAdd, withMemoryLock } from "./brain.global.store.ts";
 import { applyOps, archivedIn } from "./brain.ops.ts";
 import { normalizeText } from "./brain.score.ts";
-import { appendHistory, readBrain, readHistory, writeBrain } from "./brain.store.ts";
+import { readBrain, readHistory, writeBrain } from "./brain.store.ts";
 import { BRAIN_SECTIONS, type ApplyOpsResult, type BrainItem, type BrainItemSrc, type BrainOp, type BrainSectionId, type BrainView } from "./brain.types.ts";
 import type { MemoryItem, MemoryScope, MemorySource, UsageMap } from "./brain.memory.types.ts";
 
@@ -59,7 +59,9 @@ export async function searchNotes(query: string, o: { scope?: MemoryScope; key?:
   return hits;
 }
 
-const sourceOf = (a: Actor) => (a === "owner" ? { source: "owner" as const } : { source: "update" as const, session: a.slice("manager:".length) });
+/** The actor of a `by` ("manager:<id>" is an agent, anything else the owner's terminal, page or phone). */
+export const actorOfBy = (by: unknown): Actor => (typeof by === "string" && by.startsWith("manager:") ? (by as Actor) : "owner");
+export const sourceOf = (a: Actor) => (a === "owner" ? { source: "owner" as const } : { source: "update" as const, session: a.slice("manager:".length) });
 const needKey = (key: string | undefined) => {
   if (!key) throw new CliError("project notes need a project (--project <dir>)");
   return key;
@@ -71,8 +73,8 @@ function writeProject(key: string, ops: BrainOp[], actor: Actor, now: string): A
   const { source, session } = sourceOf(actor);
   const res = applyOps(cur, ops, { source, ...(session ? { session } : {}), now });
   if (res.rejected.length) throw new CliError(`project brain ${key}: ${res.rejected.map((r) => r.reason).join("; ")}`);
-  const view = writeBrain(key, res.brain, cur.etag);
-  appendHistory(key, { ts: now, source: actor === "owner" ? "owner" : "brain-update", ...(session ? { session } : {}), ops: res.applied, inverse: res.inverse, ...(res.rolled.length ? { rolled: res.rolled } : {}) });
+  const view = writeBrain(key, res.brain, cur.etag,
+    { ts: now, source: actor === "owner" ? "owner" : "brain-update", ...(session ? { session } : {}), ops: res.applied, inverse: res.inverse, ...(res.rolled.length ? { rolled: res.rolled } : {}) });
   return { ...res, view };
 }
 
@@ -221,10 +223,10 @@ export async function moveNote(from: MemoryScope, id: string, actor: Actor, key:
   return added.item;
 }
 
-/** Owner decision on a "Suggested for all projects" candidate: promote makes it a global note, dismiss drops it. */
-export async function decideCandidate(id: string, promote: boolean, now = new Date(), etag?: string): Promise<MemoryItem | null> {
+/** A decision on a "Suggested for all projects" candidate: promote makes it a global note, dismiss drops it. Only the owner's makes room among the owner's notes. */
+export async function decideCandidate(id: string, promote: boolean, now = new Date(), etag?: string, actor: Actor = "owner"): Promise<MemoryItem | null> {
   return (await mutateGlobal((b) => {
     const [c] = b.candidates.splice(findIn(b.candidates, id), 1);
-    return promote ? addTo(b, c!.text, c!.source, now.toISOString(), false, true).item : null; // the owner's own write
+    return promote ? addTo(b, c!.text, c!.source, now.toISOString(), false, actor === "owner").item : null;
   }, etag)).result;
 }

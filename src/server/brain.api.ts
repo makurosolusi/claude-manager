@@ -2,6 +2,7 @@ import { BRAIN_HISTORY_DEFAULT_LIMIT, listBrains, readBrain, readHistory } from 
 import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { actorOf } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { hostErrorResponse, isObject } from "./managers.service.ts";
 import { checkWrite } from "./write.guard.ts";
@@ -84,7 +85,8 @@ export function makeBrainModule(call: BrainHostCaller): ApiModule {
       const planned = plan(pathname, checked.body);
       if (planned instanceof Response) return planned;
       try {
-        return Response.json(await call(planned));
+        const by = actorOf(req); // a command or an MCP tool; a page has none
+        return Response.json(await call(by && planned.verb !== "checkpoint" ? { ...planned, args: { ...planned.args, by } } : planned));
       } catch (err) {
         return hostErrorResponse(err, `brain ${planned.verb}`);
       }

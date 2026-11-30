@@ -158,9 +158,9 @@ describe("Checkpointer", () => {
     const { ck, input } = setup({
       store: {
         ...store,
-        writeBrain: (key, brain, etag) => {
+        writeBrain: (key, brain, etag, line) => {
           if (writes++ === 0) throw new CliError("stale", store.BRAIN_STALE_CODE, "conflict");
-          return store.writeBrain(key, brain, etag);
+          return store.writeBrain(key, brain, etag, line);
         },
       },
     });
