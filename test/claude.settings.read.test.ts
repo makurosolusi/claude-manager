@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { linkSync, mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { LINKED_OUTSIDE_ERROR } from "../src/claude/settings.read.ts";
+import { displayPath } from "../src/claude/path.display.ts";
+import { LINKED_OUTSIDE_ERROR, readSources } from "../src/claude/settings.read.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
 import { saveState } from "../src/host/host.state.ts";
 import { saveManifest } from "../src/install/install.manifest.ts";
@@ -149,9 +150,12 @@ describe("GET /api/claude/settings", () => {
     put(join(sub, ".claude", "settings.local.json"), { language: "fr" });
     const v = await view(sub, db);
     expect(v.sources.filter((s) => s.scope === "local").map((s) => [s.path, s.readOnly])).toEqual([
-      [join(sub, ".claude", "settings.local.json"), true],
-      [join(cwd, ".claude", "settings.local.json"), false],
+      [displayPath(join(sub, ".claude", "settings.local.json")), true],
+      [displayPath(join(cwd, ".claude", "settings.local.json")), false],
     ]);
+    expect(v.sources.every((s) => !s.path.startsWith(ctx.home))).toBe(true); // HOME is shown as ~
+    const loaded = await readSources(sub); // the raw path stays server side for reads and writes
+    expect(loaded.find((s) => s.file.scope === "local" && !s.source.readOnly)!.file.path).toBe(join(cwd, ".claude", "settings.local.json"));
     expect(key(v, "language").value).toBe("fr");
     expect(v.warnings.some((w) => w.includes("older local settings"))).toBe(true);
   });

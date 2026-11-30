@@ -4,6 +4,7 @@ import type { Manifest } from "../install/install.manifest.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import type { HookEvent } from "../install/settings.hooks.ts";
 import type { HookRow } from "../server/claude.types.ts";
+import { tildify } from "./path.display.ts";
 import { maskText } from "./secret.mask.ts";
 import { CM_OWNED_MESSAGE } from "./settings.keys.ts";
 import type { LoadedSource } from "./settings.read.ts";
@@ -14,6 +15,8 @@ import { sameFile } from "./text.file.ts";
 
 const CM_BIN = "claude-manager";
 const MAX_SUMMARY = 300;
+/** Cap for `HookRow.detail`, the full masked command. */
+export const MAX_DETAIL = 4096;
 /** The subcommands claude-manager installs as hooks; a command line ending in one is ours. */
 const CM_HOOK_TAILS = ["hook pre-tool-use", "hook sleep"];
 /** A source checkout's entry point (`bun <path>/src/cli.ts hook …`). */
@@ -48,14 +51,14 @@ export function runsClaudeManager(hook: unknown): boolean {
   return tokens.some((t, i) => t === liveBinPath() || basename(t) === CM_BIN || (DEV_CLI_RE.test(t) && tokens[i + 1] === "hook"));
 }
 
-/** Masked one-line summary: command and args, url, server/tool, or the prompt. */
-function summarize(hook: Obj): string {
+/** Masked command, args, url, server/tool or prompt with the home directory shown as `~`; `cap` limits the raw text. */
+function render(hook: Obj, cap: number): string {
   const args = Array.isArray(hook.args) ? hook.args.map(String) : [];
   const parts = hook.command !== undefined ? [str(hook.command), ...args]
     : hook.url !== undefined ? [str(hook.url)]
     : hook.tool !== undefined ? [[str(hook.server), str(hook.tool)].filter(Boolean).join("/")]
     : [str(hook.prompt)];
-  return maskText(parts.join(" ").slice(0, MAX_SUMMARY)).text;
+  return maskText(tildify(parts.join(" ")).slice(0, cap)).text;
 }
 
 /** Groups of `hooks.<event>` as an array; anything else in the file is skipped, never thrown. */
@@ -77,7 +80,7 @@ export function listHooks(sources: LoadedSource[], manifest: Manifest): HookRow[
           const ours = groupOurs || runsClaudeManager(hook);
           const matcher = typeof group.matcher === "string" ? maskText(group.matcher).text : null;
           const removable = !ours && s.file.scope !== "managed" && !s.file.legacy;
-          rows.push({ event, matcher, type: str(hook.type) || "command", summary: summarize(hook), scope: s.file.scope, group: g, index: i, ours, removable });
+          rows.push({ event, matcher, type: str(hook.type) || "command", summary: render(hook, MAX_SUMMARY), detail: render(hook, MAX_DETAIL), scope: s.file.scope, group: g, index: i, ours, removable });
         });
       });
     }

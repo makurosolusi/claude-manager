@@ -1,54 +1,60 @@
 import { useState } from "react";
 import type { McpServer } from "../../server/claude.types.ts";
-import { Async, ClaudeNotice, Empty, Scroll, Switch, TABLE, TD, TH } from "@/components/claude.ui.tsx";
+import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
+import { NO_MATCHES } from "@/components/claude.hooks.group.tsx";
+import { ClaudeListToolbar } from "@/components/claude.list.toolbar.tsx";
+import { matchesQuery } from "@/lib/claude.params.ts";
+import { Async, ClaudeNotice, Empty, Switch } from "@/components/claude.ui.tsx";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
 import { setMcpServer, useClaude, useClaudeWrite, type McpView } from "@/lib/claude.api.ts";
 
-export const MCP_HINT = "toggle with /mcp in a session";
-/** Under the switch of an approved .mcp.json server that /mcp turned off. */
-export const SESSION_OFF_HINT = "approved, but turned off in a session; turn it back on with /mcp";
+/** Under the row of an approved .mcp.json server that /mcp turned off. */
+export const SESSION_OFF_HINT = "Approved, but turned off in a session. Turn it back on with /mcp.";
 
-const pairs = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `${k}=${v}`);
-
-/** Servers table. Only `toggle` rows (project .mcp.json) get a switch; every other row shows the /mcp hint. Hook-free. */
-export function McpTable({ servers, readOnly, pending, onToggle }: { servers: McpServer[]; readOnly: boolean; pending: string | null; onToggle: (s: McpServer, enabled: boolean) => void }) {
-  return (
-    <Scroll>
-      <table className={TABLE}>
-        <thead><tr><th className={TH}>Name</th><th className={TH}>Scope</th><th className={TH}>Transport</th><th className={TH}>Target</th><th className={TH}>Status</th><th className={TH}>Enabled</th></tr></thead>
-        <tbody className="divide-y">
-          {servers.map((s) => {
-            // The switch is the .mcp.json approval; a server turned off with /mcp is still approved, so it shows on plus the hint.
-            const on = s.status === "configured" || s.status === "disabled";
-            const offInSession = s.toggle && s.status === "disabled";
-            const extra = [...pairs(s.env), ...pairs(s.headers)];
-            return (
-              <tr key={`${s.scope}:${s.name}`}>
-                <td className={`${TD} font-mono text-xs break-all`}>{s.name}</td>
-                <td className={TD}><SourceBadge scope={s.scope} /></td>
-                <td className={`${TD} text-xs`}>{s.transport}</td>
-                <td className={`${TD} max-w-72 text-xs break-all`}>
-                  <code>{s.target}</code>
-                  {extra.length > 0 && <ul className="mt-1 text-muted-foreground">{extra.map((x) => <li key={x}><code>{x}</code></li>)}</ul>}
-                </td>
-                <td className={`${TD} text-xs`}>{s.status}</td>
-                <td className={TD}>
-                  {s.toggle && !readOnly ? (
-                    <Switch on={on} label={`${s.name} ${on ? "enabled" : "disabled"}`} busy={pending !== null} onToggle={() => onToggle(s, !on)} />
-                  ) : s.toggle ? <span className="text-xs">{on ? "On" : "Off"}</span> : <span className="text-xs text-muted-foreground">{MCP_HINT}</span>}
-                  {offInSession && <p className="mt-1 text-xs text-muted-foreground">{SESSION_OFF_HINT}</p>}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </Scroll>
-  );
+/** Plain-text status badge of a server; nothing for a plain configured one. `by` is the scope that shadows it. */
+export function StatusBadge({ s, by }: { s: McpServer; by?: string }) {
+  if (s.status === "pending-approval") return <ToneBadge tone="warning">Needs approval</ToneBadge>;
+  if (s.status === "rejected") return <ToneBadge tone="danger">Rejected</ToneBadge>;
+  if (s.status === "shadowed") return <ToneBadge tone="neutral">Shadowed by {by ?? "another scope"}</ToneBadge>;
+  if (s.status === "disabled") return <ToneBadge tone="neutral">Off in a session</ToneBadge>;
+  return null;
 }
 
+const namesOf = (label: string, o: Record<string, string>) => (Object.keys(o).length ? <p>{label}: {Object.keys(o).join(", ")}</p> : null);
+
+/** Servers as list rows. Only `.mcp.json` rows (`toggle`) get the approve/reject switch, and not in read-only mode. Names only, never values. */
+export function mcpItems(servers: McpServer[], o: { readOnly: boolean; pending: string | null; onToggle: (s: McpServer, enabled: boolean) => void }): ClaudeListItem[] {
+  const first = new Map<string, string>(); // precedence order: the first row with a name wins
+  for (const s of servers) if (s.status !== "shadowed" && !first.has(s.name)) first.set(s.name, s.scope);
+  return servers.map((s) => {
+    const on = s.status === "configured" || s.status === "disabled"; // /mcp-off is still approved
+    return {
+      id: `${s.scope}:${s.name}`,
+      name: s.name,
+      nameExtra: <ToneBadge tone="neutral">{s.transport}</ToneBadge>,
+      meta: (
+        <>
+          <code className="break-all">{s.target}</code>
+          {namesOf("Env", s.env)}
+          {namesOf("Headers", s.headers)}
+          {s.toggle && s.status === "disabled" && <p>{SESSION_OFF_HINT}</p>}
+        </>
+      ),
+      status: <><SourceBadge scope={s.scope} /><StatusBadge s={s} by={first.get(s.name)} /></>,
+      actions: s.toggle && !o.readOnly
+        ? <Switch on={on} label={`${s.name} ${on ? "enabled" : "disabled"}`} busy={o.pending !== null} onToggle={() => o.onToggle(s, !on)} />
+        : undefined,
+    };
+  });
+}
+
+/** Servers whose name, transport, target or scope contain every word of `q`. */
+export const filterServers = (servers: McpServer[], q: string): McpServer[] =>
+  servers.filter((s) => matchesQuery(q, s.name, s.transport, s.target, s.scope));
+
 /** MCP tab: fetches `/mcp` only. It never connects to a server; toggling approves or rejects a `.mcp.json` entry. */
-export function McpTab({ project, readOnly }: { project: string | undefined; readOnly: boolean }) {
+export function McpTab({ project, readOnly, q = "" }: { project: string | undefined; readOnly: boolean; q?: string }) {
   const [tick, setTick] = useState(0);
   const reload = () => setTick((t) => t + 1);
   const state = useClaude<McpView>("/mcp", project, tick);
@@ -56,18 +62,22 @@ export function McpTab({ project, readOnly }: { project: string | undefined; rea
   return (
     <div className="flex flex-col gap-3">
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
+      <ClaudeListToolbar tab="mcp" project={project} q={q} placeholder="Search MCP servers" />
       <Async state={state} what="MCP servers" reload={reload}>
-        {(view) => (
+        {(view) => {
+          const shown = filterServers(view.servers, q);
+          return (
           <>
             {(view.warnings ?? []).map((m) => <p key={m} role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">{m}</p>)}
-            {!view.servers.length ? <Empty>No MCP servers yet. Add one with <code className="font-mono">claude mcp add</code>.</Empty> : (
-              <McpTable
-                servers={view.servers} readOnly={readOnly} pending={w.pending}
-                onToggle={(s, enabled) => void w.run(s.name, async () => { await setMcpServer(project, s.name, enabled, view.etag); })}
+            {!view.servers.length ? <Empty>No MCP servers yet. Add one with <code className="font-mono">claude mcp add</code>.</Empty> : !shown.length ? <Empty>{NO_MATCHES}</Empty> : (
+              <ClaudeList
+                label="MCP servers"
+                items={mcpItems(shown, { readOnly, pending: w.pending, onToggle: (s, enabled) => void w.run(s.name, async () => { await setMcpServer(project, s.name, enabled, view.etag); }) })}
               />
             )}
           </>
-        )}
+          );
+        }}
       </Async>
       <p className="text-xs text-muted-foreground">Servers are read from config, never started here. User and local servers are managed in a session with /mcp.</p>
     </div>

@@ -3,7 +3,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ClaudeScope, EffectiveKey, SettingsSource, SettingsView } from "../src/server/claude.types.ts";
 import { EnvControl, needsConfirm, removeTarget, removeTitle } from "../src/web/components/claude.env.tsx";
-import { SettingsTable } from "../src/web/components/claude.settings.tsx";
+import { SettingsGroups as SettingsTable } from "../src/web/components/claude.settings.group.tsx";
 
 // Env Remove writes to the file that holds the value, not to "Save to".
 

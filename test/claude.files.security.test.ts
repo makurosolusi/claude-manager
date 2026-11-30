@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { knownProjects } from "../src/claude/claude.projects.ts";
+import { listSkills } from "../src/claude/md.catalog.ts";
 import { ownedKeys } from "../src/claude/settings.keys.ts";
 import { backupFile, backupSuffixFor, FileTooLargeError, readTextCapped, writeTextAtomic } from "../src/claude/text.file.ts";
 import { openDb } from "../src/db/db.schema.ts";
@@ -129,5 +131,39 @@ describe("backups and messages", () => {
       installs: { u: { scope: "user", agentsDir: "", settingsPath: real, files: {}, settings: { keys: { model: { written: "x" } } }, installedAt: "" } },
     };
     expect([...ownedKeys(manifest, link)]).toEqual(["model"]);
+  });
+});
+
+describe("symlinked user skills", () => {
+  const skills = () => listSkills(knownProjects(db).find((p) => p.cwd === cwd)!);
+  const linkSkill = (name: string, target: string) => {
+    mkdirSync(join(home.claude, "skills"), { recursive: true });
+    symlinkSync(dirname(target), join(home.claude, "skills", name));
+  };
+
+  test("a user skill linked into ~/.agents is described, served and view-only", async () => {
+    linkSkill("linked", put(join(home.home, ".agents", "skills", "linked", "SKILL.md"), "---\ndescription: Does linked things\n---\nbody\n"));
+    const row = (await skills()).find((r) => r.name === "linked")!;
+    expect(row).toMatchObject({ description: "Does linked things", flags: [], editable: false });
+    const file = JSON.parse((await raw("file", `&id=${row.id}`)).text) as FileView;
+    expect(file.editable).toBe(false);
+    expect(file.text).toContain("body");
+  });
+
+  test("a skill linked to a secret folder, or a hard-linked SKILL.md, is refused", async () => {
+    linkSkill("secret", put(join(home.home, ".ssh", "SKILL.md"), `${LEAK}\n`));
+    const real = put(join(home.home, ".agents", "skills", "hard", "SKILL.md"), "hard\n");
+    mkdirSync(join(home.claude, "skills", "hard"), { recursive: true });
+    linkSync(real, join(home.claude, "skills", "hard", "SKILL.md"));
+    const rows = await skills();
+    for (const n of ["secret", "hard"]) expect(rows.find((r) => r.name === n)).toMatchObject({ flags: ["outside-project"], description: null, editable: false });
+    expect(JSON.stringify(rows)).not.toContain("hunter2");
+  });
+
+  test("a project skill linked outside the project stays refused", async () => {
+    const target = put(join(home.home, "outside", "skills", "p", "SKILL.md"), "---\ndescription: nope\n---\n");
+    mkdirSync(join(cwd, ".claude", "skills"), { recursive: true });
+    symlinkSync(dirname(target), join(cwd, ".claude", "skills", "p"));
+    expect((await skills()).find((r) => r.name === "p")).toMatchObject({ flags: ["outside-project"], description: null });
   });
 });

@@ -54,6 +54,21 @@ describe("GET /api/claude/hooks", () => {
   });
 });
 
+describe("hook detail and home paths", () => {
+  test("detail is the full masked command capped at 4 KB, and no row shows the absolute home", async () => {
+    const { db } = makeProject(ctx.home);
+    const long = { hooks: [{ type: "command", command: `${ctx.home}/bin/run.sh`, args: ["--token=abc123xyz", "x".repeat(5000)] }] };
+    put(userPath(), { hooks: { Stop: [long] } });
+    const view = (await (await get(mod(), db, "/api/claude/hooks")).json()) as HooksView;
+    const row = view.hooks[0]!;
+    expect(row.detail.startsWith("~/bin/run.sh")).toBe(true);
+    expect(row.detail.length).toBeLessThanOrEqual(4096);
+    expect(row.detail.length).toBeGreaterThan(row.summary.length);
+    expect(row.detail).not.toContain("abc123xyz");
+    expect(JSON.stringify(view.hooks)).not.toContain(ctx.home);
+  });
+});
+
 describe("DELETE /api/claude/hooks", () => {
   test("claude-manager's hook (manifest group or binary) is 409 and the file is unchanged", async () => {
     const { db, path } = await setup();

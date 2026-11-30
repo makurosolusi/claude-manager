@@ -70,7 +70,11 @@ The screenshots use generated demo data.
 
 ## The Claude page
 
-`#/claude` shows what Claude Code loads and where each item comes from. Pick a project, or "All projects (user)". Seven tabs:
+`#/claude` shows what Claude Code loads and where each item comes from. The **Scope** switcher picks "User (all projects)" or one project, and a search box (`?q=`) filters the open tab and carries over when you change tabs or scope. Seven tabs, in this order: Settings, CLAUDE.md, Skills, Commands, Plugins, MCP, Hooks. The notes below list them by what they do.
+
+- **Settings groups and Edit.** Settings are grouped by topic. **Edit** on an editable key opens a dialog that always starts from the current value; it saves to Local, Project or User. **Preview** shows the change as a **Diff** before it is written, and **Undo** restores the previous value from the backup.
+- **Hook details.** The Hooks tab shows each hook's event, matcher and command (secrets in a command are masked, and event names such as `SessionStart` are never hidden).
+- **Linked skills.** A skill linked in from outside `~/.claude` (for example `~/.agents/skills`) can be viewed but not edited ("Linked from outside ~/.claude; view only").
 
 - **Settings.** The effective value of every key with its source (Managed, Local, Project, User or claude-manager) and what it overrides. A safe allowlist is editable in one tap (`model`, `effortLevel`, `outputStyle`, `language`, `alwaysThinkingEnabled`, `spinnerTipsEnabled`, `autoMemoryEnabled`, `respectGitignore`, `prefersReducedMotion`, `cleanupPeriodDays`), saved to Local, Project (with a "shared" warning) or User. Keys set by managed settings or by claude-manager are locked. A read-only Raw view shows masked JSON. The merged view is an approximation; `/status` is authoritative.
 - **Skills.** User, project and plugin skills, with an on/off switch (`skillOverrides`). User and project skills can be edited, and **New skill** creates one from a template.
@@ -97,7 +101,7 @@ Writes:
 
 Links and imports:
 - Links pointing outside the project and `~/.claude` are view-blocked and write-refused ("this file is a link to somewhere else; edit it in your editor"). The Settings tab reads and writes user-scope `~/.claude/settings.json` directly, so a link into your dotfiles still works there, and the same exemption applies to `~/.claude/CLAUDE.md`.
-- Skills, commands or rules symlinked from outside `~/.claude` (for example into a dotfiles repo) are listed as outside, without a description, and can't be opened here. Only `~/.claude/settings.json`, `settings.local.json` and `CLAUDE.md` links into your home folder are followed.
+- A user skill at `~/.claude/skills/<name>/SKILL.md` that links to a `SKILL.md` elsewhere under your home folder (for example `~/.agents/skills`) shows its description and can be viewed, but not edited. Other commands, rules and project skills symlinked from outside the project or `~/.claude` are listed as "Linked from outside ~/.claude", without a description, and can't be opened here. Only `~/.claude/settings.json`, `settings.local.json` and `CLAUDE.md` links into your home folder are followed.
 - CLAUDE.md `@imports` are followed only inside the project and `~/.claude`. Imports of secret-looking or dot files are never read or shown, though Claude Code itself may still load them. Settings and config files (`settings*.json`, `.claude.json`, `.mcp.json`) are never served through imports, and plugin install paths outside the plugins folder are ignored.
 
 Plugins:

@@ -1,5 +1,5 @@
 import { realpathSync, statSync } from "node:fs";
-import { chmod, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { claudeDir } from "../app.paths.ts";
@@ -8,6 +8,7 @@ import { backupPath } from "../install/install.manifest.ts";
 import { HttpError } from "../server/filter.params.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
 import { sha256 } from "../storage/json.file.ts";
+import { displayPath } from "./path.display.ts";
 
 // Bounded reads, etags, atomic writes and pruned backups for the files the Claude settings page touches (PLAN/17 §6).
 
@@ -32,7 +33,7 @@ export class FileTooLargeError extends HttpError {
 const isMissing = (err: unknown) => ["ENOENT", "ENOTDIR"].includes((err as NodeJS.ErrnoException)?.code ?? "");
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const home = () => process.env.HOME || homedir();
-const display = (p: string) => (p === home() || p.startsWith(`${home()}/`) ? `~${p.slice(home().length)}` : p);
+const display = displayPath;
 
 /** The file's text; undefined when it doesn't exist; FileTooLargeError past `maxBytes` (checked before reading). */
 export async function readTextCapped(path: string, maxBytes: number): Promise<string | undefined> {
@@ -40,6 +41,38 @@ export async function readTextCapped(path: string, maxBytes: number): Promise<st
   if (!(await file.exists())) return undefined;
   if (file.size > maxBytes) throw new FileTooLargeError(path, file.size, maxBytes);
   return file.text();
+}
+
+/** The identity of a checked file: its realpath plus the `ino`/`dev` of the stat taken during the check. */
+export interface FileIdentity { real: string; ino: number; dev: number }
+
+/** The identity of `path` now, or undefined when it can't be stat-ed (missing, loop). */
+export function identityOf(path: string): FileIdentity | undefined {
+  try {
+    const real = realPathOf(path);
+    const { ino, dev } = statSync(real);
+    return { real, ino, dev };
+  } catch (err) {
+    if (err instanceof Error) return undefined; // not checkable: the caller falls back to a plain read
+    throw err;
+  }
+}
+
+/**
+ * Reads the checked realpath (never the link again) and refuses when the opened file is not the one the check saw
+ * (ino/dev differ: swapped between check and read). `beforeOpen` is a test hook that runs between check and read.
+ */
+export async function readPinned(id: FileIdentity, maxBytes: number, beforeOpen?: () => void): Promise<string> {
+  beforeOpen?.();
+  const fh = await open(id.real, "r");
+  try {
+    const st = await fh.stat();
+    if (st.ino !== id.ino || st.dev !== id.dev) throw new HttpError(409, "file changed while reading; try again");
+    if (st.size > maxBytes) throw new FileTooLargeError(id.real, st.size, maxBytes);
+    return await fh.readFile("utf8");
+  } finally {
+    await fh.close();
+  }
 }
 
 /** Lines in a text: a trailing newline doesn't start one more; 0 for an empty or missing text. */
@@ -93,6 +126,23 @@ export function isUserDotfileLink(path: string): boolean {
     return basename(real) === basename(path) && !isSecretPath(real) && isWithin(home(), real);
   } catch (err) {
     if (err instanceof Error) return false; // a link loop or unreadable path is not a dotfile link
+    throw err;
+  }
+}
+
+/**
+ * True for a user skill (literal path `claudeDir()/skills/<n>/SKILL.md`) whose real file is a SKILL.md under HOME but
+ * outside claudeDir(): the `~/.claude/skills/<n>` -> `~/.agents/skills/<n>` setup. Readers may show it; it is never
+ * editable (writes stay limited to `defaultWriteRoots`). Secret paths never qualify; hard links are refused by readableFile.
+ */
+export function isUserSkillLink(path: string): boolean {
+  const skillDir = dirname(dirname(path));
+  if (basename(path) !== "SKILL.md" || basename(skillDir) !== "skills" || dirname(skillDir) !== claudeDir()) return false;
+  try {
+    const real = realPathOf(path);
+    return basename(real) === "SKILL.md" && !isSecretPath(real) && isWithin(home(), real) && !isWithin(claudeDir(), real);
+  } catch (err) {
+    if (err instanceof Error) return false; // a link loop or unreadable path is not a skill link
     throw err;
   }
 }

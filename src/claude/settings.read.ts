@@ -2,6 +2,7 @@ import { loadManifest, type Manifest } from "../install/install.manifest.ts";
 import { parseSettings } from "../install/install.target.ts";
 import type { ClaudeProject, ClaudeScope, EffectiveKey, SettingsSource, SettingsView, WritableScope } from "../server/claude.types.ts";
 import { settingsFiles, writablePath, type SettingsFile } from "./claude.paths.ts";
+import { displayPath, tildify, tildifyDeep } from "./path.display.ts";
 import { maskDeep, maskText } from "./secret.mask.ts";
 import { coveredBy, EDITABLE_KEYS, editableKind, NON_MERGING_KEYS, ownedKeys } from "./settings.keys.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
@@ -46,7 +47,7 @@ export async function readSources(cwd: string | null, opts: ReadOpts = {}): Prom
   return Promise.all(
     settingsFiles(cwd, opts.managed).map(async (file): Promise<LoadedSource> => {
       const readOnly = file.scope === "managed" || file.legacy === true;
-      const row = { scope: file.scope, path: file.path, readOnly };
+      const row = { scope: file.scope, path: displayPath(file.path), readOnly }; // the raw path stays in `file.path`, server side only
       let text: string | undefined;
       try {
         if (file.scope !== "managed" && linkedOutside(file.path)) {
@@ -59,7 +60,7 @@ export async function readSources(cwd: string | null, opts: ReadOpts = {}): Prom
       const base = { ...row, exists: text !== undefined, etag: etagOf(text) };
       try {
         const parsed = text === undefined ? null : parseSettings(text, file.path);
-        return { file, parsed, source: { ...base, error: null, raw: parsed === null ? null : maskDeep(parsed) } };
+        return { file, parsed, source: { ...base, error: null, raw: parsed === null ? null : tildifyDeep(maskDeep(parsed)) } };
       } catch (err) {
         return { file, parsed: null, source: { ...base, error: maskText(msg(err)).text, raw: null } }; // a parse error can quote the file
       }
@@ -127,7 +128,8 @@ export function effectiveKeys(sources: LoadedSource[], manifest: Manifest): Effe
     if (!s.parsed) continue;
     for (const [key, value] of flatten(maskDeep(s.parsed) as Record<string, unknown>)) {
       const list = byKey.get(key) ?? [];
-      list.push({ scope: s.file.scope, path: s.file.path, value });
+      // HOME shows as ~, except in allowlisted values: the edit dialog prefills them, and a save must write back what was read.
+      list.push({ scope: s.file.scope, path: s.file.path, value: editableKind(key) ? value : tildifyDeep(value) });
       byKey.set(key, list);
     }
   }
@@ -155,7 +157,7 @@ export async function readSettingsView(project: ClaudeProject | null, opts: Read
     if (s.file.legacy && s.source.exists) warnings.push(`${s.file.path} is an older local settings copy Claude Code still reads; it is shown read-only`);
   }
   return {
-    project: project?.cwd ?? null, sources: sources.map((s) => s.source), effective: effectiveKeys(sources, manifest), warnings,
-    writableEtags: writableEtags(sources, project?.root ?? null),
+    project: project ? displayPath(project.cwd) : null, sources: sources.map((s) => s.source), effective: effectiveKeys(sources, manifest),
+    writableEtags: writableEtags(sources, project?.root ?? null), warnings: warnings.map(tildify),
   };
 }

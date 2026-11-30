@@ -1,5 +1,4 @@
 import { readdir, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { frontmatterMap } from "../agents/agent.frontmatter.ts";
 import { claudeDir } from "../app.paths.ts";
@@ -9,8 +8,9 @@ import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
 import { OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
 import { MAX_MD_EDIT_BYTES } from "./memory.write.ts";
 import { enabledPluginRoots, isObj, settingsObjects } from "./md.plugins.ts";
+import { displayPath } from "./path.display.ts";
 import { maskText } from "./secret.mask.ts";
-import { countLines } from "./text.file.ts";
+import { countLines, isUserSkillLink } from "./text.file.ts";
 
 // Skills and commands Claude Code would load (PLAN/17 §2, §5): user, project (cwd and parents up to the repo root) and
 // enabled plugins. Writes: skillOverrides (claude.ext.api.ts) and user/project file edits (md.write.ts).
@@ -24,9 +24,7 @@ const HEAD_BYTES = 4096;
 const MAX_LINES_BYTES = 256 * 1024;
 const ID_CHARS = 16;
 const SKILL_FILE = "SKILL.md";
-const home = () => process.env.HOME || homedir();
-
-const display = (p: string) => (p.startsWith(`${home()}/`) ? `~${p.slice(home().length)}` : p);
+const display = displayPath;
 const idOf = (path: string) => sha256(path).slice(0, ID_CHARS);
 
 /** Project `.claude/<sub>` dirs from the cwd up to the repo root (at most MAX_ANCESTOR_LEVELS), nearest first. */
@@ -85,7 +83,8 @@ async function describe(f: Found, kind: "skill" | "command", scope: MdEntry["sco
   const body = head.replace(/^---[\s\S]*?\n---\s*/, "").split("\n").find((l) => l.trim() && !l.startsWith("#"));
   const description = fm.description || body?.trim() || null;
   // PUT /file edits user and project files that fit the edit cap and needed no masking (the served text must round-trip).
-  const editable = (scope === "user" || scope === "project") && whole !== undefined && file.size <= MAX_MD_EDIT_BYTES && !maskText(whole, { prose: true }).masked;
+  const editable = (scope === "user" || scope === "project") && whole !== undefined && file.size <= MAX_MD_EDIT_BYTES && !maskText(whole, { prose: true }).masked
+    && !isUserSkillLink(f.path); // a skill linked in from ~/.agents etc. is view-only
   return {
     id: idOf(f.path), kind, name: plugin ? `${plugin}:${f.name}` : f.name, scope, plugin, path_display: display(f.path), bytes: file.size,
     lines: countLines(whole), description: description === null ? null : maskText(description, { prose: true }).text, flags: flagsOf(fm), editable,

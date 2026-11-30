@@ -2,13 +2,16 @@ import type { ClaudeProject } from "../../server/claude.types.ts";
 import { cn } from "@/lib/cn.ts";
 import { CLAUDE_TABS, claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
 
-/** Tab links for the Claude page; the project stays in the URL while the tab changes. */
-export function ClaudeTabs({ tab, project }: { tab: ClaudeTab; project: string | undefined }) {
+/** Visible text of the no-project scope option. */
+export const USER_SCOPE = "User (all projects)";
+
+/** Tab links for the Claude page; the project stays in the URL while the tab changes and the search with it. */
+export function ClaudeTabs({ tab, project, q }: { tab: ClaudeTab; project: string | undefined; q?: string }) {
   return (
     <nav aria-label="Claude sections" className="-mx-4 flex overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
       {CLAUDE_TABS.map((t) => (
         <a
-          key={t.id} href={claudeHref(t.id, project)} aria-current={t.id === tab ? "page" : undefined}
+          key={t.id} href={claudeHref(t.id, project, q)} aria-current={t.id === tab ? "page" : undefined}
           className={cn(
             "flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9",
             t.id === tab ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
@@ -19,21 +22,32 @@ export function ClaudeTabs({ tab, project }: { tab: ClaudeTab; project: string |
   );
 }
 
-/** "All projects (user)" first, then manager projects (labelled), then recent ones. A saved project that is no longer known is kept as an option so the select never lies. */
-export function ProjectPicker({ projects, value, tab }: { projects: ClaudeProject[]; value: string | undefined; tab: ClaudeTab }) {
+/** "User (all projects)" first, then manager projects (labelled), then recent ones. A saved project no longer known stays an option so the select never lies. */
+export function ProjectPicker({ projects, value, tab, q }: { projects: ClaudeProject[]; value: string | undefined; tab: ClaudeTab; q?: string }) {
   const ordered = [...projects.filter((p) => p.manager), ...projects.filter((p) => !p.manager)];
   return (
-    <label className="flex min-w-0 items-center gap-2 text-sm">
-      <span className="shrink-0 text-muted-foreground">Project</span>
+    <label className="flex w-full min-w-0 items-center gap-2 text-sm sm:w-auto">
+      <span className="shrink-0 text-muted-foreground">Scope</span>
       <select
-        value={value ?? ""} aria-label="Project"
-        onChange={(e) => { location.hash = claudeHref(tab, e.target.value || undefined); }}
-        className="h-11 min-w-0 max-w-full flex-1 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-9 sm:max-w-96"
+        value={value ?? ""} aria-label="Scope"
+        onChange={(e) => { location.hash = claudeHref(tab, e.target.value || undefined, q); }}
+        className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-9 sm:w-64 sm:flex-none"
       >
-        <option value="">All projects (user)</option>
+        <option value="">{USER_SCOPE}</option>
         {value && !projects.some((p) => p.cwd === value) && <option value={value}>{value}</option>}
         {ordered.map((p) => <option key={p.cwd} value={p.cwd}>{p.manager ? `${p.name} (manager)` : p.name} · {p.path_display}</option>)}
       </select>
     </label>
+  );
+}
+
+/** One line of the settings layers in play, lowest to highest precedence, plus the project name when one is picked. */
+export function LayerChips({ project }: { project: Pick<ClaudeProject, "name" | "path_display"> | undefined }) {
+  const layers = project ? ["Managed", "User", "Project", "Local"] : ["Managed", "User"];
+  return (
+    <p aria-label="Settings layers" className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <span className="shrink-0">{layers.join(" · ")}</span>
+      {project && <span className="min-w-0 truncate font-medium text-foreground" title={project.path_display}>{project.name}</span>}
+    </p>
   );
 }

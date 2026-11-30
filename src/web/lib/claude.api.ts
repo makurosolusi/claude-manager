@@ -120,3 +120,7 @@ export function useClaudeWrite(reload: () => void) {
   };
   return { pending, notice, run, clear: () => setNotice(null) };
 }
+
+/** Undo of a save: writes `previous` back, sending the etag the save response returned (so a change made on disk meanwhile gives a 412). */
+export const undoSave = (save: typeof saveMemory, project: string | undefined, id: string, previous: string, saved: Pick<FileView, "etag">) =>
+  save(project, id, previous, saved.etag);

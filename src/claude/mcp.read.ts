@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { claudeStateFile } from "../app.paths.ts";
 import type { ClaudeProject, McpServer } from "../server/claude.types.ts";
 import { enabledPluginRoots, readJsonObject } from "./md.plugins.ts";
+import { tildify } from "./path.display.ts";
 import { maskDeep, maskText } from "./secret.mask.ts";
 import { type ReadOpts, readSources } from "./settings.read.ts";
 import { MAX_SETTINGS_BYTES } from "./settings.write.ts";
@@ -77,7 +78,7 @@ function toServer(name: string, scope: McpServer["scope"], cfg: unknown): McpSer
   const transport: Transport = typed ?? (typeof cfg.url === "string" ? "http" : "stdio");
   const raw = transport === "stdio" ? [cfg.command, ...strings(cfg.args)].filter((s) => typeof s === "string").join(" ") : String(cfg.url ?? "");
   const masked = maskDeep({ env: cfg.env ?? {}, headers: cfg.headers ?? {} }) as { env: Record<string, string>; headers: Record<string, string> };
-  return { name, scope, transport, target: maskText(raw).text, env: masked.env, headers: masked.headers, status: "configured", toggle: false };
+  return { name, scope, transport, target: maskText(tildify(raw)).text, env: masked.env, headers: masked.headers, status: "configured", toggle: false };
 }
 
 function fromMap(scope: McpServer["scope"], map: Obj, prefix = ""): McpServer[] {

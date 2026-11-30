@@ -1,0 +1,117 @@
+import { describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { HookRow, McpServer } from "../src/server/claude.types.ts";
+import { ALL_TOOLS, groupByEvent, HooksList, hookItem, MANAGED_TITLE, matcherText } from "../src/web/components/claude.hooks.group.tsx";
+import { SCOPE_NOTE } from "../src/web/components/claude.hooks.tsx";
+import { mcpItems, SESSION_OFF_HINT } from "../src/web/components/claude.mcp.tsx";
+import { ClaudeList } from "../src/web/components/claude.list.tsx";
+import { normHooks } from "../src/web/lib/claude.api.ts";
+
+// test-only fixtures
+const html = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
+const noop = () => {};
+const hook = (over: Partial<HookRow> = {}): HookRow => ({ event: "PreToolUse", matcher: "Bash", type: "command", summary: "/usr/bin/echo hi", detail: "~/bin/echo hi --long", scope: "user", group: 0, index: 0, ours: false, removable: true, ...over });
+const ours = hook({ ours: true, removable: false, summary: "claude-manager hook pre-tool-use", detail: "claude-manager hook pre-tool-use", event: "Stop" });
+const hooks = [hook(), hook({ event: "Stop", matcher: null, index: 1 }), hook({ matcher: "*", index: 2 }), ours];
+const list = (readOnly: boolean, rows = hooks) => html(createElement(HooksList, { hooks: rows, readOnly, onAskRemove: noop }));
+
+describe("hooks tab list", () => {
+  test("groups by event, one heading each, in first-seen order", () => {
+    expect(groupByEvent(hooks.filter((h) => !h.ours)).map(([e, r]) => [e, r.length])).toEqual([["PreToolUse", 2], ["Stop", 1]]);
+    const out = list(false);
+    expect(out.match(/<h3[^>]*>(PreToolUse|Stop)<\/h3>/g)).toHaveLength(2);
+  });
+
+  test("a missing or * matcher reads All tools; a real one is shown as written", () => {
+    expect(matcherText(null)).toBe(ALL_TOOLS);
+    expect(matcherText("*")).toBe(ALL_TOOLS);
+    expect(matcherText("Bash")).toBe("Bash");
+    expect(list(false)).toContain(ALL_TOOLS);
+  });
+
+  test("the row is the command basename with args; the full masked command sits behind Show command", () => {
+    const item = hookItem(hook(), { readOnly: false, busy: false, onAskRemove: noop });
+    expect(item.name).toBe("echo hi");
+    const out = list(false);
+    expect(out).toContain("Show command");
+    expect(out).not.toContain("--long"); // collapsed until opened
+  });
+
+  test("managed hooks are in a collapsed group with the Policy link and no menu", () => {
+    const out = list(false);
+    expect(out).toContain(`${MANAGED_TITLE} (1)`);
+    expect(out).toMatch(/<details(?![^>]*\bopen\b)/);
+    expect(out).toContain("Change on the Policy page");
+    expect(out).toContain('href="#/policy"');
+    const managedOnly = list(false, [ours]);
+    expect(managedOnly).not.toContain("More actions for");
+    expect(managedOnly).not.toContain("<h3");
+  });
+
+  test("Remove hook lives in the row menu and hands the row to the confirm; read-only has no menu", () => {
+    const asked: HookRow[] = [];
+    const item = hookItem(hook(), { readOnly: false, busy: false, onAskRemove: (h) => asked.push(h) });
+    const out = html(createElement(ClaudeList, { items: [item], label: "x" }));
+    expect(out).toContain("More actions for echo hi");
+    expect(hookItem(hook({ removable: false }), { readOnly: false, busy: false, onAskRemove: noop }).actions).toBeUndefined();
+    expect(hookItem(hook(), { readOnly: true, busy: false, onAskRemove: noop }).actions).toBeUndefined();
+    expect(list(true)).not.toContain("More actions for");
+    expect(asked).toHaveLength(0);
+  });
+
+  test("no absolute home path reaches the page", () => {
+    expect(list(false, [hook({ summary: "~/bin/run.sh", detail: "~/bin/run.sh" })])).not.toContain("/Users/");
+  });
+
+  test("scope note and normHooks", () => {
+    expect(SCOPE_NOTE).toBe("Hooks from plugins and from skill or agent frontmatter are not listed yet.");
+    expect(normHooks({ hooks: [hook()], etags: { user: "e" } }).etags.user).toBe("e");
+    expect(normHooks([hook()]).hooks).toHaveLength(1);
+  });
+});
+
+describe("mcp tab list", () => {
+  const srv = (name: string, over: Partial<McpServer> = {}): McpServer => ({ name, scope: "user", transport: "stdio", target: "npx srv", env: { KEY: "[masked]" }, headers: { Authorization: "[masked]" }, status: "configured", toggle: false, ...over });
+  const render = (servers: McpServer[], readOnly = false, pending: string | null = null) =>
+    html(createElement(ClaudeList, { label: "MCP", items: mcpItems(servers, { readOnly, pending, onToggle: noop }) }));
+
+  test("status badges are plain text, and a shadowed row names the scope that wins", () => {
+    const out = render([
+      srv("a", { scope: "project", toggle: true, status: "pending-approval" }),
+      srv("b", { scope: "project", toggle: true, status: "rejected" }),
+      srv("dup", { scope: "local" }),
+      srv("dup", { scope: "user", status: "shadowed" }),
+    ]);
+    for (const text of ["Needs approval", "Rejected", "Shadowed by local"]) expect(out).toContain(text);
+    expect(out).not.toContain("pending-approval");
+  });
+
+  test("env and header names show, values never", () => {
+    const out = render([srv("a", { env: { KEY: "secret-value" }, headers: { Authorization: "secret-header" } })]);
+    expect(out).toContain("Env: KEY");
+    expect(out).toContain("Headers: Authorization");
+    expect(out).not.toContain("secret-value");
+    expect(out).not.toContain("secret-header");
+  });
+
+  test("only .mcp.json rows get a switch; read-only hides it; a busy write disables it", () => {
+    const rows = [srv("proj", { scope: "project", toggle: true }), srv("usr")];
+    expect(render(rows).split('role="switch"')).toHaveLength(2);
+    expect(render(rows, true)).not.toContain('role="switch"');
+    expect(render(rows, false, "other")).toMatch(/role="switch"[^>]*disabled/);
+  });
+
+  test("a server turned off with /mcp keeps its switch on and shows the hint", () => {
+    const out = render([srv("proj", { scope: "project", toggle: true, status: "disabled" })]);
+    expect(out).toContain('aria-checked="true"');
+    expect(out).toContain(SESSION_OFF_HINT);
+  });
+
+  test("transport chip and target render; no absolute home path", () => {
+    const out = render([srv("a", { transport: "http", target: "~/bin/srv" })]);
+    expect(out).toContain(">http<");
+    expect(out).toContain("~/bin/srv");
+    expect(out).not.toContain("/Users/");
+  });
+});

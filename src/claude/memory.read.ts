@@ -6,8 +6,9 @@ import { sha256 } from "../storage/json.file.ts";
 import type { MdEntry } from "../server/claude.types.ts";
 import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
+import { displayPath } from "./path.display.ts";
 import { maskText } from "./secret.mask.ts";
-import { countLines, FileTooLargeError, isHardLinked, isUserDotfileLink, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
+import { countLines, FileTooLargeError, isHardLinked, isUserDotfileLink, isUserSkillLink, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
 
 // CLAUDE.md files, rules, imports and auto memory Claude Code loads, in load order (PLAN/17 §2, §5, §8). Paths are
 // derived here from the cwd and HOME only, never from browser input.
@@ -31,7 +32,7 @@ const FENCE_RE = /^\s*(?:```|~~~)/;
 const home = () => process.env.HOME || homedir();
 
 const idOf = (path: string) => sha256(path).slice(0, ID_CHARS);
-const display = (p: string) => (p === home() || p.startsWith(`${home()}/`) ? `~${p.slice(home().length)}` : p);
+const display = displayPath;
 const isFile = (p: string) => stat(p).then((s) => s.isFile(), () => false);
 const isDir = (p: string) => stat(p).then((s) => s.isDirectory(), () => false);
 const kids = (dir: string) => readdir(dir).then((n) => n.sort(), () => [] as string[]);
@@ -52,7 +53,7 @@ export function readableFile(path: string, roots: string[]): boolean {
     if ([path, real].some((p) => isSecretPath(p) || basename(p).startsWith(".") || CONFIG_NAME_RE.test(basename(p)))) return false;
     if (!real.endsWith(".md") && isWithin(claudeDir(), real)) return false;
     if (isHardLinked(real)) return false;
-    return roots.some((r) => isWithin(r, real)) || isUserDotfileLink(path);
+    return roots.some((r) => isWithin(r, real)) || isUserDotfileLink(path) || isUserSkillLink(path);
   } catch (err) {
     // A link loop or unreadable path can't be checked, so it is not read; the listing goes on without it.
     if (err instanceof Error) return false;

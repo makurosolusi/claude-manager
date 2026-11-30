@@ -2,6 +2,7 @@ import { useState } from "react";
 import { needsConfirm } from "../../claude/env.confirm.ts";
 import type { ClaudeScope, EffectiveKey, SettingsView, WritableScope } from "../../server/claude.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { SaveTo } from "@/components/claude.settings.control.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -79,11 +80,13 @@ export function EnvControl({ name, target, busy, onSave }: { name: string; targe
 }
 
 /** "Add env variable": a collapsed form for a new name; a rename is a Remove plus an add. */
-export function EnvAdd({ busy, onSave }: { busy: boolean; onSave: (name: string, value: string) => void }) {
+export function EnvAdd({ hasProject, busy, onSave }: { hasProject: boolean; busy: boolean; onSave: (name: string, value: string, scope: WritableScope) => void }) {
+  const [scope, setScope] = useState<WritableScope>(hasProject ? "local" : "user"); // same default as the Settings edit dialog
   return (
-    <details className="text-sm">
+    <details className="flex flex-col gap-2 text-sm">
       <summary className="min-h-11 cursor-pointer py-2 sm:min-h-0">{ADD_ENV}</summary>
-      <EnvValueForm busy={busy} onSave={onSave} />
+      <SaveTo scope={hasProject ? scope : "user"} hasProject={hasProject} onChange={setScope} />
+      <EnvValueForm busy={busy} onSave={(n, v) => onSave(n, v, hasProject ? scope : "user")} />
     </details>
   );
 }
