@@ -26,6 +26,7 @@ import { isTiersPath, isTiersWriteRoute, routeTiersRead, routeTiersWrite } from 
 import { selfWorkModule } from "./selfwork.api.ts";
 import { serviceModule } from "./service.api.ts";
 import { smartModule } from "./smart.api.ts";
+import { statusLineModule } from "./statusline.api.ts";
 import { workersModule } from "./workers.api.ts";
 import type { WriteSession } from "./write.guard.ts";
 
@@ -71,6 +72,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
   machineModule, // /api/machine/*
   privacyModule, // /api/privacy (exact path)
+  statusLineModule, // /api/statusline (exact path)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   selfWorkModule, // before the managers module: exact path /api/managers/self-work

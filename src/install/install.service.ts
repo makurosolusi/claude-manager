@@ -169,6 +169,8 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     record.settings.keys[key] = { prev: priorKey ? priorKey.prev : getKey(settings, key), written: value };
     setKey(settings, key, value);
   }
+  // Written by statusline.service.ts: carried over, so a re-apply neither loses nor rewrites it and uninstall reverts it.
+  if (prior?.settings.keys.statusLine) record.settings.keys.statusLine = prior.settings.keys.statusLine;
   for (const [key, rec] of Object.entries(prior?.settings.keys ?? {})) {
     if (!record.settings.keys[key]) revertKey(settings, key, rec);
   }

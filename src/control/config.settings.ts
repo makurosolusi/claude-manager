@@ -67,7 +67,7 @@ export const SETTINGS: readonly Setting[] = [
 /** Keys of config.json set by other commands, so `config list` can say where. */
 export const CONFIG_ELSEWHERE: Readonly<Record<string, string>> = {
   hiddenProjects: "projects hide", roleModels: "roles set", customRoles: "agents create", roleOverrides: "agents edit",
-  disabledRoles: "agents disable", policy: "policy", smart: "smart.* keys above", tiers: "tiers.* keys above",
+  disabledRoles: "agents disable", policy: "policy", smart: "smart.* keys above", tiers: "tiers.* keys above", statusLine: "statusline use",
 };
 
 export const findSetting = (key: string): Setting | undefined => SETTINGS.find((s) => s.key === key);

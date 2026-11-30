@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { join } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { appDir } from "../app.paths.ts";
+import { isPrivacy } from "./privacy.state.ts";
 
 /** One running dashboard, as written to `<appDir>/run/dashboards/<pid>.json`. */
 export interface DashboardEntry {
@@ -11,6 +12,8 @@ export interface DashboardEntry {
   version: string;
   /** Claude Code session that started it (`CLAUDE_CODE_SESSION_ID`, set in Bash tool subprocesses); null when the owner did. */
   agentSession: string | null;
+  /** Privacy mode of that process, so the status line (another process) hides the project too. */
+  privacy?: boolean;
 }
 
 export const dashboardsDir = () => join(appDir(), "run", "dashboards");
@@ -18,7 +21,18 @@ const entryPath = (pid: number) => join(dashboardsDir(), `${pid}.json`);
 
 /** Records this process as a running dashboard (dir 0700, file 0600, written atomically). */
 export function registerDashboard(port: number, now = new Date()): DashboardEntry {
-  const entry: DashboardEntry = { pid: process.pid, port, startedAt: now.toISOString(), version: pkg.version, agentSession: process.env.CLAUDE_CODE_SESSION_ID || null };
+  const entry: DashboardEntry = { pid: process.pid, port, startedAt: now.toISOString(), version: pkg.version, agentSession: process.env.CLAUDE_CODE_SESSION_ID || null, ...(isPrivacy() ? { privacy: true } : {}) };
+  writeEntry(entry);
+  return entry;
+}
+
+/** Records a privacy switch in this process's entry; nothing when it is not registered. */
+export function recordPrivacy(privacy: boolean): void {
+  const mine = listDashboards().find((e) => e.pid === process.pid);
+  if (mine) writeEntry({ ...mine, privacy });
+}
+
+function writeEntry(entry: DashboardEntry): void {
   const path = entryPath(entry.pid);
   try {
     mkdirSync(dashboardsDir(), { recursive: true, mode: 0o700 });
@@ -27,7 +41,6 @@ export function registerDashboard(port: number, now = new Date()): DashboardEntr
   } catch (err) {
     throw new Error(`register dashboard ${path}: ${(err as Error).message}`, { cause: err });
   }
-  return entry;
 }
 
 /** Removes a dashboard's entry; missing is fine. */
