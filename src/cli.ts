@@ -48,13 +48,13 @@ export async function run(argv: string[]): Promise<number> {
   }
   // Same for `mcp serve`: a long-lived stdio server per manager, so it skips the registry too.
   if (cmd === "mcp") return (await import("./commands/mcp.command.ts")).runMcp(rest);
+  if (cmd === "-v" || cmd === "--version") {
+    console.log(pkg.version);
+    return 0;
+  }
   const { commandGroups, commands } = await import("./commands/commands.registry.ts");
   if (!cmd || cmd === "-h" || cmd === "--help") {
     console.log(renderHelp(commandGroups));
-    return 0;
-  }
-  if (cmd === "-v" || cmd === "--version") {
-    console.log(pkg.version);
     return 0;
   }
   if (cmd === "help") {

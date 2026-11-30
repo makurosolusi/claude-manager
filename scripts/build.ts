@@ -16,6 +16,8 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
     // The JS API (not the CLI) is needed so bun-plugin-tailwind runs on the dashboard's HTML import.
     plugins: [tailwind],
     minify: true,
+    // Keeps every `await import()` in its own chunk. In one file a hook parses the whole CLI on every tool call.
+    splitting: true,
     // Bundles React's production build into the dashboard instead of the dev build.
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     compile: {
