@@ -21,6 +21,9 @@ const SECRET_PROBES = [".env", ".env.local", ".envrc", "x.pem", "x.key", "x.p12"
 const PLAIN_PROBES = ["x.ts", "x.json", "readme.md", "src"];
 /** More brace alternatives than this: treat the glob as aimed at secrets rather than expand it. */
 const BRACE_MAX = 64;
+/** Past these a glob is not read (its regex could backtrack without end): it counts as aimed at secrets. */
+const MAX_GLOB_CHARS = 4096;
+const MAX_GLOB_WILDCARDS = 16;
 
 /** `a{b,c}d` → [abd, acd], innermost first; null when it grows past BRACE_MAX. An unclosed `{` stays literal. */
 function expandBraces(glob: string): string[] | null {
@@ -45,6 +48,7 @@ const segmentRe = (seg: string) =>
  * A glob that can't be read (bad class, too many braces) counts.
  */
 export function isSecretGlob(glob: string): boolean {
+  if (glob.length > MAX_GLOB_CHARS) return true;
   const alts = expandBraces(glob.toLowerCase());
   if (!alts) return true;
   for (const seg of alts.flatMap((a) => a.split(/[\\/]+/))) {
@@ -52,6 +56,7 @@ export function isSecretGlob(glob: string): boolean {
       if (isSecretPath(seg)) return true;
       continue;
     }
+    if ((seg.match(/[*?]/g)?.length ?? 0) > MAX_GLOB_WILDCARDS) return true;
     let re: RegExp;
     try {
       re = segmentRe(seg);
@@ -131,6 +136,10 @@ export const nodePolicyFs: PolicyFs = {
   lexists: (p) => orNull("lstat", p, () => lstatSync(p)) !== null,
   readText: (p) => orNull("read", p, () => readFileSync(p, "utf8")),
   listDir: (p) => orNull("readdir", p, () => readdirSync(p)),
+  info: (p) => orNull("lstat", p, () => {
+    const s = lstatSync(p);
+    return { kind: s.isFile() ? "file" as const : s.isDirectory() ? "dir" as const : s.isSymbolicLink() ? "link" as const : "other" as const, size: s.size };
+  }),
 };
 
 /** `v` when it is an absolute path string, else undefined. */

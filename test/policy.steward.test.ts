@@ -147,7 +147,7 @@ describe("steward row and extraPaths", () => {
   });
 
   test("the steward's identity lists its extra paths", () => {
-    const text = workerIdentity(stewardSnap(), { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home });
+    const text = workerIdentity(stewardSnap(), { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project });
     expect(text).toContain("Also allowed outside the project (read/edit): ~/.claude/CLAUDE.md");
     expect(text).not.toContain(DEMOTED_NOTE);
   });
@@ -155,7 +155,7 @@ describe("steward row and extraPaths", () => {
   test("demoted steward: identity shows the unknown row, the note, and no extra paths", () => {
     for (const setup of [() => rmSync(stewardAgent()), () => write(join(ctx.project, ".claude", "agents", "steward.md"))]) {
       setup();
-      const text = workerIdentity(stewardSnap(), { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home });
+      const text = workerIdentity(stewardSnap(), { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project });
       expect(text).toContain("(policy row: unknown)");
       expect(text).toContain(DEMOTED_NOTE);
       expect(text).not.toContain("Also allowed outside the project");
@@ -166,7 +166,7 @@ describe("steward row and extraPaths", () => {
 
   test("CLAUDE_CONFIG_DIR: agent installed there allows the steward; none there runs as unknown", () => {
     const cfg = join(ctx.outside, "cfg");
-    const env = { HOME: ctx.home, CLAUDE_CONFIG_DIR: cfg };
+    const env = { HOME: ctx.home, CLAUDE_CONFIG_DIR: cfg, CLAUDE_PROJECT_DIR: ctx.project };
     const run = (path: string) => decide({ agent_id: "a1", agent_type: "steward", tool_name: "Edit", tool_input: { file_path: path }, cwd: ctx.project }, stewardSnap(), nodePolicyFs, env);
     write(join(cfg, "CLAUDE.md"));
     write(join(cfg, "projects/-p/memory/MEMORY.md"));

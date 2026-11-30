@@ -86,7 +86,7 @@ describe("SECRET_CMD_RE matches secrets as path segments only", () => {
 
 describe("file-path secret check", () => {
   // test-only: a bare fs; the row is unknown (secrets deny by default).
-  const fs: PolicyFs = { realpath: (p) => p, lexists: () => false, readText: () => null, listDir: () => null };
+  const fs: PolicyFs = { realpath: (p) => p, lexists: () => false, readText: () => null, listDir: () => null, info: () => null };
   const cap = (file_path: string) =>
     decide({ tool_name: "Write", tool_input: { file_path }, cwd: "/p", agent_id: "a", agent_type: "coder" }, snapshotFor("balanced"), fs).cap;
 

@@ -189,6 +189,8 @@ export interface PolicyFs {
   readText(path: string): string | null;
   /** Entry names in a directory; null when it doesn't exist. */
   listDir(path: string): string[] | null;
+  /** What the path itself is (a symlink is not followed) and its size; null when missing. */
+  info(path: string): { kind: "file" | "dir" | "link" | "other"; size: number } | null;
 }
 
 /** Process env values `decide` may consult; passed in so `decide` stays pure. */
