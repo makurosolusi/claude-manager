@@ -16,7 +16,7 @@ export const OPAQUE_CALL = "\0opaque";
  */
 const CLI_WORD_RE = /^(?:.*\/)?claude-manager(?:@[\w.^~-]*)?$/;
 const SEGMENT_SPLIT_RE = /[;&|()<>`]/;
-export const ASSIGN_RE = /^[a-z_]\w*=/;
+export const ASSIGN_RE = /^[a-z_]\w*\+?=/;
 /**
  * Shells and interpreters: with `-c` the script is scanned as a command line; without it they read a file or stdin
  * (opaque). node and bun are LAUNCHERS instead: `node x/cli.js` passes the command position on to the script.
