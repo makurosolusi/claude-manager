@@ -4,6 +4,8 @@ const FLAGS: Record<string, { label: string; tip?: string }> = {
   "outside-project": { label: "Linked from outside ~/.claude", tip: "Not read here; open it in your editor" },
   "too-large": { label: "Too large to show" },
   secret: { label: "May hold secrets" },
+  changed: { label: "Changed while reading", tip: "Reload to try again" },
+  unreadable: { label: "Can't be read", tip: "Check its file permissions" },
   missing: { label: "File missing" },
   "manual-only": { label: "Run by hand only" },
 };

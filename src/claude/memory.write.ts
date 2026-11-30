@@ -4,7 +4,8 @@ import { StaleConfigError, withConfigLock } from "../config/config.apply.ts";
 import { HttpError } from "../server/filter.params.ts";
 import { MAX_MD_VIEW_BYTES } from "./memory.read.ts";
 import { maskText } from "./secret.mask.ts";
-import { assertWritablePath, backupFile, backupSuffixFor, etagOf, readTextCapped, writeTextAtomic } from "./text.file.ts";
+import { readPinned, type PinHooks } from "./pinned.read.ts";
+import { assertWritablePath, backupFile, backupSuffixFor, defaultWriteRoots, etagOf, isWithin, writeTextAtomic } from "./text.file.ts";
 
 // The one writer for the four canonical CLAUDE.md files (PLAN/17 §6). Which paths qualify is the caller's job (memory.read.ts
 // `canonicalMemoryPaths`); everything else here is the write mechanics: cap, etag, secret refusal, backup, atomic write.
@@ -29,13 +30,13 @@ export class StaleMemoryError extends StaleConfigError {
  * and write atomically. A missing file has etag "none" and is created. Returns the new text's etag. `roots` overrides
  * the default write roots (skills, commands and rules pass their scope's root).
  */
-export async function writeMemoryFile(path: string, expectedEtag: string, text: string, scope: string, roots?: string[]): Promise<string> {
+export async function writeMemoryFile(path: string, expectedEtag: string, text: string, scope: string, roots?: string[], hooks?: PinHooks): Promise<string> {
   if (Buffer.byteLength(text) > MAX_MD_EDIT_BYTES) {
     throw new HttpError(HTTP_TOO_LARGE, `text is over the ${MAX_MD_EDIT_BYTES} byte edit limit`);
   }
   return withConfigLock(async () => {
     assertWritablePath(path, roots);
-    const before = await readTextCapped(path, MAX_MD_VIEW_BYTES);
+    const before = await readPinned(path, MAX_MD_VIEW_BYTES, ({ real }) => (roots ?? defaultWriteRoots(path, real)).some((r) => isWithin(r, real)), hooks);
     if (etagOf(before) !== expectedEtag) throw new StaleMemoryError(path);
     if (before !== undefined && maskText(before, { prose: true }).masked) throw new CliError(SECRET_REASON, 1, "conflict");
     await backupFile(path, backupSuffixFor("md", scope, path), roots);

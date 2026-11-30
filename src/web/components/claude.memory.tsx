@@ -23,6 +23,7 @@ export const indentOf = (depth: number | undefined): string => INDENT[Math.min(d
 /** Plain-language text per server flag; an unknown flag is left out rather than shown as a raw token. */
 const FLAG_LABEL: Record<string, string> = {
   missing: "Not created yet", "too-large": "Too large to open", secret: "Contains secrets, hidden", "outside-project": "Outside this project",
+  changed: "Changed while reading, reload to try again", unreadable: "Can't be read, check its file permissions",
 };
 /** "Not created yet · Outside this project"; empty when no flag has a label. */
 export const flagsText = (flags: string[]): string => flags.map((f) => FLAG_LABEL[f]).filter(Boolean).join(" · ");

@@ -4,10 +4,11 @@ import { claudeDir } from "../app.paths.ts";
 import type { ClaudeProject, FileView, MdEntry } from "../server/claude.types.ts";
 import { listCommands, listSkills } from "./md.catalog.ts";
 import { enabledPluginRoots } from "./md.plugins.ts";
-import { canonicalMemoryPaths, listMemoryFiles, MAX_MD_VIEW_BYTES, OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
+import { canonicalMemoryPaths, CHANGED_FLAG, listMemoryFiles, MAX_MD_VIEW_BYTES, OUTSIDE_FLAG, readableFile, UNREADABLE_FLAG } from "./memory.read.ts";
 import { SECRET_REASON } from "./memory.write.ts";
+import { FileChangedError, FileUnreadableError, readPinned, type Judge, type PinHooks } from "./pinned.read.ts";
 import { maskDeep, maskText } from "./secret.mask.ts";
-import { etagOf, identityOf, readPinned, readTextCapped, type FileIdentity } from "./text.file.ts";
+import { etagOf } from "./text.file.ts";
 
 // Opaque id -> file. The browser never sends a path: every request re-lists the memory, skill and command catalogs for the
 // project and matches the id (PLAN/17 §7.3).
@@ -16,7 +17,7 @@ import { etagOf, identityOf, readPinned, readTextCapped, type FileIdentity } fro
  * A listed file; `canonical` is true for the four files PUT /memory may write. `servable` is false when its real path is
  * outside the project, claudeDir() and enabled plugin roots (or it looks like a secret): GET /file answers 404 for it.
  */
-export interface ResolvedFile { path: string; entry: MdEntry; canonical: boolean; servable: boolean; id?: FileIdentity }
+export interface ResolvedFile { path: string; entry: MdEntry; canonical: boolean; servable: boolean; judge: Judge }
 
 const home = () => process.env.HOME || homedir();
 const VIEW_ONLY_REASON = "view only here; edit it in your editor";
@@ -33,19 +34,24 @@ export async function resolveFile(project: ClaudeProject | null, id: string): Pr
   const canonical = new Set(canonicalMemoryPaths(project?.cwd ?? null));
   const memory = (await listMemoryFiles(project?.cwd ?? null)).find((f) => f.entry.id === id);
   // listMemoryFiles already applied the root and secret checks; a canonical file that failed them carries OUTSIDE_FLAG.
-  if (memory) return { ...memory, canonical: canonical.has(memory.path), servable: !memory.entry.flags.includes(OUTSIDE_FLAG) };
+  if (memory) return { ...memory, entry: answerable(memory.path, memory.entry), canonical: canonical.has(memory.path), servable: !memory.entry.flags.includes(OUTSIDE_FLAG) };
   // md.catalog lists carry no paths, only the same sha256(path) ids and display paths; their files are re-read by display path.
   for (const list of [listSkills, listCommands]) {
     const entry = (await list(project)).find((e) => e.id === id);
     if (!entry) continue;
     const path = entry.path_display.startsWith("~/") ? join(home(), entry.path_display.slice(2)) : entry.path_display;
     const roots = [claudeDir(), ...(project ? [project.root, project.cwd] : []), ...(await enabledPluginRoots(project)).map((p) => p.installPath)];
-    // Pinned before the check and the same after it, so the pinned file is the one that was checked; no pin, no read.
-    const pin = identityOf(path);
-    const servable = pin !== undefined && readableFile(path, roots) && Bun.deepEquals(identityOf(path), pin);
-    return { path, entry, canonical: false, servable, id: servable ? pin : undefined };
+    // `servable` only picks the answer; fileView judges the descriptor it reads from.
+    return { path, entry: answerable(path, entry), canonical: false, servable: readableFile(path, roots), judge: (pin) => readableFile(path, roots, pin) };
   }
   return undefined;
+}
+
+/** The entry, unless its listing could not read the file: then the error says why, instead of an empty or read-only view. */
+function answerable(path: string, entry: MdEntry): MdEntry {
+  if (entry.flags.includes(CHANGED_FLAG)) throw new FileChangedError();
+  if (entry.flags.includes(UNREADABLE_FLAG)) throw new FileUnreadableError(path);
+  return entry;
 }
 
 /** A JSON object or array in `raw`, else undefined (prose, or not JSON). */
@@ -63,9 +69,10 @@ function jsonOf(raw: string | undefined): object | undefined {
  * (an `@package.json` import) goes through maskDeep, which catches the short key-named secrets prose masking lets by, and
  * is always shown masked and read-only.
  */
-export async function fileView(file: ResolvedFile, beforeOpen?: () => void): Promise<FileView> {
-  // A skill link is read through the realpath that was checked, pinned by descriptor (no second walk through the link).
-  const raw = file.id ? await readPinned(file.id, MAX_MD_VIEW_BYTES, beforeOpen) : await readTextCapped(file.path, MAX_MD_VIEW_BYTES);
+export async function fileView(file: ResolvedFile, hooks?: PinHooks): Promise<FileView> {
+  const raw = await readPinned(file.path, MAX_MD_VIEW_BYTES, file.judge, hooks);
+  // Listed as there and gone now; only a file listed as missing is shown empty.
+  if (raw === undefined && !file.entry.flags.includes("missing")) throw new FileChangedError();
   const json = jsonOf(raw);
   const { text, masked } = json ? { text: `${JSON.stringify(maskDeep(json), null, 2)}\n`, masked: true } : maskText(raw ?? "", { prose: true });
   const editable = (file.canonical || mdEditable(file)) && !masked;

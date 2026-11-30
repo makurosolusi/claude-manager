@@ -8,13 +8,14 @@ import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
 import { displayPath } from "./path.display.ts";
 import { maskText } from "./secret.mask.ts";
-import { countLines, FileTooLargeError, isHardLinked, isUserDotfileLink, isUserSkillLink, isWithin, readTextCapped, realPathOf } from "./text.file.ts";
+import { FileChangedError, FileUnreadableError, readPinned, type Judge, type Pin } from "./pinned.read.ts";
+import { countLines, FileTooLargeError, isHardLinked, isUserDotfileLink, isUserSkillLink, isWithin, realPathOf } from "./text.file.ts";
 
 // CLAUDE.md files, rules, imports and auto memory Claude Code loads, in load order (PLAN/17 §2, §5, §8). Paths are
 // derived here from the cwd and HOME only, never from browser input.
 
-/** A listed file and where it lives; `path` never leaves the server. */
-export interface MemoryFile { path: string; entry: MdEntry }
+/** A listed file, where it lives and the rule every read of it must pass; `path` never leaves the server. */
+export interface MemoryFile { path: string; entry: MdEntry; judge: Judge }
 
 /** Markdown view cap (256 KiB); a bigger file is listed with the `too-large` flag and not followed for imports. */
 export const MAX_MD_VIEW_BYTES = 256 * 1024;
@@ -38,6 +39,13 @@ const isDir = (p: string) => stat(p).then((s) => s.isDirectory(), () => false);
 const kids = (dir: string) => readdir(dir).then((n) => n.sort(), () => [] as string[]);
 /** Flag on a canonical file whose real path is outside the allowed roots: listed, never read or served. */
 export const OUTSIDE_FLAG = "outside-project";
+/** Flags on a file whose read failed while listing: it changed under the read, or its permissions refuse it. */
+export const CHANGED_FLAG = "changed";
+export const UNREADABLE_FLAG = "unreadable";
+
+/** The listing flag for a pinned read's error; undefined for an error that is not about this one file. */
+export const readFlag = (err: unknown): string | undefined =>
+  err instanceof FileTooLargeError ? "too-large" : err instanceof FileChangedError ? CHANGED_FLAG : err instanceof FileUnreadableError ? UNREADABLE_FLAG : undefined;
 
 /** Claude Code config files by name, wherever they live: never served (their values are host control and secrets). */
 const CONFIG_NAME_RE = /^(?:settings(?:\.local)?\.json|managed-settings.*|\.claude\.json|\.mcp\.json)$/;
@@ -46,14 +54,15 @@ const CONFIG_NAME_RE = /^(?:settings(?:\.local)?\.json|managed-settings.*|\.clau
  * True when the page may read `path`: neither it nor its real path is a secret (isSecretPath), a dotfile or a config file
  * by name; a real path under claudeDir() is markdown (so settings, history.jsonl and transcripts stay on the server); it
  * has one hard link; and it is under one of `roots`. This is what stops `@~/.netrc`, `@~/.claude/settings.json` and links.
+ * With `pin` the open descriptor is judged and `path` is not looked up again; every read of content must pass that form.
  */
-export function readableFile(path: string, roots: string[]): boolean {
+export function readableFile(path: string, roots: string[], pin?: Pin): boolean {
   try {
-    const real = realPathOf(path);
+    const real = pin?.real ?? realPathOf(path);
     if ([path, real].some((p) => isSecretPath(p) || basename(p).startsWith(".") || CONFIG_NAME_RE.test(basename(p)))) return false;
     if (!real.endsWith(".md") && isWithin(claudeDir(), real)) return false;
-    if (isHardLinked(real)) return false;
-    return roots.some((r) => isWithin(r, real)) || isUserDotfileLink(path) || isUserSkillLink(path);
+    if (pin ? pin.nlink > 1 : isHardLinked(real)) return false;
+    return roots.some((r) => isWithin(r, real)) || isUserDotfileLink(path, real) || isUserSkillLink(path, real);
   } catch (err) {
     // A link loop or unreadable path can't be checked, so it is not read; the listing goes on without it.
     if (err instanceof Error) return false;
@@ -85,13 +94,15 @@ export function importsOf(text: string): string[] {
   return out;
 }
 
-/** The text, or undefined when the file is missing or over the view cap; any other read failure propagates. */
-async function textOf(path: string): Promise<string | undefined> {
+/** The text and its size; `flag` says why there is none (see readFlag), no text and no flag = no file. Other failures propagate. */
+async function textOf(path: string, judge: Judge): Promise<{ text?: string; bytes: number; flag?: string }> {
   try {
-    return await readTextCapped(path, MAX_MD_VIEW_BYTES);
+    const text = await readPinned(path, MAX_MD_VIEW_BYTES, judge);
+    return { text, bytes: Buffer.byteLength(text ?? "") };
   } catch (err) {
-    if (err instanceof FileTooLargeError) return undefined;
-    throw err;
+    const flag = readFlag(err);
+    if (!flag) throw err;
+    return { flag, bytes: err instanceof FileTooLargeError ? err.bytes : 0 };
   }
 }
 
@@ -102,22 +113,23 @@ function resolveRef(ref: string, from: string): string {
 
 /**
  * Imports reachable from `roots`, breadth first: at most MAX_IMPORT_HOPS hops, MAX_IMPORT_FILES files, each file once (the
- * cycle stop). A target `allowed` rejects is neither listed nor read.
+ * cycle stop). A target the lister rejects is neither listed nor read.
  */
-async function followImports(roots: string[], visited: Set<string>, allowed: (p: string) => boolean): Promise<{ path: string; depth: number }[]> {
+async function followImports(roots: Pick<MemoryFile, "path" | "judge">[], l: Lister): Promise<{ path: string; depth: number }[]> {
+  const visited = new Set(l.seen);
   const out: { path: string; depth: number }[] = [];
   let frontier = roots;
   for (let depth = 1; depth <= MAX_IMPORT_HOPS && frontier.length > 0; depth++) {
-    const next: string[] = [];
+    const next: typeof roots = [];
     for (const from of frontier) {
-      const text = await textOf(from);
+      const { text } = await textOf(from.path, from.judge);
       if (text === undefined) continue;
       for (const ref of importsOf(text)) {
-        const path = resolveRef(ref, from);
-        if (visited.has(path) || out.length >= MAX_IMPORT_FILES || !allowed(path) || !(await isFile(path))) continue;
+        const path = resolveRef(ref, from.path);
+        if (visited.has(path) || out.length >= MAX_IMPORT_FILES || !l.allowed(path, "project") || !(await isFile(path))) continue;
         visited.add(path);
         out.push({ path, depth });
-        next.push(path);
+        next.push({ path, judge: l.judge(path, "project") });
       }
     }
     frontier = next;
@@ -154,8 +166,12 @@ class Lister {
   }
 
   /** Ancestor and managed files are fixed names outside the project: readable only when not a link out of their own dir. */
-  allowed(path: string, scope: MdEntry["scope"]): boolean {
-    return readableFile(path, scope === "ancestor" || scope === "managed" ? [dirname(path)] : this.roots);
+  allowed(path: string, scope: MdEntry["scope"], pin?: Pin): boolean {
+    return readableFile(path, scope === "ancestor" || scope === "managed" ? [dirname(path)] : this.roots, pin);
+  }
+
+  judge(path: string, scope: MdEntry["scope"]): Judge {
+    return (pin) => this.allowed(path, scope, pin);
   }
 
   /**
@@ -166,26 +182,27 @@ class Lister {
     if (this.seen.has(path) || this.full()) return false;
     const ok = this.allowed(path, spec.scope);
     if (!ok && !this.canonical.has(path)) return false;
+    const judge = this.judge(path, spec.scope);
     if (!ok) {
       this.seen.add(path);
       const entry = { id: idOf(path), ...spec, path_display: display(path), bytes: 0, lines: 0, flags: [OUTSIDE_FLAG], description: null, editable: false };
-      this.files.push({ path, entry });
+      this.files.push({ path, entry, judge });
       return true;
     }
-    const text = await textOf(path);
-    const exists = await isFile(path);
+    const { text, bytes, flag } = (await isFile(path)) ? await textOf(path, judge) : { text: undefined, bytes: 0, flag: undefined };
+    const exists = text !== undefined || flag !== undefined;
     if (!exists && !this.canonical.has(path)) return false;
     this.seen.add(path);
     const masked = text !== undefined && maskText(text, { prose: true }).masked;
-    const flags = [...(exists ? [] : ["missing"]), ...(exists && text === undefined ? ["too-large"] : []), ...(masked ? ["secret"] : [])];
+    const flags = [...(exists ? [] : ["missing"]), ...(flag ? [flag] : []),...(masked ? ["secret"] : [])];
     const first = text?.split("\n").map((l) => l.replace(/^[#\s]+/, "").trim()).find(Boolean);
     this.files.push({
-      path,
+      path, judge,
       entry: {
-        id: idOf(path), ...spec, path_display: display(path), bytes: exists ? Bun.file(path).size : 0, lines: countLines(text), flags,
+        id: idOf(path), ...spec, path_display: display(path), bytes, lines: countLines(text), flags,
         description: first ? maskText(first.slice(0, DESCRIPTION_CHARS), { prose: true }).text : null,
         // Rules are edited through PUT /file (PLAN/18 §9); the canonical CLAUDE.md files through PUT /memory.
-        editable: (this.canonical.has(path) || spec.kind === "rule") && !masked && !flags.includes("too-large"),
+        editable: (this.canonical.has(path) || spec.kind === "rule") && !masked && !flag,
       },
     });
     return true;
@@ -235,8 +252,8 @@ export async function listMemoryFiles(cwd: string | null): Promise<MemoryFile[]>
     await l.add(join(cwd, "CLAUDE.local.md"), { kind: "claude-md", name: "CLAUDE.local.md", scope: "local" });
     await l.rules(join(cwd, ".claude", "rules"), "project");
   }
-  const roots = l.files.filter((f) => !f.entry.flags.some((x) => x === "missing" || x === OUTSIDE_FLAG)).map((f) => f.path);
-  for (const imp of await followImports(roots, new Set(l.seen), (p) => l.allowed(p, "project"))) {
+  const roots = l.files.filter((f) => !f.entry.flags.some((x) => x === "missing" || x === OUTSIDE_FLAG));
+  for (const imp of await followImports(roots, l)) {
     await l.add(imp.path, { kind: "import", name: basename(imp.path), scope: "project", depth: imp.depth });
   }
   if (cwd !== null) {

@@ -1,7 +1,7 @@
-import { constants, lstatSync, realpathSync, statSync } from "node:fs";
-import { chmod, mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
+import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { chmod, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { claudeDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { backupPath } from "../install/install.manifest.ts";
@@ -43,63 +43,6 @@ export async function readTextCapped(path: string, maxBytes: number): Promise<st
   return file.text();
 }
 
-/** A checked file: the path as listed, the realpath it had, and the stat taken then (which a later file can share: see readPinned). */
-export interface FileIdentity { path: string; real: string; ino: number; dev: number }
-
-/** The identity of `path` now, or undefined when it can't be stat-ed (missing, loop). */
-export function identityOf(path: string): FileIdentity | undefined {
-  try {
-    const real = realPathOf(path);
-    const { ino, dev } = statSync(real);
-    return { path, real, ino, dev };
-  } catch (err) {
-    if (err instanceof Error) return undefined; // not checkable: the caller falls back to a plain read
-    throw err;
-  }
-}
-
-/** O_NOFOLLOW refuses a symlink in the last part, O_NONBLOCK keeps a swapped-in pipe from hanging the open; 0 where the OS has neither. */
-const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
-const changed = () => new HttpError(409, "file changed while reading; try again");
-
-/**
- * Reads the checked realpath (never the link again) through one descriptor, and refuses when that is not the file the
- * check approved. Comparing with the checked ino/dev isn't enough: a deleted file's inode number is given out again (at
- * once on Linux). So, with the file open, the listed path and the realpath must both still resolve to the checked
- * realpath, and the file there must be the open one. Those two exist at the same time, so they can't share a number.
- * `beforeOpen` is a test hook that runs between check and read, `afterOpen` one between the open and its verification.
- */
-export async function readPinned(id: FileIdentity, maxBytes: number, beforeOpen?: () => void, afterOpen?: () => void): Promise<string> {
-  beforeOpen?.();
-  const fh = await open(id.real, OPEN_FLAGS).catch((err: unknown) => {
-    const code = (err as NodeJS.ErrnoException).code ?? "";
-    if (isMissing(err) || code === "ELOOP" || code === "EMLINK" || code === "EFTYPE" || code === "ENXIO") throw changed(); // gone, or a link or socket now (EFTYPE and EMLINK: BSD names)
-    throw new Error(`open ${id.real}: ${msg(err)}`, { cause: err });
-  });
-  try {
-    afterOpen?.();
-    const st = await fh.stat();
-    if (!st.isFile() || st.nlink > 1 || st.ino !== id.ino || st.dev !== id.dev) throw changed();
-    if (resolved(id.path) !== id.real || resolved(id.real) !== id.real) throw changed();
-    const there = lstatSync(id.real, { throwIfNoEntry: false });
-    if (!there || there.ino !== st.ino || there.dev !== st.dev) throw changed();
-    if (st.size > maxBytes) throw new FileTooLargeError(id.real, st.size, maxBytes);
-    return await fh.readFile("utf8");
-  } finally {
-    await fh.close();
-  }
-}
-
-/** The realpath of `path` now; null when it doesn't resolve. */
-function resolved(path: string): string | null {
-  try {
-    return realpathSync.native(path);
-  } catch (err) {
-    if (err instanceof Error) return null; // gone or a loop: the caller refuses
-    throw err;
-  }
-}
-
 /** Lines in a text: a trailing newline doesn't start one more; 0 for an empty or missing text. */
 export const countLines = (text: string | undefined): number => (text ? text.split("\n").length - (text.endsWith("\n") ? 1 : 0) : 0);
 
@@ -111,6 +54,11 @@ export function realPathOf(path: string): string {
   try {
     return realpathSync.native(path);
   } catch (err) {
+    // macOS realpath opens the file, so one without read permission fails here; its parent and link still resolve.
+    if ((err as NodeJS.ErrnoException)?.code === "EACCES") {
+      const link = lstatSync(path).isSymbolicLink();
+      return link ? realPathOf(resolve(realPathOf(dirname(path)), readlinkSync(path))) : join(realPathOf(dirname(path)), basename(path));
+    }
     if (!isMissing(err)) throw new Error(`resolve ${path}: ${msg(err)}`, { cause: err });
     const up = dirname(path);
     return up === path ? path : join(realPathOf(up), basename(path));
@@ -143,11 +91,12 @@ const USER_DOTFILES = ["settings.json", "settings.local.json", "CLAUDE.md"];
  * HOME: the dotfiles-repo setup. Project-scope links never qualify. Nothing here tells a link the owner made from one an
  * agent made: that is the policy's shell floor for `.claude` paths (`namesClaudeDir` / `namesClaudeConfig` in
  * src/policy/policy.bash.claudecfg.ts, `~/.claude` paths included) plus the edit floor for files under the dir.
+ * `pinned` is the real path of a descriptor opened from `path`; without it the path is looked up.
  */
-export function isUserDotfileLink(path: string): boolean {
+export function isUserDotfileLink(path: string, pinned?: string): boolean {
   if (dirname(path) !== claudeDir() || !USER_DOTFILES.includes(basename(path))) return false;
   try {
-    const real = realPathOf(path);
+    const real = pinned ?? realPathOf(path);
     return basename(real) === basename(path) && !isSecretPath(real) && isWithin(home(), real);
   } catch (err) {
     if (err instanceof Error) return false; // a link loop or unreadable path is not a dotfile link
@@ -160,11 +109,11 @@ export function isUserDotfileLink(path: string): boolean {
  * outside claudeDir(): the `~/.claude/skills/<n>` -> `~/.agents/skills/<n>` setup. Readers may show it; it is never
  * editable (writes stay limited to `defaultWriteRoots`). Secret paths never qualify; hard links are refused by readableFile.
  */
-export function isUserSkillLink(path: string): boolean {
+export function isUserSkillLink(path: string, pinned?: string): boolean {
   const skillDir = dirname(dirname(path));
   if (basename(path) !== "SKILL.md" || basename(skillDir) !== "skills" || dirname(skillDir) !== claudeDir()) return false;
   try {
-    const real = realPathOf(path);
+    const real = pinned ?? realPathOf(path);
     return basename(real) === "SKILL.md" && !isSecretPath(real) && isWithin(home(), real) && !isWithin(claudeDir(), real);
   } catch (err) {
     if (err instanceof Error) return false; // a link loop or unreadable path is not a skill link
@@ -176,8 +125,8 @@ export function isUserSkillLink(path: string): boolean {
  * Default write roots for `path`: claudeDir(), and unless the file is in claudeDir its project root (the file's dir, or
  * the dir above when the file sits in a `.claude` dir). A user dotfile link also gets HOME (its target's root).
  */
-export function defaultWriteRoots(path: string): string[] {
-  if (isUserDotfileLink(path)) return [claudeDir(), home()];
+export function defaultWriteRoots(path: string, pinned?: string): string[] {
+  if (isUserDotfileLink(path, pinned)) return [claudeDir(), home()];
   if (isWithin(claudeDir(), realPathOf(dirname(path)))) return [claudeDir()];
   const dir = dirname(path);
   return [claudeDir(), basename(dir) === ".claude" ? dirname(dir) : dir];
