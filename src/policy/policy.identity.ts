@@ -1,5 +1,7 @@
 import { SESSION_ID_RE } from "./policy.agents.ts";
 import { agentCli } from "./policy.cli.command.ts";
+import { agentBound } from "./policy.eval.extra.ts";
+import { nodePolicyFs } from "./policy.eval.paths.ts";
 import { OWNER_ONLY } from "./policy.owner.ts";
 import { RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { Decision, HookInput, PolicySnapshot } from "./policy.types.ts";
@@ -24,6 +26,9 @@ export const WORKER_WAIT_RULE = "Never wait on an external condition (build, fil
 export const MANAGER_WATCH_RULE = "Give every brief a time cap ('stop and report after N min'). claude-manager tells you when a worker goes quiet. After a background dispatch, schedule a one-shot check in 10 min (CronCreate).";
 /** The rule plus the command that runs here (`claude-manager` is often not on an agent shell's PATH); the CronCreate check should run it. */
 export const managerWatchRule = () => `${MANAGER_WATCH_RULE} The check: \`${agentCli()} workers status --json\`.`;
+
+/** Shown when a row with extraPaths runs as `unknown` (the steward's case). */
+export const DEMOTED_NOTE = "Your steward permissions are off here: a project agent named steward overrides yours, or the user steward isn't installed.";
 
 const project = (input: HookInput, env: Env) => {
   const dir = env.CLAUDE_PROJECT_DIR || (typeof input.cwd === "string" ? input.cwd : "") || "this project";
@@ -51,13 +56,19 @@ function workerRow(agentType: unknown, snap: PolicySnapshot): { role: string; ro
 /** SubagentStart context for a worker; empty without a snapshot. */
 export function workerIdentity(snap: PolicySnapshot | null, input: HookInput, env: Env): string {
   if (!snap) return "";
-  const { role, row } = workerRow(input.agent_type, snap);
+  const named = workerRow(input.agent_type, snap);
+  const cwd = typeof input.cwd === "string" ? input.cwd : undefined;
+  // Mirrors `selectRow`: extraPaths suspended (project override, or the user agent missing) means the unknown row.
+  const demoted = named.row !== UNKNOWN_ROW && !agentBound(named.row, snap, env, cwd, nodePolicyFs);
+  const { role } = named;
+  const row = demoted ? UNKNOWN_ROW : named.row;
   const host = hostId(env);
   const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
   return [
     `You are the ${role} worker (policy row: ${row}) in ${project(input, env)}.`,
     `Your manager: ${host ? `host manager ${host}` : "the session that started you"}. You report to your manager, never to the owner.`,
     `Your permissions: ${cells(snap.matrix[row], "needs your manager")}.`,
+    ...(demoted ? [DEMOTED_NOTE] : []),
     ...(extra?.length ? [`Also allowed outside the project (read/edit): ${extra.map((e) => e.glob).join(", ")}.`] : []),
     "When blocked, stop and report the exact command and why to your manager; don't retry until it says granted.",
     "Report in at most ~15 lines; write long details to a file and give its path.",

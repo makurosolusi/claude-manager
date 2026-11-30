@@ -142,7 +142,8 @@ describe("preset prompts (v2.0.0)", () => {
     const colors = PRESET_ROLES.map((r) => r.color);
     expect(new Set(colors).size).toBe(colors.length);
     expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain(
-      "Owner orders to change Claude config (CLAUDE.md, memory, agents, commands, skills) go to the steward.",
+      "Owner orders to change Claude config go to the steward, which maintains the owner's CLAUDE.md files and memory by default; agents, commands and skills only if the owner has added them to its allowed paths.",
     );
+    expect(steward.prompt).toContain("by default; agents, commands and skills only if the owner has added them to your allowed paths");
   });
 });
