@@ -20,7 +20,7 @@ beforeEach(() => {
   [home, project] = [join(root, "home"), join(root, "project")];
   scratch = join(root, `claude-${process.getuid!()}`, cwdKey(project), SESSION, "scratchpad");
   for (const d of [join(home, ".claude", "agents"), join(project, ".husky"), scratch]) mkdirSync(d, { recursive: true });
-  writeFileSync(join(home, ".claude", "agents", "steward.md"), "x");
+  for (const role of ["steward", "coder"]) writeFileSync(join(home, ".claude", "agents", `${role}.md`), "x");
   for (const k of KEYS) { saved[k] = process.env[k]; delete process.env[k]; }
   Object.assign(process.env, { HOME: home, CLAUDE_CODE_TMPDIR: root });
   const base = snapshotFor("autonomous", {}, { workersAskManager: true, projectDir: project });
@@ -105,5 +105,10 @@ describe("worker permission prompts", () => {
     expect(hook({ input: file(join(scratch, ".env")) })).toBe("deny");
     expect(hook({ input: file(join(scratch, "..", "a.txt")) })).toBe("deny");
     expect(hook({ row: "general-purpose", input })).toBe("deny");
+    // A row without extraPaths keeps its row beside project agents, but its prompts are denied.
+    mkdirSync(join(project, ".claude", "agents"), { recursive: true });
+    expect(hook({ input })).toBe("allow");
+    writeFileSync(join(project, ".claude", "agents", "any.md"), "x");
+    expect(hook({ input })).toBe("deny");
   });
 });

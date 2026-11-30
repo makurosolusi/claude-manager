@@ -1,5 +1,5 @@
 import { basename, isAbsolute, join, relative, sep } from "node:path";
-import { shadowed } from "./policy.eval.agents.ts";
+import { otherAgents } from "./policy.eval.agents.ts";
 import { absDir, isControlPath, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
 import type { ExtraPath, PolicyEnv, PolicyFs, PolicySnapshot } from "./policy.types.ts";
 
@@ -83,22 +83,30 @@ export function inExtraPaths(target: string | null, entries: ExtraPath[] | undef
 }
 
 /**
- * True unless `row` has `extraPaths` and its agent could be someone else's: the user-scope `~/.claude/agents/<row>.md`
- * (what `claude-manager install` writes) must exist, and no other agent file may define that name (`shadowed`). The
- * project dir must be known: a cwd alone moves with every `cd`. A failed check runs the call as `unknown`.
+ * True when the row's agent can only be the user's own: `~/.claude/agents/<row>.md` (what `claude-manager install` writes)
+ * is a regular file, and no project or managed agent exists (`otherAgents`). The project dir must be known: a cwd alone
+ * moves with every `cd`. A failed check is false.
  */
-export function agentBound(row: string, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs): boolean {
-  if (!snap.extraPaths || !Object.hasOwn(snap.extraPaths, row) || !snap.extraPaths[row]!.length) return true;
+export function ownAgent(row: string, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs): boolean {
   const home = absDir(env.HOME);
   const project = [absDir(snap.projectDir), absDir(env.CLAUDE_PROJECT_DIR)].filter((d) => d !== undefined);
   if (!home || !project.length) return false;
   const userDir = configDir(env, home); // user scope follows CLAUDE_CONFIG_DIR
-  if (!fs.lexists(join(userDir, "agents", `${row}.md`))) return false;
   try {
-    return !shadowed(row, cwd ? [...project, cwd] : project, userDir, fs);
+    if (fs.info(join(userDir, "agents", `${row}.md`))?.kind !== "file") return false;
+    const realUser = fs.realpath(userDir);
+    // HOME's own `.claude`, also when it links elsewhere (dotfiles); a project `.claude` that links to it doesn't count.
+    const userHome = userDir === join(home, CONFIG_DIR) ? fs.realpath(home) : null;
+    return !otherAgents(cwd ? [...project, cwd] : project, (d) => d === userHome || join(d, CONFIG_DIR) === realUser, fs);
   } catch (err) {
     // An agent dir that can't be read (EACCES): not shown to be ours. Name only: the message holds a path.
-    process.stderr.write(`claude-manager hook: agent file check failed (${(err as Error).name}); ${row} runs as unknown\n`);
+    process.stderr.write(`claude-manager hook: agent file check failed (${(err as Error).name}); ${row} is not trusted\n`);
     return false;
   }
+}
+
+/** True unless `row` has `extraPaths` and its agent could be someone else's (`ownAgent`): then the call runs as `unknown`. */
+export function agentBound(row: string, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs): boolean {
+  if (!snap.extraPaths || !Object.hasOwn(snap.extraPaths, row) || !snap.extraPaths[row]!.length) return true;
+  return ownAgent(row, snap, env, cwd, fs);
 }

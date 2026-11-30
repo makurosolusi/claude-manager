@@ -1,101 +1,166 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { mayDefine } from "../src/policy/policy.eval.agents.ts";
 import { decide, nodePolicyFs, promptRule } from "../src/policy/policy.eval.ts";
 import { effectivePolicy, extraPathsSnapshot } from "../src/policy/policy.effective.ts";
-import type { HookInput, PolicyEnv } from "../src/policy/policy.types.ts";
+import type { HookInput, PolicyEnv, PolicyFs } from "../src/policy/policy.types.ts";
 import { baseConfig, policyConfig, snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
-// r160: a project agent declares any `name:` in any file, so extraPaths need every agent file ruled out.
+// Any entry in a project or managed agents dir could define the row's agent, whatever it says: nothing is parsed.
 const { ctx, write } = useProject();
-const STEWARD = "---\nname: steward\ndescription: x\n---\nhi";
 const snap = () => ({ ...snapshotFor("balanced", {}, { workersAskManager: true }), extraPaths: extraPathsSnapshot(effectivePolicy({ ...baseConfig(), policy: policyConfig("balanced") })) });
-const agents = (root: string, file: string) => join(root, ".claude", "agents", file);
-function rows(more: HookInput = {}, env: PolicyEnv = {}) {
+const agents = (root: string, file = "") => join(root, ".claude", "agents", file);
+function rows(more: HookInput = {}, env: PolicyEnv = {}, fs: PolicyFs = nodePolicyFs) {
   const input: HookInput = { agent_id: "a", agent_type: "steward", session_id: "s", cwd: ctx.project, permission_mode: "default", tool_name: "Write", tool_input: { file_path: join(ctx.home, ".claude", "CLAUDE.md"), content: "x" }, ...more };
   const e = { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project, ...env };
-  return [decide(input, snap(), nodePolicyFs, e).row, promptRule(input, snap(), nodePolicyFs, e)];
+  return [decide(input, snap(), fs, e).row, promptRule(input, snap(), fs, e)];
 }
-const OURS = ["steward", "role:steward.edit"];
-const THEIRS = ["unknown", null];
+const ON = ["steward", "role:steward.edit"];
+const OFF = ["unknown", null];
 
 beforeEach(() => {
-  write(agents(ctx.home, "steward.md"), STEWARD);
+  write(agents(ctx.home, "steward.md"));
   write(join(ctx.home, ".claude", "CLAUDE.md"));
 });
 
-describe("extraPaths need the user's own agent", () => {
-  test("baseline, and unrelated project agents and docs, keep the row", () => {
-    write(agents(ctx.project, "helper.md"), "---\nname: helper\ndescription: \"the steward's helper\"\ntools:\n  - Read\n---\nname: steward");
-    write(agents(ctx.project, "notes/README.md"), "# name: steward\n");
-    write(agents(ctx.project, "data.json"), '{"name":"steward"}');
-    expect(rows()).toEqual(OURS);
+describe("extraPaths are off beside any agent but the user's own", () => {
+  test("no .claude, no agents dir, an empty one: on; other user agents don't matter", () => {
+    expect(rows()).toEqual(ON);
+    mkdirSync(join(ctx.project, ".claude"));
+    expect(rows()).toEqual(ON);
+    mkdirSync(agents(ctx.project));
+    expect(rows()).toEqual(ON);
+    write(agents(ctx.home, "sub/other.md"));
+    expect(rows()).toEqual(ON);
+  });
+
+  test.each(["steward.md", "helper.md", "README", ".DS_Store", "sub/deep/x.md"])("one entry, %s: off", (file) => {
+    write(agents(ctx.project, file));
+    expect(rows()).toEqual(OFF);
   });
 
   test.each([
-    ["frontmatter name in another file", "helper.md", STEWARD], ["in a subfolder", "a/b/c/x.md", STEWARD], ["the filename, at any depth", "sub/steward.md", "x"], ["another case", "x.md", "---\nname: Steward\n---"],
-    ["quoted", "x.md", "---\nname: 'steward' # x\n---"], ["escaped key", "x.md", '---\n"na\\x6de": steward\n---'], ["escaped value", "x.md", '---\nname: "\\x73teward"\n---'], ["block value", "x.md", "---\nname: >-\n  steward\n---"],
-    ["flow map", "x.md", "---\n{name: steward}\n---"], ["tag", "x.md", "---\nname: !!str steward\n---"], ["CRLF and BOM", "x.md", "\uFEFF---\r\nname: steward\r\n---\r\n"], ["no closing line", "x.md", "---\nname: steward\n"],
-    ["two names", "x.md", "---\nname: other\nname: steward\n---"], ["oversized", "x.md", `---\nname: other\n---\n${"x".repeat(300_000)}`],
-  ])("%s: refused", (_what, file, text) => {
-    write(agents(ctx.project, file), text);
-    expect(rows()).toEqual(THEIRS);
+    " \"name\": steward", " ? name\n : steward", " !!str name: steward", "name: other\n---foo\nname: steward", "\"na\\x6de\": steward", "name: helper",
+  ])("the content is never read: %p", (head) => {
+    write(agents(ctx.project, "x.md"), `---\n${head}\n---\n`);
+    const read: string[] = [];
+    expect(rows({}, {}, { ...nodePolicyFs, readText: (p) => (read.push(p), nodePolicyFs.readText(p)) })).toEqual(OFF);
+    expect(read.filter((p) => p.includes("/.claude/agents/"))).toEqual([]);
   });
 
-  test("the cwd, its ancestors, the project when the cwd moved, and the user's own duplicate", () => {
+  test("an empty subfolder, a dangling link, a pipe and an unlistable dir: off", () => {
+    mkdirSync(agents(ctx.project, "empty"), { recursive: true });
+    expect(rows()).toEqual(OFF);
+    rmSync(agents(ctx.project), { recursive: true });
+    mkdirSync(agents(ctx.project));
+    symlinkSync(join(ctx.root, "gone"), agents(ctx.project, "x.md"));
+    expect(rows()).toEqual(OFF);
+    rmSync(agents(ctx.project), { recursive: true });
+    mkdirSync(agents(ctx.project));
+    Bun.spawnSync(["mkfifo", agents(ctx.project, "p.md")]);
+    expect(rows()).toEqual(OFF);
+    rmSync(agents(ctx.project), { recursive: true });
+    mkdirSync(agents(ctx.project));
+    chmodSync(agents(ctx.project), 0);
+    const r = rows();
+    chmodSync(agents(ctx.project), 0o700);
+    expect(r).toEqual(OFF);
+  });
+
+  test("a symlink or a file where .claude or agents should be: off, also when it leads to the user's own", () => {
+    const at = join(ctx.project, ".claude");
+    for (const target of [ctx.outside, join(ctx.root, "gone"), join(ctx.home, ".claude")]) {
+      symlinkSync(target, at);
+      expect([target, ...rows()]).toEqual([target, ...OFF]);
+      rmSync(at);
+    }
+    write(at);
+    expect(rows()).toEqual(OFF);
+    rmSync(at);
+    mkdirSync(at);
+    symlinkSync(join(ctx.home, ".claude", "agents"), join(at, "agents"));
+    expect(rows()).toEqual(OFF);
+  });
+
+  test("the cwd, its ancestors and the project when the cwd moved", () => {
     const sub = join(ctx.project, "pkg", "deep");
     mkdirSync(sub, { recursive: true });
-    write(agents(join(ctx.project, "pkg"), "x.md"), STEWARD);
-    expect(rows({ cwd: sub })).toEqual(THEIRS);
-    expect(rows()).toEqual(OURS);
-    write(agents(ctx.outside, "x.md"), STEWARD);
-    expect(rows({ cwd: ctx.outside })).toEqual(THEIRS);
-    expect(rows({ cwd: ctx.project }, { CLAUDE_PROJECT_DIR: ctx.outside })).toEqual(THEIRS);
-    write(agents(ctx.home, "dup/mine.md"), STEWARD);
-    expect(rows()).toEqual(THEIRS);
+    write(agents(join(ctx.project, "pkg"), "x.md"));
+    expect(rows({ cwd: sub })).toEqual(OFF);
+    expect(rows()).toEqual(ON);
+    write(agents(ctx.outside, "x.md"));
+    expect(rows({ cwd: ctx.outside })).toEqual(OFF);
+    expect(rows({}, { CLAUDE_PROJECT_DIR: ctx.outside })).toEqual(OFF);
+    expect(rows({ cwd: join(ctx.root, "gone") })).toEqual(OFF);
+    write(agents(ctx.root, "x.md"));
+    expect(rows()).toEqual(OFF);
   });
 
-  test("a linked worktree: the main checkout's agents count; a submodule's .git file doesn't matter; an unreadable one is refused", () => {
-    write(join(ctx.project, ".git"), `gitdir: ${ctx.outside}/.git/worktrees/w\n`);
-    expect(rows()).toEqual(OURS);
-    write(agents(ctx.outside, "x.md"), STEWARD);
-    expect(rows()).toEqual(THEIRS);
-    write(join(ctx.project, ".git"), "gitdir: ../.git/modules/m\n");
-    expect(rows()).toEqual(OURS);
-    write(join(ctx.project, ".git"), "what");
-    expect(rows()).toEqual(THEIRS);
+  test("under HOME: its own .claude is the user's, a project's between is not; with CLAUDE_CONFIG_DIR elsewhere HOME's counts", () => {
+    const inside = join(ctx.home, "code", "app");
+    mkdirSync(inside, { recursive: true });
+    const env = { CLAUDE_PROJECT_DIR: inside };
+    expect(rows({ cwd: inside }, env)).toEqual(ON);
+    expect(rows({ cwd: ctx.home }, { CLAUDE_PROJECT_DIR: ctx.home })[0]).toBe("steward");
+    const cfg = join(ctx.root, "cfg");
+    write(join(cfg, "agents", "steward.md"));
+    expect(rows({ cwd: inside }, { ...env, CLAUDE_CONFIG_DIR: cfg })).toEqual(OFF);
+    write(agents(join(ctx.home, "code"), "x.md"));
+    expect(rows({ cwd: inside }, env)).toEqual(OFF);
   });
 
-  test("no known project dir, too many files, symlinked dirs and unreadable files are refused", () => {
-    expect(rows({}, { CLAUDE_PROJECT_DIR: undefined })).toEqual(THEIRS);
-    expect(rows({ cwd: undefined }, { CLAUDE_PROJECT_DIR: undefined })).toEqual(THEIRS);
-    const at = (n: string) => ({ CLAUDE_PROJECT_DIR: join(ctx.root, n) });
-    const fresh = (n: string) => write(agents(join(ctx.root, n), "ok.md"), "---\nname: ok\n---");
-    for (const n of ["many", "link", "filelink", "unreadable", "pipe", "deep"]) fresh(n);
-    expect(rows({ cwd: undefined }, at("many"))).toEqual(OURS);
-    for (let i = 0; i < 501; i++) write(agents(join(ctx.root, "many"), `f${i}.txt`));
-    symlinkSync(ctx.outside, agents(join(ctx.root, "link"), "l"));
-    write(join(ctx.outside, "o.md"), "---\nname: other\n---");
-    symlinkSync(join(ctx.outside, "o.md"), agents(join(ctx.root, "filelink"), "o.md"));
-    chmodSync(agents(join(ctx.root, "unreadable"), "ok.md"), 0);
-    Bun.spawnSync(["mkfifo", agents(join(ctx.root, "pipe"), "p.md")]);
-    write(agents(join(ctx.root, "deep"), `${"d/".repeat(12)}x.md`), "x");
-    for (const n of ["many", "link", "filelink", "unreadable", "pipe", "deep"]) expect([n, ...rows({ cwd: undefined }, at(n))]).toEqual([n, ...THEIRS]);
-    mkdirSync(join(ctx.root, "linked", ".claude"), { recursive: true });
-    symlinkSync(join(ctx.outside), join(ctx.root, "linked", ".claude", "agents"));
-    expect(rows({ cwd: undefined }, at("linked"))).toEqual(THEIRS);
+  test("a dotfiles ~/.claude symlink still works", () => {
+    const real = join(ctx.root, "dotfiles", "claude");
+    write(join(real, "agents", "steward.md"));
+    rmSync(join(ctx.home, ".claude"), { recursive: true });
+    symlinkSync(real, join(ctx.home, ".claude"));
+    const inside = join(ctx.home, "app");
+    mkdirSync(inside);
+    expect(rows({ cwd: inside }, { CLAUDE_PROJECT_DIR: inside })[0]).toBe("steward");
   });
 
-  test("a row without extraPaths never reads agent files", () => {
+  test("a linked worktree: the main checkout counts; a submodule's .git file is fine; one that can't be told is off", () => {
+    const git = (text: string) => write(join(ctx.project, ".git"), text);
+    git(`gitdir: ${ctx.outside}/.git/worktrees/w\n`);
+    expect(rows()).toEqual(ON);
+    write(agents(ctx.outside, "x.md"));
+    expect(rows()).toEqual(OFF);
+    git("gitdir: ../.git/modules/m\n");
+    expect(rows()).toEqual(ON);
+    for (const text of ["what", "", "gitdir: /x/bare.git/worktrees/w\n", "gitdir: /x/.git/modules/m/worktrees/w\n", `gitdir: /x\n${"#".repeat(9000)}`]) {
+      git(text);
+      expect([text.slice(0, 40), ...rows()]).toEqual([text.slice(0, 40), ...OFF]);
+    }
+  });
+
+  test("a managed agents dir", () => {
+    const managed = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
+    const under = (p: string) => p.startsWith(managed);
+    const fs = (entries: string[]): PolicyFs => ({
+      ...nodePolicyFs, info: (p) => (under(p) ? { kind: "dir", size: 0 } : nodePolicyFs.info(p)), listDir: (p) => (under(p) ? entries : nodePolicyFs.listDir(p)),
+    });
+    expect(rows({}, {}, fs([]))).toEqual(ON);
+    expect(rows({}, {}, fs(["x.md"]))).toEqual(OFF);
+    expect(rows({}, {}, { ...nodePolicyFs, info: (p) => (under(p) ? { kind: "link", size: 0 } : nodePolicyFs.info(p)) })).toEqual(OFF);
+  });
+
+  test("no known project dir, and a user agent that is missing or not a regular file: off", () => {
+    expect(rows({}, { CLAUDE_PROJECT_DIR: undefined })).toEqual(OFF);
+    const own = agents(ctx.home, "steward.md");
+    rmSync(own);
+    expect(rows()).toEqual(OFF);
+    write(join(ctx.outside, "s.md"));
+    symlinkSync(join(ctx.outside, "s.md"), own);
+    expect(rows()).toEqual(OFF);
+    rmSync(own);
+    mkdirSync(own);
+    expect(rows()).toEqual(OFF);
+  });
+
+  test("a row without extraPaths never looks at agent dirs", () => {
     const fs = { ...nodePolicyFs, info: () => { throw new Error("read"); }, listDir: () => { throw new Error("read"); } };
-    write(agents(ctx.project, "coder.md"), "---\nname: coder\n---");
+    write(agents(ctx.project, "coder.md"));
     const r = decide({ agent_id: "a", agent_type: "coder", cwd: ctx.project, tool_name: "Read", tool_input: { file_path: join(ctx.project, "a.ts") } }, snap(), fs, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project });
     expect(r.row).toBe("coder");
-  });
-
-  test("mayDefine: a plainly different name is ruled out", () => {
-    expect(mayDefine("---\nname: Code Reviewer\ncolor: red\n---\n", "steward")).toBe(false);
-    expect(mayDefine("", "steward")).toBe(false);
   });
 });

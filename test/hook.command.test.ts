@@ -59,7 +59,7 @@ describe("hook pre-tool-use: decisions", () => {
   });
 });
 
-describe("hook pre-tool-use: fail-open", () => {
+describe("hook pre-tool-use: errors deny, a missing snapshot doesn't", () => {
   test("bad JSON: denied, exit 0, one audit line", async () => {
     e = hookEnv();
     const r = await call("{not json");
