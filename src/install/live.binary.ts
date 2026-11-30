@@ -30,8 +30,8 @@ export function liveExecPath(execPath: string): string {
 export const liveInfo = (): Promise<LiveInfo | undefined> => readJson<LiveInfo>(liveInfoPath());
 
 /** Runs `<bin> --version`; returns the semver it prints, or throws with what it printed instead. */
-export async function probeVersion(bin: string): Promise<string> {
-  const proc = Bun.spawn([bin, "--version"], { stdout: "pipe", stderr: "pipe", stdin: "ignore", timeout: VERSION_TIMEOUT_MS });
+export async function probeVersion(bin: string, timeoutMs = VERSION_TIMEOUT_MS): Promise<string> {
+  const proc = Bun.spawn([bin, "--version"], { stdout: "pipe", stderr: "pipe", stdin: "ignore", timeout: timeoutMs });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   const version = code === 0 ? SEMVER_RE.exec(out.trim())?.[1] : undefined;
   if (!version) throw new Error(`"${bin} --version" exited ${code} and printed ${JSON.stringify((out || err).trim().slice(0, 200))}, not a version`);
