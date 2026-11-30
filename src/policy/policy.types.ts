@@ -173,6 +173,8 @@ export interface HookInput {
   cwd?: unknown;
   permission_mode?: unknown;
   session_id?: unknown;
+  tool_use_id?: unknown;
+  transcript_path?: unknown;
   /** The session's scratchpad directory (Claude Code v2.1.257+); trusted only in the expected shape (policy.scratch.ts). */
   scratchpad_dir?: unknown;
 }
