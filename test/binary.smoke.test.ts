@@ -23,6 +23,11 @@ test("compiled binary prints version and help", () => {
   expect(Bun.spawnSync([bin, "--help"]).stdout.toString()).toContain("Usage:");
 });
 
+test("compiled binary reads the page map from the web bundle's route table", () => {
+  const pages = JSON.parse(Bun.spawnSync([bin, "open", "--list", "--json"]).stdout.toString()).pages as { page: string; sidebar: string; tabs?: string[] }[];
+  expect(pages.find((p) => p.page === "claude")).toMatchObject({ sidebar: "System > Claude", tabs: expect.arrayContaining(["memory"]) });
+});
+
 // The install lifecycle runs the compiled binary against a throwaway HOME and a stub `claude` (never the real one, never real dotfiles).
 describe.skipIf(process.platform === "win32")("compiled install, doctor, uninstall", () => {
   test("round-trips settings.json byte for byte", async () => {

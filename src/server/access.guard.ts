@@ -75,6 +75,11 @@ const INFO = new WeakMap<Request, RequestInfo>();
 /** Handlers called without the gate (unit tests on a loopback bind) see a loopback request. */
 export const requestInfo = (req: Request): RequestInfo => INFO.get(req) ?? { ip: "unknown", loopback: true };
 
+const ACTORS = new WeakMap<Request, string>();
+/** Names who sends a request built in this process (`claude-manager app`, MCP); never set for one that came over HTTP. */
+export const markActor = (req: Request, by: string): void => { ACTORS.set(req, by); INFO.set(req, { ip: "local", loopback: false }); };
+export const actorOf = (req: Request): string | undefined => ACTORS.get(req);
+
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
 /**

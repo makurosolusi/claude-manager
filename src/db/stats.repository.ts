@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 
-export const GROUP_BY = ["model", "role", "project", "day"] as const;
+export const GROUP_BY = ["model", "role", "project", "day", "session"] as const;
 export type GroupBy = (typeof GROUP_BY)[number];
 
 export interface StatsFilter {
@@ -12,6 +12,12 @@ export interface StatsFilter {
   project?: string;
   /** Exact project cwd values (dashboard); ANDed with `project`. */
   projects?: string[];
+  /** Exact session id. */
+  session?: string;
+  /** Exact served model. */
+  model?: string;
+  /** Exact role, as `KEY.role` names it. */
+  role?: string;
 }
 
 export interface UsageRow {
@@ -46,11 +52,14 @@ export const KEY: Record<GroupBy, string> = {
   role: "CASE WHEN r.agent_id IS NOT NULL THEN COALESCE(a.agent_type, 'subagent') ELSE COALESCE(s.main_agent, 'main') END",
   project: "COALESCE(s.project_cwd, '(unknown)')",
   day: "substr(r.ts, 1, 10)",
+  session: "r.session_id",
 };
 
 /** Request filter for StatsFilter; expects `r` = requests, `s` = sessions. Bind with `filterParams`. */
 export const WHERE = `r.ts >= $since AND ($until IS NULL OR r.ts < $until) AND ($project IS NULL OR instr(s.project_cwd, $project) > 0)
-  AND ($projects IS NULL OR s.project_cwd IN (SELECT value FROM json_each($projects)))`;
+  AND ($projects IS NULL OR s.project_cwd IN (SELECT value FROM json_each($projects)))
+  AND ($session IS NULL OR r.session_id = $session) AND ($model IS NULL OR r.model = $model)
+  AND ($role IS NULL OR ${KEY.role.replace("a.agent_type", "(SELECT x.agent_type FROM agents x WHERE x.id = r.agent_id)")} = $role)`;
 
 /** Binds a string list for `json_each($x)`; null = no filter. */
 export const listParam = (v?: readonly string[]): string | null => (v?.length ? JSON.stringify(v) : null);
@@ -77,6 +86,7 @@ export const filterParams = (f: StatsFilter): Params => ({
   until: f.until ?? null,
   project: f.project ?? null,
   projects: listParam(f.projects),
+  session: f.session ?? null, model: f.model ?? null, role: f.role ?? null,
 });
 
 export const FROM = "FROM requests r LEFT JOIN agents a ON a.id = r.agent_id LEFT JOIN sessions s ON s.id = r.session_id";

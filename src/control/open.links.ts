@@ -1,0 +1,99 @@
+import type { Database } from "bun:sqlite";
+import { resolve } from "node:path";
+import { CliError } from "../cli.error.ts";
+import { loadState } from "../host/host.state.ts";
+import { projectKeyOf } from "../host/pins.ts";
+import { localApi } from "./control.call.ts";
+import { sessionId } from "./usage.report.ts";
+
+// Deep links into the dashboard. Pages, labels and tabs come from the web bundle's own route table (NAV_GROUPS, CLAUDE_TABS,
+// SESSION_TABS), loaded on demand: it pulls in the icons, which no other command needs.
+
+export interface LinkRow { page: string; path: string; what: string; sidebar: string; command: string; needs?: string; tabs?: readonly string[]; params?: readonly string[] }
+interface Extra { what: string; command: string; page?: string; needs?: string; tabs?: readonly string[]; params?: readonly string[] }
+
+const EXIT_USAGE = 2;
+/** What a page shows and the command that does the same; a page of the route table missing here fails open.links.test.ts. */
+export const PAGE_INFO: Readonly<Record<string, Extra>> = {
+  "/": { page: "overview", what: "Totals, cost and activity", command: "usage" },
+  "/projects": { what: "Usage per project, hide and show", command: "app read projects.list" },
+  "/sessions": { what: "Sessions with filters and archive", command: "app read sessions.list" },
+  "/sessions/:id": { page: "session", what: "One session: requests, agents, prompts", command: "app read sessions.show", needs: "session id" },
+  "/roles": { what: "Usage per role and model, tiers", command: "app read roles.usage" },
+  "/managers": { what: "Host managers: start, stop, rename, message", command: "managers list" },
+  "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },
+  "/managers/budget": { page: "budget", what: "Spend against the limits, routing", command: "budget" },
+  "/managers/brain/:key": { page: "brain", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
+  "/managers/:id": { page: "manager", what: "One manager's chat, workers and health", command: "managers show", needs: "manager id or name" },
+  "/live": { what: "Sessions active right now", command: "app read sessions.live" },
+  "/agents": { what: "Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
+  "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
+  "/policy": { what: "Permission matrix, sleep mode, requests", command: "policy show", params: ["setup=1", "sleep=report"] },
+  "/policy/audit": { page: "audit", what: "Hook decisions and managers' changes", command: "app read audit.list" },
+  "/claude": { what: "Claude Code settings, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
+  "/machine": { what: "Processes, disk use, cleanup, trash", command: "machine system" },
+};
+
+/** Every page with what is there, where it is in the sidebar and the command that does the same. */
+export async function linkMap(): Promise<LinkRow[]> {
+  const [{ activeNav, NAV_GROUPS }, { CLAUDE_TABS }, { SESSION_TABS }] = await Promise.all([
+    import("../web/lib/shell.routes.ts"), import("../web/lib/claude.params.ts"), import("../web/lib/session.tabs.ts"),
+  ]);
+  const side = (path: string) => {
+    const nav = activeNav(path.replace(/:\w+/g, "x"));
+    const group = NAV_GROUPS.find((g) => g.items.some((i) => i.path === nav));
+    const item = group?.items.find((i) => i.path === nav);
+    return item ? `${group!.label} > ${item.label}` : "";
+  };
+  const tabs: Record<string, readonly string[]> = { "/claude": CLAUDE_TABS.map((t) => t.id), "/sessions/:id": SESSION_TABS };
+  const paths = [...new Set([...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.path)), ...Object.keys(PAGE_INFO)])];
+  return paths.map((path) => {
+    const info: Extra = PAGE_INFO[path] ?? { what: "", command: "" };
+    return {
+      page: info.page ?? path.slice(1), path, what: info.what, sidebar: side(path), command: `claude-manager ${info.command}`.trim(),
+      ...(info.needs ? { needs: info.needs } : {}), ...(info.tabs ?? tabs[path] ? { tabs: info.tabs ?? tabs[path] } : {}), ...(info.params ? { params: info.params } : {}),
+    };
+  });
+}
+
+export interface LinkQuery { page?: string; id?: string; tab?: string; project?: string; param?: string }
+const SYNTAX = "Run: claude-manager open --list";
+const bad = (problem: string) => new CliError(`open: ${problem}. ${SYNTAX}`, EXIT_USAGE);
+const unknown = (what: string, hint: string) => new CliError(`open: ${what}; see: claude-manager ${hint}`, 1, "not_found");
+
+function managerId(given: string): string {
+  const { managers } = loadState();
+  const hit = managers.find((m) => m.id === given) ?? managers.find((m) => m.name?.toLowerCase() === given.toLowerCase());
+  const starts = hit ? [hit] : managers.filter((m) => m.id.startsWith(given));
+  if (starts.length !== 1) throw unknown(`${starts.length ? "more than one manager" : "no manager"} "${given}"`, "managers list");
+  return starts[0]!.id;
+}
+
+async function segment(db: Database, page: string, id: string): Promise<string> {
+  if (page === "session") return sessionId(db, id);
+  if (page === "manager") return managerId(id);
+  if (page === "brain") return projectKeyOf(resolve(id));
+  const r = await localApi(db, "cli")("GET", `/api/agents/${encodeURIComponent(id)}`);
+  if (r.status !== 200) throw unknown(`no agent "${id}"`, "agents list");
+  return id;
+}
+
+/** The hash link of a page, its record, tab and filters, each checked to exist. */
+export async function linkFor(db: Database, q: LinkQuery): Promise<string> {
+  const rows = await linkMap();
+  const singular: Record<string, string> = { sessions: "session", managers: "manager", agents: "agent" };
+  const name = (q.page ?? "overview").replace(/^#?\//, "") || "overview";
+  // `open agents coder` reads as `open agent coder`.
+  const row = rows.find((r) => r.page === (q.id !== undefined ? (singular[name] ?? name) : name)) ?? rows.find((r) => r.path.slice(1) === name);
+  if (!row) throw bad(`no page "${q.page}"`);
+  if (row.needs && q.id === undefined) throw bad(`${row.page} needs a ${row.needs}`);
+  if (!row.needs && q.id !== undefined) throw bad(`${row.page} takes no "${q.id}"`);
+  if (q.tab !== undefined && !row.tabs?.includes(q.tab)) throw bad(`${row.page} has ${row.tabs ? `the tabs ${row.tabs.join(", ")}` : "no tabs"}`);
+  if (q.param !== undefined && !row.params?.includes(q.param)) throw bad(`${row.page} has ${row.params ? `--show ${row.params.join(" or ")}` : "no --show"}`);
+  const { hashHref } = await import("../web/lib/hash.route.ts");
+  const seg = row.needs ? encodeURIComponent(await segment(db, row.page, q.id!)) : "";
+  const [k, v] = q.param?.split("=") ?? [];
+  return hashHref(row.path.replace(/:\w+$/, seg), {
+    ...(q.tab !== undefined && q.tab !== row.tabs![0] ? { tab: q.tab } : {}), ...(q.project ? { project: resolve(q.project) } : {}), ...(k ? { [k]: v } : {}),
+  });
+}

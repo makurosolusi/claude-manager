@@ -1,0 +1,101 @@
+import { CliError } from "../cli.error.ts";
+import { FAMILIES, SESSION_GROUPS, SESSION_SORTS, SESSION_STATUSES } from "../server/dashboard.types.ts";
+import type { EtagSource, Field, Op, Values } from "./control.types.ts";
+
+// Operations on agents, tiers, budget, projects, sessions, usage, devices, service and privacy.
+
+const text = (name: string, o: Partial<Field> = {}): Field => ({ name, type: "text", ...o });
+const PAGE: Field[] = [{ name: "page", type: "int" }, { name: "pageSize", type: "int" }];
+const RANGE: Field[] = [text("since", { hint: "7d|24h|date" }), { name: "project", type: "list", hint: "dir" }];
+const bodyEtag = (path: string): EtagSource => ({ path: () => path, pick: (b) => b.etag as string | undefined });
+const AGENTS_ETAG = bodyEtag("/api/agents");
+export const agentPath = (v: Values) => `/api/agents/${encodeURIComponent(String(v.name))}`;
+
+const AGENT_FIELDS: Field[] = [
+  text("description"), text("tier", { values: ["think", "work", "basic"] }), text("pin", { hint: "model" }),
+  { name: "tools", type: "list", nullable: true, hint: "A,B|none" }, { name: "prompt", type: "file" },
+];
+/** The flat flags as an AgentInput / AgentPatch; `tier`, `pin` and `default` are one model choice. */
+function agentBody(v: Values): Values {
+  const { tier, pin, default: dflt, reset, ...rest } = v;
+  const picked = [tier, pin, dflt === true ? true : undefined].filter((x) => x !== undefined);
+  if (picked.length > 1) throw new CliError("give one of --tier, --pin and --default");
+  const model = tier !== undefined ? { tier } : pin !== undefined ? { pin } : dflt === true ? { default: true } : undefined;
+  const all = Array.isArray(reset) && reset.length === 1 && reset[0] === "all";
+  return { ...rest, ...(model ? { model } : {}), ...(reset === undefined ? {} : { reset: all ? true : reset }) };
+}
+
+const AGENTS: Op[] = [
+  { id: "agents.list", method: "GET", path: "/api/agents", summary: "Every agent: model, tools, usage, where it is installed" },
+  { id: "agents.show", method: "GET", path: "/api/agents/:name", summary: "One agent with its prompt and defaults" },
+  { id: "agents.create", method: "POST", path: "/api/agents", summary: "Create an agent (tools none = all except Agent)", etag: AGENTS_ETAG,
+    fields: [text("name", { required: true }), ...AGENT_FIELDS.map((f) => (f.name === "description" ? { ...f, required: true } : f))],
+    body: (v) => { const b = agentBody(v); return { tools: null, ...b, model: b.model ?? { tier: "work" } }; } },
+  { id: "agents.edit", method: "PATCH", path: "/api/agents/:name", summary: "Change an agent; --reset all|field,... goes back to the default first", etag: AGENTS_ETAG,
+    before: agentPath, body: agentBody,
+    fields: [...AGENT_FIELDS, { name: "default", type: "bool" }, { name: "disallowed_tools", type: "list", nullable: true, hint: "A,B|none" }, text("color", { hint: "color" }), { name: "reset", type: "list", hint: "all|field,..." }] },
+  { id: "agents.enable", method: "PATCH", path: "/api/agents/:name", summary: "Turn a disabled preset on", etag: AGENTS_ETAG, body: () => ({ enabled: true }) },
+  { id: "agents.disable", method: "PATCH", path: "/api/agents/:name", summary: "Turn a preset off (its file is removed, the role is kept)", etag: AGENTS_ETAG, before: agentPath, body: () => ({ enabled: false }) },
+  { id: "agents.delete", method: "DELETE", path: "/api/agents/:name", summary: "Delete a custom agent, or disable a preset", etag: AGENTS_ETAG, destructive: true, before: agentPath },
+  { id: "roles.usage", method: "GET", path: "/api/roles", summary: "Usage per role and model", fields: [...RANGE, ...PAGE] },
+  { id: "tiers.list", method: "GET", path: "/api/tiers", summary: "Tiers with model, price and 30-day usage" },
+  { id: "tiers.set", method: "PUT", path: "/api/tiers/:tier", summary: "Change the model behind a tier (think, work, basic)", etag: bodyEtag("/api/tiers"),
+    before: () => "/api/tiers", fields: [text("model", { required: true, hint: "model-id" })] },
+];
+
+const MONEY: Op[] = [
+  { id: "budget.show", method: "GET", path: "/api/budget", summary: "Budget state, limits, routing and plan guard" },
+  { id: "budget.set", method: "PUT", path: "/api/smart", summary: "Change routing, plan guard or the budget limits", etag: bodyEtag("/api/budget"), before: () => "/api/budget",
+    fields: [text("routing", { values: ["auto", "saver", "off"] }), { name: "planGuard", type: "bool" }, { name: "enabled", type: "bool" },
+      { name: "dailyUsd", type: "number", hint: "usd" }, { name: "weeklyUsd", type: "number", nullable: true, hint: "usd|none" }],
+    body: ({ routing, planGuard, ...budget }) => ({ ...(routing === undefined ? {} : { routing }), ...(planGuard === undefined ? {} : { planGuard }), ...(Object.keys(budget).length ? { budget } : {}) }) },
+  { id: "budget.add", method: "POST", path: "/api/budget/override", summary: "Raise today's limit by $5 (until midnight)", destructive: true, before: () => "/api/budget", body: () => ({ confirm: true }) },
+  { id: "usage.overview", method: "GET", path: "/api/overview", summary: "The Overview page: totals, previous window, by day, model and role", fields: RANGE },
+  { id: "usage.meta", method: "GET", path: "/api/meta", summary: "Tiers and roles of this install" },
+];
+
+const HIDDEN_ETAG = bodyEtag("/api/projects/hidden");
+const PROJECTS: Op[] = [
+  { id: "projects.list", method: "GET", path: "/api/projects", summary: "Usage per project", fields: [...RANGE, text("hidden", { values: ["exclude", "only", "include"] }), ...PAGE] },
+  { id: "projects.hidden", method: "GET", path: "/api/projects/hidden", summary: "Projects hidden from the list" },
+  { id: "projects.hide", method: "PUT", path: "/api/projects/hidden", summary: "Hide or show projects", etag: HIDDEN_ETAG,
+    fields: [{ name: "add", type: "list", hint: "dir,..." }, { name: "remove", type: "list", hint: "dir,..." }] },
+];
+
+const session = (v: Values) => `/api/sessions/${encodeURIComponent(String(v.id))}`;
+const FILTERS: Field[] = [...RANGE, text("q", { hint: "text" }), { name: "family", type: "list", values: FAMILIES }, { name: "role", type: "list", hint: "role" },
+  { name: "status", type: "list", values: SESSION_STATUSES }, text("archived", { values: ["exclude", "only", "include"] })];
+const SESSIONS: Op[] = [
+  { id: "sessions.list", method: "GET", path: "/api/sessions", summary: "Sessions with usage", fields: [...FILTERS, text("sort", { values: SESSION_SORTS }), text("dir", { values: ["asc", "desc"], hint: "asc|desc" }), ...PAGE] },
+  { id: "sessions.groups", method: "GET", path: "/api/sessions/groups", summary: "Sessions grouped", fields: [text("by", { required: true, values: SESSION_GROUPS }), ...FILTERS] },
+  { id: "sessions.show", method: "GET", path: "/api/sessions/:id", summary: "One session: agents, models, tools, context" },
+  { id: "sessions.requests", method: "GET", path: "/api/sessions/:id/requests", summary: "A session's requests", fields: PAGE },
+  { id: "sessions.request-groups", method: "GET", path: "/api/sessions/:id/requests/groups", summary: "A session's requests grouped", fields: [text("by", { required: true, values: ["agent", "family", "stop"] })] },
+  { id: "sessions.timeline", method: "GET", path: "/api/sessions/:id/timeline", summary: "A session's prompts in order", fields: PAGE },
+  { id: "sessions.live", method: "GET", path: "/api/live", summary: "Sessions active in the last minutes" },
+  { id: "sessions.settings", method: "GET", path: "/api/sessions/settings", summary: "Whether empty sessions count as archived" },
+  { id: "sessions.set", method: "PATCH", path: "/api/sessions/settings", summary: "Count empty sessions as archived or not", etag: bodyEtag("/api/sessions/settings"), fields: [{ name: "archiveEmptySessions", type: "bool", required: true }] },
+  { id: "sessions.archive", method: "PUT", path: "/api/sessions/archive", summary: "Hide sessions (reversible), or bring them back", fields: [{ name: "archive", type: "list", hint: "id,..." }, { name: "unarchive", type: "list", hint: "id,..." }] },
+  { id: "sessions.forget", method: "POST", path: "/api/sessions/forget", summary: "Delete archived sessions from the database for good (transcripts stay)", destructive: true,
+    fields: [{ name: "ids", type: "list", required: true, hint: "id,..." }], before: (v) => session({ id: (v.ids as string[])[0] }), body: (v) => ({ ...v, confirm: true }) },
+];
+
+const SYSTEM: Op[] = [
+  { id: "devices.list", method: "GET", path: "/api/devices", summary: "Paired phones" },
+  { id: "devices.revoke", method: "DELETE", path: "/api/devices/:id", summary: "Unpair one phone", destructive: true, before: () => "/api/devices" },
+  { id: "service.show", method: "GET", path: "/api/service", summary: "Whether the dashboard runs as a service" },
+  { id: "service.install", method: "POST", path: "/api/service/install", summary: "Run the dashboard at login", destructive: true, before: () => "/api/service", body: () => ({}) },
+  { id: "service.uninstall", method: "POST", path: "/api/service/uninstall", summary: "Remove the service", destructive: true, before: () => "/api/service", body: () => ({}) },
+  { id: "service.restart", method: "POST", path: "/api/service/restart", summary: "Restart the service", destructive: true, before: () => "/api/service", body: () => ({}) },
+  { id: "privacy.show", method: "GET", path: "/api/privacy", summary: "Privacy mode of the running dashboard", live: true },
+  { id: "privacy.set", method: "PUT", path: "/api/privacy", summary: "Turn privacy mode of the running dashboard on or off", live: true, fields: [{ name: "on", type: "bool", required: true }] },
+  { id: "decisions.list", method: "GET", path: "/api/decisions", summary: "Managers' decisions, newest first", fields: [text("project", { hint: "dir" }), text("manager", { hint: "id" }), text("decision", { hint: "d" }), { name: "limit", type: "int" }, text("before", { hint: "cursor" })] },
+  { id: "decisions.projects", method: "GET", path: "/api/decisions/projects", summary: "Projects with recorded decisions" },
+  { id: "audit.list", method: "GET", path: "/api/policy/audit", summary: "Hook decisions and managers' changes", fields: [text("since", { hint: "7d|24h|date" }), { name: "role", type: "list", hint: "role" }, { name: "decision", type: "list", hint: "d" }, text("q", { hint: "text" }), { name: "page", type: "int" }, { name: "size", type: "int" }] },
+  { id: "policy.show", method: "GET", path: "/api/policy", summary: "Protection status and the permission matrix (change it: claude-manager policy)" },
+  { id: "policy.requests", method: "GET", path: "/api/policy/requests", summary: "Permission requests waiting for the owner" },
+  { id: "policy.authority", method: "GET", path: "/api/authority", summary: "What a manager may grant, and the active grants" },
+  { id: "sleep.report", method: "GET", path: "/api/policy/sleep/report", summary: "Stored reports of the current or last sleep", fields: [text("since", { hint: "date" }), text("session", { hint: "session" })] },
+];
+
+export const CORE_OPS: readonly Op[] = [...AGENTS, ...MONEY, ...PROJECTS, ...SESSIONS, ...SYSTEM];

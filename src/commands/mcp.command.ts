@@ -5,7 +5,7 @@ import { buildTools } from "../mcp/mcp.tools.ts";
 
 /**
  * `claude-manager mcp serve [--manager <id>]`: the MCP server on stdio (NDJSON JSON-RPC), started by a manager's claude
- * process. Offers request_policy_change; the manager id defaults to $CLAUDE_MANAGER_HOST_SESSION. Light imports only.
+ * process. Offers request_policy_change, grants, brain notes and the whole app (app_read, app_change, usage, open_link); the manager id defaults to $CLAUDE_MANAGER_HOST_SESSION. Light imports only.
  */
 export async function runMcp(args: string[]): Promise<number> {
   if (args[0] !== "serve") throw new CliError(`unknown mcp subcommand "${args[0] ?? ""}". Usage: claude-manager mcp serve [--manager <id>]`);

@@ -1,6 +1,6 @@
 # CLI reference
 
-`claude-manager --help` groups the commands as Setup, Permissions, Managers, Analytics and Maintenance. `claude-manager <command> --help` (or `help <command>`) shows the options of one command. Permissions are in [policy.md](policy.md) and managers in [managers.md](managers.md).
+`claude-manager --help` groups the commands as Setup, Permissions, Managers, Analytics, Maintenance and Control the app ([control.md](control.md)). `claude-manager <command> --help` (or `help <command>`) shows the options of one command. Permissions are in [policy.md](policy.md) and managers in [managers.md](managers.md).
 
 ## Role setup
 
@@ -42,7 +42,7 @@ claude-manager dashboard --read-only                      # disable all writes (
 claude-manager dashboard --privacy                        # hide machine details for screenshots (see docs/dashboard.md)
 ```
 
-- `stats --by` takes `model`, `role`, `project` or `day` (default `model`).
+- `stats --by` takes `model`, `role`, `project`, `day` or `session` (default `model`).
 - `--since` takes `7d`, `24h` or a date (default `30d`). `--limit` caps rows (default 20).
 - `--project` matches projects whose path contains the text.
 - `stats` syncs first, so a separate `sync` is optional.

@@ -41,6 +41,7 @@ const TABLE: Record<string, { read: string[]; owner: string[] }> = {
   doctor: { read: ["", "--help"], owner: [] },
   update: { read: ["--help"], owner: ["", "--check"] },
   attach: { read: ["--help", "-h"], owner: ["", MID, `${MID} --read-only`] },
+  ...Object.fromEntries(["app", "agents", "managers", "claude", "machine", "privacy", "config", "usage", "open"].map((n) => [n, { read: [], owner: ["", "list", "change x"] }])),
 };
 
 describe("claude-manager read-only allowlist", () => {
