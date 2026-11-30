@@ -96,7 +96,18 @@ describe("M2, M4: a folder outside HOME has one name, made from its path", () =>
     const q = encodeURIComponent(privatePath("/srv/a"));
     expect(((await (await get(`/api/decisions?project=${q}`)).json()) as { items: unknown[] }).items).toHaveLength(1);
   });
-  for (const path of ["/api/sessions?project=", "/api/projects?project=", "/api/decisions?project=", "/api/claude/settings?project=", "/api/statusline?project="]) {
+  for (const path of ["/api/sessions?project=", "/api/projects?project=", "/api/decisions?project="]) {
+    test(`a list filtered by an unknown name is empty: ${path}`, async () => {
+      const row = (id: string, cwd: string) => db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES (?, ?, ?)", [id, cwd, new Date().toISOString()]);
+      row("l1", "/srv/l1");
+      appendDecision({ project: "/srv/l1", managerId: "m1", worker: "coder", decision: "declined", reason: "not in the brief at all", riskCheck: { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" } });
+      for (const id of ["[path 2]", "[path 00000000]"]) {
+        const res = (await handleRequest(new Request(BASE + path + encodeURIComponent(id)), db, PORT))!;
+        expect([res.status, ((await res.json()) as { items: unknown[] }).items]).toEqual([200, []]);
+      }
+    });
+  }
+  for (const path of ["/api/claude/settings?project=", "/api/statusline?project="]) {
     test(`an unknown name is a 400 or 404, never another folder: ${path}`, async () => {
       const res = (await handleRequest(new Request(BASE + path + encodeURIComponent("[path 2]")), db, PORT))!;
       expect([400, 404]).toContain(res.status);
