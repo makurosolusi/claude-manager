@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Undo and open permission dialogs no longer overwrite a newer change.
 - Privacy mode withholds outside-access globs and file paths on the Agents and Policy pages.
 - A preset no longer inherits permissions from a removed custom role of the same name.
-- Phone buttons and toggles are at least 44 px.
+- On phones, text buttons and switches are at least 44 px tall (table headers, checkboxes and links in tables are not yet).
 
 ## [2.3.1] - 2026-11-30
 
