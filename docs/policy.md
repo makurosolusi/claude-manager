@@ -8,18 +8,18 @@ If you want to be asked first, turn it on:
 
 ```bash
 claude-manager protect            # show the mode
-claude-manager protect ask        # the three ask you first
+claude-manager protect ask        # push, folder delete, secret files and changes to this protection ask you first
 claude-manager protect manager    # a worker is sent to its manager, your own session asks you
 claude-manager protect off        # the default
 ```
 
-| Mode | The three | Everything else |
+| Mode | Push, delete, secrets | Everything else |
 |---|---|---|
 | `off` | recorded | untouched |
 | `ask` | ask you: every agent, session, mode (bypass included) and project | untouched |
 | `manager` | a worker is denied with the one `claude-manager grant` command its manager runs to allow it; a main session asks you | untouched |
 
-With protection on, an agent changing the protection itself asks you too: `protect <mode>`, a `preset` change, `policy set`, `uninstall`, what managers may grant (`app change policy.delegation`), a worker's `grant`, the state files under `~/.claude-manager` that hold the mode, cells, grants and orders, and the dashboard's policy API. Every other claude-manager command is free. If plan mode or Claude Code's own prompts appear, that is your Claude Code mode, not claude-manager.
+With protection on (`ask` or `manager`), changing the protection itself is a fourth thing that asks you: `protect <mode>`, a `preset` change, `policy set`, `uninstall`, what managers may grant (`app change policy.delegation`), a worker's `grant`, the state files under `~/.claude-manager` that hold the mode, cells, grants and orders, and the dashboard's policy API. Every other claude-manager command is free. If plan mode or Claude Code's own prompts appear, that is your Claude Code mode, not claude-manager.
 
 It is a seat belt, not a sandbox: it reads what a command says in one pass and prefers missing an exotic spelling over a false alarm.
 
