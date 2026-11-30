@@ -26,6 +26,8 @@ claude-manager run "fix the failing tests"
 
 `run` starts a manager in the current project and opens a chat in your terminal. Ctrl-C interrupts a turn. Press it twice to detach. The manager keeps running. Or run `claude-manager dashboard`, open http://127.0.0.1:5757 and type your request on Home. The install script checks the binary against `SHA256SUMS`. See [docs/install.md](docs/install.md) for manual install, upgrade and options.
 
+The script picks the binary for your OS and arch, shows a progress bar, installs atomically, skips the download when you are already up to date, and ends with the next steps. Options: `CLAUDE_MANAGER_VERSION` or `--version X`, `CLAUDE_MANAGER_INSTALL_DIR` (default `~/.local/bin`, warns if not in `PATH`), `--quiet`, `--force`. See the [install script section](docs/install.md#install-script).
+
 ## What you can say
 
 | You say | What happens |
