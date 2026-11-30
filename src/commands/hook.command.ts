@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { HOST_SESSION_ENV, isHostOwnedElsewhereSafe } from "../host/host.owned.ts";
 import { contextNudge } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
+import { noteTaskStop } from "../policy/heartbeat.stop.ts";
 import { drainResult } from "../policy/policy.drain.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
@@ -45,6 +46,16 @@ function nudge(input: HookInput, result: PolicyResult | null): string {
   } catch (err) {
     process.stderr.write(`claude-manager hook: context nudge skipped (${failName(err)})\n`);
     return "";
+  }
+}
+
+/** Remembers a main session's TaskStop call for the Stop hook, which checks it succeeded (heartbeat.stop.ts); a failure is one stderr line. */
+function taskStop(input: HookInput): void {
+  if (input.tool_name !== "TaskStop") return;
+  try {
+    noteTaskStop(input, process.env);
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: TaskStop note skipped (${failName(err)})\n`);
   }
 }
 
@@ -99,6 +110,7 @@ export async function runPreToolUse(): Promise<number> {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     input = parsed as HookInput;
     beat(input);
+    taskStop(input);
     stage = "owned";
     let result = hostOwnedResult(input) ?? drainResult(input, process.env);
     if (!result) {

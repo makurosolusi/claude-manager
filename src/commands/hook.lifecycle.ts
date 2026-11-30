@@ -5,6 +5,7 @@ import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { isManagerAgent } from "../managers/manager.kind.ts";
+import { settleTaskStops } from "../policy/heartbeat.stop.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
 import { workerIdentity } from "../policy/policy.identity.ts";
 import type { HookInput } from "../policy/policy.types.ts";
@@ -15,7 +16,6 @@ import { conflictsNote, identityNote, loadSnapshot } from "./hook.snapshot.block
 
 interface LifecycleInput extends HookInput {
   source?: unknown;
-  transcript_path?: unknown;
 }
 
 export type LifecycleEvent = "session-start" | "subagent-start" | "pre-compact" | "stop" | "session-end";
@@ -117,12 +117,22 @@ function ownedOrEmpty(event: string): OwnedMap {
   }
 }
 
+/** Stop beats of the workers this session stopped, any main session; a failure is one stderr line and never costs the checkpoint. */
+function settle(input: LifecycleInput): void {
+  try {
+    settleTaskStops(input, process.env);
+  } catch (err) {
+    process.stderr.write(`claude-manager hook stop: worker stops skipped (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
+  }
+}
+
 /** `claude-manager hook <event> [--main <agent>]`. Always returns 0; on any error prints nothing and one stderr line. */
 export async function runLifecycleHook(event: LifecycleEvent, args: string[]): Promise<number> {
   let out = "";
   try {
     const parsed: unknown = JSON.parse(await readStdin());
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
+    if (event === "stop") settle(parsed as LifecycleInput);
     out = handleLifecycle(event, parsed as LifecycleInput, process.env, ownedOrEmpty(event), mainOf(args));
   } catch (err) {
     out = "";
