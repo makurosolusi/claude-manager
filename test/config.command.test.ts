@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { runConfig } from "../src/commands/config.command.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
-import { smartDefaults } from "../src/config/config.smart.ts";
+import { smartDefaults, smartSettings } from "../src/config/config.smart.ts";
 import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { CONFIG_ELSEWHERE, SETTINGS } from "../src/control/config.settings.ts";
 import { serveHost } from "../src/host/host.socket.ts";
@@ -66,6 +66,41 @@ test("tiers, routing, budget and archived sessions go through the page's operati
   expect([c.tiers.basic, c.smart.routing, c.smart.budget.weeklyUsd, c.archiveEmptySessions]).toEqual(["claude-haiku-5", "saver", 99.5, false]);
   await cli(["reset", "smart.budget.weeklyUsd"]);
   expect(raw().smart.budget).not.toHaveProperty("weeklyUsd");
+});
+
+test("a saved budget choice never changes meaning: clearing and resetting remove the key, never enable, never save the default", async () => {
+  const save = (smart: unknown) => { mkdirSync(dirname(configPath()), { recursive: true }); writeFileSync(configPath(), JSON.stringify({ smart })); };
+  const saved = () => raw().smart?.budget ?? {};
+  const now = async () => smartSettings(await loadConfig()).settings.budget;
+  // (a) saved off, weekly cleared: still off, by set none and by reset
+  for (const args of [["set", "smart.budget.weeklyUsd", "none"], ["reset", "smart.budget.weeklyUsd"]]) {
+    save({ budget: { enabled: false, weeklyUsd: 60 } });
+    await cli(args);
+    expect(saved()).toEqual({ enabled: false });
+  }
+  // (b) reset dailyUsd on a fresh install: nothing saved, nothing pauses; over a saved limit the key goes
+  save({});
+  expect((await cli(["reset", "smart.budget.dailyUsd"])).code).toBe(0);
+  expect([saved(), (await now()).enabled]).toEqual([{}, false]);
+  save({ budget: { dailyUsd: 10 } });
+  expect((await cli(["reset", "smart.budget.dailyUsd", "--json"])).json).toMatchObject({ from: 10, to: 20, changed: true });
+  expect([saved(), (await now()).enabled]).toEqual([{}, false]);
+  // (c) reset enabled: the key goes, it is not saved as false (that would switch per-manager limits off too)
+  for (const enabled of [true, false]) {
+    save({ budget: { enabled, perManager: {} } });
+    await cli(["reset", "smart.budget.enabled"]);
+    expect(saved()).toEqual({ perManager: {} });
+    expect((await now()).perManagerOff).toBeUndefined();
+  }
+  // (d) enabled set to false with no key saved: saved, although it reads as false already
+  save({});
+  expect((await cli(["set", "smart.budget.enabled", "false", "--json"])).json).toMatchObject({ changed: true, to: false });
+  expect([saved(), (await now()).perManagerOff]).toEqual([{ enabled: false }, true]);
+  expect((await cli(["set", "smart.budget.enabled", "false", "--json"])).json).toMatchObject({ changed: false });
+  // a reset of routing and the guard removes those keys too
+  save({ routing: "off", planGuard: false });
+  for (const k of ["smart.routing", "smart.planGuard"]) expect((await cli(["reset", k])).code).toBe(0);
+  expect(raw().smart).toEqual({});
 });
 
 test("a budget change reaches a running host at once", async () => {

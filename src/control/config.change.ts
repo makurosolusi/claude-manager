@@ -71,22 +71,31 @@ async function pushBudget(db: Database, now = new Date()): Promise<boolean> {
 
 export interface ConfigChange { ok: true; key: string; from: unknown; to: unknown; applies: Setting["applies"]; changed: boolean; dryRun?: true; hostNotified?: boolean }
 
+/** The saved value behind a dotted key; undefined when it isn't in config.json. */
+const rawOf = (c: Config, key: string): unknown => key.split(".").reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), c);
+
 /** Sets (or, without `raw`, resets) one setting with the page's side effects. */
 export async function changeSetting(key: string | undefined, raw: { value: unknown } | null, o: { db: Database; caller: Caller; dryRun: boolean }): Promise<ConfigChange> {
   const s = settingOf(key);
   const to = raw ? parseSetting(s, raw.value) : s.default;
-  const from = s.get(await loadConfig());
-  const out: ConfigChange = { ok: true, key: s.key, from, to, applies: s.applies, changed: JSON.stringify(from) !== JSON.stringify(to) };
+  const config = await loadConfig();
+  const from = s.get(config);
+  const smart = s.key.startsWith("smart.");
+  // smart.* compares what is saved, not what it reads as: no key and a saved default mean different things there (a limit
+  // pauses, a saved `enabled: false` also stops the per-manager limits). A reset removes the key.
+  const changed = smart ? (rawOf(config, s.key) ?? null) !== (raw ? to : null) : JSON.stringify(from) !== JSON.stringify(to);
+  const out: ConfigChange = { ok: true, key: s.key, from, to, applies: s.applies, changed };
   if (o.dryRun) {
     if (!s.op) withKey(s.key, to, !raw)(await loadConfig());
     return { ...out, dryRun: true };
   }
   if (s.op) {
     if (out.changed || !raw) {
-      const { id, values } = s.op(to);
+      const { id, values } = s.op(smart && !raw ? null : to);
       await runOp(findOp(id)!, values, { db: o.db, caller: o.caller });
     }
-    return s.key.startsWith("smart.") ? { ...out, hostNotified: await pushBudget(o.db) } : out;
+    // `to` is what it reads as now: without its key, `enabled` follows the saved limits.
+    return smart ? { ...out, to: s.get(await loadConfig()), hostNotified: await pushBudget(o.db) } : out;
   }
   let done = false;
   try {

@@ -48,8 +48,8 @@ const AGENTS: Op[] = [
 const MONEY: Op[] = [
   { id: "budget.show", method: "GET", path: "/api/budget", summary: "Budget state, limits, routing and plan guard" },
   { id: "budget.set", method: "PUT", path: "/api/smart", summary: "Change routing, plan guard or the budget limits", etag: bodyEtag("/api/budget"), before: () => "/api/budget",
-    fields: [text("routing", { values: ["auto", "saver", "off"] }), { name: "planGuard", type: "bool" }, { name: "enabled", type: "bool" },
-      { name: "dailyUsd", type: "number", hint: "usd" }, { name: "weeklyUsd", type: "number", nullable: true, hint: "usd|none" }],
+    fields: [text("routing", { values: ["auto", "saver", "off"], nullable: true }), { name: "planGuard", type: "bool", nullable: true, hint: "true|false|none" }, { name: "enabled", type: "bool", nullable: true, hint: "true|false|none" },
+      { name: "dailyUsd", type: "number", nullable: true, hint: "usd|none" },{ name: "weeklyUsd", type: "number", nullable: true, hint: "usd|none" }],
     body: ({ routing, planGuard, ...budget }) => ({ ...(routing === undefined ? {} : { routing }), ...(planGuard === undefined ? {} : { planGuard }), ...(Object.keys(budget).length ? { budget } : {}) }) },
   { id: "budget.add", method: "POST", path: "/api/budget/override", summary: "Raise today's limit by $5 (until midnight)", destructive: true, before: () => "/api/budget", body: () => ({ confirm: true }) },
   { id: "usage.overview", method: "GET", path: "/api/overview", summary: "The Overview page: totals, previous window, by day, model and role", fields: RANGE },

@@ -117,6 +117,20 @@ describe("PUT /api/smart", () => {
     expect((await savedSmart()).budget.weeklyUsd).toBeUndefined();
   });
 
+  test("null removes the saved key and never enables; a saved off stays off", async () => {
+    await seedConfig({ budget: { weeklyUsd: null } }); // a null already on disk is no limit either
+    expect((await (await getBudget(fakeHost().mod)).json()).settings.enabled).toBe(false);
+    for (const body of [{ weeklyUsd: null },{ dailyUsd: null }, { dailyUsd: null, weeklyUsd: null }]) {
+      for (const enabled of [{ enabled: false }, { enabled: true }, {}]) {
+        await seedConfig({ budget: { ...enabled, dailyUsd: 10, weeklyUsd: 60 } });
+        expect((await put(fakeHost().mod, { budget: body })).status).toBe(200);
+        const want: Record<string, unknown> = { ...enabled, dailyUsd: 10, weeklyUsd: 60 };
+        for (const k of Object.keys(body)) delete want[k];
+        expect((await savedSmart()).budget).toEqual(want as never);
+      }
+    }
+  });
+
   test("400 for unknown keys at every level, wrong types and a non-object body; nothing is written", async () => {
     await seedConfig({});
     const before = await etag();
