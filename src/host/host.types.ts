@@ -49,6 +49,8 @@ export interface ManagerRecord {
   forkedFrom?: string;
   /** What `recover { note: true }` tells the manager: the crash or host-restart note of its last unplanned exit. */
   note?: string;
+  /** `note` as it was when it held only the owner's own held turns; anything appended since makes the two differ. */
+  ownerNote?: string;
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
   model?: string;
   /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */

@@ -1,4 +1,5 @@
-import { readBeats, stallText, workerHealth } from "../policy/heartbeat.ts";
+import { readBeats, workerHealth } from "../policy/heartbeat.ts";
+import { stallText } from "./workers.text.ts";
 
 // The host's stall tick: a manager whose worker went silent gets one note per silence, not one per tick.
 

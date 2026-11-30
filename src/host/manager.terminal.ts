@@ -128,7 +128,10 @@ export abstract class TerminalChildren extends TerminalLedger {
   /** The pasted note reached the PTY: clear it from the record, unless a newer note was appended since. */
   protected noteFlushed(rec: ManagerRecord, t: TermLive): void {
     if (t.queuedNote === null) return;
-    if (rec.note === t.queuedNote) delete rec.note;
+    if (rec.note === t.queuedNote) {
+      delete rec.note;
+      delete rec.ownerNote;
+    }
     t.queuedNote = null;
     this.persist();
   }

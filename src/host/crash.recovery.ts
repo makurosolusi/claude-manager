@@ -9,6 +9,7 @@ import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { readOwned, type OwnedMap } from "./host.owned.ts";
 import { transcriptCwd } from "./manager.continue.ts";
 import { DEFAULT_AGENT, newRecord } from "./manager.spawn.ts";
+import { safeTool } from "./workers.text.ts";
 
 // Crash recovery: classifying a child's exit and the note it gets (§7.3), and cleaning up after a host crash at boot.
 
@@ -18,7 +19,6 @@ const MS_PER_MIN = 60_000;
 /** Crash note caps: tool names listed and total characters. */
 export const NOTE_MAX_TOOLS = 5;
 export const NOTE_MAX_CHARS = 600;
-const TOOL_NAME_MAX = 40;
 
 export interface ClassifyContext {
   turnRunning: boolean;
@@ -93,8 +93,6 @@ export function crashHistory(
   return { restarts: [...previous, new Date(now).toISOString()], loop: cfg.crashMaxResumes > 0 && delayMs === null, delayMs };
 }
 
-const safeName =(n: string) => n.replace(/[^\w.:-]/g, "").slice(0, TOOL_NAME_MAX) || "tool";
-
 /** Note for a manager that was working when the previous host run ended. */
 export const HOST_RESTART_NOTE = "[claude-manager] The host restarted while you were working; check the last step before redoing anything.";
 
@@ -104,8 +102,8 @@ export function crashNote(ring: Ring, open: ToolUse[], at: Date = new Date()): s
   for (const e of ring.snapshot()) if (e.type === "message" && e.toolUses.length) last = e.toolUses.at(-1);
   const lastLine = !last
     ? "none recorded"
-    : `${safeName(last.name)} (${open.some((c) => c.id === last!.id) ? "no result recorded; it may have run partly" : "it had finished"})`;
-  const names = open.slice(0, NOTE_MAX_TOOLS).map((c) => safeName(c.name));
+    : `${safeTool(last.name)} (${open.some((c) => c.id === last!.id) ? "no result recorded; it may have run partly" : "it had finished"})`;
+  const names = open.slice(0, NOTE_MAX_TOOLS).map((c) => safeTool(c.name));
   const more = open.length > names.length ? ` and ${open.length - names.length} more` : "";
   const openLine = names.length ? `${names.join(", ")}${more}` : "nothing";
   const note =

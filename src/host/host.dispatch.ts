@@ -13,6 +13,7 @@ import { workersHandlers } from "./workers.control.ts";
 import type { HostBudget } from "./host.budget.ts";
 import { modelHandlers } from "./host.model.verbs.ts";
 import type { HostGrants } from "./host.grants.ts";
+import { detectOrder } from "../policy/policy.orders.detect.ts";
 import { recordHostOrder } from "./host.orders.ts";
 import { hostLog } from "./host.state.ts";
 
@@ -129,11 +130,14 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...modelHandlers(reg),
     ...d.grants?.handlers(),
     list: () => ({ managers: reg.list() }),
-    start: (args) => {
+    start: async (args) => {
       const a = args as Record<string, unknown>;
       const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model") };
       gate(null, "start");
-      return reg.start(o);
+      const rec = await reg.start(o);
+      // A pinned manager may hold an order, and the hook skips a prompt that a note or the brain summary rides ahead of.
+      if (o.prompt && !detectOrder(o.prompt).length) recordHostOrder(rec.id, o.prompt, "loopback", d.log ?? hostLog);
+      return rec;
     },
     send: async (args) => {
       const [id, text, uuid] = [str(args, "managerId"), str(args, "text"), str(args, "uuid")];
@@ -142,7 +146,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       reg.status(id); // 404 before any order is written for an unknown id
       // Written before the turn is delivered, so the manager's first tool call already sees it.
       recordHostOrder(id, text, by, d.log ?? hostLog);
-      await reg.send(id, text, uuid);
+      await reg.send(id, text, uuid, "owner");
       return { accepted: true };
     },
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),

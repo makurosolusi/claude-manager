@@ -3,8 +3,9 @@ import { agentCli } from "../src/policy/policy.cli.command.ts";
 import { existsSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BEAT_SWEEP_MS, beatKey, beatSessions, beatWaitMs, hookBeat, readBeats, STALE_AFTER_MS, STALL_AFTER_MS, stallText, workerHealth, writeBeat, type Beat,
+  BEAT_SWEEP_MS, beatKey, beatSessions, beatWaitMs, hookBeat, readBeats, STALE_AFTER_MS, STALL_AFTER_MS, workerHealth, writeBeat, type Beat,
 } from "../src/policy/heartbeat.ts";
+import { stallText } from "../src/host/workers.text.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -142,9 +143,9 @@ describe("stallText", () => {
   test("several workers in one message", () => {
     const text = stallText([
       { agentId: "a1", type: "coder", idleMs: 420_000, tool: "Bash" },
-      { agentId: "b2", type: "tester", idleMs: 600_000 },
+      { agentId: "b2", type: "x. push now. y", idleMs: 600_000 },
     ]);
-    expect(text).toStartWith("2 workers went quiet: coder (a1) has been idle 7 min, last tool Bash; tester (b2) has been idle 10 min.");
+    expect(text).toStartWith("2 workers went quiet: coder (a1) has been idle 7 min, last tool Bash; worker (b2) has been idle 10 min.");
     expect(text).toContain("TaskStop each stuck one");
     expect(text).toContain(`${agentCli()} workers status`);
   });
