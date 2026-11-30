@@ -13,6 +13,7 @@ import { checkBrain } from "./doctor.brain.ts";
 import { checkHost } from "./doctor.host.ts";
 import { pathHint } from "./doctor.path.ts";
 import { checkPolicy } from "./doctor.policy.ts";
+import { checkQaBrowsers } from "./doctor.qa.ts";
 import { checkRouting } from "./doctor.routing.ts";
 import { checkSmart } from "./doctor.smart.ts";
 import { type ClaudeVersion, type DoctorCheck, fixRun } from "./doctor.types.ts";
@@ -117,6 +118,8 @@ export const doctorCommand: Command = {
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],
     ];
+    const qa = await checkQaBrowsers();
+    if (qa.length) sections.push(["Leftover processes", qa]); // a section only when there is something to say
     sections.forEach(([title, checks], i) => {
       console.log(`${i ? "\n" : ""}${title}`);
       for (const c of checks) console.log(`  ${tag(c)}  ${c.label}`);

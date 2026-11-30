@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import { isQaProfile } from "./qa.browser.ts";
 import type { ProcInfo } from "./process.scan.ts";
 
 /** What kind of leftover a process is. */
@@ -16,6 +17,8 @@ export interface Orphan {
   hint: string;
   /** "leftover" is counted in the totals; "running" is a dashboard with a live parent (listed, not counted). */
   status: "leftover" | "running";
+  /** A headless Chrome whose profile is in a temp dir or `dist/qa/`: a QA browser a worker left behind. */
+  qa?: true;
 }
 
 /** Running Claude Code processes, listed for context only. */
@@ -102,7 +105,9 @@ export function classify(procs: readonly ProcInfo[], ctx: ClassifyContext): Clas
       const port = num(DEBUG_PORT.exec(c));
       // A live parent (a test run or an agent) may still drive it, however old: no kill hint, as on the Machine page.
       const hint = parentGone ? undefined : `Its parent (pid ${p.ppid}) still runs; stop that instead`;
-      orphans.push(make(p, "chrome-headless", `headless Chrome${port ? ` :${port}` : ""}`, port, hint));
+      const qa = isQaProfile(c);
+      const o = make(p, "chrome-headless", `${qa ? "QA browser left over" : "headless Chrome"}${port ? ` :${port}` : ""}`, port, hint);
+      orphans.push(qa ? { ...o, qa: true } : o);
     } else if (isClaude(c)) {
       claudeCount++;
       claudeKb += p.rssKb;
