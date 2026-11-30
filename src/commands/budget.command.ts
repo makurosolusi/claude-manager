@@ -47,7 +47,7 @@ async function view(now: Date) {
 async function show(json: boolean, now: Date, out: (t: string) => void): Promise<number> {
   const { settings: s, spend, state } = await view(now);
   const on = s.budget.enabled;
-  const extra = state.limitTodayUsd - s.budget.dailyUsd;
+  const extra = s.budgetOverride.extraUsd; // 0 unless it is dated today
   const managers = Object.entries(state.perManager).map(([id, m]) => ({ id, level: m.level, todayUsd: m.spentTodayUsd, limitTodayUsd: m.limitTodayUsd ?? null, weekUsd: spend.perManager[id]?.week ?? 0 }));
   if (json) {
     out(JSON.stringify({ enabled: on, routing: s.routing, level: state.level, overrideUsd: extra,

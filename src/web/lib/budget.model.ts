@@ -18,7 +18,11 @@ export const isPaused = (l: BudgetLevel): boolean => l === "paused" || l === "ru
 /** Level a manager is governed by: its own entry (the worst of its limits and the global one), else the overall level. */
 export const levelFor = (s: BudgetState, managerId?: string): BudgetLevel => (managerId && s.perManager[managerId]?.level) || s.level;
 export const usedPct = (s: BudgetState): number => (s.limitTodayUsd > 0 ? Math.min(100, Math.round((s.spentTodayUsd / s.limitTodayUsd) * 100)) : 0);
-export const todayText = (s: BudgetState): string => `Today ${fmtUsd(s.spentTodayUsd)} of ${fmtUsd(s.limitTodayUsd)}`;
+/** "$4.20 of $20.00", or "$4.20" without a daily limit. */
+export const spentText = (s: BudgetState): string => (s.limitTodayUsd > 0 ? `${fmtUsd(s.spentTodayUsd)} of ${fmtUsd(s.limitTodayUsd)}` : fmtUsd(s.spentTodayUsd));
+export const todayText = (s: BudgetState): string => `Today ${spentText(s)}`;
+/** The PUT body that turns pausing on: a saved limit pauses by itself, so `enabled: true` is saved only when there is none. */
+export const turnOn = (b: SmartSettings["budget"]): { enabled: true | null } => ({ enabled: b.dailySaved || b.weeklyUsd !== undefined ? null : true });
 /** The line above the budget form: today's spend when global limits pause, else what an off budget still does. */
 export function budgetLine(s: SmartSettings["budget"], state: BudgetState): string {
   if (s.enabled && s.dailyOff) return `Today ${fmtUsd(state.spentTodayUsd)}. No daily limit; the weekly limit pauses.`;
@@ -68,7 +72,7 @@ type Limits = SmartSettings["budget"];
 export interface LimitsDraft { dailyUsd: string; weeklyUsd: string; perManager: Record<string, { dailyUsd: string; weeklyUsd: string }> }
 const txt = (n: number | undefined): string => (n === undefined ? "" : String(n));
 export const draftOf = (b: Limits): LimitsDraft => ({
-  dailyUsd: b.dailyOff ? "" : txt(b.dailyUsd),
+  dailyUsd: b.dailySaved ? txt(b.dailyUsd) : "",
   weeklyUsd: txt(b.weeklyUsd),
   perManager: Object.fromEntries(Object.entries(b.perManager).map(([id, l]) => [id, { dailyUsd: txt(l.dailyUsd), weeklyUsd: txt(l.weeklyUsd) }])),
 });

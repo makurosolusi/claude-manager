@@ -3,7 +3,7 @@ import type { WorkerView } from "../../host/workers.types.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import type { BudgetView } from "../../server/smart.budget.api.ts";
 import type { AuthorityResponse } from "./authority.client.ts";
-import { levelFor, levelNote, modelLabel } from "./budget.model.ts";
+import { levelFor, levelNote, modelLabel, spentText } from "./budget.model.ts";
 import { fmtUsd, plural } from "./format.ts";
 import { agentLabel, CAP_PLAIN, CAP_VERB, handSet, PROTECT_TEXT, type HandCell } from "./protection.text.ts";
 
@@ -46,13 +46,13 @@ function delegation({ policy, authority }: AbilitySource): string[] {
   return caps.length ? [`It may grant its workers: ${caps.map((c) => CAP_PLAIN[c]).join(", ")}. Each grant lasts up to ${maxTtlMin} min.`] : ["It may not grant its workers anything."];
 }
 
-function budget({ manager, budget: b }: AbilitySource): string[] {
+export function budgetAbility({ manager, budget: b }: Pick<AbilitySource, "manager" | "budget">): string[] {
   if (!b) return [UNKNOWN];
   if (!b.settings.enabled) return ["The budget is off."];
   const own = b.state.perManager[manager.id];
   const note = levelNote(levelFor(b.state, manager.id));
   return [
-    `All managers spent est. ${fmtUsd(b.state.spentTodayUsd)} of ${fmtUsd(b.state.limitTodayUsd)} today.`,
+    `All managers spent est. ${spentText(b.state)} today.`,
     ...(own ? [`This manager spent est. ${fmtUsd(own.spentTodayUsd)}${own.limitTodayUsd === undefined ? "" : ` of its own ${fmtUsd(own.limitTodayUsd)}`} today.`] : []),
     ...(note ? [`${note}.`] : []),
   ];
@@ -70,6 +70,6 @@ export const abilities = (s: AbilitySource): Ability[] => [
   { title: "Model", lines: [s.manager.model ? `It runs on ${modelLabel(s.manager.model)}, picked for this manager.` : "It runs on the model set for its role."] },
   { title: "Protection", lines: protection(s.policy) },
   { title: "What it may grant", lines: delegation(s) },
-  { title: "Budget", lines: budget(s) },
+  { title: "Budget", lines: budgetAbility(s) },
   { title: "Team", lines: team(s.workers) },
 ];

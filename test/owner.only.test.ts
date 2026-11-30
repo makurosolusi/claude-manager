@@ -6,7 +6,7 @@ import { CliError } from "../src/cli.error.ts";
 import { runGroup } from "../src/commands/app.command.ts";
 import { installCommand } from "../src/commands/install.command.ts";
 import { runPolicy } from "../src/commands/policy.command.ts";
-import { loadConfig } from "../src/config/config.store.ts";
+import { configPath, loadConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { appTools } from "../src/mcp/mcp.app.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
@@ -96,7 +96,36 @@ describe("an agent caller", () => {
     expect((await loadConfig()).disabledRoles).toEqual(["reviewer"]);
   });
 
-  test("uninstall and devices pair are refused; the owner's uninstall needs no terminal", async () => {
+  test("roles gained or lost are compared with the unknown row; without cells nothing is refused", async () => {
+    const app = (...args: string[]) => run(() => runGroup("agents", args, { out: () => {}, env: AGENT, ask: null, ensure: (async () => ({})) as never }));
+    expect((await app("disable", "coder")).code).toBe(0);
+    expect((await app("enable", "coder")).code).toBe(0);
+    await owner("unknown", "web", "deny");
+    expect((await app("create", "--name", "ui", "--description", "d")).text).toContain("Only the owner"); // would leave unknown's deny
+    await owner("coder", "web", "deny");
+    expect((await app("disable", "coder")).code).toBe(0); // unknown is as strict
+    expect((await app("enable", "coder")).code).toBe(0);
+    await owner("unknown", "web", "default");
+    expect((await app("disable", "coder")).text).toContain("Only the owner");
+    await owner("unknown", "push", "allow");
+    expect((await app("disable", "reviewer")).text).toContain("Only the owner"); // would gain unknown's allow
+  });
+
+  test("role changes stay open after the owner edits the mode away from Skip by hand", async () => {
+    expect((await preset(["use", "skip", "--confirm", "true"], {}, yes)).code).toBe(0);
+    writeFileSync(userPath(), JSON.stringify({ ...JSON.parse(readFileSync(userPath(), "utf8")), permissions: { defaultMode: "plan" } }));
+    expect((await run(() => runGroup("agents", ["disable", "coder"], { out: () => {}, env: AGENT, ask: null, ensure: (async () => ({})) as never }))).code).toBe(0);
+    expect((await preset(["use", "skip", "--confirm", "true"], AGENT, yes)).text).toContain("Only the owner");
+  });
+
+  test("a config the checks can't read never blocks the owner's uninstall, nor anyone's dry run", async () => {
+    const c = await loadConfig();
+    await Bun.write(configPath(), JSON.stringify({ ...c, policy: { ...c.policy, overrides: { coder: null }, presets: { custom: [null] } } }));
+    expect((await run(() => runUninstall(["--dry-run"], { env: AGENT }))).code).toBe(0);
+    expect((await run(() => runUninstall([], { env: {} }))).code).toBe(0);
+  });
+
+  test("uninstall and devices pair are refused;the owner's uninstall needs no terminal", async () => {
     const uninstall = (args: string[], env: NodeJS.ProcessEnv) => run(() => runUninstall(args, { env }));
     expect((await run(() => runDevices(["pair"], { env: AGENT }))).text).toContain("Only the owner");
     await applyPolicy((c) => setProtect(c, "ask"));
