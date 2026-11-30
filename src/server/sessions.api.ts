@@ -10,7 +10,7 @@ import { pageQuery, sessionFilter, sessionGroupBy, sessionQuery, wantsFacets } f
 import type { ArchiveResult, SessionGroups, SessionSettingsResponse, SessionsResponse } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
-import { privateId, privateSession } from "./privacy.state.ts";
+import { privatePath, privateSession } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ARCHIVE_PATH = "/api/sessions/archive";
@@ -43,13 +43,13 @@ export function sessionsResponse(db: Database, url: URL, now = Date.now()): Sess
   const page = { ...found, items: found.items.map(privateSession) };
   if (!wantsFacets(url)) return page;
   const facets = sessionFacets(db, f, q.q, now);
-  return { ...page, facets: { ...facets, project: facets.project.map((p) => ({ ...p, value: privateId(p.value) })) } };
+  return { ...page, facets: { ...facets, project: facets.project.map((p) => ({ ...p, value: privatePath(p.value) })) } };
 }
 
 /** GET /api/sessions/groups: same filters (archived included) as the list. */
 export function sessionGroupsResponse(db: Database, url: URL, now = Date.now()): SessionGroups {
   const found = sessionGroups(db, sessionGroupBy(url), sessionFilter(url, configuredArchiveEmpty()), sessionQuery(url).q, now);
-  return found.by === "project" ? { ...found, groups: found.groups.map((g) => ({ ...g, key: g.key.startsWith("/") ? privateId(g.key) : g.key })) } : found;
+  return found.by === "project" ? { ...found, groups: found.groups.map((g) => ({ ...g, key: g.key.startsWith("/") ? privatePath(g.key) : g.key })) } : found;
 }
 
 /** GET /api/sessions/settings: the effective flag and the config etag for If-Match; works read-only. Archive and forget are write-only. */

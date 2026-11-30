@@ -63,7 +63,7 @@ describe("GET /api/agent-use", () => {
     setPrivacy(true);
     const { items } = await body();
     expect(items.map((i) => i.agent)).toEqual(["coder"]);
-    expect(items[0]).toMatchObject({ project_cwd: "[path]", main_agent: null });
+    expect(items[0]).toMatchObject({ project_cwd: expect.stringMatching(/^\[path [0-9a-f]{8}\]$/), main_agent: null });
     expect(JSON.stringify(items)).not.toContain("secret");
   });
 

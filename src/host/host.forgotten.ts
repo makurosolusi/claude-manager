@@ -6,15 +6,17 @@ import { ensureHostDir, hostDir } from "./host.paths.ts";
 // page would list them as managers running in a terminal. Newest kept; only recent sessions are ever listed.
 
 export const FORGOTTEN_MAX = 200;
+let warned = "";
 const forgottenPath = () => join(hostDir(), "forgotten.json");
 
-/** The forgotten managers; none when the file is missing or unreadable (it only hides rows, logged once per read). */
+/** The forgotten managers; none when the file is missing or unreadable (it only hides rows; the same problem is logged once, the list is polled). */
 export function readForgotten(): Record<string, string> {
   try {
     const v: unknown = JSON.parse(readFileSync(forgottenPath(), "utf8"));
     return Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter((e): e is [string, string] => typeof e[1] === "string"));
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`forgotten managers ${forgottenPath()}: ${(err as Error).message}`);
+    const text = `forgotten managers ${forgottenPath()}: ${(err as Error).message}`;
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT" && text !== warned) console.warn((warned = text));
     return {};
   }
 }

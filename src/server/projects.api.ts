@@ -9,7 +9,7 @@ import { filter, pageQuery } from "./dashboard.params.ts";
 import type { ProjectsResponse } from "./dashboard.types.ts";
 import { enumParam, HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
-import { pathOfId, privateId } from "./privacy.state.ts";
+import { pathOfId, privatePath } from "./privacy.state.ts";
 import { withProjectPaths } from "./project.env.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -44,7 +44,7 @@ export function projectsResponse(db: Database, url: URL): ProjectsResponse {
 export async function routeProjectsRead(_db: Database, url: URL): Promise<Response> {
   try {
     const [config, text] = await Promise.all([loadConfig(), readText(configPath())]);
-    return Response.json({ hidden: (config.hiddenProjects ?? []).map(privateId), etag: configEtag(text), invalid: invalidHidden(text) } satisfies HiddenListResponse);
+    return Response.json({ hidden: (config.hiddenProjects ?? []).map(privatePath), etag: configEtag(text), invalid: invalidHidden(text) } satisfies HiddenListResponse);
   } catch (err) {
     return errorResponse(err, `GET ${trim(url.pathname)}`);
   }
@@ -77,7 +77,7 @@ export async function routeProjectsWrite(req: Request, _db: Database, pathname: 
     const build = bodyBuild(checked.body, invalid);
     // Dropped entries are only gone from disk once config.json is rewritten, so any PUT writes while some remain (that is what "Clean up" relies on).
     const { config, etag } = await applyConfig(build, { expectedEtag: ifMatch, skipUnchanged: invalid.length === 0 });
-    return Response.json({ hidden: (config.hiddenProjects ?? []).map(privateId), etag, invalid: [] } satisfies HiddenListResponse);
+    return Response.json({ hidden: (config.hiddenProjects ?? []).map(privatePath), etag, invalid: [] } satisfies HiddenListResponse);
   } catch (err) {
     return errorResponse(err, `PUT ${HIDDEN_PATH}`);
   }

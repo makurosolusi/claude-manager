@@ -1,7 +1,8 @@
 import { DECISIONS, DEFAULT_LIMIT, decisionProjects, MAX_LIMIT, readDecisions, type Decision, type DecisionPage } from "../policy/decisions.log.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { fail, STATUS } from "./policy.api.ts";
-import { isPrivacy, privatePath } from "./privacy.state.ts";
+import { CliError } from "../cli.error.ts";
+import { isPrivacy, pathOfId, privatePath } from "./privacy.state.ts";
 
 // GET /api/decisions: the managers' decision log for the owner, newest first, read-only (the log has no write route).
 // ?project=&manager=&decision=&limit=&before= ; `before` is the `next` cursor of the previous page.
@@ -24,21 +25,20 @@ export function routeDecisions(url: URL, path?: string): Response {
   if (Number.isNaN(before)) return fail(STATUS.badRequest, "before must be the next value of the previous page");
   try {
     const project = q.get("project") || undefined;
-    // Privacy mode lists projects as `~/...`: the filter value comes back in that form.
-    const real = project?.startsWith("~/") && process.env.HOME ? `${process.env.HOME}${project.slice(1)}` : project;
-    const page = readDecisions({ project: real, manager: q.get("manager") || undefined, decision: decision as Decision | undefined, limit, before }, path);
+    const page = readDecisions({ project: project && pathOfId(project), manager: q.get("manager") || undefined, decision: decision as Decision | undefined, limit, before }, path);
     const items = isPrivacy() ? page.items.map((d) => ({ ...d, project: privatePath(d.project) })) : page.items;
     return Response.json({ ...page, items } satisfies DecisionsResponse);
   } catch (err) {
+    if (err instanceof CliError) return fail(STATUS.badRequest, err.message);
     return fail(STATUS.internal, `Could not read the decision log: ${(err as Error).message}`);
   }
 }
 
-/** GET /api/decisions/projects: every project in the log, for the filter list; privacy mode shows `~/...` and hides the rest. */
+/** GET /api/decisions/projects: every project in the log, for the filter list; privacy mode names them as everywhere (`~/...`, `[path 1a2b3c4d]`). */
 export function routeDecisionProjects(path?: string): Response {
   try {
     const all = decisionProjects(path);
-    const projects = isPrivacy() ? [...new Set(all.map(privatePath))].filter((p) => p !== "[path]") : all;
+    const projects = isPrivacy() ? [...new Set(all.map(privatePath))] : all;
     return Response.json({ projects } satisfies DecisionProjectsResponse);
   } catch (err) {
     return fail(STATUS.internal, `Could not read the decision log: ${(err as Error).message}`);

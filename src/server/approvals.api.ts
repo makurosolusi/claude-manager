@@ -1,11 +1,10 @@
 import type { Database } from "bun:sqlite";
-import { tildifyDeep } from "../claude/path.display.ts";
 import { CliError } from "../cli.error.ts";
 import { hostCall } from "../host/host.client.ts";
 import { requestInfo } from "./access.guard.ts";
 import { deviceOf } from "./devices.store.ts";
 import { hostErrorResponse, isObject, str } from "./managers.service.ts";
-import { isPrivacy } from "./privacy.state.ts";
+import { privateApproval } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 // /api/approvals* (PLAN/10 §12): pending approvals across managers, and one answer. The host decides "first answer wins"
@@ -27,8 +26,8 @@ export async function routeApprovalsRead(_db: Database, url: URL): Promise<Respo
   const path = trim(url.pathname);
   if (path !== BASE && path !== HISTORY) return Response.json({ error: `unknown endpoint ${path}` }, { status: 404 });
   try {
-    const found = await hostCall({ verb: "approvals", args: path === HISTORY ? { history: true } : {} });
-    return Response.json(isPrivacy() ? tildifyDeep(found) : found); // only HOME: what is being approved must stay readable
+    const found = await hostCall<{ items: unknown[] }>({ verb: "approvals", args: path === HISTORY ? { history: true } : {} });
+    return Response.json({ ...found, items: found.items.map(privateApproval) });
   } catch (err) {
     return hostErrorResponse(err, `GET ${path}`);
   }
@@ -60,7 +59,7 @@ export async function routeApprovalsWrite(req: Request, _db: Database, pathname:
   const approvalId = ID.exec(trim(pathname))![1]!;
   try {
     const args = { approvalId, ...answerArgs(checked.body), by: answeredBy(req) };
-    return Response.json(await hostCall({ verb: "approval.answer", args }));
+    return Response.json(privateApproval(await hostCall({ verb: "approval.answer", args })));
   } catch (err) {
     return hostErrorResponse(err, `POST ${trim(pathname)}`);
   }

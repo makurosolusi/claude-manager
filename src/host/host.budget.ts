@@ -135,8 +135,15 @@ export class HostBudget {
     throw new CliError(`budget paused for today: ${usd(spent)}${limit > 0 ? ` of ${usd(limit)}` : ", over the weekly limit"}. Add +$5 in the dashboard or run claude-manager budget add`, 1, "conflict");
   }
 
+  /** A push computed before the state in effect (a slow tick after a save). A state in effect from the future means the clock went back: it gives way. */
+  private outdated(state: BudgetState): boolean {
+    const current = this.state ? Date.parse(this.state.at) : NaN;
+    return current <= (this.d.now ?? (() => new Date()))().getTime() && Date.parse(state.at) < current;
+  }
+
   /** Enforces a new state: warn = saver routing, paused = stop once quiet, runaway = interrupt and stop now. */
   apply(state: BudgetState): void {
+    if (this.outdated(state)) return this.d.log(`budget: ignored a state from ${state.at}, older than the one in effect`);
     this.state = state;
     try {
       if (this.d.statePath) writeWorkersJson(this.d.statePath, state);
@@ -199,9 +206,10 @@ export class HostBudget {
   /** With the global budget off, crossing the daily guide gives one notice a day and nothing else. */
   private noticeOverGuide(s: BudgetState): void {
     const guide = s.guideUsd;
-    // "Nothing was paused" is only true while no global limit pauses, and only for the guide it named.
-    if (guide === undefined || s.spentTodayUsd < guide) this.d.withdraw?.(OVER_GUIDE);
-    if (!this.d.notice || !(guide !== undefined && guide > 0) || s.spentTodayUsd < guide) return;
+    // "Nothing was paused" is only true while no limit pauses anything (a manager's own one included), and only for the guide it named.
+    const paused = at(s.level, "paused");
+    if (paused || guide === undefined || s.spentTodayUsd < guide) this.d.withdraw?.(OVER_GUIDE);
+    if (paused || !this.d.notice || !(guide !== undefined && guide > 0) || s.spentTodayUsd < guide) return;
     const day = localDate((this.d.now ?? (() => new Date()))());
     if (day === this.noticedDay) return;
     this.noticedDay = day;

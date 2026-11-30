@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { loadState } from "../host/host.state.ts";
 import type { ClaudeProject } from "../server/claude.types.ts";
 import { HttpError } from "../server/filter.params.ts";
-import { pathOfId, privateId, privatePath } from "../server/privacy.state.ts";
+import { pathOfId, privatePath } from "../server/privacy.state.ts";
 import { pathEnv } from "../server/project.env.ts";
 import { describeProject } from "../server/project.path.ts";
 import { gitRoot } from "./claude.paths.ts";
@@ -66,7 +66,7 @@ function toProject({ cwd, manager }: KnownCwd): ClaudeProject {
 
 /** GET /api/claude/projects. */
 export const knownProjects = (db: Database): ClaudeProject[] =>
-  knownCwds(db).map(toProject).map((p) => ({ ...p, cwd: privateId(p.cwd), path_display: privatePath(p.path_display), root: p.root && privatePath(p.root) }));
+  knownCwds(db).map(toProject).map((p) => ({ ...p, cwd: privatePath(p.cwd), path_display: privatePath(p.path_display), root: p.root && privatePath(p.root) }));
 
 /** `?project=`: null when absent; the matching project (git root computed only for it); else 404. */
 export function projectParam(db: Database, url: URL): ClaudeProject | null {

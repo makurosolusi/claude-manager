@@ -3,7 +3,7 @@ import { applyConfig, assertEtag } from "../config/config.apply.ts";
 import { smartSettings } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
 import { errorResponse, fail, STATUS } from "./policy.api.ts";
-import { budgetView } from "./smart.budget.api.ts";
+import { type BudgetView, budgetView } from "./smart.budget.api.ts";
 import { pushSaved } from "../commands/dashboard.budget.tick.ts";
 import type { SmartDeps } from "./smart.api.ts";
 
@@ -53,16 +53,17 @@ export async function putSmart(req: Request, db: Database, body: unknown, deps: 
   try {
     await assertEtag(ifMatch); // 412 before the stats call; applyConfig re-checks under the lock
     let clamped: string[] = [];
+    let view!: BudgetView; // stamped under the lock, after the write: no older state can pass for newer
     await applyConfig((config) => {
       const next = mergeSmart(isObj(config.smart) ? (config.smart as Record<string, unknown>) : {}, body);
       const found = newProblems(config, next, now);
       if (found.invalid.length) throw new HttpValidation(found.invalid.join("; "));
       clamped = found.clamped;
       return { ...config, smart: next } as Config;
-    }, { expectedEtag: ifMatch, skipUnchanged: true });
-    const view = await budgetView(db, now);
-    if (body.budget !== undefined) await pushSaved(deps.call, view.state, view.smart);
-    return Response.json({ ...view, warnings: clamped });
+    }, { expectedEtag: ifMatch, skipUnchanged: true, underLock: async () => { view = await budgetView(db, deps.now()); } });
+    // Routing and the plan guard too: the host rewrites its mod state from the config when a state arrives.
+    const pushed = await pushSaved(deps.call, view.state, view.smart);
+    return Response.json({ ...view, pushed, warnings: clamped });
   } catch (e) {
     return e instanceof HttpValidation ? bad(e.message) : errorResponse(e, `PUT ${SMART_PATH}`);
   }

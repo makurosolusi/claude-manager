@@ -59,7 +59,7 @@ const withKey = (key: string, value: unknown, drop: boolean) => (c: Config): Con
   return next;
 };
 
-/** The limits reach a running host at once, as the dashboard's tick does; a stopped one reads them on its next start. */
+/** A value that was already saved writes nothing, so nothing told the host: push what is saved. A real change is pushed by its save (PUT /api/smart), never here too. */
 async function pushBudget(db: Database, now = new Date()): Promise<boolean> {
   const { settings } = smartSettings(await loadConfig(), now);
   const state = hostBudgetState(budgetStateOf(db, settings, now, budgetManagerIds(settings)), settings);
@@ -101,12 +101,14 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
     return { ...out, ...(smart ? { to: s.get(withSmart(config, s.key, raw ? to : null)) } : {}), dryRun: true };
   }
   if (s.op) {
+    let hostNotified: boolean | undefined;
     if (out.changed || !raw) {
       const { id, values } = s.op(smart && !raw ? null : to);
-      await runOp(findOp(id)!, values, { db: o.db, caller: o.caller });
+      const { result } = await runOp(findOp(id)!, values, { db: o.db, caller: o.caller });
+      hostNotified = (result as { pushed?: boolean } | undefined)?.pushed === true; // the save itself told the host
     }
     // `to` is what it reads as now: without its key, `enabled` follows the saved limits.
-    return smart ? { ...out, to: s.get(await loadConfig()), hostNotified: await pushBudget(o.db) } : out;
+    return smart ? { ...out, to: s.get(await loadConfig()), hostNotified: hostNotified ?? (await pushBudget(o.db)) } : out;
   }
   let done = false;
   try {

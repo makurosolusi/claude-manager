@@ -5,7 +5,7 @@ import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } 
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
-import { privateRecord } from "./privacy.state.ts";
+import { privateApproval, privateRecord } from "./privacy.state.ts";
 
 // The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
 
@@ -53,7 +53,7 @@ function transcript(id: string, url: URL): Response {
 /** The host's `status` view (with its health warnings) plus health links. */
 async function detail(id: string): Promise<ManagerDetail> {
   const view = await call<Omit<ManagerDetail, "health"> & { health?: Warning[] }>({ verb: "status", args: { managerId: id } });
-  return { ...view, manager: privateRecord(view.manager), health: withHealthLinks(view.health ?? []) };
+  return { ...view, manager: privateRecord(view.manager), approvals: view.approvals.map(privateApproval), health: withHealthLinks(view.health ?? []) };
 }
 
 /** GET /:id, /:id/transcript (alias /:id/messages); undefined when the path is not one of them. */
