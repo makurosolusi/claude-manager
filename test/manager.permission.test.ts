@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ApprovalAuditLine } from "../src/host/approvals.audit.ts";
 import { Approvals, type CliResult } from "../src/host/approvals.ts";
 import type { PermissionRequest } from "../src/host/chat.permission.ts";
@@ -58,35 +55,6 @@ describe("worker prompts", () => {
     expect(WORKER_QUESTION_DENY).toStartWith("claude-manager: workers don't ask the owner. Stop this step and report to your manager");
     expect(workerDecision({ toolName: "AskUserQuestion", input: { questions: [] } }, snap)).toEqual(deny);
     expect(workerDecision({ toolName: "ExitPlanMode", input: {} }, snap)).toEqual(deny);
-  });
-
-  test("workerDecision: a tool call the matrix allows is allowed", () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "mp-")));
-    try {
-      const snap = snapshotFor("balanced", {}, { workersAskManager: true, projectDir: dir });
-      const read = { toolName: "Read", input: { file_path: join(dir, "a.ts") }, cwd: dir };
-      expect(workerDecision({ ...read, agentType: "coder" }, snap)).toEqual({ decision: "allow", by: BY_HOST });
-      expect(workerDecision(read, snap)).toMatchObject({ decision: "deny" }); // no agent_type: the `unknown` row, which has no allow
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("workerDecision judges the project as the worker's cwd, not the host's own CLAUDE_PROJECT_DIR", () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "mp-")));
-    const prev = process.env.CLAUDE_PROJECT_DIR;
-    try {
-      for (const d of ["host", "worker"]) mkdirSync(join(dir, d));
-      process.env.CLAUDE_PROJECT_DIR = join(dir, "host"); // the host's env names another project
-      const snap = snapshotFor("balanced", {}, { workersAskManager: true });
-      const read = (p: string) => workerDecision({ toolName: "Read", input: { file_path: join(dir, p) }, cwd: join(dir, "worker"), agentType: "coder" }, snap);
-      expect(read("worker/a.ts")).toEqual({ decision: "allow", by: BY_HOST });
-      expect(read("host/a.ts")).toMatchObject({ decision: "deny" });
-    } finally {
-      if (prev === undefined) delete process.env.CLAUDE_PROJECT_DIR;
-      else process.env.CLAUDE_PROJECT_DIR = prev;
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 
   test("workersAskManager off: workerDecision is null and a worker's prompt is filed for the owner, as in v1", async () => {

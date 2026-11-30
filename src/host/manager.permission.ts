@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { parseSnapshot } from "../policy/policy.eval.ts";
-import { decideInProcess } from "../policy/policy.eval.process.ts";
+import { promptRuleInProcess } from "../policy/policy.eval.process.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
 import { awayDecision, toCliResult, type ApprovalDecision, type ApprovalKind } from "./approvals.ts";
@@ -30,24 +30,23 @@ function readSnapshot(): PolicySnapshot | null {
 }
 
 /**
- * The host's own answer to a worker's prompt, of any kind (tool, question, plan): an allow when the matrix already
- * allows that tool call (same `decide` as PreToolUse; the prompt only fired for a built-in check, e.g. writes under
- * ~/.claude), else a deny, so a worker never reaches the owner; it reports to its manager. Questions and plans carry
- * no tool input to judge: always denied. `agentType` picks the row (the PTY relay carries it; stdio chat requests don't,
- * so those are judged on the matrix's `unknown` row).
+ * The host's own answer to a worker's prompt, of any kind (tool, question, plan): an allow only for a file tool on the
+ * row's `extraPaths` (`promptRule`, as in the PermissionRequest hook), else a deny, so a worker never reaches the owner;
+ * it reports to its manager. `agentType` and `permissionMode` come with the PTY relay; stdio chat requests carry
+ * neither, so those are always denied.
  * Shared by chat and terminal mode. Resolved at once: no approval event.
  * With `workersAskManager` off in the snapshot: null, so the prompt goes to the owner's approvals as in v1.
  */
 export function workerDecision(
-  req: { toolName: string; input: Record<string, unknown>; cwd?: string; agentType?: string }, snapshot: PolicySnapshot | null = readSnapshot(),
+  req: { toolName: string; input: Record<string, unknown>; cwd?: string; agentType?: string; permissionMode?: string }, snapshot: PolicySnapshot | null = readSnapshot(),
 ): ApprovalDecision | null {
   if (snapshot?.workersAskManager === false) return null;
-  if (snapshot && kindOf(req.toolName) === "tool") {
+  if (snapshot) {
     try {
-      const r = decideInProcess({ agent_id: "host-worker", tool_name: req.toolName, tool_input: req.input, ...(req.cwd ? { cwd: req.cwd } : {}), ...(req.agentType ? { agent_type: req.agentType } : {}) }, snapshot,
+      const rule = promptRuleInProcess({ agent_id: "host-worker", tool_name: req.toolName, tool_input: req.input, ...(req.cwd ? { cwd: req.cwd } : {}), ...(req.agentType ? { agent_type: req.agentType } : {}), permission_mode: req.permissionMode }, snapshot,
         // The worker's project, not the host's own process.env (the host serves every project).
         { CLAUDE_PROJECT_DIR: req.cwd });
-      if (r.decision === "allow") return { decision: "allow", by: BY_HOST };
+      if (rule) return { decision: "allow", by: BY_HOST };
     } catch (err) {
       process.stderr.write(`claude-manager host: policy check of a worker prompt failed, denied: ${msg(err)}\n`);
     }

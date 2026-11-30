@@ -48,7 +48,7 @@ test(`hook pre-tool-use p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async
 }, 60_000);
 
 test(`hook permission-request --workers-only p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
-  const stdin = JSON.stringify({ hook_event_name: "PermissionRequest", session_id: "s", agent_id: "a", agent_type: "coder", tool_name: "Edit", tool_input: { file_path: join(e.project, "a.ts") }, cwd: e.project });
+  const stdin = JSON.stringify({ hook_event_name: "PermissionRequest", session_id: "s", agent_id: "a", agent_type: "coder", permission_mode: "default", tool_name: "Edit", tool_input: { file_path: join(e.project, "a.ts") }, cwd: e.project });
   const run = async () => {
     const proc = Bun.spawn([bin, "hook", "permission-request", "--workers-only"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
     const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
@@ -60,7 +60,7 @@ test(`hook permission-request --workers-only p95 <= ${P95_LIMIT_MS} ms on the co
     const t0 = performance.now();
     const r = await run();
     times.push(performance.now() - t0);
-    expect(JSON.parse(r.stdout).hookSpecificOutput.decision).toEqual({ behavior: "allow" }); // the matrix allows it: same snapshot read as PreToolUse, no sqlite
+    expect(JSON.parse(r.stdout).hookSpecificOutput.decision.behavior).toBe("deny"); // judged in full (the matrix allows it, outside extraPaths): same snapshot read as PreToolUse, no sqlite
   }
   times.sort((a, b) => a - b);
   const p50 = times[Math.floor(RUNS * 0.5)]!;

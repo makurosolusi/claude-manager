@@ -189,11 +189,37 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
  */
 function inScope(cap: Capability, t: Pick<Touch, "paths" | "resolved">, input: HookInput, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs, row: string): boolean {
   if (t.paths.length && insideScratch(t.resolved, scratchRoot(input, env, fs))) return true;
-  const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
-  const home = extra && absDir(env.HOME) ? fs.realpath(env.HOME!) : null;
+  const extra = extraMatcher(snap, env, fs, row);
   const root = scopeRoot(snap, env, cwd, fs);
   // Every target (a shell `cp`/`diff` names two); Grep/Glob with no path: cwd.
   const targets = t.paths.length ? t.resolved : [cap === "read" && cwd ? canonical(cwd, fs) : null];
-  return targets.every((target) => insideProject(target, root, cap) ||
-    inExtraPaths(target, extra, home, fs, Object.keys(snap.matrix), extra ? canonicalConfigDir(env, home, fs) : null));
+  return targets.every((target) => insideProject(target, root, cap) || extra(target));
+}
+
+/** Whether a canonical target is in the row's `extraPaths` (hard exclusions applied). */
+function extraMatcher(snap: PolicySnapshot, env: PolicyEnv, fs: PolicyFs, row: string): (target: string | null) => boolean {
+  const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
+  if (!extra) return () => false;
+  const home = absDir(env.HOME) ? fs.realpath(env.HOME!) : null;
+  const cfg = canonicalConfigDir(env, home, fs);
+  return (target) => inExtraPaths(target, extra, home, fs, Object.keys(snap.matrix), cfg);
+}
+
+/** Tools whose worker prompt `promptRule` may answer. */
+const PROMPT_TOOLS = ["Read", "Edit", "Write", "NotebookEdit"];
+/**
+ * The matrix rule that answers a worker's PermissionRequest with allow, or null (deny). A prompt can come from Claude
+ * Code's own safety checks or the owner's `permissions.ask`, so a matrix Allow alone is not enough: only a file tool on
+ * a role row whose own cell is Allow, with every target in that row's `extraPaths` or the session scratchpad. Never in
+ * plan mode or an unknown mode, with the sandbox disabled, or when the call touches any other cap.
+ */
+export function promptRule(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): string | null {
+  const ti = isRecord(input.tool_input) ? input.tool_input : {};
+  if (isMainSession(input) || !PROMPT_TOOLS.includes(String(input.tool_name)) || ti.dangerouslyDisableSandbox) return null;
+  if (typeof input.permission_mode !== "string" || !input.permission_mode || input.permission_mode === "plan") return null;
+  const { decision, row, rule } = decide(input, snap, fs, env, now);
+  if (decision !== "allow" || row === UNKNOWN_ROW || !rule.startsWith(`role:${row}.`)) return null;
+  const t = touches(input, snap, row, fs, env, absDir(input.cwd));
+  if (t.caps.length !== 1 || !t.paths.length) return null;
+  return insideScratch(t.resolved, scratchRoot(input, env, fs)) || t.resolved.every(extraMatcher(snap, env, fs, row)) ? rule : null;
 }

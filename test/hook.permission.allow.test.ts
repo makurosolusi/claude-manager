@@ -32,7 +32,7 @@ function setup(write = true) {
 }
 
 async function run(e: ReturnType<typeof hookEnv>, over: Record<string, unknown>) {
-  const input = { hook_event_name: "PermissionRequest", session_id: "s1", cwd: e.project, agent_id: "w1", ...over };
+  const input = { hook_event_name: "PermissionRequest", session_id: "s1", cwd: e.project, agent_id: "w1", permission_mode: "default", ...over };
   const proc = Bun.spawn(["bun", CLI, "hook", "permission-request", "--workers-only"], { env: e.env, stdin: new Blob([JSON.stringify(input)]), stdout: "pipe", stderr: "pipe" });
   const [out] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   return out;
@@ -40,7 +40,7 @@ async function run(e: ReturnType<typeof hookEnv>, over: Record<string, unknown>)
 const write = (e: ReturnType<typeof hookEnv>, agent_type: string, extra: Record<string, unknown> = {}) =>
   ({ agent_type, tool_name: "Write", tool_input: { file_path: join(e.home, ".claude", "CLAUDE.md"), content: "y" }, ...extra });
 
-describe("--workers-only approves what the matrix allows", () => {
+describe("--workers-only approves only file tools on the row's extraPaths", () => {
   test("steward Write to ~/.claude/CLAUDE.md (and its dated backup): allow, audited prompt-allow", async () => {
     const e = setup();
     try {

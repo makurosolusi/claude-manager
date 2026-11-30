@@ -5,7 +5,7 @@ import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import { WORKER_PROMPT_DENY } from "../host/worker.deny.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
-import { decideInProcess } from "../policy/policy.eval.process.ts";
+import { promptRuleInProcess } from "../policy/policy.eval.process.ts";
 import type { HookInput, PolicySnapshot } from "../policy/policy.types.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { appendAudit, safe, type AuditLine } from "./hook.audit.ts";
@@ -54,23 +54,22 @@ export async function handlePermission(input: Record<string, unknown>, env: Env,
   const agentId = typeof input.agent_id === "string" && input.agent_id ? input.agent_id : undefined;
   const req: HostCall = {
     verb: "approval.request",
-    args: { sessionId: managerId, toolName: input.tool_name, input: isRecord(input.tool_input) ? input.tool_input : {}, ...(agentId ? { agentId } : {}), ...(typeof input.agent_type === "string" && input.agent_type ? { agentType: input.agent_type } : {}) },
+    args: { sessionId: managerId, toolName: input.tool_name, input: isRecord(input.tool_input) ? input.tool_input : {}, ...(agentId ? { agentId } : {}), ...(typeof input.agent_type === "string" && input.agent_type ? { agentType: input.agent_type } : {}),
+      ...(typeof input.permission_mode === "string" ? { permissionMode: input.permission_mode } : {}) },
   };
   return permissionOutput(await call(req, { timeoutMs, ...(path ? { path } : {}) }));
 }
 
 /**
- * `--workers-only` (the installed hook, owner's own sessions): a subagent's prompt is approved when the matrix already
- * allows that exact call (the same `decide` as PreToolUse, audited `prompt-allow:<rule>`; Claude Code's built-in prompt,
- * e.g. for writes under ~/.claude, still fires after a PreToolUse allow). Otherwise it is denied with the manager message
- * and audited `to-manager:prompt`. No snapshot, or a failed check, denies. Never calls the host, never opens sqlite.
+ * `--workers-only` (the installed hook, owner's own sessions): a subagent's prompt is approved only for a file tool on
+ * its row's `extraPaths` or the session scratchpad that the matrix allows (`promptRule`, audited `prompt-allow:<rule>`;
+ * e.g. the steward editing ~/.claude/CLAUDE.md). Anything else is denied with the manager message and audited `to-manager:prompt`. No snapshot, or a failed check, denies. Never calls the host, never opens sqlite.
  */
 export function workersOnlyOutput(input: Record<string, unknown>, snap: PolicySnapshot | null = null, audit: (line: AuditLine) => string | null = appendAudit): string {
   if (typeof input.agent_id !== "string" || !input.agent_id) return "";
   let allowRule: string | null = null;
   try {
-    const r = snap ? decideInProcess(input as HookInput, snap) : null;
-    if (r?.decision === "allow") allowRule = r.rule;
+    allowRule = snap ? promptRuleInProcess(input as HookInput, snap) : null;
   } catch (err) {
     process.stderr.write(`claude-manager hook permission-request: policy check failed (${(err as Error).name}); denied\n`);
   }

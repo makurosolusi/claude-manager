@@ -112,7 +112,8 @@ export function termHandlers(reg: TermRegistry, subscribers: Subscribers, stoppi
       const input = isRecord(args.input) ? args.input : {};
       const agentId = typeof args.agentId === "string" && args.agentId ? args.agentId : undefined;
       const agentType = typeof args.agentType === "string" && args.agentType ? args.agentType : undefined;
-      const { approval, wait } = reg.relayApproval(managerId, { toolName, input, ...(agentId ? { agentId } : {}), ...(agentType ? { agentType } : {}) });
+      const permissionMode = typeof args.permissionMode === "string" && args.permissionMode ? args.permissionMode : undefined;
+      const { approval, wait } = reg.relayApproval(managerId, { toolName, input, ...(agentId ? { agentId } : {}), ...(agentType ? { agentType } : {}), ...(permissionMode ? { permissionMode } : {}) });
       // The hook drops the connection when the TUI's own dialog answered first: that answer wins.
       let settled = false;
       ctx.onClose(() => !settled && reg.resolveTerminal(approval.id, stopping()));

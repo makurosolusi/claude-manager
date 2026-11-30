@@ -90,6 +90,8 @@ export interface RelayRequest {
   agentId?: string;
   /** The worker's role (`agent_type`), which picks its policy row. */
   agentType?: string;
+  /** The hook's `permission_mode`; a worker's prompt without one is denied. */
+  permissionMode?: string;
 }
 
 /** Registry-internal state of one running terminal (PTY) child. */
