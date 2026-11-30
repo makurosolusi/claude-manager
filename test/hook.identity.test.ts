@@ -72,7 +72,20 @@ describe("managerIdentity", () => {
     expect(text).toContain("grant_worker is available");
     expect(text).toContain("list_workers");
     expect(text).toContain("request_policy_change: row, capability, decision");
-    expect(text).toContain("owner-only actions (push, publish, deploy, release, recursive delete)");
+    expect(text).toContain("Owner-only actions: push, recursive delete. Publish, deploy and release need the owner's decision on timing.");
+  });
+
+  test("owner-only actions follow the manager's own row, not main or another row", () => {
+    const s = snap("/p");
+    s.matrix.manager = { ...s.matrix.main!, push: "allow", delete: "ask" };
+    const text = () => managerIdentity(s, { cwd: "/p", agent_type: "manager" }, {});
+    expect(text()).toContain("Owner-only actions: recursive delete. Publish, deploy and release need the owner's decision on timing.");
+    expect(managerIdentity(s, { cwd: "/p" }, {})).toContain("Owner-only actions: push, recursive delete.");
+    s.matrix.manager.delete = "allow";
+    expect(text()).not.toContain("Owner-only actions");
+    expect(text()).toContain("release need the owner's decision on timing.");
+    s.matrix.manager = { ...s.matrix.manager, push: "deny", delete: "deny" };
+    expect(text()).toContain("Owner-only actions: push, recursive delete.");
   });
 
   test("a terminal manager is told to grant with the CLI", () => {
