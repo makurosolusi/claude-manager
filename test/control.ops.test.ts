@@ -192,7 +192,7 @@ describe("attribution", () => {
 describe("consent stays with the owner", () => {
   test("no operation answers an approval or a permission request, or pairs a device", () => {
     const writes = OPS.filter((o) => o.method !== "GET").map((o) => o.path);
-    expect(writes.filter((p) => /^\/api\/(approvals|policy)|\/devices\/pair/.test(p))).toEqual([]);
+    expect(writes.filter((p) => /^\/api\/(approvals|policy(?!\/presets))|\/devices\/pair/.test(p))).toEqual([]); // skip permissions: presets.api.test.ts
     expect(readRequests()).toEqual([]);
   });
   test("what managers may grant is theirs to change", async () => {

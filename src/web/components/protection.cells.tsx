@@ -38,7 +38,7 @@ export function ProtectionCells({ policy, writable, busy, onSave }: Props) {
           <select aria-label="Agent" className={SELECT} value={chosen} onChange={(e) => setRow(e.target.value)}>{agents.map((a) => <option key={a} value={a}>{agentLabel(a)}</option>)}</select>
           <select aria-label="What" className={SELECT} value={cap} onChange={(e) => setCap(e.target.value as Capability)}>{CAPABILITIES.map((c) => <option key={c} value={c}>{CAP_PLAIN[c]}</option>)}</select>
           <select aria-label="Choice" className={SELECT} value={decision} onChange={(e) => setDecision(e.target.value as Decision)}>{DECISIONS.map((d) => <option key={d} value={d}>{DECISION_LABEL[d]}</option>)}</select>
-          <Button type="submit" size="sm" disabled={busy}>Add</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={busy}>Add</Button>
           {cells.length > 0 && <Button size="sm" variant="ghost" type="button" disabled={busy} className="ml-auto" onClick={() => onSave({}, "Removed everything you set by hand")}>Reset all</Button>}
         </form>
       )}

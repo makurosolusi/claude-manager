@@ -19,9 +19,38 @@ claude-manager protect off        # the default
 | `ask` | ask you: every agent, session, mode (bypass included) and project | untouched |
 | `manager` | a worker is denied with the one `claude-manager grant` command its manager runs to allow it; a main session asks you | untouched |
 
-With protection on, an agent changing the protection itself asks you too: `protect <mode>`, `policy set`, `uninstall`, what managers may grant (`app change policy.delegation`), a worker's `grant`, the state files under `~/.claude-manager` that hold the mode, cells, grants and orders, and the dashboard's policy API. Every other claude-manager command is free. If plan mode or Claude Code's own prompts appear, that is your Claude Code mode, not claude-manager.
+With protection on, an agent changing the protection itself asks you too: `protect <mode>`, a `preset` change, `policy set`, `uninstall`, what managers may grant (`app change policy.delegation`), a worker's `grant`, the state files under `~/.claude-manager` that hold the mode, cells, grants and orders, and the dashboard's policy API. Every other claude-manager command is free. If plan mode or Claude Code's own prompts appear, that is your Claude Code mode, not claude-manager.
 
 It is a seat belt, not a sandbox: it reads what a command says in one pass and prefers missing an exotic spelling over a false alarm.
+
+## Presets
+
+A preset sets Claude Code's own starting mode (`permissions.defaultMode`) and the protection in one step, for new sessions in all projects. Pick one on the Protection page or:
+
+```bash
+claude-manager preset list
+claude-manager preset use plan          # auto, manual, accept-edits, plan, or your own
+claude-manager preset use skip --confirm true
+claude-manager preset create --name "Review" --from plan --protect ask
+claude-manager preset undo
+```
+
+| Preset | Claude Code mode |
+|---|---|
+| Auto | `auto` |
+| Manual | `default` |
+| Accept edits | `acceptEdits` |
+| Plan | `plan` |
+| Dangerously skip permissions | `bypassPermissions` |
+
+All five keep protection off. Your own presets add a protection mode, cells and notes; deleting the active one switches to Auto.
+
+- A fresh install is on Auto and writes no mode: Auto is Claude Code's own default. A mode you already set is shown as the matching preset and left alone until you pick one. A mode you change by hand later is never overwritten.
+- The mode is written only to your user settings, because Claude Code ignores `auto` and `bypassPermissions` in project files. A project's own mode, a managed setting and a flag such as `--permission-mode` still win; the page lists the projects. `uninstall` restores what you had.
+- Where Auto isn't available, Claude Code starts in Manual, and the page says why when the reason is in a settings file, your model or your version. The plan, provider, server-side switches, and MDM or server-managed settings can't be seen from here.
+- Running sessions keep their mode (change it with Shift+Tab). Managers started from the dashboard start in the active preset's mode; without one they ask as before.
+- An agent may switch presets, but only you can switch skip permissions on.
+- Subagents follow the session's mode, as Claude Code decides: in `auto`, `acceptEdits`, `bypassPermissions` and `plan` they use it too.
 
 ## What counts
 

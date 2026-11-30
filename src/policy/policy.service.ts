@@ -7,8 +7,9 @@ import { assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapabil
 import { assertSleep, clockOf, parseUntil, SLEEP_DEFAULT_CONTINUES } from "./policy.sleep.ts";
 import { SLEEP_DEFAULT_SCOPE } from "./policy.sleep.constants.ts";
 import type { Capability, Decision, PolicyConfig, Protect, SleepScope } from "./policy.types.ts";
+import { assertPresets } from "./preset.check.ts";
 
-const POLICY_KEYS = new Set(["enabled", "protect", "scope", "projectDir", "overrides", "testCommands", "sleep", "lastSleep", "delegation"]);
+const POLICY_KEYS = new Set(["enabled", "protect", "scope", "projectDir", "overrides", "testCommands", "sleep", "lastSleep", "delegation", "presets"]);
 const SLEEP_ENDS = new Set(["off", "auto"]);
 const NOT_INSTALLED = 'claude-manager is not set up yet. Run "claude-manager install"';
 
@@ -51,6 +52,7 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
     if (!SLEEP_ENDS.has(last.how as string)) throw new CliError('policy.lastSleep.how: expected "off" or "auto"');
   }
   if (p.delegation !== undefined) assertDelegation(p.delegation);
+  if (p.presets !== undefined) assertPresets(p.presets);
 }
 
 /** A stored window is checked against its own start, so it stays valid after `since`; `restore` only holds a project scope. */

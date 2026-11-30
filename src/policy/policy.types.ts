@@ -23,7 +23,20 @@ export interface PolicyConfig {
   lastSleep?: SleepConfig & { endedAt: string; how: "off" | "auto" };
   /** What managers may grant their workers (protect "manager"); a missing field = DEFAULT_DELEGATION's value. */
   delegation?: Partial<DelegationConfig>;
+  /** The permission presets: which one is active, and the owner's own. */
+  presets?: PresetsConfig;
 }
+
+/** A Claude Code permission mode, as `permissions.defaultMode` spells it. */
+export type PermissionMode = "auto" | "default" | "acceptEdits" | "plan" | "bypassPermissions" | "dontAsk";
+/** What a preset sets: Claude Code's starting mode, the protection and the cells set by hand. */
+export interface PresetDef { mode: PermissionMode; protect: Protect; overrides: PolicyConfig["overrides"] }
+export interface CustomPreset extends PresetDef { id: string; name: string; notes?: string }
+/** The chosen preset; `mode` is what was written to settings, absent = nothing (a fresh install: Auto is Claude Code's own default). */
+export interface ActivePreset { id: string; mode?: PermissionMode }
+/** `policy.presets`. `undo` = the state before the last preset change. */
+export interface PresetsConfig { active?: ActivePreset; custom: CustomPreset[]; undo?: PresetsUndo }
+export interface PresetsUndo { active?: ActivePreset; custom: CustomPreset[]; protect: Protect; overrides: PolicyConfig["overrides"] }
 
 /** `policy.delegation`: the capabilities a manager may grant its workers, and the longest grant it may give. */
 export interface DelegationConfig { caps: Capability[]; maxTtlMin: number }

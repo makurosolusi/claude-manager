@@ -65,7 +65,7 @@ describe("GET /api/policy", () => {
     expect(res.status).toBe(200);
     expect([...res.headers.keys()].filter((k) => k.startsWith("access-control-"))).toEqual([]);
     expect(body.protect).toBe("off");
-    expect(body.config).toEqual({ enabled: true, protect: "off", scope: "user", overrides: {} });
+    expect(body.config).toEqual({ enabled: true, protect: "off", scope: "user", overrides: {}, presets: { active: { id: "auto" }, custom: [] } });
     expect(body.rows.map((r) => r.row)).toContain("coder");
     for (const r of body.rows) for (const c of Object.values(r.cells)) expect(c).toEqual({ decision: "default", source: "preset" });
     expect(body.etag).toMatch(/^[0-9a-f]{64}$/);
@@ -123,7 +123,7 @@ describe("PUT /api/policy", () => {
     const r = (await res.json()) as PolicyWriteResult;
     expect(r.policy.protect).toBe("ask");
     expect(r.etag).toBe((await get()).body.etag);
-    expect(JSON.parse(text(configPath())).policy).toEqual({ enabled: true, protect: "ask", scope: "user", overrides: {} });
+    expect(JSON.parse(text(configPath())).policy).toEqual({ enabled: true, protect: "ask", scope: "user", overrides: {}, presets: { active: { id: "auto" }, custom: [] } });
     const s = JSON.parse(text(settingsFile()));
     expect(s.permissions).toBeUndefined();
     expect(s.hooks.PreToolUse).toHaveLength(1);

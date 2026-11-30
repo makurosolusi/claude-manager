@@ -9,19 +9,20 @@ import { hookGroup, promptHook, sleepHooks } from "./policy.hook.ts";
 import { DEFAULT_TEST_COMMANDS } from "./policy.presets.ts";
 import { requirePolicy } from "./policy.service.ts";
 import type { PolicyConfig, PolicySnapshot } from "./policy.types.ts";
+import { presetKeys } from "./preset.settings.ts";
 
 export const DENY_INSTEAD_KEY = "permissions.denyInsteadOfPrompting";
 
 /**
  * What the policy wants in its settings file: the PreToolUse hook; with protection on, the owner-order hook; while
  * asleep with scope "all", the sleep hooks (and, with protection on, `denyInsteadOfPrompting`). Never a permission rule:
- * a re-apply removes the ones 2.x recorded. Scope "managers" writes nothing: the host passes both per spawn.
+ * a re-apply removes the ones 2.x recorded. A picked preset adds Claude Code's own starting mode. Scope "managers" writes nothing: the host passes both per spawn.
  */
 export function desiredSettings(policy: PolicyConfig, execPath?: string, devHook?: boolean): PolicyDesired {
   const guard = policy.protect !== "off";
   const asleep = !!policy.sleep && (policy.sleep.scope ?? "all") === "all";
   const extraHooks = [...(guard ? [promptHook(execPath, devHook)] : []), ...(asleep ? sleepHooks(execPath, devHook, guard) : [])];
-  return { entries: [], hook: hookGroup(execPath, devHook), keys: asleep && guard ? { [DENY_INSTEAD_KEY]: true } : {}, extraHooks };
+  return { entries: [], hook: hookGroup(execPath, devHook), keys: { ...presetKeys(policy), ...(asleep && guard ? { [DENY_INSTEAD_KEY]: true } : {}) }, extraHooks };
 }
 
 /** The compiled snapshot, stamped with the package version and the policy's sha256. */

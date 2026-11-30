@@ -1,5 +1,5 @@
 import type { ManagersSettings } from "../config/config.managers.ts";
-import type { PolicySnapshot } from "../policy/policy.types.ts";
+import type { PermissionMode, PolicySnapshot } from "../policy/policy.types.ts";
 import type { Approval, Approvals } from "./approvals.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import type { Ring } from "./chat.ring.ts";
@@ -54,6 +54,8 @@ export interface RegistryDeps {
    * up; null, unset or a rejection = none (a broken mod never stops a manager from starting).
    */
   mod?: () => Promise<ModLaunch | null>;
+  /** The permission mode the next child starts in (the active preset, `managerMode`); undefined = the host's own default. Must not throw. */
+  permissionMode?: (rec: ManagerRecord) => PermissionMode | undefined;
 }
 
 /** Extra child inputs of the mod (from `modSpawnExtras`): the plugin dir (unset = mod off) and env. */
