@@ -45,8 +45,8 @@ type Template = "manager" | "analyst" | "coder" | "reviewer" | "writer" | "stewa
 /** The manager looks itself (quick shell checks) and delegates the work: edit stays `default`, so it never edits by default. */
 const MANAGER: Cells = { read: "allow", agents: "allow", shell: "allow" };
 /**
- * The Claude config steward, the same in every preset: it reads and edits in the project and the owner's config files
- * (its `extraPaths`), asks its manager for shell, and never gets secrets or host control. Git, web, agents and mcp stay
+ * The Claude config steward, the same in every preset: it reads and edits in the project and the paths the owner
+ * turned on (its `extraPaths`, none by default), asks its manager for shell, and never gets secrets or host control. Git, web, agents and mcp stay
  * `default` (its manager decides), push and delete keep the owner default (ask).
  */
 const STEWARD: Cells = { read: "allow", edit: "allow", shell: "ask", secrets: "deny", control: "deny" };

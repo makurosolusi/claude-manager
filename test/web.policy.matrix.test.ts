@@ -50,7 +50,7 @@ describe("matrix UI", () => {
   });
 
   test("a row with extraPaths shows them under its name; a row without shows nothing", () => {
-    const steward = { ...row("steward", "preset"), extraPaths: { globs: ["~/.claude/CLAUDE.md", "~/.claude/agents/**"], source: "preset" as const } };
+    const steward = { ...row("steward", "preset"), extraPaths: { globs: ["~/.claude/CLAUDE.md", "~/.claude/agents/**"], source: "override" as const } };
     const out = renderToStaticMarkup(createElement(PolicyMatrix, { policy: { ...policy, rows: [row("coder", "preset"), steward] }, editable: true, onChanged: () => {}, onFailure: () => {} }));
     expect(out).toContain("Also allowed outside the project: <code>~/.claude/CLAUDE.md, ~/.claude/agents/**</code>");
     expect(out).toContain("policy set-paths steward");

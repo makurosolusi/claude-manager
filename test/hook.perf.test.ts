@@ -60,7 +60,7 @@ test(`hook permission-request --workers-only p95 <= ${P95_LIMIT_MS} ms on the co
     const t0 = performance.now();
     const r = await run();
     times.push(performance.now() - t0);
-    expect(JSON.parse(r.stdout).hookSpecificOutput.decision.behavior).toBe("deny"); // judged in full (the matrix allows it, outside extraPaths): same snapshot read as PreToolUse, no sqlite
+    expect(JSON.parse(r.stdout).hookSpecificOutput.decision.behavior).toBe("deny"); // same snapshot read as PreToolUse, no sqlite
   }
   times.sort((a, b) => a - b);
   const p50 = times[Math.floor(RUNS * 0.5)]!;

@@ -87,7 +87,7 @@ export function inExtraPaths(target: string | null, entries: ExtraPath[] | undef
  * is a regular file, and no project or managed agent exists (`otherAgents`). The project dir must be known: a cwd alone
  * moves with every `cd`. A failed check is false.
  */
-export function ownAgent(row: string, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs): boolean {
+function ownAgent(row: string, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs): boolean {
   const home = absDir(env.HOME);
   const project = [absDir(snap.projectDir), absDir(env.CLAUDE_PROJECT_DIR)].filter((d) => d !== undefined);
   if (!home || !project.length || env.CLAUDE_MANAGER_CONFIG_UNTRUSTED) return false;

@@ -27,8 +27,8 @@ export const MANAGER_WATCH_RULE = "Give every brief a time cap ('stop and report
 /** The rule plus the command that runs here (`claude-manager` is often not on an agent shell's PATH); the CronCreate check should run it. */
 export const managerWatchRule = () => `${MANAGER_WATCH_RULE} The check: \`${agentCli()} workers status --json\`.`;
 
-/** Shown when a row with extraPaths runs as `unknown` (the steward's case). */
-export const DEMOTED_NOTE = "Your steward permissions are off here: this project (or a folder above it, its main checkout or the managed folder) has agents of its own in .claude/agents, the project folder isn't known, or the user steward isn't installed. Report this to your manager.";
+/** Shown when a row with extraPaths runs as `unknown`. */
+export const DEMOTED_NOTE = "Your row's permissions, and the paths outside the project the owner turned on for it, are off here: this project (or a folder above it, its main checkout or the managed folder) has agents of its own in .claude/agents, the project folder isn't known, or your user agent file isn't installed. Report this to your manager.";
 
 const project = (input: HookInput, env: Env) => {
   const dir = env.CLAUDE_PROJECT_DIR || (typeof input.cwd === "string" ? input.cwd : "") || "this project";

@@ -13,7 +13,7 @@ import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.over
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
 import { applySleep, overlaysFor, sleepView } from "./policy.sleep.ts";
 import { isDecision, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
-import { agentBound, canonicalConfigDir, inExtraPaths, ownAgent } from "./policy.eval.extra.ts";
+import { agentBound, canonicalConfigDir, inExtraPaths } from "./policy.eval.extra.ts";
 /** Re-exported: callers parse the snapshot from here. */
 export { parseSnapshot } from "./policy.eval.snapshot.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
@@ -226,24 +226,4 @@ function extraMatcher(snap: PolicySnapshot, env: PolicyEnv, fs: PolicyFs, row: s
   const home = absDir(env.HOME) ? fs.realpath(env.HOME!) : null;
   const cfg = canonicalConfigDir(env, home, fs);
   return (target) => inExtraPaths(target, extra, home, fs, Object.keys(snap.matrix), cfg);
-}
-
-/** Tools whose worker prompt `promptRule` may answer. */
-const PROMPT_TOOLS = ["Read", "Edit", "Write", "NotebookEdit"];
-/**
- * The matrix rule that answers a worker's PermissionRequest with allow, or null (deny). A prompt can come from Claude
- * Code's own safety checks or the owner's `permissions.ask`, so a matrix Allow alone is not enough: only a file tool on
- * a role row whose own cell is Allow and whose agent can only be the user's (`ownAgent`, for every row), with every
- * target in that row's `extraPaths` or the session scratchpad. Never in
- * plan mode or an unknown mode, with the sandbox disabled, or when the call touches any other cap.
- */
-export function promptRule(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date(), onUnreadable?: OnUnreadable): string | null {
-  const ti = isRecord(input.tool_input) ? input.tool_input : {};
-  if (isMainSession(input) || !PROMPT_TOOLS.includes(String(input.tool_name)) || ti.dangerouslyDisableSandbox) return null;
-  if (typeof input.permission_mode !== "string" || !input.permission_mode || input.permission_mode === "plan") return null;
-  const { decision, row, rule } = decide(input, snap, fs, env, now, onUnreadable);
-  if (decision !== "allow" || row === UNKNOWN_ROW || !rule.startsWith(`role:${row}.`)) return null;
-  const t = touches(input, snap, row, fs, env, absDir(input.cwd));
-  if (t.caps.length !== 1 || !t.paths.length || !ownAgent(row, snap, env, absDir(input.cwd), fs)) return null;
-  return insideScratch(t.resolved, scratchRoot(input, env, fs)) || t.resolved.every(extraMatcher(snap, env, fs, row)) ? rule : null;
 }

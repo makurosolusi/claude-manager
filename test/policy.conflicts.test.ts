@@ -113,7 +113,7 @@ describe("doctor and API", () => {
     const checks = checkRules(c, findConflicts(compileSnapshot(c), "main", ruleFiles(project)));
     const warns = checks.filter((x) => x.ok === "warn");
     expect(warns.length).toBeGreaterThanOrEqual(2);
-    expect(warns[0]!.label).toBe("~/.claude/CLAUDE.md:2 says 'Deploy/push: jangan deploy/publish/git push kecuali diperintah di pesan yang sa…'; the matrix gives the manager push: Allow. Fix: edit the line (the steward can do it) or change the matrix cell");
+    expect(warns[0]!.label).toBe("~/.claude/CLAUDE.md:2 says 'Deploy/push: jangan deploy/publish/git push kecuali diperintah di pesan yang sa…'; the matrix gives the manager push: Allow. Fix: edit the line or change the matrix cell");
     expect(checkRules(c, [])).toEqual([{ ok: true, label: "your CLAUDE.md files agree with the matrix" }]);
     expect(checkRules(baseConfig())).toEqual([{ ok: true, label: "no policy set up, nothing to compare" }]);
   });

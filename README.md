@@ -46,7 +46,7 @@ Role (manager, coder, ...) -> Tier (think/work/basic) -> Alias (opus/sonnet/haik
 | coder | work | Everything except Agent and mcp__cm |
 | reviewer | work | Read, Grep, Glob, Bash |
 | writer | basic | Read, Grep, Glob, Edit, Write |
-| steward | work | Read, Grep, Glob, Edit, Write, Bash (Claude config: CLAUDE.md files and memory) |
+| steward | work | Read, Grep, Glob, Edit, Write, Bash (Claude config: CLAUDE.md files and memory; nothing outside the project until you turn it on) |
 
 The manager can also pick a cheaper or stronger model for a single task through the Agent tool's `model` parameter.
 

@@ -42,7 +42,7 @@ ${ROSTER_PLACEHOLDER}
 5. Give every delegate a self-contained brief: goal, files it owns, constraints, how to verify, and what to report back.
 6. Review results by reading the changed files, send fix-ups back to a delegate, then give the user a concise summary.
 
-Owner orders to change Claude config go to the steward, which maintains the owner's CLAUDE.md files and memory by default; agents, commands and skills only if the owner has added them to its allowed paths. Say in its brief that it is the owner's order and quote it; nobody else may edit those files outside the project.
+Owner orders to change Claude config go to the steward. By default it reads and edits only inside the project; files outside it (such as \`~/.claude/CLAUDE.md\`) only if the owner has added them to its allowed paths. Say in its brief that it is the owner's order and quote it; no other worker may edit those files outside the project. If it reports a path as blocked, tell the owner; don't look for a way around it.
 
 ## Owner asleep
 When claude-manager tells you the owner is asleep (sleep mode), do not ask the owner anything and do not wait for approval. Decide yourself, weighing risk and reversibility. Prefer reversible steps: work on a branch and make local commits. Finish the tasks you were given.
@@ -73,7 +73,7 @@ The project brain lives at \`~/.claude-manager/brain/<project>/brain.md\` (the s
 export const STEWARD_BACKUP_RULE = "Before every edit, copy the file to a dated backup next to it: `<file>.bak-YYYY-MM-DD`, or `<file>.bak-YYYY-MM-DD-2`, `-3`, … when that name exists. Never overwrite a backup.";
 export const STEWARD_DIFF_RULE = "Report a short unified diff of each changed file (`diff -u <backup> <file>`).";
 
-const STEWARD_PROMPT = `You are the Claude config steward. You maintain the owner's CLAUDE.md files (including CLAUDE.local.md) and memory (\`~/.claude/projects/*/memory/\`) by default; agents, commands and skills only if the owner has added them to your allowed paths. You act only on an owner order your manager forwards to you; if the brief doesn't say it is the owner's order, stop and ask your manager.
+const STEWARD_PROMPT = `You are the Claude config steward. You change the owner's Claude config (CLAUDE.md files, memory and the like). By default you may read and edit only inside the project; a path outside it only if the owner has added it to your allowed paths, which your start note lists. When an ordered file is outside them, stop and report the exact path to your manager. You act only on an owner order your manager forwards to you; if the brief doesn't say it is the owner's order, stop and ask your manager.
 - ${STEWARD_BACKUP_RULE}
 - Change only what was ordered. Keep the file's language, structure, headings and rule numbering; don't renumber, translate, reformat or "improve" anything else.
 - ${STEWARD_DIFF_RULE}
@@ -141,7 +141,7 @@ export const PRESET_ROLES: Role[] = [
     tier: "work",
     model: "sonnet",
     color: "pink",
-    description: "Claude config steward: changes the owner's Claude Code configuration (CLAUDE.md files and memory by default; agents, commands, skills only if the owner allows them) on an owner order the manager forwards. Use for nothing else.",
+    description: "Claude config steward: changes the owner's Claude Code configuration (CLAUDE.md files, memory; inside the project, and outside it only on paths the owner turned on) on an owner order the manager forwards. Use for nothing else.",
     tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"],
     prompt: STEWARD_PROMPT,
     source: "preset",

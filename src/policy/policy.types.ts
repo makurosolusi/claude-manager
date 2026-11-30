@@ -134,7 +134,7 @@ export interface PolicyRow {
   kind: "main" | "preset" | "custom" | "unknown";
   cells: Record<Capability, { decision: Decision; source: "preset" | "override" }>;
   /** Globs outside the project this row may read/edit; absent = none. */
-  extraPaths?: { globs: string[]; source: "preset" | "override" };
+  extraPaths?: { globs: string[]; source: "override" };
 }
 
 /** One compiled `extraPaths` glob: `re` matches a canonical absolute path or its `~/…` form. */

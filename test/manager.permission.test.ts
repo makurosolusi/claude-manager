@@ -48,19 +48,14 @@ describe("worker prompts", () => {
     expect(s.audits.map((l) => [l.kind, l.by])).toEqual([["question", BY_HOST], ["plan", BY_HOST]]);
   });
 
-  test("workerDecision: a host deny for what the matrix doesn't allow and for every question or plan, with the report-to-manager text", () => {
-    const snap = snapshotFor("balanced", {}, { workersAskManager: true, projectDir: "/tmp/project" });
+  test("workerDecision: a host deny for every prompt, with the report-to-manager text", () => {
     const deny = { decision: "deny" as const, by: BY_HOST, message: WORKER_QUESTION_DENY };
-    expect(workerDecision({ toolName: "Bash", input: CURL, cwd: "/tmp/project" }, snap)).toEqual(deny);
+    for (const snap of [null, snapshotFor("autonomous", {}, { workersAskManager: true })]) expect(workerDecision(snap)).toEqual(deny);
     expect(WORKER_QUESTION_DENY).toStartWith("claude-manager: workers don't ask the owner. Stop this step and report to your manager");
-    expect(workerDecision({ toolName: "AskUserQuestion", input: { questions: [] } }, snap)).toEqual(deny);
-    expect(workerDecision({ toolName: "ExitPlanMode", input: {} }, snap)).toEqual(deny);
   });
 
   test("workersAskManager off: workerDecision is null and a worker's prompt is filed for the owner, as in v1", async () => {
-    const req = { toolName: "Bash", input: CURL };
-    expect(workerDecision(req, snapshotFor("balanced", {}, { workersAskManager: false }))).toBeNull();
-    expect(workerDecision(req, null)).toMatchObject({ decision: "deny", by: BY_HOST });
+    expect(workerDecision(snapshotFor("balanced", {}, { workersAskManager: false }))).toBeNull();
     const s = setup(false);
     s.bridge({ agentId: "agent-7" });
     await settle();

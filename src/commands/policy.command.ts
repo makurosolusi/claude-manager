@@ -20,8 +20,8 @@ const USAGE = `Usage: claude-manager policy <subcommand>
                                        publishes, deploys and releases on its own; rm -r is the delete cell)
   policy set-paths <row> <glob,...|none|default>
                                        Paths outside the project the row may read/edit (extraPaths),
-                                       e.g. "~/.claude/CLAUDE.md,~/.claude/agents/**". Secrets, settings
-                                       files and ~/.claude-manager stay excluded
+                                       e.g. "~/.claude/CLAUDE.md". default = none, for every row. Secrets,
+                                       settings files and ~/.claude-manager stay excluded. Risk: docs/policy.md
   policy set-flag workers-ask-manager <on|off>
                                        A worker's Ask goes to its manager (on, the default), or
                                        prompts you directly (off)

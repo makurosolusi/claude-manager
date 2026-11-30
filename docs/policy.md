@@ -43,35 +43,37 @@ Rules the hook applies, in order:
 
 A read or edit outside the project (and outside the session scratchpad and `.claude/worktrees/`) is never Allow for a worker: it goes to its manager. A row's `extraPaths` lists globs that count as in-project for read and edit on that row. Globs start with `~/`, `/` or `**/`; `*` is one path segment, `**/` any directories, a trailing `/**` everything below. A dated backup next to a matching file (`<file>.bak-YYYY-MM-DD[-n]`) matches too.
 
-Only the `steward` row has them by default:
+**No row has any by default**, the `steward` included: it edits only inside the project. To let it maintain your CLAUDE.md files and memory everywhere:
 
-```
-~/.claude/CLAUDE.md  **/CLAUDE.md  **/CLAUDE.local.md  ~/.claude/projects/*/memory/**
+```bash
+claude-manager policy set-paths steward '~/.claude/CLAUDE.md,**/CLAUDE.md,**/CLAUDE.local.md,~/.claude/projects/*/memory/**'
 ```
 
-Agents, commands and skills are not in the default because they run code (frontmatter hooks, tools, skill scripts); add `~/.claude/agents/**` and the like yourself if you want the steward to edit them. A stored steward list equal to the old default (which had them) is rewritten to the new one; a custom list is kept.
+**The risk:** those files are instructions that every later session in every project reads. A steward that is talked into a bad edit (by a web page, an issue or a file it read), or an agent the checks below can't see that runs under its name, can then steer all your other agents, and can read those files in every project. The edits leave a dated backup and an audit line, but nobody approves them first. Turn it off again with `policy set-paths steward none`.
+
+Leave agents, commands and skills out: they run code (frontmatter hooks, tools, skill scripts). A stored list equal to the default of an earlier build is emptied once on upgrade; a custom list and an explicit `none` are kept, and a list you set now is never changed.
 
 A row's `extraPaths` only apply while its agent is yours: `~/.claude/agents/<row>.md` must be a regular file, and there must be no other agents around. Any entry at all in `.claude/agents` of the project, the working directory, a folder above them, the main checkout of a git worktree or the managed folder turns them off, whatever the file holds, because any agent file can claim the row's name. So does one of those folders that is a symlink or can't be listed, and a project folder that isn't known. So does a `.git` file that isn't a worktree git made (a submodule, a relative or symlinked gitdir, a hand-written file), and a `CLAUDE_CONFIG_DIR` that `install` or `update` never ran with. They apply to workers only, never to the main session. An empty or absent folder is fine. Otherwise the call runs on the `unknown` row.
 
-The cost: **the steward doesn't work in a project that has agents of its own**, including one where you installed claude-manager at project scope. Send it those orders from another project. A hook can't see agents from `--agents`, from `--add-dir` or `/add-dir` folders, or from a folder you moved to with `/cd` and then left. `/add-dir` on a subfolder of the project loads that subfolder's agents too. Don't use those with folders you don't trust.
+The cost: **a steward you gave paths doesn't work in a project that has agents of its own**, including one where you installed claude-manager at project scope. Send it those orders from another project. A hook can't see agents from `--agents`, from `--add-dir` or `/add-dir` folders, or from a folder you moved to with `/cd` and then left. `/add-dir` on a subfolder of the project loads that subfolder's agents too. Don't use those with folders you don't trust.
 
-The worker's identity text says so: it shows the `unknown` row and a note that starts "Your steward permissions are off here". When `CLAUDE_CONFIG_DIR` is set, `~/.claude` in the globs, the user-scope agent file and the hard exclusions below all mean that directory instead.
+The worker's identity text says so: it shows the `unknown` row and a note that starts "Your row's permissions, and the paths outside the project". When `CLAUDE_CONFIG_DIR` is set, `~/.claude` in the globs, the user-scope agent file and the hard exclusions below all mean that directory instead.
 
 These are never reachable through `extraPaths`, whatever the glob: secrets (`.env*`, keys, `.credentials.json*`, `~/.claude.json*`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gh`, `~/.docker/config.json`, `.npmrc`, `.netrc`, `.pypirc`), `~/.claude/backups/**`, the agent files claude-manager installs (`~/.claude/agents/<role>.md`), anything under a `.git` directory, any `.claude` directory other than `~/.claude` (except a `CLAUDE.md` or `CLAUDE.local.md` directly in it), Claude Code settings (`.claude/settings*.json`, `.mcp.json`, `.envrc`; change them through the Settings API) and `~/.claude-manager/**` (control). Globs that reach everything (`/`, `~`, `**`, `~/**`, `/**…`) are refused. `~` is your real home. The target is matched after symlinks and `..` are resolved, so `~/.claude/CLAUDE.md/../settings.json` or a link at an allowed name pointing elsewhere is judged by where it really leads. The globs are compiled into the snapshot, so the hook does no glob parsing.
 
-The steward row: read and edit Allow, shell Ask, secrets and control Block, push and delete Ask, everything else Default (its manager decides). The Policy page shows a row's globs under its name. Change them with the CLI or `PATCH /api/policy/rows/<row>` `{ "extraPaths": [...] }` (`[]` = none, `null` = back to the default):
+The steward row: read and edit Allow, shell Ask, secrets and control Block, push and delete Ask, everything else Default (its manager decides). The Policy page shows a row's globs under its name. Change them with the CLI or `PATCH /api/policy/rows/<row>` `{ "extraPaths": [...] }` (`[]` = none, `null` = the default, also none):
 
 ```bash
-claude-manager policy set-paths steward '~/.claude/CLAUDE.md,~/.claude/commands/**'   # quote it so the shell keeps ~
-claude-manager policy set-paths coder none
-claude-manager policy set-paths steward default
+claude-manager policy set-paths steward '~/.claude/CLAUDE.md'   # quote it so the shell keeps ~
+claude-manager policy set-paths steward none
+claude-manager policy set-paths steward default                 # drops your list: none
 ```
 
 `policy apply` keeps `extraPaths` (it resets only the cell overrides).
 
 ## Hierarchy: worker, manager, owner
 
-A worker's Ask becomes a deny that tells it to stop and report to its manager. This holds in bypass and while you sleep. Worker permission prompts never reach you, through either the `PermissionRequest --workers-only` hook or the host. They are denied, with one exception: a Read, Edit, Write or NotebookEdit that the row's cell allows, on a path in that row's `extraPaths` or in the session scratchpad, is approved (e.g. the steward editing ~/.claude/CLAUDE.md), for a row whose agent is yours as described [above](#paths-outside-the-project-extrapaths). It never applies to shell or MCP tools, the `unknown` row, plan mode or a call that disables the sandbox, and a missing policy file denies. In a managed session only terminal mode has it, and only for `extraPaths`. The host judges a worker's prompt with that manager's directory as the project. Built-in agents (general-purpose, Explore, Plan) are workers too.
+A worker's Ask becomes a deny that tells it to stop and report to its manager. This holds in bypass and while you sleep. Worker permission prompts never reach you, through either the `PermissionRequest --workers-only` hook or the host. They are all denied, also for a path in the row's `extraPaths`. Built-in agents (general-purpose, Explore, Plan) are workers too.
 
 - **Manager grants.** A manager grants inside the delegation scope with `grant_worker`, or `claude-manager grant` in an interactive session (a reason and a risk check are required). The default scope is read, edit, test, shell, web, agents, git and mcp; push, secrets, control and delete are left out until you add them. Default length 2 h, at most 12 h unless you raise it, 24 h hard cap. A manager can never grant to itself.
 - **Your own Allow.** The 24 h Allow you give on a worker row applies to that worker.

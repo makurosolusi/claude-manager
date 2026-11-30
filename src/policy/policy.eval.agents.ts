@@ -8,7 +8,7 @@ import type { PolicyFs } from "./policy.types.ts";
 // recursively, from the cwd upwards; order is managed, `--agents`, project, user, plugin. A worktree without
 // `.claude/agents` loads the main checkout's. Plugin agents are named `plugin:name` and rank last. Not visible to a hook,
 // so not checked: `--agents`, `--add-dir`/`/add-dir` directories (a subfolder of the project too), and a directory the
-// session moved to with `/cd` once the cwd has moved on. Hook fast path: runs only for rows with `extraPaths` and prompts.
+// session moved to with `/cd` once the cwd has moved on. Hook fast path: runs only for rows with `extraPaths`.
 
 /** Where an administrator puts managed agents (macOS, Linux, Windows). The paths are not from the pages above. */
 const MANAGED_DIRS = ["/Library/Application Support/ClaudeCode", "/etc/claude-code", "C:\\Program Files\\ClaudeCode"].filter(isAbsolute);

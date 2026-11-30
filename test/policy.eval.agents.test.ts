@@ -1,22 +1,23 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { decide, nodePolicyFs, promptRule } from "../src/policy/policy.eval.ts";
+import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { effectivePolicy, extraPathsSnapshot } from "../src/policy/policy.effective.ts";
 import type { HookInput, PolicyEnv, PolicyFs } from "../src/policy/policy.types.ts";
 import { baseConfig, policyConfig, snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
 // Any entry in a project or managed agents dir could define the row's agent, whatever it says: nothing is parsed.
 const { ctx, write } = useProject();
-const snap = () => ({ ...snapshotFor("balanced", {}, { workersAskManager: true }), extraPaths: extraPathsSnapshot(effectivePolicy({ ...baseConfig(), policy: policyConfig("balanced") })) });
+const snap = () => ({ ...snapshotFor("balanced", {}, { workersAskManager: true }), extraPaths: extraPathsSnapshot(effectivePolicy({ ...baseConfig(), policy: { ...policyConfig("balanced"), extraPaths: { steward: ["~/.claude/CLAUDE.md"] } } })) });
 const agents = (root: string, file = "") => join(root, ".claude", "agents", file);
 function rows(more: HookInput = {}, env: PolicyEnv = {}, fs: PolicyFs = nodePolicyFs) {
   const input: HookInput = { agent_id: "a", agent_type: "steward", session_id: "s", cwd: ctx.project, permission_mode: "default", tool_name: "Write", tool_input: { file_path: join(ctx.home, ".claude", "CLAUDE.md"), content: "x" }, ...more };
   const e = { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project, ...env };
-  return [decide(input, snap(), fs, e).row, promptRule(input, snap(), fs, e)];
+  const r = decide(input, snap(), fs, e);
+  return [r.row, r.decision];
 }
-const ON = ["steward", "role:steward.edit"];
-const OFF = ["unknown", null];
+const ON = ["steward", "allow"];
+const OFF = ["unknown", "deny"];
 
 beforeEach(() => {
   write(agents(ctx.home, "steward.md"));
