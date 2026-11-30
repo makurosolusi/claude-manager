@@ -2,7 +2,7 @@ import { ShieldAlert } from "lucide-react";
 import { useId } from "react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { type DelegationPatch, isHighRisk, SCOPE_CAPS, toggleCap } from "@/lib/authority.client.ts";
-import { CAP_PLAIN } from "@/lib/policy.matrix.ts";
+import { CAP_PLAIN } from "@/lib/protection.text.ts";
 import type { Capability, DelegationConfig } from "../../policy/policy.types.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";

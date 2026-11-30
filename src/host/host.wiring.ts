@@ -11,7 +11,7 @@ import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
-import { healthContext, readClaudeVersion, readPolicyInstalled, type HostFacts } from "./health.context.ts";
+import { healthContext, readClaudeVersion, type HostFacts } from "./health.context.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
@@ -125,11 +125,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       notify("turn_end", e.managerId);
     }
   };
-  // The claude version is read once; the policy record is re-read on the vault tick. Both stay cached between.
-  const facts: HostFacts = { claudeVersion: null, policyInstalled: true, crashMaxResumes: settings.crashMaxResumes };
+  // The claude version is read once.
+  const facts: HostFacts = { claudeVersion: null, crashMaxResumes: settings.crashMaxResumes };
   void (o.claudeVersion ?? readClaudeVersion)().then((v) => void (facts.claudeVersion = v)).catch((err: unknown) => log(`claude version unknown: ${msg(err)}`));
-  const refreshPolicy = () => readPolicyInstalled().then((v) => void (facts.policyInstalled = v)).catch((err: unknown) => log(`policy install unknown: ${msg(err)}`));
-  void refreshPolicy();
   const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec)];
 
   const restore = (id: string) => {
@@ -180,7 +178,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
-      void refreshPolicy();
       void refreshInstalls();
     }, VAULT_COPY_INTERVAL_MS),
   ];

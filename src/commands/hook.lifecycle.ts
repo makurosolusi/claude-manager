@@ -9,6 +9,8 @@ import { settleTaskStops } from "../policy/heartbeat.stop.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
 import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
 import type { HookInput } from "../policy/policy.types.ts";
+import { pidAlive } from "../storage/file.lock.owner.ts";
+import { appendAudit, auditLine } from "./hook.audit.ts";
 import { readStdin } from "./hook.command.ts";
 import { loadSnapshot } from "./hook.snapshot.blocks.ts";
 
@@ -81,6 +83,13 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
   return context("SessionStart", [summary, managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
 }
 
+/** A session the running host owns was opened here too: both write one transcript. Never blocked, only recorded once per start. */
+function noteSecondWriter(input: LifecycleInput, env: Env, owned: OwnedMap): void {
+  const id = typeof input.session_id === "string" && Object.hasOwn(owned, input.session_id) ? input.session_id : null;
+  if (!id || env[HOST_SESSION_ENV] === id || !pidAlive(owned[id]!)) return;
+  appendAudit(auditLine({ session_id: id, tool_name: "claude" }, { row: "main", cap: null, rule: "notice:two-writers", decision: "notice" }));
+}
+
 const isSubagent = (input: LifecycleInput) => input.agent_id !== undefined && input.agent_id !== null;
 
 /** Stdout for one lifecycle event; throws on any failure (the caller fails open). */
@@ -88,7 +97,11 @@ export function handleLifecycle(event: LifecycleEvent, input: LifecycleInput, en
   if (env[BRAIN_RUN_ENV]) return "";
   if (event === "subagent-start") return context("SubagentStart", workerIdentity(loadSnapshot(), input));
   const manager = isManagerSession(input, env, owned, mainAgent);
-  if (event === "session-start") return isSubagent(input) ? "" : sessionStart(input, env, manager);
+  if (event === "session-start") {
+    if (isSubagent(input)) return "";
+    noteSecondWriter(input, env, owned);
+    return sessionStart(input, env, manager);
+  }
   if (event === "session-end" && !isSubagent(input)) {
     // An owner order lasts until its session ends; prune also sweeps sessions that died without this hook.
     dropOrder(input.session_id);

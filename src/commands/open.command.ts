@@ -10,15 +10,17 @@ import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
 import { serviceOp, serviceStatus } from "../service/service.manager.ts";
 import type { Command } from "./command.types.ts";
 
-const USAGE = `Usage: claude-manager open [page] [id] [--tab <tab>] [--show <name=value>] [--project <dir>] [--start] [--print] [--json]
+const USAGE = `Usage: claude-manager open <page> [--tab <tab>] [--project <dir>] [--start] [--print] [--json]
+       claude-manager open agent <name> [--start] [--print] [--json]
+       claude-manager open protection [--show <name=value>] [--start] [--print] [--json]
        claude-manager open --list [--json]
 
-Open the dashboard at a page in your browser, and print its address. Pages: see --list. A session, manager, agent or
-brain page also takes which one (id or its start, name, or project folder).
+Open the dashboard at a page in your browser, and print its address. Pages: see --list; none = the overview. A session,
+manager, agent or brain page also takes which one (id or its start, name, or project folder).
 
 Options:
   --tab <tab>           A tab of the page, e.g. open claude --tab memory
-  --show <name=value>   A view of the page, e.g. open policy --show sleep=report
+  --show <name=value>   A view of the page, e.g. open protection --show view=what-happened
   --project <dir>       Filter the page to a project
   --print               Only print the address; open nothing
   --start               Start the dashboard first when it is not running
@@ -93,7 +95,7 @@ export async function runOpen(args: string[], deps: OpenDeps = {}): Promise<numb
     if (v.json) out(JSON.stringify({ ok: true, url, running: entry !== null, opened }));
     else {
       out(url);
-      if (!entry) out("The dashboard is not running. Start it with: claude-manager dashboard (or add --start).");
+      if (!entry) out("The dashboard is not running. Add --start, or start it with: claude-manager dashboard");
     }
     return 0;
   });

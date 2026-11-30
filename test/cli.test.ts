@@ -34,9 +34,8 @@ describe("cli dispatch", () => {
     for (const c of commands) expect(out).toMatch(new RegExp(`^  ${c.name} `, "m"));
   });
 
-  test("install's next steps are the two ways in", () => {
-    expect(INSTALL_NEXT_STEPS).toContain("claude-manager dashboard");
-    expect(INSTALL_NEXT_STEPS).toContain("claude --agent manager");
+  test("install's last words ask for nothing", () => {
+    expect(INSTALL_NEXT_STEPS).toBe("Open Claude and just work; your main session is the manager.\nSee what happens: claude-manager open");
   });
 
   test("unknown command exits 1 with clean message", () => {

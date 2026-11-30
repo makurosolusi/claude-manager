@@ -35,8 +35,8 @@ function record(input: HookInput, r: PolicyResult): void {
 
 /**
  * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0, and any failure is silence:
- * Claude Code's own permission flow decides. With protection off nothing is printed at all (a cell the owner set and an
- * owner's worker stop aside); with it on a failure is also one stderr line.
+ * Claude Code's own permission flow decides. With protection off no decision is printed (a cell the owner set and an
+ * owner's worker stop aside), only the main session's context nudge; with it on a failure is also one stderr line.
  */
 export async function runPreToolUse(): Promise<number> {
   const snap = loadSnapshot();
@@ -57,7 +57,7 @@ export async function runPreToolUse(): Promise<number> {
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
   const result = attempt("drain check", () => drainResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
   const context = result?.decision === "deny" ? "" : (attempt("context nudge", () => contextNudge(input, process.env)) ?? "");
-  process.stdout.write(render(result, guard ? context : ""));
+  process.stdout.write(render(result, context));
   if (result) attempt("audit", () => record(input, result));
   return 0;
 }

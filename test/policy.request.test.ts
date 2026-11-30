@@ -14,9 +14,9 @@ import { previewRequest, staleChanges, WATCH_MIN_DENIES, watcherCandidates } fro
 import {
   policyRequestsPath, readRequests, REQUESTS_KEEP_ANSWERED, REQUESTS_PRUNE_DAYS, writeRequests,
 } from "../src/policy/policy.requests.store.ts";
-import { disablePolicy, setCell } from "../src/policy/policy.service.ts";
+import { setCell } from "../src/policy/policy.service.ts";
 import type { PolicyChange, PolicyRequest } from "../src/policy/policy.types.ts";
-import { baseConfig, withCells } from "./policy.eval.fixture.ts";
+import { baseConfig, disablePolicy, withCells } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();

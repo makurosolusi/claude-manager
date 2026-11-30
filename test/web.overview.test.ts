@@ -106,7 +106,7 @@ const emptyHtml = (noUsageAtAll: boolean) => renderToStaticMarkup(createElement(
 test("Overview with no usage at all shows the three getting-started steps", () => {
   const html = emptyHtml(true);
   expect(html).toContain("claude-manager install");
-  expect(html).toContain("claude --agent manager");
+  expect(html).toContain("just work");
   expect(html).toContain("Data appears here on its own");
   expect(html).not.toContain("No usage in this range");
 });
@@ -117,10 +117,10 @@ test("Overview with usage outside the range keeps the range note and a longer-ra
   expect(html).not.toContain("Get started");
 });
 
-test("the empty Overview still mounts the policy banner host", async () => {
-  // Source check: the host fetches on mount, so SSR cannot show it.
+test("the empty Overview still mounts the sleep banner", async () => {
+  // Source check: the banner fetches on mount, so SSR cannot show it.
   const src = await Bun.file(new URL("../src/web/components/overview.empty.tsx", import.meta.url)).text();
-  expect(src).toContain("<PolicyBannerHost tick={tick} />");
+  expect(src).toContain("<SleepBanner tick={tick} />");
 });
 
 test("FAMILY_LABEL names every family", () => {

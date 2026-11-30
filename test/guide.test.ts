@@ -75,6 +75,13 @@ describe("guide", () => {
     expect(direct).toContain("coder: needs the owner: git, push;");
   });
 
+  test("the overview and the skill show a working example of every way to reach the app", () => {
+    const ex = examples(commands);
+    for (const text of [renderOverview(STATE, commands), renderSkill(commands, "/opt/cm")]) {
+      for (const key of ["protect", "config list", "usage", "open", "agents list", "managers list", "app list"]) expect(text).toContain(`claude-manager ${ex.get(key)}\n`);
+    }
+  });
+
   test("topics and commands have a page; --json; an unknown one is refused with the way back", async () => {
     for (const w of [...Object.keys(TOPICS), ...commands.map((c) => c.name)]) expect(renderPage(pageOf([w], "claude-manager", commands))).toContain("  claude-manager ");
     for (const [name, t] of Object.entries(TOPICS)) for (const a of t.aliases) expect(Object.keys(TOPICS)).toContain(topicOf(a) ?? `${name}:${a}`);

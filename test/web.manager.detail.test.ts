@@ -21,7 +21,7 @@ import { OtherSessions } from "../src/web/components/managers.others.tsx";
 import { plainSessions } from "../src/web/components/live.outside.tsx";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import type { AuthorityResponse } from "../src/web/lib/authority.client.ts";
-import { grantScope, overlaysOf, workerRules } from "../src/web/lib/manager.rules.ts";
+import { overlaysOf } from "../src/web/lib/manager.rules.ts";
 
 // test-only fixtures
 const ID = "11111111-1111-4111-8111-111111111111";
@@ -163,46 +163,25 @@ describe("Rules tab", () => {
   });
   const view = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(RulesView, { manager: { id: ID, agent: "manager" }, ...over } as never));
 
-  test("worker rules group each role's capabilities as Allowed, Ask the manager and Blocked", () => {
-    const g = workerRules([row("coder"), { ...row("main"), kind: "main" }, { ...row("unknown"), kind: "unknown" }]);
-    expect(g.map((r) => r.role)).toEqual(["coder"]);
-    expect(g[0]!.groups.map((x) => x.verdict)).toEqual(["allowed", "ask", "blocked"]);
-    const html = view({ policy: { rows: [row("coder")] } });
-    expect(html).toContain("Allowed:");
-    expect(html).toContain("Ask the manager:");
-    expect(html).toContain("Blocked:");
-    expect(html).toContain("Run shell commands");
+  test("only the cells set by hand are listed", () => {
+    const html = view({ policy: { protect: "off", rows: [{ ...row("coder"), cells: { ...row("coder").cells, web: { decision: "deny", source: "override" } } }] } });
+    expect(html).toContain("coder · Use the web: Block");
+    expect(html).not.toContain("Run shell commands");
   });
 
-  test("it shows the role, the grant scope and limit, the owner-only list, links and the own-work meter", () => {
-    const html = view({ policy: { rows: [] }, authority: authority(), work: { edit: 12, shell: 3, read: 4, dispatch: 1, other: 0 } });
+  test("it shows the role, the protection, the link and the own-work meter; grants only when the manager decides", () => {
+    const work = { edit: 12, shell: 3, read: 4, dispatch: 1, other: 0 };
+    const html = view({ policy: { protect: "manager", rows: [] }, authority: authority(), work });
     expect(html).toContain("manager (preset)");
-    expect(html).toContain("Edit files, Run tests, Use git (local)");
-    expect(html).toContain("up to 90 min per grant");
-    expect(html).toContain("Reports to you. Only you can: push, recursive delete. Publish, deploy and release need your decision on timing.");
-    expect(html).toContain("Change on the Policy page");
-    expect(html).toContain("Change what managers may grant");
+    expect(html).toContain("Let the manager decide.");
+    expect(html).toContain("Edit files, Run tests, Use git (local) · up to 90 min per grant");
+    expect(html).toContain("Change on the Protection page");
     expect(html).toContain("Own work: 12 edits");
-  });
-
-  test("the owner-only list follows the manager's own row", () => {
-    const withCells = (name: string, push: "allow" | "ask", del: "allow" | "ask"): PolicyRow => ({ ...row(name), cells: { ...row(name).cells, push: cell(push), delete: cell(del) } });
-    const rows = [withCells("main", "ask", "ask"), withCells("manager", "allow", "ask"), withCells("architect", "allow", "allow"), withCells("unknown", "allow", "allow")];
-    const shown = (agent: string, config: unknown = null) => view({ manager: { id: ID, agent }, policy: { rows, config } });
-    expect(shown("manager")).toContain("Only you can: recursive delete. Publish");
-    expect(shown("architect")).toContain("Reports to you. Publish, deploy and release need your decision on timing.");
-    // No row of its own, a reserved name, or mainUsesAgentRow off: the main row.
-    for (const html of [shown("other"), shown("unknown"), shown("manager", { mainUsesAgentRow: false })]) expect(html).toContain("Only you can: push, recursive delete.");
-    expect(view()).toContain("Only you can: push, recursive delete."); // policy not loaded: nothing is allowed
+    expect(view({ policy: { protect: "off", rows: [] }, authority: authority() })).not.toContain("What it may grant");
   });
 
   test("the own-work meter is hidden when everything is zero", () => {
     expect(view({ work: { edit: 0, shell: 0, read: 0, dispatch: 0, other: 0 } })).not.toContain("Own work");
-  });
-
-  test("a per-manager entry narrows what it may grant", () => {
-    expect(grantScope({ caps: ["edit", "git"], managers: { [ID]: ["git", "push"] } }, ID)).toEqual(["git"]);
-    expect(grantScope({ caps: ["edit", "git"] }, ID)).toEqual(["edit", "git"]);
   });
 
   test("only the overlays this manager gave are listed", () => {
@@ -215,7 +194,7 @@ describe("Rules tab", () => {
     const html = view({ authority: authority({ overlays: [mine, other] }) });
     expect(html).toContain("run the build");
     expect(html).not.toContain("99999999");
-    expect(view({ authority: authority() })).toContain("None right now.");
+    expect(view({ authority: authority() })).not.toContain("Temporary permissions");
   });
 });
 
@@ -231,7 +210,7 @@ describe("Decisions tab", () => {
     expect(html).toContain("Granted");
     expect(html).toContain("Needed to finish the fix");
     expect(html).toContain("Allow git commit");
-    expect(html).toContain("See all on the Policy page");
+    expect(html).toContain("See all on the Protection page");
   });
 
   test("with none it says so", () => {

@@ -19,9 +19,14 @@ const usage = (op: Op, problem: string) => new CliError(`${op.id}: ${problem}\nU
 export function parseOp(op: Op, args: string[]): { values: Values; json: boolean; yes: boolean; dryRun: boolean } {
   const fields = op.fields ?? [];
   const options = Object.fromEntries(fields.map((f) => [f.name, { type: "string" as const }]));
+  // Brain keys start with "-" ("-work-app") and no option is short, so a single dash is a value: after a flag, or positional.
+  const dashed = (a: string | undefined) => a !== undefined && /^-[^-]/.test(a);
+  const isValue = (i: number) => fields.some((f) => args[i - 1] === `--${f.name}`);
+  const words = args.flatMap((a, i) => (dashed(a) ? [] : dashed(args[i + 1]) && isValue(i + 1) ? [`${a}=${args[i + 1]}`] : [a]));
+  const loose = args.filter((a, i) => dashed(a) && !isValue(i));
   let parsed;
   try {
-    parsed = parseArgs({ args, allowPositionals: true, options: { ...options, json: { type: "boolean" }, yes: { type: "boolean" }, "dry-run": { type: "boolean" } } });
+    parsed = parseArgs({ args: loose.length ? [...words, "--", ...loose] : words, allowPositionals: true, options: { ...options, json: { type: "boolean" }, yes: { type: "boolean" }, "dry-run": { type: "boolean" } } });
   } catch (err) {
     throw usage(op, (err as Error).message);
   }

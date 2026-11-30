@@ -9,6 +9,7 @@ import { openDb } from "../src/db/db.schema.ts";
 import { saveState, loadState } from "../src/host/host.state.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { parseHash } from "../src/web/lib/hash.route.ts";
+import { tabOf } from "../src/web/lib/manager.tabs.ts";
 import { seedUsage } from "./control.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -72,6 +73,10 @@ test("records: session by a start of its id, manager by name, agent, brain by fo
   expect(await linkFor(db, { page: "brain", id: "/w/app", tab: "global" })).toBe(`#/managers/brain/${projectKeyOf("/w/app")}?tab=global`);
   expect(await linkFor(db, { page: "claude", tab: "memory", project: "/w/app" })).toBe("#/claude?tab=memory&project=%2Fw%2Fapp");
   expect(await linkFor(db, { page: "policy", param: "sleep=report" })).toBe("#/policy?sleep=report");
+  expect(await linkFor(db, { page: "protection" })).toBe("#/policy");
+  expect(await linkFor(db, { page: "protection", param: "view=what-happened" })).toBe("#/policy?view=what-happened");
+  const link = await linkFor(db, { page: "manager", id: "night shift", tab: "rules" });
+  expect([link, tabOf(link), tabOf(`#/managers/${MID}`)]).toEqual([`#/managers/${MID}?tab=rules`, "rules", null]);
 });
 
 test("an unknown page, record, tab or view is refused with the command that lists them", async () => {

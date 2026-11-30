@@ -1,11 +1,8 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { CAP_NOUN } from "@/lib/policy.matrix.ts";
 import { MORNING, sleepBlocker, wakeChips } from "@/lib/policy.status.ts";
-import { Choice } from "@/components/policy.setup.tsx";
-import { isPresetName, NIGHT_CAPS } from "@/lib/policy.legacy.ts";
-import { CAPABILITIES } from "../../policy/policy.presets.ts";
+import { Choice } from "@/components/choice.tsx";
 import { SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_SCOPE, SLEEP_MAX_CONTINUES } from "../../policy/policy.sleep.constants.ts";
 import type { PolicyResponse, SleepScope } from "../../server/policy.types.ts";
 
@@ -16,14 +13,7 @@ export const SLEEP_SCOPE_TEXT: Record<SleepScope, [string, string]> = {
   all: ["All Claude sessions on this machine", "Every session skips prompts. Written to ~/.claude/settings.json until you wake."],
 };
 export const SLEEP_SCOPE_HELP = "A manager that is already running gets this the next time it starts; until then its prompts are skipped for you.";
-const nightLine = (preset: string | undefined) => {
-  const caps = NIGHT_CAPS[isPresetName(preset) ? preset : "strict"];
-  return `Your own session may read and edit files${caps.includes("git") ? ", use git" : ""} and start agents without asking.`;
-};
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
-
-/** "push, secrets": capabilities some row has set to Ask, which sleep turns into "saved for you". */
-const askCaps = (p: PolicyResponse) => CAPABILITIES.filter((c) => p.rows.some((r) => r.cells[c].decision === "ask")).map((c) => CAP_NOUN[c]);
 
 interface Props { policy: PolicyResponse; busy: boolean; onStart: (until: string, maxContinues: number, scope: SleepScope) => void }
 
@@ -36,7 +26,6 @@ export function SleepForm({ policy, busy, onStart }: Props) {
   const n = Number(turns);
   const turnsOk = turns.trim() !== "" && Number.isInteger(n) && n >= 0 && n <= SLEEP_MAX_CONTINUES;
   const blocker = sleepBlocker(policy);
-  const asks = askCaps(policy);
   return (
     <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!blocker && turnsOk && until) onStart(until, n, scope); }}>
       <p className="text-sm text-muted-foreground">{SLEEP_COPY}</p>
@@ -61,8 +50,7 @@ export function SleepForm({ policy, busy, onStart }: Props) {
         <p id={`${id}-scope-help`} className="text-xs text-muted-foreground">{SLEEP_SCOPE_HELP}</p>
       </fieldset>
       <ul className="flex list-disc flex-col gap-1 pl-5 text-sm" aria-label="Overnight">
-        <li>{nightLine(policy.config?.preset)}</li>
-        <li>Saved for you: {asks.length ? `anything set to Ask (${asks.join(", ")})` : "anything that would ask you"}.</li>
+        <li>{policy.protect === "off" ? "Protection is off, so nothing of claude-manager's asks you." : "Saved for you: anything that would ask you."}</li>
         <li>Wakes by itself at {until || "the time you pick"}.</li>
       </ul>
       <details className="text-sm">

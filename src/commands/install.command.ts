@@ -1,5 +1,6 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
+import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
@@ -16,11 +17,9 @@ import { restartServiceIfInstalled } from "../service/service.manager.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 
-/** What `install` prints when it is done: the two ways in. */
-export const INSTALL_NEXT_STEPS = `
-Next steps:
-  claude-manager dashboard               Usage, cost and agents in the browser
-  claude --agent manager                 Start a swarm session`;
+/** What `install` says last: nothing to choose, nothing to set up. */
+export const INSTALL_NEXT_STEPS = `Open Claude and just work; your main session is the manager.
+See what happens: claude-manager open`;
 
 /**
  * The three steps every install and update runs, in order, so the binary, the snapshot and the host agree (session
@@ -62,7 +61,7 @@ the binary on PATH to it. A file there that is not claude-manager is never touch
 Options:
   --scope <user|project>  user = ~/.claude (default), project = ./.claude
   --main-agent <role>     Also make <role> the main session agent (e.g. manager).
-                          Without it, start a swarm with: claude --agent manager
+                          Not needed: any main session can manage workers
   --no-link               Do not put the binary on PATH (skips the link in
                           $CLAUDE_MANAGER_INSTALL_DIR, default ~/.local/bin)
   --force                 Back up and overwrite files and settings keys not managed by
@@ -92,19 +91,22 @@ Options:
       return ops;
     };
     const ops = values["dry-run"] ? await write() : await withConfigLock(write);
-    console.log(values["dry-run"] ? "Dry run, nothing written:" : `Installed (${target.scope} scope):`);
-    console.log(formatOps(ops));
-    if (values["dry-run"]) return 0;
+    if (values["dry-run"]) {
+      console.log(`Dry run, nothing written:\n${formatOps(ops)}`);
+      return 0;
+    }
     // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
-    if (isCompiledBinary()) {
-      const live = await goLive(realpathSync(process.execPath), { link: !values["no-link"] });
-      console.log(`\nLive binary ${live.version}: hooks now run it, not ${live.from}`);
-      if (live.hostPid !== null) console.log(`host restarted on the live binary (pid ${live.hostPid})`);
-      if (live.serviceRestarted) console.log("dashboard service restarted on the live binary");
-      for (const line of live.linkLines) console.log(line);
-      console.log(live.protection);
-    } else if (canApplyHook()) console.log(await ensurePolicy());
-    console.log(INSTALL_NEXT_STEPS);
+    const live = isCompiledBinary() ? await goLive(realpathSync(process.execPath), { link: !values["no-link"] }) : null;
+    const protection = live ? live.protection : canApplyHook() ? await ensurePolicy() : null;
+    const kept = ops.filter((o) => o.op === "keep-modified");
+    // At most six lines, whatever was there before.
+    console.log([
+      `Installed claude-manager ${pkg.version} (${target.scope} scope).`,
+      ...(kept.length ? [`Kept ${kept.length} of your own file(s) as they are: ${kept.map((o) => o.path).join(", ")}`] : []),
+      ...(live?.linkLines.length ? [live.linkLines.join(" ")] : []),
+      ...(protection ? [protection] : []),
+      INSTALL_NEXT_STEPS,
+    ].join("\n"));
     return 0;
   },
 };

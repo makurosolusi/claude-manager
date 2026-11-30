@@ -83,7 +83,7 @@ describe("claude settings", () => {
     expect(out).toContain('aria-label="Edit effortLevel"');
     expect(out).not.toContain('aria-label="Edit model"');
     expect(out).toContain("Set by managed settings");
-    expect(out).toContain("Set by claude-manager; change it on the Agents or Policy page");
+    expect(out).toContain("Set by claude-manager; change it on the Agents or Protection page");
     expect(count(out, 'role="switch"')).toBe(0);
   });
 

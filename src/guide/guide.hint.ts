@@ -12,7 +12,7 @@ const ROW_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 /** A typed word an example may repeat: only what is valid there whatever the state. */
 export function knownWord(placeholder: string, value: string): boolean {
-  if (placeholder === "row") return ROW_RE.test(value) && !["main", "manager"].includes(value);
+  if (placeholder === "row" || placeholder === "agent") return ROW_RE.test(value) && !["main", "manager"].includes(value);
   if (placeholder === "cap,...") return value.split(",").every((c) => (CAPABILITIES as readonly string[]).includes(c));
   return placeholder === "capability" && (CAPABILITIES as readonly string[]).includes(value);
 }

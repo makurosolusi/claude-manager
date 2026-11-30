@@ -16,7 +16,7 @@ import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { previewRequest, staleChanges } from "../src/policy/policy.request.review.ts";
 import { assertCell, cellValue, setCell, setOverrides, setProtect } from "../src/policy/policy.service.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
-import type { PolicyPreview, PolicyResponse } from "../src/server/policy.types.ts";
+import type { PolicyResponse } from "../src/server/policy.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 // The owner has an agent file called releaser.md, so install skips the preset and it has no policy row.
@@ -42,9 +42,8 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 describe("no drift for an owner with their own releaser.md", () => {
-  test("API: enforced, without a releaser row", async () => {
+  test("API: no releaser row", async () => {
     const p = await get();
-    expect([p.status, p.reasons]).toEqual(["enforced", []]);
     expect(p.rows.map((r) => r.row)).not.toContain("releaser");
   });
 
@@ -110,9 +109,7 @@ describe("a skipped row is refused clearly", () => {
     const res = await send("PATCH", "/api/policy/rows/releaser", { push: "allow" }, etag);
     expect([res.status, await res.text()]).toEqual([409, expect.stringContaining(WHY)]);
     const input = { protect: "ask", overrides: { releaser: { push: "allow" } } };
-    expect((await send("POST", "/api/policy/preview", input)).status).toBe(409);
-    const ok = (await (await send("POST", "/api/policy/preview", { ...input, overrides: {} })).json()) as PolicyPreview;
-    expect(ok.rows.map((r) => r.row)).not.toContain("releaser");
+    expect((await send("PUT", "/api/policy", input, etag)).status).toBe(409);
     expect((await get()).config).toEqual(before);
   });
 

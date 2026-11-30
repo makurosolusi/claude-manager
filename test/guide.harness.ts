@@ -14,7 +14,7 @@ globalThis.fetch = (async () => stop()) as unknown as typeof fetch;
 process.kill = stop as unknown as typeof process.kill;
 process.env.NODE_ENV = "test"; // assertTestWriteSafe: a write outside the temp dir throws
 const say = console.log.bind(console);
-console.log = console.error = console.warn = () => {};
+console.log = console.info = console.error = console.warn = () => {};
 process.stderr.write = (() => true) as unknown as typeof process.stderr.write;
 process.on("unhandledRejection", () => {});
 process.on("uncaughtException", () => {});
@@ -34,10 +34,8 @@ export function words(line: string): string[] {
 
 const { CliError } = await import("../src/cli.error.ts");
 const { run } = await import("../src/cli.ts");
-const { commands } = await import("../src/commands/commands.registry.ts");
 const { DEFAULT_TIER_MODELS } = await import("../src/config/config.store.ts");
 const { CAPABILITIES } = await import("../src/policy/policy.presets.ts");
-const three = commands.some((c) => c.name === "protect");
 
 function seed(): string {
   const home = mkdtempSync(join(tmpdir(), "cm-ex-"));
@@ -45,7 +43,7 @@ function seed(): string {
   mkdirSync(join(home, "work", ".git"), { recursive: true });
   mkdirSync(join(home, ".claude"), { recursive: true });
   mkdirSync(join(app, "host"), { recursive: true });
-  const policy = { enabled: true, scope: "user", overrides: {}, delegation: { caps: CAPABILITIES, maxTtlMin: 720 }, ...(three ? { protect: "manager" } : { preset: "balanced" }) };
+  const policy = { enabled: true, scope: "user", overrides: {}, delegation: { caps: CAPABILITIES, maxTtlMin: 720 }, protect: "manager" };
   writeFileSync(join(app, "config.json"), JSON.stringify({ tiers: DEFAULT_TIER_MODELS, policy, disabledRoles: ["writer"],
     customRoles: {} }));
   writeFileSync(join(home, "work", "prompt.md"), "Do the work.");
@@ -71,7 +69,7 @@ export async function check(line: string): Promise<string | null> {
     if (err instanceof Reached) return null;
     const e = err as { code?: string; message: string };
     if (e.code?.startsWith("ERR_PARSE_ARGS")) return e.message;
-    if (!(err instanceof CliError)) return /Reached|reached a process|EPERM|ENOENT|assertTest|not running/.test(e.message) ? null : `crashed: ${e.message}`;
+    if (!(err instanceof CliError)) return /Reached|reached a process|EPERM|ENOENT|unknown project|assertTest|not running/.test(e.message) ? null : `crashed: ${e.message}`;
     if (err.reason !== "invalid" || /running from source|not installed in|: pin is owner-only$/.test(err.message)) return null;
     return err.message;
   } finally {

@@ -12,7 +12,7 @@ import { buttonVariants } from "@/components/ui/button.tsx";
 import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/agent.write.ts";
 import { AgentBanner } from "@/components/agent.banner.tsx";
 import { AgentsHierarchy } from "@/components/agents.hierarchy.tsx";
-import { PolicyBanner } from "@/components/policy.banner.tsx";
+import { SleepBannerBar } from "@/components/sleep.banner.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { AGENT_HIDEABLE, agentColumns } from "@/components/agents.columns.tsx";
@@ -92,7 +92,7 @@ export function AgentsPage({ dataVersion, params, tiers, roles }: PageProps) {
         ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel="Agents" title="New agent" />
         : <PageHeader title="Agents" icon={NAV_ICON.agents} description={SUBTITLE}
             actions={<>
-              <a href="#/policy" className={buttonVariants({ variant: "outline" })}><ShieldCheck aria-hidden />Policy</a>
+              <a href="#/policy" className={buttonVariants({ variant: "outline" })}><ShieldCheck aria-hidden />Protection</a>
               {write === false ? <ReadOnlyBadge /> : write ? <a href="#/agents?new=1" className={buttonVariants()}><Plus aria-hidden />New agent</a> : undefined}
             </>} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} />
@@ -101,7 +101,7 @@ export function AgentsPage({ dataVersion, params, tiers, roles }: PageProps) {
           {tierSaved}<span className="mt-0.5 block text-xs opacity-80">{TIER_LIVE_NOTE}</span>
         </NoticeBar>
       )}
-      {!creating && <PolicyBanner policy={policy} readOnly={write === false} />}
+      {!creating && <SleepBannerBar policy={policy} readOnly={write === false} onChanged={() => setRetry((n) => n + 1)} />}
       {data && <AgentBanner data={data} />}
       {!creating && <AgentsHierarchy items={data?.items ?? []} tiers={tiersApi.data} tiersError={tiersApi.error} onRetry={() => setRetry((n) => n + 1)} write={write === true} onEdit={(tier, preselect) => setEditing({ tier, preselect })} />}
       {editing && tiersApi.data && data && (

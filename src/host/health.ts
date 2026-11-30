@@ -30,7 +30,6 @@ export interface HealthContext {
   brainFailure: string | null;
   claudeVersion: string | null;
   minClaudeVersion: string;
-  policyInstalled: boolean;
   /** Settings keys that managed (enterprise) settings override; empty = none. */
   managedBlocking: string[];
   crashMaxResumes: number;
@@ -66,7 +65,7 @@ export function versionBelow(a: string, b: string): boolean {
   return false;
 }
 
-/** Every warning for one manager (§7.5, plus policy, version and managed-settings checks); each has exactly one primary action. */
+/** Every warning for one manager (§7.5, plus version and managed-settings checks); each has exactly one primary action. */
 export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   const out: Warning[] = [];
   const add = (code: string, severity: Severity, message: string, primaryAction: PrimaryAction) => out.push({ code, severity, message, primaryAction });
@@ -99,7 +98,6 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   if (ctx.claudeVersion !== null && versionBelow(ctx.claudeVersion, ctx.minClaudeVersion)) {
     add("claude-outdated", "error", `Claude Code ${ctx.claudeVersion} is older than the required ${ctx.minClaudeVersion}.`, act("Update Claude Code", "claude.update", {}));
   }
-  if (!ctx.policyInstalled) add("policy-missing", "warn", "The policy is on but not applied.", act("Enable policy", "policy.enable", {}));
   if (ctx.managedBlocking.length) add("managed-blocking", "warn", `Managed settings override: ${ctx.managedBlocking.join(", ")}.`, act("Review managed settings", "settings.managed", { keys: ctx.managedBlocking }));
   return out;
 }

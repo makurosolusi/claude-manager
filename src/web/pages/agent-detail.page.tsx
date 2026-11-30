@@ -10,7 +10,7 @@ import { PermissionError, ReadOnlyBadge } from "@/components/agent.readonly.tsx"
 import { DisabledChip, KindCell } from "@/components/agent.cells.tsx";
 import { FilesPanel, ModelPanel, PromptPanel, ToolsPanel, UsagePanel, WarningsPanel } from "@/components/agent.panels.tsx";
 import { PermissionsPanel } from "@/components/agent.permissions.tsx";
-import { PolicyBannerHost } from "@/components/policy.banner.tsx";
+import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { RoleBadge } from "@/components/role.badge.tsx";
@@ -84,7 +84,7 @@ function Body({ tick, agent, tiers, roles, write, onRetryWrite, form, actions, h
       {form ?? <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 max-lg:order-2"><PromptPanel agent={agent} /></div>
         <div className="flex min-w-0 flex-col gap-4 max-lg:contents [&>*]:min-w-0">
-          <div className="max-lg:order-1 flex flex-col gap-4"><WarningsPanel warnings={agent.warnings} /><ModelPanel agent={agent} tiers={tiers} /><ToolsPanel agent={agent} /><PermissionsPanel agent={agent} tick={tick} canWrite={write === "write"} /></div>
+          <div className="max-lg:order-1 flex flex-col gap-4"><WarningsPanel warnings={agent.warnings} /><ModelPanel agent={agent} tiers={tiers} /><ToolsPanel agent={agent} /><PermissionsPanel agent={agent} tick={tick} /></div>
           <div className="max-lg:order-3 flex flex-col gap-4"><FilesPanel agent={agent} /><UsagePanel agent={agent} /></div>
         </div>
       </div>}
@@ -126,7 +126,7 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
   return (
     <div className="flex flex-col gap-4">
       {form ? <AgentFormHeader backHref={`#${path}`} backLabel={name} title={`Edit ${name}`} /> : <BackLink />}
-      {!form && <PolicyBannerHost tick={dataVersion + retry} />}
+      {!form && <SleepBanner tick={dataVersion + retry} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} />
       {!data && error ? <Failure name={name} error={error} onRetry={reload} />
         : !data ? <Skeleton /> : <Body tick={dataVersion + retry} agent={data} tiers={tiers} roles={roles} write={write} onRetryWrite={retryWrite} form={form} hideLiveNote={!!notice?.live} actions={<AgentActions agent={data} onNotice={setNotice} onReload={reload} />} />}

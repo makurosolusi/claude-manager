@@ -51,11 +51,12 @@ describe("app_read and app_change", () => {
     expect(await call("app_change", { op: "agents.create", input: { name: "x", color: 1 } })).toMatchObject({ error: true });
     expect((await loadConfig()).disabledRoles).toEqual([]);
   });
-  test("config.set validates, and refuses what is the owner's", async () => {
+  test("config.set validates and changes any setting", async () => {
     expect((await call("app_change", { op: "config.set", input: { key: "hostMaxManagers", value: 7 } })).json).toMatchObject({ from: 4, to: 7 });
     expect((await call("app_change", { op: "config.reset", input: { key: "hostMaxManagers" } })).json).toMatchObject({ to: 4 });
-    expect(await call("app_change", { op: "config.set", input: { key: "notifyCommand", value: ["sh"] } })).toMatchObject({ error: true, text: expect.stringContaining("Ask the owner") });
-    expect(JSON.parse(readFileSync(configPath(), "utf8"))).not.toHaveProperty("notifyCommand");
+    expect(await call("app_change", { op: "config.set", input: { key: "hostMaxManagers", value: 99 } })).toMatchObject({ error: true });
+    expect((await call("app_change", { op: "config.set", input: { key: "notifyCommand", value: ["sh"] } })).json).toMatchObject({ ok: true });
+    expect(JSON.parse(readFileSync(configPath(), "utf8")).notifyCommand).toEqual(["sh"]);
   });
 });
 
@@ -74,12 +75,17 @@ test("open_link gives the address or the map, and opens nothing", async () => {
   expect(await call("open_link", { page: "nope" })).toMatchObject({ error: true });
 });
 
-test("the hook never allows a worker these tools; the manager's own session has them", async () => {
-  const snap = snapshotFor("balanced");
+test("the hook stops these tools only for a change of the protection, and only while it is on", () => {
   const env = { CLAUDE_MANAGER_HOST_SESSION: MID };
-  for (const t of tools) {
-    const input = { tool_name: `mcp__cm__${t.name}`, tool_input: {}, session_id: MID, cwd: "/w/app" };
-    for (const worker of ["coder", "reviewer", "unheard-of"]) expect(["ask", "deny"]).toContain(decide({ ...input, agent_id: "w1", agent_type: worker }, snap, nodePolicyFs, env).decision);
-    expect([t.name, decide(input, snap, nodePolicyFs, env).decision]).toEqual([t.name, "allow"]);
+  const at = (protect: "off" | "ask" | "manager", tool: string, tool_input: unknown, worker: boolean) =>
+    decide({ tool_name: `mcp__cm__${tool}`, tool_input, session_id: MID, cwd: "/w/app", ...(worker ? { agent_id: "w1", agent_type: "coder" } : {}) }, snapshotFor(protect), nodePolicyFs, env).decision;
+  for (const worker of [true, false]) {
+    const free = worker ? "default" : "allow";
+    for (const protect of ["off", "ask", "manager"] as const) {
+      for (const t of tools) expect([t.name, at(protect, t.name, { op: "config.set", input: { key: "dashboardHost", value: "0.0.0.0" } }, worker)]).toEqual([t.name, free]);
+      expect(at(protect, "app_change", { op: "policy.delegation", dryRun: true }, worker)).toBe(free);
+    }
+    expect(at("off", "app_change", { op: "policy.delegation" }, worker)).toBe(free);
+    for (const protect of ["ask", "manager"] as const) expect(at(protect, "app_change", { op: "policy.delegation" }, worker)).toBe("ask");
   }
 });

@@ -14,7 +14,7 @@ export const REQUEST_REASON_MAX = 500;
 export const REQUEST_REASONS_MAX = 5;
 export const REQUESTS_PENDING_MAX = 10;
 
-export const NO_POLICY_ERROR = "no permission policy is active, so there is no cell to change. The owner has to set one up first; say so in your report.";
+export const NO_POLICY_ERROR = "claude-manager is not installed here, so there is no cell to change. Run: claude-manager install";
 
 export type ValidateResult =
   | { ok: true; changes: PolicyChange[] }

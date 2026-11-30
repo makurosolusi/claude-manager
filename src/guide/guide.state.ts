@@ -67,16 +67,13 @@ function agentFiles(dir: string, mine: readonly string[]): string[] {
   return readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).filter((n) => !mine.includes(n));
 }
 
-type HasMode = { protect?: string; preset?: string; enabled?: boolean; workersAskManager?: boolean; mainUsesAgentRow?: boolean };
-
 function protectionOf(config: Config, agent: string | undefined, skipped: string[], order: string[]): GuideState["protection"] {
   const policy = config.policy;
-  const p = (policy ?? {}) as HasMode;
   const on = !!policy?.enabled;
   const rows = on ? effectivePolicy(config, skipped) : [];
-  const own = rows.find((r) => p.mainUsesAgentRow !== false && r.row === agent) ?? rows.find((r) => r.row === "main");
-  const mode = !on ? "off" : (p.protect ?? `on (preset ${p.preset})`);
-  const goesTo = p.protect === undefined ? (p.workersAskManager === false ? "owner" : "manager") : p.protect === "manager" ? "manager" : "owner";
+  const own = rows.find((r) => r.row === agent) ?? rows.find((r) => r.row === "main");
+  const mode = on ? (policy.protect ?? "off") : "off";
+  const goesTo = mode === "manager" ? "manager" : "owner";
   const shown = rows.filter((r) => r.row !== "main" && r.row !== own?.row).map(facts).filter((f) => f.asks.length || f.blocked.length);
   return { mode, on: mode !== "off", goesTo, ...(own ? { self: facts(own) } : {}), rows: shown, delegate: delegationOf(policy), order };
 }

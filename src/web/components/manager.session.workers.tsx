@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DRAWER_WIDE } from "@/components/shell.drawer.tsx";
+import { MANAGER_TABS, type ManagerTab, tabOf } from "@/lib/manager.tabs.ts";
 import { Bot, Brain, X } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { DecisionsPanel } from "@/components/manager.decisions.panel.tsx";
@@ -58,8 +60,17 @@ export function WorkersList({ workers, tools }: Pick<Props, "workers" | "tools">
   );
 }
 
-type Tab = "workers" | "rules" | "decisions" | "brain";
-const TABS: [Tab, string][] = [["workers", "Workers"], ["rules", "Rules"], ["decisions", "Decisions"], ["brain", "Brain"]];
+type Tab = ManagerTab;
+const TABS = MANAGER_TABS.map((id): [Tab, string] => [id, id[0]!.toUpperCase() + id.slice(1)]);
+/** The tab of the page's address, now and when it changes. */
+function useTabLink(onTab: (t: Tab) => void): void {
+  useEffect(() => {
+    const read = () => { const t = tabOf(location.hash); if (t) onTab(t); };
+    read();
+    addEventListener("hashchange", read);
+    return () => removeEventListener("hashchange", read);
+  }, []);
+}
 
 function RailTabs({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
   return (
@@ -98,6 +109,7 @@ function RailPanel(p: Props & { tab: Tab }) {
 /** Right rail at ≥1024px: tabs Workers · Rules · Decisions · Brain. */
 export function WorkersRail(props: Props) {
   const [tab, setTab] = useState<Tab>("workers");
+  useTabLink(setTab);
   return (
     <aside aria-label="Workers, rules, decisions and brain" className="hidden w-80 shrink-0 flex-col overflow-y-auto border-l lg:flex">
       <RailTabs tab={tab} onTab={setTab} />
@@ -112,7 +124,8 @@ export function WorkersSheet(props: Props) {
   const [tab, setTab] = useState<Tab>("workers");
   // The panel mounts on first open, so a closed sheet never fetches the brain.
   const [opened, setOpened] = useState(false);
-  const open = (t: Tab) => { setTab(t); setOpened(true); ref.current?.showModal(); };
+  const open = (t: Tab) => { setTab(t); setOpened(true); if (!ref.current?.open) ref.current?.showModal(); };
+  useTabLink((t) => { if (!matchMedia(DRAWER_WIDE).matches) open(t); }); // wide windows show the rail
   return (
     <>
       <Button size="sm" variant="ghost" onClick={() => open("workers")} className="lg:hidden max-sm:min-h-11">

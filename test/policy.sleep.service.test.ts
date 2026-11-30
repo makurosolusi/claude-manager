@@ -12,8 +12,9 @@ import { DENY_INSTEAD_KEY, desiredSettings } from "../src/policy/policy.compile.
 import { claudeVersionAtLeast, HOOK_MATCHER, hookCommand, SLEEP_HOOK_ARGS, sleepHooks } from "../src/policy/policy.hook.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import {
-  clearSleep, disablePolicy, finalizeExpiredSleep, setProtect, setSleep, setTestCommands,
+  clearSleep, finalizeExpiredSleep, setProtect, setSleep, setTestCommands,
 } from "../src/policy/policy.service.ts";
+import { disablePolicy } from "./policy.eval.fixture.ts";
 import { SLEEP_DEFAULT_CONTINUES } from "../src/policy/policy.sleep.ts";
 import { useTempHome } from "./test.home.ts";
 

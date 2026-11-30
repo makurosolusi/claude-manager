@@ -8,7 +8,8 @@ import { brainQueueFile } from "../src/brain/brain.paths.ts";
 import { readBrain, readMeta, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainItem, type BrainSectionId } from "../src/brain/brain.types.ts";
 import { orderPath, writeOrder } from "../src/policy/policy.orders.ts";
-import { writeOwned } from "../src/host/host.owned.ts";
+import { HOST_SESSION_ENV, writeOwned } from "../src/host/host.owned.ts";
+import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -46,6 +47,18 @@ function seed(cwd: string, sections: Partial<Record<BrainSectionId, string[]>>) 
   writeBrain(key, brain, readBrain(key).etag);
   return key;
 }
+
+test("a host session opened in a terminal too is one notice, never a block; its own child, a dead host and others are quiet", () => {
+  const notices = () => (existsSync(policyAuditFilePath()) ? readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l).rule) : []);
+  const start = (env: Record<string, string>, owned: Record<string, number>) => run("session-start", input(project()), env, owned);
+  mkdirSync(ctx.app, { recursive: true });
+  start({ [HOST_SESSION_ENV]: SID }, { [SID]: process.pid });
+  start({}, {});
+  start({}, { [SID]: 2 ** 22 + 1 });
+  expect(notices()).toEqual([]);
+  expect(start({}, { [SID]: process.pid })).toContain("SessionStart");
+  expect(notices()).toEqual(["notice:two-writers"]);
+});
 
 describe("manager gate", () => {
   test("non-manager sessions, subagents and summarizer runs print nothing and queue nothing", () => {

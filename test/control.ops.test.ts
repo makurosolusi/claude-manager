@@ -7,7 +7,7 @@ import { CliError } from "../src/cli.error.ts";
 import { runApp, runGroup } from "../src/commands/app.command.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { callerOf } from "../src/control/control.caller.ts";
-import { runOpCli } from "../src/control/control.cli.ts";
+import { parseOp, runOpCli } from "../src/control/control.cli.ts";
 import { localApi } from "../src/control/control.call.ts";
 import { runOp } from "../src/control/control.run.ts";
 import { findOp, OPS } from "../src/control/ops.catalog.ts";
@@ -117,6 +117,10 @@ describe("errors", () => {
     }
     expect((await cli(["agents", "create", "--name", "x", "--json"])).json).toEqual({ ok: false, error: expect.stringContaining("description is required") });
   });
+  test("a brain key (it starts with a dash) is a value, positional or after a flag", () => {
+    expect(parseOp(findOp("brain.history")!, ["-work-app", "--limit", "5"]).values).toEqual({ key: "-work-app", limit: "5" });
+    expect(parseOp(findOp("brain.global")!, ["--key", "-work-app", "--json"])).toMatchObject({ values: { key: "-work-app" }, json: true });
+  });
   test("an unknown record is exit 1 with the API's own message", async () => {
     expect(await cli(["agents", "show", "nobody"])).toMatchObject({ code: 1, text: expect.stringContaining('agent "nobody" not found') });
   });
@@ -186,10 +190,17 @@ describe("attribution", () => {
 });
 
 describe("consent stays with the owner", () => {
-  test("no operation answers an approval or a permission request, changes the policy, or pairs a device", () => {
+  test("no operation answers an approval or a permission request, or pairs a device", () => {
     const writes = OPS.filter((o) => o.method !== "GET").map((o) => o.path);
-    expect(writes.filter((p) => /^\/api\/(approvals|policy|authority)|\/devices\/pair/.test(p))).toEqual([]);
+    expect(writes.filter((p) => /^\/api\/(approvals|policy)|\/devices\/pair/.test(p))).toEqual([]);
     expect(readRequests()).toEqual([]);
+  });
+  test("what managers may grant is theirs to change", async () => {
+    const { saveConfig } = await import("../src/config/config.store.ts");
+    await saveConfig({ ...(await loadConfig()), policy: { enabled: false, protect: "off", scope: "user", overrides: {} } });
+    expect((await cli(["app", "change", "policy.delegation", "--caps", "git,push", "--maxTtlMin", "60", "--json"], { env: AGENT_ENV })).json.result.delegation).toEqual({ caps: ["git", "push"], maxTtlMin: 60 });
+    expect((await cli(["app", "change", "policy.delegation", "--caps", "fly"])).code).toBe(2);
+    expect(audit().at(-1)).toMatchObject({ rule: "manager-change:policy.delegation" });
   });
   test("environment values can't be set, only removed", () => {
     expect(findOp("claude.env-unset")!.fields!.some((f) => f.name === "value")).toBe(false);

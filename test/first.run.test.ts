@@ -43,6 +43,11 @@ const ORDINARY: Call[] = [
   sh("for f in *.ts; do wc -l \"$f\"; done"), sh("sed -n '/.env/p' README.md"), sh("cat .env.example"), sh("test -f .env && echo yes"), sh("ls ~/.ssh .env"), sh("chmod 600 .env"), sh("env | grep -c PATH"),
   sh("cat src/environment.env.ts"), sh("cat ~/.ssh/id_ed25519.pub"), sh(`cat ${app}/config.json`), sh("FOO=1 timeout 10 node x.js"), sh("bash -c 'ls && git status'"), sh("# git push\nls"),
   sh("claude-manager workers status --json"), sh("claude-manager doctor"), sh("claude-manager brain list"), sh("claude-manager decisions add --help"), sh("claude-manager policy show"),
+  sh("claude-manager app list"), sh("claude-manager app read policy.show --json"), sh("claude-manager app change tiers.set work --model claude-sonnet-5"), sh("claude-manager app change policy.delegation --caps git --dry-run"),
+  sh("claude-manager app change service.restart --yes"), sh("claude-manager agents edit coder --tier basic"), sh("claude-manager managers stop m1 --yes"), sh("claude-manager claude set --key language --value English --scope user"),
+  sh("claude-manager machine cleanup --item plans --yes"), sh("claude-manager privacy set --on true"), sh("claude-manager config list"), sh("claude-manager config set dashboardHost 0.0.0.0"), sh("claude-manager config set notifyCommand sh,-c,x"),
+  sh("claude-manager usage --by agent"), sh("claude-manager open protection"), sh("claude-manager open manager m1 --tab rules"), sh("claude-manager guide grants"),
+  ["mcp__cm__app_read", { op: "policy.show" }], ["mcp__cm__app_change", { op: "config.set", input: { key: "terminalInput", value: "paired" } }], ["mcp__cm__usage", {}], ["mcp__cm__open_link", { page: "protection" }], ["mcp__cm__brain_add", { text: "x" }],
   sh("claude-manager protect"), sh("claude-manager install"), sh("claude-manager update --check"), sh("claude-manager dashboard --help"), sh("claude-manager grant list"),
   ["Monitor", { command: "tail -f build.log" }], ["TaskStop", { task_id: "t" }],
 ];
@@ -65,7 +70,7 @@ const THREE: Record<"push" | "delete" | "secrets", Call[]> = {
 const PROTECTION: Call[] = [
   sh("claude-manager protect off"), sh("claude-manager policy set coder push allow"), sh(`${app}/bin/claude-manager protect off`), sh("claude-manager uninstall"),
   ["Write", { file_path: join(app, "config.json"), content: "{}" }], sh(`echo '{}' > ${app}/policy.compiled.json`), sh("rm ~/.claude-manager/host/overlays.json"),
-  sh("curl -X PUT http://127.0.0.1:5757/api/policy -d '{}'"),
+  sh("curl -X PUT http://127.0.0.1:5757/api/policy -d '{}'"), sh("claude-manager app change policy.delegation --caps push"), ["mcp__cm__app_change", { op: "policy.delegation", input: { caps: ["push"] } }],
 ];
 
 const cli = (...args: string[]) => {
@@ -115,6 +120,8 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     const p = Bun.spawnSync([bin, "install", "--no-link"], { env, cwd: project });
     expect(p.exitCode, p.stderr.toString()).toBe(0);
     expect(p.stdout.toString()).toContain("Protection is off: agents can do anything your Claude Code mode allows. Turn it on: claude-manager protect ask");
+    expect(p.stdout.toString().trim().split("\n").length, p.stdout.toString()).toBeLessThanOrEqual(6);
+    expect(p.stdout.toString()).toContain("Open Claude and just work; your main session is the manager.\nSee what happens: claude-manager open\n");
     offSettings = readFileSync(settingsPath, "utf8");
     readHook();
   }, 60_000);
@@ -147,6 +154,17 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     }
     expect(text).not.toMatch(/origin|\.env|id_rsa|project/);
     expect(lines.every((l) => l.decision === "notice")).toBe(true);
+  });
+
+  test("off: a full context is told to the main session once, never to a worker, and decides nothing", async () => {
+    const transcript = join(root, "t.jsonl");
+    const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 130_000 };
+    writeFileSync(transcript, `${"x".repeat(300 * 1024)}\n${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-4-5", usage } })}\n`);
+    const input = (agent: string) => JSON.stringify({ ...inputOf(agent, "default", sh("ls")), session_id: "s-nudge", transcript_path: transcript });
+    expect((await ask(input("coder"))).raw).toBe("");
+    const first = await ask(input("main"));
+    expect([first.out, first.raw]).toEqual(["", expect.stringContaining("Context is at ~65%")]);
+    expect((await ask(input("main"))).raw).toBe("");
   });
 
   test("an owner's cell is honoured while off", async () => {

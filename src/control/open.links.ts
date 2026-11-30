@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { loadState } from "../host/host.state.ts";
 import { projectKeyOf } from "../host/pins.ts";
+import { MANAGER_TABS } from "../web/lib/manager.tabs.ts";
 import { localApi } from "./control.call.ts";
 import { sessionId } from "./usage.report.ts";
 
@@ -24,12 +25,11 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },
   "/managers/budget": { page: "budget", what: "Spend against the limits, routing", command: "budget" },
   "/managers/brain/:key": { page: "brain", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
-  "/managers/:id": { page: "manager", what: "One manager's chat, workers and health", command: "managers show", needs: "manager id or name" },
+  "/managers/:id": { page: "manager", what: "One manager's chat, workers and health", command: "managers show", needs: "manager id or name", tabs: MANAGER_TABS },
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },
   "/agents": { what: "Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
-  "/policy": { what: "Permission matrix, sleep mode, requests", command: "policy show", params: ["setup=1", "sleep=report"] },
-  "/policy/audit": { page: "audit", what: "Hook decisions and managers' changes", command: "app read audit.list" },
+  "/policy": { page: "protection", what: "Protection on or off, what happened, cells set by hand, sleep mode", command: "protect", params: ["view=what-happened", "view=advanced", "sleep=report"] },
   "/claude": { what: "Claude Code settings, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
   "/machine": { what: "Processes, disk use, cleanup, trash", command: "machine system" },
 };

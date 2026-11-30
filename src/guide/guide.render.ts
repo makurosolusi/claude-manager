@@ -1,7 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import type { Command } from "../commands/command.types.ts";
 import type { GuideState, RowFacts } from "./guide.state.ts";
-import { ACT_RULE, INTENTS, TOPICS, topicOf } from "./guide.topics.ts";
+import { ACT_RULE, INTENTS, MOST_USED, TOPICS, topicOf } from "./guide.topics.ts";
 import { examples, fill, synopses } from "./guide.usage.ts";
 
 // Text of `claude-manager guide`, from the state, the topics and the registry. Pure.
@@ -30,8 +30,8 @@ const rowLine = (r: RowFacts, s: GuideState) => {
 
 function powerLines(s: GuideState): string[] {
   const p = s.protection;
-  const always = "On your own: start, brief, check and stop workers, record decisions, save brain notes, read anything this guide lists.";
-  const orders = "Only on the owner's order: install, update, uninstall, protection, sleep, budget, agent and dashboard changes.";
+  const always = "On your own: start, brief, check and stop workers, record decisions, save brain notes, read anything in the app.";
+  const orders = "On the owner's order you may change anything in the app, settings included; every change of yours is recorded for them. Only theirs: answering approvals, pairing a phone, secret values.";
   if (p.mode === "unknown") return [always, orders, "Protection could not be read; run the doctor command."];
   const self = p.self ?? { row: "main", asks: [], blocked: [], allowed: [] };
   const asked = self.asks.filter((c) => !p.order.includes(c));
@@ -74,7 +74,7 @@ export function renderOverview(s: GuideState, commands: readonly Command[]): str
     "", "## What you can do", ...powerLines(s),
     "", "## When the owner asks", ACT_RULE,
     ...INTENTS.flatMap((i) => { const key = i.commands.find((k) => ex.has(k)); return key ? [`- ${i.ask}: \`${s.cli} ${ex.get(key)}\`. ${i.then}`] : []; }),
-    "", "## Most used",...["workers status", "grant", "decisions add", "brain add", "doctor"].flatMap(one),
+    "", "## Most used", ...MOST_USED.flatMap(one),
     "", "## More (run this before using a command, and use its syntax exactly)",
     `  ${s.cli} guide <topic|command>`,
     `  topics: ${Object.keys(TOPICS).join(", ")}`,

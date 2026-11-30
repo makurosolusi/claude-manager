@@ -6,6 +6,7 @@ import { DEFAULT_TIER_MODELS, type Config } from "../src/config/config.store.ts"
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
 import { DEFAULT_TEST_COMMANDS } from "../src/policy/policy.presets.ts";
+import { clearSleep, requirePolicy } from "../src/policy/policy.service.ts";
 import type { HookInput, PolicyConfig, PolicySnapshot, Protect } from "../src/policy/policy.types.ts";
 
 // test-only: a config with no customisations, as withDefaults({}) would build it.
@@ -15,6 +16,10 @@ export const baseConfig = (extra: Partial<Config> = {}): Config => ({
 
 export const policyConfig = (protect: Protect, overrides: PolicyConfig["overrides"] = {}): PolicyConfig =>
   ({ enabled: true, protect, scope: "user", overrides });
+
+/** A policy stored but turned off, as a 2.x `policy disable` left it. */
+export const disablePolicy = (config: Config): Config =>
+  ({ ...structuredClone(config), policy: { ...requirePolicy(clearSleep(config, "off", new Date())), enabled: false } });
 
 /** Protection `ask` with owner cells to request changes on: coder.shell ask, coder.read and coder.edit allow. */
 export const withCells = (c: Config): Config => ({ ...c, policy: policyConfig("ask", { coder: { shell: "ask", read: "allow", edit: "allow" } }) });

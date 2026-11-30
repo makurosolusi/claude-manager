@@ -7,7 +7,7 @@ import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
-import type { PolicyPreview, PolicyResponse, PolicyWriteResult } from "../src/server/policy.types.ts";
+import type { PolicyResponse, PolicyWriteResult } from "../src/server/policy.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -46,11 +46,7 @@ async function send(method: string, path: string, body?: unknown, over: Over = {
   const init = { method, headers, body: body === undefined ? undefined : JSON.stringify(body) };
   return call(new Request(BASE + path, init), over.session ?? RW);
 }
-const preview = async (input: unknown = ASK) => send("POST", "/api/policy/preview", input, { match: null });
-const put = async (input: Record<string, unknown> = ASK, over: Over = {}) => {
-  const p = (await (await preview(input)).json()) as PolicyPreview;
-  return send("PUT", "/api/policy", { ...input, confirm: true }, { match: p.etag, ...over });
-};
+const put = (input: unknown = ASK, over: Over = {}) => send("PUT", "/api/policy", input, over);
 const error = async (res: Response) => ((await res.json()) as { error: string }).error;
 
 beforeEach(async () => {
@@ -68,38 +64,18 @@ describe("GET /api/policy", () => {
     const { res, body } = await get("/api/policy", RO);
     expect(res.status).toBe(200);
     expect([...res.headers.keys()].filter((k) => k.startsWith("access-control-"))).toEqual([]);
-    expect([body.status, body.reasons, body.warnings]).toEqual(["enforced", [], expect.any(Array)]);
-    expect(body.config).toEqual({ enabled: true, protect: "off", scope: "user", overrides: {} } as never);
-    expect(body.installed_scopes).toEqual(["user"]);
+    expect(body.protect).toBe("off");
+    expect(body.config).toEqual({ enabled: true, protect: "off", scope: "user", overrides: {} });
     expect(body.rows.map((r) => r.row)).toContain("coder");
     for (const r of body.rows) for (const c of Object.values(r.cells)) expect(c).toEqual({ decision: "default", source: "preset" });
     expect(body.etag).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  test("after PUT: enforced, settings path and hook command; a removed hook group is drift", async () => {
-    expect((await put()).status).toBe(200);
-    const { body } = await get();
-    expect(body.status).toBe("enforced");
-    expect(body.reasons).toEqual([]);
-    expect(body.settings_path).toBe(settingsFile());
-    expect(body.hook_command).toEndWith("hook pre-tool-use");
-    const s = JSON.parse(text(settingsFile()));
-    delete s.hooks;
-    writeFileSync(settingsFile(), JSON.stringify(s));
-    const after = (await get()).body;
-    expect(after.status).toBe("drift");
-    expect(after.reasons[0]).toContain("policy hook missing");
-  });
-
-  test("from source: hook_source is source and can_apply follows the dev env var", async () => {
+  test("from source: can_apply follows the dev env var", async () => {
     delete process.env.CLAUDE_MANAGER_DEV_POLICY; // useTempHome restores it after the test
-    const off = (await get()).body;
-    expect(off.hook_source).toBe("source");
-    expect(off.can_apply).toBe(false);
+    expect((await get()).body.can_apply).toBe(false);
     process.env.CLAUDE_MANAGER_DEV_POLICY = "1";
-    const on = (await get()).body;
-    expect(on.hook_source).toBe("source");
-    expect(on.can_apply).toBe(true);
+    expect((await get()).body.can_apply).toBe(true);
   });
 
   test("unknown sub-path is 404, unknown method is 405", async () => {
@@ -108,17 +84,7 @@ describe("GET /api/policy", () => {
   });
 });
 
-describe("POST /api/policy/preview", () => {
-  test("200 lists the hooks protection adds and no permission rule, and writes nothing", async () => {
-    const before = [text(configPath()), text(settingsFile()), text(policySnapshotPath())];
-    const res = await preview();
-    expect(res.status).toBe(200);
-    const p = (await res.json()) as PolicyPreview;
-    expect(p.settings_path).toBe(settingsFile());
-    expect(p.changes.filter((c) => c.op === "add").map((c) => c.list)).toEqual(["hooks.UserPromptSubmit"]);
-    expect([text(configPath()), text(settingsFile()), text(policySnapshotPath())]).toEqual(before);
-  });
-
+describe("PUT /api/policy input", () => {
   test("a PUT that leaves the mode out keeps it", async () => {
     await put({ protect: "manager" });
     await put({ overrides: { coder: { web: "deny" } } });
@@ -136,7 +102,7 @@ describe("POST /api/policy/preview", () => {
       [[1], "body must be a JSON object"],
     ] as const;
     for (const [input, msg] of cases) {
-      const res = await preview(input);
+      const res = await put(input);
       expect(res.status).toBe(400);
       expect(await error(res)).toContain(msg);
     }
@@ -144,7 +110,7 @@ describe("POST /api/policy/preview", () => {
 
   test("409 when the settings file is not valid JSON", async () => {
     writeFileSync(settingsFile(), "{ nope");
-    const res = await preview();
+    const res = await put();
     expect(res.status).toBe(409);
     expect(await error(res)).toContain(`Fix ${settingsFile()} first`);
   });
@@ -155,7 +121,7 @@ describe("PUT /api/policy", () => {
     const res = await put();
     expect(res.status).toBe(200);
     const r = (await res.json()) as PolicyWriteResult;
-    expect(r.policy.status).toBe("enforced");
+    expect(r.policy.protect).toBe("ask");
     expect(r.etag).toBe((await get()).body.etag);
     expect(JSON.parse(text(configPath())).policy).toEqual({ enabled: true, protect: "ask", scope: "user", overrides: {} });
     const s = JSON.parse(text(settingsFile()));
@@ -174,14 +140,18 @@ describe("PUT /api/policy", () => {
     expect([text(configPath()), text(settingsFile()), text(policySnapshotPath())]).toEqual(before);
   });
 
-  test("400 without confirm, 428 without If-Match, 412 after a hand edit of settings", async () => {
-    const noConfirm = await send("PUT", "/api/policy", ASK);
-    expect(noConfirm.status).toBe(400);
-    expect(await error(noConfirm)).toContain('"confirm": true');
-    expect((await send("PUT", "/api/policy", { ...ASK, confirm: true }, { match: null })).status).toBe(428);
-    const { etag } = (await (await preview()).json()) as PolicyPreview;
+  test("Undo: the etag a save returned puts the previous mode and cells back, byte for byte", async () => {
+    const before = [text(configPath()), text(settingsFile())];
+    const { etag } = (await (await put({ protect: "manager", overrides: { coder: { web: "deny" } } })).json()) as PolicyWriteResult;
+    expect((await put({ protect: "off", overrides: {} }, { match: etag })).status).toBe(200);
+    expect([JSON.parse(text(configPath())), text(settingsFile())]).toEqual([JSON.parse(before[0]!), before[1]]);
+  });
+
+  test("428 without If-Match, 412 after a hand edit of settings", async () => {
+    expect((await put(ASK, { match: null })).status).toBe(428);
+    const { etag } = (await get()).body;
     writeFileSync(settingsFile(), JSON.stringify({ ...JSON.parse(text(settingsFile())), theme: "dark" }));
-    const stale = await send("PUT", "/api/policy", { ...ASK, confirm: true }, { match: etag });
+    const stale = await put(ASK, { match: etag });
     expect(stale.status).toBe(412);
     expect(JSON.parse(text(configPath())).policy.protect).toBe("off");
   });
@@ -195,7 +165,7 @@ describe("PUT /api/policy", () => {
       [{ "content-type": "text/plain" }, 415],
     ] as const;
     for (const [headers, status] of bad) {
-      expect((await send("PUT", "/api/policy", { ...ASK, confirm: true }, { headers })).status).toBe(status);
+      expect((await put(ASK, { headers })).status).toBe(status);
     }
     expect(text(settingsFile())).toBe(before);
   });
@@ -246,27 +216,5 @@ describe("PATCH /api/policy/rows/:row", () => {
     const { etag } = (await get()).body;
     expect((await send("PATCH", "/api/policy/rows/coder", { edit: "deny" })).status).toBe(200);
     expect((await send("PATCH", "/api/policy/rows/coder", { edit: "ask" }, { match: etag })).status).toBe(412);
-  });
-});
-
-describe("DELETE /api/policy", () => {
-  test("200 disables: the hook and snapshot go, the cells stay; PATCH still works", async () => {
-    await put();
-    await send("PATCH", "/api/policy/rows/coder", { shell: "allow" });
-    const res = await send("DELETE", "/api/policy");
-    expect(res.status).toBe(200);
-    const r = (await res.json()) as PolicyWriteResult;
-    expect(r.policy.status).toBe("disabled");
-    expect(text(settingsFile())).not.toMatch(/pre-tool-use|user-prompt-submit/);
-    expect(existsSync(policySnapshotPath())).toBe(false);
-    expect(JSON.parse(text(configPath())).policy).toMatchObject({ enabled: false, overrides: { coder: { shell: "allow" } } });
-    expect((await send("PATCH", "/api/policy/rows/coder", { edit: "ask" }, { match: r.etag })).status).toBe(200);
-  });
-
-  test("428 without If-Match, 412 on a stale etag", async () => {
-    await put();
-    expect((await send("DELETE", "/api/policy", undefined, { match: null })).status).toBe(428);
-    expect((await send("DELETE", "/api/policy", undefined, { match: "0".repeat(64) })).status).toBe(412);
-    expect(JSON.parse(text(configPath())).policy.enabled).toBe(true);
   });
 });

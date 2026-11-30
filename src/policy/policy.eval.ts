@@ -6,7 +6,7 @@ import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.over
 import { GUARDED_CAPS, isCapability, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import { type Call, shellCalls } from "./policy.shell.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
-import { changesProtection, deletesFolder, isProtectionFile, pushes, touchesSecret } from "./policy.three.ts";
+import { changesProtection, deletesFolder, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };
 
@@ -66,7 +66,10 @@ function touches(input: HookInput, snap: PolicySnapshot): Capability[] {
     if (guard && calls.some((c) => changesProtection(c, worker, cwd))) caps.push("control");
     return caps;
   }
-  if (tool.startsWith("mcp__")) return guard && worker && tool === "mcp__cm__grant_worker" ? ["mcp", "control"] : ["mcp"];
+  if (tool.startsWith("mcp__")) {
+    const changes = (worker && tool === "mcp__cm__grant_worker") || (tool === "mcp__cm__app_change" && PROTECTION_OPS.includes(ti.op) && ti.dryRun !== true);
+    return guard && changes ? ["mcp", "control"] : ["mcp"];
+  }
   if (!Object.hasOwn(TOOL_CAP, tool)) return [];
   const caps = [TOOL_CAP[tool]!];
   if (caps[0] !== "read" && caps[0] !== "edit") return caps;

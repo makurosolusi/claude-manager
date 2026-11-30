@@ -51,17 +51,17 @@ const CLAUDE: Op[] = [
   { id: "claude.memory-write", method: "PUT", path: `${C}/memory`, summary: "Replace a CLAUDE.md file's text", destructive: true, etag: FILE_ETAG, before: fileOf, fields: FILE_FIELDS, body: noProject },
   { id: "claude.file-write", method: "PUT", path: `${C}/file`, summary: "Replace a skill, command or rule's text", destructive: true, etag: FILE_ETAG, before: fileOf, fields: FILE_FIELDS, body: noProject },
   { id: "claude.skills", method: "GET", path: `${C}/skills`, summary: "Skills, and whether each is on", fields: [PROJECT] },
-  { id: "claude.skill-toggle", method: "PUT", path: `${C}/skills/override`, summary: "Turn a skill on or off (none = no override)", etag: BY_SCOPE, fields: [text("name", { required: true }), text("value", { required: true, nullable: true, values: ["on", "off"] }), SCOPE, PROJECT], body: noProject },
-  { id: "claude.new", method: "POST", path: `${C}/skills/new`, summary: "Create a skill or command from the template", fields: [text("kind", { required: true, values: ["skill", "command"] }), text("name", { required: true }), text("scope", { required: true, values: ["user", "project"] }), PROJECT], body: noProject },
+  { id: "claude.skill-toggle", method: "PUT", path: `${C}/skills/override`, summary: "Turn a skill on or off (none = no override)", etag: BY_SCOPE, fields: [text("name", { required: true, hint: "name" }), text("value", { required: true, nullable: true, values: ["on", "off"] }), SCOPE, PROJECT], body: noProject },
+  { id: "claude.new", method: "POST", path: `${C}/skills/new`, summary: "Create a skill or command from the template", fields: [text("kind", { required: true, values: ["skill", "command"] }), text("name", { required: true, hint: "name" }), text("scope", { required: true, values: ["user", "project"] }), PROJECT], body: noProject },
   { id: "claude.commands", method: "GET", path: `${C}/commands`, summary: "Slash commands", fields: [PROJECT] },
   { id: "claude.plugins", method: "GET", path: `${C}/plugins`, summary: "Installed and available plugins" },
   { id: "claude.plugin", method: "POST", path: `${C}/plugins/action`, summary: "Install, update, enable, disable or uninstall a plugin", destructive: true, before: () => `${C}/plugins`,
     fields: [text("action", { required: true, values: ["install", "update", "enable", "disable", "uninstall"] }), text("id", { required: true, hint: "plugin@marketplace" }), text("scope", { required: true, values: ["user", "project", "local"] }), text("projectPath", { hint: "dir" }), PROJECT], body: (v) => ({ ...noProject(v), confirm: true }) },
   { id: "claude.plugins-refresh", method: "POST", path: `${C}/plugins/refresh`, summary: "Read the plugin list again", body: () => ({}) },
-  { id: "claude.marketplace-update", method: "POST", path: `${C}/plugins/marketplace`, summary: "Update a plugin marketplace", fields: [text("name", { required: true })], body: (v) => ({ ...v, action: "update" }) },
+  { id: "claude.marketplace-update", method: "POST", path: `${C}/plugins/marketplace`, summary: "Update a plugin marketplace", fields: [text("name", { required: true, hint: "name" })], body: (v) => ({ ...v, action: "update" }) },
   { id: "claude.mcp", method: "GET", path: `${C}/mcp`, summary: "MCP servers (secrets masked)", fields: [PROJECT] },
   { id: "claude.mcp-toggle", method: "PUT", path: `${C}/mcp/project-server`, summary: "Approve or reject a server of the project's .mcp.json", destructive: true, before: (v) => `${C}/mcp${q(v)}`, etag: scopeEtag(() => "local"),
-    fields: [text("name", { required: true }), { name: "enabled", type: "bool", required: true }, { ...PROJECT, required: true }], body: noProject },
+    fields: [text("name", { required: true, hint: "name" }), { name: "enabled", type: "bool", required: true }, { ...PROJECT, required: true }], body: noProject },
 ];
 
 const ok = (r: ApiResult) => r.status >= 200 && r.status < 300;

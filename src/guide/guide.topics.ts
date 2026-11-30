@@ -64,8 +64,11 @@ export const TOPICS: Record<string, Topic> = {
   },
   protection: {
     summary: "Turn protection on or off, see what it does now",
-    text: ["The current mode and what it means for you and each worker is in `guide`, read from the live settings. Changing it is the owner's decision: run it only on the owner's order."],
-    commands: ["protect", "policy show", "policy apply", "policy enable", "policy disable", "policy set", "orders"],
+    text: [
+      "Off is the default: nothing is asked or denied; pushes, folder deletes, secret files and your changes are only recorded. ask: those ask the owner. manager: a worker's go to its manager.",
+      "The current mode and what it means for you and each worker is in `guide`, read from the live settings. Change it only on the owner's order.",
+    ],
+    commands: ["protect", "policy show", "policy set", "policy audit", "open protection", "orders"],
     aliases: ["protect", "policy", "permissions", "proteksi", "aturan"],
   },
   sleep: {
@@ -83,7 +86,7 @@ export const TOPICS: Record<string, Topic> = {
   agents: {
     summary: "Which worker types exist, and changing them",
     text: ["claude-manager installs its agents as Claude Code subagents; your own agent files keep working. Tiers pick the model: think, work, basic."],
-    commands: ["roles", "roles set", "roles add", "roles edit", "tier", "tier set"],
+    commands: ["agents list", "agents create", "agents edit", "agents disable", "roles", "roles set", "roles add", "roles edit", "tier", "tier set"],
     aliases: ["roles", "agent", "agen", "model", "tiers"],
   },
   decisions: {
@@ -101,7 +104,7 @@ export const TOPICS: Record<string, Topic> = {
   host: {
     summary: "Managers that run in the background",
     text: ["The host owns manager sessions so the terminal, the dashboard and a phone share them. Sessions you start with `claude` don't need it."],
-    commands: ["run", "attach", "workers", "host status", "host start", "host stop"],
+    commands: ["run", "attach", "managers list", "managers message", "workers", "host status", "host start", "host stop"],
     aliases: ["managers", "background", "latar"],
   },
   dashboard: {
@@ -117,9 +120,9 @@ export const TOPICS: Record<string, Topic> = {
     aliases: ["tokens", "stats", "token", "pemakaian", "penggunaan"],
   },
   settings: {
-    summary: "Read or change any setting",
-    text: ["Do what the owner ordered, then report what changed and the command that undoes it. Read the value before you change it: that is the undo."],
-    commands: ["config list", "config get", "config set", "config reset", "policy set", "budget set", "tier set", "roles edit"],
+    summary: "Read or change any setting, or anything the dashboard can",
+    text: ["Do what the owner ordered, then report what changed and the command that undoes it. Read the value before you change it: that is the undo. `app` reaches everything the dashboard shows."],
+    commands: ["config list", "config get", "config set", "config reset", "app list", "app read", "app change", "policy set", "budget set", "tier set", "roles edit"],
     aliases: ["config", "setting", "pengaturan", "ubah"],
   },
   health: {
@@ -142,6 +145,9 @@ export const INTENTS: Intent[] = [
 export const ACT_RULE =
   "The owner's clear instruction is the go-ahead: do it and report what changed and how to undo it, instead of explaining how they could do it. " +
   "Before something that can't be undone, say in one line what will happen, then do it when they ordered it. Not sure which command: run the guide.";
+
+/** Shown with their example in the overview and the skill: everything else is one step from these. */
+export const MOST_USED = ["workers status", "grant", "decisions add", "brain add", "protect", "config list", "usage", "open", "agents list", "managers list", "app list", "doctor"];
 
 /** The topic a word names: its own name, or one of its aliases. */
 export function topicOf(word: string): string | undefined {

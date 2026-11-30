@@ -32,22 +32,22 @@ test("every route highlights exactly its nav item; Agents no longer lights up on
 test("nav groups are Monitor, Control, System with Managers carrying the badge", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
     ["Monitor", ["Overview", "Projects", "Sessions", "Roles"]],
-    ["Control", ["Managers", "Agents", "Policy"]],
+    ["Control", ["Managers", "Agents", "Protection"]],
     ["System", ["Claude", "Machine"]],
   ]);
-  expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => i.label)).toEqual(["Managers"]);
+  expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Protection", "notices"]]);
 });
 
-test("the range picker shows on analytics pages only, including /policy/audit", () => {
-  for (const p of ["/", "/projects", "/sessions", "/roles", "/policy/audit"]) expect(showRange(p)).toBe(true);
-  for (const p of ["/policy", "/agents", "/live", "/managers", "/sessions/abc", "/claude", "/machine"]) expect(showRange(p)).toBe(false);
+test("the range picker shows on analytics pages and Protection (what happened) only", () => {
+  for (const p of ["/", "/projects", "/sessions", "/roles", "/policy"]) expect(showRange(p)).toBe(true);
+  for (const p of ["/agents", "/live", "/managers", "/sessions/abc", "/claude", "/machine"]) expect(showRange(p)).toBe(false);
 });
 
 test("detail routes show the parent crumb as a link", () => {
   expect(crumbs("/sessions/abc")).toEqual([{ label: "Sessions", path: "/sessions" }, { label: "abc" }]);
   expect(crumbs("/managers/m-1")).toEqual([{ label: "Managers", path: "/managers" }, { label: "m-1" }]);
   expect(crumbs("/agents/code%20reviewer")).toEqual([{ label: "Agents", path: "/agents" }, { label: "code reviewer" }]);
-  expect(crumbs("/policy/audit")).toEqual([{ label: "Policy", path: "/policy" }, { label: "Audit" }]);
+  expect(crumbs("/policy/audit")).toEqual([{ label: "Protection" }]);
   expect(crumbs("/live")[0]).toEqual({ label: "Managers", path: "/managers" });
   expect(crumbs("/")).toEqual([{ label: "Overview" }]);
   expect(crumbs("/nope")).toEqual([{ label: "Not found" }]);

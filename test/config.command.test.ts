@@ -96,17 +96,13 @@ test("--dry-run shows from and to and writes nothing", async () => {
   expect(existsSync(configPath())).toBe(false);
 });
 
-test("an agent session can't open the dashboard or set a program to run; the owner's terminal can", async () => {
+test("an agent session changes the access settings too; each change is one notice", async () => {
   const env = { CLAUDE_CODE_SESSION_ID: "s-1" };
-  for (const [k, v] of [["dashboardHost", "0.0.0.0"], ["allowedHosts", "x"], ["allowedOrigins", "https://x"], ["notifyCommand", "sh,-c,x"], ["terminalInput", "paired"]] as const) {
-    const r = await cli(["set", k, v], env);
-    expect([k, r.code]).toEqual([k, 1]);
-    expect(r.text).toContain("Ask the owner to run: claude-manager config set");
-  }
-  expect(existsSync(configPath())).toBe(false);
-  expect((await cli(["set", "dashboardHost", "0.0.0.0"])).code).toBe(0);
-  expect(await cli(["reset", "dashboardHost"], env)).toMatchObject({ code: 1 });
+  const all = [["dashboardHost", "0.0.0.0"], ["allowedHosts", "x"], ["allowedOrigins", "https://x"], ["notifyCommand", "sh,-c,x"], ["terminalInput", "paired"]] as const;
+  for (const [k, v] of all) expect([k, (await cli(["set", k, v], env)).code]).toEqual([k, 0]);
   expect(raw().dashboardHost).toBe("0.0.0.0");
+  const rules = readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l).rule);
+  expect(rules).toEqual(all.map(([k]) => `manager-change:config.${k}`));
 });
 
 test("a manager's change is in the audit; an edit by hand of another key stays", async () => {

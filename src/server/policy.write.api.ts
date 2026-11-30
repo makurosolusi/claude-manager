@@ -1,35 +1,33 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
-import { type Config, loadConfig } from "../config/config.store.ts";
-import { loadManifest, type Manifest, skippedPresets } from "../install/install.manifest.ts";
-import { applyPolicy, policyHome, previewPolicy } from "../policy/policy.apply.ts";
+import type { Config } from "../config/config.store.ts";
+import { type Manifest, skippedPresets } from "../install/install.manifest.ts";
+import { applyPolicy, policyHome } from "../policy/policy.apply.ts";
 import { assertCells, isProtect, PROTECT_MODES } from "../policy/policy.presets.ts";
-import { disablePolicy, setCell, setOverrides, setProtect, setTestCommands } from "../policy/policy.service.ts";
+import { setCell, setOverrides, setProtect, setTestCommands } from "../policy/policy.service.ts";
 import { errorResponse, fail, managedBlocks, policyResponse, privateChanges, STATUS, trim } from "./policy.api.ts";
-import { privatePath } from "./privacy.state.ts";
 import { SLEEP_PATH, sleepWrite } from "./policy.sleep.api.ts";
-import type { PolicyInput, PolicyPreview, PolicyWriteResult } from "./policy.types.ts";
+import type { PolicyInput, PolicyWriteResult } from "./policy.types.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ROW_PATH = /^\/api\/policy\/rows\/([^/]+)$/;
 const INPUT_KEYS = new Set(["protect", "overrides", "testCommands"]);
 
-/** True for POST /api/policy/preview, PUT|DELETE /api/policy, PUT|DELETE /api/policy/sleep, PATCH /api/policy/rows/:row (§4.2 `isPolicyWriteRoute`). */
+/** True for PUT /api/policy, PUT|DELETE /api/policy/sleep and PATCH /api/policy/rows/:row. */
 export function isPolicyWriteRoute(method: string, pathname: string): boolean {
   const path = trim(pathname);
-  if (path === "/api/policy") return method === "PUT" || method === "DELETE";
+  if (path === "/api/policy") return method === "PUT";
   if (path === SLEEP_PATH) return method === "PUT" || method === "DELETE";
-  if (path === "/api/policy/preview") return method === "POST";
   return method === "PATCH" && ROW_PATH.test(path);
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Validates a PolicyInput body (400s) and returns the config transform; `extra` names keys allowed on top (PUT's `confirm`). */
-function inputBuild(body: unknown, extra: string[] = []): ConfigBuild {
+/** Validates a PolicyInput body (400s) and returns the config transform. */
+function inputBuild(body: unknown): ConfigBuild {
   if (!isObject(body)) throw new CliError("body must be a JSON object");
-  const unknown = Object.keys(body).find((k) => !INPUT_KEYS.has(k) && !extra.includes(k));
+  const unknown = Object.keys(body).find((k) => !INPUT_KEYS.has(k));
   if (unknown) throw new CliError(`unknown field "${unknown}"`);
   const input = body as Partial<PolicyInput>;
   if (input.protect !== undefined && !isProtect(input.protect)) throw new CliError(`unknown protection "${String(input.protect)}". Use ${PROTECT_MODES.join(", ")}`);
@@ -53,22 +51,8 @@ async function assertNotBlocked(): Promise<void> {
   if (reason) throw new CliError(reason, 1, "conflict");
 }
 
-async function preview(body: unknown): Promise<Response> {
-  const build = inputBuild(body);
-  await assertNotBlocked();
-  const plan = await previewPolicy(await build(await loadConfig(), await loadManifest()));
-  const result: PolicyPreview = { changes: privateChanges(plan.changes), settings_path: privatePath(plan.settingsPath ?? ""), rows: plan.rows, etag: plan.etag };
-  return Response.json(result);
-}
-
-function writeBuild(method: string, path: string, body: unknown): ConfigBuild {
-  if (method === "DELETE") return disablePolicy;
-  if (method === "PUT") {
-    if (!isObject(body) || body.confirm !== true) throw new CliError("PUT /api/policy needs \"confirm\": true");
-    return inputBuild(body, ["confirm"]);
-  }
-  return rowBuild(decodeURIComponent(ROW_PATH.exec(path)![1]!), body);
-}
+const writeBuild = (method: string, path: string, body: unknown): ConfigBuild =>
+  method === "PUT" ? inputBuild(body) : rowBuild(decodeURIComponent(ROW_PATH.exec(path)![1]!), body);
 
 /** Policy writes (Host check already done): write guard, If-Match, validate, then `applyPolicy` under the config lock. */
 export async function routePolicyWrite(req: Request, db: Database, pathname: string, session: WriteSession, port: number): Promise<Response> {
@@ -77,7 +61,6 @@ export async function routePolicyWrite(req: Request, db: Database, pathname: str
   const path = trim(pathname);
   const what = `${req.method} ${path}`;
   try {
-    if (path === "/api/policy/preview") return await preview(checked.body);
     const ifMatch = req.headers.get("if-match");
     if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
     if (path === SLEEP_PATH) {
@@ -85,7 +68,7 @@ export async function routePolicyWrite(req: Request, db: Database, pathname: str
       return Response.json({ policy: await policyResponse(db), changes: privateChanges(plan.changes), etag } satisfies PolicyWriteResult);
     }
     const build = writeBuild(req.method, path, checked.body);
-    if (req.method !== "DELETE") await assertNotBlocked();
+    await assertNotBlocked();
     const { plan, etag } = await applyPolicy(build, { expectedEtag: ifMatch });
     const result: PolicyWriteResult = { policy: await policyResponse(db), changes: privateChanges(plan.changes), etag };
     return Response.json(result);

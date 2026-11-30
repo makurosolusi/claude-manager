@@ -71,7 +71,7 @@ describe("GET /api/policy/audit", () => {
     expect(body.facets.decision).toContainEqual({ value: "deny", count: 1 });
   });
 
-  test("filters by role, decision, tool and q; default size 50; summary shows in GET /api/policy", async () => {
+  test("filters by role, decision, tool and q; default size 50", async () => {
     const coderDeny = (await get<AuditResponse>("/api/policy/audit?role=coder&decision=deny")).body;
     expect(coderDeny.total).toBe(1);
     expect(coderDeny.size).toBe(50);
@@ -80,9 +80,7 @@ describe("GET /api/policy/audit", () => {
     const cap = (await get<AuditResponse>("/api/policy/audit?cap=shell&cap=edit")).body;
     expect(cap.total).toBe(7);
     expect((await get<AuditResponse>("/api/policy/audit?cap=edit")).body.total).toBe(0);
-    expect(cap.facets.capability).toEqual([{ value: "shell", count: 7 }]);
-    expect((await get()).body.audit_summary).toContainEqual({ role: "coder", decision: "allow", count: 5 });
-  });
+    expect(cap.facets.capability).toEqual([{ value: "shell", count: 7 }]);  });
 
   test("400 on size > 100, page 0 and a bad since", async () => {
     for (const q of ["size=101", "page=0", "since=yesterday"]) {

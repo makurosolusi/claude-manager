@@ -33,7 +33,7 @@ export function DecisionsList({ items }: { items: readonly DecisionRecord[] }) {
           })}
         </ul>
       )}
-      <a className={LINK} href={hashHref("/policy")}>See all on the Policy page</a>
+      <a className={LINK} href={hashHref("/policy", { view: "advanced" })}>See all on the Protection page</a>
     </div>
   );
 }

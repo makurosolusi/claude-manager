@@ -185,9 +185,3 @@ export function setDelegation(config: Config, patch: unknown): Config {
   assertDelegation(next);
   return withPolicy(config, { ...policy, delegation: structuredClone(next) });
 }
-
-/** Turns the policy off (ending any sleep first, `how: "off"`): hook and snapshot go; the cells stay in config.json. */
-export const disablePolicy = (config: Config): Config => {
-  const policy = requirePolicy(clearSleep(config, "off", new Date()));
-  return withPolicy(config, { ...policy, enabled: false });
-};

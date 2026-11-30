@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
-import { NavGroups } from "@/components/shell.sidebar.tsx";
+import { NavGroups, navTick } from "@/components/shell.sidebar.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import type { Range } from "@/lib/range.ts";
@@ -58,7 +58,7 @@ export function Drawer({ open, onClose, path, range, meta, onDevices }: Props) {
               <SHELL_ICON.close aria-hidden className="size-4" />
             </button>
           </div>
-          <NavGroups path={path} range={range} tall />
+          <NavGroups path={path} range={range} tall tick={navTick(meta)} />
           <SidebarFooter meta={meta} onDevices={onDevices && (() => { onClose(); onDevices(); })} />
         </div>
       )}

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { PageProps } from "@/lib/page.props.ts";
 import { OverviewEmpty, OverviewFailed } from "@/components/overview.empty.tsx";
 import { ProcessesCard } from "@/components/overview.processes.tsx";
-import { PolicyBannerHost } from "@/components/policy.banner.tsx";
+import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { ModelDot } from "@/components/model.badge.tsx";
 import { NAV_ICON, KPI_ICON } from "@/lib/icon.map.ts";
 import { cacheLevel } from "@/lib/status.level.ts";
@@ -113,7 +113,7 @@ export function OverviewPage({ since, range, dataVersion, tiers }: PageProps) {
   return (
     <>
       {header}
-      <PolicyBannerHost tick={tick} />
+      <SleepBanner tick={tick} />
       <div aria-busy={stale || undefined} className={cn("flex flex-col gap-6 transition-opacity", stale && "opacity-60")}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard icon={KPI_ICON.cost} label="Cost (est.)" value={kpi(fmtUsd(totalCost))} delta={delta(deltas?.cost, "pct")} hint={d?.total.unpriced ? `${plural(d.total.unpriced, "request")} unpriced` : undefined} />

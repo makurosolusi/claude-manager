@@ -11,7 +11,7 @@ const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
 });
 const ctx = (over: Partial<HealthContext> = {}): HealthContext => ({
   now: NOW, transcriptExists: true, vaultCopy: true, cleanupPeriodDays: 30, transcriptMtimeMs: NOW - DAY, contextPct: 10,
-  resumeBroken: false, brainFailure: null, claudeVersion: "2.1.300", minClaudeVersion: "2.1.100", policyInstalled: true,
+  resumeBroken: false, brainFailure: null, claudeVersion: "2.1.300", minClaudeVersion: "2.1.100",
   managedBlocking: [], crashMaxResumes: 3, ...over,
 });
 const exit = (reason: NonNullable<ManagerRecord["exit"]>["reason"], detail?: string) => ({ code: 1, signal: null, at: "2026-11-28T11:00:00Z", reason, detail });
@@ -116,12 +116,6 @@ describe("health", () => {
     expect(w?.primaryAction.label).toBe("Update Claude Code");
     expect(health(rec(), ctx({ claudeVersion: null }))).toEqual([]);
   });
-  test("policy not installed offers Enable policy", () => {
-    const [w] = health(rec(), ctx({ policyInstalled: false }));
-    expect(w?.code).toBe("policy-missing");
-    expect(w?.message).toContain("on but not applied");
-    expect(w?.primaryAction.label).toBe("Enable policy");
-  });
   test("managed settings blocking", () => {
     const [w] = health(rec(), ctx({ managedBlocking: ["hooks", "permissions"] }));
     expect(w?.code).toBe("managed-blocking");
@@ -129,7 +123,7 @@ describe("health", () => {
   });
   test("every warning has exactly one non-empty primary action", () => {
     const all = health(rec({ exit: exit("crash-loop") }), ctx({
-      transcriptExists: false, resumeBroken: true, contextPct: 90, brainFailure: "x", claudeVersion: "1.0.0", policyInstalled: false, managedBlocking: ["a"],
+      transcriptExists: false, resumeBroken: true, contextPct: 90, brainFailure: "x", claudeVersion: "1.0.0", managedBlocking: ["a"],
     }));
     expect(codes(all).length).toBeGreaterThanOrEqual(7);
     for (const w of all) {

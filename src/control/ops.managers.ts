@@ -50,4 +50,6 @@ export const MANAGER_OPS: readonly Op[] = [
   { id: "brain.show", method: "GET", path: "/api/brain/:key", summary: "One project's brain" },
   { id: "brain.history", method: "GET", path: "/api/brain/:key/history", summary: "Changes to a project's brain", fields: [{ name: "limit", type: "int" }] },
   { id: "brain.global", method: "GET", path: "/api/brain/_global", summary: "Notes for every project, and candidates", fields: [text("key", { hint: "key" })] },
+  { id: "brain.candidate", method: "POST", path: "/api/brain/_global/candidates/:id", summary: "Promote a note to every project, or dismiss the suggestion", fields: [text("action", { required: true, values: ["promote", "dismiss"] })] },
+  { id: "brain.undo", method: "POST", path: "/api/brain/:key/undo", summary: "Undo one change of a project's brain (its time is in brain.history)", fields: [text("ts", { required: true, hint: "time" })] },
 ];

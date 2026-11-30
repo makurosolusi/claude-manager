@@ -14,10 +14,14 @@ const FILL: Record<string, string> = {
   managerId: "11111111-2222-4333-8444-555555555555", taskId: "task-1", "id...": "1111-2222", "path...": "~/old-work", dir: ".", usd: "30",
   text: "Run bun test before every commit", "why, 10+ chars": "the brief needs it to commit its own work", "what it runs": "git commit",
   min: "30", d: "granted", "policy d": "allow", r: "coder", s: "decisions", "brain id": "b1", "words...": "deploy", "glob,...": '"~/notes/**"', t: "work",
-  "model-id": "claude-opus-5-5", addr: "127.0.0.1", n: "5757", lines: "50", "roles add name": "ui-ux", "roles rm name": "ui-ux", "roles enable name": "writer",
+  "model-id": "claude-opus-5-5", addr: "127.0.0.1", n: "50", "dashboard n": "5757", "agent|family|stop": "agent", lines: "50", "roles add name": "ui-ux", "roles rm name": "ui-ux", "roles enable name": "writer",
   "roles set tier": "work", "roles add text": "Designs UI layouts", "grant revoke id": "11111111-2222-4333-8444-555555555555",
   "policy apply strict": "balanced", "decisions add granted": "declined", date: "2026-11-01","topic": "grants", "command": "grant", "topic|command": "grants", preset: "balanced", manager: "11111111-2222-4333-8444-555555555555", task: "task-1", "globs": "none", level: "low", tier: "think", port: "5757",
   session: "11111111-2222-4333-8444-555555555555", c: "blue", m:"fable", path: "./prompt.md",
+  agent: "coder", op: "agents.list", "app change op": "claude.plugins-refresh", "dir,...": "./old-work", "id,...": "11111111-2222-4333-8444-555555555555", cursor: "100", time: "2026-11-01T10:00:00.000Z",
+  key: "-work-shop", model: "claude-opus-5-5", color: "blue", code: "orphans-stopped", event: "Stop", "file id": "0123456789abcdef", "plugin@marketplace": "tool@market", NAME: "FOO",
+  "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "claude new name": "deploy",
+  tab: "memory", "open page": "claude", "name=value": "view=advanced",
 };
 /** Optional flags an example needs to work as it is (off a terminal, or with something to change). */
 const ESSENTIAL: Record<string, string[]> = {
@@ -25,7 +29,7 @@ const ESSENTIAL: Record<string, string[]> = {
 };
 /** Yes/no flags where an example says no: copied as it is, it must not claim a riskier action than it is. */
 const CAREFUL_NO = ["--outside-project", "--secrets"];
-const LITERAL: Record<string, string> = { "A,B": "Read,Grep", "A,B|all": "Read,Grep", "A,B|none": "Bash" };
+const LITERAL: Record<string, string> = { "<A,B|none>": "Read,Grep", "<A,B>": "Read,Grep", "A,B": "Read,Grep", "A,B|all": "Read,Grep", "A,B|none": "Bash" };
 
 function parse(text: string): Node[] {
   let i = 0;

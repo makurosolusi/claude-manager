@@ -75,6 +75,8 @@ export function isProtectionFile(path: string, cwd: string | undefined, home = p
 const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "ls", "stat", "wc", "file", "grep", "egrep", "rg", "jq", "diff", "du", "find", "cd", "echo", "printf", "git"]);
 const FREE_POLICY = ["show", "audit"];
 const HELP = ["-h", "--help"];
+/** Operations of `app change` (and the app_change tool) that change the protection; every other one is free. */
+export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation"];
 const API_RE = /\/api\/(?:policy|grants|delegation|authority)\b/;
 const API_WRITE_RE = /^(?:-X|--request|-d|--data|-T|-F|--json|--method|--post)/;
 
@@ -86,6 +88,7 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   if (args.some((w) => HELP.includes(w))) return false;
   if (cmd === "protect") return plainArgs(args).length > 0;
   if (cmd === "policy") return !!args[0] && !FREE_POLICY.includes(args[0]);
+  if (cmd === "app") return args[0] === "change" && PROTECTION_OPS.includes(args[1]!) && !args.includes("--dry-run");
   if (cmd === "uninstall") return !args.includes("--dry-run");
   return cmd === "grant" && worker && args[0] !== "list"; // a main session's grant is its job
 }

@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EditInPolicy } from "../src/web/components/agent.permissions.tsx";
+import { EditProtection } from "../src/web/components/agent.permissions.tsx";
 import { SaveTo } from "../src/web/components/claude.settings.control.tsx";
-import { PolicyActions } from "../src/web/components/policy.header.tsx";
 import { ProjectsModeBar } from "../src/web/components/project.tree.toolbar.tsx";
 import { ReroutedLink } from "../src/web/components/reroute.badge.tsx";
 import { ExpandAllButton, ViewSwitch } from "../src/web/components/roles.view.switch.tsx";
@@ -21,8 +20,7 @@ test("every button and link named by QA is 44 px high on phones", () => {
     [6, targets(createElement(ProjectsModeBar, { mode, onMode: noop, tempCount: 1, hiddenCount: 1, onExpandAll: noop, onCollapseAll: noop }))],
     [3, targets(createElement(ViewSwitch, { value: "role", onChange: noop }))],
     [1, targets(createElement(ExpandAllButton, { allOpen: false, onClick: noop }))],
-    [2, targets(createElement(PolicyActions, { status: "enforced", enabled: true, canSwitch: true, readOnly: false, busy: false, onToggle: noop }))],
-    [1, targets(createElement(EditInPolicy))],
+    [1, targets(createElement(EditProtection))],
     [1, targets(createElement(ViewAll, { href: "#/projects" }))],
     [1, targets(createElement(ReroutedLink, { count: 2, href: "#/sessions" }))],
     [3, targets(createElement(SaveTo, { scope: "user", hasProject: true, onChange: noop }), "label")],

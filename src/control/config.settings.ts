@@ -17,8 +17,6 @@ export interface Setting {
   summary: string;
   /** When a running process sees it. */
   applies: "now" | "host restart" | "dashboard restart" | "new sessions";
-  /** Opens the dashboard to others or runs a program: an agent session can't change it. */
-  ownerOnly?: true;
   get: (c: Config) => unknown;
   /** The operation the page uses, with this value's inputs; absent = a plain key of config.json. */
   op?: (value: unknown) => { id: string; values: Record<string, unknown> };
@@ -33,11 +31,11 @@ const MANAGER_KEYS: Record<keyof ManagersSettings, Omit<Setting, "key" | "defaul
   crashWindowMin: { type: "int", summary: "Crash window in minutes", applies: ON_HOST },
   brainCheckpointMinIntervalMin: { type: "int", summary: "Minutes between automatic brain checkpoints", applies: ON_HOST },
   brainMirrorToAutoMemory: { type: "bool", summary: "Copy a project's brain into Claude Code's auto memory", applies: ON_HOST },
-  dashboardHost: { type: "text", summary: "Address the dashboard binds (0.0.0.0 = every interface; phones must pair)", applies: ON_DASHBOARD, ownerOnly: true },
-  allowedHosts: { type: "list", summary: "Extra Host names the dashboard answers to (a proxy's name)", applies: ON_DASHBOARD, ownerOnly: true },
-  allowedOrigins: { type: "list", summary: "Extra origins that may write", applies: ON_DASHBOARD, ownerOnly: true },
-  notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = off)", applies: ON_HOST, ownerOnly: true },
-  terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD, ownerOnly: true },
+  dashboardHost: { type: "text", summary: "Address the dashboard binds (0.0.0.0 = every interface; phones must pair)", applies: ON_DASHBOARD },
+  allowedHosts: { type: "list", summary: "Extra Host names the dashboard answers to (a proxy's name)", applies: ON_DASHBOARD },
+  allowedOrigins: { type: "list", summary: "Extra origins that may write", applies: ON_DASHBOARD },
+  notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = off)", applies: ON_HOST },
+  terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
 };
 const managers = (Object.keys(MANAGER_KEYS) as (keyof ManagersSettings)[]).map((key): Setting => ({
   key, ...MANAGER_KEYS[key], default: MANAGERS_DEFAULTS[key], get: (c) => managersSettings(c).settings[key],

@@ -3,8 +3,7 @@ import type { Op } from "../control/control.types.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "./mcp.server.ts";
 
 // app_read, app_change, usage and open_link: the whole app for a host manager, on the same operations as the CLI. The app's
-// code is loaded on the first call, so the server of a manager that never uses these stays light. The hook refuses these
-// tools to workers (`mcp__cm__*` is the manager's).
+// code is loaded on the first call, so the server of a manager that never uses these stays light.
 
 export interface AppToolDeps { managerId: string; project?: string }
 
@@ -61,7 +60,7 @@ export function appTools(d: AppToolDeps): McpTool[] {
     {
       name: "app_change",
       description: "Change anything the dashboard can, as the owner's deputy; recorded as yours in the audit. Destructive operations show what they would change until you pass confirm: true. " +
-        'Settings: op "config.set" with input {key, value}, or "config.reset" with {key}. Permissions, approvals and pairing stay with the owner.',
+        'Settings: op "config.set" with input {key, value}, or "config.reset" with {key}. Answering approvals, pairing a phone and secret values stay with the owner.',
       inputSchema: { type: "object", properties: { op: OP, input: INPUT, dryRun: { type: "boolean" }, confirm: { type: "boolean" } }, required: ["op"] },
       handler: (args) => args.op !== "config.set" && args.op !== "config.reset" ? run("app_change", args, true) : guarded("app_change", async () => {
         const { changeSetting } = await import("../control/config.change.ts");

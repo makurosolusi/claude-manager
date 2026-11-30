@@ -1,25 +1,23 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
-import { checkPolicy } from "../commands/doctor.policy.ts";
 import { parseSince } from "../commands/stats.command.ts";
 import { StaleConfigError } from "../config/config.apply.ts";
-import { type Config, loadConfig } from "../config/config.store.ts";
-import { auditPage, auditSummary } from "../db/policy.repository.ts";
+import { loadConfig } from "../config/config.store.ts";
+import { auditPage } from "../db/policy.repository.ts";
 import { POLICY_AUDIT_DAYS } from "../ingest/policy.audit.ingest.ts";
-import { loadManifest, type Manifest, skippedPresets } from "../install/install.manifest.ts";
+import { loadManifest, skippedPresets } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { currentEtag, type SettingsChange } from "../policy/policy.apply.ts";
-import { canApplyHook, hookSource } from "../policy/policy.hook.ts";
+import { canApplyHook } from "../policy/policy.hook.ts";
 import { effectivePolicy } from "../policy/policy.effective.ts";
 import { listOrders } from "../policy/policy.orders.ts";
 import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts";
-import type { HookGroup } from "../install/settings.hooks.ts";
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
 import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
-import { isPrivacy, maskDeep, maskKnown, maskPaths, privatePath } from "./privacy.state.ts";
-import type { AuditResponse, PolicyConfig, PolicyConfigView, PolicyResponse, PolicyStatus } from "./policy.types.ts";
+import { isPrivacy, maskDeep, maskPaths, privatePath } from "./privacy.state.ts";
+import type { AuditResponse, PolicyConfig, PolicyResponse } from "./policy.types.ts";
 
 export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, internal: 500 } as const;
 const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
@@ -52,20 +50,6 @@ export async function managedBlocks(paths = managedSettingsPaths()): Promise<str
   return out;
 }
 
-async function status(config: Config, manifest: Manifest): Promise<{ status: PolicyStatus; reasons: string[]; warnings: string[] }> {
-  const blocked = await managedBlocks();
-  if (!config.policy) return { status: "not_set_up", reasons: [], warnings: blocked };
-  if (!config.policy.enabled) return { status: "disabled", reasons: [], warnings: blocked };
-  if (blocked.length) return { status: "blocked", reasons: blocked, warnings: [] };
-  if (!manifest.policy) return { status: "drift", reasons: ["policy is on in config.json but was never written to settings"], warnings: [] };
-  const checks = await checkPolicy(config, manifest, { managed: [] });
-  const reasons = checks.filter((c) => c.ok === false).map((c) => c.label);
-  const warnings = checks.filter((c) => c.ok === "warn").map((c) => c.label);
-  return { status: reasons.length ? "drift" : "enforced", reasons, warnings };
-}
-
-const since30d = () => parseSince(`${POLICY_AUDIT_DAYS}d`);
-
 /** The stored policy, its paths shortened in privacy mode. */
 function privateConfig(rest: PolicyConfig): PolicyConfig {
   if (!isPrivacy()) return rest;
@@ -78,27 +62,15 @@ function privateConfig(rest: PolicyConfig): PolicyConfig {
 export const privateChanges = (changes: SettingsChange[]): SettingsChange[] =>
   !isPrivacy() ? changes : changes.map((c) => ({ ...c, path: privatePath(c.path), value: maskDeep(c.value) }) as SettingsChange);
 
-/** Full GET /api/policy body from fresh config and manifest; audit counts are whatever the dashboard sync loop last ingested (no ingest here: it would share a connection with sync's open transaction). */
+/** Full GET /api/policy body from fresh config and manifest. */
 export async function policyResponse(db: Database): Promise<PolicyResponse> {
   const [config, manifest] = await Promise.all([loadConfig(), loadManifest()]);
-  const rec = manifest.policy;
-  const hook = (rec?.hook?.group as HookGroup | undefined)?.hooks?.[0];
-  const now = await status(config, manifest);
-  const known = [...(rec ? [rec.settingsPath, rec.compiledPath] : []), ...(hook ? [hook.command] : [])];
-  const text = (s: string) => maskKnown(s, known);
   const sleep = sleepView(db, config.policy);
   return {
-    ...now,
-    reasons: now.reasons.map(text),
-    warnings: now.warnings.map(text),
-    config: config.policy ? (privateConfig(config.policy) as PolicyConfigView) : null,
+    protect: config.policy?.enabled ? (config.policy.protect ?? "off") : "off",
+    config: config.policy ? privateConfig(config.policy) : null,
     rows: effectivePolicy(config, skippedPresets(manifest)),
-    settings_path: rec ? privatePath(rec.settingsPath) : null,
-    hook_command: hook ? text([hook.command, ...(hook.args ?? [])].join(" ")) : null,
-    hook_source: hookSource(),
     can_apply: canApplyHook(),
-    installed_scopes: [...new Set(Object.values(manifest.installs).map((i) => i.scope))],
-    audit_summary: auditSummary(db, since30d()),
     sleep: sleep && { ...sleep, projectDir: privatePath(sleep.projectDir) },
     orders: listOrders().map(({ session, order }) => ({ session, caps: order.caps, at: order.at })),
     etag: await currentEtag(config, manifest),

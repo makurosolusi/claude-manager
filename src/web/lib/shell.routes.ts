@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { NAV_ICON } from "./icon.map.ts";
 
-export interface NavItem { path: string; label: string; icon: LucideIcon; /** Shows the Needs-you count. */ badge?: true }
+export interface NavItem { path: string; label: string; icon: LucideIcon; /** The count it shows: what waits for the owner, or unread notices. */ badge?: "needs" | "notices" }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }
@@ -15,9 +15,9 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/roles", label: "Roles", icon: NAV_ICON.roles },
   ] },
   { id: "control", label: "Control", items: [
-    { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: true },
+    { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },
     { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
-    { path: "/policy", label: "Policy", icon: NAV_ICON.policy },
+    { path: "/policy", label: "Protection", icon: NAV_ICON.policy, badge: "notices" },
   ] },
   { id: "system", label: "System", items: [
     { path: "/claude", label: "Claude", icon: NAV_ICON.claude },
@@ -35,7 +35,7 @@ export function activeNav(path: string): string | undefined {
 }
 
 /** Pages whose data is filtered by the time range; the top bar shows the picker only there. */
-const RANGE_PATHS = ["/", "/projects", "/sessions", "/roles", "/policy/audit"];
+const RANGE_PATHS = ["/", "/projects", "/sessions", "/roles", "/policy"];
 export const showRange = (path: string): boolean => RANGE_PATHS.includes(path);
 
 const MANAGERS: Crumb = { label: "Managers", path: "/managers" };
@@ -47,7 +47,7 @@ export function crumbs(path: string): Crumb[] {
   const session = sub("/sessions"), agent = sub("/agents");
   if (session) return [{ label: "Sessions", path: "/sessions" }, { label: session }];
   if (agent) return [{ label: "Agents", path: "/agents" }, { label: agent }];
-  if (path === "/policy/audit") return [{ label: "Policy", path: "/policy" }, { label: "Audit" }];
+  if (sub("/policy")) return crumbs("/policy");
   if (path === "/managers/needs-you") return [MANAGERS, { label: "Needs you" }];
   if (path === "/managers/budget") return [MANAGERS, { label: "Budget" }];
   if (path.startsWith("/managers/brain/")) return [MANAGERS, { label: "Brain" }];

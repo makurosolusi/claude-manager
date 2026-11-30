@@ -30,8 +30,6 @@ export interface AuditFilter {
 
 export interface AuditFacets { decision: FacetCount[]; role: FacetCount[]; capability: FacetCount[]; tool: FacetCount[] }
 export type AuditPage = Page<AuditRow> & { facets: AuditFacets };
-export interface AuditSummaryRow { role: string; decision: string; count: number }
-
 type Dim = "role" | "decision" | "cap" | "tool";
 
 const IN = (col: string, param: string) => `($${param} IS NULL OR ${col} IN (SELECT value FROM json_each($${param})))`;
@@ -109,16 +107,6 @@ export function delegatedUses(db: Database, since: string): Array<{ role: string
     .query<{ role: string; count: number }, Params>(
       `SELECT role, COUNT(*) AS count FROM policy_decisions WHERE rule LIKE 'delegated:%' AND ts >= $since
        GROUP BY role ORDER BY role LIMIT ${SUMMARY_LIMIT}`,
-    )
-    .all({ since });
-}
-
-/** Decision counts per role since `since` (ISO); feeds the Agents permission surfaces and the policy banner. */
-export function auditSummary(db: Database, since: string): AuditSummaryRow[] {
-  return db
-    .query<AuditSummaryRow, Params>(
-      `SELECT role, decision, COUNT(*) AS count FROM policy_decisions WHERE ts >= $since
-       GROUP BY role, decision ORDER BY role, decision LIMIT ${SUMMARY_LIMIT}`,
     )
     .all({ since });
 }

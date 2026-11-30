@@ -69,7 +69,7 @@ export function ManagersView(p: ManagersViewState) {
       <PageHeader
         title="Managers"
         icon={Bot}
-        description="Managers plan work and hand it to workers. Each one follows the rules on the Policy page."
+        description="Managers plan work and hand it to workers. Your main Claude session is one too."
         actions={canWrite && <Button onClick={p.onNew} className="hidden md:inline-flex"><Plus aria-hidden />New manager</Button>}
       />
       {p.readOnly && <ReadOnlyHint />}

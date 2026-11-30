@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import { CAPABILITIES } from "../policy/policy.presets.ts";
 import { FAMILIES, SESSION_GROUPS, SESSION_SORTS, SESSION_STATUSES } from "../server/dashboard.types.ts";
 import type { EtagSource, Field, Op, Values } from "./control.types.ts";
 
@@ -29,7 +30,7 @@ const AGENTS: Op[] = [
   { id: "agents.list", method: "GET", path: "/api/agents", summary: "Every agent: model, tools, usage, where it is installed" },
   { id: "agents.show", method: "GET", path: "/api/agents/:name", summary: "One agent with its prompt and defaults" },
   { id: "agents.create", method: "POST", path: "/api/agents", summary: "Create an agent (tools none = all except Agent)", etag: AGENTS_ETAG,
-    fields: [text("name", { required: true }), ...AGENT_FIELDS.map((f) => (f.name === "description" ? { ...f, required: true } : f))],
+    fields: [text("name", { required: true, hint: "name" }), ...AGENT_FIELDS.map((f) => (f.name === "description" ? { ...f, required: true } : f))],
     body: (v) => { const b = agentBody(v); return { tools: null, ...b, model: b.model ?? { tier: "work" } }; } },
   { id: "agents.edit", method: "PATCH", path: "/api/agents/:name", summary: "Change an agent; --reset all|field,... goes back to the default first", etag: AGENTS_ETAG,
     before: agentPath, body: agentBody,
@@ -92,9 +93,12 @@ const SYSTEM: Op[] = [
   { id: "decisions.list", method: "GET", path: "/api/decisions", summary: "Managers' decisions, newest first", fields: [text("project", { hint: "dir" }), text("manager", { hint: "id" }), text("decision", { hint: "d" }), { name: "limit", type: "int" }, text("before", { hint: "cursor" })] },
   { id: "decisions.projects", method: "GET", path: "/api/decisions/projects", summary: "Projects with recorded decisions" },
   { id: "audit.list", method: "GET", path: "/api/policy/audit", summary: "Hook decisions and managers' changes", fields: [text("since", { hint: "7d|24h|date" }), { name: "role", type: "list", hint: "role" }, { name: "decision", type: "list", hint: "d" }, text("q", { hint: "text" }), { name: "page", type: "int" }, { name: "size", type: "int" }] },
-  { id: "policy.show", method: "GET", path: "/api/policy", summary: "Protection status and the permission matrix (change it: claude-manager policy)" },
+  { id: "policy.show", method: "GET", path: "/api/policy", summary: "The protection mode and the cells the owner set (change them: claude-manager protect, claude-manager policy set)" },
   { id: "policy.requests", method: "GET", path: "/api/policy/requests", summary: "Permission requests waiting for the owner" },
   { id: "policy.authority", method: "GET", path: "/api/authority", summary: "What a manager may grant, and the active grants" },
+  { id: "policy.delegation", method: "PUT", path: "/api/authority/delegation", summary: "Change what managers may grant", etag: bodyEtag("/api/authority"), before: () => "/api/authority",
+    fields: [{ name: "caps", type: "list", values: CAPABILITIES, hint: "cap,..." }, { name: "maxTtlMin", type: "int", hint: "min" }] },
+  { id: "policy.revoke-all", method: "DELETE", path: "/api/authority/grants", summary: "End every temporary permission", destructive: true, before: () => "/api/authority", body: () => ({ confirm: true }) },
   { id: "sleep.report", method: "GET", path: "/api/policy/sleep/report", summary: "Stored reports of the current or last sleep", fields: [text("since", { hint: "date" }), text("session", { hint: "session" })] },
 ];
 

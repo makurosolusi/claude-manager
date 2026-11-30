@@ -55,7 +55,7 @@ the dashboard does not have to run. A manager's changes are recorded in the audi
 ${own.map(block).join("\n")}
 
 The agents, managers, claude, machine and privacy operations also work here (app read agents.list).
-Protection, sleep, notes and orders have their own commands: policy, sleep, brain, orders, grant.
+Protection, sleep, notes and orders have their own commands: protect, policy, sleep, brain, orders, grant.
 
 ${SHARED}`;
 }

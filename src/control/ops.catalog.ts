@@ -11,9 +11,7 @@ export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === i
 /** A write another command already does, with that command's own rules. */
 export interface Elsewhere { method: string; path: string; cli: string }
 export const ELSEWHERE: readonly Elsewhere[] = [
-  { method: "PUT", path: "/api/policy", cli: "policy apply" },
-  { method: "POST", path: "/api/policy/preview", cli: "policy apply" },
-  { method: "DELETE", path: "/api/policy", cli: "policy disable" },
+  { method: "PUT", path: "/api/policy", cli: "protect ask" },
   { method: "PATCH", path: "/api/policy/rows/:row", cli: "policy set" },
   { method: "PUT", path: "/api/policy/sleep", cli: "sleep on" },
   { method: "DELETE", path: "/api/policy/sleep", cli: "sleep off" },
@@ -32,11 +30,6 @@ const CONSENT = "the owner's own consent: an agent answering it would approve it
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },
-  { method: "PUT", path: "/api/authority/delegation", reason: "sets what a manager may grant itself: the owner changes it on the Policy page" },
-  { method: "DELETE", path: "/api/authority/grants", reason: "revokes the owner's own grants as the owner; a manager revokes its own with `claude-manager grant revoke`" },
-  { method: "POST", path: "/api/policy/suggestions/dismiss", reason: "hides a hint on the Policy page; protection settings are not part of these commands" },
   { method: "POST", path: "/api/devices/pair", reason: "pairing: the phone sends its one-time code" },
   { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
-  { method: "POST", path: "/api/brain/_global/candidates/:id", reason: "promoting a note to every project is recorded as the owner's decision; only the page offers it" },
-  { method: "POST", path: "/api/brain/:key/undo", reason: "undo is recorded as the owner's; only the page offers it" },
 ];

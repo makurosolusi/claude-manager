@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
 export const SAVE_SETTING = "Save setting";
-export const LOCK_TEXT = { managed: "Set by managed settings", "claude-manager": "Set by claude-manager; change it on the Agents or Policy page" } as const;
+export const LOCK_TEXT = { managed: "Set by managed settings", "claude-manager": "Set by claude-manager; change it on the Agents or Protection page" } as const;
 
 /** Where an edit saves unless the viewer picks another file: Local when a project is open, else User. */
 export const defaultScope = (hasProject: boolean): WritableScope => (hasProject ? "local" : "user");

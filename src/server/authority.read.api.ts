@@ -32,7 +32,7 @@ export async function readAuthority(db: Database, at: Date): Promise<Response> {
     const granted = await countGrantsSince(since);
     const used = delegatedUses(db, since).reduce((n, r) => n + r.count, 0);
     const etag = await currentEtag(config, await loadManifest());
-    return Response.json({ delegation: delegationOf(config.policy), policyEnabled: !!config.policy?.enabled, overlays, today: { granted, used }, etag });
+    return Response.json({ delegation: delegationOf(config.policy), policyEnabled: !!config.policy?.enabled && config.policy.protect !== "off", overlays, today: { granted, used }, etag });
   } catch (err) {
     return errorResponse(err, "GET /api/authority");
   }

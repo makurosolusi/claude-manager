@@ -10,14 +10,14 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { AUTHORITY_PATH, type AuthorityResponse, type DelegationPatch, revokeAllOverlays, revokeOverlay, saveDelegation, todayLine } from "@/lib/authority.client.ts";
 import { canUndo, type SavePin, writeTag } from "@/lib/etag.pin.ts";
-import { CAP_VERB } from "@/lib/policy.matrix.ts";
+import { CAP_VERB } from "@/lib/protection.text.ts";
 import type { Overlay } from "../../policy/policy.overlays.ts";
 import type { DelegationConfig } from "../../policy/policy.types.ts";
 
 export const AUTHORITY_TITLE = "What managers may grant";
 export const AUTHORITY_HEADER = "Managers can give their workers these permissions for a while, without asking you.";
 export const OVERLAYS_NOTE = "Each one lets an agent do one thing without asking you, until it ends. A Block you set is never lifted.";
-export const POLICY_OFF_NOTE = "Turn the policy on for this to apply.";
+export const POLICY_OFF_NOTE = "Only matters while protection is on.";
 
 /** The patch that puts a saved delegation back exactly as it was. */
 export const undoPatch = (prev: DelegationConfig): DelegationPatch => ({ caps: [...prev.caps], maxTtlMin: prev.maxTtlMin });
@@ -56,7 +56,7 @@ export function AuthorityBody({ data, readOnly, busy, onSave, onRevoke, onRevoke
   );
 }
 
-/** Policy page card: what managers may grant, and every temporary permission now in effect. Shown even when the policy is off. */
+/** Advanced on the Protection page: what managers may grant, and every temporary permission now in effect. */
 export function PolicyAuthority({ readOnly, tick, onDone, onFailure }: Props) {
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);

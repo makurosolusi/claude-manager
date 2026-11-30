@@ -75,9 +75,6 @@ export interface ConfigChange { ok: true; key: string; from: unknown; to: unknow
 export async function changeSetting(key: string | undefined, raw: { value: unknown } | null, o: { db: Database; caller: Caller; dryRun: boolean }): Promise<ConfigChange> {
   const s = settingOf(key);
   const to = raw ? parseSetting(s, raw.value) : s.default;
-  if (s.ownerOnly && o.caller.agent) {
-    throw new CliError(`${s.key} is the owner's: it opens the dashboard to others or runs a program. Ask the owner to run: claude-manager config ${raw ? `set ${s.key} <${allowed(s)}>` : `reset ${s.key}`}`);
-  }
   const from = s.get(await loadConfig());
   const out: ConfigChange = { ok: true, key: s.key, from, to, applies: s.applies, changed: JSON.stringify(from) !== JSON.stringify(to) };
   if (o.dryRun) {
@@ -102,7 +99,7 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
   }
 }
 
-export interface SettingRow { key: string; value: unknown; default: unknown; type: string; allowed: string; summary: string; applies: string; ownerOnly: boolean }
+export interface SettingRow { key: string; value: unknown; default: unknown; type: string; allowed: string; summary: string; applies: string }
 export const settingRow = (s: Setting, c: Config): SettingRow => ({
-  key: s.key, value: s.get(c), default: s.default, type: s.type, allowed: allowed(s), summary: s.summary, applies: s.applies, ownerOnly: s.ownerOnly === true,
+  key: s.key, value: s.get(c), default: s.default, type: s.type, allowed: allowed(s), summary: s.summary, applies: s.applies,
 });

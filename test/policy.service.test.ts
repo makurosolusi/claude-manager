@@ -12,8 +12,9 @@ import { applyPolicy, previewPolicy } from "../src/policy/policy.apply.ts";
 import { effectivePolicy } from "../src/policy/policy.effective.ts";
 import { canApplyHook, DEV_POLICY_ENV, HOOK_MATCHER, hookCommand, hookSource, SOURCE_HOOK_ERROR } from "../src/policy/policy.hook.ts";
 import {
-  disablePolicy, setCell, setOverrides, setProtect, setTestCommands,
+  setCell, setOverrides, setProtect, setTestCommands,
 } from "../src/policy/policy.service.ts";
+import { disablePolicy } from "./policy.eval.fixture.ts";
 import { policySnapshotPath as compiledPolicyPath } from "../src/policy/policy.paths.ts";
 import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";

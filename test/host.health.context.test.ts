@@ -2,17 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { health } from "../src/host/health.ts";
-import { healthContext, MIN_CLAUDE, readClaudeVersion, readPolicyInstalled, type HostFacts } from "../src/host/health.context.ts";
+import { healthContext, MIN_CLAUDE, readClaudeVersion, type HostFacts } from "../src/host/health.context.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { exitRecord } from "../src/host/manager.spawn.ts";
 import { vaultDir } from "../src/host/vault.ts";
-import { loadConfig, saveConfig } from "../src/config/config.store.ts";
-import { saveManifest } from "../src/install/install.manifest.ts";
 import { useTempHome } from "./test.home.ts";
 
 const home = useTempHome();
 const ID = "6f1f3c2e-8a4b-4f6d-9c1e-2b7a5d3e4f10"; // test-only
-const facts: HostFacts = { claudeVersion: MIN_CLAUDE, policyInstalled: true, crashMaxResumes: 3 };
+const facts: HostFacts = { claudeVersion: MIN_CLAUDE, crashMaxResumes: 3 };
 const rec = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
   id: ID, cwd: "/p", projectKey: "-p", brainKey: "-p", agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: null,
   createdAt: "2026-11-28T00:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], ...over,
@@ -24,10 +22,6 @@ describe("host health context", () => {
     expect(codes(rec())).toEqual([]);
     expect(codes(rec(), { ...facts, claudeVersion: "2.1.331" })).toEqual(["claude-outdated"]);
     expect(codes(rec(), { ...facts, claudeVersion: null })).toEqual([]);
-  });
-
-  test("a policy that is on but not applied warns", () => {
-    expect(codes(rec(), { ...facts, policyInstalled: false })).toEqual(["policy-missing"]);
   });
 
   test("a recorded transcript that is gone warns, and the vault copy picks the action", () => {
@@ -46,17 +40,6 @@ describe("host health context", () => {
     expect(await readClaudeVersion(async () => null)).toBeNull();
   });
 
-  test("readPolicyInstalled is false only for a policy turned on but not applied", async () => {
-    expect(await readPolicyInstalled()).toBe(true); // no policy set up: the owner's choice, no warning
-    const policy = { enabled: true, preset: "balanced", scope: "user", overrides: {}, escalate: true } as never;
-    await saveConfig({ ...(await loadConfig()), policy });
-    expect(await readPolicyInstalled()).toBe(false);
-    await saveManifest({ version: 1, installs: {}, policy: { settingsPath: "/s", entries: [], hook: null, keys: {}, compiledPath: "/c", appliedAt: "2026-11-28T00:00:00Z" } });
-    expect(await readPolicyInstalled()).toBe(true);
-    await saveManifest({ version: 1, installs: {} });
-    await saveConfig({ ...(await loadConfig()), policy: { ...(policy as object), enabled: false } as never });
-    expect(await readPolicyInstalled()).toBe(true);
-  });
 });
 
 describe("exitRecord", () => {

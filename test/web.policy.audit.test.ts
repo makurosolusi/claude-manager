@@ -7,7 +7,7 @@ const state = (qs: string) => parseTableQuery(new URLSearchParams(qs), AUDIT_SPE
 test("auditApi maps table state to size/page and repeatable facets", () => {
   const { path, query } = auditApi("2026-11-01T00:00:00.000Z", state("q=bash&decision=deny&decision=ask&role=coder&page=2&size=25"), "7d");
   expect(path).toBe("/api/policy/audit");
-  expect(query).toMatchObject({ since: "2026-11-01T00:00:00.000Z", q: "bash", page: 2, size: 25, decision: ["deny", "ask"], role: ["coder"], tool: [], cap: [] });
+  expect(query).toMatchObject({ since: "2026-11-01T00:00:00.000Z", q: "bash", page: 2, size: 25, decision: ["deny", "ask"], role: ["coder"], cap: [] });
   expect(query).not.toHaveProperty("pageSize");
 });
 
@@ -23,7 +23,7 @@ test("unknown decision values are dropped from the URL state", () => {
 });
 
 test("auditHref leaves defaults out and round-trips filters", () => {
-  expect(auditHref(state(""), "30d")).toBe("#/policy/audit");
+  expect(auditHref(state(""), "30d")).toBe("#/policy");
   const href = auditHref(state("decision=deny&page=3"), "24h");
   expect(href).toContain("range=24h");
   expect(href).toContain("decision=deny");
@@ -33,8 +33,8 @@ test("auditHref leaves defaults out and round-trips filters", () => {
 test("auditFacet reads server counts; auditCountLabel hides stale totals on error", () => {
   const data = { facets: { decision: [{ value: "deny", count: 4 }], role: [], capability: [], tool: [] } } as never;
   expect(auditFacet(data, "decision")).toEqual([{ value: "deny", count: 4 }]);
-  expect(auditFacet(undefined, "tool")).toEqual([]);
+  expect(auditFacet(undefined, "role")).toEqual([]);
   expect(auditCountLabel(12, true)).toBe("—");
   expect(auditCountLabel(undefined, false)).toBe("Loading…");
-  expect(auditCountLabel(1, false)).toBe("1 decision");
+  expect(auditCountLabel(1, false)).toBe("1 notice");
 });

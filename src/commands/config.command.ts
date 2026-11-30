@@ -24,11 +24,11 @@ Keys:
 ${SETTINGS.map((s) => `  ${s.key.padEnd(30)} ${s.summary}`).join("\n")}
 
 Set elsewhere: ${Object.entries(CONFIG_ELSEWHERE).filter(([k]) => k !== "smart" && k !== "tiers").map(([k, v]) => `${k} (${v})`).join(", ")}.
-"none" clears a setting that can be empty. An agent session can't change the keys that open the dashboard to others or run a program.
+"none" clears a setting that can be empty. A change made from an agent session is recorded (Protection page, "What happened").
 Exit codes: 0 done, 1 failed or refused, 2 wrong usage.`;
 
 const show = (v: unknown) => (v === null ? "none" : Array.isArray(v) ? (v.length ? v.join(",") : "(empty)") : String(v));
-const line = (r: SettingRow) => `${r.key} = ${show(r.value)}\n    ${r.summary}. Allowed: ${r.allowed}. Default: ${show(r.default)}. Applies: ${r.applies}.${r.ownerOnly ? " Owner only." : ""}`;
+const line = (r: SettingRow) => `${r.key} = ${show(r.value)}\n    ${r.summary}. Allowed: ${r.allowed}. Default: ${show(r.default)}. Applies: ${r.applies}.`;
 const usage = (problem: string) => new CliError(`config: ${problem}\n\n${USAGE}`, EXIT_USAGE);
 
 /** Runs `claude-manager config ...`; returns the exit code. */
