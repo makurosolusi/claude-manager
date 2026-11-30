@@ -13,7 +13,7 @@ const LIFECYCLE: { event: HookEvent; name: string; async?: boolean; main?: false
   { event: "PreCompact", name: "pre-compact" },
   { event: "Stop", name: "stop", async: true },
   // Hand-back guard (v2.2.0, hook.handback.ts): synchronous, since only a blocking Stop hook can return `decision: "block"`.
-  { event: "Stop", name: "handback", main: false },
+  { event: "Stop", name: "handback" }, // `--main`: only a manager session is pushed back
   { event: "SessionEnd", name: "session-end" },
   { event: "UserPromptSubmit", name: "user-prompt-submit", async: true, main: false },
   // Workers never prompt the owner: their permission prompts are denied back to the manager (hook.permission.ts).

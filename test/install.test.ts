@@ -143,7 +143,7 @@ describe("install / uninstall", () => {
     expect(ours("SessionStart").args.slice(-4)).toEqual(["hook", "session-start", "--main", "manager"]);
     expect(hooks.Stop.at(-2).hooks[0].async).toBe(true); // brain stop: background
     expect(ours("Stop").async).toBeUndefined(); // hand-back guard: must block, so synchronous
-    expect(ours("Stop").args.slice(-2)).toEqual(["hook", "handback"]);
+    expect(ours("Stop").args.slice(-4)).toEqual(["hook", "handback", "--main", "manager"]);
     expect(ours("SessionEnd").async).toBeUndefined();
     expect(ours("UserPromptSubmit").args.slice(-2)).toEqual(["hook", "user-prompt-submit"]); // no --main
     expect(ours("PermissionRequest").args.slice(-3)).toEqual(["hook", "permission-request", "--workers-only"]);

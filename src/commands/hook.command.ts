@@ -134,7 +134,7 @@ const LIFECYCLE_EVENTS = ["session-start", "subagent-start", "pre-compact", "sto
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
-  if (args[0] === "handback") return (await import("./hook.handback.ts")).runHandbackHook();
+  if (args[0] === "handback") return (await import("./hook.handback.ts")).runHandbackHook(args.slice(1));
   if (args[0] === "user-prompt-submit") return (await import("./hook.prompt.ts")).runPromptHook();
   if (args[0] === "subagent-beat") return (await import("./hook.subagent.ts")).runSubagentBeatHook();
   if (args[0] === "subagent-stop") return (await import("./hook.subagent.ts")).runSubagentStopHook();
