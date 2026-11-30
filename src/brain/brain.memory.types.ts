@@ -22,6 +22,8 @@ export interface MemoryItem {
   uses: number;
   /** Project notes only: the brain section the item sits in. */
   section?: string;
+  /** Set on a search hit that sits in the archive. */
+  archived?: true;
 }
 
 /** `brain/_global.json`. `candidates` are "Suggested for all projects": shown to the owner, never injected. */
@@ -30,6 +32,8 @@ export interface GlobalBrain {
   seq: number;
   items: MemoryItem[];
   candidates: MemoryItem[];
+  /** Notes rolled out at GLOBAL_ITEMS_MAX: searched, never injected. ponytail: never trimmed; its own file once it slows the start hook. */
+  archived?: MemoryItem[];
 }
 
 /** Usage of project notes (`brain/<key>/usage.json`), kept apart so a search never changes brain.md or its etag. */

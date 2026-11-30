@@ -54,7 +54,7 @@ export function brainTools(d: BrainToolDeps): McpTool[] {
     {
       name: "brain_add",
       description: "Add a note. scope global = a rule for every project (only owner-approved, project-neutral rules); project = this project. A near-duplicate is merged, not added twice.",
-      inputSchema: { type: "object", properties: { text: { type: "string", maxLength: 300 }, scope: { enum: ["global", "project"] }, section: { type: "string" } }, required: ["text", "scope"] },
+      inputSchema: { type: "object", properties: { text: { type: "string" }, scope: { enum: ["global", "project"] }, section: { type: "string" } }, required: ["text", "scope"] },
       handler: (args) => {
         const scope = scopeArg(args.scope);
         if (!scope) return Promise.resolve(toolError('scope must be "global" or "project".'));
@@ -63,7 +63,7 @@ export function brainTools(d: BrainToolDeps): McpTool[] {
         return guarded("brain_add", () => addNote({ scope, text: String(args.text ?? ""), actor, key: key(), ...(section ? { section } : {}) }));
       },
     },
-    byId("brain_edit", (id, scope, args) => editNote(scope, id, String(args.text ?? ""), actor, key()), { text: { type: "string", maxLength: 300 } }),
+    byId("brain_edit", (id, scope, args) => editNote(scope, id, String(args.text ?? ""), actor, key()), { text: { type: "string" } }),
     byId("brain_remove", (id, scope) => removeNote(scope, id, actor, key())),
   ];
 }

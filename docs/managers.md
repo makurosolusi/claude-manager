@@ -143,9 +143,9 @@ Hooks write a heartbeat for every worker (last activity time, last tool). A work
 
 Known limit: Claude Code's `asyncRewake` did not wake an idle main session in our test (Claude Code 2.1.332), so an idle interactive manager is not woken automatically. It relies on the CronCreate rule, `workers status` and the dashboard.
 
-## Context nudge
+## Context and compaction
 
-At 60%, 75% and 90% context, the manager is told once per band to delegate more, write memory out and consider a fresh session. `mcp__cm__status` reports the current percentage.
+Claude Code compacts a long session by itself; nobody has to do anything. Right after, a session with workers (and every manager) gets its goal, open tasks, decisions, running workers and their directories back. `mcp__cm__status` reports the current context percentage.
 
 ## Self-work meter
 

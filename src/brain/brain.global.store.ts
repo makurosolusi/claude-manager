@@ -2,9 +2,9 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { withFileLock } from "../storage/file.lock.ts";
-import { checkText } from "./brain.ops.ts";
+import { fitNote, LIVE_PIECES_MAX, nextToRoll } from "./brain.fit.ts";
 import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
-import { nearDuplicate } from "./brain.score.ts";
+import { byId } from "./brain.score.ts";
 import { brainEtag, BRAIN_STALE_CODE } from "./brain.store.ts";
 import type { BrainOp } from "./brain.types.ts";
 import { emptyGlobal, GLOBAL_ITEMS_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type UsageMap } from "./brain.memory.types.ts";
@@ -54,7 +54,7 @@ function readRaw(): { brain: GlobalBrain; etag: string } {
   if (text === null) return { brain: emptyGlobal(), etag: brainEtag("") };
   const v = parse<Partial<GlobalBrain>>(globalFile(), text);
   if (v?.version !== 1) throw new Error(`unsupported global brain version in ${globalFile()}: ${JSON.stringify(v?.version)}`);
-  return { brain: { version: 1, seq: Number(v.seq) || 0, items: Array.isArray(v.items) ? v.items : [], candidates: Array.isArray(v.candidates) ? v.candidates : [] }, etag: brainEtag(text) };
+  return { brain: { version: 1, seq: Number(v.seq) || 0, items: Array.isArray(v.items) ? v.items : [], candidates: Array.isArray(v.candidates) ? v.candidates : [], archived: Array.isArray(v.archived) ? v.archived : [] }, etag: brainEtag(text) };
 }
 
 /** Global usage; missing = none. */
@@ -94,11 +94,11 @@ export function mutateGlobal<T>(fn: (b: GlobalBrain) => T, etag?: string): Promi
   });
 }
 
-/** Sanitized text or a 400 CliError (empty, too long, looks like a secret). */
-export function cleanText(text: unknown): string {
-  const c = checkText(text as string);
+/** The pieces of a note (`fitNote`) or a 400 CliError (empty, looks like a secret). */
+export function piecesOf<T extends { id: string; text: string }>(text: unknown, others: readonly T[]): { text: string; dup?: T }[] {
+  const c = fitNote(text as string, others);
   if ("reason" in c) throw new CliError(`note ${c.reason}`);
-  return c.text;
+  return c.pieces;
 }
 
 const notFound = (id: string) => new CliError(`no global note ${id}`, 1, "not_found");
@@ -108,18 +108,46 @@ export const findIn = (list: MemoryItem[], id: string): number => {
   return i;
 };
 
-/** Adds a note, or returns the near-duplicate already there (`merged`), pinning it when the new one asks for a pin. */
-export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false): { item: MemoryItem; merged: boolean } {
-  const t = cleanText(text);
-  const dup = b.items.find((i) => nearDuplicate(i.text, t));
-  if (dup) {
-    if (pinned) dup.pinned = true;
-    return { item: dup, merged: true };
-  }
-  if (b.items.length >= GLOBAL_ITEMS_MAX) throw new CliError(`the global brain is full (${GLOBAL_ITEMS_MAX} notes); remove one first`);
-  const item: MemoryItem = { id: `g${++b.seq}`, text: t, scope: "global", pinned, createdAt: now, source, uses: 0 };
-  b.items.push(item);
-  return { item, merged: false };
+/** Moves the listed global notes to the archive and returns them. */
+export function archiveGlobal(b: GlobalBrain, ids: readonly string[]): MemoryItem[] {
+  const gone = b.items.filter((i) => ids.includes(i.id));
+  b.items = b.items.filter((i) => !ids.includes(i.id));
+  b.archived = [...(b.archived ?? []), ...gone];
+  return gone;
+}
+
+export interface Placed {
+  item: MemoryItem;
+  merged: boolean;
+  /** Notes archived to make room, the new one included when it found no room. */
+  rolled: MemoryItem[];
+  /** Ids this add created. */
+  made: string[];
+}
+
+/**
+ * Adds a note's pieces, or returns the near-duplicate already there (`merged`), pinning it when the new one asks for a
+ * pin. A full layer rolls its oldest unpinned note to the archive.
+ */
+export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false): Placed {
+  const pieces = piecesOf(text, b.items);
+  if (pinned) for (const p of pieces) if (p.dup) p.dup.pinned = true;
+  const made = pieces.filter((p) => !p.dup).map((p): MemoryItem => ({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned, createdAt: now, source, uses: 0 }));
+  b.items.push(...made);
+  const rolled = archiveGlobal(b, made.slice(LIVE_PIECES_MAX).map((i) => i.id));
+  const fresh = new Set(made.map((i) => i.id));
+  for (let v; b.items.length > GLOBAL_ITEMS_MAX && (v = nextToRoll(b.items, fresh)); ) rolled.push(...archiveGlobal(b, [v.id]));
+  return made[0] ? { item: made[0], merged: false, rolled, made: [...fresh] } : { item: pieces[0]!.dup!, merged: true, rolled, made: [] };
+}
+
+/** Takes an `addTo` back: its notes go, and what it rolled returns (whatever came in since rolls instead). */
+export function undoAdd(b: GlobalBrain, p: Placed): void {
+  const back = p.rolled.filter((i) => !p.made.includes(i.id));
+  const drop = (i: MemoryItem) => !p.made.includes(i.id) && !back.some((x) => x.id === i.id);
+  b.items = [...back, ...b.items.filter(drop)].sort(byId);
+  b.archived = (b.archived ?? []).filter(drop);
+  const fresh = new Set(back.map((i) => i.id));
+  for (let v; b.items.length > GLOBAL_ITEMS_MAX && (v = nextToRoll(b.items, fresh)); ) archiveGlobal(b, [v.id]);
 }
 
 /** ponytail: "project-specific" = a path, a file name, backticks or a call; a regex, not a model judgement. */
@@ -137,10 +165,12 @@ export const suggestGlobal = (key: string, texts: string[], now: string): Promis
   mutateGlobal((b) => {
     let n = 0;
     for (const raw of texts) {
-      const c = checkText(raw);
-      if ("reason" in c || [...b.items, ...b.candidates].some((i) => nearDuplicate(i.text, c.text))) continue;
-      b.candidates.push({ id: `g${++b.seq}`, text: c.text, scope: "global", pinned: false, createdAt: now, source: { project: key, by: "summarizer" }, uses: 0 });
-      n++;
+      const c = fitNote(raw, [...b.items, ...b.candidates]);
+      for (const p of "reason" in c ? [] : c.pieces) {
+        if (p.dup) continue;
+        b.candidates.push({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned: false, createdAt: now, source: { project: key, by: "summarizer" }, uses: 0 });
+        n++;
+      }
     }
     return n;
   }).then((r) => r.result);

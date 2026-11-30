@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { MANAGERS_DEFAULTS, type ManagersSettings } from "../config/config.managers.ts";
+import { savedLine } from "./brain.fit.ts";
 import { globalCandidates, suggestGlobal } from "./brain.global.store.ts";
 import { applyOps } from "./brain.ops.ts";
 import * as realStore from "./brain.store.ts";
@@ -195,7 +196,10 @@ export class Checkpointer {
       applied = res.applied;
       if (applied.length || model) {
         const line: BrainHistoryLine = { ts: when(), source: fast ? "brain-update" : "checkpoint", session, trigger: job.trigger, ops: applied, inverse: res.inverse };
-        if (res.rolled.length) line.rolled = res.rolled;
+        if (res.rolled.length) {
+          line.rolled = res.rolled;
+          this.deps.log?.("info", `brain checkpoint for ${key}: ${savedLine(res.rolled.length)}`);
+        }
         if (model) Object.assign(line, { model: model.model, cost_usd: model.costUsd });
         this.store.appendHistory(key, line);
       }

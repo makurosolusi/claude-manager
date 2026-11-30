@@ -7,6 +7,8 @@ import { INJECT_MAX_CHARS } from "../src/brain/brain.inject.ts";
 import { brainQueueFile } from "../src/brain/brain.paths.ts";
 import { readBrain, readMeta, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { emptyBrain, type BrainItem, type BrainSectionId } from "../src/brain/brain.types.ts";
+import { writeBeat } from "../src/policy/heartbeat.ts";
+import { capsule, CAPSULE_MAX } from "../src/policy/resume.capsule.ts";
 import { orderPath, writeOrder } from "../src/policy/policy.orders.ts";
 import { writeOwned } from "../src/host/host.owned.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
@@ -110,6 +112,37 @@ describe("session-start", () => {
     const out = JSON.parse(run("session-start", input(cwd, { source: "startup" }))).hookSpecificOutput.additionalContext as string;
     expect(out.length).toBeLessThanOrEqual(INJECT_MAX_CHARS);
     expect(out).toMatch(/\d+ more notes in the archive: `.*brain search <words>`/);
+  });
+});
+
+describe("resume capsule", () => {
+  const beat = (ev: "tool" | "stop", agoMin = 0) => ({ v: 1 as const, ts: Date.now() - agoMin * 60_000, ev, type: "coder", cwd: "/w/tree-a" });
+  const start = (i: Record<string, unknown>) => run("session-start", i);
+
+  test("after a compaction a plain session with a running worker gets it; others and workers don't", () => {
+    const cwd = project();
+    seed(cwd, { goal: ["Ship it"], tasks: ["Finish A"], decisions: ["Use Bun"] });
+    const plain = input(cwd, { agent_type: "coder", source: "compact" });
+    writeBeat(SID, "ag2", beat("stop"));
+    expect(start(plain)).not.toContain("Ship it");
+    expect(run("pre-compact", plain)).toBe("");
+    writeBeat(SID, "ag1", beat("tool", 3));
+    const text = JSON.parse(start(plain)).hookSpecificOutput.additionalContext as string;
+    for (const s of ["- Ship it", "- Finish A", "- Use Bun", "- ag1 (coder), idle 3 min", "- /w/tree-a"]) expect(text).toContain(s);
+    expect(text).not.toContain("ag2");
+    expect(run("pre-compact", plain)).toBe(PRESERVE_INSTRUCTIONS);
+    expect(start({ ...plain, source: "startup" })).not.toContain("Ship it");
+    for (const e of ["session-start", "pre-compact"] as const) expect(run(e, { ...plain, agent_id: "ag1" })).toBe("");
+    expect(queued()).toEqual([]);
+  });
+
+  test("stays under 3000 characters, keeps the workers and is empty without content", () => {
+    const b = emptyBrain();
+    b.sections.tasks = Array.from({ length: 30 }, (_, n) => item(n + 1, `${n} ${"x".repeat(250)}`));
+    const out = capsule(b, new Map(Array.from({ length: 60 }, (_, n) => [`ag${n}`, beat("tool")])), Date.now());
+    expect(out.length).toBeLessThanOrEqual(CAPSULE_MAX);
+    for (const s of ["- ag0 (coder)", "- 29 x", "/w/tree-a", " more)"]) expect(out).toContain(s);
+    expect(capsule(emptyBrain(), new Map(), 0)).toBe("");
   });
 });
 

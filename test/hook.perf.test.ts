@@ -119,14 +119,14 @@ test(`hook subagent-start p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, asy
 }, 60_000);
 
 test(`hook pre-tool-use, main session with a 2 MB transcript, p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
-  // test-only: 2 MB transcript ending at 65 % of a 200k window. The first call reads its tail and nudges; later calls only stat it.
+  // test-only: 2 MB transcript ending at 65 % of a 200k window. The first call reads its tail; later calls only stat it.
   const transcript = join(dir, "main.jsonl");
   const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 130_000 };
   const pad = `${JSON.stringify({ type: "user", pad: "x".repeat(1000) })}\n`.repeat(2048);
   writeFileSync(transcript, `${pad}${JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-4-5", usage } })}\n`);
   const stdin = JSON.stringify({ session_id: "m", tool_name: "Read", tool_input: { file_path: join(e.project, "a.ts") }, cwd: e.project, transcript_path: transcript });
   const first = await runHookProc([bin], e.env, stdin);
-  expect(JSON.parse(first.stdout).hookSpecificOutput).toEqual({ hookEventName: "PreToolUse", additionalContext: expect.stringMatching(/^Context is at ~65%/) });
+  expect(first.stdout).toBe("");
   const times: number[] = [];
   for (let i = 0; i < RUNS; i++) {
     const t0 = performance.now();

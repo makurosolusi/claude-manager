@@ -1,5 +1,5 @@
 import { test, expect, describe } from "bun:test";
-import { CONTEXT_WARN_PCT, health, orphansWarning, stateCorruptWarning, versionBelow, type HealthContext } from "../src/host/health.ts";
+import { health, orphansWarning, stateCorruptWarning, versionBelow, type HealthContext } from "../src/host/health.ts";
 import { CONTEXT_CHECKPOINT_PCT } from "../src/host/host.brain.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 
@@ -98,12 +98,9 @@ describe("health", () => {
   test("owner exit raises nothing", () => {
     expect(health(rec({ exit: exit("owner") }), ctx())).toEqual([]);
   });
-  test("context nearly full offers Checkpoint now", () => {
-    expect(CONTEXT_WARN_PCT).toBe(90);
-    expect(CONTEXT_CHECKPOINT_PCT).toBe(80); // the host checkpoints first, the owner is warned later
-    const [w] = health(rec(), ctx({ contextPct: CONTEXT_WARN_PCT }));
-    expect(w?.primaryAction).toEqual({ label: "Checkpoint now", verb: "checkpoint", args: {} });
-    expect(health(rec(), ctx({ contextPct: CONTEXT_WARN_PCT - 1 }))).toEqual([]);
+  test("a filling context raises nothing: the host checkpoints by itself", () => {
+    expect(CONTEXT_CHECKPOINT_PCT).toBe(80);
+    expect(health(rec(), ctx({ contextPct: 99 }))).toEqual([]);
   });
   test("brain failing offers Retry with the cause", () => {
     const [w] = health(rec(), ctx({ brainFailure: "budget exceeded" }));

@@ -154,7 +154,7 @@ export function undo(key: string, ts: string, now = new Date()): BrainView {
   const res = applyOps(current, line.inverse, { source: "owner", now: at });
   if (!res.applied.length) throw new CliError(`brain history entry ${ts} can't be undone: ${res.rejected[0]?.reason ?? "no change"}`, 1, "conflict");
   const view = writeBrain(key, res.brain, current.etag);
-  appendHistory(key, { ts: at, source: "restore", undoes: ts, ops: res.applied, inverse: res.inverse });
+  appendHistory(key, { ts: at, source: "restore", undoes: ts, ops: res.applied, inverse: res.inverse, ...(res.rolled.length ? { rolled: res.rolled } : {}) });
   return view;
 }
 

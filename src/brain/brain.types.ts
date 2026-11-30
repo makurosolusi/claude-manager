@@ -29,6 +29,9 @@ export interface BrainItem {
   pinned?: boolean;
 }
 
+/** A note rolled out of `section`. */
+export type ArchivedItem = BrainItem & { section: BrainSectionId };
+
 export type BrainSections = Record<BrainSectionId, BrainItem[]>;
 
 /** The whole brain. `seq` feeds new item ids (`b<seq>`), so a removed id is never reused. */
@@ -43,7 +46,7 @@ export interface Brain {
  * `why` on a decision `add` is appended as ": why <why>". `section` on id ops is optional and only checked when given.
  */
 export type BrainOp =
-  | { op: "add"; section: BrainSectionId; text: string; why?: string; /** Summarizer: suggest it for every project. */ global?: boolean }
+  | { op: "add"; section: BrainSectionId; text: string; why?: string; /** Owner only. */ pinned?: boolean; /** Summarizer: suggest it for every project. */ global?: boolean }
   | { op: "update"; id: string; text: string; section?: BrainSectionId }
   | { op: "remove"; id: string; section?: BrainSectionId }
   | { op: "done"; id: string; section?: BrainSectionId }
@@ -68,8 +71,8 @@ export interface ApplyOpsResult {
   rejected: BrainOpRejection[];
   /** Applying these as source `owner` undoes `applied` (newest change first). */
   inverse: BrainOp[];
-  /** Decisions rolled out by the 50-item cap; record them in history. */
-  rolled: BrainItem[];
+  /** Notes that went to the archive to make room; recorded in history, where `archivedIn` finds them. */
+  rolled: ArchivedItem[];
 }
 
 /** Who caused a history line (§7.4 step 4). */
@@ -83,7 +86,7 @@ export interface BrainHistoryLine {
   trigger?: string;
   ops: BrainOp[];
   inverse?: BrainOp[];
-  rolled?: BrainItem[];
+  rolled?: (BrainItem & { section?: BrainSectionId })[];
   /** For `restore`: the `ts` of the line it undid. */
   undoes?: string;
   model?: string;

@@ -70,15 +70,30 @@ describe("global notes: injection cap, move, usage, etag", () => {
     expect(l.use.global.used).toBeLessThanOrEqual(BRAIN_BUDGET.global + PINNED_OVERFLOW_MAX);
   });
 
-  test("move to a full global keeps the note in the project", async () => {
+  test("a full global layer archives its oldest unpinned note, and a refused move puts it back", async () => {
     const p = (await addNote({ scope: "project", key: KEY, text: "Project note to move", actor: "owner" })).item;
     await mutateGlobal((b) => {
       b.items = Array.from({ length: GLOBAL_ITEMS_MAX }, (_, i) => ({ id: `g${i + 1}`, text: `filler ${i}`, scope: "global" as const, pinned: false, createdAt: "2026-11-29T00:00:00.000Z", source: { by: "owner" as const }, uses: 0 }));
       b.seq = GLOBAL_ITEMS_MAX;
     });
-    await expect(moveNote("project", p.id, "owner", KEY)).rejects.toThrow("global brain is full");
-    expect(listNotes({ scope: "project", key: KEY }).map((n) => n.text)).toEqual(["Project note to move"]);
+    await mutateGlobal((b) => void (b.items[0]!.pinned = true));
+    await moveNote("project", p.id, "owner", KEY);
+    expect(listNotes({ scope: "project", key: KEY })).toEqual([]);
     expect(readGlobal().brain.items).toHaveLength(GLOBAL_ITEMS_MAX);
+    expect(await searchNotes("filler 1", { scope: "global" }).then((l) => l.filter((n) => n.archived).map((n) => n.id))).toEqual(["g2"]);
+    expect((await addNote({ scope: "global", text: "One more", actor: MGR })).saved).toBe("Saved; archived 1 older note");
+    // A refused removal (a manager may not drop a decision) takes the add back, the rolled note included.
+    const d = (await addNote({ scope: "project", key: KEY, text: "Decided thing", actor: "owner", section: "decisions" })).item;
+    const before = readGlobal().brain;
+    await expect(moveNote("project", d.id, MGR, KEY)).rejects.toThrow("append-only");
+    expect(readGlobal().brain.items).toEqual(before.items);
+    expect(readGlobal().brain.archived).toEqual(before.archived);
+  });
+
+  test("project notes that rolled out are found by search", async () => {
+    for (let i = 0; i < 16; i++) await addNote({ scope: "project", key: KEY, text: `rule ${i}`, actor: "owner" });
+    expect((await searchNotes("rule 0", { key: KEY })).map((n) => [n.text, n.archived, n.section])).toEqual([["rule 10", undefined, "conventions"], ["rule 0", true, "conventions"]]);
+    expect((await addNote({ scope: "project", key: KEY, text: "x ".repeat(400) + "end", actor: MGR })).saved).toBe("Saved; archived 3 older notes");
   });
 
   test("a refused move out of global (manager, owner note) leaves both layers as they were", async () => {

@@ -40,8 +40,6 @@ const MS_PER_DAY = 86_400_000;
 const MS_PER_SEC = 1000;
 /** Warn this many days before Claude Code would delete the transcript. */
 export const CLEANUP_MARGIN_DAYS = 5;
-/** `context-full` from this fill; the host already forced a checkpoint at 80 % (host.brain CONTEXT_CHECKPOINT_PCT). */
-export const CONTEXT_WARN_PCT = 90;
 
 const act = (label: string, verb: string, args: Record<string, unknown>): PrimaryAction => ({ label, verb, args });
 const resume = (label: string, note = false) => act(label, "recover", { how: "resume", ...(note ? { note: true } : {}) });
@@ -94,7 +92,6 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
     add("bg-session", "warn", "This session is running in the background in another claude process.", act("Copy to a new manager", "continue", { sessionId: record.id, mode: "fork" }));
   }
 
-  if (ctx.contextPct !== null && ctx.contextPct >= CONTEXT_WARN_PCT) add("context-full", "warn", `Context is ${Math.round(ctx.contextPct)}% full.`, act("Checkpoint now", "checkpoint", {}));
   if (ctx.brainFailure) add("brain-failing", "warn", `Brain checkpoints are failing: ${ctx.brainFailure}`, act("Retry", "checkpoint", {}));
   if (ctx.claudeVersion !== null && versionBelow(ctx.claudeVersion, ctx.minClaudeVersion)) {
     add("claude-outdated", "error", `Claude Code ${ctx.claudeVersion} is older than the required ${ctx.minClaudeVersion}.`, act("Update Claude Code", "claude.update", {}));
