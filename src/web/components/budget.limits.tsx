@@ -35,10 +35,10 @@ export function BudgetLimits({ budget, managers, readOnly, busy, onSave }: Props
     void onSave(patch);
   };
   return (
-    <Panel title="Limits" hint="Spend is counted per local day; the weekly window is the last 7 days. At 80% the budget warns, at 100% a manager stops after its turn, at 150% it is interrupted.">
+    <Panel title="Limits" hint="Off by default: spend is counted and a notice appears once a day past the daily amount, but nothing is paused. Saving a limit here turns pausing on. Spend is counted per local day; the weekly window is the last 7 days. At 80% the budget warns, at 100% a manager stops after its turn, at 150% it is interrupted.">
       <label className={CHECK_ROW}>
         <input type="checkbox" checked={budget.enabled} disabled={off} className={CHECK_BOX} onChange={(e) => void onSave({ budget: { enabled: e.target.checked } })} />
-        Budget on
+        Pause managers at these limits
       </label>
       <form onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-x-6 gap-y-2">

@@ -47,7 +47,7 @@ export const budgetStateOf = (db: Database, settings: SmartSettings, now: Date, 
 
 /** What the host receives: the evaluated state, with `limitTodayUsd` 0 ("no limit") when the budget is off. */
 export const hostBudgetState = (state: BudgetState, settings: SmartSettings): BudgetState =>
-  settings.budget.enabled ? state : { ...state, limitTodayUsd: 0 };
+  settings.budget.enabled ? state : { ...state, limitTodayUsd: 0, guideUsd: state.limitTodayUsd };
 
 /**
  * Sync-loop step (after sync): computes spend, evaluates the budget and pushes it to the host (`budget.state`). Skipped

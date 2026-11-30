@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dayStart, levelOf } from "../budget/budget.eval.ts";
 import { CliError } from "../cli.error.ts";
-import { BUDGET_RUNAWAY_RATIO } from "../config/config.smart.ts";
+import { BUDGET_RUNAWAY_RATIO, localDate } from "../config/config.smart.ts";
 import type { ModState } from "../mod/mod.state.ts";
 import type { UiEvent } from "./chat.events.ts";
 import type { Warning } from "./health.ts";
@@ -46,6 +46,8 @@ export interface HostBudgetDeps {
    * Omitted = memory only (tests).
    */
   statePath?: string;
+  /** Raises a host notice (once per call). */
+  notice?: (code: string, message: string) => void;
 }
 
 /** The host's copy of the last pushed budget state. */
@@ -143,6 +145,7 @@ export class HostBudget {
       if (level === "runaway") this.halt(m.id, true);
       else if (level === "paused") this.pauseWhenQuiet(m.id);
     }
+    this.noticeOverGuide(state);
     this.writeMod();
     this.d.onEvent({ type: "budget", state });
   }
@@ -185,6 +188,19 @@ export class HostBudget {
     const ev = e.type === "ev" ? (e.ev as UiEvent) : null;
     if (ev?.type === "turn_end" && ev.subtype === MAX_BUDGET_SUBTYPE) this.halt(e.managerId, false, "the --max-budget-usd cap ended the turn");
     else if (at(this.level(e.managerId), "paused")) this.pauseWhenQuiet(e.managerId);
+  }
+
+  /** Local date of the last over-guide notice; a host restart may repeat it once (ponytail: not persisted). */
+  private noticedDay = "";
+
+  /** With the global budget off, crossing the daily guide gives one notice a day and nothing else. */
+  private noticeOverGuide(s: BudgetState): void {
+    const guide = s.guideUsd;
+    if (!this.d.notice || !(guide !== undefined && guide > 0) || s.spentTodayUsd < guide) return;
+    const day = localDate((this.d.now ?? (() => new Date()))());
+    if (day === this.noticedDay) return;
+    this.noticedDay = day;
+    this.d.notice("budget-over-guide", `Spent ${usd(s.spentTodayUsd)} today, past the ${usd(guide)} daily guide. Nothing was paused. Set a budget to pause at a limit.`);
   }
 
   /**
@@ -233,6 +249,7 @@ export function checkState(v: unknown): BudgetState {
   if (!obj(v)) throw bad("must be an object");
   if (typeof v.level !== "string" || !(v.level in RANK)) throw bad("level must be ok, warn, paused or runaway");
   if (!num(v.spentTodayUsd) || !num(v.limitTodayUsd)) throw bad("spentTodayUsd and limitTodayUsd must be numbers");
+  if (v.guideUsd !== undefined && !num(v.guideUsd)) throw bad("guideUsd must be a number");
   if (typeof v.at !== "string" || !obj(v.perManager)) throw bad("at must be a string and perManager an object");
   for (const [id, m] of Object.entries(v.perManager)) {
     if (!obj(m) || typeof m.level !== "string" || !(m.level in RANK) || !num(m.spentTodayUsd) || (m.limitTodayUsd !== undefined && !num(m.limitTodayUsd))) {

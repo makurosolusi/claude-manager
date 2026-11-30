@@ -21,8 +21,7 @@ describe("doctor smart section", () => {
       "ok: mod: installed, hash and file modes match",
       `ok: claude ${MOD_MIN_CLAUDE_VERSION} supports mods (>= ${MOD_MIN_CLAUDE_VERSION})`,
       "ok: plan guard: on",
-      "ok: budget: on, today ok",
-      "ok: Budgets are enforced while the dashboard runs (it refreshes spend every few seconds)",
+      "ok: budget: off (no spend limits enforced; a notice appears past the daily guide)",
     ]);
   });
 
@@ -40,11 +39,11 @@ describe("doctor smart section", () => {
   test("plan guard off and budget off are stated", async () => {
     const l = await labels({ planGuard: false, budget: { enabled: false } });
     expect(l.find((x) => x.startsWith("warn: plan guard: off (plan mode can run on an expensive model)"))).toEndWith('Fix: run "claude-manager dashboard"');
-    expect(l).toContain("ok: budget: off (no spend limits enforced)");
+    expect(l).toContain("ok: budget: off (no spend limits enforced; a notice appears past the daily guide)");
   });
 
   test("budget shows today's level", async () => {
-    expect(await labels(undefined, { ...ok(), level: () => "warn" })).toContain("ok: budget: on, today warn");
+    expect(await labels({ budget: { enabled: true } }, { ...ok(), level: () => "warn" })).toContain("ok: budget: on, today warn");
   });
 
   test("an old smart.triage key adds no triage line", async () => {

@@ -25,6 +25,9 @@ const unknownKey = (o: Record<string, unknown>, allowed: string[], where: string
 function mergeSmart(raw: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
   const budget = { ...(isObj(raw.budget) ? raw.budget : {}), ...(isObj(b.budget) ? b.budget : {}) };
   if (budget.weeklyUsd === null) delete budget.weeklyUsd;
+  // Saving a global limit is choosing to be paused at it, unless the same PUT says otherwise.
+  const inB = isObj(b.budget) ? b.budget : {};
+  if (inB.enabled === undefined && (inB.dailyUsd !== undefined || inB.weeklyUsd !== undefined)) budget.enabled = true;
   const { confirm: _confirm, ...rest } = b;
   return { ...raw, ...rest, ...(b.budget ? { budget } : {}) };
 }

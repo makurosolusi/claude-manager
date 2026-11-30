@@ -7,12 +7,12 @@ import { parseConfig } from "../src/config/config.store.ts";
 const NOW = new Date(2026, 10, 29, 14, 0); // test-only: local 2026-11-29 14:00
 const run = (smart: unknown, now = NOW) => smartSettings({ smart } as never, now);
 
-test("defaults: auto routing, plan guard on, $20/day budget on", () => {
+test("defaults: auto routing, plan guard on, $20/day budget off (notify only)", () => {
   const { settings, warnings } = smartSettings({});
   expect(warnings).toEqual([]);
   expect(settings).toEqual({
     routing: "auto", planGuard: true,
-    budget: { enabled: true, dailyUsd: 20, perManager: {} },
+    budget: { enabled: false, dailyUsd: 20, perManager: {} },
     budgetOverride: { date: "", extraUsd: 0 },
   });
   expect("weeklyUsd" in settings.budget).toBe(false);

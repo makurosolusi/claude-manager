@@ -40,7 +40,7 @@ describe("budget show", () => {
     await run(["set", "--manager", "m1", "--daily", "10", "--weekly", "50"]);
     const { code, text } = await run([]);
     expect(code).toBe(0);
-    expect(text).toContain("budget on  level runaway"); // m1: 18 of 10
+    expect(text).toContain("budget off  level runaway"); // m1: 18 of 10
     expect(text).toContain("today  $18.00 / $20.00");
     expect(text).toContain("week   $20.00 / no limit");
     expect(text).toContain("manager m1  today $18.00 / $10.00  week $20.00  runaway");
@@ -93,6 +93,7 @@ describe("budget set", () => {
 
 describe("budget add", () => {
   test("stacks +$5 and pushes the new state to the host", async () => {
+    await run(["set", "--daily", "20"]); // saving a limit turns pausing on, so the host is sent a limit
     await run(["add"]);
     const { text, calls } = await run(["add"]);
     expect((await smart()).budgetOverride.extraUsd).toBe(10);

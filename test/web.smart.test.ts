@@ -138,10 +138,12 @@ describe("budget page", () => {
     html(createElement(BudgetSettings, { view: view(smart), managers: [rec()], readOnly, busy: false, save: async () => true }));
 
   test("shows the limits form, routing and plan guard, and no triage", () => {
-    const out = page();
+    const on = smartDefaults();
+    on.budget.enabled = true;
+    const out = page(false, on);
     expect(out).toContain("Daily limit (USD)");
     expect(out).toContain("Weekly limit (USD)");
-    expect(out).toContain("Budget on");
+    expect(out).toContain("Pause managers at these limits");
     expect(out).toContain("Save limits");
     expect(out).toContain("code/web");
     expect(out).toContain("Routing mode");

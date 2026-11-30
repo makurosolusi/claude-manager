@@ -15,7 +15,7 @@ const USAGE = `Usage: claude-manager budget [--json]
        claude-manager budget add
 
 Show today and this week against the spend limits, or change them.
-  set    --daily/--weekly set the global limits (or each --manager's own); --off/--on toggle enforcement (global only)
+  set    --daily/--weekly set the global limits (this turns pausing on) or each --manager's own; --off/--on toggle enforcement (global only)
   add    owner override: +$5 on today's limit (stacks until midnight), pushed to the host when it is running`;
 
 /** Seams for tests. */
@@ -84,7 +84,7 @@ async function set(values: { daily?: string; weekly?: string; manager?: string[]
       const per: Record<string, unknown> = { ...(isObj(budget.perManager) ? budget.perManager : {}) };
       for (const id of ids) per[id] = { ...(isObj(per[id]) ? per[id] : {}), ...patch };
       budget.perManager = per;
-    } else Object.assign(budget, patch, values.on || values.off ? { enabled: !values.off } : {});
+    } else Object.assign(budget, patch, values.on || values.off ? { enabled: !values.off } : Object.keys(patch).length ? { enabled: true } : {});
     return { ...config, smart: { ...raw, budget } } as unknown as Config; // raw config.smart is validated by smartSettings on read
   });
   out("budget updated");

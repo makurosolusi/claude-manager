@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking / Changed
 
 - **claude-manager no longer asks, denies or prompts by default**, for any agent, in any permission mode. Your Claude Code mode decides. It only records push/release, recursive folder delete and secret files. `claude-manager protect ask` makes those three ask you first; `protect manager` sends a worker to its manager with the command that grants it.
+- The budget no longer pauses anyone by default: spend is tracked and one notice a day appears past $20. Saving a limit turns pausing on; a limit saved earlier with `enabled: true`, and per-manager limits, keep pausing as before.
 - `install` and `update` move you to protection off, keep the cells you set by hand, end a sleep in progress and drop what 2.x wrote to `settings.json`.
 - **Policy is now Protection**: one card with Off, Ask me and Let the manager decide, applied at once with Undo. Below it, What happened lists what was recorded, with a count in the sidebar. The cells you set by hand, sleep mode and grants are under Advanced. `#/policy` still works; `#/policy/audit` opens the same page.
 - Your main session is the manager, with nothing to set up. `install` prints at most six lines and asks nothing.
