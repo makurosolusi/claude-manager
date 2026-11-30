@@ -30,7 +30,7 @@ This is a fence, not a wall. Any program running as your user can call the local
 A preset sets Claude Code's own starting mode (`permissions.defaultMode`) and the protection in one step, for new sessions in all projects. Pick one on the Protection page or:
 
 ```bash
-claude-manager preset list
+claude-manager preset                   # the active one and the list, the same as preset list
 claude-manager preset use plan          # auto, manual, accept-edits, plan, or your own
 claude-manager preset use skip --confirm true
 claude-manager preset create --name "Review" --from plan --protect ask
@@ -103,4 +103,4 @@ Hooks inherit the variables a project sets in `.claude/settings.json`, so the in
 
 ## Coming from 2.x
 
-`install` or `update` moves you to `off` and says so in one line. Cells you set by hand are kept; presets, their cells, the flags and the paths set with `set-paths` are gone (your old `config.json` is in `~/.claude-manager/backups`). The starting mode you had stays in your settings. A sleep in progress is ended. `policy apply <preset>` only says that presets are gone.
+`install` or `update` moves you to `off` and says so in one line. Cells you set by hand are kept; the old strict, balanced and autonomous presets, their cells, the flags and the paths set with `set-paths` are gone (your old `config.json` is in `~/.claude-manager/backups`). The starting mode you had stays in your settings. A sleep in progress is ended. `policy apply <preset>` only says that those presets are gone.

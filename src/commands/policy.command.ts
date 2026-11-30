@@ -8,7 +8,7 @@ import { auditPolicy } from "./policy.command.audit.ts";
 import { runPolicyChange } from "./policy.command.apply.ts";
 import { showPolicy } from "./policy.command.show.ts";
 
-const USAGE = `Usage: claude-manager policy <subcommand>
+const USAGE = `Usage: claude-manager policy [<subcommand>]     (policy alone = policy show)
 
   policy show [--json]                 The protection mode, and the cells you set (nothing else differs from the rule)
   policy set <agent> <capability> <allow|ask|deny|default>
@@ -20,11 +20,11 @@ const USAGE = `Usage: claude-manager policy <subcommand>
 
 Protection itself: claude-manager protect [ask|manager|off]`;
 
-export const PRESETS_GONE = 'presets are gone: protection is one switch now, "claude-manager protect ask|manager|off"';
+export const PRESETS_GONE = 'the old strict/balanced/autonomous presets are gone: protection is one switch now, "claude-manager protect ask|manager|off"';
 
 /** `env` and `ask` are test seams. */
 export async function runPolicy(args: string[], deps: { env?: NodeJS.ProcessEnv; ask?: Ask } = {}): Promise<number> {
-  const [sub, ...rest] = args;
+  const [sub, ...rest] = !args.length || args[0] === "--json" ? ["show", ...args] : args;
   switch (sub) {
     case "show":
       return showPolicy(parseArgs({ args: rest, options: { json: { type: "boolean", default: false } } }).values.json);
@@ -43,7 +43,7 @@ export async function runPolicy(args: string[], deps: { env?: NodeJS.ProcessEnv;
       return auditPolicy(v);
     }
     default:
-      throw usageError("policy", sub ? `unknown subcommand "${sub}"` : "missing subcommand", USAGE);
+      throw usageError("policy", `unknown subcommand "${sub}"`, USAGE);
   }
 }
 

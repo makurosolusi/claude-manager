@@ -78,7 +78,7 @@ describe("migration from 2.x", () => {
     const err = spyOn(process.stderr, "write").mockImplementation(() => true);
     await install(resolveTarget("user"), await loadConfig());
     expect(await ensurePolicy()).toStartWith("Protection is off");
-    expect(err.mock.calls.filter(([l]) => String(l).includes("Presets are gone"))).toHaveLength(1);
+    expect(err.mock.calls.filter(([l]) => String(l).includes("The old strict/balanced/autonomous presets are gone; "))).toHaveLength(1);
     const now = JSON.parse(readFileSync(path, "utf8"));
     expect(now.permissions).toEqual({ deny: ["Bash(x)"], defaultMode: "acceptEdits" }); // the owner's saved choice keeps its meaning
     expect((await loadManifest()).policy!.keys).toEqual({});

@@ -96,7 +96,8 @@ describe("policy", () => {
 
   test("bad subcommand and bad arguments are usage errors", async () => {
     for (const sub of ["frobnicate", "set-flag", "set-paths", "enable"]) expect(await fail(() => run(sub))).toContain(`policy: unknown subcommand "${sub}".\n\nUsage: claude-manager policy`);
-    expect(await fail(() => run())).toContain("policy: missing subcommand.\n\nUsage: claude-manager policy");
+    for (const json of [[], ["--json"]]) expect(await run(...json)).toEqual(await run("show", ...json)); // policy alone = policy show
+    expect(await fail(() => run("--frob"))).toContain("policy: unknown subcommand");
     expect(await fail(() => run("set", "coder"))).toContain("policy set: expected <agent> <capability> <allow|ask|deny|default>");
     expect(await fail(() => run("set", "coder", "edit", "deny"))).toContain('Run "claude-manager install"');
     expect((await run("show")).out).toContain(PROTECTION_LINE.off);
