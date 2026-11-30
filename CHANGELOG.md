@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.3.0] - 2026-11-30
 
 ### Added
 
@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Upgrade: run `claude-manager update` (or `install`) once.** The hooks in your Claude settings change to a new command form, checks are stricter, and shell commands over 32,768 characters are refused. `claude-manager doctor` then shows whether the hook runs.
 - **Upgrade: stricter shell checks.** These can hold back commands that ran in 2.2.0. `eval "…"` is judged by what it runs. A script fed to `ksh`, `fish`, `python`, `deno`, `ruby`, `perl`, `php`, `osascript` or `pwsh` counts as one that may run the CLI when the command names it. An option that may take a value is read both ways (`env --chdir bash git push`). A command longer than 32,768 characters is denied ("command too large to check; put it in a script file"), and one too complex to check counts as push, delete and settings.
 - **Upgrade: errors deny.** When the policy hook fails while checking a call, the call is denied and audited. In 2.2.0 it fell back to Claude Code's own prompts, as a missing or unreadable policy file still does.
 - **Upgrade: a new Stop hook** (`hook handback`) is added to your Claude settings by `install` or `update`, for the hand-back guard.
