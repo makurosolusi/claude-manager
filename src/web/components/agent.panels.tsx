@@ -1,6 +1,10 @@
 import { TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { AgentDetail } from "../../server/agents.types.ts";
+import { FactList } from "@/components/agent.card.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
+import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, ownerLink, statusText } from "@/lib/agents.owner.ts";
+import { AGENTS_PATH, toolsLabel } from "@/lib/agents.table.ts";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { ScopeChip } from "@/components/agent.cells.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
@@ -37,31 +41,36 @@ export function PromptPanel({ agent }: { agent: AgentDetail }) {
       title="System prompt"
       action={<span className="flex items-center gap-2 text-xs text-fg-subtle">{agent.prompt_source && PROMPT_SOURCE[agent.prompt_source]}{agent.prompt && <CopyButton text={agent.prompt} label="Copy system prompt" withLabel />}</span>}
     >
-      {agent.prompt ? <pre className="max-h-[70vh] overflow-auto font-mono text-[12.5px] whitespace-pre-wrap break-words">{agent.prompt}</pre> : <p className="text-sm text-muted-foreground">No prompt available.</p>}
+      {agent.prompt ? <pre className="max-h-[70vh] overflow-auto font-mono text-[12.5px] whitespace-pre-wrap break-words">{agent.prompt}</pre> : <p className="text-sm text-muted-foreground">{missing(agent, "No prompt available.")}</p>}
     </Panel>
   );
 }
 
 /** What decides this agent's model, in words. */
-function modelNote(a: Pick<AgentDetail, "tier" | "pin" | "name">): ReactNode {
+function modelNote(a: AgentDetail): ReactNode {
   if (a.pin) return `Pinned to ${a.pin}`;
   if (a.tier) return <>Tier-routed: changes when you run <code className="font-mono">claude-manager tier set {a.tier} &lt;model-id&gt;</code></>;
-  return "Inherits the main session's model";
+  return modelText(a);
 }
 
 /** Model chain plus the tier → model ID it resolves to. */
 export function ModelPanel({ agent, tiers }: { agent: AgentDetail; tiers?: Tiers }) {
   return (
     <Panel title="Model">
-      <ModelChain row={agent} tiers={tiers} className="flex-wrap whitespace-normal" />
+      {(agent.tier || agent.pin || agent.alias) && <ModelChain row={agent} tiers={tiers} className="flex-wrap whitespace-normal" />}
       <p className="text-xs text-muted-foreground">{modelNote(agent)}</p>
     </Panel>
   );
 }
 
+/** Tools of an agent claude-manager doesn't manage: only what its file or Claude Code's docs say. */
+const externalTools = (a: AgentDetail) => (a.source !== "builtin" && !a.origin ? "Not known, its file was not found." : toolsLabel(a).replace(/^—$/, "Claude Code does not publish its tool list."));
+/** Why a file or prompt is missing, for an agent that is not ours. */
+const missing = (a: AgentDetail, ours: string) => (a.kind !== "external" ? ours : a.source === "builtin" ? "It is part of Claude Code, so there is nothing to show here." : "Its file was not found.");
+
 /** Tool chips with icons, or the inherit-all note. */
 export function ToolsPanel({ agent }: { agent: AgentDetail }) {
-  const note: ReactNode = agent.disallowed_tools?.length ? `All tools except ${agent.disallowed_tools.join(", ")}` : ALL_TOOLS;
+  const note: ReactNode = agent.kind === "external" ? externalTools(agent) : agent.disallowed_tools?.length ? `All tools except ${agent.disallowed_tools.join(", ")}` : ALL_TOOLS;
   return (
     <Panel title="Tools" count={agent.tools?.length}>
       {!agent.tools ? <p className="text-sm text-muted-foreground">{note}</p> : (
@@ -78,7 +87,7 @@ export function FilesPanel({ agent }: { agent: AgentDetail }) {
   const files = agent.scopes.length ? agent.scopes.map((s) => ({ key: s.scope, path: s.path, chip: <ScopeChip scope={s} />, state: s.state })) : agent.file_path ? [{ key: "file", path: agent.file_path, chip: null, state: null }] : [];
   return (
     <Panel title="Files">
-      {!files.length ? <p className="text-sm text-muted-foreground">Not written to any file yet.</p> : (
+      {!files.length ? <p className="text-sm text-muted-foreground">{missing(agent, "Not written to any file yet.")}</p> : (
         <ul className="flex flex-col gap-2">
           {files.map((f) => (
             <li key={f.key} className="flex items-start gap-2">
@@ -95,7 +104,19 @@ export function FilesPanel({ agent }: { agent: AgentDetail }) {
   );
 }
 
-/** 30-day usage with a link to the Roles page filtered to this agent. */
+/** Whose agent this is and what can be done with it, in words. */
+export function OwnerPanel({ agent, write }: { agent: AgentDetail; write: boolean }) {
+  const link = ownerLink(agent);
+  const s = statusText(agent);
+  const rows: [string, string][] = [["Owner", ownerLabel(agent)], ["Status", s.why ? `${s.word}, ${s.why}.` : s.word], ["Edit", answerText(editAnswer(agent, write))], ["Delete", answerText(deleteAnswer(agent, write))]];
+  return (
+    <Panel title="Whose agent is this" action={link && <a href={link.href} className={buttonVariants({ variant: "outline", size: "sm" })}>{link.label}</a>}>
+      <FactList facts={rows} />
+    </Panel>
+  );
+}
+
+/** 30-day usage with a link to the Usage tab filtered to this agent. */
 export function UsagePanel({ agent }: { agent: AgentDetail }) {
   const u = agent.usage;
   const rows: [string, ReactNode][] = [
@@ -103,7 +124,7 @@ export function UsagePanel({ agent }: { agent: AgentDetail }) {
     ...(u.rerouted_pct === null ? [] : [["Rerouted", <span className={cn("tabular-nums", u.rerouted_pct > 0 && TONE_CLASSES.warning.text)}>{u.rerouted_pct.toFixed(1)}%</span>] as [string, ReactNode]]),
   ];
   return (
-    <Panel title="Usage, last 30 days" action={<a href={hashHref("/roles", { q: agent.name })} className="text-xs underline-offset-2 hover:underline">View in Roles</a>}>
+    <Panel title="Usage, last 30 days" action={<a href={hashHref(AGENTS_PATH, { tab: "usage", q: agent.name })} className="text-xs underline-offset-2 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">View usage by model</a>}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-[13px]">
         {rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="text-right tabular-nums">{v}</dd></div>)}
       </dl>

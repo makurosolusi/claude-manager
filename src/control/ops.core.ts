@@ -38,6 +38,7 @@ const AGENTS: Op[] = [
   { id: "agents.enable", method: "PATCH", path: "/api/agents/:name", summary: "Turn a disabled preset on", etag: AGENTS_ETAG, body: () => ({ enabled: true }) },
   { id: "agents.disable", method: "PATCH", path: "/api/agents/:name", summary: "Turn a preset off (its file is removed, the role is kept)", etag: AGENTS_ETAG, before: agentPath, body: () => ({ enabled: false }) },
   { id: "agents.delete", method: "DELETE", path: "/api/agents/:name", summary: "Delete a custom agent, or disable a preset", etag: AGENTS_ETAG, destructive: true, before: agentPath },
+  { id: "agents.use", method: "GET", path: "/api/agent-use", summary: "Which sessions used which agent, newest first (200 at most)", fields: [text("since", { hint: "7d|24h|date" })] },
   { id: "roles.usage", method: "GET", path: "/api/roles", summary: "Usage per role and model", fields: [...RANGE, ...PAGE] },
   { id: "tiers.list", method: "GET", path: "/api/tiers", summary: "Tiers with model, price and 30-day usage" },
   { id: "tiers.set", method: "PUT", path: "/api/tiers/:tier", summary: "Change the model behind a tier (think, work, basic)", etag: bodyEtag("/api/tiers"),

@@ -7,8 +7,10 @@ import { AgentForm } from "@/components/agent.form.tsx";
 import { AgentFormHeader } from "@/components/agent.form.header.tsx";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { PermissionError, ReadOnlyBadge } from "@/components/agent.readonly.tsx";
-import { DisabledChip, KindCell } from "@/components/agent.cells.tsx";
-import { FilesPanel, ModelPanel, PromptPanel, ToolsPanel, UsagePanel, WarningsPanel } from "@/components/agent.panels.tsx";
+import { AgentStatus, OwnerBadge } from "@/components/agent.card.tsx";
+import { UsedByPanel } from "@/components/agent.usedby.tsx";
+import { purposeText } from "@/lib/agents.owner.ts";
+import { FilesPanel, ModelPanel, OwnerPanel, PromptPanel, ToolsPanel, UsagePanel, WarningsPanel } from "@/components/agent.panels.tsx";
 import { PermissionsPanel } from "@/components/agent.permissions.tsx";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -23,7 +25,7 @@ import { ROLE_ICON, UI_ICON } from "@/lib/icon.map.ts";
 
 const BACK = `#${AGENTS_PATH}`;
 
-const BackLink = () => <a href={BACK} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><UI_ICON.back aria-hidden className="size-4" />Agents</a>;
+const BackLink = () => <a href={BACK} className="inline-flex w-fit items-center gap-1 text-sm max-sm:min-h-11 text-muted-foreground hover:text-foreground"><UI_ICON.back aria-hidden className="size-4" />Agents</a>;
 
 function Skeleton() {
   return (
@@ -71,21 +73,20 @@ function Body({ tick, agent, tiers, roles, write, onRetryWrite, form, actions, h
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <AgentAvatar role={agent.name} size={48} decorative />
           <h1 className="text-xl font-semibold"><span className="sr-only">{agent.name}</span><span aria-hidden className="inline-flex [&>span]:h-7 [&>span]:px-2.5 [&>span]:text-base"><RoleBadge role={agent.name} roles={roles} /></span></h1>
-          <KindCell kind={agent.kind} />
+          <OwnerBadge row={agent} />
+          <AgentStatus row={agent} />
           {agent.main_agent && <ToneBadge tone="info" icon={ROLE_ICON.main!}>Main agent</ToneBadge>}
-          {agent.status === "disabled" && <DisabledChip />}
           {agent.kind !== "external" && !form && (
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto max-sm:w-full">{write === "write" ? actions : write === "read-only" ? <ReadOnlyBadge /> : write === "error" && <PermissionError onRetry={onRetryWrite} />}</div>
           )}
         </div>
-        {agent.description && <p className="max-w-prose text-sm text-muted-foreground">{agent.description}</p>}
+        <p className="max-w-prose text-sm break-words text-muted-foreground">{purposeText(agent)}</p>
       </div>}
-      {agent.kind === "external" && <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5" />Not managed by claude-manager. Edit the file directly.</p>}
       {form ?? <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0 max-lg:order-2"><PromptPanel agent={agent} /></div>
         <div className="flex min-w-0 flex-col gap-4 max-lg:contents [&>*]:min-w-0">
-          <div className="max-lg:order-1 flex flex-col gap-4"><WarningsPanel warnings={agent.warnings} /><ModelPanel agent={agent} tiers={tiers} /><ToolsPanel agent={agent} /><PermissionsPanel agent={agent} tick={tick} /></div>
-          <div className="max-lg:order-3 flex flex-col gap-4"><FilesPanel agent={agent} /><UsagePanel agent={agent} /></div>
+          <div className="max-lg:order-1 flex flex-col gap-4"><WarningsPanel warnings={agent.warnings} /><OwnerPanel agent={agent} write={write === "write"} /><ModelPanel agent={agent} tiers={tiers} /><ToolsPanel agent={agent} /><PermissionsPanel agent={agent} tick={tick} /></div>
+          <div className="max-lg:order-3 flex flex-col gap-4"><FilesPanel agent={agent} /><UsagePanel agent={agent} /><UsedByPanel name={agent.name} requests={agent.usage.requests} tick={tick} /></div>
         </div>
       </div>}
       {!hideLiveNote && <p className="text-xs text-fg-subtle">{AGENT_LIVE_NOTE}</p>}

@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { agentUseModule } from "./agent-use.api.ts";
 import { isAgentsPath, routeAgents } from "./agents.api.ts";
 import { isAgentsWriteRoute, routeAgentsWrite } from "./agents.write.api.ts";
 import { isApprovalsPath, isApprovalsWriteRoute, routeApprovalsRead, routeApprovalsWrite } from "./approvals.api.ts";
@@ -54,7 +55,8 @@ const HTTP_UNAVAILABLE = 503;
 export const API_MODULES: readonly ApiModule[] = ([
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
-  decisionsModule, // /api/decisions (exact path, read-only)
+  agentUseModule, // /api/agent-use (exact path, read-only)
+  decisionsModule, ///api/decisions (exact path, read-only)
   serviceModule, // /api/service and /api/service/{install,uninstall,restart} (exact paths)
   grantsModule, // /api/authority (no overlap with the prefixes below)
   claudeSettingsModule, // /api/claude/{projects,settings,hooks}; the four /api/claude modules match exact paths, no overlap
