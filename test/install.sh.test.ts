@@ -29,6 +29,7 @@ let latestTag: string | undefined; // test-only: the tag `/releases/latest` redi
 let seen: string[] = [];
 let hang = false; // test-only: stream the asset forever
 let cutShort = false; // test-only: promise 1000 bytes, send 10
+let zeroLen = false; // test-only: HEAD answers Content-Length 0
 let hangClosed = false; // test-only: the client dropped the streaming connection
 const server = Bun.serve({
   hostname: "127.0.0.1",
@@ -52,6 +53,7 @@ const server = Bun.serve({
       });
       return new Response(body, { headers: cutShort ? { "content-length": "1000" } : {} });
     }
+    if (zeroLen && req.method === "HEAD" && path.endsWith(`/${asset}`)) return new Response(null, { headers: { "content-length": "0" } });
     const body = files[path];
     return body === undefined ? new Response("not found", { status: 404 }) : new Response(body);
   },
@@ -69,6 +71,7 @@ beforeEach(() => {
   hang = false;
   cutShort = false;
   hangClosed = false;
+  zeroLen = false;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -414,5 +417,46 @@ describe("unsupported platforms (uname stubbed on PATH)", () => {
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("musl");
     expect(seen).toEqual([]);
+  });
+});
+
+describe("failure wording and unknown sizes", () => {
+  test("a version that does not exist ends non-zero and names the release", async () => {
+    files = {};
+    const r = await install({ args: ["--version", "9.9.9"] });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("not found");
+    expect(r.err).toContain("v9.9.9");
+    expect(readdirSync(bindir)).toEqual([]);
+  });
+
+  // The script runs `main` on its last line; drop it to call explain_fetch for a downloader that is not installed here.
+  const explain = async (fetcher: string, rc: string) => {
+    const lib = join(dir, "install.lib.sh");
+    writeFileSync(lib, readFileSync("install.sh", "utf8").replace(/^main "\$@"$/m, ""));
+    const p = Bun.spawn(["sh", "-c", `. "${lib}"; R=""; B=""; RED="";  FETCH=${fetcher}; tag=v1.0.0; asset=a; REPO=o/r; explain_fetch 000 ${rc} http://x/y`], { stdout: "pipe", stderr: "pipe" });
+    const [err, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
+    return { err, code };
+  };
+
+  test("curl exit 28 reads as stalled or timed out", async () => {
+    const r = await explain("curl", "28");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("transfer stalled or timed out");
+  });
+
+  test("wget exit 8 is neutral, not a 404", async () => {
+    const r = await explain("wget", "8");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("answered with an error");
+    expect(r.err).not.toContain("not found");
+  });
+
+  test("a Content-Length of 0 is an unknown size: no 0.0 MB in the step line", async () => {
+    serveOk();
+    zeroLen = true;
+    const r = await install();
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("0.0 MB)");
   });
 });

@@ -125,8 +125,16 @@ explain_fetch() {
   case "$1" in
     404) fail "not found: $3" "Release $tag may not exist, or it has no $asset. See https://github.com/$REPO/releases" ;;
     403 | 429) fail "GitHub refused the request (HTTP $1): likely rate limiting" "Wait a few minutes and run this again, or try from another network." ;;
-    000) fail "could not reach $3 (transfer error $2)" \
-      "Check your internet connection. Behind a proxy, set HTTPS_PROXY=http://host:port and run this again." ;;
+    000)
+      if [ "$FETCH" = curl ] && [ "$2" = 28 ]; then
+        fail "transfer stalled or timed out: $3" "Check your internet connection and run this again. The partial download is resumed."
+      elif [ "$FETCH" = wget ] && [ "$2" = 8 ]; then
+        # wget exits 8 for any 4xx or 5xx and cannot say which, so the text stays neutral.
+        fail "the server answered with an error for $3 (wget exit 8)" \
+          "Release $tag may not exist, or it has no $asset (see https://github.com/$REPO/releases); or GitHub is busy, so try again in a minute."
+      fi
+      fail "could not reach $3 (transfer error $2)" \
+        "Check your internet connection. Behind a proxy, set HTTPS_PROXY=http://host:port and run this again." ;;
     *) fail "download failed with HTTP $1: $3" "Run this again in a minute; if it keeps failing, report it at https://github.com/$REPO/issues" ;;
   esac
 }
@@ -158,7 +166,7 @@ fetch() {
       CHILD=$!
       wait "$CHILD" && f_rc=0 || f_rc=$?
       CHILD=""
-      f_code=000; [ "$f_rc" != 8 ] || f_code=404
+      f_code=000 # wget exit 8 covers every HTTP error, so it is retried like a network error
       [ "$f_rc" != 0 ] || FETCH_STATS=""
     fi
     [ "$f_rc" = 0 ] && return 0
@@ -213,7 +221,8 @@ resolve_version() {
   if [ "$VERSION" = latest ]; then
     # Resolve the tag once, so the binary and SHA256SUMS can't come from two different releases if one lands in between.
     final="$(resolve_latest)" || fail "could not resolve the latest release of $REPO" \
-      "Check your internet connection (behind a proxy, set HTTPS_PROXY), or pin a release: --version X.Y.Z"
+      "Check your internet connection (behind a proxy, set HTTPS_PROXY), or pin a release: --version X.Y.Z" \
+      "A busybox wget cannot follow the release redirect: install curl, or pin a release."
     case "$final" in */releases/tag/?*) ;; *) fail "could not resolve the latest release of $REPO (got ${final:-nothing})" "Pin a release instead: --version X.Y.Z" ;; esac
     tag="${final##*/}"
   else
@@ -252,6 +261,7 @@ preflight() {
     "Check the free space and permissions of that directory."
   size="$(content_length "$url/$asset")"
   case "$size" in "" | *[!0-9]*) size="" ;; esac
+  [ "${size:-0}" -gt 0 ] || size="" # Content-Length 0 means unknown, not an empty file
   if [ -n "$size" ]; then need_kb=$((size / 1024 + SLACK_KB)); else need_kb=$DEFAULT_NEED_KB; fi
   avail_kb="$(df -Pk "$INSTALL_DIR" 2>/dev/null | awk 'NR == 2 { print $4 }')"
   case "$avail_kb" in "" | *[!0-9]*) ;; *)
