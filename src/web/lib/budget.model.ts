@@ -19,6 +19,13 @@ export const isPaused = (l: BudgetLevel): boolean => l === "paused" || l === "ru
 export const levelFor = (s: BudgetState, managerId?: string): BudgetLevel => (managerId && s.perManager[managerId]?.level) || s.level;
 export const usedPct = (s: BudgetState): number => (s.limitTodayUsd > 0 ? Math.min(100, Math.round((s.spentTodayUsd / s.limitTodayUsd) * 100)) : 0);
 export const todayText = (s: BudgetState): string => `Today ${fmtUsd(s.spentTodayUsd)} of ${fmtUsd(s.limitTodayUsd)}`;
+/** The line above the budget form: today's spend when global limits pause, else what an off budget still does. */
+export function budgetLine(s: SmartSettings["budget"], state: BudgetState): string {
+  if (s.enabled) return todayText(state);
+  if (s.perManagerOff) return "Budget is off: nothing is paused. Spend is only tracked.";
+  const own = Object.values(s.perManager).some((m) => m.dailyUsd !== undefined || m.weeklyUsd !== undefined);
+  return `${todayText(state)}. No global limit pauses; ${own ? "per-manager limits still pause" : "nothing is paused"}. One notice a day once spend passes ${fmtUsd(s.dailyUsd)}.`;
+}
 export const levelNote = (l: BudgetLevel): string | null => (l === "warn" ? "Saver mode on" : isPaused(l) ? "Paused by budget" : null);
 
 export interface ModelChoice { value: string | null; label: string; hint: string }

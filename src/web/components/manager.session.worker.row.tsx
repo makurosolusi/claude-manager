@@ -12,7 +12,7 @@ import type { WorkerResult, WorkerVerb } from "@/lib/workers.client.ts";
 import type { WorkerStatus, WorkerView } from "../../host/workers.types.ts";
 
 const TONE: Record<WorkerStatus, ToneKey> = { running: "info", paused: "warning", stopping: "warning", stopped: "neutral", completed: "success", failed: "danger" };
-const BTN = "max-lg:min-h-11outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const BTN = "max-lg:min-h-11 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /** Whether an outcome is a failure (refused by the guard, or the host hit an error). */
 export const isBad = (r: WorkerResult) => r.outcome === "refused" || r.outcome === "error";
