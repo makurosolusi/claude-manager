@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "Rules vs matrix" reports only rules that withhold permission, and no longer tells the manager to follow the matrix over your CLAUDE.md.
 - A worker ended with TaskStop shows as done at the end of the manager's turn.
 - The start-of-session text and the Rules tab list push and delete as owner-only only when the manager's row doesn't allow them.
+- Running the CLI from source through any runner, directory change, script or stdin needs the settings permission.
+- Writing a session-identity variable beside a CLI call needs the settings permission.
+- The hand-back guard no longer blocks choices, conditions, releases, production changes or deletes.
 
 ### Security
 
