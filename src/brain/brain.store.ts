@@ -102,7 +102,7 @@ export function readBrain(key: string): BrainView {
 export function writeBrain(key: string, brain: Brain, expectedEtag: string): BrainView {
   const current = readBrainText(key);
   if (current.etag !== expectedEtag) throw new CliError(`brain ${key} changed since it was read; reload and try again`, BRAIN_STALE_CODE, "conflict");
-  const problems = brainProblems(brain);
+  const problems = brainProblems(brain, current.brain);
   if (problems.length) throw new CliError(`brain ${key} is over its limits: ${problems.slice(0, 5).join("; ")}`);
   const maxId = Math.max(0, ...BRAIN_SECTIONS.flatMap((s) => brain.sections[s].map((i) => Number(i.id.slice(1)))));
   writeAtomic(key, brainFile(key), renderBrain({ seq: Math.max(brain.seq || 0, maxId), sections: brain.sections }));

@@ -225,6 +225,6 @@ export async function moveNote(from: MemoryScope, id: string, actor: Actor, key:
 export async function decideCandidate(id: string, promote: boolean, now = new Date(), etag?: string): Promise<MemoryItem | null> {
   return (await mutateGlobal((b) => {
     const [c] = b.candidates.splice(findIn(b.candidates, id), 1);
-    return promote ? addTo(b, c!.text, c!.source, now.toISOString()).item : null;
+    return promote ? addTo(b, c!.text, c!.source, now.toISOString(), false, true).item : null; // the owner's own write
   }, etag)).result;
 }

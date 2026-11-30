@@ -116,6 +116,15 @@ export function archiveGlobal(b: GlobalBrain, ids: readonly string[]): MemoryIte
   return gone;
 }
 
+const byOwner = (i: MemoryItem) => i.source.by === "owner";
+
+/** Archives notes until the layer fits; the owner's only when the owner is writing. */
+function trim(b: GlobalBrain, fresh: ReadonlySet<string>, owner: boolean): MemoryItem[] {
+  const out: MemoryItem[] = [];
+  for (let v; b.items.length > GLOBAL_ITEMS_MAX && (v = nextToRoll(b.items, fresh, (i) => !owner && byOwner(i))); ) out.push(...archiveGlobal(b, [v.id]));
+  return out;
+}
+
 export interface Placed {
   item: MemoryItem;
   merged: boolean;
@@ -129,14 +138,14 @@ export interface Placed {
  * Adds a note's pieces, or returns the near-duplicate already there (`merged`), pinning it when the new one asks for a
  * pin. A full layer rolls its oldest unpinned note to the archive.
  */
-export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false): Placed {
+export function addTo(b: GlobalBrain, text: string, source: MemorySource, now: string, pinned = false, owner = source.by === "owner"): Placed {
   const pieces = piecesOf(text, b.items);
   if (pinned) for (const p of pieces) if (p.dup) p.dup.pinned = true;
   const made = pieces.filter((p) => !p.dup).map((p): MemoryItem => ({ id: `g${++b.seq}`, text: p.text, scope: "global", pinned, createdAt: now, source, uses: 0 }));
   b.items.push(...made);
   const rolled = archiveGlobal(b, made.slice(LIVE_PIECES_MAX).map((i) => i.id));
   const fresh = new Set(made.map((i) => i.id));
-  for (let v; b.items.length > GLOBAL_ITEMS_MAX && (v = nextToRoll(b.items, fresh)); ) rolled.push(...archiveGlobal(b, [v.id]));
+  rolled.push(...trim(b, fresh, owner));
   return made[0] ? { item: made[0], merged: false, rolled, made: [...fresh] } : { item: pieces[0]!.dup!, merged: true, rolled, made: [] };
 }
 
@@ -147,7 +156,7 @@ export function undoAdd(b: GlobalBrain, p: Placed): void {
   b.items = [...back, ...b.items.filter(drop)].sort(byId);
   b.archived = (b.archived ?? []).filter(drop);
   const fresh = new Set(back.map((i) => i.id));
-  for (let v; b.items.length > GLOBAL_ITEMS_MAX && (v = nextToRoll(b.items, fresh)); ) archiveGlobal(b, [v.id]);
+  trim(b, fresh, back.some(byOwner));
 }
 
 /** ponytail: "project-specific" = a path, a file name, backticks or a call; a regex, not a model judgement. */

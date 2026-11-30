@@ -38,13 +38,14 @@ const num = (id: string) => Number(id.slice(1));
 
 /**
  * What rolls next: the oldest unpinned note, open tasks last and the goal just before them; then, when all the rest is
- * pinned, this call's own notes (`fresh`); never an older pinned one.
+ * kept, this call's own notes (`fresh`). A pinned note is kept, and so is any the owner wrote (`owned`) when someone
+ * else is writing.
  */
-export function nextToRoll<T extends Fittable & { section?: string }>(items: readonly T[], fresh: ReadonlySet<string>): T | undefined {
+export function nextToRoll<T extends Fittable & { section?: string }>(items: readonly T[], fresh: ReadonlySet<string>, owned: (i: T) => boolean): T | undefined {
   const rank = (i: T) => (fresh.has(i.id) ? (i.pinned ? 4 : 3) : i.section === "tasks" ? 2 : i.section === "goal" ? 1 : 0);
-  return items.filter((i) => !i.pinned || fresh.has(i.id)).sort((a, b) => rank(a) - rank(b) || num(a.id) - num(b.id))[0];
+  return items.filter((i) => fresh.has(i.id) || !(i.pinned || owned(i))).sort((a, b) => rank(a) - rank(b) || num(a.id) - num(b.id))[0];
 }
 
 /** The one-line result of a write that rolled `n` notes. */
 export const savedLine = (n: number, inArchive = false) =>
-  inArchive ? "Saved in the archive: every other note is pinned" : n ? `Saved; archived ${n} older note${n === 1 ? "" : "s"}` : "Saved";
+  inArchive ? "Saved in the archive: the notes here are pinned or the owner's" : n ? `Saved; archived ${n} older note${n === 1 ? "" : "s"}` : "Saved";

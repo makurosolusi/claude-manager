@@ -6,6 +6,7 @@ import {
   BRAIN_CAPS,
   BRAIN_SECTIONS,
   BRAIN_TITLES,
+  emptySections,
   sectionCap,
   type ApplyOpsOptions,
   type ApplyOpsResult,
@@ -50,6 +51,8 @@ interface Run {
   opts: ApplyOpsOptions;
   fresh: Set<string>;
   named: Set<unknown>;
+  /** Notes the owner wrote, when someone else is writing (or their note is being restored): never rolled. */
+  owned: Set<string>;
   rolled: ArchivedItem[];
 }
 
@@ -116,11 +119,18 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
   if (op.op === "update") {
     const fit = fitNote(op.text, b.sections[hit.section].filter((i) => !run.named.has(i.id)));
     if ("reason" in fit) return fit.reason;
-    if (fit.pieces.length === 1 && fit.pieces[0]!.dup && !hit.item.pinned) return [roll(b, hit.section, hit.index, run)]; // says what another note says
-    const [first, ...more] = fit.pieces.map((p) => p.text);
+    const owned = run.owned.has(op.id);
+    if (fit.pieces.length === 1 && fit.pieces[0]!.dup && !hit.item.pinned) return owned ? [] : [roll(b, hit.section, hit.index, run)]; // says what another note says
+    const texts = fit.pieces.map((p) => p.text);
+    const [first, ...more] = texts;
+    const old = { ...hit.item };
     delete hit.item.session;
     Object.assign(hit.item, { text: first, ...stamp });
-    run.fresh.add(op.id);
+    if (owned && bytes(renderBrain(b)) > BRAIN_CAPS.fileBytes) {
+      b.sections[hit.section][hit.index] = old; // no room to rewrite the owner's note: the new text is a note of its own
+      return addPieces(b, hit.section, texts, stamp, run);
+    }
+    if (!owned) run.fresh.add(op.id);
     return [...addPieces(b, hit.section, more, stamp, run), before];
   }
   if (op.op === "done" && hit.section !== "tasks") return "done applies to tasks only";
@@ -133,18 +143,18 @@ function applyOne(b: Brain, op: BrainOp, run: Run): BrainOp[] | string {
 function settle(b: Brain, run: Run): BrainOp[] {
   const back: BrainOp[] = [];
   for (;;) {
+    const pick = (from: readonly BrainSectionId[]) =>
+      nextToRoll(from.flatMap((section) => b.sections[section].map((i) => ({ ...i, section }))), run.fresh, (i) => run.owned.has(i.id));
     const full = BRAIN_SECTIONS.filter((s) => b.sections[s].length > sectionCap(s));
-    if (!full.length && bytes(renderBrain(b)) <= BRAIN_CAPS.fileBytes) return back;
-    const from = full.length ? full.slice(0, 1) : BRAIN_SECTIONS;
-    const victim = nextToRoll(from.flatMap((section) => b.sections[section].map((i) => ({ ...i, section }))), run.fresh);
-    if (!victim) return back; // only a hand-edited brain of pinned notes can be over here; writeBrain says so
+    const victim = full.map((s) => pick([s])).find(Boolean) ?? (bytes(renderBrain(b)) > BRAIN_CAPS.fileBytes ? pick(BRAIN_SECTIONS) : undefined);
+    if (!victim) return back; // it fits, or it was over before (hand-edited) and is no worse now
     back.unshift(roll(b, victim.section, b.sections[victim.section].findIndex((i) => i.id === victim.id), run));
   }
 }
 
 /**
- * Applies `ops` in order; each is accepted or rejected on its own. Owners may change pins and decisions and send any
- * number of ops; models (`model`, `update`) may not and are held to 20 ops per call. No op is refused for size: long
+ * Applies `ops` in order; each is accepted or rejected on its own. Owners may change pins and decisions; models
+ * (`model`, `update`) may not, and never roll an owner's note. No op is refused for size or number: long
  * notes are split, repeats merge, and once all ops are in, `settle` archives notes until the caps hold. Settling last
  * lets an undo put everything back before anything rolls.
  */
@@ -155,10 +165,12 @@ export function applyOps(brain: Brain, ops: BrainOp[], opts: ApplyOpsOptions): A
   const inverse: BrainOp[] = [];
   const list = Array.isArray(ops) ? ops : [];
   // A note this call changes or removes must not swallow one it adds.
-  const run: Run = { opts, fresh: new Set(), named: new Set(list.map((o) => (o as { id?: unknown } | null)?.id)), rolled: [] };
-  const limit = opts.source === "owner" ? list.length : BRAIN_CAPS.opsPerCall;
-  list.forEach((op, i) => {
-    if (i >= limit) return rejected.push({ op, reason: `over ${BRAIN_CAPS.opsPerCall} ops in one call` });
+  const run: Run = { opts, fresh: new Set(), named: new Set(list.map((o) => (o as { id?: unknown } | null)?.id)), owned: new Set(), rolled: [] };
+  const back = list.flatMap((o) => (o?.op === "restore" ? [o.item] : []));
+  if (opts.source !== "owner" || (back.length && back.every((i) => i?.src !== "owner"))) {
+    for (const s of BRAIN_SECTIONS) for (const i of b.sections[s]) if (i.src === "owner") run.owned.add(i.id);
+  }
+  list.forEach((op) => {
     const next = clone(b);
     const result = op && typeof op === "object" ? applyOne(next, op, run) : "invalid op";
     if (typeof result === "string") return rejected.push({ op, reason: result });
@@ -187,8 +199,8 @@ export function archivedIn(lines: readonly { ops: BrainOp[]; rolled?: (BrainItem
   return out;
 }
 
-/** Cap and text problems of a whole brain (for an owner's full-section write); empty when it is fine. */
-export function brainProblems(brain: Brain): string[] {
+/** Cap and text problems of a whole brain; a size no bigger than `base`'s (hand-edited over a cap) is none. */
+export function brainProblems(brain: Brain, base: Brain = { seq: 0, sections: emptySections() }): string[] {
   const out: string[] = [];
   const ids = new Set<string>();
   for (const s of BRAIN_SECTIONS) {
@@ -197,7 +209,7 @@ export function brainProblems(brain: Brain): string[] {
       out.push(`${BRAIN_TITLES[s]} is missing`);
       continue;
     }
-    if (items.length > sectionCap(s)) out.push(`${BRAIN_TITLES[s]} has ${items.length} items (max ${sectionCap(s)})`);
+    if (items.length > Math.max(sectionCap(s), base.sections[s].length)) out.push(`${BRAIN_TITLES[s]} has ${items.length} items (max ${sectionCap(s)})`);
     for (const item of items) {
       const bad = item ? badMeta(item) : "missing item";
       if (bad || ids.has(item.id)) out.push(`${BRAIN_TITLES[s]} ${item?.id}: ${bad ?? "duplicate id"}`);
@@ -207,6 +219,6 @@ export function brainProblems(brain: Brain): string[] {
       else if (checked.text !== item.text) out.push(`${BRAIN_TITLES[s]} ${item.id}: text has line breaks, comment markers or extra spaces`);
     }
   }
-  if (!out.length && bytes(renderBrain(brain)) > BRAIN_CAPS.fileBytes) out.push(`brain is over ${BRAIN_CAPS.fileBytes} bytes`);
+  if (!out.length && bytes(renderBrain(brain)) > Math.max(BRAIN_CAPS.fileBytes, bytes(renderBrain({ ...base, seq: brain.seq })))) out.push(`brain is over ${BRAIN_CAPS.fileBytes} bytes`);
   return out;
 }

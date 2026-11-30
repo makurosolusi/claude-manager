@@ -35,16 +35,38 @@ describe("applyOps rules", () => {
     expect(applyOps(b, [{ op: "remove", id: "b1" }], owner).brain.sections.decisions).toEqual([]);
   });
 
-  test("models get at most 20 ops per call", () => {
+  test("any number of ops is taken, from a model too", () => {
     const ops = Array.from({ length: 22 }, (_, i) => add("tasks", `t${i}`));
-    const r = applyOps(emptyBrain(), ops, model);
-    expect(r.applied.length).toBe(BRAIN_CAPS.opsPerCall);
-    expect(r.rejected.length).toBe(2);
-    expect(applyOps(emptyBrain(), ops, owner).applied.length).toBe(22);
+    for (const o of [model, owner]) expect(applyOps(emptyBrain(), ops, o).applied).toHaveLength(22);
+  });
+
+  test("a non-owner write or restore never rolls an owner's note: model notes first, then its own", () => {
+    const mixed = applyOps(fill(emptyBrain(), "risks", 14), [add("risks", "by model")], model).brain;
+    const one = applyOps(mixed, [add("risks", "newer")], { ...model, source: "update" });
+    expect(one.rolled.map((i) => i.text)).toEqual(["by model"]);
+    const owned = fill(emptyBrain(), "risks", 15);
+    expect(applyOps(owned, [add("risks", "newer")], model).rolled.map((i) => i.text)).toEqual(["newer"]);
+    const taken = applyOps(one.brain, [{ op: "remove", id: "b16" }], owner);
+    const full = applyOps(taken.brain, [add("risks", "owner's new one")], owner).brain;
+    expect(applyOps(full, taken.inverse, owner).rolled.map((i) => i.text)).toEqual(["newer"]);
+    // File cap: the owner's notes fill it, so a model's longer text becomes an (archived) note of its own.
+    const big = applyOps(emptyBrain(), [add("state", "short"), ...Array.from({ length: 50 }, (_, i) => add("decisions", `${i} ${"y".repeat(290)}`))], owner).brain;
+    const r = applyOps(big, Array.from({ length: 10 }, (_, i) => add("state", `${i} ${"z".repeat(280)}`)), model);
+    const kept = (b: Brain) => b.sections.decisions.length + b.sections.state.filter((i) => i.src === "owner").length;
+    expect([kept(r.brain), brainProblems(r.brain)]).toEqual([kept(big), []]);
+    const id = big.sections.decisions[0]!.id;
+    const u = applyOps({ ...big, sections: { ...big.sections, decisions: big.sections.decisions.slice(1), state: [{ id, text: "owner line", src: "owner", at: NOW }, ...big.sections.state, { id: "b900", text: "w".repeat(250), src: "owner", at: NOW }] } }, [{ op: "update", id, text: "v".repeat(300) }], model);
+    expect([u.rejected, u.rolled.map((i) => [i.src, i.text])]).toEqual([[], [["model", "v".repeat(300)]]]);
+    expect(u.brain.sections.state[0]!.text).toBe("owner line");
   });
 
   test("a full section rolls its oldest unpinned note; all pinned archives the new one; both undo", () => {
     const b = fill(emptyBrain(), "tasks", 30);
+    const over = { ...structuredClone(b), seq: 31 }; // hand-edited past the cap, all pinned: the new note is archived, nothing else moves
+    over.sections.tasks = over.sections.tasks.concat({ ...over.sections.tasks[0]!, id: "b31" }).map((i) => ({ ...i, pinned: true }));
+    const o = applyOps(over, [add("tasks", "extra")], model);
+    expect([o.rejected, o.rolled.map((i) => i.text), brainProblems(o.brain, over)]).toEqual([[], ["extra"], []]);
+    expect(o.brain.sections).toEqual(over.sections);
     const t = applyOps(b, [add("tasks", "one more")], owner);
     expect([t.rejected, t.rolled.map((i) => [i.id, i.section])]).toEqual([[], [["b1", "tasks"]]]);
     expect(applyOps(t.brain, t.inverse, owner).brain.sections).toEqual(b.sections);
@@ -86,7 +108,7 @@ describe("applyOps rules", () => {
   test("decisions cap 50 rolls the oldest unpinned one out", () => {
     let b = fill(emptyBrain(), "decisions", 50);
     b = applyOps(b, [{ op: "pin", id: "b1", pinned: true }], owner).brain;
-    const r = applyOps(b, [add("decisions", "newest")], model);
+    const r = applyOps(b, [add("decisions", "newest")], owner);
     expect(r.rolled.map((i) => i.id)).toEqual(["b2"]);
     expect(r.brain.sections.decisions.length).toBe(50);
     expect(r.brain.sections.decisions[0]!.id).toBe("b1");

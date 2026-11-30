@@ -81,7 +81,12 @@ describe("global notes: injection cap, move, usage, etag", () => {
     expect(listNotes({ scope: "project", key: KEY })).toEqual([]);
     expect(readGlobal().brain.items).toHaveLength(GLOBAL_ITEMS_MAX);
     expect(await searchNotes("filler 1", { scope: "global" }).then((l) => l.filter((n) => n.archived).map((n) => n.id))).toEqual(["g2"]);
-    expect((await addNote({ scope: "global", text: "One more", actor: MGR })).saved).toBe("Saved; archived 1 older note");
+    const full = readGlobal().brain.items;
+    expect((await addNote({ scope: "global", text: "One more", actor: MGR })).saved).toStartWith("Saved in the archive");
+    expect(readGlobal().brain.items).toEqual(full); // all the owner's
+    await mutateGlobal((b) => void (b.items[9]!.source = { by: MGR }));
+    expect((await addNote({ scope: "global", text: "Another one", actor: OTHER as typeof MGR })).saved).toBe("Saved; archived 1 older note");
+    expect(readGlobal().brain.items.map((i) => i.id)).not.toContain(full[9]!.id);
     // A refused removal (a manager may not drop a decision) takes the add back, the rolled note included.
     const d = (await addNote({ scope: "project", key: KEY, text: "Decided thing", actor: "owner", section: "decisions" })).item;
     const before = readGlobal().brain;
@@ -93,7 +98,7 @@ describe("global notes: injection cap, move, usage, etag", () => {
   test("project notes that rolled out are found by search", async () => {
     for (let i = 0; i < 16; i++) await addNote({ scope: "project", key: KEY, text: `rule ${i}`, actor: "owner" });
     expect((await searchNotes("rule 0", { key: KEY })).map((n) => [n.text, n.archived, n.section])).toEqual([["rule 10", undefined, "conventions"], ["rule 0", true, "conventions"]]);
-    expect((await addNote({ scope: "project", key: KEY, text: "x ".repeat(400) + "end", actor: MGR })).saved).toBe("Saved; archived 3 older notes");
+    expect((await addNote({ scope: "project", key: KEY, text: "x ".repeat(400) + "end", actor: MGR })).saved).toStartWith("Saved in the archive");
   });
 
   test("a refused move out of global (manager, owner note) leaves both layers as they were", async () => {
