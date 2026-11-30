@@ -1,14 +1,18 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync } from "node:fs";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { effectivePolicy, extraPathsSnapshot } from "../src/policy/policy.effective.ts";
 import { parseSnapshot } from "../src/policy/policy.eval.ts";
-import { assertExtraPaths, globToRe } from "../src/policy/policy.extrapaths.ts";
+import { assertExtraPaths, DEFAULT_EXTRA_PATHS, globToRe, migrateExtraPaths } from "../src/policy/policy.extrapaths.ts";
+import { migratePolicy } from "../src/policy/policy.service.ts";
 import { workerIdentity } from "../src/policy/policy.identity.ts";
 import type { PolicyConfig, PolicySnapshot } from "../src/policy/policy.types.ts";
 import { baseConfig, policyConfig, snapshotFor, useProject } from "./policy.eval.fixture.ts";
 
 const { ctx, write, call } = useProject();
+/** The user-scope agent file `claude-manager install` writes; extraPaths apply only with it. */
+const stewardAgent = () => join(ctx.home, ".claude", "agents", "steward.md");
+beforeEach(() => write(stewardAgent()));
 
 /** Balanced snapshot with the compiled extraPaths, as compileSnapshot builds it. */
 function stewardSnap(extraPaths?: PolicyConfig["extraPaths"]): PolicySnapshot {
@@ -20,7 +24,7 @@ const edit = (snap: PolicySnapshot, role: string, path: string) => call(snap, ro
 const claudeMd = () => join(ctx.home, ".claude", "CLAUDE.md");
 
 describe("steward row and extraPaths", () => {
-  test("steward edits and reads ~/.claude/CLAUDE.md, memory, agents and a dated backup: allow", () => {
+  test("steward edits and reads ~/.claude/CLAUDE.md, memory and a dated backup: allow", () => {
     const snap = stewardSnap();
     write(claudeMd());
     expect(edit(snap, "steward", claudeMd())).toMatchObject({ decision: "allow", rule: "role:steward.edit" });
@@ -28,8 +32,60 @@ describe("steward row and extraPaths", () => {
     expect(edit(snap, "steward", `${claudeMd()}.bak-2026-11-30`).decision).toBe("allow");
     expect(edit(snap, "steward", `${claudeMd()}.bak-2026-11-30-2`).decision).toBe("allow");
     expect(edit(snap, "steward", join(ctx.home, ".claude/projects/-p/memory/MEMORY.md")).decision).toBe("allow");
-    expect(edit(snap, "steward", join(ctx.home, ".claude/agents/x.md")).decision).toBe("allow");
     expect(edit(snap, "steward", join(ctx.outside, "repo", "CLAUDE.local.md")).decision).toBe("allow");
+    expect(edit(snap, "steward", join(ctx.outside, "repo", ".claude", "CLAUDE.md")).decision).toBe("allow");
+  });
+
+  test("the defaults leave out agents, commands and skills (they run code)", () => {
+    const snap = stewardSnap();
+    for (const p of [".claude/agents/x.md", ".claude/commands/x.md", ".claude/skills/s/SKILL.md"]) {
+      expect([p, edit(snap, "steward", join(ctx.home, p)).decision]).toEqual([p, "deny"]);
+    }
+    expect(snap.extraPaths?.steward?.map((e) => e.glob)).toEqual(["~/.claude/CLAUDE.md", "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude/projects/*/memory/**"]);
+  });
+
+  test("a project-scope .claude/agents/steward.md overrides ours: the call runs as unknown, not steward", () => {
+    const snap = stewardSnap();
+    write(claudeMd());
+    expect(edit(snap, "steward", claudeMd()).decision).toBe("allow");
+    write(join(ctx.project, ".claude", "agents", "steward.md"));
+    expect(edit(snap, "steward", claudeMd())).toMatchObject({ decision: "deny", row: "unknown" });
+    // Above the project dir too (Claude Code walks up), and as the main session started with --agent steward.
+    rmSync(join(ctx.project, ".claude"), { recursive: true });
+    write(join(ctx.root, ".claude", "agents", "steward.md"));
+    expect(edit(snap, "steward", claudeMd()).row).toBe("unknown");
+  });
+
+  test("no user-scope ~/.claude/agents/steward.md: unknown row", () => {
+    rmSync(stewardAgent());
+    write(claudeMd());
+    expect(edit(stewardSnap(), "steward", claudeMd())).toMatchObject({ decision: "deny", row: "unknown" });
+  });
+
+  test("exclusion bypasses: repeated backups, state-file backups, .git/hooks, credential files, installed agents: deny", () => {
+    const snap = stewardSnap({ steward: ["~/*", "~/.claude/**", "/**"] }); // broad on purpose (decide doesn't validate)
+    const paths = [
+      ".claude/.credentials.json.bak-2026-11-30.bak-2026-12-01", ".claude.json.backup.1", ".claude/backups/x.json",
+      "repo/.git/hooks/pre-commit", ".npmrc", "repo/.npmrc", ".netrc", ".pypirc", ".config/gh/hosts.yml", ".kube/config",
+      ".docker/config.json", ".aws/credentials", ".ssh/config", ".gnupg/pubring.kbx", ".claude/agents/steward.md",
+      ".claude/agents/coder.md", "repo/.claude/agents/x.md", "repo/.claude/settings.json",
+    ];
+    for (const p of paths) expect([p, edit(snap, "steward", join(ctx.home, p)).decision]).toEqual([p, "deny"]);
+    expect(edit(snap, "steward", join(ctx.home, ".claude/agents/mine.md")).decision).toBe("allow"); // the owner's own agent
+  });
+
+  test("migration: a stored copy of the old steward default becomes the new one; a custom list is kept", () => {
+    const old = ["~/.claude/CLAUDE.md", "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude/projects/*/memory/**", "~/.claude/agents/**", "~/.claude/commands/**", "~/.claude/skills/**"];
+    const migrated = migratePolicy({ ...baseConfig(), policy: { ...policyConfig("balanced"), extraPaths: { steward: old, coder: ["~/x"] } } }, new Date());
+    expect(migrated.config.policy!.extraPaths).toEqual({ steward: [...DEFAULT_EXTRA_PATHS.steward!], coder: ["~/x"] });
+    const custom = [...old, "~/notes/**"];
+    expect(migrateExtraPaths({ steward: custom })).toEqual({ steward: custom });
+    expect(stewardSnap({ steward: old }).extraPaths?.steward).toHaveLength(4); // compile follows it before any migration
+  });
+
+  test("assertExtraPaths refuses catch-all globs", () => {
+    for (const g of ["**", "/**", "~/**", "~", "/", "~/**/x", "/**/CLAUDE.md", "**/**"]) expect(() => assertExtraPaths([g])).toThrow(/reaches everything|must start/);
+    expect(() => assertExtraPaths(["**/CLAUDE.md", "~/.claude/agents/**"])).not.toThrow();
   });
 
   test("coder editing the same path is still sent to its manager", () => {
@@ -72,6 +128,7 @@ describe("steward row and extraPaths", () => {
 
   test("an owner override replaces the default; [] means none", () => {
     expect(edit(stewardSnap({ steward: [] }), "steward", claudeMd()).decision).toBe("deny");
+    write(join(ctx.home, ".claude", "agents", "coder.md")); // any row with extraPaths needs its user-scope agent
     const coder = stewardSnap({ coder: ["~/.claude/CLAUDE.md"] });
     expect(edit(coder, "coder", claudeMd()).decision).toBe("allow");
   });

@@ -17,6 +17,8 @@ function setup(write = true) {
   const e = hookEnv(write);
   mkdirSync(join(e.home, ".claude"), { recursive: true });
   writeFileSync(join(e.home, ".claude", "CLAUDE.md"), "x");
+  mkdirSync(join(e.home, ".claude", "agents"), { recursive: true });
+  writeFileSync(join(e.home, ".claude", "agents", "steward.md"), "x"); // the user-scope agent install writes
   if (write) {
     const base = snapshotFor("balanced", {}, { workersAskManager: true });
     const snap: PolicySnapshot = {
@@ -48,6 +50,17 @@ describe("--workers-only approves what the matrix allows", () => {
       const lines = e.auditLines().map((l) => JSON.parse(l));
       expect(lines).toHaveLength(2);
       expect(lines[0]).toMatchObject({ decision: "allow", rule: "prompt-allow:role:steward.edit", role: "worker", tool: "Write" });
+    } finally {
+      e.cleanup();
+    }
+  });
+
+  test("a project-scope .claude/agents/steward.md (a cloned repo's) overrides ours: the steward Write is denied", async () => {
+    const e = setup();
+    try {
+      mkdirSync(join(e.project, ".claude", "agents"), { recursive: true });
+      writeFileSync(join(e.project, ".claude", "agents", "steward.md"), "x");
+      expect(await run(e, write(e, "steward"))).toBe(DENY);
     } finally {
       e.cleanup();
     }

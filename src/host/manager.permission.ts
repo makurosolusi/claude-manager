@@ -44,7 +44,9 @@ export function workerDecision(
   if (snapshot?.workersAskManager === false) return null;
   if (snapshot && kindOf(req.toolName) === "tool") {
     try {
-      const r = decideInProcess({ agent_id: "host-worker", tool_name: req.toolName, tool_input: req.input, ...(req.cwd ? { cwd: req.cwd } : {}), ...(req.agentType ? { agent_type: req.agentType } : {}) }, snapshot);
+      const r = decideInProcess({ agent_id: "host-worker", tool_name: req.toolName, tool_input: req.input, ...(req.cwd ? { cwd: req.cwd } : {}), ...(req.agentType ? { agent_type: req.agentType } : {}) }, snapshot,
+        // The worker's project, not the host's own process.env (the host serves every project).
+        { CLAUDE_PROJECT_DIR: req.cwd });
       if (r.decision === "allow") return { decision: "allow", by: BY_HOST };
     } catch (err) {
       process.stderr.write(`claude-manager host: policy check of a worker prompt failed, denied: ${msg(err)}\n`);

@@ -190,8 +190,9 @@ describe("policy command", () => {
     await run("set-paths", "coder", "none");
     await run("set-paths", "steward", "default");
     expect((await loadConfig()).policy!.extraPaths).toEqual({ coder: [] });
-    expect(snapshot().extraPaths.steward).toHaveLength(7);
+    expect(snapshot().extraPaths.steward).toHaveLength(4);
     expect(await fail("set-paths", "steward", "relative/x")).toContain("must start with");
+    expect(await fail("set-paths", "steward", "~/**")).toContain("reaches everything");
     expect(await fail("set-paths", "ghost", "~/x")).toContain('unknown policy row "ghost"');
   });
 

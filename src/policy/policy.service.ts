@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import { assertDelegation, delegationOf } from "./policy.delegation.ts";
 import { effectivePolicy } from "./policy.effective.ts";
-import { assertExtraPaths, assertExtraPathsMap } from "./policy.extrapaths.ts";
+import { assertExtraPaths, assertExtraPathsMap, migrateExtraPaths } from "./policy.extrapaths.ts";
 import { OWNER_BY, type Overlay } from "./policy.overlays.ts";
 import {
   assertCells, assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision, isPresetName, PRESET_NAMES,
@@ -112,6 +112,8 @@ export function migratePolicy(config: Config, now: Date): { config: Config; over
     if (restore.scope) policy.sleep.restore = { scope: restore.scope };
     else delete policy.sleep.restore;
   }
+  // v2.3.0 narrowed the steward default (no agents/commands/skills): a stored copy of the old default follows it.
+  if (policy.extraPaths) policy.extraPaths = migrateExtraPaths(policy.extraPaths);
   let next: Config = { ...config, policy };
   const overlays: Overlay[] = [];
   for (const t of temporary) {
