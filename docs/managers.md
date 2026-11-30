@@ -21,12 +21,14 @@ Open a manager from the Managers page to chat with it. The header shows:
 
 A new manager has no messages yet, so the chat shows an empty state with example prompts; a click fills the message box and never sends. The chips above the box ("Delegate a task", "Ask for a status update", "Wrap up and report") insert text and say so on hover.
 
-The right rail has four tabs:
+The page has four tabs: Team, Timeline, Memory and Abilities. From 1024 px wide, the chat is the right column and the open tab fills the main area (Team by default). Below that, Chat is a fifth tab and the default.
 
-- **Workers.** The manager's background workers. A stalled one shows how long it has been idle; an ended worker (stopped, completed or failed) has no badge.
-- **Rules.** Its role, the protection in effect, the cells you set by hand, what it may grant (only while the manager decides) and the temporary permissions it gave. It ends with the own-work meter, hidden while every count is zero. `claude-manager open manager <id> --tab rules` opens it; the other tabs work the same way.
-- **Decisions.** Its last 20 decisions, newest first, each with the decision, the reason and when. **See all on the Protection page** opens the full log.
-- **Brain.** The project brain.
+- **Team.** The manager, with its status, and under it its background workers. A stalled worker shows how long it has been idle; an ended worker (stopped, completed or failed) has no badge. Each worker has the actions described under [Controlling workers](#controlling-workers) and **Message via manager**, which puts text in the chat box without sending it.
+- **Timeline.** What this manager did, newest first and grouped by day: decisions, delegations, memory changes and approvals (up to 100 entries per source). A source that fails to load says so and the others still show. **See all decisions on the Protection page** opens the full log.
+- **Memory.** The project brain: its summary and recent history. **Open brain** goes to the brain page, where you edit and undo. **Checkpoint now** updates the brain from this session (hidden when the dashboard is read-only).
+- **Abilities.** In plain sentences: the model it runs on, the protection in effect and the cells you set by hand, what it may grant (only while protection is "Let the manager decide"), its budget, and its team count. It also lists the temporary permissions it gave, and ends with the own-work meter, hidden while every count is zero.
+
+`claude-manager open manager <id> --tab abilities` opens a tab. The pre-3.0 names (`workers`, `rules`, `decisions`, `brain`) still work and map to Team, Abilities, Timeline and Memory.
 
 ## Phone access
 
@@ -106,10 +108,10 @@ Each project has a small memory at `~/.claude-manager/brain/<key>/brain.md`, so 
 - New and resumed managers get a summary of up to 6,000 characters, through the SessionStart hook or prepended to the first turn.
 - A cheap haiku pass (at most $0.05 per run) updates it after a turn that changed something (rate-limited), at 80% context, on compaction, at exit and at session end. A manager's own `BRAIN-UPDATE` block applies without a model call.
 - Models and managers cannot change or remove pinned items or notes you wrote (they can mark your tasks done), and can only add decisions. Notes past the limits move to the archive. Every change goes into history with Undo, and secret-looking text is rejected.
-- Global notes apply to every project and are managed from the Brain page (Global tab) or `claude-manager brain` ([cli.md](cli.md#brain-notes)). Start-of-session context has a budget (Global 1000, Project 1600 characters); pinned notes always load, the rest sit in the archive and are found with `brain search`.
+- Global notes apply to every project and are managed from the Memory page (Global) or the Global tab of a brain page, or with `claude-manager brain` ([cli.md](cli.md#brain-notes)). Start-of-session context has a budget (Global 1000, Project 1600 characters); pinned notes always load, the rest sit in the archive and are found with `brain search`.
 - Plain Claude sessions are not managers: they get no manager identity and no brain at start (with workers running, they get the resume block below after a compaction).
 - `brainMirrorToAutoMemory` optionally mirrors the brain into Claude Code's auto memory. It honours `storePromptText: false`.
-- The dashboard has a Brain page, a Brain tab in the session rail, **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
+- The dashboard has a Brain page, a Memory tab on each manager page (Memory in the sidebar lists every project), **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
 - `claude-manager install` also installs the SessionStart, PreCompact, Stop and SessionEnd hooks. `uninstall` restores settings byte for byte when they are unchanged since install.
 
 ## Automatic resume
@@ -126,7 +128,7 @@ claude-manager workers stop|pause|resume <manager> <task> [--force]
 claude-manager workers stop <manager> --all --yes
 ```
 
-The Workers rail in the dashboard has the same actions: Pause, Resume, Stop, Force stop and Stop all (both confirm). The API is `/api/managers/:id/workers*`. Every action is audited. Claude Code has no real pause, so a pause is a stop that keeps the transcript, and resume continues it. A manager cannot stop a worker in the middle of a git or owner-only command (`worker:unsafe-stop`).
+The Team tab in the dashboard has the same actions: Pause, Resume, Stop, Force stop and Stop all (both confirm). The API is `/api/managers/:id/workers*`. Every action is audited. Claude Code has no real pause, so a pause is a stop that keeps the transcript, and resume continues it. A manager cannot stop a worker in the middle of a git or owner-only command (`worker:unsafe-stop`).
 
 Terminal-mode managers use the same controls. Subagent start and stop hooks keep a ledger, and stop and pause use a "drain": the stopped worker's next tool call is denied with "end now with a short report". Terminal-mode worker stops use the same timeout and retry as chat mode.
 
@@ -149,6 +151,6 @@ Claude Code compacts a long session by itself; nobody has to do anything. Right 
 
 ## Self-work meter
 
-The Managers page shows "Own work: N edits · N shell · N reads · N dispatches" per manager. A "Doing the work itself" badge appears when the manager does more than it delegates.
+The Managers page shows "Own work: N edits · N shell · N reads · N dispatches" per manager. A "Doing the work itself" badge appears when the manager does more than it delegates. The Abilities tab ends with the same line.
 
 Requires Claude Code 2.1.332 or newer (the tested version). Limits: no built-in TLS; QR pairing and Take over are not available.

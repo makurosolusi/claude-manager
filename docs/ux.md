@@ -149,7 +149,7 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 - **Tables scroll inside their card** (`overflow-x-auto` on the card body), never the page. Long cells truncate with a tooltip.
 - **Nav is a drawer on phones.** The app has more than five destinations, so Material 3 calls for a drawer, not a bottom bar. Below 1024 px a menu button in the 48 px top bar (`aria-label` "Open menu", `aria-expanded`) opens a native `<dialog>` with the same grouped links. It closes on the backdrop, the X button, Esc and any navigation, and focus returns to the menu button. Rows are at least 44 px and the slide uses `motion-safe:`.
 - **Menu button mirrors the Needs-you count**, so a waiting approval is visible with the drawer closed.
-- **From 1024 px the nav is a sidebar** with three groups (Monitor, Control, System): a 56 px icon rail at 1024 to 1279 px, and at 1280 px and up 240 px expanded or the rail, by the stored preference (`cm-sidebar`). In the rail, link labels stay for screen readers and show in a tooltip on hover and focus.
+- **From 1024 px the nav is a sidebar** with four groups (Work, Protection, Analytics, System): a 56 px icon rail at 1024 to 1279 px, and at 1280 px and up 240 px expanded or the rail, by the stored preference (`cm-sidebar`). In the rail, link labels stay for screen readers and show in a tooltip on hover and focus.
 - **The page scrolls on the window**, never inside `<main>`, so sticky table headers sit at `top-12`, right under the top bar.
 - Dialogs fit `calc(100vw - 2rem)`. Primary actions stay reachable without scrolling.
 - Tap targets follow section 6. Spacing between adjacent targets is at least 8 px.

@@ -1,142 +1,131 @@
 # claude-manager
 
-Smart model roles and local usage analytics for Claude Code.
+Tell a manager what you want. It plans, delegates to specialist agents and reports back.
 
 [![Release](https://img.shields.io/github/v/release/makurosolusi/claude-manager)](https://github.com/makurosolusi/claude-manager/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)](#requirements)
 
-![claude-manager dashboard, Overview page in dark theme](README_ASSETS/overview-dark.png)
+A manager is a long-lived Claude Code session that runs on a strong model. It splits your request into tasks, hands each task to the best-fitting agent on a cheaper model, checks the results and tells you what happened. You can watch and steer it from the terminal, the dashboard or your phone.
 
-## The problem
+| | |
+|---|---|
+| ![Managers page with a Needs attention summary and a status per manager](README_ASSETS/managers.png) | ![Manager detail with chat and a side panel for its team](README_ASSETS/manager-detail.png) |
+| ![Agents page with the tier hierarchy and agent list](README_ASSETS/agents.png) | ![Brain page with Global and This project tabs and a context budget](README_ASSETS/brain.png) |
 
-Without a split, every task in a Claude Code session runs on the same expensive model. A manager/worker swarm needs the split: planning on a strong model, routine edits on a cheaper one. Building it by hand leaves four gaps:
+More views are in [docs/dashboard.md](docs/dashboard.md#screenshots). The screenshots use generated demo data.
 
-- **One model for every task.** Planning, coding and lookups all run on the same expensive model. claude-manager maps roles to three tiers: think (opus), work (sonnet) and basic (haiku).
-- **No role split.** Without roles, a swarm means writing agent files by hand. claude-manager installs eight preset roles as Claude Code subagents, and `roles add` creates your own.
-- **No visibility into usage or cost.** You cannot see tokens or estimated cost per model, role or project. `stats` and the local dashboard show both.
-- **Model renames touch many files.** A new model ID means editing every role file. `tier set` changes one setting, and the role files stay the same.
-
-## Key features
-
-- **Tiered role swarm.** Each role has a tier: think (opus), work (sonnet) or basic (haiku).
-- **One-command model changes.** `tier set` changes the model ID behind a tier and re-applies every install.
-- **Safe install and uninstall.** `install --dry-run` previews changes. Files that claude-manager did not create are not overwritten without `--force`, and forced overwrites are backed up. `uninstall` reverts exactly what `install` wrote.
-- **Protection, off by default.** claude-manager never denies, asks or prompts: your Claude Code mode decides. It only records push/release, recursive folder delete and secret files, and shows them under "What happened". `claude-manager protect ask` makes those three ask you first, `protect manager` sends a worker to its manager instead. A seat belt, not a sandbox. `uninstall` restores `settings.json` byte for byte when it is unchanged since install.
-- **Your main session is the manager.** It starts workers, checks them and reports to you, and it can read and change everything in the app for you ([control.md](docs/control.md)); each change is recorded. Sleep mode (managers only by default) and service mode (`service install`) keep things running while you are away.
-- **Stalled-worker detection.** Hooks record a heartbeat per worker, and `workers status`, `mcp__cm__status` and dashboard badges show who is stalled. A self-work meter flags a manager that does the work itself.
-- **Global memory.** Notes that apply to every project, kept next to each project's brain. Start-of-session notes fit a context budget, and your global notes stay owner-only. Manage them with `claude-manager brain` or the dashboard.
-- **Local analytics.** `sync` imports Claude Code transcripts into a local SQLite database. `stats` prints tokens and estimated cost by model, role, project or day.
-- **Local dashboard.** A web UI over the same data, with a grouped sidebar, a ⌘K palette, a phone drawer, a Managers page and an Agents page to manage roles and tier models. `--read-only` disables writes. See the [gallery](#dashboard-gallery).
-- **No network calls for analytics.** `sync`, `stats` and the dashboard do not contact the internet. The dashboard listens on loopback by default; `--host` and device pairing open it to a LAN. Elsewhere, the Claude page can run `claude plugin` install and update, and the host makes haiku brain calls when enabled.
-- **Single binary.** `update` downloads the latest release, checks its SHA256 checksum, and replaces the binary.
-
-### Roles and tiers
-
-```
-Role (manager, coder, ...) -> Tier (think/work/basic) -> Alias (opus/sonnet/haiku) -> Model ID
-   .claude/agents/<role>.md                                  frontmatter `model:`      settings.json env ANTHROPIC_DEFAULT_*_MODEL
-```
-
-| Role | Tier | Tools |
-|---|---|---|
-| manager | think | Agent, Read, Grep, Glob, TaskCreate, TaskGet, TaskList, TaskUpdate, TodoWrite, TaskStop, SendMessage, mcp__cm |
-| architect | think | Read, Grep, Glob, WebSearch, WebFetch |
-| researcher | basic | Read, Grep, Glob, WebSearch, WebFetch |
-| coder | work | Everything except Agent and mcp__cm |
-| reviewer | work | Read, Grep, Glob, Bash |
-| writer | basic | Read, Grep, Glob, Edit, Write |
-| steward | work | Read, Grep, Glob, Edit, Write, Bash (Claude config: CLAUDE.md files and memory) |
-| releaser | work | Read, Grep, Glob, Bash (release gates, merge, tag, push, CI and asset checks, only on your release order; never edits source) |
-
-The manager can also pick a cheaper or stronger model for a single task through the Agent tool's `model` parameter.
-
-## Requirements
-
-- **OS:** macOS and Linux, on x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update.
-- **Claude Code:** the `claude` CLI on your `PATH`. No minimum version is enforced for analytics, roles and protection. `doctor` only checks that `claude --version` runs.
-- Managers and the `cm-smart` mod need Claude Code 2.1.332 or newer (the version they were tested with); `claude-manager doctor` warns on older versions.
-- **Install script:** `curl`, and either `sha256sum` or `shasum` for checksum verification.
-- **Dashboard:** a modern web browser.
-- **Development:** Bun 1.4.2 (the `packageManager` field in `package.json`; the release workflow uses the same version).
-
-## Install
+## Install and start your first manager
 
 ```bash
 curl -fsSL https://github.com/makurosolusi/claude-manager/releases/latest/download/install.sh | sh
+claude-manager doctor       # checks the claude CLI and your settings
+claude-manager install      # adds the agents and hooks (preview with --dry-run)
+claude-manager run "fix the failing tests"
 ```
 
-The script picks the binary for your OS and arch, verifies it against `SHA256SUMS`, and installs it.
+`run` starts a manager in the current project and opens a chat in your terminal. Ctrl-C interrupts a turn. Press it twice to detach. The manager keeps running. Or run `claude-manager dashboard`, open http://127.0.0.1:5757 and type your request on Home. The install script checks the binary against `SHA256SUMS`. See [docs/install.md](docs/install.md) for manual install, upgrade and options.
 
-| Env | Default | Meaning |
-|---|---|---|
-| `CLAUDE_MANAGER_VERSION` | `latest` | Release to install, e.g. `0.1.0` or `v0.1.0` |
-| `CLAUDE_MANAGER_INSTALL_DIR` | `~/.local/bin` | Where the binary goes. The script warns if this directory is not in `PATH`. |
+## What you can say
 
-To install manually, download `claude-manager-<os>-<arch>` and `SHA256SUMS` from the Releases page, then verify and install:
+| You say | What happens |
+|---|---|
+| "Fix the failing tests" | The manager splits the work, sends coders in parallel with file ownership, has a reviewer check, then summarizes. |
+| "How does the login flow work?" | A researcher reads code and docs and answers with file references. |
+| "Plan how to add rate limiting" | An architect reads the code and returns one recommended plan. It edits nothing. |
+| "Update the README for the new flag" | A writer edits the docs. |
+| "Add a rule to my CLAUDE.md" | The steward makes a dated backup, changes only that rule and reports a diff. |
+| "Release 1.2.0" | The releaser runs the release gates, tags, pushes and checks the assets. It reports PASS or FAIL per check. |
+| "Stop the coder" | The manager stops that worker. A worker you stop stays stopped. |
+
+## The team
+
+Each role has a tier: think (opus), work (sonnet) or basic (haiku). `tier set` changes the model behind a tier. `roles add` creates your own role.
+
+| Role | Tier | What it does | Tools |
+|---|---|---|---|
+| manager | think | Plans, delegates, reviews. Never edits files. | Agent, Read, Grep, Glob, Bash, TaskCreate, TaskGet, TaskList, TaskUpdate, TodoWrite, TaskStop, SendMessage, mcp__cm |
+| architect | think | Designs a plan. | Read, Grep, Glob, WebSearch, WebFetch |
+| researcher | basic | Looks things up. | Read, Grep, Glob, WebSearch, WebFetch |
+| coder | work | Writes code and runs tests. | Everything except Agent and mcp__cm |
+| reviewer | work | Reviews changes. Does not edit. | Read, Grep, Glob, Bash |
+| writer | basic | Writes docs and copy. | Read, Grep, Glob, Edit, Write |
+| steward | work | Edits CLAUDE.md files and memory on your order. | Read, Grep, Glob, Edit, Write, Bash |
+| releaser | work | Runs releases on your order. Never edits source. | Read, Grep, Glob, Bash |
+
+The manager can pick a cheaper or stronger model for a single task. It does quick checks (versions, git status, test counts) itself with Bash.
+
+## What it does by itself
+
+- **Smart routing.** In managers the host starts, Explore runs on haiku and general-purpose on sonnet unless the manager names a model. Plan mode stays on the manager's own model. Settings: `smart.routing`, `smart.planGuard`.
+- **Budget.** Managers have a default limit of $20 a day. At 80% you get a warning and cheaper routing. At 100% the manager pauses once it is quiet. At 150% the turn is interrupted. `claude-manager budget add` gives +$5 until midnight. The dashboard computes spend and pushes it to the host, so keep the dashboard running. Spend is an estimate at list prices.
+- **Stalled workers.** Hooks record a heartbeat. A worker silent for 5 minutes (beyond its Bash timeout) is stalled. A host manager gets a note once. `claude-manager workers status` and the dashboard show it. A manager in a plain Claude Code terminal is not woken when idle, so it relies on a scheduled check, `workers status` and the dashboard.
+- **Crash recovery.** A pinned chat manager that crashes mid-turn resumes after 10 s, 60 s and 5 min. A fourth crash in the window stops it. Terminal-mode managers do not resume by themselves. You tap Resume.
+- **After compaction.** A manager gets its goal, open tasks, decisions and running workers back.
+- **Own-work meter.** The Managers page flags a manager that does the work itself instead of delegating.
+- **Sleep mode.** `claude-manager sleep on --until 07:00 --yes` tells managers you are away. They finish what they can and leave a report. It does not stop your computer from sleeping.
+
+## Memory
+
+Each project has a brain at `~/.claude-manager/brain/<key>/brain.md`: goal, state, decisions, roadmap, tasks, conventions, don'ts and risks. A new or resumed manager starts with a summary of up to 6,000 characters.
+
+- A cheap haiku pass (at most $0.05 a run) updates it after a turn that changed something, at 80% context, on compaction and at exit. Checkpoints are on by default, at most once every 10 minutes (`brainCheckpointMinIntervalMin`). **Checkpoint now** runs one on demand.
+- Global notes apply to every project. Manage them on the Memory page or with `claude-manager brain`.
+- Notes you write are yours: managers cannot change or remove them. Every change goes into history with Undo, and secret-looking text is rejected.
+
+## Protection
+
+Protection is off by default and has one switch. By default claude-manager blocks nothing. Claude Code's own permission mode still applies. It only records push or release, recursive folder delete and secret-file access, and shows them under "What happened".
 
 ```bash
-grep ' claude-manager-darwin-arm64$' SHA256SUMS | shasum -a 256 -c   # Linux: sha256sum -c
-mkdir -p ~/.local/bin
-chmod +x claude-manager-darwin-arm64 && mv claude-manager-darwin-arm64 ~/.local/bin/claude-manager
+claude-manager protect            # show the mode
+claude-manager protect ask        # push, delete and secrets ask you first
+claude-manager protect manager    # a worker is sent to its manager instead
+claude-manager protect off        # the default
 ```
 
-Hooks run a private copy at `~/.claude-manager/bin/claude-manager`, which only `install` and `update` replace, so a dev build cannot change the live hook. `doctor` warns when the hook points elsewhere.
+Three things hold in every mode: a cell you set by hand (`policy set`), a worker you stopped, and a budget pause. It is a seat belt, not a sandbox. The checks read command text, so unusual shell forms can slip past. See [Protection](docs/policy.md).
 
-`claude-manager install` also links `~/.local/bin/claude-manager` to that copy, so it is on your `PATH` from any terminal. Pass `--no-link` to skip it.
+## Control it from the CLI
 
-Verify the install:
-
-```bash
-claude-manager -v        # prints the version
-claude-manager doctor    # checks the claude CLI, installs and settings.json
-```
-
-`doctor` prints one `Fix:` line per problem, and warns (never fails) when claude-manager is not on `PATH` for agents.
-
-## Quick start
-
-1. Install the binary (see [Install](#install)) and run `claude-manager -v`.
-2. Run `claude-manager doctor`. Fix any `FAIL` line before you continue.
-3. Run `claude-manager install` (preview it with `--dry-run`).
-4. Open Claude and just work; your main session is the manager.
-5. Optional, open the dashboard: `claude-manager dashboard`, then go to http://127.0.0.1:5757. It syncs on start and picks up new transcript data while it runs.
-
-## Commands at a glance
-
-`claude-manager --help` lists the same groups. `claude-manager help <command>` shows the options of one command.
+`claude-manager --help` lists these groups. `claude-manager help <command>` shows the options of one command.
 
 | Group | Commands |
 |---|---|
 | Setup | `install`, `uninstall`, `roles`, `tier` |
 | Permissions | `protect`, `policy`, `orders`, `sleep`, `decisions`, `grant` |
-| Managers | `run`, `attach`, `workers`, `workers status`, `brain`, `host`, `budget`, `devices` |
+| Managers | `run`, `attach`, `workers`, `host`, `budget`, `devices`, `brain` |
 | Analytics | `dashboard`, `service`, `stats`, `sync`, `sessions`, `projects` |
 | Control the app | `app`, `config`, `usage`, `open`, `agents`, `managers`, `claude`, `machine`, `privacy` |
 | Maintenance | `guide`, `doctor`, `update` |
 
-## Dashboard gallery
+A manager can use the same commands for you. Each change it makes is recorded. See [docs/control.md](docs/control.md).
 
-| | |
-|---|---|
-| ![Managers page with a Needs attention summary and a status per manager](README_ASSETS/managers.png) | ![Manager detail with chat and Workers, Rules, Decisions and Brain tabs](README_ASSETS/manager-detail.png) |
-| ![Agents page with the tier hierarchy and agent list](README_ASSETS/agents.png) | ![Brain page with Global and This project tabs and a context budget](README_ASSETS/brain.png) |
-| ![Command palette opened with the keyboard shortcut](README_ASSETS/palette.png) | ![Mobile navigation drawer on a phone-sized screen](README_ASSETS/mobile-drawer.png) |
+## Dashboard
 
-More views are in [docs/dashboard.md](docs/dashboard.md#screenshots). The screenshots use generated demo data.
+`claude-manager dashboard` serves a local web app. The sidebar has four groups: Work (Home, Managers, Agents, Activity, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
 
-## Security model
+## Usage analytics
 
-- The dashboard binds to loopback by default. LAN access is opt-in (`--host`) and needs device pairing; there is no built-in TLS.
-- Dashboard writes need a per-process token and a same-origin request. `--read-only` turns all writes off.
-- Protection is off by default and claude-manager adds nothing to your Claude Code mode. A cell you set (`claude-manager policy set <agent> <capability> <allow|ask|deny>`) is honoured in every mode, and a deny is never lifted. Every manager grant and decision is logged (`claude-manager decisions list`). See [Protection](docs/policy.md).
-- Global memory notes you write are owner-only: managers cannot change or remove notes you wrote, or pin any.
-- With protection on, the push, delete and secrets checks read the command text. They are heuristics, so unusual shell forms can slip past.
+`sync` imports Claude Code transcripts into a local SQLite database. `stats` prints tokens and estimated cost by model, role, project or day. The Usage page shows the same data with cost per day, top projects, top sessions and cost by tier. Costs are estimates at public list prices, not your bill.
+
+## Security and privacy
+
+- Analytics make no network requests: `sync`, `stats` and the dashboard stay local. The network is used by `install.sh` and `update` (GitHub), by plugin actions on the Claude page (through the `claude` CLI) and by the host's haiku brain calls (through `claude`).
+- The dashboard binds to loopback. LAN access is opt-in (`--host`) and needs device pairing. There is no built-in TLS.
+- Dashboard writes need a per-process token and a same-origin request.
+- Secret values are masked on the server and never sent to the browser.
+- `~/.claude.json` is never written. Settings writes are atomic and back up the previous file.
 - The hook fails open: if it fails, Claude Code's normal prompts apply.
-- Secret values are masked on the server and never sent to the browser. There is no reveal.
-- `~/.claude.json` is never written.
-- Settings writes are atomic, keep file modes and symlinks, and back up the previous file.
-- `uninstall` restores `settings.json` byte for byte when it is unchanged since install. Otherwise it removes only what `install` wrote and re-serializes the file.
+- Prompt text is stored locally. Set `storePromptText` to `false` for metadata only. See [docs/privacy.md](docs/privacy.md).
+
+## Requirements
+
+- **OS:** macOS and Linux, x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update, and `service` does not run there.
+- **Claude Code:** the `claude` CLI on your `PATH`. Managers need version 2.1.332 or newer (the tested version). `claude-manager doctor` warns on older versions.
+- **Install script:** `curl`, and `sha256sum` or `shasum`.
+- **Dashboard:** a modern web browser.
+- **Development:** Bun 1.4.2.
 
 ## Docs
 
@@ -161,7 +150,7 @@ claude-manager uninstall                    # user scope (~/.claude)
 claude-manager uninstall --purge-data       # also delete ~/.claude-manager
 ```
 
-`uninstall` does not delete the binary. See [docs/install.md](docs/install.md#uninstall) for the details.
+`uninstall` removes what `install` wrote. It restores `settings.json` exactly when nothing else in it changed since install. Otherwise it removes only its own entries. It does not delete the binary. See [docs/install.md](docs/install.md#uninstall).
 
 ## License
 
