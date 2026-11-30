@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { runGroup } from "../src/commands/app.command.ts";
 import { installCommand } from "../src/commands/install.command.ts";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
@@ -51,6 +52,32 @@ async function fresh(settings: unknown = { theme: "dark" }) {
 
 beforeEach(() => { db = openDb(); version = "2.1.400"; });
 afterEach(() => db.close());
+
+describe("the command line", () => {
+  const cli = async (...args: string[]) => { const out: string[] = []; expect(await runGroup("preset", args, { out: (t) => void out.push(t), env: {} })).toBe(0); return out.join("\n"); };
+  test("preset, preset show and preset list print the active one and the list as text; --json stays JSON", async () => {
+    await fresh({ permissions: { defaultMode: "plan" } });
+    const out = await cli();
+    expect(out).toStartWith("Active: Plan (plan), mode Plan, protection off\n");
+    expect(out).toMatch(/^\* plan /m);
+    expect(out).toMatch(/^ {2}accept-edits /m);
+    for (const args of [["show"], ["list"]]) expect(await cli(...args)).toBe(out);
+    for (const args of [["--json"], ["show", "--json"], ["list", "--json"]]) expect(JSON.parse(await cli(...args))).toMatchObject({ ok: true, op: "preset.list", result: { active: "plan" } });
+    expect(await cli("show", "plan")).toContain("By itself: Read, explore and write a plan.");
+    expect(await cli("show", "plan")).toStartWith("Plan (plan), active\n");
+    expect(JSON.parse(await cli("show", "plan", "--json"))).toMatchObject({ op: "preset.show", result: { id: "plan" } });
+    await expect(runGroup("preset", ["--frob"], { out: () => {}, env: {} })).rejects.toThrow("preset.list");
+    await expect(runGroup("preset", ["frob"], { out: () => {}, env: {} })).rejects.toThrow("unknown preset subcommand");
+  });
+  test("a preset of your own shows its name, and settings of your own show as such", async () => {
+    await fresh();
+    await send("POST", BASE, { name: "Review", from: "plan", protect: "ask", overrides: { coder: { push: "deny" } }, use: true });
+    expect(await cli()).toMatch(/^Active: Review \(c-/);
+    expect(await cli("show", "Review")).toContain("Protection: ask. Set by hand: coder.push=deny.");
+    await applyPolicy((c) => ({ ...c, policy: { ...setProtect(c, "ask").policy!, presets: undefined } }));
+    expect(await cli()).toStartWith("Active: your own settings, ");
+  });
+});
 
 describe("what each preset writes", () => {
   const WANT = [["auto", "auto"], ["manual", "default"], ["accept-edits", "acceptEdits"], ["plan", "plan"], ["skip", "bypassPermissions"]] as const;
