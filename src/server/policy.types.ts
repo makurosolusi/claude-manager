@@ -74,6 +74,9 @@ export interface PolicyInput {
   handbackGuard?: boolean;
 }
 
+/** One GET /api/policy/conflicts item: a CLAUDE.md rule line that disagrees with the manager's matrix row. */
+export type { Conflict as PolicyConflict } from "../policy/policy.conflicts.ts";
+
 export type PolicyPutInput = PolicyInput & { confirm: true };
 
 /** PATCH /api/policy/rows/:row body: cells, and/or `extraPaths` (globs; [] = none, null = back to the row's default). */

@@ -5,6 +5,7 @@ import { readBrain } from "../brain/brain.store.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { isManagerAgent } from "../managers/manager.kind.ts";
+import { sessionConflictContext } from "../policy/policy.conflicts.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
 import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
@@ -77,12 +78,12 @@ function loadSnapshot(): PolicySnapshot | null {
   return parseSnapshot(text);
 }
 
-/** Manager identity block; a bad snapshot costs only this block (one stderr line), never the brain summary. */
-function identityOrEmpty(input: LifecycleInput, env: Env): string {
+/** One snapshot-based block (identity, CLAUDE.md conflicts); a failure costs only this block (one stderr line), never the brain summary. */
+function blockOrEmpty(what: string, build: (snap: PolicySnapshot | null) => string): string {
   try {
-    return managerIdentity(loadSnapshot(), input, env);
+    return build(loadSnapshot());
   } catch (err) {
-    process.stderr.write(`claude-manager hook session-start: identity skipped (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
+    process.stderr.write(`claude-manager hook session-start: ${what} skipped (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
     return "";
   }
 }
@@ -102,8 +103,10 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  const identity = manager ? identityOrEmpty(input, env) : "";
-  return context("SessionStart", [summary, identity].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+  const identity = manager ? blockOrEmpty("identity", (snap) => managerIdentity(snap, input, env)) : "";
+  // CLAUDE.md lines that contradict this manager's matrix row (v2.2.0).
+  const conflicts = manager ? blockOrEmpty("CLAUDE.md check", (snap) => sessionConflictContext(snap, input, env)) : "";
+  return context("SessionStart", [summary, identity, conflicts].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
 }
 
 const isSubagent = (input: LifecycleInput) => input.agent_id !== undefined && input.agent_id !== null;
