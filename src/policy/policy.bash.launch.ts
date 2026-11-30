@@ -48,7 +48,11 @@ const BARE_OPTION_RE = /^-[a-z]$|^--[a-z][\w-]*$/;
 const ENV_SPLIT_RE = /^(?:-s|--split-string=)(.+)$/;
 
 /** What a scan needs besides the words: the call word, where `NAME=value` words go, when an unread script counts, and the work left. */
-export interface CallScan { word: Pick<RegExp, "test">; assigns: string[]; opaque: boolean; budget: Budget }
+export interface CallScan {
+  word: Pick<RegExp, "test">; assigns: string[]; opaque: boolean; budget: Budget;
+  /** Positions already read, shared by the starts of one segment: what follows a position doesn't depend on the start. */
+  seen?: Set<string>;
+}
 /** A command position, or (`launcher` set) a position among that launcher's options. */
 interface Spot { i: number; xargs: boolean; launcher: string | null }
 
@@ -61,7 +65,7 @@ const SCAN_UNITS = 400_000;
  * (`exec -a x cmd`, `env --chdir bash git push`) is read both ways, each once per position: fails safe.
  */
 export function* callsAt(t: string[], start: number, scan: CallScan, viaXargs = false): Generator<number> {
-  const seen = new Set<string>();
+  const seen = scan.seen ?? new Set<string>();
   const todo: Spot[] = [{ i: start, xargs: viaXargs, launcher: null }];
   const isAssign = (w: string) => ASSIGN_RE.test(w) && scan.assigns.push(w) > 0;
   for (let s = todo.pop(); s; s = todo.pop()) {
@@ -82,7 +86,7 @@ export function* callsAt(t: string[], start: number, scan: CallScan, viaXargs = 
         const glued = base === "env" ? ENV_SPLIT_RE.exec(f) : null;
         if (glued) {
           scan.budget.spend(t.length);
-          yield* callsAt([...t.slice(0, i), glued[1]!, ...t.slice(i + 1)], i, scan, xargs);
+          yield* callsAt([...t.slice(0, i), glued[1]!, ...t.slice(i + 1)], i, { ...scan, seen: undefined }, xargs); // other words, so other positions
           done = true;
           break;
         }
@@ -144,8 +148,11 @@ export function* cliCalls(flat: string, word: Pick<RegExp, "test"> = CLI_WORD_RE
   const budget = new Budget(SCAN_UNITS);
   for (const seg of flat.split(SEGMENT_SPLIT_RE)) {
     const { words, starts } = segmentWords(seg);
+    // `bun x` on every line passes each start on to the next one: without the shared set every line re-reads all that
+    // follow, quadratic up to the budget. The assignments belong to one start, so a caller that wants them shares nothing.
+    const seen = withAssigns ? undefined : new Set<string>();
     for (const start of starts) {
-      const scan: CallScan = { word, assigns: [], opaque: opaque && opaqueShells, budget };
+      const scan: CallScan = { word, assigns: [], opaque: opaque && opaqueShells, budget, ...(seen ? { seen } : {}) };
       for (const at of callsAt(words, start, scan)) {
         const args = at < 0 ? [OPAQUE_CALL] : words.slice(at);
         budget.spend(args.length + scan.assigns.length);

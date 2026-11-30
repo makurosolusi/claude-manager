@@ -40,8 +40,10 @@ export async function resolveFile(project: ClaudeProject | null, id: string): Pr
     if (!entry) continue;
     const path = entry.path_display.startsWith("~/") ? join(home(), entry.path_display.slice(2)) : entry.path_display;
     const roots = [claudeDir(), ...(project ? [project.root, project.cwd] : []), ...(await enabledPluginRoots(project)).map((p) => p.installPath)];
-    const servable = readableFile(path, roots);
-    return { path, entry, canonical: false, servable, id: servable ? identityOf(path) : undefined };
+    // Pinned before the check and the same after it, so the pinned file is the one that was checked; no pin, no read.
+    const id = identityOf(path);
+    const servable = id !== undefined && readableFile(path, roots) && Bun.deepEquals(identityOf(path), id);
+    return { path, entry, canonical: false, servable, id: servable ? id : undefined };
   }
   return undefined;
 }
@@ -62,7 +64,7 @@ function jsonOf(raw: string | undefined): object | undefined {
  * is always shown masked and read-only.
  */
 export async function fileView(file: ResolvedFile, beforeOpen?: () => void): Promise<FileView> {
-  // A skill link is read through the realpath that was checked, pinned by ino/dev (no second walk through the link).
+  // A skill link is read through the realpath that was checked, pinned by descriptor (no second walk through the link).
   const raw = file.id ? await readPinned(file.id, MAX_MD_VIEW_BYTES, beforeOpen) : await readTextCapped(file.path, MAX_MD_VIEW_BYTES);
   const json = jsonOf(raw);
   const { text, masked } = json ? { text: `${JSON.stringify(maskDeep(json), null, 2)}\n`, masked: true } : maskText(raw ?? "", { prose: true });
