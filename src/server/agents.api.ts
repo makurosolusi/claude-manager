@@ -7,6 +7,7 @@ import { agentUsage } from "../db/agents.repository.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { HTTP } from "./filter.params.ts";
+import { isPrivacy } from "./privacy.state.ts";
 
 /** Usage window of the Agents page, in days. */
 export const AGENT_USAGE_DAYS = 30;
@@ -28,13 +29,16 @@ async function respond(db: Database, name: string | undefined, now: number): Pro
   const config = loadConfigSync(); // fresh per request, like liveMeta, so CLI changes show after a reload
   const usage = agentUsage(db, agentUsageSince(now));
   const opts = { cwd: process.cwd() };
-  const bad = await routingWarnings(config);
+  // Privacy mode: no env-derived routing warnings (they name the gateway URL and paths) and no external agents (the owner's own plugins).
+  const priv = isPrivacy();
+  const bad = priv ? [] : await routingWarnings(config);
   if (name === undefined) {
     const list = await buildAgents(config, usage, opts);
+    if (priv) return Response.json({ ...list, items: list.items.filter((a) => a.kind !== "external"), warnings: [] });
     return Response.json({ ...list, warnings: [...list.warnings, ...bad.filter((c) => !c.role).map((c) => c.label)] });
   }
   const detail = await buildAgentDetail(config, name, usage, opts);
-  if (!detail) return fail(HTTP.notFound, `agent "${name}" not found`);
+  if (!detail || (priv && detail.kind === "external")) return fail(HTTP.notFound, `agent "${name}" not found`);
   return Response.json({ ...detail, warnings: [...detail.warnings, ...bad.filter((c) => c.role === name).map((c) => c.label)] });
 }
 

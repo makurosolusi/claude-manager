@@ -2,6 +2,10 @@
 
 Start it with `claude-manager dashboard`. It serves a single page app with these views. Analytics pages are for reading. The write actions are hiding projects, archiving or deleting sessions, and changing Agents, Policy or Claude settings; start with `--read-only` to turn all of these off. A Read-only chip in the top bar shows when writes are off, and the footer shows the real bind address.
 
+**Privacy mode** is for screenshots and screen sharing. Start with `--privacy` (or config `dashboardPrivacy: true`), or use the eye button in the top bar; a "Privacy mode" chip shows while it is on. The server then withholds machine details, so the API never sends them: leftover processes (Overview and Machine show "Hidden in privacy mode"), env-derived routing warnings, external agents on the Agents page, and absolute paths in session titles (shown as `~/…` under HOME, or `[path]`). Paths under HOME render as `~`, and a `HOME` override (a demo home) renders as `~`. The switch lasts until the dashboard restarts; it needs write access, so it is disabled with `--read-only`.
+
+**QA browsers.** A headless Chrome or Chromium with `--remote-debugging-port` and a `--user-data-dir` in a temp folder or under `dist/qa/` shows as "QA browser left over" in the leftover cards, with a Stop action on the Machine page when nothing still runs it. `claude-manager doctor` warns about them.
+
 ## Pages
 
 - **Overview** (`#/`): four KPI cards (estimated cost, requests, sessions, cache hit rate), each with its change against the previous window of the same length when there is one (not for `all`). It also shows daily cost stacked by model family, top projects, top sessions, and cost by tier. With no usage yet, a getting-started checklist replaces the charts. A read-only "Leftover processes" card flags claude-manager dashboards whose parent process is gone, headless Chrome left over from automation, and orphaned bun processes. Each entry shows its memory use and a `kill <pid>` hint. Dashboards that still have a parent are listed separately under "Other dashboards".

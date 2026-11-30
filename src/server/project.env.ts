@@ -19,7 +19,7 @@ function realOrSame(p: string): string {
 export function pathEnv(): PathEnv {
   const t = tmpdir();
   const tmpDirs = [t, realOrSame(t), ...OS_TMP_DIRS, ...(process.platform === "darwin" ? MACOS_TMP_DIRS : [])];
-  return { home: homedir(), tmpDirs };
+  return { home: process.env.HOME || homedir(), tmpDirs }; // HOME first, as app.paths does: Bun's homedir() ignores a HOME changed at runtime
 }
 
 /** Adds path_display/name/parent/kind/repo to usage rows; pure string work per row. */

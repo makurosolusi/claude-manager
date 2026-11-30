@@ -5,6 +5,7 @@ import { loadConfig } from "../config/config.store.ts";
 import { openDb } from "../db/db.schema.ts";
 import { sync } from "../ingest/ingest.service.ts";
 import { DEFAULT_DASHBOARD_PORT, handleRequest, SYNC_INTERVAL_MS, type MetaProvider } from "../server/dashboard.api.ts";
+import { setPrivacy } from "../server/privacy.state.ts";
 import { liveMeta } from "../server/dashboard.meta.ts";
 import type { SyncMeta } from "../server/dashboard.types.ts";
 import { createSessionToken, type WriteSession } from "../server/write.guard.ts";
@@ -44,7 +45,7 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
 export const dashboardCommand: Command = {
   name: "dashboard",
   summary: "Open a local web dashboard of usage and estimated cost",
-  usage: `Usage: claude-manager dashboard [--port <n>] [--host <addr>] [--read-only]
+  usage: `Usage: claude-manager dashboard [--port <n>] [--host <addr>] [--read-only] [--privacy]
 
 Syncs transcripts, then serves a dashboard at http://127.0.0.1:<port>
 (default port ${DEFAULT_DASHBOARD_PORT}, or config "dashboardPort"). New transcript data is
@@ -56,11 +57,14 @@ Options:
   --port <n>     Port to listen on
   --host <addr>  Address to bind (default 127.0.0.1, or config "dashboardHost"); 0.0.0.0 or ::
                  for every interface. Other devices must pair: claude-manager devices pair
-  --read-only    Disable every write (create, edit, delete, enable, disable, pairing)`,
+  --read-only    Disable every write (create, edit, delete, enable, disable, pairing)
+  --privacy      Hide machine details (processes, ports, env warnings, outside agents, absolute paths) for
+                 screenshots and screen sharing; or set config "dashboardPrivacy": true. Toggle it in the top bar`,
   async run(args) {
-    const { values } = parseArgs({ args, options: { port: { type: "string" }, host: { type: "string" }, "read-only": { type: "boolean" } } });
+    const { values } = parseArgs({ args, options: { port: { type: "string" }, host: { type: "string" }, "read-only": { type: "boolean" }, privacy: { type: "boolean" } } });
     const config = await loadConfig();
     const port = values.port ? parsePort(values.port) : (config.dashboardPort ?? DEFAULT_DASHBOARD_PORT);
+    setPrivacy(values.privacy === true || config.dashboardPrivacy === true);
     const { settings } = managersSettings(config);
     const bind = values.host?.trim() || settings.dashboardHost;
     const state: SyncMeta = { synced_at: null, changed_at: null, error: null, warnings: [], interval_ms: SYNC_INTERVAL_MS };

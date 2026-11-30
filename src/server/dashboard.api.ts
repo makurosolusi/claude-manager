@@ -13,6 +13,7 @@ import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 import { routeSessionDetail } from "./session.detail.api.ts";
 import { PRESET_ROLES } from "../roles/roles.presets.ts";
 import { projectsResponse } from "./projects.api.ts";
+import { maskTitle } from "./privacy.state.ts";
 /** Port the dashboard listens on unless config or --port says otherwise. */
 export const DEFAULT_DASHBOARD_PORT = 5757;
 /** How often the running dashboard re-imports new transcript bytes. */
@@ -65,7 +66,7 @@ function live(db: Database, now = Date.now()): LiveSession[] {
   const cutoff = new Date(now - LIVE_WINDOW_MIN * MINUTE_MS).toISOString();
   return repo.liveSessions(db, cutoff, LIVE_LIMIT).map(({ max_context, ...s }) => {
     const window = contextWindow(s.model, max_context);
-    return { ...s, context_window: window, context_left_pct: Math.max(0, Math.round((1 - s.context_used / window) * 100)) };
+    return { ...s, title: maskTitle(s.title), context_window: window, context_left_pct: Math.max(0, Math.round((1 - s.context_used / window) * 100)) };
   });
 }
 

@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import * as detail from "../db/session.detail.repository.ts";
 import { sessionAgents, sessionById } from "../db/dashboard.repository.ts";
 import { contextWindow } from "./context.window.ts";
+import { maskTitle } from "./privacy.state.ts";
 import { HTTP, HttpError, MAX_QUERY_CHARS, pageQuery } from "./dashboard.params.ts";
 import { FAMILIES, REQUEST_GROUPS, type ApiError } from "./dashboard.types.ts";
 import {
@@ -57,7 +58,7 @@ function sessionDetail(db: Database, id: string): SessionDetailFull {
   const session = requireSession(db, id);
   const sample = detail.latestContext(db, id);
   return {
-    session,
+    session: { ...session, title: maskTitle(session.title) },
     agents: sessionAgents(db, id),
     models: detail.sessionModels(db, id),
     tools: detail.sessionTools(db, id),
