@@ -1,6 +1,7 @@
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { fmtDuration } from "@/lib/format.ts";
 import { claudeLine, fmtMb, shortReason } from "@/lib/machine.ts";
 import type { Orphan } from "../../machine/orphans.ts";
@@ -34,6 +35,7 @@ function Rows({ items }: { items: Orphan[] }) {
 export function ProcessesCard({ tick }: { tick: number }) {
   const { data } = useApi<MachineResponse>("/api/machine/processes", {}, tick);
   if (!data?.supported) return null;
+  if (data.privacy) return <Panel title="Leftover processes"><p className="text-xs text-muted-foreground">{PRIVACY_HIDDEN}</p></Panel>;
   const leftovers = data.orphans.filter((o) => o.status === "leftover");
   const others = data.orphans.filter((o) => o.status === "running");
   const claude = claudeLine(data.claude.count, data.claude.rssMb);

@@ -1,5 +1,6 @@
 import { SearchButton } from "@/components/command.palette.tsx";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
+import { PrivacyChip, PrivacyToggle } from "@/components/privacy.control.tsx";
 import { RangePicker } from "@/components/range.picker.tsx";
 import { ReadOnlyChip } from "@/components/readonly.chip.tsx";
 import { Breadcrumb } from "@/components/shell.breadcrumb.tsx";
@@ -38,8 +39,10 @@ export function Topbar({ route, range, meta, menuOpen, onMenu, onSearch }: Props
             }}
           />
         )}
+        <PrivacyChip on={meta?.privacy === true} />
         <ReadOnlyChip />
         <StatusChips meta={meta} />
+        <PrivacyToggle on={meta?.privacy === true} />
       </div>
     </header>
   );

@@ -30,6 +30,8 @@ export interface Config extends Partial<ManagersSettings> {
   storePromptText: boolean;
   /** Port for `claude-manager dashboard` (overridden by --port). */
   dashboardPort?: number;
+  /** Start the dashboard in privacy mode (hides machine details for screenshots); `dashboard --privacy` does the same. */
+  dashboardPrivacy?: boolean;
   /** Permission policy (PLAN/08 §2.2); absent = never set up. Validated by policy.service on write. */
   policy?: PolicyConfig;
   /** Normalized absolute project cwds hidden from the dashboard's Projects list (each hides everything under it); sorted, key omitted when empty. */
@@ -55,6 +57,7 @@ function withDefaults(saved: Partial<Config>): Config {
     disabledRoles: saved.disabledRoles ?? [],
     storePromptText: saved.storePromptText ?? true,
     dashboardPort: saved.dashboardPort,
+    ...(typeof saved.dashboardPrivacy === "boolean" ? { dashboardPrivacy: saved.dashboardPrivacy } : {}),
     ...(saved.policy ? { policy: saved.policy } : {}),
     ...(hidden.length ? { hiddenProjects: hidden } : {}),
     ...(typeof saved.archiveEmptySessions === "boolean" ? { archiveEmptySessions: saved.archiveEmptySessions } : {}),

@@ -15,6 +15,7 @@ import { machineModule } from "./machine.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
+import { privacyModule } from "./privacy.api.ts";
 import { policyRequestsModule } from "./policy.requests.api.ts";
 import { policySuggestModule } from "./policy.suggest.api.ts";
 import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
@@ -67,6 +68,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   { matches: isProjectsPath, isWrite: isProjectsWriteRoute, read: routeProjectsRead, write: routeProjectsWrite },
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },
   machineModule, // /api/machine/*
+  privacyModule, // /api/privacy (exact path)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   selfWorkModule, // before the managers module: exact path /api/managers/self-work

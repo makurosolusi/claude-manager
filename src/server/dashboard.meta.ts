@@ -1,6 +1,7 @@
 import { loadConfigSync, type Config } from "../config/config.store.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import type { MetaProvider } from "./dashboard.api.ts";
+import { isPrivacy } from "./privacy.state.ts";
 import type { DashboardMeta, SyncMeta } from "./dashboard.types.ts";
 
 type ConfigMeta = Pick<DashboardMeta, "tiers" | "roles">;
@@ -23,6 +24,6 @@ export function liveMeta(state: SyncMeta, load: () => Config = loadConfigSync): 
       const config = `${e instanceof Error ? e.message : String(e)} — fix it or run claude-manager doctor`;
       error = state.error ? `${config}; sync also failed: ${state.error}` : config;
     }
-    return { ...state, error, ...last };
+    return { ...state, error, ...last, privacy: isPrivacy() };
   };
 }

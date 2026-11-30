@@ -17,6 +17,7 @@
 |---|---|---|
 | `storePromptText` | `true` | Store prompt text in `data.db`. `false` keeps metadata only. |
 | `dashboardPort` | `5757` | Port for `dashboard`. `--port` overrides it. |
+| `dashboardPrivacy` | `false` | Start `dashboard` in privacy mode (same as `--privacy`). |
 | `dashboardHost` | `127.0.0.1` | Address `dashboard` binds to. `--host` overrides it. |
 | `allowedHosts` | none | Extra Host header names to accept (VPN, proxy). |
 | `allowedOrigins` | none | Extra `http(s)://` origins to accept. |

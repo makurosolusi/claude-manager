@@ -39,6 +39,7 @@ claude-manager stats --by day --since 2026-11-01 --project my-app --json
 claude-manager dashboard                                  # http://127.0.0.1:5757
 claude-manager dashboard --port 8080
 claude-manager dashboard --read-only                      # disable all writes (UI hides controls, API returns 403)
+claude-manager dashboard --privacy                        # hide machine details for screenshots (see docs/dashboard.md)
 ```
 
 - `stats --by` takes `model`, `role`, `project` or `day` (default `model`).

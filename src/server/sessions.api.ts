@@ -10,6 +10,7 @@ import { pageQuery, sessionFilter, sessionGroupBy, sessionQuery, wantsFacets } f
 import type { ArchiveResult, SessionGroups, SessionSettingsResponse, SessionsResponse } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
+import { maskTitle } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ARCHIVE_PATH = "/api/sessions/archive";
@@ -38,7 +39,8 @@ function configuredArchiveEmpty(): boolean {
 export function sessionsResponse(db: Database, url: URL, now = Date.now()): SessionsResponse {
   const f = sessionFilter(url, configuredArchiveEmpty());
   const q = sessionQuery(url);
-  const page = sessionsPage(db, f, pageQuery(url), q, now);
+  const found = sessionsPage(db, f, pageQuery(url), q, now);
+  const page = { ...found, items: found.items.map((s) => ({ ...s, title: maskTitle(s.title) })) }; // privacy mode: no absolute paths in titles
   return wantsFacets(url) ? { ...page, facets: sessionFacets(db, f, q.q, now) } : page;
 }
 

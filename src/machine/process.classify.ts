@@ -91,7 +91,7 @@ function orphanVerdict(o: Orphan, k: Kit): Verdict {
     // A live parent (a test run or an agent of the owner's) may still drive it, however old it is; an unseen parent may too.
     return parentOf(k.byPid.get(o.pid)!, k.byPid) !== "init"
       ? { cls: "chrome-headless", label: o.label, why: "headless Chrome whose parent still runs or can't be seen; stop that instead", killable: false }
-      : { cls: "chrome-headless", label: o.label, why: "headless Chrome left by a test or an agent" };
+      : { cls: "chrome-headless", label: o.label, why: o.qa ? "a QA browser with a temporary profile that a test or an agent left running" : "headless Chrome left by a test or an agent" };
   }
   return { cls: "bun-orphan", label: o.label, why: "a bun process of this checkout whose parent is gone" };
 }

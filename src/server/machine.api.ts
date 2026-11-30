@@ -12,6 +12,8 @@ import { isMachineWriteRoute, machineError, routeMachineWrite } from "./machine.
 import { createMachineScanner, type MachineScanner } from "./machine.scanner.ts";
 import type { CleanupId, CleanupPreview, CleanupResult, KillResult, KillTarget, ProcRow, RestoreResult, SystemView, TrashView, UsageView } from "./machine.types.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
+import { isPrivacy } from "./privacy.state.ts";
+import { privateMachine } from "./machine.privacy.ts";
 
 // Machine page (PLAN/18 §4): GET routes here, POST/DELETE in machine.write.api.ts. Reads work in read-only mode and only
 // answer from caches or cheap samples; a disk scan never blocks a route.
@@ -30,6 +32,8 @@ export interface MachineResponse {
   totals: { orphans: number; orphanRssMb: number; claudeRssMb: number; managerRssMb: number; leftoverRssMb: number };
   scannedAt: string;
   error?: string;
+  /** Privacy mode: the lists above are empty on purpose and the page shows "Hidden in privacy mode". */
+  privacy?: true;
 }
 
 /** True for every /api/machine path (unknown ones answer 404 here). */
@@ -54,7 +58,7 @@ async function routeRead(deps: MachineDeps, path: string): Promise<Response> {
   if (!READ_PATHS.has(path)) return fail(STATUS.notFound, `unknown endpoint ${path}`);
   try {
     const name = path.slice(MACHINE_PREFIX.length + 1);
-    const body = name === "system" ? await deps.system() : name === "processes" ? await deps.processes() : name === "usage" ? deps.usage.view() : await deps.trash.view();
+    const body = name === "system" ? await deps.system() : name === "processes" ? (isPrivacy() ? privateMachine() : await deps.processes()) : name === "usage" ? deps.usage.view() : await deps.trash.view();
     return Response.json(body, { headers: NO_STORE });
   } catch (err) {
     return machineError(err, `GET ${path}`);

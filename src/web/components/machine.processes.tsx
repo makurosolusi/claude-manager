@@ -3,6 +3,7 @@ import type { ProcRow } from "../../server/machine.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { fmtDuration } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtMb, groupProcs, stopAllLabel } from "@/lib/machine.ts";
@@ -35,10 +36,11 @@ function Group({ title, hint, icon, rows, action, onStop, busy }: { title: strin
   );
 }
 
-interface Props { procs: ProcRow[]; readOnly: boolean; busy: boolean; onStop: (p: ProcRow) => void; onStopAll: (rows: ProcRow[]) => void }
+interface Props { procs: ProcRow[]; /** Privacy mode: the server sent no processes on purpose. */ hidden?: boolean; readOnly: boolean; busy: boolean; onStop: (p: ProcRow) => void; onStopAll: (rows: ProcRow[]) => void }
 
 /** Process groups: claude-manager, Managers, Your sessions (locked), Leftovers (Stop), Zombies. Hook-free. */
-export function ProcessesPanel({ procs, readOnly, busy, onStop, onStopAll }: Props) {
+export function ProcessesPanel({ procs, hidden, readOnly, busy, onStop, onStopAll }: Props) {
+  if (hidden) return <Panel title="Processes"><p className="text-sm text-muted-foreground">{PRIVACY_HIDDEN}</p></Panel>;
   const g = groupProcs(procs);
   const Lock = UI_ICON.lock;
   return (

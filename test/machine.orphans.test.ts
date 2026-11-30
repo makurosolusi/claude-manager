@@ -82,7 +82,7 @@ describe("classify", () => {
     expect(live.hint).toContain("terminal that started it");
     expect(live.hint).toContain("kill 201");
     const c = orphans.find((o) => o.pid === 400)!;
-    expect(c).toMatchObject({ port: 9222, label: "headless Chrome :9222", ageSec: 2700 });
+    expect(c).toMatchObject({ port: 9222, label: "QA browser left over :9222" /* its profile is /tmp/qa */, ageSec: 2700 });
     expect(JSON.stringify(orphans)).not.toContain("user-data-dir");
   });
   test("chrome helper processes are not flagged", () => {
