@@ -66,6 +66,13 @@ describe("budget set", () => {
     expect((await smart()).budget).toMatchObject({ enabled: true, dailyUsd: 35 });
   });
 
+  test("a per-manager limit saved while limits are off says so and names the way to turn them on", async () => {
+    await run(["set", "--off"]);
+    const { text } = await run(["set", "--manager", "a", "--daily", "7"]);
+    expect(text).toContain("limits are off");
+    expect(text).toContain("budget set --on");
+  });
+
   test("--manager writes per-manager limits and leaves the global ones alone", async () => {
     await run(["set", "--manager", "a", "--manager", "b", "--daily", "7"]);
     const b = (await smart()).budget;

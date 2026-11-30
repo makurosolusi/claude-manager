@@ -12,6 +12,8 @@ export interface ManagerBudget {
 export interface SmartBudget {
   /** On = the global limits pause managers; off = spend is only tracked and `dailyUsd` raises one notice a day. Per-manager limits always apply. */
   enabled: boolean;
+  /** Set only when `enabled: false` was saved: that turns off every pause, per-manager limits included. */
+  perManagerOff?: true;
   /** Global daily limit across all managers. */
   dailyUsd: number;
   /** Global weekly limit; unset = none. */

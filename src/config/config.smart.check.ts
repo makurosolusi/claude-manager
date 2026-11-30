@@ -41,6 +41,9 @@ export function smartSettings(config: Partial<Config>, now = new Date()): { sett
   if (b !== undefined && !isObj(b)) bad("budget", "must be an object");
   else if (b) {
     if (b.enabled !== undefined) typeof b.enabled === "boolean" ? (settings.budget.enabled = b.enabled) : bad("budget.enabled", "must be a boolean");
+    // A saved choice keeps its meaning: no `enabled` key + a saved global limit is a limit the owner set (pauses); a saved false turns every pause off.
+    if (b.enabled === undefined && (b.dailyUsd !== undefined || b.weeklyUsd !== undefined)) settings.budget.enabled = true;
+    if (b.enabled === false) settings.budget.perManagerOff = true;
     if (b.dailyUsd !== undefined) settings.budget.dailyUsd = num("budget.dailyUsd", b.dailyUsd, BUDGET_USD_RANGE) ?? settings.budget.dailyUsd;
     if (b.weeklyUsd !== undefined && b.weeklyUsd !== null) {
       const w = num("budget.weeklyUsd", b.weeklyUsd, BUDGET_USD_RANGE);

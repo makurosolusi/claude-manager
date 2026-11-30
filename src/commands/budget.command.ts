@@ -87,6 +87,7 @@ async function set(values: { daily?: string; weekly?: string; manager?: string[]
     } else Object.assign(budget, patch, values.on || values.off ? { enabled: !values.off } : Object.keys(patch).length ? { enabled: true } : {});
     return { ...config, smart: { ...raw, budget } } as unknown as Config; // raw config.smart is validated by smartSettings on read
   });
+  if (ids.length && smartSettings(await loadConfig(), now).settings.budget.perManagerOff) out("note: limits are off (budget.enabled is false), so this limit pauses nothing. Run: claude-manager budget set --on");
   out("budget updated");
   return show(false, now, out);
 }

@@ -40,6 +40,12 @@ export function BudgetLimits({ budget, managers, readOnly, busy, onSave }: Props
         <input type="checkbox" checked={budget.enabled} disabled={off} className={CHECK_BOX} onChange={(e) => void onSave({ budget: { enabled: e.target.checked } })} />
         Pause managers at these limits
       </label>
+      {budget.perManagerOff && Object.keys(budget.perManager).length > 0 && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-tone-warning-fg">
+          Limits are off, so these per-manager limits do not pause anything.
+          {!off && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => void onSave({ budget: { enabled: true } })}>Turn limits on</Button>}
+        </p>
+      )}
       <form onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-x-6 gap-y-2">
           <label className="flex flex-col gap-1 text-sm">Daily limit (USD)<Input {...num} value={draft.dailyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} /></label>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { evaluateBudget } from "../src/budget/budget.eval.ts";
-import { smartDefaults } from "../src/config/config.smart.ts";
+import { smartDefaults, smartSettings } from "../src/config/config.smart.ts";
 import { hostBudgetState } from "../src/commands/dashboard.budget.tick.ts";
 import { HostBudget } from "../src/host/host.budget.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
@@ -78,5 +78,29 @@ describe("budget default is notify only", () => {
     expect(s.budget.enabled).toBe(false);
     expect(h.budget.paused("m1")).toBe(true);
     expect(() => h.budget.gate("m1", "send")).toThrow(/budget paused/);
+  });
+});
+
+describe("a saved choice keeps its meaning", () => {
+  const resolved = (budget: unknown) => smartSettings({ smart: { budget } } as never, NOW).settings;
+  const level = (budget: unknown) => evaluateBudget(spend(50, { m1: { today: 50, week: 50 } }), resolved(budget), NOW);
+
+  test("(a) a saved enabled:false turns off every pause, per-manager limits included", () => {
+    const st = level({ enabled: false, dailyUsd: 10, perManager: { m1: { dailyUsd: 1 } } });
+    expect(st.level).toBe("ok");
+    expect(st.perManager.m1?.level).toBe("ok");
+  });
+
+  test("(b) a saved dailyUsd or weeklyUsd without enabled is a limit that pauses", () => {
+    expect(level({ dailyUsd: 10 }).level).toBe("runaway");
+    expect(level({ weeklyUsd: 10 }).level).toBe("runaway");
+  });
+
+  test("(c) no enabled key and only a per-manager limit: that limit pauses, the global one does not", () => {
+    const st = level({ perManager: { m1: { dailyUsd: 20 }, m2: {} } });
+    expect(st.perManager.m1?.level).toBe("runaway");
+    expect(resolved({ perManager: { m1: { dailyUsd: 20 } } }).budget.enabled).toBe(false);
+    const other = evaluateBudget(spend(50, { m2: { today: 50, week: 50 } }), resolved({ perManager: { m1: { dailyUsd: 20 } } }), NOW);
+    expect(other.perManager.m2?.level).toBe("ok");
   });
 });

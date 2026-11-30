@@ -27,7 +27,7 @@ test("the constants match the owner's decisions", () => {
 test("valid values pass through", () => {
   const smart = {
     routing: "saver", planGuard: false,
-    budget: { enabled: false, dailyUsd: 12.5, weeklyUsd: 60, perManager: { m1: { dailyUsd: 3 }, m2: { weeklyUsd: 10 } } },
+    budget: { enabled: false, perManagerOff: true, dailyUsd: 12.5, weeklyUsd: 60, perManager: { m1: { dailyUsd: 3 }, m2: { weeklyUsd: 10 } } },
     budgetOverride: { date: "2026-11-29", extraUsd: 10 },
   };
   const { settings, warnings } = run(smart);
