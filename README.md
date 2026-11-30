@@ -10,8 +10,8 @@ A manager is a long-lived Claude Code session that runs on a strong model. It sp
 
 | | |
 |---|---|
-| ![Managers page with a Needs attention summary and a status per manager](README_ASSETS/managers.png) | ![Manager detail with chat and a side panel for its team](README_ASSETS/manager-detail.png) |
-| ![Agents page with the tier hierarchy and agent list](README_ASSETS/agents.png) | ![Brain page with Global and This project tabs and a context budget](README_ASSETS/brain.png) |
+| ![Home with the box to tell a manager, what needs you and one card per manager](README_ASSETS/home.png) | ![Manager page with its team of workers next to the chat](README_ASSETS/manager-team.png) |
+| ![Agents page with a card per agent and one tab per owner](README_ASSETS/agents.png) | ![Protection page with the five permission presets](README_ASSETS/presets.png) |
 
 More views are in [docs/dashboard.md](docs/dashboard.md#screenshots). The screenshots use generated demo data.
 

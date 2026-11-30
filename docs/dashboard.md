@@ -58,19 +58,15 @@ Page state lives in the URL hash, so a reload or a shared link keeps the same vi
 
 ## Screenshots
 
-| Usage, dark | Usage, light |
+| Home | Home on a phone |
 |---|---|
-| ![Usage page in dark theme](../README_ASSETS/overview-dark.png) | ![Usage page in light theme](../README_ASSETS/overview-light.png) |
-| **Managers** | **Manager detail** |
-| ![Managers page with a Needs attention summary and a status per manager](../README_ASSETS/managers.png) | ![Manager detail with chat and a side panel for its team](../README_ASSETS/manager-detail.png) |
-| | **Brain, Global and This project** |
-| | ![Brain page with Global and This project tabs and a context budget](../README_ASSETS/brain.png) |
-| **Agents, hierarchy and agent list** | **Sessions, dark** |
-| ![Agents page with the tier hierarchy and agent list](../README_ASSETS/agents.png) | ![Sessions page in dark theme](../README_ASSETS/sessions-dark.png) |
-| **Session detail** | **Roles, grouped by role** |
-| ![Session detail page in dark theme](../README_ASSETS/session-detail.png) | ![Roles page grouped by role, with rerouted requests](../README_ASSETS/roles.png) |
-| **Command palette (⌘K)** | **Mobile drawer** |
-| ![Command palette opened with the keyboard shortcut](../README_ASSETS/palette.png) | ![Mobile navigation drawer on a phone-sized screen](../README_ASSETS/mobile-drawer.png) |
+| ![Home with the box to tell a manager, what needs you and one card per manager](../README_ASSETS/home.png) | <img src="../README_ASSETS/home-mobile.png" alt="Home on a phone-sized screen" width="280"> |
+| **Manager, Team tab** | **Agents** |
+| ![Manager page with its team of workers next to the chat](../README_ASSETS/manager-team.png) | ![Agents page with a card per agent and one tab per owner](../README_ASSETS/agents.png) |
+| **Protection presets** | **Activity** |
+| ![Protection page with the five permission presets](../README_ASSETS/presets.png) | ![Activity page with the list of notices](../README_ASSETS/activity.png) |
+| **Memory** | **Sessions** |
+| ![Memory page with the notes of one project](../README_ASSETS/memory.png) | ![Sessions page grouped by day](../README_ASSETS/sessions-dark.png) |
 
 The screenshots use generated demo data.
 
