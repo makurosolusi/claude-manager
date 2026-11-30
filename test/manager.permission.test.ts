@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ApprovalAuditLine } from "../src/host/approvals.audit.ts";
@@ -68,6 +68,23 @@ describe("worker prompts", () => {
       expect(workerDecision({ ...read, agentType: "coder" }, snap)).toEqual({ decision: "allow", by: BY_HOST });
       expect(workerDecision(read, snap)).toMatchObject({ decision: "deny" }); // no agent_type: the `unknown` row, which has no allow
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("workerDecision judges the project as the worker's cwd, not the host's own CLAUDE_PROJECT_DIR", () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "mp-")));
+    const prev = process.env.CLAUDE_PROJECT_DIR;
+    try {
+      for (const d of ["host", "worker"]) mkdirSync(join(dir, d));
+      process.env.CLAUDE_PROJECT_DIR = join(dir, "host"); // the host's env names another project
+      const snap = snapshotFor("balanced", {}, { workersAskManager: true });
+      const read = (p: string) => workerDecision({ toolName: "Read", input: { file_path: join(dir, p) }, cwd: join(dir, "worker"), agentType: "coder" }, snap);
+      expect(read("worker/a.ts")).toEqual({ decision: "allow", by: BY_HOST });
+      expect(read("host/a.ts")).toMatchObject({ decision: "deny" });
+    } finally {
+      if (prev === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+      else process.env.CLAUDE_PROJECT_DIR = prev;
       rmSync(dir, { recursive: true, force: true });
     }
   });

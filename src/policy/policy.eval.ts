@@ -11,7 +11,7 @@ import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.over
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
 import { applySleep, overlaysFor, sleepView } from "./policy.sleep.ts";
 import { isDecision, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
-import { inExtraPaths } from "./policy.eval.extra.ts";
+import { agentBound, inExtraPaths } from "./policy.eval.extra.ts";
 /** Re-exported: callers parse the snapshot from here. */
 export { parseSnapshot } from "./policy.eval.snapshot.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
@@ -52,11 +52,14 @@ function roleRow(name: unknown, snap: PolicySnapshot): string | null {
 /**
  * Row from `agent_type` only. A subagent: its own row when the matrix has it, else unknown. The main session: the row
  * of the role it was started as (`claude --agent manager` puts `agent_type` on its hook input, hooks docs checked
- * 2026-11-29) unless `mainUsesAgentRow` is off, else main.
+ * 2026-11-29) unless `mainUsesAgentRow` is off, else main. A role row with `extraPaths` whose agent file a project
+ * could override runs as unknown (`agentBound`).
  */
-function selectRow(input: HookInput, snap: PolicySnapshot): string {
-  if (isMainSession(input)) return (snap.mainUsesAgentRow !== false && roleRow(input.agent_type, snap)) || MAIN_ROW;
-  return roleRow(input.agent_type, snap) ?? UNKNOWN_ROW;
+function selectRow(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, cwd: string | undefined): string {
+  const role = roleRow(input.agent_type, snap);
+  if (role && !agentBound(role, snap, env, cwd, fs)) return UNKNOWN_ROW;
+  if (isMainSession(input)) return (snap.mainUsesAgentRow !== false && role) || MAIN_ROW;
+  return role ?? UNKNOWN_ROW;
 }
 
 /** Edit scope root; null when it can't be resolved or is `/` or HOME (that would make every dotfile "project"). */
@@ -127,7 +130,7 @@ function touches(input: HookInput, snap: PolicySnapshot, row: string, fs: Policy
 export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): PolicyResult {
   const { ctx } = sleepView(input, snap, fs, env, now);
   const cwd = absDir(input.cwd);
-  const row = selectRow(input, snap);
+  const row = selectRow(input, snap, fs, env, cwd);
   const t = touches(input, snap, row, fs, env, cwd);
   if (!t.caps.length) return applySleep({ decision: "default", row, cap: null, rule: "unknown-tool", reason: "" }, ctx);
   let orders: Capability[] | undefined, overlays: Overlay[] | undefined;
@@ -185,5 +188,5 @@ function inScope(cap: Capability, t: Touch, input: HookInput, snap: PolicySnapsh
   const target = t.resolved[0] ?? (cap === "read" && !t.paths.length && cwd ? canonical(cwd, fs) : null);
   if (insideProject(target, scopeRoot(snap, env, cwd, fs), cap)) return true;
   const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
-  return inExtraPaths(target, extra, extra && absDir(env.HOME) ? fs.realpath(env.HOME!) : null, fs);
+  return inExtraPaths(target, extra, extra && absDir(env.HOME) ? fs.realpath(env.HOME!) : null, fs, Object.keys(snap.matrix));
 }

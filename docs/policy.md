@@ -46,15 +46,18 @@ Only the `steward` row has them by default:
 
 ```
 ~/.claude/CLAUDE.md  **/CLAUDE.md  **/CLAUDE.local.md  ~/.claude/projects/*/memory/**
-~/.claude/agents/**  ~/.claude/commands/**  ~/.claude/skills/**
 ```
 
-These are never reachable through `extraPaths`, whatever the glob: secrets (`.env*`, keys, `.credentials.json`, `~/.claude.json`), Claude Code settings (`.claude/settings*.json`, `.mcp.json`, `.envrc`; change them through the Settings API) and `~/.claude-manager/**` (control). `~` is your real home. The target is matched after symlinks and `..` are resolved, so `~/.claude/CLAUDE.md/../settings.json` or a link at an allowed name pointing elsewhere is judged by where it really leads. The globs are compiled into the snapshot, so the hook does no glob parsing.
+Agents, commands and skills are not in the default because they run code (frontmatter hooks, tools, skill scripts); add `~/.claude/agents/**` and the like yourself if you want the steward to edit them. A stored steward list equal to the old default (which had them) is rewritten to the new one; a custom list is kept.
+
+A row's `extraPaths` only apply while its agent is yours: `~/.claude/agents/<row>.md` must exist, and no `.claude/agents/<row>.md` in the project (or above it), which would override yours under the same name, as a cloned repo could. Otherwise the call runs on the `unknown` row.
+
+These are never reachable through `extraPaths`, whatever the glob: secrets (`.env*`, keys, `.credentials.json*`, `~/.claude.json*`, `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.config/gh`, `~/.docker/config.json`, `.npmrc`, `.netrc`, `.pypirc`), `~/.claude/backups/**`, the agent files claude-manager installs (`~/.claude/agents/<role>.md`), anything under a `.git` directory, any `.claude` directory other than `~/.claude` (except a `CLAUDE.md` or `CLAUDE.local.md` directly in it), Claude Code settings (`.claude/settings*.json`, `.mcp.json`, `.envrc`; change them through the Settings API) and `~/.claude-manager/**` (control). Globs that reach everything (`/`, `~`, `**`, `~/**`, `/**…`) are refused. `~` is your real home. The target is matched after symlinks and `..` are resolved, so `~/.claude/CLAUDE.md/../settings.json` or a link at an allowed name pointing elsewhere is judged by where it really leads. The globs are compiled into the snapshot, so the hook does no glob parsing.
 
 The steward row: read and edit Allow, shell Ask, secrets and control Block, push and delete Ask, everything else Default (its manager decides). The Policy page shows a row's globs under its name. Change them with the CLI or `PATCH /api/policy/rows/<row>` `{ "extraPaths": [...] }` (`[]` = none, `null` = back to the default):
 
 ```bash
-claude-manager policy set-paths steward '~/.claude/CLAUDE.md,~/.claude/agents/**'   # quote it so the shell keeps ~
+claude-manager policy set-paths steward '~/.claude/CLAUDE.md,~/.claude/commands/**'   # quote it so the shell keeps ~
 claude-manager policy set-paths coder none
 claude-manager policy set-paths steward default
 ```
@@ -63,7 +66,7 @@ claude-manager policy set-paths steward default
 
 ## Hierarchy: worker, manager, owner
 
-A worker's Ask becomes a deny that tells it to stop and report to its manager. This holds in bypass and while you sleep. Worker permission prompts never reach you, through either the `PermissionRequest --workers-only` hook or the host. A worker's permission prompt that the matrix already allows is now approved instead of denied (e.g. the steward editing ~/.claude/CLAUDE.md); a missing policy file denies. Built-in agents (general-purpose, Explore, Plan) are workers too.
+A worker's Ask becomes a deny that tells it to stop and report to its manager. This holds in bypass and while you sleep. Worker permission prompts never reach you, through either the `PermissionRequest --workers-only` hook or the host. A worker's permission prompt that the matrix already allows is now approved instead of denied (e.g. the steward editing ~/.claude/CLAUDE.md); a missing policy file denies. This includes a prompt raised by one of your own `permissions.ask` settings rules: a worker's call that matches it is auto-approved when the matrix allows it. The host judges a worker's prompt with that manager's directory as the project. Built-in agents (general-purpose, Explore, Plan) are workers too.
 
 - **Manager grants.** A manager grants inside the delegation scope with `grant_worker` (a reason and a risk check are required). The default scope is read, edit, test, shell, web, agents, git and mcp; push, secrets, control and delete are left out until you add them. Default length 2 h, at most 12 h unless you raise it, 24 h hard cap. A manager can never grant to itself.
 - **Your own Allow.** The 24 h Allow you give on a worker row applies to that worker.
