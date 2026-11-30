@@ -74,6 +74,8 @@ An order is recorded when you type an explicit command such as "push to origin" 
 ## Protection, sleep and decisions
 
 ```bash
+claude-manager preset list                                  # auto, manual, accept-edits, plan, skip and your own
+claude-manager preset use plan                              # the starting mode of new sessions; also show, create, edit, delete, undo
 claude-manager protect [ask|manager|off]                    # show or set the mode (default off: never asks or denies)
 claude-manager policy set <agent> <capability> <allow|ask|deny|default>  # your own choice for one cell, in every mode
 claude-manager policy show                                  # the mode and the cells you set

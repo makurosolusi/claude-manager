@@ -25,6 +25,7 @@ import type { HostEvent, ManagerRecord } from "./host.types.ts";
 import { runAgents, type ContinueDeps } from "./manager.continue.ts";
 import { ManagerRegistry, type RegistryDeps } from "./manager.registry.ts";
 import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
+import { managerMode } from "../policy/preset.facts.ts";
 import { BEAT_SWEEP_MS, beatSessions } from "../policy/heartbeat.ts";
 import { stallTicker, STALL_INTERVAL_MS } from "./workers.stall.ts";
 import { runNotify, type NotifyKind } from "./notify.ts";
@@ -145,8 +146,15 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     const config = loadConfigSync();
     return modSpawnExtras(smartSettings(config).settings, config.tiers, { log, ...(o.claudeVersion ? { runVersion: o.claudeVersion } : {}) });
   };
+  const permissionMode = (rec: ManagerRecord) => {
+    try {
+      return managerMode(rec.cwd, loadConfigSync().policy);
+    } catch (err) {
+      return void log(`manager ${rec.id}: preset unreadable, starting in the default mode: ${msg(err)}`);
+    }
+  };
   const reg = (registry = new ManagerRegistry({
-    claudeBin, approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
+    permissionMode, claudeBin,approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
     firstTurn: (rec, text) => brain.firstTurn(rec, text), addDirs: (rec) => brain.addDirs(rec),
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,

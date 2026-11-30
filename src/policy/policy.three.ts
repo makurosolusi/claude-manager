@@ -76,7 +76,7 @@ const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "ls", "st
 const FREE_POLICY = ["show", "audit"];
 const HELP = ["-h", "--help"];
 /** Operations of `app change` (and the app_change tool) that change the protection; every other one is free. */
-export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation"];
+export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation", "preset.use", "preset.create", "preset.edit", "preset.delete", "preset.undo"];
 const API_RE = /\/api\/(?:policy|grants|delegation|authority)\b/;
 const API_WRITE_RE = /^(?:-X|--request|-d|--data|-T|-F|--json|--method|--post)/;
 
@@ -88,6 +88,7 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   if (args.some((w) => HELP.includes(w))) return false;
   if (cmd === "protect") return plainArgs(args).length > 0;
   if (cmd === "policy") return !!args[0] && !FREE_POLICY.includes(args[0]);
+  if (cmd === "preset") return PROTECTION_OPS.includes(`preset.${args[0]}`) && !args.includes("--dry-run");
   if (cmd === "app") return args[0] === "change" && PROTECTION_OPS.includes(args[1]!) && !args.includes("--dry-run");
   if (cmd === "uninstall") return !args.includes("--dry-run");
   return cmd === "grant" && worker && args[0] !== "list"; // a main session's grant is its job

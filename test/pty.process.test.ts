@@ -141,6 +141,7 @@ describe("ptyArgv", () => {
   });
 
   test("resume uses --resume and omits unset options", () => {
+    expect(ptyArgv({ id: SID, mode: "new", agent: "mgr", permissionMode: "plan" }).slice(4, 6)).toEqual(["--permission-mode", "plan"]);
     expect(ptyArgv({ id: SID, mode: "resume", agent: "mgr" })).toEqual(["--resume", SID, "--agent", "mgr", "--permission-mode", "default"]);
   });
 

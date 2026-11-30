@@ -20,6 +20,8 @@ import { compileSnapshot, desiredSettings } from "./policy.compile.ts";
 import { HOOK_ARGS } from "./policy.hook.ts";
 import { blockingKeys, managedSettingsPaths } from "./policy.managed.ts";
 import { assertPolicy, clearSleep, conflict, finalizeExpiredSleep, migratePolicy, setProtect, setSleep } from "./policy.service.ts";
+import { syncPresets } from "./preset.service.ts";
+import { disownEditedMode, startOnAuto, yieldPreset } from "./preset.settings.ts";
 import { pruneSleeps } from "./sleep.store.ts";
 import type { PolicyRow, PolicySnapshot, Protect, SleepScope } from "./policy.types.ts";
 
@@ -138,7 +140,7 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
   const moved = prior && prior.settingsPath !== path ? prior : undefined;
   const changes = moved ? revertChanges(moved, (await readSettings(moved.settingsPath)).settings) : [];
   const { raw, settings } = await readSettings(path);
-  const write = { path, desired: desiredSettings(next.policy, undefined, opts.devHook), prior: moved ? undefined : adoptEditedHook(settings, prior) };
+  const write = { path, desired: desiredSettings(next.policy, undefined, opts.devHook), prior: moved ? undefined : disownEditedMode(adoptEditedHook(settings, prior), settings) };
   const dry = await applyPolicySettings(path, write.desired, write.prior, { dryRun: true });
   changes.push(...dry.changes.map((c) => ({ path, ...c })));
   const plan = {
@@ -195,7 +197,8 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     // Every write migrates 2.x and ends an expired sleep first, so it is never compiled back into denyInsteadOfPrompting.
     const now = opts.now ?? new Date();
     const migration = migratePolicy(config, now);
-    const next = finalizeExpired(await build(migration.config, structuredClone(manifest)), now);
+    const current = await yieldPreset(migration.config, manifest);
+    const next = finalizeExpired(syncPresets(await build(current, structuredClone(manifest)), current), now);
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;
@@ -234,7 +237,7 @@ export const PROTECTION_LINE: Record<Protect, string> = {
   manager: "Protection: manager. Workers need their manager's grant for push/release, deleting folders and secret files; your own session asks you. Turn it off: claude-manager protect off",
 };
 
-/** Where a new policy lives: user scope when installed there, else the first project install at a git root; null = nowhere. */
+/** New policy home: user scope when installed there, else the first project install at a git root; null = nowhere. */
 export function policyHome(manifest: Manifest): { scope: "user" | "project"; projectDir?: string } | null {
   const installs = Object.values(manifest.installs);
   if (installs.some((i) => i.scope === "user")) return { scope: "user" };
@@ -244,9 +247,9 @@ export function policyHome(manifest: Manifest): { scope: "user" | "project"; pro
 
 /** Install and update: creates the policy (off) when there is none, migrates a 2.x one, re-applies any other. Returns the line to show. */
 export async function ensurePolicy(): Promise<string> {
-  const { config } = await applyPolicy((c, m) => {
+  const { config } = await applyPolicy(async (c, m) => {
     const home = policyHome(m);
-    return c.policy || !home ? c : setProtect(c, "off", home);
+    return c.policy || !home ? c : startOnAuto(setProtect(c, "off", home));
   });
   return PROTECTION_LINE[config.policy?.enabled ? config.policy.protect : "off"];
 }

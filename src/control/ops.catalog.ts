@@ -1,11 +1,12 @@
 import type { Op } from "./control.types.ts";
 import { CORE_OPS } from "./ops.core.ts";
 import { MANAGER_OPS } from "./ops.managers.ts";
+import { PRESET_OPS } from "./ops.presets.ts";
 import { SYSTEM_OPS } from "./ops.system.ts";
 
 // Every API route has an operation, another command that does it, or an exemption with its reason (control.parity.test.ts).
 
-export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS];
+export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS, ...PRESET_OPS];
 export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === id);
 
 /** A write another command already does, with that command's own rules. */

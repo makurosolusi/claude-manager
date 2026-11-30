@@ -66,10 +66,11 @@ export const TOPICS: Record<string, Topic> = {
     summary: "Turn protection on or off, see what it does now",
     text: [
       "Off is the default: nothing is asked or denied; pushes, folder deletes, secret files and your changes are only recorded. ask: those ask the owner. manager: a worker's go to its manager.",
+      "A preset sets Claude Code's own starting mode and the protection in one step: auto, manual, accept-edits, plan, skip, or the owner's own. Skip permissions is the owner's choice, never yours.",
       "The current mode and what it means for you and each worker is in `guide`, read from the live settings. Change it only on the owner's order.",
     ],
-    commands: ["protect", "policy show", "policy set", "policy audit", "open protection", "orders"],
-    aliases: ["protect", "policy", "permissions", "proteksi", "aturan"],
+    commands: ["preset list", "preset use", "protect", "policy show", "policy set", "policy audit", "open protection", "orders"],
+    aliases: ["protect", "preset", "presets", "policy", "permissions", "proteksi", "aturan"],
   },
   sleep: {
     summary: "Owner sleep mode",

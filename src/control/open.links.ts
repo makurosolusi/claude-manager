@@ -29,7 +29,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },
   "/agents": { what: "Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
-  "/policy": { page: "protection", what: "Protection on or off, what happened, cells set by hand, sleep mode", command: "protect", params: ["view=what-happened", "view=advanced", "sleep=report"] },
+  "/policy": { page: "protection", what: "Permission presets (Auto, Manual, Plan, ...), protection on or off, what happened, cells set by hand, sleep mode", command: "protect", params: ["view=what-happened", "view=advanced", "sleep=report"] },
   "/claude": { what: "Claude Code settings, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
   "/machine": { what: "Processes, disk use, cleanup, trash", command: "machine system" },
 };

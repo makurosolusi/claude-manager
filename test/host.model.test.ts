@@ -30,6 +30,11 @@ const launch = (extra: Partial<Parameters<typeof childLaunch>[0]> = {}) =>
 const after = (cmd: string[], flag: string) => cmd[cmd.indexOf(flag) + 1];
 
 describe("childLaunch", () => {
+  test("a preset's mode is passed as the flag; without one Claude Code decides", () => {
+    expect(launch().cmd).not.toContain("--permission-mode");
+    const { cmd } = launch({ permissionMode: "plan" });
+    expect(cmd.slice(cmd.indexOf("--permission-mode")).slice(0, 2)).toEqual(["--permission-mode", "plan"]);
+  });
   test("--model only when set, so the pick wins over the agent frontmatter", () => {
     expect(launch().cmd).not.toContain("--model");
     const { cmd } = launch({ model: "haiku" });

@@ -57,6 +57,7 @@ const SUMMARY: Record<(typeof GROUP_COMMANDS)[number], string> = {
   claude: "Claude Code settings, CLAUDE.md, skills, plugins, MCP and hooks",
   machine: "Processes, disk use, cleanup and trash",
   privacy: "Privacy mode of the running dashboard",
+  preset: "Pick how Claude asks: Auto, Manual, Accept edits, Plan, skip permissions, or your own",
 };
 
 /** Runs `claude-manager <group> <verb> ...`; `app` runs the same operations. */

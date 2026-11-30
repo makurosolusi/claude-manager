@@ -76,7 +76,7 @@ export abstract class TerminalChildren extends TerminalLedger {
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const settings = withSleepSettings(termSettings(process.execPath, rec.agent, { permissionRelay: true, approvalTimeoutMin: this.d.settings.approvalTimeoutMin }), sleep);
     // No --max-budget-usd here (print mode only): the mod's prompt.submit drop gates a terminal child.
-    const argv = ptyArgv({ id: rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir });
+    const argv = ptyArgv({ id: rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir, permissionMode: this.d.permissionMode?.(rec) });
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
     const env = { ...(this.d.env ?? process.env), ...mod?.env, [HOST_SESSION_ENV]: rec.id };
     const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...this.d.claudeBin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });

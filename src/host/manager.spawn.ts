@@ -3,6 +3,7 @@ import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
+import type { PermissionMode } from "../policy/policy.types.ts";
 import { chatArgv } from "./chat.argv.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { USER_MESSAGE_MAX_BYTES, type Exit } from "./chat.process.ts";
@@ -104,10 +105,12 @@ export function childLaunch(
     model?: string; mod?: ModLaunch | null; maxBudgetUsd?: number | null;
     /** `--settings` JSON for this spawn (sleep scope "managers": `sleepSpawnSettings`). */
     settingsJson?: string;
+    /** The active preset's mode; undefined = no flag, Claude Code's own default. */
+    permissionMode?: PermissionMode;
   },
 ): { cmd: string[]; env: Record<string, string | undefined> } {
   if (o.maxBudgetUsd != null && o.maxBudgetUsd <= 0) throw new CliError(`manager ${o.id} has no budget left today`, 1, "conflict");
-  const base = { agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir, settingsJson: o.settingsJson };
+  const base = { permissionMode: o.permissionMode, agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir, settingsJson: o.settingsJson };
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
   return { cmd: [...o.claudeBin, ...argv], env: { ...o.env, ...o.mod?.env, [HOST_SESSION_ENV]: o.id } };

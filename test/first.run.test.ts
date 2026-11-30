@@ -7,7 +7,7 @@ import { buildBinary } from "../scripts/build.ts";
 // The promise to a newcomer: after a fresh install claude-manager adds nothing. Every call below goes through the real
 // installed hook command (the compiled binary, as settings.json names it), in every permission mode, for every agent.
 
-const MODES = ["default", "acceptEdits", "plan", "bypassPermissions", "dontAsk"];
+const MODES = ["default", "auto","acceptEdits", "plan", "bypassPermissions", "dontAsk"];
 const AGENTS = ["main", "coder", "reviewer", "worker", "Explore", "general-purpose", "unnamed"];
 const CONCURRENCY = 8;
 
@@ -139,6 +139,24 @@ describe.skipIf(process.platform === "win32")("first run", () => {
   for (const mode of MODES) {
     test(`off, ${mode}: nothing is denied, asked or printed`, async () => {
       expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], AGENTS, [mode], "")).toEqual([]);
+    }, 180_000);
+  }
+
+  for (const [preset, mode] of [["auto", "auto"], ["manual", "default"], ["accept-edits", "acceptEdits"], ["plan", "plan"], ["skip", "bypassPermissions"]] as const) {
+    test(`preset ${preset}: sets Claude Code's mode, and claude-manager denies, asks and prints nothing`, async () => {
+      const { CLAUDE_CODE_SESSION_ID: _agent, ...owner } = env; // only the owner's own terminal may switch skip on
+      const run = (...args: string[]) => Bun.spawnSync([join(app, "bin/claude-manager"), "preset", ...args], { env: owner, cwd: project });
+      if (preset === "skip") expect(run("use", preset).exitCode).toBe(1);
+      const p = run("use", preset, ...(preset === "skip" ? ["--confirm", "true"] : []), "--json");
+      expect(p.exitCode, p.stdout.toString()).toBe(0);
+      expect(JSON.parse(p.stdout.toString()).result.active).toBe(preset);
+      const s = JSON.parse(readFileSync(settingsPath, "utf8"));
+      expect(s.permissions).toEqual({ defaultMode: mode });
+      expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], ["main", "coder", "unnamed"], [mode], "")).toEqual([]);
+      expect(run("undo").exitCode).toBe(0);
+      expect(readFileSync(settingsPath, "utf8")).toBe(offSettings);
+      expect(cli("uninstall").code).toBe(0);
+      expect(readFileSync(settingsPath, "utf8")).toBe(ORIGINAL);
     }, 180_000);
   }
 

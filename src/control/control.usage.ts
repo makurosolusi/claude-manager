@@ -7,7 +7,7 @@ const HINT: Record<Field["type"], string> = { text: "text", int: "n", number: "n
 const hintOf = (f: Field): string => f.hint ?? (f.values ? [...f.values, ...(f.nullable ? ["none"] : [])].join("|") : HINT[f.type]);
 
 /** The commands whose subcommands are one operation group. */
-export const GROUP_COMMANDS = ["agents", "managers", "claude", "machine", "privacy"] as const;
+export const GROUP_COMMANDS = ["agents", "managers", "claude", "machine", "privacy", "preset"] as const;
 const isGroupCommand = (g: string) => (GROUP_COMMANDS as readonly string[]).includes(g);
 
 /** The words before an operation's inputs: `agents edit`, or `app change tiers.set` for a group without its own command. */
@@ -54,7 +54,7 @@ the dashboard does not have to run. A manager's changes are recorded in the audi
       Change (any operation marked change)
 ${own.map(block).join("\n")}
 
-The agents, managers, claude, machine and privacy operations also work here (app read agents.list).
+The agents, managers, claude, machine, privacy and preset operations also work here (app read agents.list).
 Protection, sleep, notes and orders have their own commands: protect, policy, sleep, brain, orders, grant.
 
 ${SHARED}`;
