@@ -32,5 +32,5 @@ function blockOrEmpty(what: string, build: (snap: PolicySnapshot | null) => stri
 /** The manager identity block for SessionStart; empty when it cannot be built. */
 export const identityNote = (input: HookInput, env: Env): string => blockOrEmpty("identity", (snap) => managerIdentity(snap, input, env));
 
-/** CLAUDE.md lines that contradict this manager's matrix row (v2.2.0); empty when none or on failure. */
+/** CLAUDE.md lines that contradict this manager's matrix row (v2.3.0); empty when none or on failure. */
 export const conflictsNote = (input: HookInput, env: Env): string => blockOrEmpty("CLAUDE.md check", (snap) => sessionConflictContext(snap, input, env));

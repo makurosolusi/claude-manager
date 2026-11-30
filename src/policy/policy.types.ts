@@ -21,7 +21,7 @@ export interface PolicyConfig {
   workersAskManager?: boolean;
   /** A main session started as a known role (`claude --agent manager`) reads that role's row (v2.0.0 owner switch); absent = true. */
   mainUsesAgentRow?: boolean;
-  /** The Stop hook pushes back once when a manager asks the owner for a cap the matrix allows (v2.2.0 owner switch); absent = true. */
+  /** The Stop hook pushes back once when a manager asks the owner for a cap the matrix allows (v2.3.0 owner switch); absent = true. */
   handbackGuard?: boolean;
   /** Worker `ask` outcomes become `deny` with "report to the manager" (v0.4.1); absent = false. */
   escalate?: boolean;
@@ -134,7 +134,7 @@ export interface PolicyRow {
   kind: "main" | "preset" | "custom" | "unknown";
   cells: Record<Capability, { decision: Decision; source: "preset" | "override" }>;
   /** Globs outside the project this row may read/edit; absent = none. */
-  extraPaths?: { globs: string[]; source: "preset" | "override" };
+  extraPaths?: { globs: string[]; source: "override" };
 }
 
 /** One compiled `extraPaths` glob: `re` matches a canonical absolute path or its `~/…` form. */
@@ -173,6 +173,8 @@ export interface HookInput {
   cwd?: unknown;
   permission_mode?: unknown;
   session_id?: unknown;
+  tool_use_id?: unknown;
+  transcript_path?: unknown;
   /** The session's scratchpad directory (Claude Code v2.1.257+); trusted only in the expected shape (policy.scratch.ts). */
   scratchpad_dir?: unknown;
 }
@@ -187,6 +189,8 @@ export interface PolicyFs {
   readText(path: string): string | null;
   /** Entry names in a directory; null when it doesn't exist. */
   listDir(path: string): string[] | null;
+  /** What the path itself is (a symlink is not followed) and its size; null when missing. */
+  info(path: string): { kind: "file" | "dir" | "link" | "other"; size: number } | null;
 }
 
 /** Process env values `decide` may consult; passed in so `decide` stays pure. */
@@ -199,7 +203,12 @@ export interface PolicyEnv {
   CLAUDE_CODE_TMPDIR?: string;
   /** Set by the host on its manager child to that child's session id; gates the main row's `mcp__cm__*` tools. */
   CLAUDE_MANAGER_HOST_SESSION?: string;
+  /** Set by the installed hook for a config dir `install` never recorded (policy.hook.env.ts): `extraPaths` are off. */
+  CLAUDE_MANAGER_CONFIG_UNTRUSTED?: string;
 }
+
+/** Told when the overlays or orders file can't be read; it then lifts nothing. */
+export type OnUnreadable = (what: "overlays" | "orders", err: unknown) => void;
 
 /** Outcome of `decide`; `rule` is a fixed audit id (§2.7), `reason` never echoes the input. */
 export interface PolicyResult {

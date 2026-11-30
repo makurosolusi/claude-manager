@@ -142,8 +142,8 @@ describe("preset prompts (v2.0.0)", () => {
     const colors = PRESET_ROLES.map((r) => r.color);
     expect(new Set(colors).size).toBe(colors.length);
     expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain(
-      "Owner orders to change Claude config go to the steward, which maintains the owner's CLAUDE.md files and memory by default; agents, commands and skills only if the owner has added them to its allowed paths.",
+      "Owner orders to change Claude config go to the steward. By default it reads and edits only inside the project; files outside it",
     );
-    expect(steward.prompt).toContain("by default; agents, commands and skills only if the owner has added them to your allowed paths");
+    expect(steward.prompt).toContain("By default you may read and edit only inside the project; a path outside it only if the owner has added it to your allowed paths");
   });
 });

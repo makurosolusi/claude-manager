@@ -127,7 +127,7 @@ export interface HostVerbs {
   /** Pending approvals; `history` = the last 100 answered ones, newest first. */
   approvals: { args: { history?: boolean }; result: { items: Approval[] } };
   "approval.request": {
-    args: { sessionId: string | null; toolName: string; input: Record<string, unknown>; toolUseId?: string; agentId?: string; agentType?: string };
+    args: { sessionId: string | null; toolName: string; input: Record<string, unknown>; toolUseId?: string; agentId?: string };
     result: PermissionDecision;
   };
   /** First answer wins: 409 "already answered by <by>", 404 unknown. */

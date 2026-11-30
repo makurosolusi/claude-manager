@@ -5,6 +5,7 @@ import { checkLifecycle } from "../src/commands/doctor.command.ts";
 import { goLive } from "../src/commands/install.command.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { loadManifest } from "../src/install/install.manifest.ts";
+import { unwrapHook } from "../src/install/hook.command.form.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { liveBinPath, liveExecPath, liveInfo, promoteBinary } from "../src/install/live.binary.ts";
@@ -26,7 +27,7 @@ test("promotion copies the binary, records live.json and only then hooks use the
   const dist = standIn("dist", "1.2.3");
   expect(liveExecPath(dist)).toBe(dist);
   const info = await promoteBinary(dist);
-  expect(info).toMatchObject({ version: "1.2.3", from: dist });
+  expect(info).toMatchObject({ version: "1.2.3", from: dist, app: ctx.app, home: ctx.home, configDirs: [ctx.claude] });
   expect(info.sha256).toHaveLength(64);
   expect(await liveInfo()).toEqual(info);
   expect(liveExecPath(dist)).toBe(liveBinPath());
@@ -38,7 +39,7 @@ test("a dev build never becomes live while a live copy exists", async () => {
   const live = readFileSync(liveBinPath(), "utf8");
   // A rebuild of dist/claude-manager that then re-applies the policy (e.g. a dashboard tick) from that build.
   const dist = standIn("dist", "9.9.9");
-  expect(hookCommand(dist).command).toBe(liveBinPath());
+  expect(unwrapHook(hookCommand(dist)).command).toBe(liveBinPath());
   expect(readFileSync(liveBinPath(), "utf8")).toBe(live);
   expect((await liveInfo())?.version).toBe("1.0.0");
 });
@@ -86,7 +87,7 @@ test("first install on an empty app dir: goLive re-points the lifecycle hooks fr
   await install(target, await loadConfig(), { mainAgent: "manager", execPath: dist }); // what install() writes before goLive
   const commands = () => {
     const hooks = JSON.parse(readFileSync(target.settingsPath, "utf8")).hooks as Record<string, { hooks: { command: string }[] }[]>;
-    return ["SessionStart", "PreCompact", "Stop", "SessionEnd"].map((e) => hooks[e]!.at(-1)!.hooks[0]!.command);
+    return ["SessionStart", "PreCompact", "Stop", "SessionEnd"].map((e) => unwrapHook(hooks[e]!.at(-1)!.hooks[0]!).command);
   };
   expect(commands()).toEqual([dist, dist, dist, dist]);
   const rec = async () => Object.values((await loadManifest()).installs)[0]!;
@@ -115,6 +116,6 @@ test("an old install whose hooks run another binary: doctor warns, goLive (updat
 test("install (goLive) promotes, and every hook it writes points at the live path", async () => {
   const dist = standIn("dist", "1.2.3");
   expect(await goLive(dist)).toMatchObject({ version: "1.2.3", hostPid: null }); // no host running: nothing to restart
-  expect(hookGroup(dist).hooks[0]!.command).toBe(liveBinPath());
-  for (const h of sleepHooks(dist)) expect(h.group.hooks[0]!.command).toBe(liveBinPath());
+  expect(unwrapHook(hookGroup(dist).hooks[0]!).command).toBe(liveBinPath());
+  for (const h of sleepHooks(dist)) expect(unwrapHook(h.group.hooks[0]!).command).toBe(liveBinPath());
 });

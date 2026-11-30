@@ -14,6 +14,7 @@ import { allowlists } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { resetAgentsCache } from "../src/server/managers.service.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -145,6 +146,9 @@ describe("managers REST, happy path", () => {
     const r = await call(req("GET", `/api/managers/${ID}`));
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ manager: record(), events: [], openCalls: [], approvals: [], health: [] });
+    setPrivacy(true);
+    const hidden = await call(req("GET", `/api/managers/${ID}`)).finally(() => setPrivacy(false));
+    expect((hidden.body.manager as ManagerRecord).cwd).toBe("[path]");
     expect((await call(req("GET", `/api/managers/${OTHER}`))).status).toBe(404);
     expect((await call(req("GET", "/api/managers/not-an-id"))).status).toBe(404);
   });

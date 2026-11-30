@@ -1,6 +1,7 @@
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { inHostManager, isCmTool } from "./policy.agents.ts";
 import { bashCaps, bashFileOps, isHostControl, secretCmd, SHELL_TOOLS, touchesPush } from "./policy.bash.ts";
+import { MAX_COMMAND_CHARS, MAX_PATH_CHARS } from "./policy.bash.limits.ts";
 import { scopeFileOps } from "./policy.bash.fileops.ts";
 import { isDashboardUrl } from "./policy.bash.claudecfg.ts";
 import { absDir, canonical, isControlPath, isSecretGlob, isSecretPath, underAppDir } from "./policy.eval.paths.ts";
@@ -15,7 +16,7 @@ import { isDecision, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.prese
 import { agentBound, canonicalConfigDir, inExtraPaths } from "./policy.eval.extra.ts";
 /** Re-exported: callers parse the snapshot from here. */
 export { parseSnapshot } from "./policy.eval.snapshot.ts";
-import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
+import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 
 // Hook fast path (§3), v2.0.0 "simple policy": the matrix is the truth. A call touches a set of caps; each reads its
 // cell, then bypass (ask → allow), an owner order or an overlay lifts it to allow (never a deny); the strictest wins.
@@ -122,6 +123,16 @@ function touches(input: HookInput, snap: PolicySnapshot, row: string, fs: Policy
   return { caps: [...caps], paths, resolved, hostManager };
 }
 
+/** A deny for input no legitimate call needs, checked before any scan: padding must not outlast the hook's timeout. */
+function tooLargeResult(input: HookInput, row: string): PolicyResult | null {
+  const ti = isRecord(input.tool_input) ? input.tool_input : {};
+  const long = (v: unknown, max: number) => typeof v === "string" && v.length > max;
+  const deny = (rule: string, reason: string): PolicyResult => ({ decision: "deny", row, cap: null, rule, reason: `claude-manager: ${reason}` });
+  if (SHELL_TOOLS.includes(String(input.tool_name)) && long(ti.command, MAX_COMMAND_CHARS)) return deny("command-too-large", "command too large to check; put it in a script file");
+  if (PATH_FIELDS.some((k) => long(ti[k], MAX_PATH_CHARS))) return deny("path-too-long", "path too long to check");
+  return null;
+}
+
 /**
  * PreToolUse decision for one hook input (§3, v2.0.0). No I/O except through `fs`. `default` = no hook output.
  * Each touched cap reads its cell; bypass lifts ask, an order or overlay lifts ask/default (main: orders, owner and sleep
@@ -131,10 +142,12 @@ function touches(input: HookInput, snap: PolicySnapshot, row: string, fs: Policy
  * `default` outside the project, or in bypass for anything but an in-scope read.
  * `reason` never echoes input.
  */
-export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date()): PolicyResult {
+export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date(), onUnreadable?: OnUnreadable): PolicyResult {
   const { ctx } = sleepView(input, snap, fs, env, now);
   const cwd = absDir(input.cwd);
   const row = selectRow(input, snap, fs, env, cwd);
+  const tooLarge = tooLargeResult(input, row);
+  if (tooLarge) return tooLarge;
   const t = touches(input, snap, row, fs, env, cwd);
   if (!t.caps.length) return applySleep({ decision: "default", row, cap: null, rule: "unknown-tool", reason: "" }, ctx);
   let orders: Capability[] | undefined, overlays: Overlay[] | undefined;
@@ -147,10 +160,19 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   // children too), logged as `order-worker:<cap>`. An owner "Allow 24 h" overlay lifts a worker on its own row only.
   // A manager grant (in delegation scope) lifts only workers: a manager never grants itself.
   const liftsThis = (o: Overlay) => (managerOf(o) !== null ? !main : o.by === OWNER_BY || main);
+  // A file that can't be read lifts nothing; it must not deny every call either (the agent could never report it).
+  const readable = <T>(what: "overlays" | "orders", read: () => T[]): T[] => {
+    try {
+      return read();
+    } catch (err) {
+      onUnreadable?.(what, err);
+      return [];
+    }
+  };
   const lift = (cap: Capability, cell: Decision): [Decision, string] | null => {
     if (main && cell === "ask" && bypass) return ["allow", "bypass"];
-    if ((orders ??= orderedCaps(fs, input.session_id, now)).includes(cap)) return ["allow", main ? "owner-order" : `${ORDER_WORKER_PREFIX}${cap}`];
-    overlays ??= overlaysFor(activeOverlays(fs, input.session_id, now, snap.delegate), ctx.asleep);
+    if ((orders ??= readable("orders", () => orderedCaps(fs, input.session_id, now))).includes(cap)) return ["allow", main ? "owner-order" : `${ORDER_WORKER_PREFIX}${cap}`];
+    overlays ??= overlaysFor(readable("overlays", () => activeOverlays(fs, input.session_id, now, snap.delegate)), ctx.asleep);
     const o = overlays.find((x) => x.row === row && x.cap === cap && liftsThis(x));
     return o ? ["allow", `overlay:${o.id}`] : null;
   };
@@ -189,11 +211,19 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
  */
 function inScope(cap: Capability, t: Pick<Touch, "paths" | "resolved">, input: HookInput, snap: PolicySnapshot, env: PolicyEnv, cwd: string | undefined, fs: PolicyFs, row: string): boolean {
   if (t.paths.length && insideScratch(t.resolved, scratchRoot(input, env, fs))) return true;
-  const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
-  const home = extra && absDir(env.HOME) ? fs.realpath(env.HOME!) : null;
+  // Only for a worker: a project's `"agent": "steward"` setting starts the main session as that row.
+  const extra = isMainSession(input) ? () => false : extraMatcher(snap, env, fs, row);
   const root = scopeRoot(snap, env, cwd, fs);
   // Every target (a shell `cp`/`diff` names two); Grep/Glob with no path: cwd.
   const targets = t.paths.length ? t.resolved : [cap === "read" && cwd ? canonical(cwd, fs) : null];
-  return targets.every((target) => insideProject(target, root, cap) ||
-    inExtraPaths(target, extra, home, fs, Object.keys(snap.matrix), extra ? canonicalConfigDir(env, home, fs) : null));
+  return targets.every((target) => insideProject(target, root, cap) || extra(target));
+}
+
+/** Whether a canonical target is in the row's `extraPaths` (hard exclusions applied). */
+function extraMatcher(snap: PolicySnapshot, env: PolicyEnv, fs: PolicyFs, row: string): (target: string | null) => boolean {
+  const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
+  if (!extra) return () => false;
+  const home = absDir(env.HOME) ? fs.realpath(env.HOME!) : null;
+  const cfg = canonicalConfigDir(env, home, fs);
+  return (target) => inExtraPaths(target, extra, home, fs, Object.keys(snap.matrix), cfg);
 }

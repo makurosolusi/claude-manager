@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { ApprovalAuditLine } from "../src/host/approvals.audit.ts";
 import { Approvals, type CliResult } from "../src/host/approvals.ts";
 import type { PermissionRequest } from "../src/host/chat.permission.ts";
@@ -51,48 +48,14 @@ describe("worker prompts", () => {
     expect(s.audits.map((l) => [l.kind, l.by])).toEqual([["question", BY_HOST], ["plan", BY_HOST]]);
   });
 
-  test("workerDecision: a host deny for what the matrix doesn't allow and for every question or plan, with the report-to-manager text", () => {
-    const snap = snapshotFor("balanced", {}, { workersAskManager: true, projectDir: "/tmp/project" });
+  test("workerDecision: a host deny for every prompt, with the report-to-manager text", () => {
     const deny = { decision: "deny" as const, by: BY_HOST, message: WORKER_QUESTION_DENY };
-    expect(workerDecision({ toolName: "Bash", input: CURL, cwd: "/tmp/project" }, snap)).toEqual(deny);
+    for (const snap of [null, snapshotFor("autonomous", {}, { workersAskManager: true })]) expect(workerDecision(snap)).toEqual(deny);
     expect(WORKER_QUESTION_DENY).toStartWith("claude-manager: workers don't ask the owner. Stop this step and report to your manager");
-    expect(workerDecision({ toolName: "AskUserQuestion", input: { questions: [] } }, snap)).toEqual(deny);
-    expect(workerDecision({ toolName: "ExitPlanMode", input: {} }, snap)).toEqual(deny);
-  });
-
-  test("workerDecision: a tool call the matrix allows is allowed", () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "mp-")));
-    try {
-      const snap = snapshotFor("balanced", {}, { workersAskManager: true, projectDir: dir });
-      const read = { toolName: "Read", input: { file_path: join(dir, "a.ts") }, cwd: dir };
-      expect(workerDecision({ ...read, agentType: "coder" }, snap)).toEqual({ decision: "allow", by: BY_HOST });
-      expect(workerDecision(read, snap)).toMatchObject({ decision: "deny" }); // no agent_type: the `unknown` row, which has no allow
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("workerDecision judges the project as the worker's cwd, not the host's own CLAUDE_PROJECT_DIR", () => {
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "mp-")));
-    const prev = process.env.CLAUDE_PROJECT_DIR;
-    try {
-      for (const d of ["host", "worker"]) mkdirSync(join(dir, d));
-      process.env.CLAUDE_PROJECT_DIR = join(dir, "host"); // the host's env names another project
-      const snap = snapshotFor("balanced", {}, { workersAskManager: true });
-      const read = (p: string) => workerDecision({ toolName: "Read", input: { file_path: join(dir, p) }, cwd: join(dir, "worker"), agentType: "coder" }, snap);
-      expect(read("worker/a.ts")).toEqual({ decision: "allow", by: BY_HOST });
-      expect(read("host/a.ts")).toMatchObject({ decision: "deny" });
-    } finally {
-      if (prev === undefined) delete process.env.CLAUDE_PROJECT_DIR;
-      else process.env.CLAUDE_PROJECT_DIR = prev;
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 
   test("workersAskManager off: workerDecision is null and a worker's prompt is filed for the owner, as in v1", async () => {
-    const req = { toolName: "Bash", input: CURL };
-    expect(workerDecision(req, snapshotFor("balanced", {}, { workersAskManager: false }))).toBeNull();
-    expect(workerDecision(req, null)).toMatchObject({ decision: "deny", by: BY_HOST });
+    expect(workerDecision(snapshotFor("balanced", {}, { workersAskManager: false }))).toBeNull();
     const s = setup(false);
     s.bridge({ agentId: "agent-7" });
     await settle();

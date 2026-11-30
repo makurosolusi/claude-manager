@@ -3,6 +3,7 @@ import { CliError } from "../cli.error.ts";
 import { HOST_SESSION_ENV, isHostOwnedElsewhereSafe } from "../host/host.owned.ts";
 import { contextNudge } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
+import { noteTaskStop } from "../policy/heartbeat.stop.ts";
 import { drainResult } from "../policy/policy.drain.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { parseSnapshot } from "../policy/policy.eval.ts";
@@ -23,6 +24,9 @@ function render(r: PolicyResult | null, context = ""): string {
   const decision = decided ? { permissionDecision: r.decision, permissionDecisionReason: r.reason } : {};
   return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", ...decision, ...(context ? { additionalContext: context } : {}) } });
 }
+
+/** Reason for a call the hook failed to check. */
+const FAILED_REASON = "claude-manager: the policy check failed, so this call was denied. Simplify the call or report it; details are in the policy audit";
 
 const failName = (err: unknown) => (err as NodeJS.ErrnoException).code ?? (err as Error).name;
 
@@ -45,6 +49,16 @@ function nudge(input: HookInput, result: PolicyResult | null): string {
   } catch (err) {
     process.stderr.write(`claude-manager hook: context nudge skipped (${failName(err)})\n`);
     return "";
+  }
+}
+
+/** Remembers a main session's TaskStop call for the Stop hook, which checks it succeeded (heartbeat.stop.ts); a failure is one stderr line. */
+function taskStop(input: HookInput): void {
+  if (input.tool_name !== "TaskStop") return;
+  try {
+    noteTaskStop(input, process.env);
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: TaskStop note skipped (${failName(err)})\n`);
   }
 }
 
@@ -83,9 +97,9 @@ function readSnapshot(): string | null {
 }
 
 /**
- * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0 (fail-open, spec §11.5):
- * any error yields empty output plus an `error` audit line, so Claude Code falls back to its normal permission flow.
- * Stdin over the cap is the exception: it is denied, so padding a call can't skip the policy.
+ * `claude-manager hook pre-tool-use`: stdin JSON -> stdout decision JSON. Always returns 0. A missing or unreadable
+ * snapshot (no policy to apply) yields empty output plus an `error` audit line, so Claude Code's normal permission flow
+ * decides. Every other error is a deny for every row, audited: a call must not skip the policy by breaking the check.
  */
 export async function runPreToolUse(): Promise<number> {
   let input: HookInput = {};
@@ -99,13 +113,15 @@ export async function runPreToolUse(): Promise<number> {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     input = parsed as HookInput;
     beat(input);
+    taskStop(input);
     stage = "owned";
     let result = hostOwnedResult(input) ?? drainResult(input, process.env);
     if (!result) {
       stage = "snapshot";
       const text = readSnapshot();
+      const snap = text === null ? null : parseSnapshot(text);
       stage = "decide";
-      result = text === null ? null : decideInProcess(input, parseSnapshot(text));
+      result = snap && decideInProcess(input, snap);
     }
     out = render(result, nudge(input, result));
     if (result && result.decision !== "default") audit = auditLine(input, result);
@@ -116,10 +132,12 @@ export async function runPreToolUse(): Promise<number> {
       note(auditLine(input, denied));
       return 0;
     }
-    out = "";
+    const open = stage === "snapshot";
+    const denied: PolicyResult = { decision: "deny", row: "unknown", cap: null, rule: `hook-error:${stage}`, reason: FAILED_REASON };
+    out = open ? "" : render(denied);
     // Name and stage only: JSON.parse messages can quote the input.
-    process.stderr.write(`claude-manager hook: ${stage} failed (${failName(err)}); using normal permissions\n`);
-    audit = auditLine(input, { decision: "error", row: "unknown", cap: null, rule: `hook-error:${stage}` });
+    process.stderr.write(`claude-manager hook: ${stage} failed (${failName(err)}); ${open ? "using normal permissions" : "denied"}\n`);
+    audit = auditLine(input, open ? { ...denied, decision: "error" } : denied);
   }
   if (audit) note(audit);
   process.stdout.write(out);

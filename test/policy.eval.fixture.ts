@@ -42,7 +42,7 @@ export function useProject(base = tmpdir()) {
   };
   /** Worker call: agent_id set, cwd = project. */
   const call = (snap: PolicySnapshot, agent_type: unknown, tool_name: string, tool_input: unknown, more: HookInput = {}) =>
-    decide({ agent_id: "a1", agent_type, tool_name, tool_input, cwd: ctx.project, ...more }, snap, nodePolicyFs, { HOME: ctx.home });
+    decide({ agent_id: "a1", agent_type, tool_name, tool_input, cwd: ctx.project, ...more }, snap, nodePolicyFs, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project });
   const bash = (snap: PolicySnapshot, role: string, command: string) => call(snap, role, "Bash", { command });
   return { ctx, write, call, bash };
 }

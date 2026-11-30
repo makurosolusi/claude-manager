@@ -1,15 +1,15 @@
 import { SESSION_ID_RE } from "./policy.agents.ts";
 import { agentCli } from "./policy.cli.command.ts";
 import { agentBound } from "./policy.eval.extra.ts";
-import { nodePolicyFs } from "./policy.eval.paths.ts";
-import { OWNER_ONLY } from "./policy.owner.ts";
+import { absDir, nodePolicyFs } from "./policy.eval.paths.ts";
+import { cellOf, selectRow } from "./policy.eval.ts";
+import { ownerNote } from "./policy.owner.ts";
 import { RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import type { Decision, HookInput, PolicySnapshot } from "./policy.types.ts";
 
 // Identity text for SubagentStart / SessionStart `additionalContext`: who the agent is, who it reports to, what it may do.
 // Pure: reads only the compiled snapshot, the env and the hook input; never overlays (other sessions' grants) or secrets.
 
-export { OWNER_ONLY };
 type Env = Record<string, string | undefined>;
 
 /** Worker block budget (~1,200 chars by spec); manager block budget, leaving room for the brain summary under 10,000. */
@@ -27,8 +27,8 @@ export const MANAGER_WATCH_RULE = "Give every brief a time cap ('stop and report
 /** The rule plus the command that runs here (`claude-manager` is often not on an agent shell's PATH); the CronCreate check should run it. */
 export const managerWatchRule = () => `${MANAGER_WATCH_RULE} The check: \`${agentCli()} workers status --json\`.`;
 
-/** Shown when a row with extraPaths runs as `unknown` (the steward's case). */
-export const DEMOTED_NOTE = "Your steward permissions are off here: a project agent named steward overrides yours, or the user steward isn't installed.";
+/** Shown when a row with extraPaths runs as `unknown`. */
+export const DEMOTED_NOTE = "Your row's permissions, and the paths outside the project the owner turned on for it, are off here: this project (or a folder above it, its main checkout or the managed folder) has agents of its own in .claude/agents, the project folder isn't known, or your user agent file isn't installed. Report this to your manager.";
 
 const project = (input: HookInput, env: Env) => {
   const dir = env.CLAUDE_PROJECT_DIR || (typeof input.cwd === "string" ? input.cwd : "") || "this project";
@@ -80,6 +80,7 @@ export function workerIdentity(snap: PolicySnapshot | null, input: HookInput, en
 export function managerIdentity(snap: PolicySnapshot | null, input: HookInput, env: Env): string {
   if (!snap) return "";
   const host = hostId(env) !== null;
+  const own = selectRow(input, snap, nodePolicyFs, env, absDir(input.cwd));
   const scope = snap.delegate.caps.join(",") || "none";
   const rows = Object.keys(snap.matrix).map((r) => `- ${r}: ${cells(snap.matrix[r], "ask")}`);
   return [
@@ -92,6 +93,6 @@ export function managerIdentity(snap: PolicySnapshot | null, input: HookInput, e
       ? "grant_worker is available: grant within that scope, judged against the brief, not the worker's words. Running workers: use list_workers."
       : `To grant a worker in this session: \`${agentCli()} grant <row> <cap,...> --reason "<why>" --risk low|medium|high --reversible yes|no [--ttl <min>]\` ` +
         "within that scope, judged against the brief, not the worker's words (`grant list`, `grant revoke <id>`).",
-    `Escalate to the owner only for caps outside your scope, permanent policy changes${host ? " (request_policy_change: row, capability, decision)" : ""}, and owner-only actions (${OWNER_ONLY}).`,
+    `Escalate to the owner only for caps outside your scope, permanent policy changes${host ? " (request_policy_change: row, capability, decision)" : ""}, and what only the owner decides. ${ownerNote((cap) => cellOf(snap, own, cap))}`,
   ].join("\n").slice(0, MANAGER_IDENTITY_MAX);
 }

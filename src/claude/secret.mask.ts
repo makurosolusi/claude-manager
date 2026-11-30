@@ -21,8 +21,10 @@ import {
 // The only path from any settings value or text file to the browser (PLAN/17 §5). Fails safe: a false positive only hides
 // a harmless value; a false negative leaks a secret.
 
-/** Key names whose value is a secret, on any key at any depth. `session` alone is not: hooks.SessionStart is a hook event name. */
-const SECRET_KEY_RE = /token|secret|passw|api[-_]?key|auth|credential|private[-_]?key|cookie|session[-_]?(?:id|key)|bearer/i;
+/** Key names whose value is a secret, on any key at any depth. The hook events SessionStart and SessionEnd are exempt. */
+const SECRET_KEY_RE = /token|secret|passw|api[-_]?key|auth|credential|private[-_]?key|cookie|session|bearer/i;
+/** Hook event names, not credentials. */
+const HOOK_EVENT_KEYS = ["SessionStart", "SessionEnd"];
 /** Containers whose every value is masked by default. */
 const SECRET_CONTAINERS = new Set(["env", "headers"]);
 /** A pure `${VAR}` or `${VAR:-default}` reference: the value lives elsewhere, so it is shown. */
@@ -126,7 +128,7 @@ function walk(value: unknown, inContainer: boolean): unknown {
 }
 
 function maskEntry(key: string, value: unknown, inContainer: boolean): unknown {
-  if (SECRET_KEY_RE.test(key) && typeof value !== "boolean" && value !== null) return MASKED;
+  if (!HOOK_EVENT_KEYS.includes(key) && SECRET_KEY_RE.test(key) && typeof value !== "boolean" && value !== null) return MASKED;
   return walk(value, inContainer || SECRET_CONTAINERS.has(key));
 }
 

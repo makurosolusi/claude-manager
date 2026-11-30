@@ -79,7 +79,7 @@ export type { Conflict as PolicyConflict } from "../policy/policy.conflicts.ts";
 
 export type PolicyPutInput = PolicyInput & { confirm: true };
 
-/** PATCH /api/policy/rows/:row body: cells, and/or `extraPaths` (globs; [] = none, null = back to the row's default). */
+/** PATCH /api/policy/rows/:row body: cells, and/or `extraPaths` (globs; [] = none, null = the default, also none). */
 export type PolicyRowPatch = Partial<Record<Capability, Decision>> & { extraPaths?: string[] | null };
 
 /** POST /api/policy/preview; writes nothing. `etag` is the If-Match for the PUT. */

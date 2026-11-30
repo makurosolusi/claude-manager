@@ -3,8 +3,8 @@ import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { effectivePolicy, extraPathsSnapshot } from "../src/policy/policy.effective.ts";
 import { parseSnapshot } from "../src/policy/policy.eval.ts";
-import { assertExtraPaths, DEFAULT_EXTRA_PATHS, globToRe, migrateExtraPaths } from "../src/policy/policy.extrapaths.ts";
-import { migratePolicy } from "../src/policy/policy.service.ts";
+import { assertExtraPaths, globToRe, migrateExtraPaths } from "../src/policy/policy.extrapaths.ts";
+import { migratePolicy, setExtraPaths } from "../src/policy/policy.service.ts";
 import { decide } from "../src/policy/policy.eval.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { DEMOTED_NOTE, workerIdentity } from "../src/policy/policy.identity.ts";
@@ -17,8 +17,10 @@ const stewardAgent = () => join(ctx.home, ".claude", "agents", "steward.md");
 beforeEach(() => write(stewardAgent()));
 
 /** Balanced snapshot with the compiled extraPaths, as compileSnapshot builds it. */
-function stewardSnap(extraPaths?: PolicyConfig["extraPaths"]): PolicySnapshot {
-  const policy = { ...policyConfig("balanced"), ...(extraPaths ? { extraPaths } : {}) };
+const SET = ["~/.claude/projects/*/memory/**", "**/CLAUDE.local.md", "**/CLAUDE.md", "~/.claude/CLAUDE.md"]; // the owner turned it on
+const OLD = [...SET].reverse(); // the earlier default, as stored
+function stewardSnap(extraPaths: PolicyConfig["extraPaths"] = { steward: SET }): PolicySnapshot {
+  const policy = { ...policyConfig("balanced"), extraPaths };
   const snap = snapshotFor("balanced", {}, { workersAskManager: true });
   return { ...snap, extraPaths: extraPathsSnapshot(effectivePolicy({ ...baseConfig(), policy })) };
 }
@@ -26,7 +28,19 @@ const edit = (snap: PolicySnapshot, role: string, path: string) => call(snap, ro
 const claudeMd = () => join(ctx.home, ".claude", "CLAUDE.md");
 
 describe("steward row and extraPaths", () => {
-  test("steward edits and reads ~/.claude/CLAUDE.md, memory and a dated backup: allow", () => {
+  test("by default the steward has no path outside the project", () => {
+    expect(extraPathsSnapshot(effectivePolicy({ ...baseConfig(), policy: policyConfig("balanced") }))).toBeUndefined();
+    const snap = stewardSnap({});
+    write(claudeMd());
+    for (const p of [claudeMd(), join(ctx.home, ".claude/projects/-p/memory/MEMORY.md"), join(ctx.outside, "repo", "CLAUDE.md")]) {
+      expect([p, edit(snap, "steward", p).rule]).toEqual([p, "to-manager:outside-project"]);
+      expect([p, call(snap, "steward", "Read", { file_path: p }).decision]).toEqual([p, "deny"]);
+    }
+    expect(edit(snap, "steward", join(ctx.project, "CLAUDE.md")).decision).toBe("allow");
+    expect(workerIdentity(snap, { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project })).not.toContain("Also allowed outside the project");
+  });
+
+  test("turned on, the steward edits and reads ~/.claude/CLAUDE.md, memory and a dated backup: allow", () => {
     const snap = stewardSnap();
     write(claudeMd());
     expect(edit(snap, "steward", claudeMd())).toMatchObject({ decision: "allow", rule: "role:steward.edit" });
@@ -38,12 +52,11 @@ describe("steward row and extraPaths", () => {
     expect(edit(snap, "steward", join(ctx.outside, "repo", ".claude", "CLAUDE.md")).decision).toBe("allow");
   });
 
-  test("the defaults leave out agents, commands and skills (they run code)", () => {
+  test("that set leaves out agents, commands and skills (they run code)", () => {
     const snap = stewardSnap();
     for (const p of [".claude/agents/x.md", ".claude/commands/x.md", ".claude/skills/s/SKILL.md"]) {
       expect([p, edit(snap, "steward", join(ctx.home, p)).decision]).toEqual([p, "deny"]);
     }
-    expect(snap.extraPaths?.steward?.map((e) => e.glob)).toEqual(["~/.claude/CLAUDE.md", "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude/projects/*/memory/**"]);
   });
 
   test("a project-scope .claude/agents/steward.md overrides ours: the call runs as unknown, not steward", () => {
@@ -76,13 +89,26 @@ describe("steward row and extraPaths", () => {
     expect(edit(snap, "steward", join(ctx.home, ".claude/agents/mine.md")).decision).toBe("allow"); // the owner's own agent
   });
 
-  test("migration: a stored copy of the old steward default becomes the new one; a custom list is kept", () => {
-    const old = ["~/.claude/CLAUDE.md", "**/CLAUDE.md", "**/CLAUDE.local.md", "~/.claude/projects/*/memory/**", "~/.claude/agents/**", "~/.claude/commands/**", "~/.claude/skills/**"];
+  const OLDER = [...OLD, "~/.claude/agents/**", "~/.claude/commands/**", "~/.claude/skills/**"];
+  test.each([["the last default", OLD], ["the one before", OLDER]])("migration: a stored copy of %s is emptied", (_name, old) => {
     const migrated = migratePolicy({ ...baseConfig(), policy: { ...policyConfig("balanced"), extraPaths: { steward: old, coder: ["~/x"] } } }, new Date());
-    expect(migrated.config.policy!.extraPaths).toEqual({ steward: [...DEFAULT_EXTRA_PATHS.steward!], coder: ["~/x"] });
-    const custom = [...old, "~/notes/**"];
-    expect(migrateExtraPaths({ steward: custom })).toEqual({ steward: custom });
-    expect(stewardSnap({ steward: old }).extraPaths?.steward).toHaveLength(4); // compile follows it before any migration
+    expect(migrated.config.policy!.extraPaths).toEqual({ steward: [], coder: ["~/x"] });
+    expect(stewardSnap({ steward: old }).extraPaths).toBeUndefined(); // compile follows it before any migration
+    expect(migrateExtraPaths({ coder: old })).toEqual({ coder: old }); // only the steward had a default
+  });
+
+  test("migration keeps a custom list, an explicit none and no list", () => {
+    const maps: PolicyConfig["extraPaths"][] = [{ steward: [...OLDER, "~/notes/**"] }, { steward: OLD.slice(1) }, { steward: [] }, {}, undefined];
+    for (const map of maps) expect(migrateExtraPaths(map)).toEqual(map);
+  });
+
+  test("the old default typed by the owner now is a choice: stored so that migration keeps it", () => {
+    for (const list of [OLD, OLDER]) {
+      const chosen = setExtraPaths({ ...baseConfig(), policy: policyConfig("balanced") }, "steward", list);
+      const kept = migratePolicy(chosen, new Date()).config.policy!.extraPaths!.steward!;
+      expect([...kept].sort()).toEqual([...list].sort());
+      expect(setExtraPaths(chosen, "steward", null).policy!.extraPaths).toBeUndefined();
+    }
   });
 
   test("assertExtraPaths refuses catch-all globs", () => {
@@ -142,20 +168,20 @@ describe("steward row and extraPaths", () => {
     expect(new RegExp(globToRe("~/.claude/projects/*/memory/**")).test("~/.claude/projects/p/q/memory/a")).toBe(false);
     for (const bad of ["relative/x", "~/../x", "/a/{b,c}", "/a/[x]", ""]) expect(() => assertExtraPaths([bad])).toThrow();
     const snap = stewardSnap();
-    expect(parseSnapshot(JSON.stringify(snap)).extraPaths?.steward?.[0]).toEqual({ glob: "~/.claude/CLAUDE.md", re: "^~/\\.claude/CLAUDE\\.md$" });
+    expect(parseSnapshot(JSON.stringify(snap)).extraPaths?.steward?.at(-1)).toEqual({ glob: "~/.claude/CLAUDE.md", re: "^~/\\.claude/CLAUDE\\.md$" });
     expect(() => parseSnapshot(JSON.stringify({ ...snap, extraPaths: { steward: [{ glob: "x", re: "(" }] } }))).toThrow(/extraPaths|Invalid/);
   });
 
   test("the steward's identity lists its extra paths", () => {
-    const text = workerIdentity(stewardSnap(), { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home });
-    expect(text).toContain("Also allowed outside the project (read/edit): ~/.claude/CLAUDE.md");
+    const text = workerIdentity(stewardSnap(), { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project });
+    expect(text).toContain(`Also allowed outside the project (read/edit): ${SET.join(", ")}`);
     expect(text).not.toContain(DEMOTED_NOTE);
   });
 
   test("demoted steward: identity shows the unknown row, the note, and no extra paths", () => {
     for (const setup of [() => rmSync(stewardAgent()), () => write(join(ctx.project, ".claude", "agents", "steward.md"))]) {
       setup();
-      const text = workerIdentity(stewardSnap(), { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home });
+      const text = workerIdentity(stewardSnap(), { agent_type: "steward", cwd: ctx.project }, { HOME: ctx.home, CLAUDE_PROJECT_DIR: ctx.project });
       expect(text).toContain("(policy row: unknown)");
       expect(text).toContain(DEMOTED_NOTE);
       expect(text).not.toContain("Also allowed outside the project");
@@ -166,7 +192,7 @@ describe("steward row and extraPaths", () => {
 
   test("CLAUDE_CONFIG_DIR: agent installed there allows the steward; none there runs as unknown", () => {
     const cfg = join(ctx.outside, "cfg");
-    const env = { HOME: ctx.home, CLAUDE_CONFIG_DIR: cfg };
+    const env = { HOME: ctx.home, CLAUDE_CONFIG_DIR: cfg, CLAUDE_PROJECT_DIR: ctx.project };
     const run = (path: string) => decide({ agent_id: "a1", agent_type: "steward", tool_name: "Edit", tool_input: { file_path: path }, cwd: ctx.project }, stewardSnap(), nodePolicyFs, env);
     write(join(cfg, "CLAUDE.md"));
     write(join(cfg, "projects/-p/memory/MEMORY.md"));

@@ -7,7 +7,7 @@ const ANT = "sk-ant-api03-AbCdEfGhIjKlMnOp";
 const GHP = "ghp_1234567890abcdefABCDEF";
 
 describe("key-name masking", () => {
-  for (const key of ["API_TOKEN", "clientSecret", "dbPassword", "apiKey", "api-key", "api_key", "Authorization", "awsCredentials", "private_key", "cookieJar", "sessionId", "bearerValue"]) {
+  for (const key of ["API_TOKEN", "clientSecret", "dbPassword", "apiKey", "api-key", "api_key", "Authorization", "awsCredentials", "private_key", "cookieJar", "sessionId", "session", "sessionValue", "sessionStart", "bearerValue"]) {
     test(key, () => expect(maskValue(key, "plain-looking-value")).toBe(MASKED));
   }
   test("booleans and null under a secret name are kept", () => {
@@ -15,6 +15,7 @@ describe("key-name masking", () => {
     expect(maskValue("tokenRefresh", null)).toBe(null);
   });
   test("an object under a secret name is masked whole", () => expect(maskValue("auth", { user: "a", pass: "b" })).toBe(MASKED));
+  test("only the two hook event names are exempt", () => expect(maskDeep({ hooks: { SessionStart: ["a"], SessionEnd: ["b"] } })).toEqual({ hooks: { SessionStart: ["a"], SessionEnd: ["b"] } }));
   test("an ordinary key is kept", () => expect(maskValue("model", "opus")).toBe("opus"));
 });
 

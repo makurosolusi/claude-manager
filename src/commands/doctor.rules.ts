@@ -4,7 +4,7 @@ import { ownerConflicts } from "../policy/policy.conflicts.owner.ts";
 import type { DoctorCheck } from "./doctor.types.ts";
 
 const CELL: Record<Conflict["cell"], string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
-const FIX = "Fix: edit the line (the steward can do it) or change the matrix cell";
+const FIX = "Fix: edit the line or change the matrix cell";
 
 /** "Rules vs matrix": one warn per CLAUDE.md line that contradicts the manager's row; a browser rule is informational. */
 export function checkRules(config: Config, conflicts: Conflict[] = ownerConflicts(config)): DoctorCheck[] {

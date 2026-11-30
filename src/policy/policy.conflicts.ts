@@ -5,56 +5,22 @@ import { displayPath } from "../claude/path.display.ts";
 import { MANAGER_AGENT } from "../managers/manager.kind.ts";
 import { absDir } from "./policy.eval.paths.ts";
 import { nodePolicyFs, selectRow } from "./policy.eval.ts";
-import { capsIn } from "./policy.handback.ts";
+import { clip, type Hit, scanText } from "./policy.conflicts.scan.ts";
 import { MAIN_ROW } from "./policy.presets.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicySnapshot } from "./policy.types.ts";
 
-// CLAUDE.md vs matrix (v2.2.0): rule lines in the owner's CLAUDE.md files that contradict the manager's matrix row.
-// Plain regexes per line; light enough for the SessionStart hook.
+// CLAUDE.md vs matrix (v2.3.0): rule lines in the owner's CLAUDE.md files that contradict the manager's matrix row.
+// The line scanner is policy.conflicts.scan.ts.
 
 /** A rule line that disagrees with the matrix. `info`: worth knowing, nothing to fix (browser rules have no cell). */
 export interface Conflict { file: string; line: number; quote: string; cap: Capability; cell: Decision; info?: true }
 
-type Kind = "restricts" | "grants" | "browser";
-interface Hit { line: number; quote: string; kind: Kind; caps: Capability[] }
-
-const RESTRICT_RE = new RegExp([
-  "don'?t", "do not", "never", "jangan", "dilarang", "larangan", "forbidden", "not allowed", "unless", "only when", "only if", "only on",
-  "kecuali", "hanya (bila|atas|jika|kalau)", "butuh perintah", "needs? (an? )?(explicit )?(order|command|approval|permission)",
-  "wait for (approval|confirmation|the owner)", "tunggu konfirmasi",
-].map((p) => `\\b${p}\\b`).join("|"), "i");
-const GRANT_RE = /\b(bebas|boleh langsung|free to|you may|allowed to|without asking|no need to ask|tanpa (perlu )?izin)\b/i;
-const BROWSER_RE = /\b(browser|playwright)\b/i;
-/** A restriction is checked only for the caps the owner's rules usually hold back. */
-const RESTRICTED_CAPS: Capability[] = ["push", "git"];
-const QUOTE_MAX = 80;
 const CONTEXT_QUOTE_MAX = 60;
 /** SessionStart block cap: a reminder, not a second CLAUDE.md. */
 export const CONFLICT_CONTEXT_MAX_CHARS = 600;
+/** Closes the block: the matrix settles permission only, so a manager never reads it as leave to drop other rules. */
+const CONTEXT_TAIL = " The matrix only settles whether an action is permitted; every other CLAUDE.md rule (quality, privacy, security, review, release timing) still applies. Allow is not an instruction to act.";
 const CELL_LABEL: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
-
-const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
-const clean = (line: string) => line.replace(/[*_`>#]+/g, "").replace(/^\s*([-+]|\d+\.)\s+/, "").replace(/\s+/g, " ").trim();
-
-/** Rule hits of one file's text; fenced code blocks are skipped. */
-export function scanText(text: string): Hit[] {
-  const hits: Hit[] = [];
-  let fenced = false;
-  text.split("\n").forEach((raw, i) => {
-    if (/^\s*(```|~~~)/.test(raw)) fenced = !fenced;
-    if (fenced || !raw.trim() || /^\s*#/.test(raw)) return;
-    const quote = clip(clean(raw), QUOTE_MAX);
-    const restricts = RESTRICT_RE.test(raw);
-    if (restricts && BROWSER_RE.test(raw)) hits.push({ line: i + 1, quote, kind: "browser", caps: ["web"] });
-    const caps = capsIn(raw);
-    if (!caps.length) return;
-    if (restricts) {
-      const held = caps.filter((c) => RESTRICTED_CAPS.includes(c));
-      if (held.length) hits.push({ line: i + 1, quote, kind: "restricts", caps: held });
-    } else if (GRANT_RE.test(raw)) hits.push({ line: i + 1, quote, kind: "grants", caps });
-  });
-  return hits;
-}
 
 // ponytail: per-process cache by mtime+size; a SessionStart hook is a fresh process, so it re-reads (3 small files, < 1 ms).
 const cache = new Map<string, { stamp: string; hits: Hit[] }>();
@@ -111,12 +77,11 @@ export function sessionConflictContext(snap: PolicySnapshot | null, input: HookI
 
 /** SessionStart reminder, at most CONFLICT_CONTEXT_MAX_CHARS; "" when nothing to fix. */
 export function conflictContext(conflicts: Conflict[]): string {
-  const tail = " The matrix is the owner's newest decision — follow it.";
   let text = "";
   for (const c of conflicts.filter((x) => !x.info)) {
     const line = `Your CLAUDE.md says '${clip(c.quote, CONTEXT_QUOTE_MAX)}' (${c.file}:${c.line}); the matrix gives you ${c.cap}: ${CELL_LABEL[c.cell]}.`;
-    if (text.length + line.length + 1 + tail.length > CONFLICT_CONTEXT_MAX_CHARS) break;
+    if (text.length + line.length + 1 + CONTEXT_TAIL.length > CONFLICT_CONTEXT_MAX_CHARS) break;
     text += (text ? " " : "") + line;
   }
-  return text ? text + tail : "";
+  return text ? text + CONTEXT_TAIL : "";
 }

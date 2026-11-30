@@ -14,10 +14,10 @@ const MESSAGE_EQ = "--message=";
 /** `git` global options that take the next word as their value. */
 const GIT_OPTS_WITH_VALUE = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"];
 
-export type Token = { raw: string; kind: "blank" | "sep" | "word" | "rest"; value: string; single: boolean };
+type Token = { raw: string; kind: "blank" | "sep" | "word" | "rest"; value: string; single: boolean };
 
 /** Splits into blanks, separators and words; the first unreadable character ends it with one `rest` token. */
-export function tokenize(cmd: string): Token[] {
+function tokenize(cmd: string): Token[] {
   const out: Token[] = [];
   let i = 0;
   while (i < cmd.length) {
@@ -75,9 +75,12 @@ function readWord(s: string): Token | null {
   return { raw, kind: "word", value, single: parts === 1 };
 }
 
+/** More words than this before `commit` are not a commit call a person writes; its message then stays in the scan. */
+const MAX_COMMIT_WORDS = 64;
+
 /** True when the segment's words so far are `git [global opts] commit`. */
 function isGitCommit(words: string[]): boolean {
-  if (words[0] !== "git") return false;
+  if (words[0] !== "git" || words.length > MAX_COMMIT_WORDS) return false;
   for (let i = 1; i < words.length; i++) {
     const w = words[i]!;
     if (w === "commit") return i === words.length - 1;

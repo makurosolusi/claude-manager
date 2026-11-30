@@ -10,7 +10,7 @@ const { ctx, write, bash } = useProject();
 beforeEach(() => write(join(ctx.home, ".claude", "agents", "steward.md")));
 const snap = (): PolicySnapshot => {
   const s = snapshotFor("balanced", {}, { workersAskManager: true });
-  return { ...s, projectDir: ctx.project, extraPaths: extraPathsSnapshot(effectivePolicy({ ...baseConfig(), policy: policyConfig("balanced") })) };
+  return { ...s, projectDir: ctx.project, extraPaths: extraPathsSnapshot(effectivePolicy({ ...baseConfig(), policy: { ...policyConfig("balanced"), extraPaths: { steward: ["~/.claude/CLAUDE.md"] } } })) };
 };
 
 describe("steward backups without shell", () => {

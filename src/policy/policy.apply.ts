@@ -9,7 +9,7 @@ import { type Config, configPath, loadConfig } from "../config/config.store.ts";
 import { backupPath, loadManifest, type Manifest, type PolicyRecord, saveManifest } from "../install/install.manifest.ts";
 import { parseSettings, readText, resolveTarget } from "../install/install.target.ts";
 import { getKey, type Settings } from "../install/settings.merge.ts";
-import type { HookGroup } from "../install/settings.hooks.ts";
+import { type HookGroup, sameCommand } from "../install/settings.hooks.ts";
 import {
   applyPolicySettings, type ListChange, planPolicy, type PolicyDesired, policySettingsPath, type PolicySettingsRecord,
   revertPolicySettings,
@@ -105,7 +105,7 @@ function adoptEditedHook(settings: Settings, prior: PolicySettingsRecord | undef
   const hooksOf = (g: unknown) => (Array.isArray((g as HookGroup)?.hooks) ? (g as HookGroup).hooks : []);
   // Only `… hook pre-tool-use` groups qualify, so a sleep group (`hook sleep`) is never adopted as the main group.
   const candidates = groups.filter((g) => hooksOf(g).some(isPolicyHandler));
-  const edited = candidates.find((g) => hooksOf(g).some((h) => h?.command === ours?.command && Bun.deepEquals(h?.args, ours?.args)))
+  const edited = candidates.find((g) => hooksOf(g).some((h) => sameCommand(h, ours)))
     ?? candidates[0];
   return edited ? { ...prior, hook: { group: edited } } : prior;
 }

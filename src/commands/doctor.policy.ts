@@ -4,6 +4,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { claudeDir } from "../app.paths.ts";
 import type { Config } from "../config/config.store.ts";
 import type { PolicyRecord } from "../install/install.manifest.ts";
+import { isPlainHook, unwrapHook } from "../install/hook.command.form.ts";
 import { liveHookCheck, liveInfo, liveVersionCheck } from "../install/live.binary.ts";
 import { readText } from "../install/install.target.ts";
 import { getKey } from "../install/settings.merge.ts";
@@ -33,7 +34,8 @@ function checkHook(rec: PolicyRecord, settings: Settings): DoctorCheck {
   const fix = APPLY_FIX;
   if (!found) return { ok: false, label: `policy hook missing from ${rec.settingsPath}: agents will prompt for every tool. ${fix}` };
   if (rec.hook && !exact) return { ok: false, label: `policy hook in ${rec.settingsPath} was edited (command, args or matcher changed). ${fix}` };
-  const hook = hooksOf(found).find(isOurHook)!;
+  const written = hooksOf(found).find(isOurHook)!;
+  const hook = unwrapHook(written);
   const bin = hook.command ?? "";
   const src = hook.args?.find((a) => /\.[cm]?[jt]s$/.test(a));
   const missing = [bin, ...(src ? [src] : [])].find((p) => !existsSync(p));
@@ -50,7 +52,9 @@ function checkHook(rec: PolicyRecord, settings: Settings): DoctorCheck {
   if (matcher !== HOOK_MATCHER) {
     return { ok: false, label: `policy hook matcher in ${rec.settingsPath} is out of date (some tools, e.g. Read, skip the policy). ${fix}` };
   }
-  return liveHookCheck(bin);
+  const live = liveHookCheck(bin);
+  if (live.ok !== true || !isPlainHook(written)) return live;
+  return { ok: "warn", label: `policy hook runs without its environment guard, so a project's BUN_BE_BUN or BUN_OPTIONS can switch it off. ${fixRun("claude-manager install")}` };
 }
 
 async function checkSnapshot(rec: PolicyRecord, config: Config): Promise<{ check: DoctorCheck; matrix?: PolicyMatrix }> {

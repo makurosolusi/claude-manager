@@ -40,7 +40,7 @@ export abstract class TerminalLedger extends RegistryCore {
     }, now);
     const snapshot = this.d.loadSnapshot();
     // Same worker rule as chat mode (manager.permission.ts): every worker prompt is denied at once, no approval event.
-    const worker = req.agentId ? workerDecision({ toolName: req.toolName, input: req.input, cwd: rec.cwd, agentType: req.agentType }, snapshot) : null;
+    const worker = req.agentId ? workerDecision(snapshot) : null;
     const away = worker ?? awayDecision(a, snapshot, rec.cwd, now);
     if (away) this.d.approvals.resolve(a.id, away, now);
     else this.d.onEvent({ type: "approval", managerId, approval: a });

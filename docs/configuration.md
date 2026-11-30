@@ -4,7 +4,7 @@
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `CLAUDE_MANAGER_HOME` | `~/.claude-manager` | State directory: `data.db`, `config.json`, `pricing.json`, backups |
+| `CLAUDE_MANAGER_HOME` | `~/.claude-manager` | State directory: `data.db`, `config.json`, `pricing.json`, backups. Installed hooks ignore it, because a repository's `.claude/settings.json` can set it: they use the directory their own binary is in (`<dir>/bin/claude-manager`), or `~/.claude-manager` for a binary that `install` didn't put there. Run `claude-manager install` with it set to use another directory. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code config directory. Transcripts are read from its `projects` folder, and user-scope installs go here. |
 | `CLAUDE_MANAGER_DEBUG` | unset | Print stack traces for unexpected errors |
 | `CLAUDE_MANAGER_DEV_POLICY` | unset | Set to `1` to enable the policy apply controls when the dashboard runs from source. |

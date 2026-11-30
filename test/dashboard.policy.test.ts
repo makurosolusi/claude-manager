@@ -270,7 +270,7 @@ describe("PATCH /api/policy/rows/:row", () => {
   test("200 extraPaths: stored, shown on the row and compiled; null goes back to the default; a bad glob is 400", async () => {
     await put();
     const steward = (p: PolicyResponse) => p.rows.find((x) => x.row === "steward")!;
-    expect(steward((await get()).body).extraPaths).toMatchObject({ source: "preset", globs: expect.arrayContaining(["~/.claude/CLAUDE.md"]) });
+    expect(steward((await get()).body).extraPaths).toBeUndefined();
     const res = await send("PATCH", "/api/policy/rows/steward", { extraPaths: ["~/.claude/CLAUDE.md"], shell: "deny" });
     expect(res.status).toBe(200);
     const r = (await res.json()) as PolicyWriteResult;

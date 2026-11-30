@@ -186,5 +186,5 @@ describe("output and snapshot parsing (§3, §2.6)", () => {
 
 const failFs: PolicyFs = {
   realpath: () => { throw new Error("unexpected fs"); }, lexists: () => { throw new Error("unexpected fs"); },
-  readText: () => null, listDir: () => { throw new Error("unexpected fs"); },
+  readText: () => null, listDir: () => { throw new Error("unexpected fs"); }, info: () => null,
 };

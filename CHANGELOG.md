@@ -4,45 +4,55 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.3.0] - 2026-11-30
 
 ### Added
 
-- A new built-in role, `steward` (Claude config steward). Your managers send it your orders to change your Claude config: CLAUDE.md files, memory, agents, commands and skills. It backs up each file before it edits it, changes only what you ordered and reports a diff.
-- Per-row `extraPaths` in the permission policy: paths outside the project that a row may read and edit. The steward row has your Claude config paths by default. Secrets, Claude Code settings and `~/.claude-manager` are always excluded. Change them with `claude-manager policy set-paths <row> <globs|none|default>` or the API. The Policy page shows them under the row.
-- Hand-back guard: a manager that ends its turn asking you for something its matrix row already allows is told once to do it and report back. Turn it off with `policy set-flag handback-guard off` or the `handbackGuard` API field.
-- "Rules vs matrix": CLAUDE.md lines that contradict the manager's matrix now show at manager session start, in `doctor`, at `GET /api/policy/conflicts`, and as a notice on the Policy page.
-- `claude-manager dashboard --privacy` (config `dashboardPrivacy`), plus a top-bar switch, hides machine details for screenshots and screen sharing. The server withholds leftover processes, env warnings, outside agents, and absolute paths in session titles.
+- A new built-in role, `steward` (Claude config steward). Your managers send it your orders to change your Claude config, such as CLAUDE.md files and memory. It works only inside the project until you turn on paths outside it. It backs up each file before it edits it, changes only what you ordered and reports a diff.
+- Per-row `extraPaths` in the permission policy: paths outside the project that a row may read and edit. No row has any by default; docs/policy.md has the command that gives the steward your CLAUDE.md files and memory, and its risk. Secrets, Claude Code settings and `~/.claude-manager` are always excluded. Change them with `claude-manager policy set-paths <row> <globs|none|default>` or the API. The Policy page shows them under the row.
+- Hand-back guard: a manager that ends its turn asking you for something its matrix row already allows is told once to do it and report back. Turn it off with `policy set-flag handback-guard off` or the `handbackGuard` API field. It leaves choices, conditions, releases, production changes and deletes to you.
+- "Rules vs matrix": CLAUDE.md lines that withhold a permission the manager's matrix grants now show at manager session start, in `doctor`, at `GET /api/policy/conflicts`, and as a notice on the Policy page.
+- `claude-manager dashboard --privacy` (config `dashboardPrivacy`), plus a top-bar switch, hides machine details for screenshots and screen sharing. The server withholds leftover processes, env warnings, outside agents, and absolute paths in session titles. It also hides decision-log project paths, quotes from your CLAUDE.md and manager working folders; paths outside your home folder show as `[path]`.
 - Headless QA browsers left running with a temp or `dist/qa/` profile show as "QA browser left over" with a Stop action. `doctor` warns about them.
 - `claude-manager grant <row> <caps> --reason … --risk … --reversible …`, with `grant list` and `grant revoke <id>`, lets an interactive manager session grant its workers inside the delegation scope. Workers can't run it.
-- The steward can make dated backups (`cp f f.bak-YYYY-MM-DD`) and run `diff -u` on paths it is allowed to touch, without shell access.
+- A backup copy (`cp [-p] f f.bak-YYYY-MM-DD`) counts as edit and `diff [-u] a b` as read, for every row, when each path is in that row's scope. They no longer need the shell permission there.
 - `update --yes`, plus `scripts/qa.chrome.ts`, a browser-QA helper that reaps stale headless Chrome instances.
 
 ### Changed
 
-- Shell commands are classified by what they run. Heredoc bodies written with `cat`/`tee`/`git commit`/`gh`, `echo`/`printf` text and `grep`/`rg` patterns no longer count as settings changes or secrets (…unless the text is then run as a script). `eval "…"` is now judged by what it runs.
+- **Upgrade: run `claude-manager update` (or `install`) once.** The hooks in your Claude settings change to a new command form, checks are stricter, and shell commands over 32,768 characters are refused. `claude-manager doctor` then shows whether the hook runs.
+- **Upgrade: stricter shell checks.** These can hold back commands that ran in 2.2.0. `eval "…"` is judged by what it runs. A script fed to `ksh`, `fish`, `python`, `deno`, `ruby`, `perl`, `php`, `osascript` or `pwsh` counts as one that may run the CLI when the command names it. An option that may take a value is read both ways (`env --chdir bash git push`). A command longer than 32,768 characters is denied ("command too large to check; put it in a script file"), and one too complex to check counts as push, delete and settings.
+- **Upgrade: errors deny.** When the policy hook fails while checking a call, the call is denied and audited. In 2.2.0 it fell back to Claude Code's own prompts, as a missing or unreadable policy file still does.
+- **Upgrade: a new Stop hook** (`hook handback`) is added to your Claude settings by `install` or `update`, for the hand-back guard.
+- **Upgrade: a new agent file**, `~/.claude/agents/steward.md`, is written by `claude-manager install`, and the matrix gains a `steward` row.
 - The policy audit now records `block` decisions (hand-back and sleep continuations).
 - Redesigned the Claude page: a Scope switcher, search that follows you across tabs, grouped Settings with an Edit dialog (Preview, Diff and Undo), hook details, and 44 px tap targets on phones.
 - Skills linked in from outside `~/.claude` are view-only and say so when you try to save.
 
 ### Fixed
 
-- A worker's permission prompt that the matrix already allows is now approved instead of denied (e.g. the steward editing ~/.claude/CLAUDE.md).
 - "outside-project" no longer shows as a skill's description.
 - "Update available" no longer shows when the installed plugin is newer, and version numbers such as 10.10.10 are shown in full.
-- `hooks.SessionStart` is no longer hidden as a secret.
-- The Settings Edit dialog no longer reopens with a stale value.
+- `hooks.SessionStart` and `hooks.SessionEnd` are no longer hidden as secrets.
 - `claude-manager update` run from a newer local build now says the build is newer than the installed binary and points to `install` (or runs it with `--yes`), instead of "up to date". It also reports when the installed binary is newer than the latest release.
 - A HOME override (such as a demo home) now renders project paths as `~`.
-- The hand-back guard applies only to manager sessions, and only to real hand-backs. Questions that offer a choice are left alone.
-- Policy reads heredoc headers properly, so a quoted, escaped or commented `<<` no longer hides the lines after it. It also catches a script written to a file and run in the same command.
-- Setting the session id inline, and more ways of running the CLI from source, now count as settings changes.
 - `overlays.json` is locked for every read-modify-write, so a grant from the CLI and one from the host can't overwrite each other.
-- Privacy mode also hides decision-log project paths, quotes from your CLAUDE.md, and manager working folders. Paths outside your home folder show as `[path]`.
+- A worker ended with TaskStop shows as done at the end of the manager's turn.
+- The start-of-session text and the Rules tab list push and delete as owner-only only when the manager's row doesn't allow them.
+- More ways of running the CLI from source need the settings permission: the common JavaScript runners, a directory change, a `package.json` script, a glob, a variable or stdin. Scripts that start the CLI themselves are not seen.
+- Writing a session-identity variable beside a CLI call needs the settings permission.
+- `doctor` runs the installed policy hook once and fails when it gives no decision, so a policy that is silently off shows.
+- Hooks also run from a home path with a `=` in it.
+- An overlays or orders file that can't be read no longer fails the check: it lifts nothing, and the hook notes it in stderr and the audit. A file name too long to exist no longer fails it either.
+- The host folder is created with mode 700 on a fresh install, and an existing 755 one is repaired the next time an overlay is written.
 
 ### Security
 
-- A row's `extraPaths` now apply only while its agent is the one you installed (`~/.claude/agents/<row>.md`). If a project ships its own `.claude/agents/<row>.md`, as a cloned repo could, the call runs on the `unknown` row. The steward's default paths no longer include agents, commands or skills, because those run code; add them yourself if you want them. A stored copy of the old default is migrated. Repeated `.bak-` suffixes, `.claude.json*` / `.credentials.json*` backups, `~/.claude/backups`, `.git` directories, other projects' `.claude` dirs, the agent files claude-manager installs and common credential files (`.npmrc`, `.netrc`, `.pypirc`, `~/.config/gh`, `~/.kube`, `~/.docker/config.json`, `~/.aws`, `~/.ssh`, `~/.gnupg`) can no longer be reached through `extraPaths`. Globs that match everything (`~/**`, `/**`, `**`) are refused.
+- A cloned repository's `.claude/settings.json` could set `CLAUDE_MANAGER_HOME` and make the installed hooks read a policy from the repository. The hooks now use the directory their own binary is in, the home folder recorded at install, and only a host session the host owns. If you set `CLAUDE_MANAGER_HOME`, run `claude-manager install` or `update` with it set. `extraPaths` are off under a `CLAUDE_CONFIG_DIR` that no `install` or `update` ran with.
+- `BUN_BE_BUN` and `BUN_OPTIONS` in a repository's `.claude/settings.json` could replace the hook or run code before it. On macOS and Linux every installed hook now runs through `/usr/bin/env`, which removes both; `install` and `update` rewrite the old commands, and `doctor` warns until then. See "Threat model" in docs/policy.md for what this doesn't cover.
+- `extraPaths` never apply to the main session, so a project's `"agent": "steward"` setting gains nothing. A `.git` file turns them off unless it is a worktree git made, so submodules now do.
+- A padded command can no longer make the policy hook fail or overrun its timeout, which let the call run unchecked. Every check has a work limit, and running out counts against the command.
+- A row's `extraPaths` apply only while its agent is the one you installed (`~/.claude/agents/<row>.md`). Anything at all in `.claude/agents` of the project, the working directory, a folder above them, a worktree's main checkout or the managed folder turns them off, and the call runs on the `unknown` row. A steward you gave paths therefore doesn't work in projects that have their own agents, including a project-scope claude-manager install. If you ran an earlier 2.3.0 build, its stored steward default is emptied; your own list and an explicit `none` are kept. Repeated `.bak-` suffixes, `.claude.json*` / `.credentials.json*` backups, `~/.claude/backups`, `.git` directories, other projects' `.claude` dirs, the agent files claude-manager installs and common credential files (`.npmrc`, `.netrc`, `.pypirc`, `~/.config/gh`, `~/.kube`, `~/.docker/config.json`, `~/.aws`, `~/.ssh`, `~/.gnupg`) can no longer be reached through `extraPaths`. Globs that match everything (`~/**`, `/**`, `**`) are refused.
 
 ## [2.2.0] - 2026-11-30
 

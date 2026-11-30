@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { appendFileSync, readFileSync } from "node:fs";
 import { decisionsCommand } from "../src/commands/decisions.command.ts";
 import { appendDecision, countDecisions, decisionProjects, decisionsPath, readDecisions } from "../src/policy/decisions.log.ts";
@@ -51,7 +51,10 @@ describe("decision log", () => {
 
 describe("decisions command", () => {
   const out: string[] = [];
-  spyOn(console, "log").mockImplementation((...a: unknown[]) => void out.push(a.join(" ")));
+  // Restored afterwards: a spy left in place hands its recorded calls to the next file that spies on console.log.
+  let log: ReturnType<typeof spyOn>;
+  beforeAll(() => { log = spyOn(console, "log").mockImplementation((...a: unknown[]) => void out.push(a.join(" "))); });
+  afterAll(() => log.mockRestore());
   const savedSession = process.env.CLAUDE_CODE_SESSION_ID;
   beforeEach(() => { delete process.env.CLAUDE_CODE_SESSION_ID; });
   afterEach(() => {

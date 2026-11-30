@@ -88,8 +88,6 @@ export interface RelayRequest {
   toolName: string;
   input: Record<string, unknown>;
   agentId?: string;
-  /** The worker's role (`agent_type`), which picks its policy row. */
-  agentType?: string;
 }
 
 /** Registry-internal state of one running terminal (PTY) child. */

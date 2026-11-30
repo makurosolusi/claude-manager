@@ -6,6 +6,7 @@ import { checkSleep } from "../src/commands/doctor.sleep.ts";
 import { type Config, loadConfig } from "../src/config/config.store.ts";
 import { clockOf } from "../src/policy/policy.sleep.ts";
 import type { PolicyRecord } from "../src/install/install.manifest.ts";
+import { wrapHook } from "../src/install/hook.command.form.ts";
 import { liveBinPath } from "../src/install/live.binary.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
 import { DEV_POLICY_ENV, HOOK_MATCHER } from "../src/policy/policy.hook.ts";
@@ -21,7 +22,7 @@ const write = (path: string, data: unknown) => {
 };
 
 function hookGroup(command: string) {
-  return { matcher: HOOK_MATCHER, hooks: [{ type: "command", command, args: ["hook", "pre-tool-use"], timeout: 5 }] };
+  return { matcher: HOOK_MATCHER, hooks: [{ type: "command", ...wrapHook(command, ["hook", "pre-tool-use"]), timeout: 5 }] };
 }
 
 /** A v2 snapshot as compileSnapshot stamps it; `more` overrides fields. */
@@ -122,6 +123,14 @@ test("a hook on the live binary is ok; one on any other binary (a dist build) wa
   s.rec.hook = { group };
   write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
   expect((await run(s))[0]).toEqual({ ok: "warn", label: expect.stringContaining('Fix: run "claude-manager install"') });
+});
+
+test("a hook still in the 2.2.0 form warns with the install fix", async () => {
+  const s = await setup();
+  const group = { ...hookGroup(s.bin), hooks: [{ type: "command", command: s.bin, args: ["hook", "pre-tool-use"], timeout: 5 }] };
+  s.rec.hook = { group };
+  write(settingsOf(), { permissions: { ask: ["Bash(git push *)"] }, hooks: { PreToolUse: [group] } });
+  expect((await run(s))[0]).toEqual({ ok: "warn", label: expect.stringContaining("without its environment guard") });
 });
 
 test("a live binary of another version adds an info line", async () => {

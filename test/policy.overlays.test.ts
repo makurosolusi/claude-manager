@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
-import type { Config } from "../src/config/config.store.ts";
+import { type Config, loadConfig } from "../src/config/config.store.ts";
+import { install } from "../src/install/install.service.ts";
+import { resolveTarget } from "../src/install/install.target.ts";
+import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { assertDelegation, DEFAULT_DELEGATE_CAPS, delegationOf } from "../src/policy/policy.delegation.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import {
@@ -46,6 +49,21 @@ describe("activeOverlays", () => {
     expect(readOverlays(nodePolicyFs).map((o) => o.id)).toEqual(["o1", "s2"]);
     await updateOverlays(nodePolicyFs, () => [], NOW);
     expect(() => readFileSync(overlaysPath())).toThrow();
+  });
+
+  test("updateOverlays makes the host dir 0700, also when nothing changes, and repairs a 0755 one", async () => {
+    const mode = () => statSync(dirname(overlaysPath())).mode & 0o777;
+    await updateOverlays(nodePolicyFs, (l) => l, NOW);
+    expect(mode()).toBe(0o700);
+    chmodSync(dirname(overlaysPath()), 0o755);
+    await updateOverlays(nodePolicyFs, (l) => l, NOW);
+    expect(mode()).toBe(0o700);
+  });
+
+  test("a fresh install and policy apply leave the host dir 0700", async () => {
+    await install(resolveTarget("user"), await loadConfig());
+    await applyPolicy((c) => applyPreset(c, "balanced", "user"));
+    expect(statSync(dirname(overlaysPath())).mode & 0o777).toBe(0o700);
   });
 
   test("r151: updateOverlays waits for another writer's lock, then reads its result", async () => {

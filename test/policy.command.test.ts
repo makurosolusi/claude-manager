@@ -194,7 +194,11 @@ describe("policy command", () => {
   test("set-paths stores a row's extraPaths and compiles them; default drops the override; bad globs are refused", async () => {
     await installUser();
     await run("apply", "balanced", "--yes");
-    expect(snapshot().extraPaths.steward.map((e: { glob: string }) => e.glob)).toContain("~/.claude/CLAUDE.md");
+    expect(snapshot().extraPaths).toBeUndefined(); // no row has any by default
+    const documented = "~/.claude/CLAUDE.md,**/CLAUDE.md,**/CLAUDE.local.md,~/.claude/projects/*/memory/**"; // docs/policy.md
+    await run("set-paths", "steward", documented);
+    await run("set", "coder", "web", "deny"); // another write runs the migration
+    expect(snapshot().extraPaths.steward.map((e: { glob: string }) => e.glob).sort()).toEqual(documented.split(",").sort());
     expect((await run("set-paths", "steward", "~/.claude/CLAUDE.md,~/.claude/agents/**")).code).toBe(0);
     expect((await loadConfig()).policy!.extraPaths).toEqual({ steward: ["~/.claude/CLAUDE.md", "~/.claude/agents/**"] });
     expect(snapshot().extraPaths.steward).toEqual([
@@ -203,7 +207,7 @@ describe("policy command", () => {
     await run("set-paths", "coder", "none");
     await run("set-paths", "steward", "default");
     expect((await loadConfig()).policy!.extraPaths).toEqual({ coder: [] });
-    expect(snapshot().extraPaths.steward).toHaveLength(4);
+    expect(snapshot().extraPaths).toBeUndefined();
     expect(await fail("set-paths", "steward", "relative/x")).toContain("must start with");
     expect(await fail("set-paths", "steward", "~/**")).toContain("reaches everything");
     expect(await fail("set-paths", "ghost", "~/x")).toContain('unknown policy row "ghost"');

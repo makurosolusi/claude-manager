@@ -3,7 +3,7 @@ import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import { assertDelegation, delegationOf } from "./policy.delegation.ts";
 import { effectivePolicy } from "./policy.effective.ts";
-import { assertExtraPaths, assertExtraPathsMap, migrateExtraPaths } from "./policy.extrapaths.ts";
+import { assertExtraPaths, assertExtraPathsMap, chosenExtraPaths, migrateExtraPaths } from "./policy.extrapaths.ts";
 import { OWNER_BY, type Overlay } from "./policy.overlays.ts";
 import {
   assertCells, assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision, isPresetName, PRESET_NAMES,
@@ -112,7 +112,7 @@ export function migratePolicy(config: Config, now: Date): { config: Config; over
     if (restore.scope) policy.sleep.restore = { scope: restore.scope };
     else delete policy.sleep.restore;
   }
-  // v2.3.0 narrowed the steward default (no agents/commands/skills): a stored copy of the old default follows it.
+  // v2.3.0 ships the steward without paths outside the project: a stored copy of an earlier default is emptied.
   if (policy.extraPaths) policy.extraPaths = migrateExtraPaths(policy.extraPaths);
   let next: Config = { ...config, policy };
   const overlays: Overlay[] = [];
@@ -243,7 +243,7 @@ export function setTestCommands(config: Config, testCommands: unknown): Config {
   return withPolicy(config, { ...policy, testCommands: [...testCommands] });
 }
 
-/** Sets one row's `extraPaths` globs ([] = none); null drops the override, back to the row's default. 404 for an unknown row. */
+/** Sets one row's `extraPaths` globs ([] = none); null drops the override, back to the default, which is none. 404 for an unknown row. */
 export function setExtraPaths(config: Config, row: string, globs: unknown): Config {
   const policy = requirePolicy(config);
   assertRow(config, row);
@@ -251,7 +251,7 @@ export function setExtraPaths(config: Config, row: string, globs: unknown): Conf
   if (globs === null) delete extraPaths[row];
   else {
     assertExtraPaths(globs, row);
-    extraPaths[row] = [...globs];
+    extraPaths[row] = chosenExtraPaths(globs);
   }
   const { extraPaths: _old, ...rest } = policy;
   return withPolicy(config, Object.keys(extraPaths).length ? { ...rest, extraPaths } : rest);
