@@ -20,7 +20,6 @@ describe("handbackCaps: trigger + action table", () => {
     ["All tests pass. Should I push to origin?", ["push"]],
     ["Done. Shall I commit and push?", ["push", "git"]],
     ["Do you want me to merge it into main?", ["git"]],
-    ["Ready. Want me to tag a release?", ["push"]],
     ["May I run the tests again?", ["test"]],
     ["Please run `bun install` yourself.", ["control", "shell"]],
     ["You can run the script now.", ["shell"]],
@@ -86,6 +85,23 @@ describe("handbackFor: when it blocks", () => {
     expect(handbackFor(stop("Mau saya push sekarang atau setelah Anda review?"), snap(), env)).toBeNull();
     expect(handbackFor(stop("Which branch should I push to?"), snap(), env)).toBeNull();
   });
+  test.each([
+    "Should I push to main or wait for CI?", "Should I push now, or do you prefer a PR?", "Which branch should I push?", "Can I push once you rotate the token?",
+    "Should I push to main? Or wait for CI?", "Should I push to main? Which branch do you want?", "Should I push A/B: main vs release?", "Should I push this? 1) main 2) staging",
+    "Do you want me to delete the production database?", "Should I push when you have approved the copy?", "Should I release 2.2.0 before you rotate the token?",
+    "Two options:\nA. push now\nB. wait\nShould I push?", "Mau saya push sekarang? Atau tunggu CI?",
+    "Two options:\n\n1. main\n2. staging\n\nShould I push?", "Next steps:\n\n- push now\n- open a PR\n\nShould I push?", "Mau saya push kalau CI hijau?", "Boleh saya push setelah review?",
+    "Mau saya push sebelum rapat?", "Ready. Want me to tag a release?", "Should I publish it?", "Shall I deploy?", "The release is built. Should I push?", "Should I push until CI is green?",
+    "Do you want me to delete the old file?",
+  ])("r157: the owner decides -> no block: %s", (m) => {
+    const s = snap();
+    s.matrix.main = { ...s.matrix.main!, control: "allow", delete: "allow" };
+    expect(handbackFor(stop(m), s, env)).toBeNull();
+  });
+  test.each([
+    "Should I push this to main?", "Done.\n\n- tests pass\n- docs match\n\nShould I push this to main?", "Let me know if you want me to push.",
+    "Pick one: a or b.\n\nThat was settled.\n\nShould I push this to main?",
+  ])("r157: a plain hand-back still blocks: %s", (m) => expect(handbackFor(stop(m), snap(), env)?.caps).toEqual(["push"]));
   test("the manager row is read like decide does (mainUsesAgentRow)", () => {
     const s = snap();
     s.matrix.manager = { ...s.matrix.main!, push: "ask" };
