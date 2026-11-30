@@ -54,6 +54,9 @@ function FolderPicker({ draft: d, dispatch, folders }: Pick<Props, "draft" | "di
   );
 }
 
+/** An absolute path, or the name privacy mode gives one (`~/app`, `[path 2]`). */
+const isFolder = (cwd: string): boolean => /^(\/|~|\[path)/.test(cwd);
+
 /** "Tell the manager…": one text, one named target. The target is locked from the first character; a failed send keeps both. */
 export function HomeComposer({ draft: d, dispatch, targets, folders, blocked, onSend }: Props) {
   const names = targetNames(targets);
@@ -62,7 +65,7 @@ export function HomeComposer({ draft: d, dispatch, targets, folders, blocked, on
   const tooLong = d.text.length > MESSAGE_MAX;
   const name = target ? names[target.id]! : "";
   const terminal = target?.mode === "terminal";
-  const ready = !d.busy && !blocked && !tooLong && (isNew ? d.cwd.startsWith("/") : !!target && !terminal && d.text.trim() !== "");
+  const ready = !d.busy && !blocked && !tooLong && (isNew ? isFolder(d.cwd) : !!target && !terminal && d.text.trim() !== "");
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || isTouch()) return;
     e.preventDefault();
@@ -87,7 +90,7 @@ export function HomeComposer({ draft: d, dispatch, targets, folders, blocked, on
       {d.target === "" && <p role="alert" className="text-sm text-tone-warning-fg">The manager this was for is not in the list now. Choose who gets it.</p>}
       {terminal && !d.text ? <p className="text-sm text-muted-foreground">{name} runs in a terminal. Type to it there.</p> : (
         <label className="flex flex-col gap-1"><span className={LABEL}>Tell the manager…</span>
-          <textarea rows={3} value={d.text} readOnly={d.busy} disabled={d.text === "" && (isNew ? !d.cwd.startsWith("/") : !target)} onChange={(e) => dispatch({ type: "type", text: e.target.value })} onKeyDown={onKey}
+          <textarea rows={3} value={d.text} readOnly={d.busy} disabled={d.text === "" && (isNew ? !isFolder(d.cwd) : !target)} onChange={(e) => dispatch({ type: "type", text: e.target.value })} onKeyDown={onKey}
             aria-invalid={tooLong || undefined} aria-describedby="home-note" className={cn(CONTROL, "py-2 text-base sm:text-sm")} />
         </label>
       )}

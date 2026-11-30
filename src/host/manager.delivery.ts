@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
+import { markForgotten } from "./host.forgotten.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { checkMessage, mcpConfigPath, newRecord, resumeNotes, type LaunchMode } from "./manager.spawn.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
@@ -175,6 +176,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.lastWorkers.delete(id);
       reconcilePins(this.state);
       this.guard(id, "updating owned.json", () => this.syncOwned());
+      this.guard(id, "recording that it was forgotten", () => markForgotten(id));
       this.guard(id, "removing the MCP config", () => rmSync(mcpConfigPath(id), { force: true }));
       this.guard(id, "removing the carried workers file", () => saveCarried(id, []));
       this.guard(id, "removing the vault copy", () => forgetVault(id));

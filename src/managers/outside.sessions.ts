@@ -64,6 +64,7 @@ export function outsideSessions(
   owned: Iterable<string>,
   now: number = Date.now(),
   mainAgents: readonly string[] = [],
+  forgotten: Readonly<Record<string, string>> = {},
 ): OutsideSession[] {
   const kindOf = (agent: string | null): OutsideSession["kind"] =>
     isManagerAgent(agent) || (agent !== null && mainAgents.includes(agent)) ? "manager" : "session";
@@ -76,6 +77,8 @@ export function outsideSessions(
     if (skip.has(s.id)) continue;
     const a = agents.get(s.id);
     const alive = a !== undefined;
+    const gone = forgotten[s.id]; // a manager the owner forgot is listed again only once it runs or writes again
+    if (gone && !alive && !(s.last_ts && Date.parse(s.last_ts) > Date.parse(gone))) continue;
     // Alive: fork only. Not alive with `claude agents`: resume is safe. Without it: resume only after 10 quiet minutes.
     const canResume = agentsJson ? !alive : quietFor(s.last_ts, now);
     rows.set(s.id, {

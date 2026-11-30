@@ -5,6 +5,7 @@ import type { SessionFilter } from "../db/sessions.repository.ts";
 import type { StatsFilter } from "../db/stats.repository.ts";
 import { ARCHIVED_MODES, FAMILIES, SESSION_GROUPS, SESSION_SORTS, SESSION_STATUSES, type SessionGroupBy, type SessionQuery, type SessionSort } from "./dashboard.types.ts";
 import { bad, enumParam, HTTP, HttpError, listParam } from "./filter.params.ts";
+import { pathOfId } from "./privacy.state.ts";
 
 const DEFAULT_SINCE = "30d";
 const DEFAULT_PAGE_SIZE = 50;
@@ -32,7 +33,7 @@ export const pageQuery = (url: URL): PageQuery => ({
 /** `since` plus repeatable exact `project` query params as a StatsFilter. */
 export function filter(url: URL): StatsFilter {
   try {
-    return { since: parseSince(url.searchParams.get("since") ?? DEFAULT_SINCE), projects: listParam(url, "project") };
+    return { since: parseSince(url.searchParams.get("since") ?? DEFAULT_SINCE), projects: listParam(url, "project")?.map(pathOfId) };
   } catch (err) {
     if (err instanceof CliError) throw bad(err.message.replace("--since", "since"));
     throw err;

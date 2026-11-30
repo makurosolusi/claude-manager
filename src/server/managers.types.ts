@@ -10,6 +10,8 @@ export type ManagerRow = ManagerRecord & {
   cwdMissing?: true;
   /** Workers of this manager whose heartbeat went silent (never ended ones); absent on a bare record. */
   stalledWorkers?: number;
+  /** Workers of this manager that still run, by their heartbeats; absent on a bare record. */
+  workers?: number;
 };
 
 /** GET /api/managers. `max` is `hostMaxManagers`. */

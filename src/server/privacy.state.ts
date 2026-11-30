@@ -11,6 +11,7 @@ export const isPrivacy = (): boolean => on;
 
 /** Turns privacy mode on or off for this dashboard process. */
 export function setPrivacy(value: boolean): void {
+  if (value && !on) outside.clear();
   on = value;
 }
 
@@ -43,6 +44,34 @@ export function privatePath(path: string): string {
   const shown = displayPath(path);
   return shown.startsWith("~") ? shown : "[path]";
 }
+
+// Paths the page sends back (filters, a manager's folder) outside HOME: each gets its own name, so two never merge and
+// the name leads back to the path. ponytail: kept for the life of the process, one entry per project seen.
+const outside = new Map<string, string>();
+
+/** `privatePath` for a path that identifies something: two paths outside HOME get different names ("[path]", "[path 2]"). */
+export function privateId(path: string): string {
+  const shown = privatePath(path);
+  if (shown !== "[path]") return shown;
+  for (const [id, p] of outside) if (p === path) return id;
+  const id = outside.size ? `[path ${outside.size + 1}]` : "[path]";
+  outside.set(id, path);
+  return id;
+}
+
+/** The path a `privateId` stands for; anything else is returned as is. */
+export function pathOfId(id: string): string {
+  if (id === "~" || id.startsWith("~/")) return `${process.env.HOME || homedir()}${id.slice(1)}`;
+  return outside.get(id) ?? id;
+}
+
+/** A manager record as the page may see it. */
+export const privateRecord = <T extends { cwd: string; transcriptPath: string | null }>(m: T): T =>
+  ({ ...m, cwd: privateId(m.cwd), transcriptPath: m.transcriptPath && privatePath(m.transcriptPath) });
+
+/** A session row as the page may see it: no absolute path in the title or the project. */
+export const privateSession = <T extends { title: string | null; project_cwd: string | null }>(s: T): T =>
+  ({ ...s, title: maskTitle(s.title), project_cwd: s.project_cwd && privateId(s.project_cwd) });
 
 /** `maskPaths` after hiding `paths` whole, so one with spaces in it is not left half visible. */
 export const maskKnown = (text: string, paths: readonly string[]): string =>
