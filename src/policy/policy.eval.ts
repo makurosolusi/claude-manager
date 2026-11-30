@@ -90,7 +90,7 @@ function toManager(row: string, cap: Capability, rule: string): PolicyResult {
 /**
  * PreToolUse decision for one hook input. No I/O except through `fs`, and none unless something asks. `default` = no
  * hook output. `notice` names a push, recursive delete or secret access that nothing decided, for the audit log.
- * An owner order, an owner overlay or (workers) their manager's grant lifts an ask, never a deny.
+ * An owner order, an owner overlay or (workers, protect "manager") their manager's grant lifts an ask, never a deny.
  */
 export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv = {}, now = new Date(), onUnreadable?: OnUnreadable): PolicyResult {
   const row = selectRow(input, snap);
@@ -102,8 +102,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   const result = (decision: Decision, cap: Capability, rule: string): PolicyResult => ({
     decision, row, cap, rule,
     reason: decision === "default" ? "" : cells[cap]
-      ? `claude-manager: ${row} ${VERB[decision]} ${cap} (the owner set this). Change it: claude-manager policy set ${row} ${cap} default`
-      : `claude-manager: ${CAP_NOUN[cap].toLowerCase()} asks the owner (protection is on). Change it: claude-manager protect off`,
+      ? `claude-manager: ${row} ${VERB[decision]} ${cap} (the owner set this). Only the owner changes it, on the Protection page`
+      : `claude-manager: ${CAP_NOUN[cap].toLowerCase()} asks the owner (protection is on). The owner changes it on the Protection page`,
   });
   let caps: Capability[];
   try {
@@ -122,7 +122,7 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
       return [];
     }
   };
-  const liftsThis = (o: Overlay) => (managerOf(o) !== null ? !main : o.by === OWNER_BY);
+  const liftsThis = (o: Overlay) => (managerOf(o) !== null ? !main && snap.protect === "manager" : o.by === OWNER_BY);
   const lift = (cap: Capability): string | null => {
     if (readable("orders", () => orderedCaps(fs, input.session_id, now)).includes(cap)) return main ? "owner-order" : `order-worker:${cap}`;
     const o = readable("overlays", () => activeOverlays(fs, input.session_id, now, snap.delegate)).find((x) => x.row === row && x.cap === cap && liftsThis(x));

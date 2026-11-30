@@ -52,7 +52,7 @@ describe("budget show", () => {
     seed("owner", 90); // not a manager session: not counted
     await run(["set", "--weekly", "100"]);
     const j = JSON.parse((await run(["--json"])).text);
-    expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: 20 }, week: { spentUsd: 4, limitUsd: 100 } });
+    expect(j).toMatchObject({ enabled: true, routing: "auto", level: "ok", overrideUsd: 0, today: { spentUsd: 4, limitUsd: null }, week: { spentUsd: 4, limitUsd: 100 } });
   });
 });
 

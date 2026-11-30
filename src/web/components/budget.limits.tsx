@@ -29,13 +29,13 @@ export function BudgetLimits({ budget, managers, readOnly, busy, onSave }: Props
     setDraft((d) => ({ ...d, perManager: { ...d.perManager, [id]: { dailyUsd: "", weeklyUsd: "", ...d.perManager[id], [key]: v } } }));
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const patch = limitsPatch(draft);
+    const patch = limitsPatch(draft, budget);
     if ("error" in patch) return setError(patch.error);
     setError(null);
     void onSave(patch);
   };
   return (
-    <Panel title="Limits" hint="Off by default: spend is counted and a notice appears once a day past the daily amount, but nothing is paused. Saving a limit here turns pausing on. Spend is counted per local day; the weekly window is the last 7 days. At 80% the budget warns, at 100% a manager stops after its turn, at 150% it is interrupted.">
+    <Panel title="Limits" hint="Off by default: spend is counted and a notice appears once a day past the daily amount, but nothing is paused. A daily or weekly limit you save pauses, unless you turned pausing off below. Spend is counted per local day; the weekly window is the last 7 days. At 80% the budget warns, at 100% a manager stops after its turn, at 150% it is interrupted.">
       <label className={CHECK_ROW}>
         <input type="checkbox" checked={budget.enabled} disabled={off} className={CHECK_BOX} onChange={(e) => void onSave({ budget: { enabled: e.target.checked } })} />
         Pause managers at these limits

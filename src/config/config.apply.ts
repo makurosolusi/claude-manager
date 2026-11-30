@@ -5,6 +5,8 @@ import { CliError } from "../cli.error.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { backupPath, loadManifest, type Manifest } from "../install/install.manifest.ts";
 import { readText } from "../install/install.target.ts";
+import type { Caller } from "../control/control.caller.ts";
+import { assertOwnerLoosens } from "../policy/policy.owner.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
@@ -37,6 +39,8 @@ export interface ApplyOptions {
   expectedEtag?: string;
   /** Return without writing (no backup, no re-apply) when the build changed nothing. */
   skipUnchanged?: boolean;
+  /** Who asked, for a change that can drop a role's cells; absent = the owner's page or the host. */
+  caller?: Caller;
 }
 
 export interface ApplyResult { applied: number; config: Config; etag: string }
@@ -128,6 +132,7 @@ export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promis
     const config = await loadConfig();
     const next = await build(config, await loadManifest());
     if (opts.skipUnchanged && JSON.stringify(next) === JSON.stringify(config)) return { applied: 0, config, etag: configEtag(before) };
+    await assertOwnerLoosens(config, next, opts.caller);
     await assertNoConflicts(next);
     if (before !== undefined) {
       const backup = backupPath("config.json");

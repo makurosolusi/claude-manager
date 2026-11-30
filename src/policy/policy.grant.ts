@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import type { Config } from "../config/config.store.ts";
+import { type Config, loadConfigSync } from "../config/config.store.ts";
 import { appendDecision } from "./decisions.log.ts";
 import { delegationOf } from "./policy.delegation.ts";
 import { delegationProblem, MANAGER_BY_PREFIX, type Overlay, OVERLAY_REASON_MAX } from "./policy.overlays.ts";
@@ -66,10 +66,18 @@ export function grantOverlays(g: GrantRequest, config: Config, now: Date): Overl
 /** Who granted, for the decision log: the project, and the host manager id and/or the Claude Code session. */
 export interface GrantActor { project: string; managerId?: string; sessionId?: string }
 
+/** What a grant does outside `protect manager`: nothing, so the manager doesn't send its worker to retry. */
+function effectNote(): string {
+  const protect = loadConfigSync().policy?.protect;
+  if (!protect || protect === "manager") return "";
+  return ` It has no effect while protection is ${protect}: ${protect === "ask" ? "the owner answers" : "nothing is asked, and a cell the owner set stays"}.`;
+}
+
 /** Appends the `granted` decision for overlays just written; returns the reply text (a failed append is said, the grant stands). */
 export function recordGrant(
   who: GrantActor, g: { worker: string; caps: unknown[]; ttlMin: unknown; overlayIds: string[]; reason: unknown; riskCheck: unknown; summary?: unknown }, granted: string,
 ): string {
+  granted += effectNote();
   try {
     appendDecision({
       ...who, worker: g.worker, decision: "granted", reason: g.reason, riskCheck: g.riskCheck, summary: g.summary,

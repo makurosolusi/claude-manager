@@ -206,7 +206,9 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     const web: Call[] = [["WebFetch", { url: "https://x.test" }]];
     expect(await wrong(web, ["coder"], MODES, "deny")).toEqual([]);
     expect(await wrong(web, ["main", "reviewer", "unnamed"], ["default"], "")).toEqual([]);
-    expect(cli("policy", "set", "coder", "web", "default").code).toBe(0);
+    // `env` is an agent session's: it may not lift the cell, nor uninstall it.
+    for (const args of [["policy", "set", "coder", "web", "default"], ["uninstall"]]) expect([args, cli(...args)]).toEqual([args, { code: 1, out: expect.stringContaining("Only the owner") }]);
+    expect(await wrong(web, ["coder"], ["default"], "deny")).toEqual([]);
   }, 30_000);
 
   test("ask: the three and the protection ask everywhere; ordinary work stays silent", async () => {

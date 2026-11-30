@@ -377,6 +377,22 @@ describe("an existing claude-manager at the destination", () => {
     expect(readFileSync(f.bin, "utf8")).toBe(BIN);
   });
 
+  test("another program that prints a version is refused too, and replaced only with --force", async () => {
+    serveOk();
+    for (const line of ["mytool 1.2.3", "mytool version 1.0.0 (build 4.5.6)", "1.2.3 of something else", "v1.2"]) {
+      const foreign = `#!/bin/sh\necho '${line}'\n`; // test-only
+      place(foreign);
+      const r = await install();
+      expect([line, r.code !== 0, r.err.includes("does not look like claude-manager")]).toEqual([line, true, true]);
+      expect(readFileSync(r.bin, "utf8")).toBe(foreign);
+    }
+    expect((await install({ args: ["--force"] })).code).toBe(0);
+    for (const v of ["1.0.0", "v1.0.0", "1.2.3-beta.1"]) {
+      place(binFor(v));
+      expect([v, (await install()).code]).toEqual([v, 0]);
+    }
+  });
+
   test("a directory is refused even with --force", async () => {
     serveOk();
     mkdirSync(join(bindir, "claude-manager"), { recursive: true });

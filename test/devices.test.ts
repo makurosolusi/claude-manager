@@ -213,9 +213,13 @@ describe("CLI", () => {
     const lines: string[] = [];
     const log = console.log;
     console.log = (...a: unknown[]) => lines.push(a.join(" "));
+    // The owner's terminal, also when the suite is run from an agent session.
+    const env = { ...process.env };
+    for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_MANAGER_HOST_SESSION"]) delete process.env[k];
     try {
       return { code: await run(argv), out: lines.join("\n") };
     } finally {
+      for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_MANAGER_HOST_SESSION"]) if (env[k] !== undefined) process.env[k] = env[k];
       console.log = log;
     }
   };

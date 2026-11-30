@@ -2,6 +2,8 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { loadConfig } from "../config/config.store.ts";
+import { callerOf } from "../control/control.caller.ts";
+import { ownerOnly } from "../policy/policy.owner.ts";
 import { isLoopbackBind } from "../server/access.guard.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
 import { pairUrl } from "../server/devices.api.ts";
@@ -45,21 +47,25 @@ async function revokeCmd(rest: string[]): Promise<number> {
   return 0;
 }
 
+/** `env` is a test seam. */
+export async function runDevices(args: string[], deps: { env?: NodeJS.ProcessEnv } = {}): Promise<number> {
+  const [sub, ...rest] = args;
+  switch (sub) {
+    case "pair":
+      ownerOnly(callerOf(deps.env), "pair a phone");
+      return pairCmd();
+    case "list":
+      return listCmd();
+    case "revoke":
+      return revokeCmd(rest);
+    default:
+      throw new CliError(sub ? `unknown devices subcommand "${sub}"\n${USAGE}` : USAGE);
+  }
+}
+
 export const devicesCommand: Command = {
   name: "devices",
   summary: "Pair, list and revoke phones that use the dashboard",
   usage: USAGE,
-  async run(args) {
-    const [sub, ...rest] = args;
-    switch (sub) {
-      case "pair":
-        return pairCmd();
-      case "list":
-        return listCmd();
-      case "revoke":
-        return revokeCmd(rest);
-      default:
-        throw new CliError(sub ? `unknown devices subcommand "${sub}"\n${USAGE}` : USAGE);
-    }
-  },
+  run: (args) => runDevices(args),
 };

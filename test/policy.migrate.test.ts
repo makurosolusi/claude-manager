@@ -98,6 +98,16 @@ describe("migration from 2.x", () => {
     expect(existsSync(policySnapshotPath())).toBe(false);
   });
 
+  test("uninstalling over a 2.x policy that is asleep migrates it and ends the sleep", async () => {
+    await install(resolveTarget("user"), await loadConfig());
+    const manifest = await loadManifest();
+    manifest.policy = { settingsPath: join(ctx.claude, "settings.json"), entries: [], hook: null, compiledPath: policySnapshotPath(), appliedAt: at(0), keys: {} };
+    await saveManifest(manifest);
+    await saveConfig(old({ sleep: { ...sleep, restore: undefined } }));
+    await uninstall(resolveTarget("user"));
+    expect((await loadConfig()).policy).toMatchObject({ protect: "off", lastSleep: { how: "off" }, overrides: { coder: { web: "deny" } } });
+  });
+
   test("a policy that was turned off stays off, and nothing is written to settings", async () => {
     await install(resolveTarget("user"), await loadConfig());
     const before = readFileSync(join(ctx.claude, "settings.json"), "utf8");

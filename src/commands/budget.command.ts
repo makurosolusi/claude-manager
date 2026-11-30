@@ -51,11 +51,11 @@ async function show(json: boolean, now: Date, out: (t: string) => void): Promise
   const managers = Object.entries(state.perManager).map(([id, m]) => ({ id, level: m.level, todayUsd: m.spentTodayUsd, limitTodayUsd: m.limitTodayUsd ?? null, weekUsd: spend.perManager[id]?.week ?? 0 }));
   if (json) {
     out(JSON.stringify({ enabled: on, routing: s.routing, level: state.level, overrideUsd: extra,
-      today: { spentUsd: spend.totalToday, limitUsd: state.limitTodayUsd }, week: { spentUsd: spend.totalWeek, limitUsd: s.budget.weeklyUsd ?? null }, managers }));
+      today: { spentUsd: spend.totalToday, limitUsd: s.budget.dailyOff ? null : state.limitTodayUsd },week: { spentUsd: spend.totalWeek, limitUsd: s.budget.weeklyUsd ?? null }, managers }));
     return 0;
   }
   out(`budget ${on ? "on" : "off"}  level ${state.level}  routing ${s.routing}`);
-  out(`today  ${usd(spend.totalToday)} / ${limitOf(state.limitTodayUsd)}${extra > 0 ? ` (includes +${usd(extra)} override)` : ""}`);
+  out(`today  ${usd(spend.totalToday)} / ${limitOf(s.budget.dailyOff ? undefined : state.limitTodayUsd)}${extra > 0 ? ` (includes +${usd(extra)} override)` : ""}`);
   out(`week   ${usd(spend.totalWeek)} / ${limitOf(s.budget.weeklyUsd)}`);
   for (const m of managers) out(`manager ${m.id}  today ${usd(m.todayUsd)} / ${limitOf(m.limitTodayUsd ?? undefined)}  week ${usd(m.weekUsd)}  ${m.level}`);
   return 0;
@@ -84,7 +84,11 @@ async function set(values: { daily?: string; weekly?: string; manager?: string[]
       const per: Record<string, unknown> = { ...(isObj(budget.perManager) ? budget.perManager : {}) };
       for (const id of ids) per[id] = { ...(isObj(per[id]) ? per[id] : {}), ...patch };
       budget.perManager = per;
-    } else Object.assign(budget, patch, values.on || values.off ? { enabled: !values.off } : Object.keys(patch).length ? { enabled: true } : {});
+    } else {
+      Object.assign(budget, patch, values.on || values.off ? { enabled: !values.off } : {});
+      // A saved limit pauses by itself; saving `enabled` too would also pause at an unsaved daily default.
+      if (!values.on && !values.off && budget.enabled === false) delete budget.enabled;
+    }
     return { ...config, smart: { ...raw, budget } } as unknown as Config; // raw config.smart is validated by smartSettings on read
   });
   if (ids.length && smartSettings(await loadConfig(), now).settings.budget.perManagerOff) out("note: limits are off (budget.enabled is false), so this limit pauses nothing. Run: claude-manager budget set --on");

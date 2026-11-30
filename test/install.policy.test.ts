@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { installCommand } from "../src/commands/install.command.ts";
-import { uninstallCommand } from "../src/commands/uninstall.command.ts";
+import { runUninstall } from "../src/commands/uninstall.command.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
@@ -56,7 +56,7 @@ describe("install and uninstall keep the policy snapshot in step", () => {
     await install(resolveTarget("user"), await loadConfig());
     await applyPolicy((c) => setProtect(c, "ask"));
     expect(existsSync(policySnapshotPath())).toBe(true);
-    await quiet(() => uninstallCommand.run(["--scope", "user"]));
+    await quiet(() => runUninstall(["--scope", "user"], { env: {} }));
     expect(existsSync(policySnapshotPath())).toBe(false);
   });
 });

@@ -249,6 +249,20 @@ describe("sleep mode checks", () => {
     expect(cs.find((c) => c.label.includes("supports denyInsteadOfPrompting"))?.ok).toBe(true);
   });
 
+  test("the line says who is covered: the host's managers, or every session", async () => {
+    const s = await setup();
+    const line = async (scope: "managers" | "all", hours: number) => {
+      const c = withSleep(s, hours);
+      c.policy!.sleep!.scope = scope;
+      return (await checkPolicy(c, manifestOf(s.rec), { cwd: ctx.home, managed: [], now: NOW, claudeVersion: async () => "2.2.0" })).find((x) => x.label.startsWith("sleep mode "))!.label;
+    };
+    expect(await line("all", 8)).toContain("every Claude Code session on this machine denies");
+    expect(await line("managers", 8)).toContain("managers the host starts deny");
+    expect(await line("managers", 8)).not.toContain("every Claude Code session");
+    expect(await line("managers", -1)).toContain("managers the host starts are still denied prompts");
+    expect(await line("all", -1)).toContain("prompts are still denied");
+  });
+
   test("expired but not finalized: warns with the fix command", async () => {
     const s = await setup();
     const cs = await sleepRun(s, -0.5, "2.2.0");

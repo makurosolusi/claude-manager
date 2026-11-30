@@ -129,7 +129,7 @@ export class HostBudget {
     const mine = own?.limitTodayUsd !== undefined && ratio(own.spentTodayUsd, own.limitTodayUsd) >= ratio(s.spentTodayUsd, s.limitTodayUsd);
     const [spent, limit] = mine ? [own!.spentTodayUsd, own!.limitTodayUsd!] : [s.spentTodayUsd, s.limitTodayUsd];
     this.d.log(`budget: refused ${action}${managerId ? ` for ${managerId}` : ""} (${level})`);
-    throw new CliError(`budget paused for today: ${usd(spent)} of ${usd(limit)}. Add +$5 in the dashboard or run claude-manager budget add`, 1, "conflict");
+    throw new CliError(`budget paused for today: ${usd(spent)}${limit > 0 ? ` of ${usd(limit)}` : ", over the weekly limit"}. Add +$5 in the dashboard or run claude-manager budget add`, 1, "conflict");
   }
 
   /** Enforces a new state: warn = saver routing, paused = stop once quiet, runaway = interrupt and stop now. */
