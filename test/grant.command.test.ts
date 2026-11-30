@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { grantCommand } from "../src/commands/grant.command.ts";
+import { hostStatePath } from "../src/host/host.paths.ts";
 import { saveConfig } from "../src/config/config.store.ts";
 import { readDecisions } from "../src/policy/decisions.log.ts";
 import { isHostControl } from "../src/policy/policy.bash.host.ts";
@@ -86,5 +89,33 @@ describe("claude-manager grant", () => {
     expect(isHostControl("claude-manager grant revoke g1", true)).toBe(true);
     expect(isHostControl("bun src/cli.ts grant coder shell", true)).toBe(true);
     expect(isHostControl("claude-manager grant list", true)).toBe(false);
+  });
+
+  test("r151: the session id set inline is control, for main too", () => {
+    const g = "claude-manager grant coder shell --reason xxxxxxxxxx --risk low --reversible yes";
+    expect(isHostControl(`CLAUDE_CODE_SESSION_ID=other ${g}`)).toBe(true);
+    expect(isHostControl(`export claude_code_session_id=other; ${g}`)).toBe(true);
+    expect(isHostControl(`env CLAUDE_CODE_SESSION_ID=other ${g}`)).toBe(true);
+  });
+
+  test("r151: source-run forms: src/cli with no extension, and cd into src then bun cli.ts", () => {
+    const root = join(import.meta.dir, ".."); // test-only: this checkout
+    for (const cmd of ["bun src/cli grant coder shell", "bun src/cli.js grant coder shell", "cd src && bun cli.ts grant coder shell", "cd src && bun cli grant coder shell", `cd ${root}/src; bun cli.ts grant coder shell`]) {
+      expect(isHostControl(cmd, true, root)).toBe(true);
+    }
+    expect(isHostControl("bun cli.ts grant coder shell", true, join(root, "src"))).toBe(true);
+    expect(isHostControl("cd src && bun cli.ts grant coder shell", true, "/tmp")).toBe(false); // another project's cli.ts
+    expect(isHostControl("cd src && bun cli.ts doctor", true, root)).toBe(false); // read-only
+  });
+
+  test("r151: a host manager never grants the row it runs as", async () => {
+    mkdirSync(dirname(hostStatePath()), { recursive: true });
+    writeFileSync(hostStatePath(), JSON.stringify({ version: 1, managers: [{ id: "h1", cwd: "/tmp", agent: "coder" }], pins: {} }));
+    process.env.CLAUDE_MANAGER_HOST_SESSION = "h1";
+    try {
+      expect(await refused(GRANT)).toContain("the row this manager runs as");
+    } finally {
+      delete process.env.CLAUDE_MANAGER_HOST_SESSION;
+    }
   });
 });

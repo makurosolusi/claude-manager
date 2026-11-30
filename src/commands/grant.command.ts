@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { mainSessionRows } from "../host/host.grants.ts";
+import { loadState } from "../host/host.state.ts";
 import { REASON_MIN, RISKS } from "../policy/decisions.log.ts";
 import { SESSION_ID_RE } from "../policy/policy.agents.ts";
 import { nodePolicyFs } from "../policy/policy.eval.paths.ts";
@@ -39,6 +40,12 @@ function session(): string {
   return id;
 }
 
+/** The row a host-started session runs as (`--agent`), never granted to its own workers; an interactive one's is a main row. */
+function ownRow(): string | undefined {
+  const id = process.env.CLAUDE_MANAGER_HOST_SESSION;
+  return id ? loadState().managers.find((m) => m.id === id)?.agent : undefined;
+}
+
 const mine = (sessionId: string, now: Date) => (o: Overlay) => o.by === `${MANAGER_BY_PREFIX}${sessionId}` && Date.parse(o.until) > now.getTime();
 const hhmm = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
 
@@ -62,7 +69,7 @@ async function grantCmd(args: string[]): Promise<number> {
   if (reason.length < REASON_MIN) throw new CliError(`--reason is required: at least ${REASON_MIN} characters saying why. Nothing was granted.`);
   const sessionId = session();
   const config = await loadConfig();
-  const req = { managerId: sessionId, row, caps, ttlMin, reason, mainRows: await mainSessionRows(), escalate: ESCALATE };
+  const req = { managerId: sessionId, row, caps, ttlMin, reason, mainRows: await mainSessionRows(), ownRow: ownRow(), escalate: ESCALATE };
   const now = new Date();
   const added = grantOverlays(req, config, now);
   updateOverlays(nodePolicyFs, (list) => [...list, ...added], now);
