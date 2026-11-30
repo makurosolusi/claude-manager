@@ -74,6 +74,7 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct, onMessage }:
   const [confirm, setConfirm] = useState(false);
   const live = w.status === "running" || w.status === "paused";
   const canResume = w.status === "paused" || (w.status === "stopped" && (w.by === "owner" || w.by === "host"));
+  const who = w.description ? `${w.type}: ${w.description}` : w.type; // several workers share a role
   return (
     <li className="flex min-w-0 flex-col gap-1 px-4 py-3">
       <span className="flex items-center gap-2 text-sm font-medium">
@@ -91,10 +92,10 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct, onMessage }:
       {live && <Activity w={w} readOnly={readOnly} />}
       {!readOnly && (
         <span className="flex flex-wrap gap-2 pt-1">
-          {w.status === "running" && <Button size="sm" variant="outline" disabled={busy} onClick={() => onAct("pause")} className={BTN}>Pause</Button>}
-          {canResume && <Button size="sm" variant="outline" disabled={busy} onClick={() => onAct("resume")} className={BTN}>Resume</Button>}
-          {live && <Button size="sm" variant="outline" disabled={busy || w.unsafe} onClick={() => onAct("stop")} className={BTN}>Stop</Button>}
-          {live && onMessage && <Button size="sm" variant="outline" onClick={onMessage} className={BTN}>Message via manager</Button>}
+          {w.status === "running" && <Button size="sm" variant="outline" disabled={busy} aria-label={`Pause ${who}`} onClick={() => onAct("pause")} className={BTN}>Pause</Button>}
+          {canResume && <Button size="sm" variant="outline" disabled={busy} aria-label={`Resume ${who}`} onClick={() => onAct("resume")} className={BTN}>Resume</Button>}
+          {live && <Button size="sm" variant="outline" disabled={busy || w.unsafe} aria-label={`Stop ${who}`} onClick={() => onAct("stop")} className={BTN}>Stop</Button>}
+          {live && onMessage && <Button size="sm" variant="outline" aria-label={`Message via manager: ${who}`} onClick={onMessage} className={BTN}>Message via manager</Button>}
           {live && w.stalled && <Stalled w={w} />}
           {live && w.unsafe && <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm(true)} className={BTN}>Force stop</Button>}
         </span>

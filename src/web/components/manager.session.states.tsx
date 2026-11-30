@@ -3,7 +3,7 @@ import { LoaderCircle, TriangleAlert, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { startHost } from "@/lib/managers.client.ts";
 
-const BACK = "text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
+const BACK = "inline-flex items-center max-sm:min-h-11 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
 
 /** Loading placeholder shaped like the session: header, a few messages, the composer. */
 export function SessionSkeleton() {

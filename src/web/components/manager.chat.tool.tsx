@@ -14,7 +14,7 @@ export function ToolRow({ tool }: { tool: ToolCall }) {
   const summary = summarizeInput(inputOf(tool));
   return (
     <details className="group min-w-0 rounded-md border bg-card text-xs">
-      <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-8 max-sm:min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1 outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
         <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         <span className="shrink-0 font-medium">{tool.name}</span>

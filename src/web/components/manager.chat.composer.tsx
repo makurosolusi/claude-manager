@@ -77,7 +77,7 @@ export function Composer({ onSend, sending, fill }: Props) {
           enterKeyHint="enter"
           onChange={(e) => set(e.target.value)}
           onKeyDown={onKey}
-          className="max-h-[200px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base outline-hidden placeholder:text-muted-foreground focus-visible:outline-solid focus-visible:outline-0 sm:text-sm"
+          className="max-h-[200px] min-h-9 max-sm:min-h-11 max-sm:py-2.5 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base outline-hidden placeholder:text-muted-foreground focus-visible:outline-solid focus-visible:outline-0 sm:text-sm"
         />
         <Button type="button" size="icon" aria-label="Send" disabled={!text.trim() || tooLong} onClick={submit} className="max-sm:size-11">
           <SendHorizontal aria-hidden />

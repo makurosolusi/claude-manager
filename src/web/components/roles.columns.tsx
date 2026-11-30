@@ -45,7 +45,7 @@ export function AgentLink({ role }: { role: string }) {
   const note = `Open ${role} on the Agents page`;
   return (
     <Tooltip content={note}>
-      <a href={href} aria-label={note} className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+      <a href={href} aria-label={note} className="inline-flex size-6 max-sm:size-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
         <ArrowUpRight aria-hidden className="size-3.5" />
       </a>
     </Tooltip>
