@@ -38,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Setting the session id inline, and more ways of running the CLI from source, now count as settings changes.
 - `overlays.json` is locked for every read-modify-write, so a grant from the CLI and one from the host can't overwrite each other.
 - Privacy mode also hides decision-log project paths, quotes from your CLAUDE.md, and manager working folders. Paths outside your home folder show as `[path]`.
+- "Rules vs matrix" reports only rules that withhold permission, and no longer tells the manager to follow the matrix over your CLAUDE.md.
+- A worker ended with TaskStop shows as done at the end of the manager's turn.
+- The start-of-session text and the Rules tab list push and delete as owner-only only when the manager's row doesn't allow them.
 
 ### Security
 
