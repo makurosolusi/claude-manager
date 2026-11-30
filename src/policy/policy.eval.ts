@@ -11,7 +11,7 @@ import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.over
 import { insideScratch, scratchRoot } from "./policy.scratch.ts";
 import { applySleep, overlaysFor, sleepView } from "./policy.sleep.ts";
 import { isDecision, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
-import { agentBound, inExtraPaths } from "./policy.eval.extra.ts";
+import { agentBound, canonicalConfigDir, inExtraPaths } from "./policy.eval.extra.ts";
 /** Re-exported: callers parse the snapshot from here. */
 export { parseSnapshot } from "./policy.eval.snapshot.ts";
 import type { Capability, Decision, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
@@ -188,5 +188,6 @@ function inScope(cap: Capability, t: Touch, input: HookInput, snap: PolicySnapsh
   const target = t.resolved[0] ?? (cap === "read" && !t.paths.length && cwd ? canonical(cwd, fs) : null);
   if (insideProject(target, scopeRoot(snap, env, cwd, fs), cap)) return true;
   const extra = snap.extraPaths && Object.hasOwn(snap.extraPaths, row) ? snap.extraPaths[row] : undefined;
-  return inExtraPaths(target, extra, extra && absDir(env.HOME) ? fs.realpath(env.HOME!) : null, fs, Object.keys(snap.matrix));
+  const home = extra && absDir(env.HOME) ? fs.realpath(env.HOME!) : null;
+  return inExtraPaths(target, extra, home, fs, Object.keys(snap.matrix), extra ? canonicalConfigDir(env, home, fs) : null);
 }

@@ -189,6 +189,8 @@ export interface PolicyFs {
 export interface PolicyEnv {
   CLAUDE_PROJECT_DIR?: string;
   HOME?: string;
+  /** Claude Code's config dir override; the steward's `~/.claude` paths and user-scope agent file follow it. */
+  CLAUDE_CONFIG_DIR?: string;
   /** Claude Code's temp root override; the scratchpad lives under it when set. */
   CLAUDE_CODE_TMPDIR?: string;
   /** Set by the host on its manager child to that child's session id; gates the main row's `mcp__cm__*` tools. */
