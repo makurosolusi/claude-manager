@@ -1,0 +1,75 @@
+import { MANAGERS_DEFAULTS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
+import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
+import { archivesEmpty, type Config, DEFAULT_TIER_MODELS, type Tier, TIERS } from "../config/config.store.ts";
+import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
+
+// Every user-facing setting of config.json in one table: type, range, default, meaning, when it applies, and where a write
+// goes. A key the page can change is written by the page's own operation; the rest go through `applyConfig`.
+
+export type SettingType = "bool" | "int" | "number" | "text" | "list";
+export interface Setting {
+  key: string;
+  type: SettingType;
+  values?: readonly string[];
+  range?: readonly [number, number];
+  nullable?: true;
+  default: unknown;
+  summary: string;
+  /** When a running process sees it. */
+  applies: "now" | "host restart" | "dashboard restart" | "new sessions";
+  /** Opens the dashboard to others or runs a program: an agent session can't change it. */
+  ownerOnly?: true;
+  get: (c: Config) => unknown;
+  /** The operation the page uses, with this value's inputs; absent = a plain key of config.json. */
+  op?: (value: unknown) => { id: string; values: Record<string, unknown> };
+}
+
+const [ON_HOST, ON_DASHBOARD] = ["host restart", "dashboard restart"] as const;
+const MANAGER_KEYS: Record<keyof ManagersSettings, Omit<Setting, "key" | "default" | "get" | "range">> = {
+  hostMaxManagers: { type: "int", summary: "Managers that may run at once", applies: ON_HOST },
+  hostIdleSuspendMin: { type: "int", summary: "Minutes idle before a manager is suspended", applies: ON_HOST },
+  approvalTimeoutMin: { type: "int", summary: "Minutes an approval waits for you (0 = forever)", applies: ON_HOST },
+  crashMaxResumes: { type: "int", summary: "Automatic resumes after crashes within the crash window", applies: ON_HOST },
+  crashWindowMin: { type: "int", summary: "Crash window in minutes", applies: ON_HOST },
+  brainCheckpointMinIntervalMin: { type: "int", summary: "Minutes between automatic brain checkpoints", applies: ON_HOST },
+  brainMirrorToAutoMemory: { type: "bool", summary: "Copy a project's brain into Claude Code's auto memory", applies: ON_HOST },
+  dashboardHost: { type: "text", summary: "Address the dashboard binds (0.0.0.0 = every interface; phones must pair)", applies: ON_DASHBOARD, ownerOnly: true },
+  allowedHosts: { type: "list", summary: "Extra Host names the dashboard answers to (a proxy's name)", applies: ON_DASHBOARD, ownerOnly: true },
+  allowedOrigins: { type: "list", summary: "Extra origins that may write", applies: ON_DASHBOARD, ownerOnly: true },
+  notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = off)", applies: ON_HOST, ownerOnly: true },
+  terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD, ownerOnly: true },
+};
+const managers = (Object.keys(MANAGER_KEYS) as (keyof ManagersSettings)[]).map((key): Setting => ({
+  key, ...MANAGER_KEYS[key], default: MANAGERS_DEFAULTS[key], get: (c) => managersSettings(c).settings[key],
+  ...(Object.hasOwn(MANAGERS_RANGES, key) ? { range: MANAGERS_RANGES[key as keyof typeof MANAGERS_RANGES] } : {}),
+}));
+
+const smart = (c: Config) => smartSettings(c).settings;
+const D = smartDefaults();
+const budget = (input: string) => (value: unknown) => ({ id: "budget.set", values: { [input]: value } });
+const tier = (t: Tier): Setting => ({
+  key: `tiers.${t}`, type: "text", default: DEFAULT_TIER_MODELS[t], summary: `Model ID behind the ${t} tier`, applies: "new sessions",
+  get: (c) => c.tiers[t], op: (value) => ({ id: "tiers.set", values: { tier: t, model: value } }),
+});
+
+export const SETTINGS: readonly Setting[] = [
+  ...TIERS.map(tier),
+  { key: "smart.routing", type: "text", values: ["auto", "saver", "off"], default: D.routing, summary: "Model routing of built-in subagents", applies: "now", get: (c) => smart(c).routing, op: budget("routing") },
+  { key: "smart.planGuard", type: "bool", default: D.planGuard, summary: "Plan-mode guard", applies: "now", get: (c) => smart(c).planGuard, op: budget("planGuard") },
+  { key: "smart.budget.enabled", type: "bool", default: D.budget.enabled, summary: "Enforce the spend limits", applies: "now", get: (c) => smart(c).budget.enabled, op: budget("enabled") },
+  { key: "smart.budget.dailyUsd", type: "number", range: BUDGET_USD_RANGE, default: D.budget.dailyUsd, summary: "Daily spend limit in USD, all managers together", applies: "now", get: (c) => smart(c).budget.dailyUsd, op: budget("dailyUsd") },
+  { key: "smart.budget.weeklyUsd", type: "number", range: BUDGET_USD_RANGE, nullable: true, default: null, summary: "Weekly spend limit in USD (none = no limit)", applies: "now", get: (c) => smart(c).budget.weeklyUsd ?? null, op: budget("weeklyUsd") },
+  { key: "archiveEmptySessions", type: "bool", default: true, summary: "Count sessions without requests as archived", applies: "now", get: archivesEmpty, op: (value) => ({ id: "sessions.set", values: { archiveEmptySessions: value } }) },
+  { key: "storePromptText", type: "bool", default: true, summary: "Keep prompt text in the local database (off = metadata only)", applies: "now", get: (c) => c.storePromptText },
+  { key: "dashboardPort", type: "int", range: [1, 65_535], default: DEFAULT_DASHBOARD_PORT, summary: "Port of the dashboard", applies: ON_DASHBOARD, get: (c) => c.dashboardPort ?? DEFAULT_DASHBOARD_PORT },
+  { key: "dashboardPrivacy", type: "bool", default: false, summary: "Start the dashboard in privacy mode", applies: ON_DASHBOARD, get: (c) => c.dashboardPrivacy ?? false },
+  ...managers,
+];
+
+/** Keys of config.json set by other commands, so `config list` can say where. */
+export const CONFIG_ELSEWHERE: Readonly<Record<string, string>> = {
+  hiddenProjects: "projects hide", roleModels: "roles set", customRoles: "agents create", roleOverrides: "agents edit",
+  disabledRoles: "agents disable", policy: "policy", smart: "smart.* keys above", tiers: "tiers.* keys above",
+};
+
+export const findSetting = (key: string): Setting | undefined => SETTINGS.find((s) => s.key === key);

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } 
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
-import { requestInfo } from "./access.guard.ts";
+import { actorOf, requestInfo } from "./access.guard.ts";
 import { createSessionToken } from "./write.guard.ts";
 
 // `devices.json` (PLAN/10 §10.2): paired devices and live pair codes. The dashboard side owns it (this module, its
@@ -201,6 +201,8 @@ function pairLocked(data: DevicesFile, code: string, name: string, ip: string, u
 
 /** The paired device behind the request's `cm_device` cookie, or null. Bumps lastSeenAt at most every LAST_SEEN_WRITE_MS. */
 export function deviceOf(req: Request, now = new Date()): DeviceView | null {
+  const actor = actorOf(req); // built in this process: its sender takes the device's place in `by` fields
+  if (actor) return { id: actor, name: actor, createdAt: now.toISOString(), lastSeenAt: now.toISOString(), ua: "" };
   const token = new Bun.CookieMap(req.headers.get("cookie") ?? "").get(DEVICE_COOKIE);
   if (!token) return null;
   const data = load();

@@ -1,4 +1,8 @@
+import { appCommand, groupCommands } from "./app.command.ts";
 import { attachCommand } from "./attach.command.ts";
+import { configCommand } from "./config.command.ts";
+import { openCommand } from "./open.command.ts";
+import { usageCommand } from "./usage.command.ts";
 import { brainCommand } from "./brain.command.ts";
 import { budgetCommand } from "./budget.command.ts";
 import type { Command } from "./command.types.ts";
@@ -35,4 +39,6 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand] },
 ];
 
-export const commands: Command[] = commandGroups.flatMap((g) => g.commands);
+commandGroups.push({ title: "Control the app", commands: [appCommand, ...groupCommands, configCommand, usageCommand, openCommand] });
+
+export const commands: Command[] =commandGroups.flatMap((g) => g.commands);
