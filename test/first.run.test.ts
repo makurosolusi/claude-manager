@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -112,11 +112,13 @@ let offSettings = "";
 
 // Windows has no hook form to drive here (docs/policy.md).
 describe.skipIf(process.platform === "win32")("first run", () => {
-  beforeAll(async () => {
+  const bin = join(root, "claude-manager");
+  beforeAll(() => buildBinary(bin), 60_000);
+  // Every test starts from its own fresh install, so the order they run in doesn't matter.
+  beforeEach(() => {
+    rmSync(home, { recursive: true, force: true });
     for (const d of [claude, join(project, ".git")]) mkdirSync(d, { recursive: true });
     writeFileSync(settingsPath, ORIGINAL);
-    const bin = join(root, "claude-manager");
-    await buildBinary(bin);
     const p = Bun.spawnSync([bin, "install", "--no-link"], { env, cwd: project });
     expect(p.exitCode, p.stderr.toString()).toBe(0);
     expect(p.stdout.toString()).toContain("Protection is off: agents can do anything your Claude Code mode allows. Turn it on: claude-manager protect ask");
@@ -146,7 +148,8 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     }
   }, 30_000);
 
-  test("off: the three are recorded as notices, without command text or paths", () => {
+  test("off: the three are recorded as notices, without command text or paths", async () => {
+    expect(await wrong(Object.values(THREE).flat(), ["main", "coder", "Explore"], ["default"], "")).toEqual([]);
     const text = readFileSync(join(app, "policy-audit.jsonl"), "utf8");
     const lines = text.trim().split("\n").map((l) => JSON.parse(l));
     for (const cap of ["push", "delete", "secrets"]) {
@@ -205,6 +208,7 @@ describe.skipIf(process.platform === "win32")("first run", () => {
   }, 180_000);
 
   test("back to off and uninstall give the settings back byte for byte", () => {
+    expect(cli("protect", "ask").code).toBe(0);
     expect(cli("protect", "off").out).toContain("Protection is off");
     expect(readFileSync(settingsPath, "utf8")).toBe(offSettings);
     expect(cli("uninstall").code).toBe(0);
