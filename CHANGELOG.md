@@ -13,9 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **claude-manager no longer asks, denies or prompts by default**, for any agent, in any permission mode. Your Claude Code mode decides. It only records push/release, recursive folder delete and secret files. `claude-manager protect ask` makes those three, and changes to this protection, ask you first; `protect manager` sends a worker to its manager with the command that grants it.
 - The budget no longer pauses anyone by default: spend is tracked and one notice a day appears past $20. Saving a limit turns pausing on; a limit saved earlier with `enabled: true`, and per-manager limits, keep pausing as before.
 - `install` and `update` move you to protection off, keep the cells you set by hand, end a sleep in progress and drop what 2.x wrote to `settings.json`.
-- **Policy is now Protection**: one card with Off, Ask me and Let the manager decide, applied at once with Undo. Below it, What happened lists what was recorded, with a count in the sidebar. The cells you set by hand, sleep mode and grants are under Advanced. `#/policy` still works; `#/policy/audit` opens the same page.
+- **Policy is now Protection**: the permission presets come first, applied at once with Undo. Below them, What happened lists what was recorded, with a count in the sidebar. Protection (Off, Ask me, Let the manager decide), the cells you set by hand, sleep mode and grants are under Advanced. `#/policy` still works; `#/policy/audit` opens the same page.
 - Your main session is the manager, with nothing to set up. `install` prints at most six lines and asks nothing.
-- A manager may change everything in the app, including the settings that open the dashboard to others or run a program. Each change is recorded under What happened. Only secret values, pairing a phone and your approval cards stay yours.
+- A manager may change everything in the app, including the settings that open the dashboard to others or run a program, except what stays yours: loosening a cell you set, adding an allow cell, turning on Skip permissions, pairing a phone, uninstalling while cells are set or protection is on, secret values and your approval cards. Each change is recorded under What happened. With protection on, a change to the protection asks you too. This is a fence, not a wall: a program running as your user can still call the local dashboard or edit the files.
 - A permission prompt Claude Code shows for a worker reaches you instead of being denied to its manager. A host session you also open in a terminal is no longer blocked, only recorded.
 - The notes at 60, 75 and 90% of the context window and the "context full" warning are gone: Claude Code compacts by itself, and a session with workers gets its goal, tasks, decisions and running workers back right after, with protection off too.
 - A brain never refuses a note for size or number: long notes are split, repeats merge, and the oldest unpinned notes move to an archive that `brain search` reads. Nobody else's write moves your notes.
@@ -24,14 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Permission presets**: one choice for how Claude Code asks (Auto, Manual, Accept edits, Plan, Dangerously skip permissions, or your own), applied at once with Undo. CLI: `claude-manager preset`.
+- **Permission presets**: one choice for how Claude Code asks (Auto, Manual, Accept edits, Plan, Dangerously skip permissions, or your own), applied at once with Undo. CLI: `claude-manager preset` shows the active one and the list.
 - **Status line** under the Claude Code prompt (model, context, limits, sleep, workers, what needs you): Standard, Minimal or Off, from the Claude page or `claude-manager statusline`. A status line of your own is kept.
 - **Manager-first dashboard**: Home takes your order for a manager, and Managers shows what needs you. Protection and the advanced settings sit below the preset choice. The Agents page says when routing runs a built-in agent on another model.
 - **Installer**: `install.sh` shows a progress bar, checks the download, installs atomically, skips the download when you are up to date, and prints the next steps. Stalled transfers and a missing release get a plain message.
 - Control everything without the dashboard: `app`, `config`, `usage`, `open`, `agents`, `managers`, `claude`, `machine` and `privacy`, with `--json` and `--dry-run`. Managers the host starts have the same as tools (`app_read`, `app_change`, `usage`, `open_link`). See docs/control.md.
 - `claude-manager guide` says who you are, what you can do and the exact command for it. `install` writes it as a Claude Code skill, and a mistyped command answers with one that works.
 - `claude-manager open protection` and `open manager <id> --tab rules` go straight to the Protection page or a manager's tab.
-- A new built-in role, `releaser`. Your managers send it release work on your release order: gates, commit, merge, tag, push, CI and asset checks. Your own `releaser.md` is kept, and the preset is skipped.
+- A new built-in role, `releaser`. Your managers send it release work on your release order: gates, commit, merge, tag, push, CI and asset checks. Your own `releaser.md` is kept, and the built-in one is skipped.
 
 ### Fixed
 
@@ -42,13 +42,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A file saved by an editor mid-read says "try again", and an unreadable file says so.
 - Cleanup skips an entry that was replaced or moved after the preview, and rechecks running sessions before each move.
 - Undo and open permission dialogs no longer overwrite a newer change.
-- Privacy mode withholds file paths on the Agents and Protection pages.
-- A preset no longer inherits permissions from a removed custom role of the same name.
-- On phones, text buttons and switches are at least 44 px tall (table headers, checkboxes and links in tables are not yet).
+- Hooks start about twice as fast.
+- Privacy mode masks file paths on every page (an approval hides only your home folder, so you can read what you approve). The text of your notes, chats and files is not changed.
+- A built-in agent no longer inherits permissions from a removed custom role of the same name.
+- On phones, text buttons, switches, table sort headers and a row's main link are at least 44 px tall (a few checkboxes and links inside cells are not yet).
 
 ### Removed
 
-- The strict, balanced and autonomous presets, the per-agent matrix, the set-up wizard, the preview, and every "set up", "not enforced" and "repair" banner or warning. `policy apply|enable|disable|set-flag|set-paths`, the hand-back guard, "Rules vs matrix", policy suggestions, paths outside the project (`extraPaths`) and the sleep night cells. `POST /api/policy/preview` and `DELETE /api/policy`.
+- The old strict, balanced and autonomous presets, the per-agent matrix, the set-up wizard, the preview, and their "set up", "not enforced" and "repair" banners. `policy apply` (it only says so), `policy enable|disable|set-flag|set-paths`, the hand-back guard, "Rules vs matrix", policy suggestions, paths outside the project (`extraPaths`) and the sleep night cells. `POST /api/policy/preview` and `DELETE /api/policy`.
 
 ## [2.3.1] - 2026-11-30
 
