@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { dirname } from "node:path";
 import type { Config } from "../src/config/config.store.ts";
 import { assertDelegation, DEFAULT_DELEGATE_CAPS, delegationOf } from "../src/policy/policy.delegation.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
@@ -38,12 +40,25 @@ describe("activeOverlays", () => {
     expect(readOverlays(nodePolicyFs)).toEqual([]);
   });
 
-  test("updateOverlays prunes expired entries and withNight swaps only the sleep ones", () => {
+  test("updateOverlays prunes expired entries and withNight swaps only the sleep ones", async () => {
     writeOverlays([ov(), ov({ id: "s1", by: "sleep" })], NOW);
-    updateOverlays(nodePolicyFs, (l) => withNight(l, [ov({ id: "s2", by: "sleep" })]), NOW);
+    await updateOverlays(nodePolicyFs, (l) => withNight(l, [ov({ id: "s2", by: "sleep" })]), NOW);
     expect(readOverlays(nodePolicyFs).map((o) => o.id)).toEqual(["o1", "s2"]);
-    updateOverlays(nodePolicyFs, () => [], NOW);
+    await updateOverlays(nodePolicyFs, () => [], NOW);
     expect(() => readFileSync(overlaysPath())).toThrow();
+  });
+
+  test("r151: updateOverlays waits for another writer's lock, then reads its result", async () => {
+    mkdirSync(dirname(overlaysPath()), { recursive: true });
+    const lock = `${overlaysPath()}.lock`;
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, hostname: hostname(), startedAt: new Date().toISOString() }));
+    const pending = updateOverlays(nodePolicyFs, (l) => [...l, ov({ id: "late" })], NOW);
+    await Bun.sleep(100);
+    writeOverlays([ov({ id: "first" })], NOW); // the lock holder's write
+    expect(readOverlays(nodePolicyFs).map((o) => o.id)).toEqual(["first"]);
+    rmSync(lock);
+    await pending;
+    expect(readOverlays(nodePolicyFs).map((o) => o.id)).toEqual(["first", "late"]);
   });
 });
 

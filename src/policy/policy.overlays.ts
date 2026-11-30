@@ -95,14 +95,17 @@ export function writeOverlays(overlays: Overlay[], now: Date): Overlay[] {
 }
 
 /**
- * Read-modify-write: `fn` gets every overlay (expired included) and returns the new list; writes only on a change.
- * ponytail: no file lock; the host (grants, owner allows) and an apply (sleep, migration) could race and lose one
- * write. Add a lock file if that ever shows up.
+ * Read-modify-write under `overlays.json.lock`: `fn` gets every overlay (expired included) and returns the new list;
+ * writes only on a change. The host (grants, owner allows), `claude-manager grant` and an apply (sleep, migration) all
+ * write the file. The lock module loads on first use: the hook only reads overlays.
  */
-export function updateOverlays(fs: PolicyFs, fn: (list: Overlay[]) => Overlay[], now: Date): Overlay[] {
-  const before = readOverlays(fs);
-  const after = fn(before);
-  return JSON.stringify(after) === JSON.stringify(before) ? after : writeOverlays(after, now);
+export async function updateOverlays(fs: PolicyFs, fn: (list: Overlay[]) => Overlay[], now: Date): Promise<Overlay[]> {
+  const { withFileLock } = await import("../storage/file.lock.ts");
+  return withFileLock(`${overlaysPath()}.lock`, async () => {
+    const before = readOverlays(fs);
+    const after = fn(before);
+    return JSON.stringify(after) === JSON.stringify(before) ? after : writeOverlays(after, now);
+  });
 }
 
 /** `list` with its sleep overlays replaced by `night`. */

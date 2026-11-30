@@ -39,7 +39,7 @@ export interface PolicyDeps {
   now?: () => Date;
   log?: (line: string) => void;
   /** Adds owner overlays ("Allow for 24 h"); defaults to the overlays file. */
-  addOverlays?: (list: Overlay[], now: Date) => void;
+  addOverlays?: (list: Overlay[], now: Date) => unknown;
 }
 
 type PolicyVerbs = Pick<HostHandlers, "policy.request" | "policy.requests.list" | "policy.answer">;
@@ -69,7 +69,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
   const log = d.log ?? ((l: string) => console.error(l));
   const apply = d.apply ?? ((build) => applyPolicy(build));
   const audit = d.audit ?? ((line) => appendApprovalAudit(line));
-  const addOverlays = d.addOverlays ?? ((list, at) => void updateOverlays(nodePolicyFs, (old) => [...old, ...list], at));
+  const addOverlays = d.addOverlays ?? ((list, at) => updateOverlays(nodePolicyFs, (old) => [...old, ...list], at));
   // ponytail: one in-memory queue for the whole file; the host is its only writer, so no file lock is needed.
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(fn: () => Promise<T> | T): Promise<T> => {
@@ -125,7 +125,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
       // "Allow for 24 h" is one owner overlay per cell; the matrix itself stays as it is.
       if (decision === "temporary") {
         check(await d.loadConfig());
-        addOverlays(req.changes.map((c) => ({ id: crypto.randomUUID(), row: c.row, cap: c.capability, until, by: OWNER_BY, reason: `Request ${id}` })), at);
+        await addOverlays(req.changes.map((c) => ({ id: crypto.randomUUID(), row: c.row, cap: c.capability, until, by: OWNER_BY, reason: `Request ${id}` })), at);
       }
       if (decision === "approve") await apply((config) => (check(config), req.changes.reduce((c, ch) => setCell(c, ch.row, ch.capability, ch.decision), config)));
       const status = decision === "deny" ? ("denied" as const) : ("approved" as const);

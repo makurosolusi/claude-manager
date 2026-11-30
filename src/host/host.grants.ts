@@ -76,10 +76,10 @@ export class HostGrants {
       ownRow: this.d.agentOf?.(managerId), escalate: "ask the owner with request_policy_change",
     };
     grantOverlays(req, config, this.now()); // refuse before queueing; checked again at write time
-    return this.serial(() => {
+    return this.serial(async () => {
       const now = this.now();
       const added = grantOverlays(req, config, now);
-      updateOverlays(nodePolicyFs, (list) => [...list, ...added], now);
+      await updateOverlays(nodePolicyFs, (list) => [...list, ...added], now);
       for (const o of added) this.audit("grants.set", "grant", managerId, o, now);
       this.d.emit({ type: "grants", managerId });
       return { overlays: added };
@@ -104,12 +104,12 @@ export class HostGrants {
     if (id !== undefined && (typeof id !== "string" || !NAME_RE.test(id))) throw new CliError("id must be an overlay id");
     if ((id === undefined) === (a.all !== true)) throw new CliError("give either id or all: true");
     const mine = (o: Overlay) => managerId === undefined || managerOf(o) === managerId;
-    return this.serial(() => {
+    return this.serial(async () => {
       const now = this.now();
       const gone = this.active().filter((o) => mine(o) && (id === undefined || o.id === id));
       if (id !== undefined && !gone.length) throw notFound(`overlay ${id}`);
       const ids = new Set(gone.map((o) => o.id));
-      updateOverlays(nodePolicyFs, (list) => list.filter((o) => !ids.has(o.id)), now);
+      await updateOverlays(nodePolicyFs, (list) => list.filter((o) => !ids.has(o.id)), now);
       for (const o of gone) this.audit("grants.revoke", "revoke", managerOf(o) ?? "-", o, now, by);
       for (const m of new Set(gone.map((o) => managerOf(o) ?? ""))) this.d.emit({ type: "grants", managerId: m });
       return { revoked: gone.length };
@@ -118,8 +118,8 @@ export class HostGrants {
 
   /** Drops a forgotten manager's overlays. Never throws: the manager is already gone, so a failure is logged. */
   forget(managerId: string): Promise<void> {
-    return this.serial(() => {
-      updateOverlays(nodePolicyFs, (list) => list.filter((o) => managerOf(o) !== managerId), this.now());
+    return this.serial(async () => {
+      await updateOverlays(nodePolicyFs, (list) => list.filter((o) => managerOf(o) !== managerId), this.now());
       this.d.emit({ type: "grants", managerId });
     }).catch((err: unknown) => this.d.log(`overlays of forgotten manager ${managerId}: ${msg(err)}`));
   }
@@ -147,7 +147,7 @@ export class HostGrants {
   }
 
   /** Runs `fn` after every earlier write; its error reaches only its own caller. */
-  private serial<T>(fn: () => T): Promise<T> {
+  private serial<T>(fn: () => T | Promise<T>): Promise<T> {
     const run = this.queue.then(fn);
     // The queue only orders writes: a failed one was already reported to its caller through `run`.
     this.queue = run.then(() => undefined, () => undefined);

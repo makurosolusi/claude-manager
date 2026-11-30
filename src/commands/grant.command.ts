@@ -72,7 +72,7 @@ async function grantCmd(args: string[]): Promise<number> {
   const req = { managerId: sessionId, row, caps, ttlMin, reason, mainRows: await mainSessionRows(), ownRow: ownRow(), escalate: ESCALATE };
   const now = new Date();
   const added = grantOverlays(req, config, now);
-  updateOverlays(nodePolicyFs, (list) => [...list, ...added], now);
+  await updateOverlays(nodePolicyFs, (list) => [...list, ...added], now);
   const ids = added.map((o) => `${o.cap} ${o.id}`).join(", ");
   const granted = `Granted to ${row} until ${hhmm(added[0]!.until)} (overlays: ${ids}).`;
   const who = { project: process.cwd(), sessionId, ...(process.env.CLAUDE_MANAGER_HOST_SESSION ? { managerId: process.env.CLAUDE_MANAGER_HOST_SESSION } : {}) };
@@ -88,12 +88,12 @@ function listCmd(): number {
   return 0;
 }
 
-function revokeCmd(id: string | undefined): number {
+async function revokeCmd(id: string | undefined): Promise<number> {
   if (!id) throw new CliError(USAGE);
   const now = new Date();
   const own = mine(session(), now);
   if (!readOverlays(nodePolicyFs).some((o) => own(o) && o.id === id)) throw new CliError(`grant ${id} not found in this session`, 1, "not_found");
-  updateOverlays(nodePolicyFs, (list) => list.filter((o) => o.id !== id), now);
+  await updateOverlays(nodePolicyFs, (list) => list.filter((o) => o.id !== id), now);
   console.log(`revoked grant ${id}`);
   return 0;
 }

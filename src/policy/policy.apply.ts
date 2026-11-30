@@ -163,10 +163,10 @@ export async function previewPolicy(next: Config, opts: PolicyWriteOpts = {}): P
 const V1_LEFTOVERS = () => [join(appDir(), "orders", ".lifted.json"), join(appDir(), "host", "grants")];
 
 /** After a write: adds the migrated overlays, sets the night overlays to match `next`, removes v1 leftovers (logged). */
-function syncOverlays(next: Config, migrated: Overlay[], now: Date): void {
+async function syncOverlays(next: Config, migrated: Overlay[], now: Date): Promise<void> {
   const p = next.policy;
   const night = p?.enabled && p.sleep ? nightOverlaysFor(p.preset, effectivePolicy(next), p.sleep, p.mainUsesAgentRow) : [];
-  updateOverlays(nodePolicyFs, (list) => withNight([...list, ...migrated], night), now);
+  await updateOverlays(nodePolicyFs, (list) => withNight([...list, ...migrated], night), now);
   if (migrated.length) process.stderr.write(`claude-manager: moved ${migrated.length} temporary cell(s) to overlays\n`);
   for (const path of V1_LEFTOVERS().filter((x) => existsSync(x))) {
     rmSync(path, { recursive: true, force: true });
@@ -241,7 +241,7 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
       throw await rollback(err, before);
     }
     try { // not part of the rollback: the policy write stands, so an overlay failure is a warning only
-      syncOverlays(next, migration.overlays, now);
+      await syncOverlays(next, migration.overlays, now);
     } catch (err) {
       process.stderr.write(`claude-manager: warning: policy applied, but updating the overlays failed: ${message(err)}\n`);
     }
