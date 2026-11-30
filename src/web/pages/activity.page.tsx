@@ -37,7 +37,7 @@ function Answers() {
   const names = useDeviceNames();
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.querySelector("details")?.setAttribute("open", ""); }, []);
-  return <div ref={box}><NeedsHistory requests={inbox.requests} names={names} /></div>;
+  return <div ref={box} className="max-sm:[&_summary]:min-h-11"><NeedsHistory requests={inbox.requests} names={names} /></div>;
 }
 
 /** `#/activity`: what happened, what managers decided and what you answered. The only page that reads the notices count. */
