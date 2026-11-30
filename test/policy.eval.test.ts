@@ -15,15 +15,15 @@ const LETTER: Record<string, Decision> = { A: "allow", K: "ask", D: "deny", "-":
 const row = (s: string) => Object.fromEntries(CAPABILITIES.map((c, i) => [c, LETTER[s[i]!]!])) as Record<Capability, Decision>;
 const SPEC: Record<PresetName, Record<string, string>> = {
   strict: {
-    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--K-A-K-DKK", steward: "AA-K---K-DDK", architect: "AD-DK--K-DKK", researcher: "AD-DK--K-DKK",
+    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--K-A-K-DKK", steward: "AA-K---K-DDK", releaser: "ADAA--AK-DDK", architect: "AD-DK--K-DKK", researcher: "AD-DK--K-DKK",
     coder: "AKKKKKKKKDKK", reviewer: "ADK----K-DKK", writer: "AK-----K-DKK", deep: "AD-DK--K-DKK", impl: "AKKKKKKKKDKK", docs: "AK-----K-DKK",
   },
   balanced: {
-    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--A-A-K-DKK", steward: "AA-K---K-DDK", architect: "AD-DA--K-DKK", researcher: "AD-DA--K-DKK",
+    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--A-A-K-DKK", steward: "AA-K---K-DDK", releaser: "ADAA--AK-DDK", architect: "AD-DA--K-DKK", researcher: "AD-DA--K-DKK",
     coder: "AAAKK-KK-DKK", reviewer: "ADAK---K-DKK", writer: "AA-D---K-DKK", deep: "AD-DA--K-DKK", impl: "AAAKK-KK-DKK", docs: "AA-D---K-DKK",
   },
   autonomous: {
-    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--A-A-K-DKK", steward: "AA-K---K-DDK", architect: "A---A--K-DKK", researcher: "A---A--K-DKK",
+    main: "-------K-DKK", unknown: "-------K-DKK", manager: "A--A-A-K-DKK", steward: "AA-K---K-DDK", releaser: "ADAA--AK-DDK", architect: "A---A--K-DKK", researcher: "A---A--K-DKK",
     coder: "AAAAA-AK-DKK", reviewer: "ADAA---K-DKK", writer: "AA--A--K-DKK", deep: "A---A--K-DKK", impl: "AAAAA-AK-DKK", docs: "AA--A--K-DKK",
   },
 };
@@ -33,7 +33,7 @@ describe("effectivePolicy: presets (§2.2)", () => {
   for (const preset of PRESET_NAMES) {
     test(`${preset} matches the spec table (push ask, secrets deny, control and delete ask on every row), customs by tier`, () => {
       const rows = effectivePolicy({ ...baseConfig({ customRoles: customs }), policy: policyConfig(preset) });
-      expect(rows.map((r) => r.row)).toEqual(["main", "manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "deep", "impl", "docs", "unknown"]);
+      expect(rows.map((r) => r.row)).toEqual(["main", "manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "deep", "impl", "docs", "unknown"]);
       const matrix = matrixOf(rows);
       for (const [name, cells] of Object.entries(SPEC[preset])) expect([name, matrix[name]]).toEqual([name, row(cells)]);
     });

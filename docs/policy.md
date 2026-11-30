@@ -30,6 +30,8 @@ The matrix is the only source of truth. Each row (a role, plus `main` for your o
 
 Presets are `strict`, `balanced` (recommended) and `autonomous`; they fill the cells per role. Every preset asks for push, control and delete and blocks secrets. Only you can set push, secrets, control or delete to Allow. The manager has Bash: Shell is Allow in Balanced and Autonomous, Ask in Strict.
 
+The `releaser` row is the same in every preset: read, test, shell and git Allow, edit, secrets and control Block, push and delete Ask, everything else Default. An owner release order lifts its push; nothing lifts a Block. Shell Allow can still write files (redirects, `tee`, a build tool), so the edit Block does not make the releaser read-only; the role's prompt forbids editing source. Claude Code identifies an agent by name, so any agent called `releaser` gets this row. When you already have `~/.claude/agents/releaser.md` of your own, install skips the preset, the matrix has no `releaser` row and your agent runs as `unknown`; a custom role named `releaser` keeps its own row.
+
 Rules the hook applies, in order:
 
 - **A Block is never lifted.** No bypass, order, grant or overlay overrides a Block you set.

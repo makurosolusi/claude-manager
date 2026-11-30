@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
-import { loadManifest } from "../install/install.manifest.ts";
+import { loadManifest, skippedPresets } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { getKey } from "../install/settings.merge.ts";
 import { effectivePolicy } from "../policy/policy.effective.ts";
@@ -37,7 +37,7 @@ export const temporaryLines = (list: readonly TemporaryCell[] = []): string[] =>
 
 export async function showPolicy(json: boolean): Promise<number> {
   const config = await loadConfig();
-  const rows = effectivePolicy(config);
+  const rows = effectivePolicy(config, skippedPresets(await loadManifest()));
   const policy = config.policy;
   const hook = await hookStatus();
   if (json) {

@@ -7,7 +7,7 @@ import { StaleConfigError } from "../config/config.apply.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { auditPage, auditSummary } from "../db/policy.repository.ts";
 import { POLICY_AUDIT_DAYS } from "../ingest/policy.audit.ingest.ts";
-import { loadManifest, type Manifest } from "../install/install.manifest.ts";
+import { loadManifest, type Manifest, skippedPresets } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { currentEtag } from "../policy/policy.apply.ts";
 import { canApplyHook, hookSource } from "../policy/policy.hook.ts";
@@ -78,7 +78,7 @@ export async function policyResponse(db: Database): Promise<PolicyResponse> {
   return {
     ...(await status(config, manifest)),
     config: config.policy ?? null,
-    rows: effectivePolicy(config),
+    rows: effectivePolicy(config, skippedPresets(manifest)),
     settings_path: rec?.settingsPath ?? null,
     hook_command: hook ? [hook.command, ...(hook.args ?? [])].join(" ") : null,
     hook_source: hookSource(),
