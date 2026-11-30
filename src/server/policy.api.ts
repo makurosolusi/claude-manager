@@ -19,6 +19,7 @@ import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
 import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
 import { ownerConflicts } from "../policy/policy.conflicts.owner.ts";
+import { isPrivacy, privatePath } from "./privacy.state.ts";
 import type { AuditResponse, PolicyConflict, PolicyResponse, PolicyStatus } from "./policy.types.ts";
 
 /** GET: CLAUDE.md lines that contradict the manager's matrix row. */
@@ -120,7 +121,11 @@ export async function routePolicyRead(db: Database, url: URL): Promise<Response>
   try {
     if (path === "/api/policy") return Response.json(await policyResponse(db));
     if (path === "/api/policy/audit") return Response.json(audit(db, url));
-    if (path === CONFLICTS_PATH) return Response.json(ownerConflicts(await loadConfig()) satisfies PolicyConflict[]);
+    if (path === CONFLICTS_PATH) {
+      const list = ownerConflicts(await loadConfig());
+      // Privacy mode: the owner's rule text stays off the page; the count and where each line is stay.
+      return Response.json((isPrivacy() ? list.map((c) => ({ ...c, quote: "", file: privatePath(c.file) })) : list) satisfies PolicyConflict[]);
+    }
     if (path === SLEEP_REPORT_PATH) return Response.json(sleepReport(url, (await loadConfig()).policy));
     return fail(STATUS.notFound, `unknown endpoint ${path}`);
   } catch (err) {

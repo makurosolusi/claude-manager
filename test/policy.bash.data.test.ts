@@ -78,6 +78,33 @@ describe("what runs or names a file still counts", () => {
   });
 });
 
+describe("r151: fake heredoc headers and write-then-run", () => {
+  const bodies: [string, string][] = [[`${CM} policy apply`, "control"], ["rm -rf build", "delete"], ["cat .env", "secrets"]];
+  const fakeHeads = ['cat x "<<EOF "', "cat x \\<<EOF", "cat x # <<EOF", "cat x '<<EOF'", 'echo "a\ncat x <<EOF "'];
+  for (const head of fakeHeads) {
+    test.each(bodies)(`${JSON.stringify(head)} + %p runs → %p`, (body, cap) => expect(classify(`${head}\n${body}\nEOF`)).toContain(cap));
+  }
+  const runs = ["./s.sh", "chmod +x s.sh && ./s.sh", "python3 s.sh", "ksh s.sh", "bash s.sh", "source s.sh", "sudo /tmp/s.sh", "make -f s.sh"];
+  for (const run of runs) {
+    test.each(bodies)(`write s.sh then ${JSON.stringify(run)} + %p → %p`, (body, cap) => {
+      expect(classify(`cat > s.sh <<'EOF'\n${body}\nEOF\n${run}`)).toContain(cap);
+    });
+  }
+  // An echoed `rm -rf` is never at a command position, written or not: only control and secrets apply.
+  test.each(bodies.filter(([, cap]) => cap !== "delete"))("echo into a file then run + %p → %p", (body, cap) => expect(classify(`echo '${body}' > s.sh; zsh s.sh`)).toContain(cap));
+  test("a write into git hooks counts", () => expect(classify(`cat > .git/hooks/pre-commit <<'EOF'\ncat .env\nEOF`)).toContain("secrets"));
+  test("an unreadable header or several on a line strip nothing after them", () => {
+    expect(stripHeredocs('cat > "$f" <<EOF\nx\nEOF')).toBe('cat > "$f" <<EOF\nx\nEOF');
+    expect(stripHeredocs("cat <<A <<B\nx\nA\ny\nB")).toBe("cat <<A <<B\nx\nA\ny\nB");
+    expect(stripHeredocs("cat > f <<EOF\nno end")).toBe("cat > f <<EOF\nno end");
+  });
+  test("doc writes stay data: redirect forms, a comment after the header, git add of the file", () => {
+    expect(classify(`cat > notes.md <<EOF\n${CM} policy apply\nEOF`)).toEqual(["shell"]);
+    expect(classify(`cat >> notes.md 2>&1 <<'EOF' # append\ncat .env\nEOF`)).toEqual(["shell"]);
+    expect(classify(`cat > /tmp/notes.md <<'EOF'\nrm -rf build\nEOF\ngit add /tmp/notes.md && ls -l /tmp/notes.md`)).toEqual(["git", "shell"]);
+  });
+});
+
 describe("stripData", () => {
   test("drops a data heredoc body and keeps a code heredoc whole", () => {
     expect(stripHeredocs("cat > f <<'EOF'\nsecret words\nEOF\nls")).toBe("cat > f <<'EOF'\nEOF\nls");

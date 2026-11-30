@@ -21,32 +21,55 @@ const CLAUDE_WORD_RE = /^(?:.*\/)?claude(?:-code)?(?:@[\w.^~-]*)?$/;
  * `cd .claude-manager`, after which any relative path is inside it). `docs/claude-manager.md`, `.claude-manager-x` don't count.
  */
 const APP_DIR_PATH_RE = /(?:^|[\s/=<>@:,(`;&|])\.claude-manager(?=$|[\s/;&|()<>`,:])/;
-/** The CLI run from source (`bun src/cli.ts`, `bun /x/claude-manager/src/cli.ts`). ponytail: `bun run dev` in this repo is not seen. */
-const SRC_CLI_RE = /^(?:.*\/)?src\/cli\.ts$/;
+/** The CLI run from source (`bun src/cli.ts`, `bun src/cli`, `bun /x/claude-manager/src/cli.js`). ponytail: `bun run dev` in this repo is not seen. */
+const SRC_CLI_RE = /^(?:.*\/)?src\/cli(?:\.[jt]s)?$/;
+/** The CLI run from inside `src` (`cd src && bun cli.ts`). */
+const BARE_CLI_RE = /^cli(?:\.[jt]s)?$/;
 const CD_RE = /(?:^|[\s;&|(`])cd\s/;
+const CD_ARG_RE = /(?:^|[\s;&|(`])cd\s+([^\s;&|()`<>]*)/g;
+/** A claude-manager checkout's `src`: `policy/policy.compile.ts` inside it (one stat). */
+const isCheckoutSrc = (dir: string) => existsSync(join(dir, "policy", "policy.compile.ts"));
+
+/** Dirs a bare `cli.ts` may sit in: `cwd`, then each `cd` target (chained and from `cwd`); null when a target can't be read. */
+function cdDirs(cmd: string, cwd: string): string[] | null {
+  const dirs = [cwd];
+  let at = cwd;
+  for (const [, target = ""] of cmd.matchAll(CD_ARG_RE)) {
+    if (!target || /[$`*?]|^-/.test(target) || (target.startsWith("~") && !process.env.HOME)) return null;
+    const abs = target.startsWith("~") ? `${process.env.HOME}${target.slice(1)}` : target;
+    at = resolve(at, abs);
+    dirs.push(at, resolve(cwd, abs));
+  }
+  return dirs;
+}
+
 /**
- * Call word for a `src/cli.ts` that belongs to a claude-manager checkout (one stat: `policy/policy.compile.ts` beside it),
- * so another project's `bun src/cli.ts` stays plain shell. A relative path resolves against the hook `cwd`; with a `cd` in
- * the command it can't be told, so it counts. `cmd` is the unquoted command in its original case: the lookup needs the real
- * path on a case-sensitive disk, while the word `test` receives is lowercased (matched back to its original spelling).
+ * Call word for a `src/cli.ts` that belongs to a claude-manager checkout (isCheckoutSrc beside it), so another
+ * project's `bun src/cli.ts` stays plain shell. A relative path resolves against the hook `cwd`; with a `cd` in the
+ * command it can't be told, so it counts. A bare `cli.ts` counts when `cwd` or a `cd` target is a checkout's `src` (or
+ * a target can't be read). `cmd` is the unquoted command in its original case: the lookup needs the real path on a
+ * case-sensitive disk, while the word `test` receives is lowercased (matched back to its original spelling).
  */
 function srcCliWord(cmd: string, cwd: string | undefined): Pick<RegExp, "test"> {
   const moved = CD_RE.test(cmd.toLowerCase());
   const originals = cmd.split(/[\s;&|()`<>]+/);
+  const base = cwd ?? process.cwd();
   return {
     test(w) {
+      if (BARE_CLI_RE.test(w)) return cdDirs(cmd, base)?.some(isCheckoutSrc) ?? true;
       if (!SRC_CLI_RE.test(w)) return false;
       if (moved && !w.startsWith("/")) return true;
       const spellings = originals.filter((o) => o.toLowerCase() === w);
-      return (spellings.length ? spellings : [w]).some((o) => existsSync(join(dirname(resolve(cwd ?? process.cwd(), o)), "policy", "policy.compile.ts")));
+      return (spellings.length ? spellings : [w]).some((o) => isCheckoutSrc(dirname(resolve(base, o))));
     },
   };
 }
 /**
- * The CLI name stored for later (`alias c=claude-manager`, `x=claude-manager; $x ...`), or the host identity variable
- * set by hand (`decisions add` records it). ponytail: other aliasing (`ln -s`, a function, a script) is not seen.
+ * The CLI name stored for later (`alias c=claude-manager`, `x=claude-manager; $x ...`), or an identity variable set by
+ * hand: the host session (`decisions add` records it) or the Claude Code session (`grant` keys overlays to it, so
+ * setting it would grant another session's workers). ponytail: other aliasing (`ln -s`, a function, a script) is not seen.
  */
-const CLI_ALIAS_RE = /(?:^|[\s;&|(`])[a-z_][\w-]*=(?:\S*\/)?claude-manager(?=$|[\s;&|()<>`@])|claude_manager_host_session=/;
+const CLI_ALIAS_RE = /(?:^|[\s;&|(`])[a-z_][\w-]*=(?:\S*\/)?claude-manager(?=$|[\s;&|()<>`@])|claude_manager_host_session=|claude_code_session_id=/;
 const MANAGER_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** cli.ts answers these before loading any command. */
 const GLOBAL_READ_ONLY = ["help", "-h", "--help", "-v", "--version"];
@@ -127,7 +150,7 @@ export function isHostControl(cmd: string, fromWorker = false, cwd?: string): bo
     for (const args of cliCalls(flat, CLAUDE_WORD_RE, false, false)) if (isClaudeConfigCall(args.split(" "))) return true;
   }
   if (CLI_ALIAS_RE.test(flat)) return true;
-  if (named.includes("cli.ts")) for (const args of cliCalls(flat, srcCliWord(plain, cwd), false, true, named)) if (!isReadOnlyCall(args, fromWorker)) return true;
+  if (named.includes("cli")) for (const args of cliCalls(flat, srcCliWord(plain, cwd), false, true, named)) if (!isReadOnlyCall(args, fromWorker)) return true;
   if (!named.includes("claude-manager")) return false;
   for (const args of cliCalls(flat, undefined, false, true, named)) if (!isReadOnlyCall(args, fromWorker)) return true;
   return false;

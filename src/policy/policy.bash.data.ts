@@ -1,17 +1,35 @@
 import { stripCommitMessages, tokenize, type Token } from "./policy.bash.commit.ts";
+import { cliCalls } from "./policy.bash.launch.ts";
 
 // Data a shell command carries but does not run, removed before the control, secrets, push and delete scans: a heredoc
 // body fed to `cat`/`tee`/`git commit`/`gh pr|issue`, the arguments of `echo`/`printf`, a `grep`/`rg` pattern, and a
 // `git commit` message. Classify what a command does, not the words it carries. Hook fast path: no imports but the
-// commit stripper, whose tokenizer this reuses.
+// commit stripper, whose tokenizer this reuses, and the import-free launcher scan.
 // Fails closed: when what's left could run or reread that data (a pipe into anything but a text filter, a subshell or
-// substitution, `xargs`, `eval`, `source`, an alias or function, a PATH change), only commit messages are stripped.
+// substitution, `xargs`, `eval`, `source`, an alias or function, a PATH change, or a file written and then run), only
+// commit messages are stripped.
 
 /** Longer commands are scanned as written (the tokenizer is not linear). */
 const MAX_CHARS = 20_000;
 const HINT_RE = /<<|echo|printf|grep|\brg\b/;
-/** `<<X`, `<<-X`, `<<'X'`, `<<"X"`; the delimiter must end the word (`<<'EO'F` is not read). */
-const HEAD_RE = /(?<!<)<<(?!<)(-?)[ \t]*(['"]?)([\w.-]+)\2(?=$|[\s;&|)<>])/g;
+/** A heredoc header at the start of the text: `<<X`, `<<-X`, `<<'X'`, `<<"X"`; the delimiter must end the word (`<<'EO'F` is not read). */
+const HEAD_AT_RE = /^<<(?!<)(-?)[ \t]*(['"]?)([\w.-]+)\2(?=$|[\s;&|)<>])/;
+/** Another redirection operator at the start of the text (`>`, `>>`, `>|`, `2>&`, `&>`, `<`): skipped, its target is read on. */
+const REDIR_AT_RE = /^(?:\d*|&)(?:>>?|>\||<(?![<(]))&?/;
+/** Every redirection with its target, removed before the write-then-run check reads command words. */
+const REDIR_ALL_RE = /\d*&?(?:>>?\|?|<)&?[ \t]*[^\s;&|()<>]*/g;
+/** File writes: `> f`, `>> f`, `>| f`, `&> f` (not `>&2`), and `tee [opts] f...`. */
+const WRITE_RE = /(?:^|[^<>&\d])\d*&?>>?\|?[ \t]*([^\s;&|()<>]+)/g;
+const TEE_RE = /(?:^|[\s;&|(])tee((?:[ \t]+[^\s;&|()<>]+)*)/g;
+/**
+ * A command word that may run a file written earlier in the command: a path (`./s.sh`, `/x`, `~/x`), an interpreter or
+ * `source`/`.`. Read through the launchers cliCalls knows (`env`, `sudo`, `nohup`, ...).
+ */
+const RUNNER_RE = /^(?:(?:\.{1,2}|~)?\/.*|(?:.*\/)?(?:sh|bash|zsh|dash|ksh|fish|python[\d.]*|node|bun|deno|ruby|perl|php|osascript|pwsh|source|\.))$/i;
+/** Commands that may name a written file without running it (`git add notes.md`, `ls -l notes.md`). */
+const NAMING_OK = ["cat", "ls", "wc", "head", "tail", "diff", "stat", "grep", "rg", "git", "echo", "printf", "tee", "mkdir", "touch"];
+/** Files Git or a hook manager runs by themselves later. */
+const AUTO_RUN_RE = /(?:^|\/)\.(?:git\/hooks|husky)\//;
 /** What makes a heredoc header line unreadable as data: a pipe, a substitution or a process substitution. */
 const HEAD_UNSAFE_RE = /[|`]|\$\(|[<>]\(/;
 /** An unquoted heredoc body runs these. */
@@ -31,28 +49,79 @@ const KEEP_OPTS: Record<string, string[]> = {
 /** True when the heredoc on `line` (opening at `at`) feeds a command that only stores or sends its text. */
 function dataReceiver(line: string, at: number): boolean {
   if (HEAD_UNSAFE_RE.test(line)) return false;
-  const ws = line.slice(0, at).split(/;|&&|&/).at(-1)!.trim().split(/\s+/);
+  const ws = line.slice(0, at).replace(REDIR_ALL_RE, " ").split(/;|&&|&/).at(-1)!.trim().split(/\s+/);
   const [w0, w1, w2] = ws;
   return w0 === "cat" || w0 === "tee" || (w0 === "git" && w1 === "commit") ||
     (w0 === "gh" && (w1 === "pr" || w1 === "issue") && ["create", "comment", "edit"].includes(w2 ?? ""));
 }
 
-/** The command with each data heredoc's body removed (header and terminator kept); other bodies are kept and skipped. */
+interface Head { at: number; dash: string; quote: string; delim: string }
+
+/**
+ * The heredoc headers bash reads on `line` (which starts outside any quote), found with the tokenizer: only an unquoted,
+ * unescaped `<<` word outside a comment counts (`cat x "<<EOF "`, `cat x \<<EOF` and `cat x # <<EOF` have none). Null
+ * when the tokenizer stops before the line's end with a `<<` in the unread part: can't tell, so nothing is stripped.
+ */
+function heredocHeads(line: string): Head[] | null {
+  const heads: Head[] = [];
+  for (let pos = 0; pos < line.length;) {
+    let at = pos;
+    let start = true;
+    for (const t of tokenize(line.slice(pos))) {
+      if (t.kind === "rest") break;
+      if (t.kind === "word" && start && t.raw.startsWith("#")) return heads; // a comment: bash reads no further
+      start = t.kind !== "word";
+      at += t.raw.length;
+    }
+    const rest = line.slice(at);
+    if (!rest) break;
+    const head = HEAD_AT_RE.exec(rest);
+    const redir = head ? null : REDIR_AT_RE.exec(rest);
+    if (head) heads.push({ at, dash: head[1]!, quote: head[2]!, delim: head[3]! });
+    else if (!redir?.[0]) return rest.includes("<<") ? null : heads;
+    pos = at + (head ?? redir)![0].length;
+  }
+  return heads;
+}
+
+/**
+ * The quote still open after `line` (`'`, `"` or ""), given the one open at its start; a comment ends the line.
+ * ponytail: `$'...'` and quotes inside `$(...)` are not modelled; a wrong guess only ever leaves a quote open, so the
+ * next lines are not read for headers and nothing is stripped.
+ */
+function quoteAfter(line: string, open: string): string {
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]!;
+    if (open === "'") open = c === "'" ? "" : open;
+    else if (c === "\\") i++;
+    else if (open === '"') open = c === '"' ? "" : open;
+    else if (c === "'" || c === '"') open = c;
+    else if (c === "#" && (i === 0 || /[\s;&|()]/.test(line[i - 1]!))) break;
+  }
+  return open;
+}
+
+/**
+ * The command with each data heredoc's body removed (header and terminator kept); other bodies are kept and skipped.
+ * A line inside a quote opened earlier is not a header. Several headers on a line, a header that can't be read, or a
+ * body with no terminator ends the stripping: the rest stays as written.
+ */
 export function stripHeredocs(cmd: string): string {
   if (!cmd.includes("<<")) return cmd;
   const lines = cmd.split("\n");
   const out: string[] = [];
+  let open = "";
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    const heads = open ? [] : heredocHeads(line);
+    open = quoteAfter(line, open);
+    const end = heads?.length === 1 ? lines.findIndex((l, j) => j > i && (heads[0]!.dash ? l.replace(/^\t+/, "") : l) === heads[0]!.delim) : -1;
+    if (!heads || heads.length > 1 || (heads.length === 1 && end < 0)) return [...out, ...lines.slice(i)].join("\n");
     out.push(line);
-    const heads = [...line.matchAll(HEAD_RE)];
-    if (heads.length !== 1) continue; // none, or several on one line: read as commands
-    const [, dash, quote, delim] = heads[0]!;
-    const end = lines.findIndex((l, j) => j > i && (dash ? l.replace(/^\t+/, "") : l) === delim);
-    if (end < 0) continue;
+    if (!heads.length) continue;
     const body = lines.slice(i + 1, end);
     // A code heredoc's body stays whole, so a heredoc inside it is not mistaken for data.
-    if (dataReceiver(line, heads[0]!.index) && (quote || !body.some((l) => EXPANDS_RE.test(l)))) out.push(lines[end]!);
+    if (dataReceiver(line, heads[0]!.at) && (heads[0]!.quote || !body.some((l) => EXPANDS_RE.test(l)))) out.push(lines[end]!);
     else out.push(...lines.slice(i + 1, end + 1));
     i = end;
   }
@@ -115,6 +184,30 @@ function stripTextArgs(cmd: string): string {
   return tokens.map((t) => (data.has(t) ? "''" : t.raw)).join("");
 }
 
+/** Files `out` writes (`> f`, `tee f`), quotes and a leading `./` removed; `/dev/null` is not one. */
+function writeTargets(out: string): string[] {
+  const words = [...out.matchAll(WRITE_RE)].map((m) => m[1]!);
+  for (const m of out.matchAll(TEE_RE)) words.push(...m[1]!.trim().split(/\s+/).filter((w) => w && !w.startsWith("-")));
+  return words.map((w) => w.replace(/['"]/g, "").replace(/^\.\//, "")).filter((w) => w && w !== "/dev/null");
+}
+
+/**
+ * True when `out` writes a file and may then run it: a command word that is a path, an interpreter or `source` (fails
+ * closed: anywhere in the command), a command other than NAMING_OK that names a written file (`chmod +x s.sh`,
+ * `make -f s.mk`), or a write into a Git or husky hooks dir.
+ */
+function writeThenRun(out: string): boolean {
+  const targets = writeTargets(out);
+  if (!targets.length) return false;
+  if (targets.some((t) => AUTO_RUN_RE.test(t))) return true;
+  const words = out.replace(REDIR_ALL_RE, " ");
+  if (!cliCalls(words, RUNNER_RE, false, false).next().done) return true;
+  return words.split(/[;&|\n()]/).some((seg) => {
+    const ws = seg.trim().split(/\s+/).map((w) => w.replace(/['"]/g, "").replace(/^\.\//, ""));
+    return !!ws[0] && !NAMING_OK.includes(ws[0]) && ws.some((w) => targets.includes(w));
+  });
+}
+
 /** True when nothing left in `out` can run or reread the stripped data. */
 function safe(out: string): boolean {
   if (UNSAFE_RE.test(out)) return false;
@@ -122,7 +215,7 @@ function safe(out: string): boolean {
     if (m[1]) continue; // `||`
     if (m[2] || !SINKS.includes(m[3]!.replace(/['"]/g, ""))) return false;
   }
-  return true;
+  return !writeThenRun(out);
 }
 
 /** `cmd` without the data it carries (see the file comment); commit messages are always stripped. */

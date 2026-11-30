@@ -12,6 +12,7 @@ import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import type { PolicySnapshot } from "../src/policy/policy.types.ts";
 import { routePolicyRead } from "../src/server/policy.api.ts";
 import { baseConfig, policyConfig } from "./policy.eval.fixture.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { makeSnapshot } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -124,5 +125,15 @@ describe("doctor and API", () => {
     const body = (await res.json()) as Record<string, unknown>[];
     expect(body[0]).toEqual({ file: "~/.claude/CLAUDE.md", line: 2, quote: expect.any(String), cap: "push", cell: "allow" });
     expect(body.some((b) => b.file === join(project, "CLAUDE.md") && b.cap === "git")).toBe(true);
+    setPrivacy(true);
+    try {
+      const hidden = (await (await routePolicyRead(null as never, new URL("http://x/api/policy/conflicts"))).json()) as Record<string, unknown>[];
+      expect(hidden).toHaveLength(body.length);
+      expect(hidden.every((b) => b.quote === "")).toBe(true);
+      expect(hidden[0]!.file).toBe("~/.claude/CLAUDE.md");
+      expect(hidden.every((b) => b.file === "[path]" || String(b.file).startsWith("~"))).toBe(true);
+    } finally {
+      setPrivacy(false);
+    }
   });
 });

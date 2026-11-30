@@ -50,7 +50,7 @@ describe("handbackCaps: trigger + action table", () => {
 });
 
 describe("handbackFor: when it blocks", () => {
-  const env = { HOME: "/tmp/cm-handback-home" };
+  const env = { HOME: "/tmp/cm-handback-home", CLAUDE_MANAGER_HOST_SESSION: "h1" }; // test-only: a host manager
   test("every mapped cap Allow -> block naming the caps", () => {
     expect(handbackFor(stop("Shall I commit and push?"), snap(), env)).toEqual({ caps: ["push", "git"], row: "main" });
     expect(handbackReason(["git", "push"])).toBe("claude-manager: git, push are Allow for you in the matrix. Do it now and report the result; don't ask the owner.");
@@ -71,6 +71,21 @@ describe("handbackFor: when it blocks", () => {
   test("a worker never", () => {
     expect(handbackFor(stop("Should I push?", { agent_id: "a1", agent_type: "coder" }), snap(), env)).toBeNull();
   });
+  test("r151: a plain main session is never pushed back; only a manager (agent_type, --main agent or host) is", () => {
+    const plain = { HOME: env.HOME };
+    expect(handbackFor(stop("Mau saya ubah file config-nya juga?"), snap(), plain)).toBeNull();
+    expect(handbackFor(stop("Should I push this to main?"), snap(), plain)).toBeNull();
+    const s = { ...snap(), mainUsesAgentRow: false };
+    expect(handbackFor(stop("Should I push this to main?", { agent_type: "manager" }), s, plain)?.caps).toEqual(["push"]);
+    expect(handbackFor(stop("Should I push this to main?", { agent_type: "lead" }), s, plain, new Date(), "lead")?.caps).toEqual(["push"]);
+    expect(handbackFor(stop("Should I push this to main?", { agent_type: "lead" }), s, plain)).toBeNull();
+  });
+  test("r151: a real choice or a step waiting on the owner -> no block", () => {
+    expect(handbackFor(stop("Should I write a migration for the new column, or do you prefer a different design?"), snap(), env)).toBeNull();
+    expect(handbackFor(stop("Should I retry the deploy once you rotate the token?"), snap(), env)).toBeNull();
+    expect(handbackFor(stop("Mau saya push sekarang atau setelah Anda review?"), snap(), env)).toBeNull();
+    expect(handbackFor(stop("Which branch should I push to?"), snap(), env)).toBeNull();
+  });
   test("the manager row is read like decide does (mainUsesAgentRow)", () => {
     const s = snap();
     s.matrix.manager = { ...s.matrix.main!, push: "ask" };
@@ -86,7 +101,7 @@ describe("hook handback (subprocess)", () => {
       mkdirSync(e.app, { recursive: true });
       writeFileSync(join(e.app, "policy.compiled.json"), JSON.stringify(snap({ projectDir: e.project })));
       const run = async (stdin: unknown) => {
-        const proc = Bun.spawn([process.execPath, CLI, "hook", "handback"], { env: e.env, stdin: new Blob([JSON.stringify(stdin)]), stdout: "pipe", stderr: "pipe" });
+        const proc = Bun.spawn([process.execPath, CLI, "hook", "handback"], { env: { ...e.env, CLAUDE_MANAGER_HOST_SESSION: "h1" }, stdin: new Blob([JSON.stringify(stdin)]), stdout: "pipe", stderr: "pipe" });
         const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
         return { stdout, code };
       };

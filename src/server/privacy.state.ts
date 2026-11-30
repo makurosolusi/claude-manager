@@ -24,5 +24,12 @@ export function maskPaths(text: string): string {
   });
 }
 
+/** One path as the page may show it in privacy mode: `~/...` under HOME, else `[path]`; unchanged outside privacy mode. */
+export function privatePath(path: string): string {
+  if (!on) return path;
+  const shown = displayPath(path);
+  return shown.startsWith("~") ? shown : "[path]";
+}
+
 /** `maskPaths` for a nullable title. */
 export const maskTitle = (title: string | null): string | null => (title === null ? null : maskPaths(title));

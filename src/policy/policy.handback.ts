@@ -24,6 +24,8 @@ const ACTION_CAPS: [RegExp, Capability][] = [
   [/\b(fetch|browse)\b/i, "web"],
 ];
 const RUN_RE = /\b(run|execute|jalankan)\b/i;
+/** A real choice or a step that waits on the owner ("…, or do you prefer X?", "once you rotate the token"): never pushed back. */
+const CHOICE_RE = /\s(or|atau)\s|\b(which|either|instead|prefer|once you|after you|yang mana|setelah anda|lebih suka)\b/i;
 /** Only the end of the message is read: a hand-back is the last thing said, and this keeps a long message O(1). */
 const TAIL_CHARS = 600;
 
@@ -34,12 +36,12 @@ export function capsIn(text: string): Capability[] {
   return caps;
 }
 
-/** Caps of the last sentence that hands work back to the owner; [] when the message does not end that way (or names no action). */
+/** Caps of the last sentence that hands work back to the owner; [] when the message does not end that way, names no action or offers a choice. */
 export function handbackCaps(message: string): Capability[] {
   const tail = message.trimEnd().slice(-TAIL_CHARS);
   const sentences = tail.split(/(?<=[.?!])\s+|\n+/).filter((s) => s.trim());
   for (let i = sentences.length - 1; i >= Math.max(0, sentences.length - 2); i--) {
-    if (TRIGGER_RE.test(sentences[i]!)) return capsIn(sentences[i]!);
+    if (TRIGGER_RE.test(sentences[i]!)) return CHOICE_RE.test(sentences[i]!) ? [] : capsIn(sentences[i]!);
   }
   return [];
 }
