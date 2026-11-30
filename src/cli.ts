@@ -56,12 +56,18 @@ export async function run(argv: string[]): Promise<number> {
     console.log(rest[0] ? findCommand(commands, rest[0]).usage : renderHelp(commandGroups));
     return 0;
   }
-  const command = findCommand(commands, cmd);
+  const { tryUnknown, withTry } = await import("./guide/guide.hint.ts");
+  const command = commands.find((c) => c.name === cmd);
+  if (!command) throw new CliError(`unknown command "${cmd}". Run "${BIN} --help".\nTry: ${tryUnknown(commands, cmd, rest)}`);
   if (rest.includes("-h") || rest.includes("--help")) {
     console.log(command.usage);
     return 0;
   }
-  return command.run(rest);
+  try {
+    return await command.run(rest);
+  } catch (err) {
+    throw withTry(err, command, rest);
+  }
 }
 
 if (import.meta.main) {

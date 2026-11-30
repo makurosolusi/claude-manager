@@ -1,6 +1,7 @@
 import { basename, join } from "node:path";
 import { rm } from "node:fs/promises";
 import { CliError } from "../cli.error.ts";
+import { planSkill } from "../guide/guide.skill.ts";
 import { type Config, TIER_ENV, TIERS } from "../config/config.store.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { renderRole } from "../roles/roles.render.ts";
@@ -190,8 +191,15 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     steps.push({ done: keysDone });
   }
 
+  if (target.scope === "user") {
+    const skill = await planSkill(target.settingsPath, prior?.skill);
+    ops.push(skill.op);
+    record.skill = skill.record;
+    steps.push({ run: skill.write, done: (r) => void (r.skill = skill.record) });
+  }
+
   if (opts.dryRun) return ops;
-  await runSteps(steps, manifest, target.settingsPath, prior ?? { ...record, mainAgent: undefined, hooks: undefined, files: {}, settings: { keys: {} } });
+  await runSteps(steps, manifest, target.settingsPath, prior ?? { ...record, mainAgent: undefined, hooks: undefined, skill: undefined, files: {},settings: { keys: {} } });
   manifest.installs[target.settingsPath] = record;
   await saveManifest(manifest);
   return ops;

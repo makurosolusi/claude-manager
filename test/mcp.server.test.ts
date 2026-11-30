@@ -32,7 +32,7 @@ describe("protocol", () => {
   });
   test("tools/list names request_policy_change with its schema", async () => {
     const r = (await handleMessage(t, { jsonrpc: "2.0", id: 3, method: "tools/list" })) as { result: { tools: { name: string; inputSchema: any }[] } };
-    expect(r.result.tools.map((x) => x.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants", "status", ...BRAIN_TOOLS]);
+    expect(r.result.tools.map((x) => x.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants", "status", ...BRAIN_TOOLS, "guide"]);
     expect(r.result.tools[0]!.inputSchema.required).toEqual(["changes", "reason"]);
   });
   test("unknown method, unknown tool and junk are JSON-RPC errors", async () => {
@@ -224,13 +224,13 @@ describe("revoke_grant and list_grants", () => {
 describe("dormant approve tool", () => {
   test("the flag is off and the tool is absent by default", () => {
     expect(APPROVE_TOOL_ENABLED).toBe(false);
-    expect(buildTools({ managerId: "m", call: async () => ({}), loadConfig: () => config }).map((t) => t.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants", "status", ...BRAIN_TOOLS]);
+    expect(buildTools({ managerId: "m", call: async () => ({}), loadConfig: () => config }).map((t) => t.name)).toEqual(["request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants", "status", ...BRAIN_TOOLS, "guide"]);
   });
   test("when on: relays allow/deny from the host and denies on host error", async () => {
     const args = { tool_name: "Bash", input: { command: "ls" }, tool_use_id: "tu1" };
     let sent: HostCall | undefined;
     const allow = tools(async (r) => { sent = r; return { behavior: "allow", updatedInput: { command: "ls" } }; }, true);
-    expect(allow.map((t) => t.name)).toEqual(["approve", "request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants", "status", ...BRAIN_TOOLS]);
+    expect(allow.map((t) => t.name)).toEqual(["approve", "request_policy_change", "list_workers", "grant_worker", "record_decision", "revoke_grant", "list_grants", "status", ...BRAIN_TOOLS, "guide"]);
     expect(JSON.parse(textOf(await callTool(allow, "approve", args)))).toEqual({ behavior: "allow", updatedInput: { command: "ls" } });
     expect(sent).toMatchObject({ verb: "approval.request", args: { sessionId: "m1", toolName: "Bash", input: { command: "ls" }, toolUseId: "tu1" } });
     const deny = tools(async () => ({ behavior: "deny", message: "no" }), true);

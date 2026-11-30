@@ -12,7 +12,7 @@ const FAST_PATHS: Record<string, string> = { hook: "", mcp: "Usage: claude-manag
 const HINT = /(?:^[ \t]*|["'`>(]|\b(?:run|Run|with|with:|Run:|Usage:|see:|pair:|then|use) )claude-manager ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?/gm;
 /** Quoted messages that start with the product name ("`claude-manager host is not running`") are prose, not hints. */
 // ponytail: a word list, not a parser; add a word when a new message trips it
-const PROSE = new Set(["is", "isn", "does", "did", "by", "closed", "exited", "restart", "was", "has", "will", "can", "settings"]);
+const PROSE = new Set(["is", "isn", "does", "did", "by", "closed", "exited", "restart", "was", "has", "will", "can", "settings", "asks", "installs"]);
 
 type Hint = { file: string; cmd: string; sub?: string; text: string };
 

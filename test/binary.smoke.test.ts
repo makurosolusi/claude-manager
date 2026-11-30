@@ -1,6 +1,6 @@
 import type { Subprocess } from "bun";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
@@ -21,6 +21,24 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 test("compiled binary prints version and help", () => {
   expect(Bun.spawnSync([bin, "-v"]).stdout.toString().trim()).toBe(pkg.version);
   expect(Bun.spawnSync([bin, "--help"]).stdout.toString()).toContain("Usage:");
+});
+
+test("compiled guide answers in a fresh home in under 200 ms, without writing there", () => {
+  const home = mkdtempSync(join(tmpdir(), "cm-guide-home-"));
+  try {
+    const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CLAUDE_MANAGER_HOME: join(home, ".claude-manager") };
+    const times = Array.from({ length: 5 }, () => {
+      const t = performance.now();
+      const p = Bun.spawnSync([bin, "guide"], { env, cwd: home });
+      expect(p.stdout.toString()).toContain("## Who you are");
+      return performance.now() - t;
+    });
+    console.log(`compiled guide: best ${Math.min(...times).toFixed(0)} ms, worst ${Math.max(...times).toFixed(0)} ms`);
+    expect(Math.min(...times)).toBeLessThan(200); // the best run: a loaded machine slows any of them
+    expect(existsSync(join(home, ".claude-manager"))).toBe(false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 // The install lifecycle runs the compiled binary against a throwaway HOME and a stub `claude` (never the real one, never real dotfiles).

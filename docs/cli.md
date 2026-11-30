@@ -80,12 +80,14 @@ claude-manager policy show                                  # the mode and the c
 claude-manager policy audit --since 7d                      # what was asked, denied or noticed
 claude-manager sleep on --until 07:00 --yes                 # managers the host starts
 claude-manager sleep on --all --yes                         # every Claude Code session on this machine
-claude-manager sleep status | report [--last] | off
+claude-manager sleep status | off
+claude-manager sleep report [--last]
 claude-manager decisions list [--project] [--decision <d>] [--limit 20]
-claude-manager decisions add --worker <row> --decision <d> --reason "..." --risk <level> \
+claude-manager decisions add --worker <row> --decision <d> --reason "<why, 10+ chars>" --risk <level> \
   --reversible yes|no --outside-project yes|no --secrets yes|no
-claude-manager grant <row> <cap,...> --reason "..." --risk <level> --reversible yes|no [--ttl <min>]
-claude-manager grant list | revoke <id>
+claude-manager grant <row> <cap,...> --reason "<why, 10+ chars>" --risk <level> --reversible yes|no [--ttl <min>]
+claude-manager grant list
+claude-manager grant revoke <id>
 ```
 
 `decisions` is the append-only log of manager decisions on worker permission needs. `grant` is `grant_worker` for an interactive manager session: it lifts this session's workers on `<row>` inside the delegation scope and records the grant. With protection on, a worker that runs it asks you. See [policy.md](policy.md).
@@ -98,6 +100,18 @@ claude-manager service logs [-n 50] [-f]
 ```
 
 Runs the dashboard under launchd or systemd. See [service.md](service.md).
+
+## Guide and the Claude Code skill
+
+```bash
+claude-manager guide                  # who you are here, workers, agents, current state, what you can do
+claude-manager guide blocked          # a topic: what to do, with examples that work as they are
+claude-manager guide grant --json     # one command, for scripts
+```
+
+`guide` is read-only and offline, and works without the host. Host managers have the same text as the `guide` tool. A wrong command or flag prints a `Try:` line with the correct one.
+
+A user-scope `install` (and each update) also writes the Claude Code skill `~/.claude/skills/claude-manager/SKILL.md`, so a session knows it is the manager and looks commands up before using them. A skill of your own with that name is never replaced, one you edited is kept, and `uninstall` removes only the file it wrote.
 
 ## Workers status and hooks
 

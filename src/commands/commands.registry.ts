@@ -7,6 +7,7 @@ import { decisionsCommand } from "./decisions.command.ts";
 import { devicesCommand } from "./devices.command.ts";
 import { doctorCommand } from "./doctor.command.ts";
 import { grantCommand } from "./grant.command.ts";
+import { guideCommand } from "./guide.command.ts";
 import { hostCommand } from "./host.command.ts";
 import { installCommand } from "./install.command.ts";
 import { ordersCommand } from "./orders.command.ts";
@@ -31,7 +32,7 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand] },
   { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
-  { title: "Maintenance", commands: [doctorCommand, updateCommand] },
+  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand] },
 ];
 
 export const commands: Command[] = commandGroups.flatMap((g) => g.commands);
