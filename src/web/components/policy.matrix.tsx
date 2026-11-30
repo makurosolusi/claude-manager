@@ -11,7 +11,8 @@ import { CAP_HEAD, CAP_PLAIN, CAP_TIP, countLine, rowsForDisplay, summarizeRow }
 import { OUTSIDE_OFF_NOTE } from "@/lib/agent.outside.ts";
 import { NO_APPLY_TITLE } from "@/lib/policy.status.ts";
 import { PRIVACY_HIDDEN, usePrivacy } from "@/lib/privacy.ts";
-import { CAPABILITIES, PRESET_LABEL, presetRow } from "../../policy/policy.presets.ts";
+import { PRESET_LABEL, presetRow } from "@/lib/policy.legacy.ts";
+import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { Capability, Decision, PolicyResponse, PolicyRow } from "../../server/policy.types.ts";
 
 const TH = "px-1.5 py-2 text-left text-xs font-medium text-muted-foreground";

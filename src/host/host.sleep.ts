@@ -18,9 +18,9 @@ function realOr(dir: string): string {
   }
 }
 
-/** The per-spawn `--settings` part sleep adds: the deny key and the sleep hooks. */
+/** The per-spawn `--settings` part sleep adds: the sleep hooks and, with protection on, the deny key. */
 export interface SleepSpawnSettings {
-  permissions: { denyInsteadOfPrompting: true };
+  permissions?: { denyInsteadOfPrompting: true };
   hooks: Record<string, HookGroup[]>;
 }
 
@@ -33,13 +33,14 @@ export function sleepSpawnSettings(
   snap: PolicySnapshot | null, cwd: string, now: Date, log: (line: string) => void, execPath = process.execPath,
 ): SleepSpawnSettings | null {
   if (!snap?.sleep || snap.sleep.scope !== "managers" || !asleepAt(snap, now, [realOr(cwd)])) return null;
+  const guard = snap.protect !== "off";
   const hooks: Record<string, HookGroup[]> = {};
   try {
-    for (const h of sleepHooks(execPath)) (hooks[h.event] ??= []).push(h.group);
+    for (const h of sleepHooks(execPath, undefined, guard)) (hooks[h.event] ??= []).push(h.group);
   } catch (err) {
     log(`sleep: starting the manager without the sleep hooks (no continuations or sleep notes): ${(err as Error).message}`);
   }
-  return { permissions: { denyInsteadOfPrompting: true }, hooks };
+  return { ...(guard ? { permissions: { denyInsteadOfPrompting: true as const } } : {}), hooks };
 }
 
 /** `base` (a terminal child's hooks) with the sleep part merged in: hook groups appended per event, the deny key added. */
@@ -47,5 +48,5 @@ export function withSleepSettings<T extends { hooks: Record<string, HookGroup[]>
   if (!sleep) return base;
   const hooks = { ...base.hooks };
   for (const [event, groups] of Object.entries(sleep.hooks)) hooks[event] = [...(hooks[event] ?? []), ...groups];
-  return { ...base, hooks, permissions: sleep.permissions };
+  return { ...base, hooks, ...(sleep.permissions ? { permissions: sleep.permissions } : {}) };
 }

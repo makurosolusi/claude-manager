@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { commands } from "../src/commands/commands.registry.ts";
-import { PRESET_NAMES } from "../src/policy/policy.presets.ts";
 
 // Every `claude-manager <cmd> [<sub>]` hint in src/ must name a real command (and subcommand), so a rename can't leave
 // the owner a fix that fails. Prose such as "managed by claude-manager wrote" is skipped: a hint is quoted, follows "run",
@@ -34,7 +33,7 @@ const usageOf = (cmd: string): string | undefined => commands.find((c) => c.name
 test("the scan finds the hints it is meant to check", async () => {
   const found = await hints();
   expect(found.length).toBeGreaterThan(50);
-  expect(found.some((h) => h.cmd === "policy" && h.sub === "apply")).toBe(true);
+  expect(found.some((h) => h.cmd === "sleep" && h.sub === "off")).toBe(true);
 });
 
 test("every hinted command exists, and every hinted subcommand appears in that command's usage", async () => {
@@ -43,20 +42,6 @@ test("every hinted command exists, and every hinted subcommand appears in that c
     const usage = usageOf(h.cmd);
     if (usage === undefined) bad.push(`${h.file}: unknown command in "${h.text}"`);
     else if (h.sub && h.cmd !== "hook" && !new RegExp(`\\b${h.sub}\\b`).test(usage)) bad.push(`${h.file}: "${h.sub}" is not in "${h.cmd}" usage ("${h.text}")`);
-  }
-  expect(bad).toEqual([]);
-});
-
-test("every `policy apply` hint names a preset", async () => {
-  const presets = new Set<string>(PRESET_NAMES);
-  const bad: string[] = [];
-  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(SRC)) {
-    const text = await Bun.file(join(SRC, file)).text();
-    for (const m of text.matchAll(/claude-manager policy apply(?: ([a-z-]+|<|\$\{))?/g)) {
-      // `<preset>` / `<balanced|...>` placeholders and `${...}` templates are usage text, not a hint to run as is.
-      const next = m[1] ?? "";
-      if (!presets.has(next) && next !== "<" && next !== "${") bad.push(`${file}: "${m[0]}"`);
-    }
   }
   expect(bad).toEqual([]);
 });

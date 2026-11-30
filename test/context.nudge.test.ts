@@ -22,7 +22,7 @@ const input = () => ({ session_id: "s1", transcript_path: transcript() });
 const nudge = () => contextNudge(input(), {});
 
 describe("contextNudge marker recovery", () => {
-  test("a corrupt or null marker is treated as empty, noted once on stderr and rewritten", () => {
+  test("a corrupt or null marker is treated as empty and rewritten, silently", () => {
     for (const bad of ["null", "{nope"]) {
       writeFileSync(transcript(), "");
       grow(61);
@@ -30,7 +30,7 @@ describe("contextNudge marker recovery", () => {
       writeFileSync(join(beatDir("s1"), "_context.json"), bad);
       const err = spyOn(process.stderr, "write").mockImplementation(() => true);
       expect(nudge()).toContain("~61%");
-      expect(err.mock.calls.filter((c) => String(c[0]).includes("corrupt"))).toHaveLength(1);
+      expect(err).not.toHaveBeenCalled(); // hooks stay silent
       err.mockRestore();
       expect(JSON.parse(readFileSync(join(beatDir("s1"), "_context.json"), "utf8"))).toMatchObject({ band: 60, pct: 61 });
     }

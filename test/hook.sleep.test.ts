@@ -17,7 +17,7 @@ function setup(opts: { untilMs?: number; max?: number; projectDir?: string } = {
   e = hookEnv();
   const mainRow = { read: "allow", edit: "allow", test: "allow", git: "ask", shell: "default", web: "ask", agents: "allow", mcp: "default", push: "ask" };
   const sleep = { since: SINCE, until: new Date(Date.now() + (opts.untilMs ?? 2 * HOUR)).toISOString(), projectDir: opts.projectDir ?? e.project, maxContinues: opts.max ?? 3, mainRow };
-  writeFileSync(join(e.app, "policy.compiled.json"), JSON.stringify({ ...makeSnapshot(e.project), sleep }));
+  writeFileSync(join(e.app, "policy.compiled.json"), JSON.stringify({ ...makeSnapshot(), sleep }));
   return sleep;
 }
 

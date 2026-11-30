@@ -2,17 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
-import { type Config, loadConfig } from "../src/config/config.store.ts";
-import { install } from "../src/install/install.service.ts";
-import { resolveTarget } from "../src/install/install.target.ts";
-import { applyPolicy } from "../src/policy/policy.apply.ts";
-import { assertDelegation, DEFAULT_DELEGATE_CAPS, delegationOf } from "../src/policy/policy.delegation.ts";
+import { assertDelegation, DEFAULT_DELEGATE_CAPS } from "../src/policy/policy.delegation.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
-import {
-  activeOverlays, delegationProblem, type Overlay, overlaysPath, readOverlays, updateOverlays, withNight, writeOverlays,
-} from "../src/policy/policy.overlays.ts";
-import { applyPreset, cellValue, migratePolicy, setCell } from "../src/policy/policy.service.ts";
-import { baseConfig } from "./policy.eval.fixture.ts";
+import { activeOverlays, delegationProblem, type Overlay, overlaysPath, readOverlays, updateOverlays, writeOverlays } from "../src/policy/policy.overlays.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -43,10 +35,8 @@ describe("activeOverlays", () => {
     expect(readOverlays(nodePolicyFs)).toEqual([]);
   });
 
-  test("updateOverlays prunes expired entries and withNight swaps only the sleep ones", async () => {
-    writeOverlays([ov(), ov({ id: "s1", by: "sleep" })], NOW);
-    await updateOverlays(nodePolicyFs, (l) => withNight(l, [ov({ id: "s2", by: "sleep" })]), NOW);
-    expect(readOverlays(nodePolicyFs).map((o) => o.id)).toEqual(["o1", "s2"]);
+  test("updateOverlays prunes expired entries and removes an empty file", async () => {
+    writeOverlays([ov()], NOW);
     await updateOverlays(nodePolicyFs, () => [], NOW);
     expect(() => readFileSync(overlaysPath())).toThrow();
   });
@@ -58,12 +48,6 @@ describe("activeOverlays", () => {
     chmodSync(dirname(overlaysPath()), 0o755);
     await updateOverlays(nodePolicyFs, (l) => l, NOW);
     expect(mode()).toBe(0o700);
-  });
-
-  test("a fresh install and policy apply leave the host dir 0700", async () => {
-    await install(resolveTarget("user"), await loadConfig());
-    await applyPolicy((c) => applyPreset(c, "balanced", "user"));
-    expect(statSync(dirname(overlaysPath())).mode & 0o777).toBe(0o700);
   });
 
   test("r151: updateOverlays waits for another writer's lock, then reads its result", async () => {
@@ -87,48 +71,12 @@ describe("delegation", () => {
     expect(delegationProblem(ov({ until: later(120) }), scope, NOW)).toBeNull();
   });
 
-  test("defaults leave out push, secrets and control; the owner may add them; maxTtlMin stays within 1440", () => {
-    expect(DEFAULT_DELEGATE_CAPS).not.toContain("push");
-    expect(DEFAULT_DELEGATE_CAPS).not.toContain("secrets");
+  test("defaults leave out only control; the owner may add it; maxTtlMin stays within 1440", () => {
     expect(DEFAULT_DELEGATE_CAPS).not.toContain("control");
-    expect(DEFAULT_DELEGATE_CAPS).toContain("shell");
+    for (const cap of ["push", "secrets", "delete", "shell"] as const) expect(DEFAULT_DELEGATE_CAPS).toContain(cap);
     expect(() => assertDelegation({ caps: ["push", "secrets", "control"] })).not.toThrow();
     expect(() => assertDelegation({ maxTtlMin: 1441 })).toThrow("1 to 1440");
     expect(() => assertDelegation({ managers: {} })).toThrow('unknown field "managers"');
   });
 });
 
-describe("migratePolicy (v1 → v2)", () => {
-  test("drops escalate, managers and protectRecursiveDelete, turns temporary cells into owner overlays", () => {
-    const base = applyPreset(baseConfig(), "balanced", "user");
-    const lifted = setCell(base, "coder", "shell", "allow");
-    const v1 = {
-      ...lifted,
-      policy: {
-        ...lifted.policy!, escalate: true, protectRecursiveDelete: true, delegation: { enabled: false, caps: ["read"], maxTtlMin: 60, managers: { m: ["read"] } },
-        temporary: [{ row: "coder", cap: "shell", decision: "allow", from: "ask", until: later(30) }],
-      },
-    } as unknown as Config;
-    const { config, overlays } = migratePolicy(v1, NOW);
-    const p = config.policy as unknown as Record<string, unknown>;
-    expect(p.escalate).toBeUndefined();
-    expect(p.temporary).toBeUndefined();
-    expect(p).not.toHaveProperty("protectRecursiveDelete");
-    expect(cellValue(config, "coder", "delete")).toBe("ask"); // on (the old default): delete keeps its Ask
-    expect(delegationOf(config.policy)).toEqual({ caps: [], maxTtlMin: 60 });
-    expect(cellValue(config, "coder", "shell")).toBe("ask");
-    expect(overlays).toMatchObject([{ row: "coder", cap: "shell", until: later(30), by: "owner" }]);
-    expect(migratePolicy(config, NOW).overlays).toEqual([]);
-  });
-
-  test("protectRecursiveDelete: false becomes delete Allow on main and every role row, keeps an owner cell, and is idempotent", () => {
-    const base = setCell(applyPreset(baseConfig(), "balanced", "user"), "coder", "delete", "deny");
-    const v1 = { ...base, policy: { ...base.policy!, protectRecursiveDelete: false } } as unknown as Config;
-    const { config } = migratePolicy(v1, NOW);
-    expect(config.policy).not.toHaveProperty("protectRecursiveDelete");
-    for (const row of ["main", "manager", "reviewer", "writer", "unknown"]) expect([row, cellValue(config, row, "delete")]).toEqual([row, "allow"]);
-    expect(cellValue(config, "coder", "delete")).toBe("deny");
-    expect(config.policy!.overrides.coder).toEqual({ delete: "deny" });
-    expect(migratePolicy(config, NOW).config).toEqual(config);
-  });
-});

@@ -86,6 +86,7 @@ export async function checkSleep(
     : { ok: "warn", label: `sleep mode on until ${at}: every Claude Code session on this machine denies instead of prompting until then. ${fixRun("claude-manager sleep off")}` }];
   const hooks = await checkSleepHooks(opts.rec ?? (await loadManifest()).policy);
   if (hooks) out.push(hooks);
+  if (config.policy!.protect === "off") return hooks ? [hooks] : []; // nothing is denied: no prompt can be lost
   const { ok, version } = await claudeVersionAtLeast(MIN_DENY_INSTEAD_VERSION, opts.claudeVersion);
   if (ok === null) out.push({ ok: "warn", label: `could not read the Claude Code version; sleep mode needs ${MIN_DENY_INSTEAD_VERSION}+ for denyInsteadOfPrompting. ${CLAUDE_UPDATE_FIX}` });
   else if (!ok) {

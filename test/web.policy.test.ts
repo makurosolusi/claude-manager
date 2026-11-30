@@ -52,7 +52,7 @@ test("policyBanner covers every state", () => {
   expect(policyBanner(policy("blocked", ["managed settings block hooks"]), false)).toMatchObject({ tone: "info", cta: null, text: "managed settings block hooks" });
   const ro = policyBanner(policy("disabled"), true)!;
   expect(ro.cta).toBeNull();
-  expect(ro.hint).toBe("Run: claude-manager policy apply balanced");
+  expect(ro.hint).toBe("Run: claude-manager install");
   expect(needsAttention(policy("drift"))).toBe(true);
   expect(needsAttention(policy("enforced"))).toBe(false);
 });
@@ -65,7 +65,7 @@ test("policyBanner from source: Open policy plus the developer hint, nothing tha
     expect(b.hint).toBe(DEV_HINT);
   }
   expect(policyBanner(src("blocked"), false)!.cta).toBeNull();
-  expect(policyBanner(src("disabled"), true)!.hint).toBe("Run: claude-manager policy apply balanced"); // read-only wins
+  expect(policyBanner(src("disabled"), true)!.hint).toBe("Run: claude-manager install"); // read-only wins
   expect(DEV_HINT).toBe("Developers: start the dashboard with CLAUDE_MANAGER_DEV_POLICY=1");
   expect(SOURCE_NOTICE).toStartWith("This dashboard runs from source code, so it can't install the policy hook.");
   expect(SOURCE_NOTICE).toContain("`claude-manager dashboard`");

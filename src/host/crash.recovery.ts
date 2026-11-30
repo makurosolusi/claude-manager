@@ -1,6 +1,7 @@
 import { isClaude } from "../machine/orphans.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
-import { isHostControl, touchesPush } from "../policy/policy.bash.ts";
+import { shellCalls } from "../policy/policy.shell.ts";
+import { pushes } from "../policy/policy.three.ts";
 import type { ExitReason, ManagerRecord } from "./host.types.ts";
 import type { Exit } from "./chat.process.ts";
 import { signalGroup } from "./chat.lines.ts";
@@ -33,13 +34,13 @@ export interface ClassifyContext {
 }
 
 /**
- * A Bash call that touches git, pushes (push, publish, deploy, ...) or controls the host: an open one at crash time
- * needs the owner's tap (§7.3). Uses the policy's own classifiers, so both agree on what pushes.
+ * A Bash call that touches git, pushes (push, publish, deploy, ...) or runs claude-manager: an open one at crash time
+ * needs the owner's tap (§7.3).
  */
 export const isUnsafeCall = (c: ToolUse): boolean => {
   if (c.name !== "Bash") return false;
   const cmd = (c.input as { command?: unknown } | null)?.command;
-  return typeof cmd === "string" && (/\bgit\b/.test(cmd) || touchesPush(cmd) || isHostControl(cmd));
+  return typeof cmd === "string" && (/\bgit\b|\bclaude-manager\b/.test(cmd) || shellCalls(cmd).some(pushes));
 };
 
 /**

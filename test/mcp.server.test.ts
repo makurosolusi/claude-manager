@@ -3,13 +3,12 @@ import { handleMessage, serveStdio, type McpTool } from "../src/mcp/mcp.server.t
 import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import { APPROVE_TOOL_ENABLED, buildTools } from "../src/mcp/mcp.tools.ts";
-import { applyPreset } from "../src/policy/policy.service.ts";
 import { readDecisions } from "../src/policy/decisions.log.ts";
-import { baseConfig } from "./policy.eval.fixture.ts";
+import { baseConfig, withCells } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
-const config = applyPreset(baseConfig(), "balanced", "user");
+const config = withCells(baseConfig());
 const BRAIN_TOOLS = ["brain_list", "brain_search", "brain_add", "brain_edit", "brain_remove"];
 const GOOD = { changes: [{ row: "coder", capability: "shell", decision: "allow" }], reason: "tests need bun" };
 

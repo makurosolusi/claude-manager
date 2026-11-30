@@ -8,16 +8,14 @@ import { CrashResumer } from "../src/host/crash.resume.ts";
 import { policyHandlers } from "../src/host/host.policy.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
 import { SWITCHING_MODE_MESSAGE, type ManagerRegistry } from "../src/host/manager.registry.ts";
-import { BY_HOST, WORKER_QUESTION_DENY } from "../src/host/manager.permission.ts";
 import { bracketedPaste } from "../src/host/manager.terminal.ts";
 import { canResume, workersHandlers } from "../src/host/workers.control.ts";
 import { workersUnsafePath } from "../src/host/workers.registry.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
-import { applyPreset } from "../src/policy/policy.service.ts";
+import { setProtect } from "../src/policy/policy.service.ts";
 import { MIN, T0, termSetup, type TermOpts } from "./manager.terminal.fixture.ts";
-import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Terminal-mode managers over a real registry: the fake TUI on a PTY, ledger lines written as the hook writes them.
@@ -43,7 +41,7 @@ describe("terminal children", () => {
     const cmd = s.ptyCmds[0]!;
     expect(cmd.slice(0, 6)).toEqual(["bun", FAKE_CLAUDE, "--session-id", m.id, "--agent", "manager"]);
     expect(cmd.slice(6, 8)).toEqual(["--permission-mode", "default"]);
-    expect(JSON.parse(cmd[cmd.indexOf("--settings") + 1]!).hooks.PermissionRequest).toHaveLength(2); // workers-only + the relay
+    expect(JSON.parse(cmd[cmd.indexOf("--settings") + 1]!).hooks.PermissionRequest).toHaveLength(1); // the relay
     expect(s.rec(m.id).pid).toBe(s.ptys[0]!.pid);
     expect(s.reg.status(m.id).manager.pid).not.toBeNull();
   });
@@ -146,18 +144,13 @@ describe("ledger", () => {
     expect(s.rec(m.id).status).toBe("waiting");
   });
 
-  test("every relayed worker prompt is denied to the manager at once: no approval event, nothing pending", async () => {
+  test("a worker's relayed prompt is filed for the owner like any other: Claude Code asked, not us", async () => {
     const s = setup();
     const m = await s.terminal();
     s.ledger(m.id, { ev: "subagent_start", agent_id: "ag1", agent_type: "coder" });
-    const question = s.reg.relayApproval(m.id, { toolName: "AskUserQuestion", input: {}, agentId: "ag1" });
-    expect(await question.wait).toEqual({ behavior: "deny", message: WORKER_QUESTION_DENY });
-    expect(question.approval).toMatchObject({ status: "denied", by: BY_HOST });
-    const shell = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" }, agentId: "ag1" });
-    expect(await shell.wait).toEqual({ behavior: "deny", message: WORKER_QUESTION_DENY });
-    expect(shell.approval).toMatchObject({ status: "denied", by: BY_HOST });
-    expect(s.pending()).toEqual([]);
-    expect(s.events.filter((e) => e.type === "approval")).toEqual([]);
+    s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "curl example.test" }, agentId: "ag1" });
+    expect(s.pending()).toHaveLength(1);
+    expect(s.events.filter((e) => e.type === "approval")).toHaveLength(1);
   });
 
   test("the manager's own relayed prompt is still filed for the owner", async () => {
@@ -263,7 +256,7 @@ describe("reap and crash", () => {
 describe("policy answers", () => {
   test("an owner or watcher request gets no manager turn", async () => {
     await install(resolveTarget("user"), await loadConfig());
-    await applyPolicy((c: Config) => applyPreset(c, "balanced", "user"));
+    await applyPolicy((c: Config) => setProtect(c, "ask"));
     const sent: string[] = [];
     const logs: string[] = [];
     const h = policyHandlers({ loadConfig, send: async (id) => void sent.push(id), onEvent: () => undefined, notify: () => undefined, audit: () => null, log: (l) => void logs.push(l) });

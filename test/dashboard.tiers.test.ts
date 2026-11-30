@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { run } from "../src/cli.ts";
 import { configPath } from "../src/config/config.store.ts";
@@ -101,7 +101,8 @@ describe("PUT /api/tiers/:tier status table", () => {
     expect(await msg(res)).toContain("coder.md");
   });
   test("500 carries the operation and cause", async () => {
-    await put("work", { model: NEW_MODEL }); // creates config.json, so the next write has to back it up
+    // Install wrote config.json (the policy) and its settings backup, so this write has to back it up.
+    rmSync(join(ctx.app, "backups"), { recursive: true, force: true });
     await Bun.write(join(ctx.app, "backups"), "a file where the backup dir should be");
     const res = await put("work", { model: "claude-other-1" });
     expect(res.status).toBe(500);

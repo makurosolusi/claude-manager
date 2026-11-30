@@ -9,7 +9,8 @@ import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { activeOverlays } from "../src/policy/policy.overlays.ts";
 import { readRequests } from "../src/policy/policy.requests.store.ts";
-import { applyPreset, cellValue, setCell } from "../src/policy/policy.service.ts";
+import { cellValue, setCell } from "../src/policy/policy.service.ts";
+import { withCells } from "./policy.eval.fixture.ts";
 import { clockOf } from "../src/policy/policy.sleep.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -37,7 +38,7 @@ const err = (p: Promise<unknown>) => p.then(() => { throw new Error("expected a 
 describe("answer temporary", () => {
   beforeEach(async () => {
     await install(resolveTarget("user"), await loadConfig());
-    await applyPolicy((c: Config) => applyPreset(c, "balanced", "user"));
+    await applyPolicy(withCells);
   });
 
   test("adds an owner overlay for 24 h (the matrix stays), audits temporary and tells the manager", async () => {

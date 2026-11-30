@@ -29,7 +29,7 @@ export interface Banner {
 /** Why a `drift` policy isn't enforced, parsed from the server's free-text reasons. */
 export type DriftCause = "hook_missing" | "hook_edited" | "snapshot_stale" | "other";
 
-export const CLI_HINT = "Run: claude-manager policy apply balanced";
+export const CLI_HINT = "Run: claude-manager install";
 /** Shown when the dashboard runs from source: a hook can't be registered, so every apply-type control is off. */
 export const SOURCE_NOTICE = "This dashboard runs from source code, so it can't install the policy hook. Run `claude-manager dashboard` (the installed binary) to set up or change the policy.";
 export const DEV_HINT = "Developers: start the dashboard with CLAUDE_MANAGER_DEV_POLICY=1";

@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **claude-manager no longer asks, denies or prompts by default**, for any agent, in any permission mode. Your Claude Code mode decides. It only records push/release, recursive folder delete and secret files. `claude-manager protect ask` makes those three ask you first; `protect manager` sends a worker to its manager with the command that grants it.
+- `install` and `update` move you to protection off, keep the cells you set by hand, end a sleep in progress and drop what 2.x wrote to `settings.json`.
+- A permission prompt Claude Code shows for a worker reaches you instead of being denied to its manager, and a session the host owns is no longer blocked when you resume it in a terminal.
 - **Upgrade: run `claude-manager install` once.** It writes `~/.claude/agents/releaser.md` and the matrix gains a `releaser` row. Your own `releaser.md` is kept, the preset is skipped, and `doctor` lists it.
 
 ### Fixed
@@ -24,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Privacy mode withholds outside-access globs and file paths on the Agents and Policy pages.
 - A preset no longer inherits permissions from a removed custom role of the same name.
 - On phones, text buttons and switches are at least 44 px tall (table headers, checkboxes and links in tables are not yet).
+
+### Removed
+
+- **Breaking:** the strict, balanced and autonomous presets, `policy apply|enable|disable|set-flag|set-paths`, the hand-back guard, "Rules vs matrix", policy suggestions, paths outside the project (`extraPaths`) and the sleep night cells. The policy API takes `protect` instead of `preset` and the flags.
 
 ## [2.3.1] - 2026-11-30
 

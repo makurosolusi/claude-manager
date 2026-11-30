@@ -31,7 +31,7 @@ const fail = (toolError: string) => ({ ok: false as const, toolError });
  */
 export function validateRequest(stored: Config, changes: unknown, skipped: readonly string[] = []): ValidateResult {
   // A config not yet applied under v2 still holds v1 fields; validate against its migrated copy.
-  const config = migratePolicy(stored, new Date(), skipped).config;
+  const config = migratePolicy(stored, new Date()).config;
   if (!config.policy?.enabled) return { ok: false, setupPolicy: true, toolError: NO_POLICY_ERROR };
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > REQUEST_CHANGES_MAX) {
     return fail(`changes must be a list of 1 to ${REQUEST_CHANGES_MAX} { row, capability, decision } items. Split bigger requests.`);

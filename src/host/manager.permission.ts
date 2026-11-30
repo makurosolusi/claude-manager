@@ -1,31 +1,16 @@
-import type { PolicySnapshot } from "../policy/policy.types.ts";
-import { awayDecision, toCliResult, type ApprovalDecision, type ApprovalKind } from "./approvals.ts";
+import { awayDecision, toCliResult, type ApprovalKind } from "./approvals.ts";
 import type { PermissionRequest } from "./chat.permission.ts";
 import type { ChatProcess } from "./chat.process.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { RegistryDeps } from "./manager.types.ts";
-import { WORKER_PROMPT_DENY } from "./worker.deny.ts";
 
 // A child's stdio `can_use_tool` request → an Approval (PLAN/10 §6.2), and the answer back to the child once it settles.
 
 export const kindOf = (tool: string): ApprovalKind => (tool === "AskUserQuestion" ? "question" : tool === "ExitPlanMode" ? "plan" : "tool");
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
-/** `by` of a worker's prompt the host denied itself (audited like any answer). */
-export const BY_HOST = "host";
-export const WORKER_QUESTION_DENY = WORKER_PROMPT_DENY;
 
 /**
- * The host's own answer to a worker's prompt, of any kind (tool, question, plan): a deny, so a worker never reaches
- * the owner; it reports to its manager. Shared by chat and terminal mode. Resolved at once: no approval event.
- * With `workersAskManager` off in the snapshot: null, so the prompt goes to the owner's approvals as in v1.
- */
-export function workerDecision(snapshot: PolicySnapshot | null): ApprovalDecision | null {
-  if (snapshot?.workersAskManager === false) return null;
-  return { decision: "deny", by: BY_HOST, message: WORKER_PROMPT_DENY };
-}
-
-/**
- * Files the approval (a worker's prompt, or any prompt while asleep, is answered at once, without asking),
+ * Files the approval (with protection on, a prompt while asleep is answered at once, without asking),
  * broadcasts it, and answers the child when it is resolved. `changed` runs after each step that can move the status.
  */
 export function bridgePermission(o: {
@@ -37,8 +22,7 @@ export function bridgePermission(o: {
     managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
     ...(req.agentId ? { agentId: req.agentId } : {}),
   }, now);
-  const snapshot = d.loadSnapshot();
-  const away = (req.agentId ? workerDecision(snapshot) : null) ?? awayDecision(a, snapshot, rec.cwd, now);
+  const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now);
   if (away) d.approvals.resolve(a.id, away, now);
   else {
     d.onEvent({ type: "approval", managerId: rec.id, approval: a });

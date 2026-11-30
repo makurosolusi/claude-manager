@@ -77,7 +77,7 @@ describe("hook subagent-beat / subagent-stop / pre-tool-use beats (CLI)", () => 
   });
 
   test("main session: the context nudge rides on the output, and is skipped on deny", async () => {
-    e = hookEnv();
+    e = hookEnv(true, { matrix: { main: { secrets: "deny" } } });
     const t = join(e.root, "t.jsonl");
     const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 130_000 };
     const line = JSON.stringify({ type: "assistant", message: { model: "claude-sonnet-4-5", usage } });

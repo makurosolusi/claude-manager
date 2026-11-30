@@ -3,7 +3,7 @@ import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { NO_APPLY_TITLE } from "@/lib/policy.status.ts";
-import { PRESET_LABEL, PRESET_NAMES, RECOMMENDED_PRESET } from "../../policy/policy.presets.ts";
+import { PRESET_LABEL, PRESET_NAMES, RECOMMENDED_PRESET } from "@/lib/policy.legacy.ts";
 import type { PolicyConfigView, PolicyInput, PresetName } from "../../server/policy.types.ts";
 
 export interface SetupForm { preset: PresetName; scope: PolicyInput["scope"]; acceptEdits: boolean; ack: boolean }

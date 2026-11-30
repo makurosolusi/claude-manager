@@ -7,7 +7,7 @@ import { sameFile } from "./text.file.ts";
 // Which settings keys the page may write (PLAN/17 §6), how their values are checked, and who locks a key.
 
 /** Refusal text for anything claude-manager wrote (PLAN/17 §6 step 3). */
-export const CM_OWNED_MESSAGE = "set by claude-manager; change it on the Agents or Policy page, or run `claude-manager policy disable`";
+export const CM_OWNED_MESSAGE = "set by claude-manager; change it on the Agents or Policy page, or run `claude-manager protect off`";
 export const MANAGED_MESSAGE = "set by your organization's managed settings; it can't be changed here";
 const MODEL_RE = /^[\w.\-:@[\]]+$/;
 const MAX_MODEL = 100;

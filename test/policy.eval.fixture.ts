@@ -6,22 +6,24 @@ import { DEFAULT_TIER_MODELS, type Config } from "../src/config/config.store.ts"
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { effectivePolicy, matrixOf } from "../src/policy/policy.effective.ts";
 import { DEFAULT_TEST_COMMANDS } from "../src/policy/policy.presets.ts";
-import type { HookInput, PolicyConfig, PolicySnapshot, PresetName } from "../src/policy/policy.types.ts";
+import type { HookInput, PolicyConfig, PolicySnapshot, Protect } from "../src/policy/policy.types.ts";
 
 // test-only: a config with no customisations, as withDefaults({}) would build it.
 export const baseConfig = (extra: Partial<Config> = {}): Config => ({
   tiers: { ...DEFAULT_TIER_MODELS }, roleModels: {}, customRoles: {}, disabledRoles: [], storePromptText: true, ...extra,
 });
 
-export const policyConfig = (preset: PresetName, overrides: PolicyConfig["overrides"] = {}): PolicyConfig =>
-  ({ enabled: true, preset, scope: "user", overrides });
+export const policyConfig = (protect: Protect, overrides: PolicyConfig["overrides"] = {}): PolicyConfig =>
+  ({ enabled: true, protect, scope: "user", overrides });
 
-export function snapshotFor(preset: PresetName, overrides: PolicyConfig["overrides"] = {}, extra: Partial<PolicySnapshot> = {}): PolicySnapshot {
-  const matrix = matrixOf(effectivePolicy({ ...baseConfig(), policy: policyConfig(preset, overrides) }));
+/** Protection `ask` with owner cells to request changes on: coder.shell ask, coder.read and coder.edit allow. */
+export const withCells = (c: Config): Config => ({ ...c, policy: policyConfig("ask", { coder: { shell: "ask", read: "allow", edit: "allow" } }) });
+
+export function snapshotFor(protect: Protect, overrides: PolicyConfig["overrides"] = {}, extra: Partial<PolicySnapshot> = {}): PolicySnapshot {
+  const matrix = matrixOf(effectivePolicy({ ...baseConfig(), policy: policyConfig(protect, overrides) }));
   return {
-    version: 2, compiledBy: "test", configSha: "test", matrix, testCommands: [...DEFAULT_TEST_COMMANDS],
-    // Off so matrix tests read a worker's raw Ask; policy.eval.manager.test.ts turns it on (the compiled default).
-    delegate: { caps: [], maxTtlMin: 120 }, workersAskManager: false, ...extra,
+    version: 3, compiledBy: "test", configSha: "test", protect, matrix, testCommands: [...DEFAULT_TEST_COMMANDS],
+    delegate: { caps: [], maxTtlMin: 120 }, ...extra,
   };
 }
 

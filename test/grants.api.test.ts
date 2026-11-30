@@ -8,7 +8,7 @@ import { HostDownError } from "../src/host/host.client.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
-import { applyPreset } from "../src/policy/policy.service.ts";
+import { setProtect } from "../src/policy/policy.service.ts";
 import { delegationOf } from "../src/policy/policy.delegation.ts";
 import { writeOverlays } from "../src/policy/policy.overlays.ts";
 import { makeGrantsModule } from "../src/server/grants.api.ts";
@@ -30,7 +30,7 @@ let n = 0;
 
 async function setup() {
   await install(resolveTarget("user"), await loadConfig());
-  await applyPolicy((c) => applyPreset(c, "balanced", "user"));
+  await applyPolicy((c) => setProtect(c, "manager"));
   const db = openDb();
   const add = (rule: string, hoursAgo: number, times: number) => {
     for (let i = 0; i < times; i++) db.run("INSERT INTO policy_decisions (line_hash, ts, role, tool, cap, decision, rule) VALUES (?, ?, 'coder', 'Bash', 'shell', 'allow', ?)", [`g${n++}`, iso(hoursAgo), rule]);

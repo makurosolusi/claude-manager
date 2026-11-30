@@ -18,12 +18,8 @@ import type { HookGroup } from "../install/settings.hooks.ts";
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
 import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
-import { ownerConflicts } from "../policy/policy.conflicts.owner.ts";
 import { isPrivacy, maskDeep, maskKnown, maskPaths, privatePath } from "./privacy.state.ts";
-import type { AuditResponse, PolicyConfig, PolicyConflict, PolicyResponse, PolicyRow, PolicyStatus } from "./policy.types.ts";
-
-/** GET: CLAUDE.md lines that contradict the manager's matrix row. */
-export const CONFLICTS_PATH = "/api/policy/conflicts";
+import type { AuditResponse, PolicyConfig, PolicyConfigView, PolicyResponse, PolicyStatus } from "./policy.types.ts";
 
 export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, internal: 500 } as const;
 const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
@@ -70,14 +66,9 @@ async function status(config: Config, manifest: Manifest): Promise<{ status: Pol
 
 const since30d = () => parseSince(`${POLICY_AUDIT_DAYS}d`);
 
-/** Rows as a response may carry them: in privacy mode the `extraPaths` globs are replaced by their count. */
-export const privateRows = (rows: PolicyRow[]): PolicyRow[] =>
-  !isPrivacy() ? rows : rows.map((r) => (r.extraPaths ? { ...r, extraPaths: { globs: [], source: r.extraPaths.source, hidden: r.extraPaths.globs.length } } : r));
-
-/** The stored policy, without `extraPaths` in privacy mode. */
-function privateConfig(policy: PolicyConfig | undefined): PolicyConfig | undefined {
-  if (!policy || !isPrivacy()) return policy;
-  const { extraPaths: _hidden, ...rest } = policy;
+/** The stored policy, its paths shortened in privacy mode. */
+function privateConfig(rest: PolicyConfig): PolicyConfig {
+  if (!isPrivacy()) return rest;
   const at = <T extends { projectDir?: string }>(o: T): T => (o.projectDir ? { ...o, projectDir: privatePath(o.projectDir) } : o);
   const asleep = <T extends NonNullable<PolicyConfig["sleep"]>>({ restore: _dir, ...s }: T) => at(s as T);
   return { ...at(rest), ...(rest.sleep ? { sleep: asleep(rest.sleep) } : {}), ...(rest.lastSleep ? { lastSleep: asleep(rest.lastSleep) } : {}) };
@@ -100,9 +91,8 @@ export async function policyResponse(db: Database): Promise<PolicyResponse> {
     ...now,
     reasons: now.reasons.map(text),
     warnings: now.warnings.map(text),
-    config: privateConfig(config.policy) ?? null,
-    ...(isPrivacy() ? { globs_hidden: true as const } : {}),
-    rows: privateRows(effectivePolicy(config, skippedPresets(manifest))),
+    config: config.policy ? (privateConfig(config.policy) as PolicyConfigView) : null,
+    rows: effectivePolicy(config, skippedPresets(manifest)),
     settings_path: rec ? privatePath(rec.settingsPath) : null,
     hook_command: hook ? text([hook.command, ...(hook.args ?? [])].join(" ")) : null,
     hook_source: hookSource(),
@@ -139,17 +129,12 @@ function audit(db: Database, url: URL): AuditResponse {
   return { items: items.map(({ agent_id: _a, ...row }) => row), total, page: pq.page, size: pq.pageSize, facets };
 }
 
-/** GET /api/policy, /api/policy/audit, /api/policy/conflicts and /api/policy/sleep/report; works in read-only mode. */
+/** GET /api/policy, /api/policy/audit and /api/policy/sleep/report; works in read-only mode. */
 export async function routePolicyRead(db: Database, url: URL): Promise<Response> {
   const path = trim(url.pathname);
   try {
     if (path === "/api/policy") return Response.json(await policyResponse(db));
     if (path === "/api/policy/audit") return Response.json(audit(db, url));
-    if (path === CONFLICTS_PATH) {
-      const list = ownerConflicts(await loadConfig());
-      // Privacy mode: the owner's rule text stays off the page; the count and where each line is stay.
-      return Response.json((isPrivacy() ? list.map((c) => ({ ...c, quote: "", file: privatePath(c.file) })) : list) satisfies PolicyConflict[]);
-    }
     if (path === SLEEP_REPORT_PATH) return Response.json(sleepReport(url, (await loadConfig()).policy));
     return fail(STATUS.notFound, `unknown endpoint ${path}`);
   } catch (err) {

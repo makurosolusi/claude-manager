@@ -1,54 +1,18 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, relative, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
-import { MAIN_ROW } from "./policy.presets.ts";
 import { absDir } from "./policy.eval.paths.ts";
-import { type Overlay, SLEEP_BY } from "./policy.overlays.ts";
-import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicyRow, PolicySnapshot, PresetName, SleepConfig, SleepScope } from "./policy.types.ts";
+import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot, SleepConfig, SleepScope } from "./policy.types.ts";
 
-import { HOUR_MS, NIGHT_CAPS, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES } from "./policy.sleep.constants.ts";
+import { HOUR_MS, SLEEP_DEFAULT_HOURS,SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES } from "./policy.sleep.constants.ts";
 
 // Owner sleep mode (v0.5.0). Hook fast path: light imports only (no config store, no sqlite).
 export {
-  NIGHT_CAPS, SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES,
+  SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_HOURS, SLEEP_DONE_MARKER, SLEEP_MAX_CONTINUES, SLEEP_MAX_HOURS, SLEEP_MIN_MINUTES,
 } from "./policy.sleep.constants.ts";
 
 const MINUTE_MS = 60_000;
-const ASK_USER_TOOL = "AskUserQuestion", PLAN_MODE = "plan";
-
-/** The row a host-started manager reads (`claude --agent manager`, manager.spawn.ts DEFAULT_AGENT) under `mainUsesAgentRow`. */
-export const MANAGER_ROW = "manager";
-
-/**
- * Rows the sleeping sessions read: scope "managers" = the row host managers read (manager, or main with
- * `mainUsesAgentRow` off); "all" (or no scope) = main and that row.
- */
-export function nightRows(scope: SleepScope | undefined, mainUsesAgentRow: boolean | undefined): string[] {
-  const manager = mainUsesAgentRow === false ? MAIN_ROW : MANAGER_ROW;
-  return [...new Set((scope ?? "all") === "all" ? [MAIN_ROW, manager] : [manager])];
-}
-
-/**
- * The night overlays for one row: NIGHT_CAPS cells that aren't allow and that the owner didn't set. Never `edit` on the
- * manager row, so a sleeping manager keeps delegating edits to its workers.
- */
-export function nightOverlays(preset: PresetName, row: PolicyRow, sleep: Pick<SleepConfig, "until">): Overlay[] {
-  return (NIGHT_CAPS[preset] ?? NIGHT_CAPS.strict)
-    .filter((c) => !(row.row === MANAGER_ROW && c === "edit"))
-    .filter((c) => row.cells[c].source === "preset" && row.cells[c].decision !== "allow")
-    .map((cap) => ({ id: `sleep:${row.row}.${cap}`, row: row.row, cap, until: sleep.until, by: SLEEP_BY, reason: "Sleep mode" }));
-}
-
-/** Night overlays for every row `nightRows` names (rows missing from `rows` are skipped). */
-export function nightOverlaysFor(preset: PresetName, rows: PolicyRow[], sleep: Pick<SleepConfig, "until" | "scope">, mainUsesAgentRow?: boolean): Overlay[] {
-  return nightRows(sleep.scope, mainUsesAgentRow).flatMap((name) => {
-    const row = rows.find((r) => r.row === name);
-    return row ? nightOverlays(preset, row, sleep) : [];
-  });
-}
-
-/** Overlays for a hook call: the night ones only while asleep in the sleep project. */
-export const overlaysFor = (list: Overlay[], asleep: boolean): Overlay[] => (asleep ? list : list.filter((o) => o.by !== SLEEP_BY));
+const PLAN_MODE = "plan";
 
 /** Sentence-start noun per capability for the queued and to-manager reasons. */
 export const CAP_NOUN: Record<Capability, string> = {
@@ -140,8 +104,8 @@ const inSleepProject = (snap: PolicySnapshot, roots: string[]) =>
 export const asleepAt = (snap: PolicySnapshot, now: Date, roots: string[]): boolean =>
   inSleepProject(snap, roots) && now.getTime() < Date.parse(snap.sleep!.until);
 
-/** What `applySleep` needs from `decide`: asleep or not, the window end, the raw tool name, and main session or not. */
-export interface SleepCtx { asleep: boolean; until: string; tool: unknown; main: boolean }
+/** What `applySleep` needs from `decide`: asleep or not, and the window end. */
+export interface SleepCtx { asleep: boolean; until: string }
 
 /**
  * Whether this session is one the sleep covers: every session for scope "all" (or a stored sleep without a scope),
@@ -164,26 +128,13 @@ export function sleepRoots(input: HookInput, env: PolicyEnv, fs: PolicyFs): stri
 export function sleepView(input: HookInput, snapshot: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, now: Date) {
   const s = snapshot.sleep;
   const asleep = !!s && sleepCovers(s, env.CLAUDE_MANAGER_HOST_SESSION) && asleepAt(snapshot, now, sleepRoots(input, env, fs));
-  const main = input.agent_id === undefined || input.agent_id === null;
-  return { snap: snapshot, ctx: { asleep, until: s?.until ?? "", tool: input.tool_name, main } satisfies SleepCtx };
+  return { asleep, until: s?.until ?? "" } satisfies SleepCtx;
 }
 
-/**
- * Post-decide sleep step. While asleep: AskUserQuestion is denied on every row; in the main session (whichever row it
- * reads: main, or the manager row under `mainUsesAgentRow`) `allow` stays allow (night overlays included), an `ask`
- * cell becomes a queued deny; everything else is unchanged. The reason never echoes the input.
- */
+/** While asleep an ask becomes a queued deny; everything else is unchanged. The reason never echoes the input. */
 export function applySleep(result: PolicyResult, ctx: SleepCtx): PolicyResult {
-  if (!ctx.asleep) return result;
+  if (!ctx.asleep || result.decision !== "ask") return result;
   const at = clockOf(ctx.until);
-  if (ctx.tool === ASK_USER_TOOL) {
-    return { ...result, decision: "deny", rule: "asleep:ask-user", reason: `The owner is asleep until ${at}. Decide yourself, log the decision in your sleep report and continue.` };
-  }
-  if (!ctx.main) return result;
-  if (result.decision === "allow") {
-    return { ...result, rule: `asleep:role:${result.row}.${result.cap}`, reason: `claude-manager sleep mode: ${result.row} may use ${result.cap} while the owner is asleep until ${at}.` };
-  }
-  if (result.decision !== "ask") return result;
   const noun = result.cap ? CAP_NOUN[result.cap] : "This tool";
   return {
     ...result, decision: "deny", rule: `asleep:queued:${result.rule}`,

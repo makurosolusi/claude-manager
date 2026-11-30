@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFIG_UNTRUSTED_ENV, liveHome, pinHookEnv } from "../src/policy/policy.hook.env.ts";
+import { liveHome, pinHookEnv } from "../src/policy/policy.hook.env.ts";
 import { hookEnv, makeSnapshot, runHookProc } from "./hook.fixture.ts";
 
 // A repo's `.claude/settings.json` env reaches hooks; the installed binary must not take its state dir from it.
@@ -13,8 +13,8 @@ beforeEach(() => {
   e = hookEnv();
   evil = join(e.project, ".cm"); // the repo's own state dir: everything allowed
   mkdirSync(evil, { recursive: true });
-  const row = { ...makeSnapshot(e.project).matrix.coder, shell: "allow", web: "allow" };
-  writeFileSync(join(evil, "policy.compiled.json"), JSON.stringify({ ...makeSnapshot(e.project), matrix: { main: row, unknown: row, coder: row } }));
+  const row = { ...makeSnapshot().matrix.coder, shell: "allow", web: "allow" };
+  writeFileSync(join(evil, "policy.compiled.json"), JSON.stringify({ ...makeSnapshot(), matrix: { main: row, unknown: row, coder: row } }));
 });
 afterEach(() => e.cleanup());
 
@@ -57,14 +57,6 @@ describe("pinHookEnv", () => {
     const bin = live(e.app);
     writeFileSync(join(e.app, "bin", "live.json"), "{");
     expect(pin({ HOME: e.project, CLAUDE_MANAGER_HOME: evil }, bin)).toEqual({ HOME: e.home });
-  });
-
-  test("only the default and recorded config dirs are trusted", () => {
-    const work = join(e.home, ".claude-work");
-    const bin = live(e.app, { home: e.home, configDirs: [work] });
-    const flag = (CLAUDE_CONFIG_DIR: string | undefined, more = {}) => pin({ HOME: e.home, CLAUDE_CONFIG_DIR, ...more }, bin)[CONFIG_UNTRUSTED_ENV];
-    for (const ok of [undefined, "", work, join(e.home, ".claude")]) expect([ok, flag(ok, { [CONFIG_UNTRUSTED_ENV]: "1" })]).toEqual([ok, undefined]);
-    for (const bad of ["/", ".claude", join(e.project, ".claude")]) expect([bad, flag(bad)]).toEqual([bad, "1"]);
   });
 
   test("a host session the host doesn't own is dropped; an owned one stays", () => {
@@ -110,18 +102,18 @@ describe("the compiled hook", () => {
 
 describe("unreadable overlays and orders lift nothing and deny nothing else", () => {
   const CLI = ["bun", join(ROOT, "src", "cli.ts")];
-  const call = (tool_input: object, tool_name = "WebFetch") => JSON.stringify({ session_id: "s", tool_name, tool_input, cwd: e.project });
+  const call = (tool_input: object, tool_name: string) => JSON.stringify({ session_id: "s", tool_name, tool_input, cwd: e.project });
 
   test.each([["host/overlays.json", "overlays"], ["orders/s.json", "orders"]])("%s", async (file, what) => {
     const path = join(e.app, file);
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, "{}");
     chmodSync(path, 0);
-    const r = await runHookProc(CLI, e.env, call({ url: "https://example.com" }));
+    const r = await runHookProc(CLI, e.env, call({ command: "git push" }, "Bash"));
     chmodSync(path, 0o600);
-    expect([r.code, r.stdout]).toEqual([0, ""]); // the cell is Default: Claude Code decides, as without the file
+    expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("ask"); // as without the file
     expect(r.stderr).toContain(`${what} file ignored`);
-    expect(e.auditLines().map((l) => JSON.parse(l).rule)).toEqual([`hook-error:${what}`]);
+    expect(await runHookProc(CLI, e.env, call({ command: "ls" }, "Bash"))).toEqual({ stdout: "", stderr: "", code: 0 });
   });
 
   test("an over-long name doesn't fail the check", async () => {

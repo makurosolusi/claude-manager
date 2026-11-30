@@ -18,7 +18,7 @@ const view = (state: SleepView["state"], over: Partial<SleepView> = {}): SleepVi
 const policy = (over: Partial<PolicyResponse> = {}): PolicyResponse => ({
   status: "enforced", reasons: [], rows: [], settings_path: "/s", hook_command: "x", hook_source: "binary", can_apply: true,
   installed_scopes: ["user"], warnings: [], audit_summary: [], sleep: null, etag: "e1",
-  config: { enabled: true, preset: "balanced", scope: "user", overrides: {} },
+  config: { enabled: true, protect: "ask", preset: "balanced", scope: "user", overrides: {} },
   ...over,
 });
 
@@ -47,7 +47,7 @@ test("sleepBanner read-only: same text, no button, CLI hint for asleep and expir
 });
 
 const cfg = (c: object, over: Partial<PolicyResponse> = {}) =>
-  policy({ config: { enabled: true, preset: "balanced", scope: "user", overrides: {}, ...c }, ...over });
+  policy({ config: { enabled: true, protect: "ask", preset: "balanced", scope: "user", overrides: {}, ...c }, ...over });
 
 test("sleepBlocker: an off, missing or broken policy blocks; every preset and scope is fine", () => {
   expect(sleepBlocker(policy())).toBeNull();

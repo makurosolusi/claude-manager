@@ -42,6 +42,7 @@ Options:
       const live = await goLive(realpathSync(process.execPath), { link: !values["no-link"] });
       console.log(`live binary ${live.version}${live.hostPid === null ? "" : `; host restarted (pid ${live.hostPid})`}`);
       for (const line of live.linkLines) console.log(line);
+      console.log(live.protection);
       return 0;
     }
     if (!values.check) {

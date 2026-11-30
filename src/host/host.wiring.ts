@@ -1,4 +1,3 @@
-import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { MANAGERS_DEFAULTS, managersSettings, type ManagersSettings } from "../config/config.managers.ts";
 import { smartSettings } from "../config/config.smart.ts";
@@ -6,9 +5,7 @@ import { loadConfig, loadConfigSync } from "../config/config.store.ts";
 import { modSpawnExtras } from "../mod/mod.install.ts";
 import { writeModState, type ModState } from "../mod/mod.state.ts";
 import { loadManifest, type InstallRecord } from "../install/install.manifest.ts";
-import { parseSnapshot } from "../policy/policy.eval.ts";
-import { policySnapshotPath } from "../policy/policy.paths.ts";
-import type { PolicySnapshot } from "../policy/policy.types.ts";
+import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
@@ -81,16 +78,6 @@ function loadSettings(): ManagersSettings {
   } catch (err) {
     hostLog(`config unreadable, using the managers defaults: ${msg(err)}`);
     return { ...MANAGERS_DEFAULTS };
-  }
-}
-
-/** A broken policy file must not hang approvals: log it and ask the owner. */
-function loadSnapshot(): PolicySnapshot | null {
-  try {
-    return existsSync(policySnapshotPath()) ? parseSnapshot(readFileSync(policySnapshotPath(), "utf8")) : null;
-  } catch (err) {
-    hostLog(`policy snapshot unreadable, asking the owner: ${msg(err)}`);
-    return null;
   }
 }
 

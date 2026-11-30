@@ -103,26 +103,6 @@ export function askCounts(db: Database, since: string): AskCount[] {
     .all({ since });
 }
 
-export interface BlockCount { role: string; cap: string; denied: number; asked: number; recent: number; lastAt: string }
-
-/**
- * Deny and ask decisions per role and capability since `since` (ISO), one grouped query. `recent`
- * counts those at or after `recentSince` (defaults to `since`); feeds the Policy page suggestions. Rows without a capability are left out.
- */
-export function blockCounts(db: Database, since: string, recentSince = since): BlockCount[] {
-  return db
-    .query<BlockCount, Params>(
-      `SELECT role, cap,
-         COALESCE(SUM(decision = 'deny'), 0) AS denied,
-         COALESCE(SUM(decision = 'ask'), 0) AS asked,
-         COALESCE(SUM(ts >= $recent), 0) AS recent,
-         MAX(ts) AS lastAt
-       FROM policy_decisions WHERE decision IN ('deny', 'ask') AND ts >= $since AND cap IS NOT NULL
-       GROUP BY role, cap ORDER BY role, cap LIMIT ${SUMMARY_LIMIT}`,
-    )
-    .all({ since, recent: recentSince });
-}
-
 /** Decisions a manager's grant allowed (rule `delegated:*`) since `since` (ISO), one grouped query per role. */
 export function delegatedUses(db: Database, since: string): Array<{ role: string; count: number }> {
   return db

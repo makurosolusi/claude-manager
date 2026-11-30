@@ -4,8 +4,9 @@ import { Input } from "@/components/ui/input.tsx";
 import { CAP_NOUN } from "@/lib/policy.matrix.ts";
 import { MORNING, sleepBlocker, wakeChips } from "@/lib/policy.status.ts";
 import { Choice } from "@/components/policy.setup.tsx";
-import { CAPABILITIES, isPresetName } from "../../policy/policy.presets.ts";
-import { NIGHT_CAPS, SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_SCOPE, SLEEP_MAX_CONTINUES } from "../../policy/policy.sleep.constants.ts";
+import { isPresetName, NIGHT_CAPS } from "@/lib/policy.legacy.ts";
+import { CAPABILITIES } from "../../policy/policy.presets.ts";
+import { SLEEP_DEFAULT_CONTINUES, SLEEP_DEFAULT_SCOPE, SLEEP_MAX_CONTINUES } from "../../policy/policy.sleep.constants.ts";
 import type { PolicyResponse, SleepScope } from "../../server/policy.types.ts";
 
 export const SLEEP_COPY = "While you're away, agents keep working. Anything that would ask you is skipped and saved for the morning report.";

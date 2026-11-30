@@ -7,8 +7,6 @@ import { HOST_SESSION_ENV, readOwned } from "../host/host.owned.ts";
 // installed hook takes its state dir from where its own binary lives, not from a variable. Hook fast path: node:fs only.
 
 type Env = Record<string, string | undefined>;
-/** Set when `CLAUDE_CONFIG_DIR` is not a directory `install` recorded; `extraPaths` are then off. */
-export const CONFIG_UNTRUSTED_ENV = "CLAUDE_MANAGER_CONFIG_UNTRUSTED";
 const DEFAULT_APP_NAME = ".claude-manager";
 
 /** What `install` and `update` record next to the live binary; every field is missing in a 2.2.0 `live.json`. */
@@ -61,17 +59,12 @@ export function pinHookEnv(env: Env, execPath: string): void {
   }
   const app = env.CLAUDE_MANAGER_HOME ?? (env.HOME ? join(env.HOME, DEFAULT_APP_NAME) : null);
 
-  delete env[CONFIG_UNTRUSTED_ENV];
-  const cfg = env.CLAUDE_CONFIG_DIR;
-  const known = [...(env.HOME ? [join(env.HOME, ".claude")] : []), ...(Array.isArray(paths.configDirs) ? paths.configDirs.filter(abs) : [])];
-  if (cfg && !(abs(cfg) && known.some((d) => same(d, cfg)))) env[CONFIG_UNTRUSTED_ENV] = "1";
-
   const host = env[HOST_SESSION_ENV];
   if (!host || !app) return;
   try {
     if (!Object.hasOwn(readOwned(join(app, "host", "owned.json")), host)) delete env[HOST_SESSION_ENV];
-  } catch (err) {
-    process.stderr.write(`claude-manager hook: host session not checked (${(err as Error).name})\n`);
+  } catch {
+    delete env[HOST_SESSION_ENV]; // an unreadable map can't vouch for it; hooks stay silent
   }
 }
 

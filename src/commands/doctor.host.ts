@@ -36,9 +36,9 @@ const CORRUPT_STATE = "host state is corrupt: the host renames it to state.json.
  * Doctor section for the manager host: running or not, private modes, stale pid, vault size, the policy guard
  * and the phone hint. With no managers it is the host line plus any failures. Never throws: a failure is a FAIL line.
  */
-export async function checkHost(config: Config, policyInstalled: boolean): Promise<DoctorCheck[]> {
+export async function checkHost(config: Config): Promise<DoctorCheck[]> {
   try {
-    return await hostChecks(config, policyInstalled);
+    return await hostChecks(config);
   } catch (err) {
     return [{ ok: false, label: `host check failed: ${(err as Error).message}. ${fixRun("CLAUDE_MANAGER_DEBUG=1 claude-manager doctor")}` }];
   }
@@ -54,7 +54,7 @@ function stateManagers(out: DoctorCheck[]): number {
   }
 }
 
-async function hostChecks(config: Config, policyInstalled: boolean): Promise<DoctorCheck[]> {
+async function hostChecks(config: Config): Promise<DoctorCheck[]> {
   const live = await pingHost({ timeoutMs: 1000 });
   const out: DoctorCheck[] = [
     live
@@ -70,12 +70,6 @@ async function hostChecks(config: Config, policyInstalled: boolean): Promise<Doc
   if (managers === 0) return out;
   const vault = vaultSize();
   if (vault.sessions > 0) out.push({ ok: true, label: `vault: ${vault.sessions} session${vault.sessions === 1 ? "" : "s"}, ${(vault.bytes / MIB).toFixed(1)} MiB` });
-  if (!policyInstalled) {
-    out.push({
-      ok: "warn",
-      label: `policy guard is off: agents will prompt for every tool, and a host-owned session resumed from a terminal is not blocked. ${fixRun("claude-manager policy apply balanced")}`,
-    });
-  }
   const bind = managersSettings(config).settings.dashboardHost;
   if (!isLoopbackBind(bind) && listDevices().length === 0) {
     out.push({ ok: true, label: `dashboard binds ${bind} but no phone is paired; to pair one, run "claude-manager devices pair"` });

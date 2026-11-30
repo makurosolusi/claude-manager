@@ -1,10 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { HOOK_STDIN_MAX_BYTES } from "../src/commands/hook.command.ts";
 import { handlePermission, permissionOutput, relayTimeoutMs, timeoutMinOf } from "../src/commands/hook.permission.ts";
-import { WORKER_PROMPT_DENY } from "../src/host/worker.deny.ts";
 import { hostCall } from "../src/host/host.client.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import { hookEnv } from "./hook.fixture.ts";
@@ -82,36 +80,5 @@ describe("permission relay", () => {
     } finally {
       e.cleanup();
     }
-  });
-});
-
-describe("--workers-only (the installed hook)", () => {
-  const DENY = permissionOutput({ behavior: "deny", message: WORKER_PROMPT_DENY });
-  async function run(stdin: string, askManager?: boolean) {
-    const e = hookEnv();
-    try {
-      if (askManager !== undefined) {
-        const path = join(e.app, "policy.compiled.json");
-        writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), workersAskManager: askManager }));
-      }
-      const proc = Bun.spawn(["bun", CLI, "hook", "permission-request", "--workers-only"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
-      const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-      return { out, code };
-    } finally {
-      e.cleanup();
-    }
-  }
-  const big = JSON.stringify({ ...INPUT, tool_input: { content: "x".repeat(HOOK_STDIN_MAX_BYTES) } });
-
-  test("workersAskManager on: a worker's prompt, an oversized input and an unreadable one are denied", async () => {
-    expect(await run(JSON.stringify(INPUT))).toEqual({ out: DENY, code: 0 });
-    expect(await run(big)).toEqual({ out: DENY, code: 0 });
-    expect(await run("{not json")).toEqual({ out: DENY, code: 0 });
-    expect(await run(JSON.stringify({ ...INPUT, agent_id: undefined }))).toEqual({ out: "", code: 0 }); // main: the dialog decides
-  });
-
-  test("workersAskManager off: prints nothing, so the owner's dialog decides", async () => {
-    expect(await run(JSON.stringify(INPUT), false)).toEqual({ out: "", code: 0 });
-    expect(await run(big, false)).toEqual({ out: "", code: 0 });
   });
 });

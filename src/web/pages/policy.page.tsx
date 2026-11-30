@@ -4,13 +4,11 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { PolicyAuthority } from "@/components/policy.authority.tsx";
 import { PolicyCause } from "@/components/policy.cause.tsx";
-import { PolicyConflicts } from "@/components/policy.conflicts.tsx";
 import { PolicyDecisions } from "@/components/policy.decisions.tsx";
 import { PolicyDiff } from "@/components/policy.diff.tsx";
 import { inputFromConfig, usePolicyFlow } from "@/components/policy.flow.tsx";
 import { PolicyActions } from "@/components/policy.header.tsx";
 import { PolicyMatrix } from "@/components/policy.matrix.tsx";
-import { PolicySuggestions } from "@/components/policy.suggestions.tsx";
 import { PolicySleep } from "@/components/policy.sleep.tsx";
 import { DEFAULT_SETUP, formFromConfig, PolicySetup, PolicySummary, type SetupForm } from "@/components/policy.setup.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -21,7 +19,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { tryAgain } from "@/lib/error.copy.ts";
 import { CLI_HINT, DEV_HINT, SOURCE_NOTICE } from "@/lib/policy.status.ts";
 import type { PageProps } from "@/lib/page.props.ts";
-import { PRESET_LABEL } from "../../policy/policy.presets.ts";
+import { PRESET_LABEL } from "@/lib/policy.legacy.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 
 const SUBTITLE = "Choose what each agent may do without asking you.";
@@ -74,10 +72,7 @@ export function PolicyPage({ dataVersion, params, roles }: PageProps) {
       {flow.pending && <PolicyDiff preview={flow.pending.data} title="Confirm & apply" busy={flow.busy} onApply={() => flow.setAsk("apply")} onCancel={() => flow.setPending(null)} />}
       {data && <PolicySleep policy={data} writable={write === true} reportOpen={params.get("sleep") === "report"} onFailure={flow.fail}
         onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} />}
-      {data && status !== "not_set_up" && <PolicyConflicts tick={dataVersion + retry} />}
       {data && status !== "not_set_up" && <PolicyMatrix policy={data} roles={roles} editable={write === true && status !== "blocked"} tick={dataVersion + retry}
-        onChanged={() => setRetry((n) => n + 1)} onFailure={(e) => flow.fail(e)} />}
-      {data && status === "enforced" && <PolicySuggestions policy={data} readOnly={write !== true} tick={dataVersion + retry}
         onChanged={() => setRetry((n) => n + 1)} onFailure={(e) => flow.fail(e)} />}
       {data && <PolicyAuthority readOnly={write !== true} tick={dataVersion + retry}
         onDone={(text) => { flow.setNotice({ tone: "success", text }); setRetry((n) => n + 1); }} onFailure={(e) => flow.fail(e)} />}

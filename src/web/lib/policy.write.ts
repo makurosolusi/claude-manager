@@ -1,5 +1,5 @@
 import type { PolicyInput, PolicyPreview, PolicyWriteResult, SleepInput, SleepReport } from "../../server/policy.types.ts";
-import type { PresetName } from "../../policy/policy.types.ts";
+import type { PresetName } from "../../server/policy.types.ts";
 import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
 import type { RowPatch } from "./policy.matrix.ts";

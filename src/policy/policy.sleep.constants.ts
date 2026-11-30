@@ -1,15 +1,6 @@
 // Sleep mode constants. Node-free on purpose: the browser bundle imports this file.
-import type { Capability, PresetName, SleepScope } from "./policy.types.ts";
+import type { SleepScope } from "./policy.types.ts";
 
-/**
- * Main-row caps sleep lifts to allow for the night (as `by: "sleep"` overlays, shown in the matrix). `test` is left out
- * on purpose: an edited build or test script or git hook could run an owner-only command indirectly. Strict leaves git out.
- */
-export const NIGHT_CAPS: Record<PresetName, readonly Capability[]> = {
-  strict: ["read", "edit", "agents"],
-  balanced: ["read", "edit", "git", "agents"],
-  autonomous: ["read", "edit", "git", "agents"],
-};
 /** Who a new sleep covers when the owner doesn't say: host-started managers only (nothing machine-wide is written). */
 export const SLEEP_DEFAULT_SCOPE: SleepScope = "managers";
 

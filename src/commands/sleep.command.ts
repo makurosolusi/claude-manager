@@ -14,10 +14,11 @@ import { showReport, showStatus } from "./sleep.command.status.ts";
 const USAGE = `Usage: claude-manager sleep <subcommand>
 
   sleep on [--until 07:00|ISO] [--max-continues ${SLEEP_DEFAULT_CONTINUES}] [--project <dir>] [--all] [--yes] [--dev-hook]
-                                       Owner sleep mode: the manager decides, owner-only actions are queued.
+                                       Owner sleep mode: the manager decides and keeps working. With
+                                       protection on, what would ask you is denied and queued.
                                        Covers the managers the host starts; --all covers every Claude Code
-                                       session on this machine (writes denyInsteadOfPrompting to your settings,
-                                       and a project-scope policy moves to user scope until wake).
+                                       session on this machine (with protection on it writes denyInsteadOfPrompting
+                                       to your settings, and a project-scope policy moves to user scope until wake).
                                        Prompts on a terminal; without a terminal --yes is required.
   sleep off                            Wake up: restore prompts and settings
   sleep status [--json]                Asleep / expired / awake, and the last sleep summary
@@ -53,14 +54,16 @@ async function sleepStart(args: string[], now: Date): Promise<number> {
   if (scope === "all" && config.policy?.scope === "project") console.log("the policy moves to user scope for the night; wake moves it back");
   console.log(`asleep until ${clockOf(sleep.until)} (${((Date.parse(sleep.until) - now.getTime()) / HOUR_MS).toFixed(1)} h from now)`);
   console.log(`project: ${projectDir}`);
-  console.log("the manager decides; owner-only actions (push, publish, deploy, rm -r) are queued, never run, unless that row's push is allow");
-  if (scope === "all") console.log("while asleep, every Claude Code session on this machine denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
+  const guard = next.policy!.protect !== "off";
+  console.log(guard
+    ? "the manager decides; what would ask you (push/release, recursive delete, secret files) is denied and queued, never run"
+    : "the manager decides; protection is off: nothing is denied or queued, sleep only keeps managers working and collects their reports");
+  if (!guard) console.log("your Claude Code mode decides what runs");
+  else if (scope === "all") console.log("while asleep, every Claude Code session on this machine denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
   else {
     console.log("while asleep, manager sessions the host starts deny prompts instead of waiting; your own sessions still ask you (--all covers every session)");
     console.log("a manager already running gets the night's settings on its next start; until then its prompts are denied by the host");
   }
-  console.log("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
-  console.log("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.");
   console.log(`up to ${sleep.maxContinues} extra turns per manager session`);
   console.log(`settings: ${plan.settingsPath ?? "-"}`);
   for (const c of plan.changes) {
@@ -85,7 +88,7 @@ async function sleepWake(): Promise<number> {
 
 export const sleepCommand: Command = {
   name: "sleep",
-  summary: "Owner sleep mode: the manager keeps working, owner-only actions are queued",
+  summary: "Owner sleep mode: managers keep working and report; with protection on, what would ask you is queued",
   usage: USAGE,
   async run(args) {
     const [sub, ...rest] = args;

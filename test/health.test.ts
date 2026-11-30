@@ -119,7 +119,7 @@ describe("health", () => {
   test("policy not installed offers Enable policy", () => {
     const [w] = health(rec(), ctx({ policyInstalled: false }));
     expect(w?.code).toBe("policy-missing");
-    expect(w?.message).toContain("double-writer guard is off");
+    expect(w?.message).toContain("on but not applied");
     expect(w?.primaryAction.label).toBe("Enable policy");
   });
   test("managed settings blocking", () => {

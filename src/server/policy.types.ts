@@ -2,15 +2,20 @@
 import type { AuditFacets, AuditRow as DbAuditRow, AuditSummaryRow } from "../db/policy.repository.ts";
 import type { SleepCounts } from "../db/policy.sleep.repository.ts";
 import type { SettingsChange } from "../policy/policy.apply.ts";
-import type { Capability, Decision, PolicyConfig, PolicyRow, PresetName, SleepScope } from "../policy/policy.types.ts";
+import type { Capability, Decision, PolicyConfig, PolicyRow as Row, Protect, SleepScope } from "../policy/policy.types.ts";
 
-export type { AuditFacets, AuditSummaryRow, Capability, Decision, PolicyConfig, PolicyRow, PresetName, SettingsChange, SleepScope };
+export type { AuditFacets, AuditSummaryRow, Capability, Decision, PolicyConfig, Protect, SettingsChange, SleepScope };
+
+// Legacy (2.x) fields the web pages still name; the server never sends or accepts them (web/lib/policy.legacy.ts).
+export type PresetName = "strict" | "balanced" | "autonomous";
+interface LegacyConfig { preset: PresetName; defaultMode?: "acceptEdits" | null; mainUsesAgentRow?: boolean; extraPaths?: Record<string, string[]> }
+export type PolicyRow = Row & { extraPaths?: { globs: string[]; source: "override"; hidden?: number } };
 
 /** not_set_up: no `policy` in config.json · disabled: stored but off · drift: on but not enforced · blocked: managed settings win. */
 export type PolicyStatus = "not_set_up" | "enforced" | "disabled" | "drift" | "blocked";
 
 /** Stored policy as the API reports it. */
-export type PolicyConfigView = PolicyConfig;
+export type PolicyConfigView = PolicyConfig & LegacyConfig;
 
 /** GET /api/policy. `etag` is the If-Match for PATCH/DELETE; PUT takes the etag from its preview. */
 export interface PolicyResponse {
@@ -18,9 +23,8 @@ export interface PolicyResponse {
   /** Why status is drift or blocked (first one is the banner text); empty otherwise. */
   reasons: string[];
   config: PolicyConfigView | null;
-  /** Privacy mode: `config.extraPaths` is left out and each row's `extraPaths` carries a count only. */
   globs_hidden?: true;
-  /** Effective matrix; the Balanced preview when not set up. */
+  /** Effective rows: the owner's cells and the mode's rule. */
   rows: PolicyRow[];
   /** Settings file holding the applied policy; null when nothing is applied. */
   settings_path: string | null;
@@ -61,27 +65,21 @@ export interface SleepInput { until?: string; maxContinues?: number; scope?: Sle
 /** GET /api/policy/sleep/report?since&session. `text` totals at most 256 KiB; `bytes` is the full report file size. */
 export interface SleepReport { sessions: { id: string; text: string; bytes: number }[] }
 
-/** Body of POST /api/policy/preview and PUT /api/policy (PUT adds `confirm: true`). Project scope uses the dashboard's git root. */
+/** Body of POST /api/policy/preview and PUT /api/policy (PUT adds `confirm: true`): `protect`, `overrides`, `testCommands`. */
 export interface PolicyInput {
+  /** Left out keeps the stored mode. */
+  protect?: Protect;
+  overrides?: PolicyConfig["overrides"];
+  testCommands?: string[];
+  /** Legacy, refused by the server. */
   preset: PresetName;
   scope: "user" | "project";
-  overrides?: PolicyConfig["overrides"];
   defaultMode?: "acceptEdits" | null;
-  testCommands?: string[];
-  /** A worker's Ask goes to its manager; left out keeps the stored value (on by default). */
-  workersAskManager?: boolean;
-  /** Main session started as a role reads that role's row; left out keeps the stored value (on by default). */
-  mainUsesAgentRow?: boolean;
-  /** The Stop hook pushes back once when a manager asks for a cap it is allowed; left out keeps the stored value (on by default). */
-  handbackGuard?: boolean;
 }
-
-/** One GET /api/policy/conflicts item: a CLAUDE.md rule line that disagrees with the manager's matrix row. */
-export type { Conflict as PolicyConflict } from "../policy/policy.conflicts.ts";
 
 export type PolicyPutInput = PolicyInput & { confirm: true };
 
-/** PATCH /api/policy/rows/:row body: cells, and/or `extraPaths` (globs; [] = none, null = the default, also none; "previous" = what the `extraPaths` PATCH that returned this If-Match replaced, so a privacy view can undo). */
+/** PATCH /api/policy/rows/:row body: cells (`extraPaths` is legacy, refused by the server). */
 export type PolicyRowPatch = Partial<Record<Capability, Decision>> & { extraPaths?: string[] | null | "previous" };
 
 /** POST /api/policy/preview; writes nothing. `etag` is the If-Match for the PUT. */

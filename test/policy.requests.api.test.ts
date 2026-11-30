@@ -6,7 +6,7 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { newRequest } from "../src/policy/policy.request.ts";
 import { writeRequests } from "../src/policy/policy.requests.store.ts";
-import { applyPreset } from "../src/policy/policy.service.ts";
+import { withCells } from "./policy.eval.fixture.ts";
 import type { PolicyChange, PolicyRequest } from "../src/policy/policy.types.ts";
 import { allowlists, checkAccess } from "../src/server/access.guard.ts";
 import { DEVICE_COOKIE, pair, pairCode } from "../src/server/devices.store.ts";
@@ -37,7 +37,7 @@ function fakeHost(reply: (req: Sent) => unknown = () => ({ status: "approved" })
 
 async function filed(changes: PolicyChange[] = [shell]): Promise<PolicyRequest> {
   await install(resolveTarget("user"), await loadConfig());
-  await applyPolicy((c) => applyPreset(c, "balanced", "user"));
+  await applyPolicy(withCells);
   const r: PolicyRequest = newRequest({ changes, reason: "blocked 3 times" }, new Date());
   writeRequests([r]);
   return r;
@@ -73,7 +73,7 @@ describe("GET /api/policy/requests", () => {
   });
   test("250 pending requests: at most 200 returned (the newest), total 250, truncated", async () => {
     await install(resolveTarget("user"), await loadConfig());
-    await applyPolicy((c) => applyPreset(c, "balanced", "user"));
+    await applyPolicy(withCells);
     const base = Date.now();
     const many = Array.from({ length: 250 }, (_, i) => ({ ...newRequest({ changes: [shell], reason: `r${i}` }, new Date(base + i)), id: `p-${i}` }));
     writeRequests(many); // the store never caps pending; only the host's filing path does

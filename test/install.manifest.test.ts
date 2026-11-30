@@ -52,7 +52,7 @@ test("loadManifest: malformed manifest.json is a server-side CliError naming the
 
 test("a malformed manifest.json is a 500 naming manifest.json on agents, tiers and policy writes, never a 400", async () => {
   const agent = { name: "ui-ux", description: "UI/UX specialist", model: { tier: "work" }, tools: ["Read"] };
-  const routes = [["POST", "/api/agents", agent], ["PUT", "/api/tiers/work", { model: "claude-sonnet-5" }], ["PUT", "/api/policy", { preset: "balanced", scope: "user", confirm: true }]] as const;
+  const routes = [["POST", "/api/agents", agent], ["PUT", "/api/tiers/work", { model: "claude-sonnet-5" }], ["PUT", "/api/policy", { protect: "ask", confirm: true}]] as const;
   for (const [m, p, b] of routes) {
     const r = await call(m, p, b);
     expect([m, p, r.status]).toEqual([m, p, 500]);

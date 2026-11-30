@@ -1,6 +1,6 @@
 import type { Overlay } from "../../policy/policy.overlays.ts";
 import type { Capability, DelegationConfig } from "../../policy/policy.types.ts";
-import { ownerHeld } from "../../policy/policy.owner.ts";
+import { ownerHeld } from "./policy.legacy.ts";
 import { CAPABILITIES, MAIN_ROW, RESERVED_ROWS } from "../../policy/policy.presets.ts";
 import type { PolicyResponse, PolicyRow } from "../../server/policy.types.ts";
 
@@ -32,7 +32,7 @@ export function ownerText(policy: Pick<PolicyResponse, "rows" | "config"> | unde
 }
 
 /** What this manager may grant: the global caps, narrowed by its own entry when the owner set one. */
-export function grantScope(d: Pick<DelegationConfig, "caps" | "managers">, managerId: string): Capability[] {
+export function grantScope(d: Pick<DelegationConfig, "caps"> & { managers?: Record<string, Capability[]> }, managerId: string): Capability[] {
   const own = d.managers?.[managerId];
   return own ? d.caps.filter((c) => own.includes(c)) : d.caps;
 }

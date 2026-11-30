@@ -1,5 +1,5 @@
 import type { Capability, DelegationConfig, PolicyRequest } from "../../policy/policy.types.ts";
-import { HIGH_RISK_CAPS } from "../../policy/policy.delegation.ts";
+import { HIGH_RISK_CAPS } from "./policy.legacy.ts";
 import type { Overlay } from "../../policy/policy.overlays.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import { call } from "./managers.client.ts";

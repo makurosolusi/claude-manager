@@ -2,12 +2,10 @@ import { CliError } from "../cli.error.ts";
 import { CAPABILITIES, isCapability } from "./policy.presets.ts";
 import type { Capability, DelegationConfig, PolicyConfig } from "./policy.types.ts";
 
-// `policy.delegation` (v2.0.0): what the owner lets managers grant their workers. Delegation transfers responsibility:
-// a cap listed here is the manager's call, push, secrets, control and delete included once the owner adds them.
+// `policy.delegation`: what the owner lets managers grant their workers (protect "manager"). A cap left out asks the owner.
 
-/** High-risk caps: left out of the default scope; the owner may add them. */
-export const HIGH_RISK_CAPS: readonly Capability[] = ["push", "secrets", "control", "delete"];
-export const DEFAULT_DELEGATE_CAPS: readonly Capability[] = CAPABILITIES.filter((c) => !HIGH_RISK_CAPS.includes(c));
+/** Everything but `control` (changing the protection itself), which stays the owner's unless added. */
+export const DEFAULT_DELEGATE_CAPS: readonly Capability[] = CAPABILITIES.filter((c) => c !== "control");
 export const DEFAULT_MAX_TTL_MIN = 720;
 /** Validation bound for `maxTtlMin` (one day). */
 export const MAX_TTL_MIN = 1440;

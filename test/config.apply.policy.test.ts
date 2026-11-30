@@ -8,7 +8,7 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
-import { applyPreset } from "../src/policy/policy.service.ts";
+import { setProtect } from "../src/policy/policy.service.ts";
 import { addRole, setRoleModel } from "../src/roles/roles.service.ts";
 import type { AgentInput } from "../src/server/agents.types.ts";
 import { sha256 } from "../src/storage/json.file.ts";
@@ -33,7 +33,7 @@ const decideFor = (role: string) => {
 async function setUpPolicy() {
   mkdirSync(join(repo(), ".git"), { recursive: true });
   await install(resolveTarget("project", repo()), await loadConfig());
-  await applyPolicy((c) => applyPreset(c, "autonomous", "project", { projectDir: repo() }));
+  await applyPolicy((c) => setProtect(c, "ask", { scope: "project", projectDir: repo() }));
 }
 
 describe("applyConfig keeps the policy snapshot in step with the agent files", () => {
@@ -45,8 +45,7 @@ describe("applyConfig keeps the policy snapshot in step with the agent files", (
     const snap = parseSnapshot(snapshotText());
     expect(Object.keys(snap.matrix)).toEqual(expect.arrayContaining(["coder", "ui-ux"]));
     expect(decideFor("ui-ux").row).toBe("ui-ux");
-    expect(decideFor("coder")).toEqual({ row: "coder", rule: "role:coder.shell" });
-    expect(decideFor("ui-ux")).toEqual({ row: "ui-ux", rule: "role:ui-ux.shell" });
+    expect(decideFor("coder").row).toBe("coder");
   });
 
   test("policy disabled: no snapshot is written", async () => {

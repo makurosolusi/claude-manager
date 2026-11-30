@@ -99,7 +99,7 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
   if (ctx.claudeVersion !== null && versionBelow(ctx.claudeVersion, ctx.minClaudeVersion)) {
     add("claude-outdated", "error", `Claude Code ${ctx.claudeVersion} is older than the required ${ctx.minClaudeVersion}.`, act("Update Claude Code", "claude.update", {}));
   }
-  if (!ctx.policyInstalled) add("policy-missing", "warn", "The policy is on but not applied, so the double-writer guard is off.", act("Enable policy", "policy.enable", {}));
+  if (!ctx.policyInstalled) add("policy-missing", "warn", "The policy is on but not applied.", act("Enable policy", "policy.enable", {}));
   if (ctx.managedBlocking.length) add("managed-blocking", "warn", `Managed settings override: ${ctx.managedBlocking.join(", ")}.`, act("Review managed settings", "settings.managed", { keys: ctx.managedBlocking }));
   return out;
 }

@@ -90,7 +90,9 @@ export function planPolicy(settings: Settings, desired: PolicyDesired, prior?: P
     setKey(settings, key, value);
     changes.push({ op: "set", list: key, value });
   }
-  for (const [key, rec] of Object.entries(prior?.keys ?? {})) if (!keys[key]) revertKey(settings, key, rec);
+  const gone = Object.entries(prior?.keys ?? {}).filter(([key]) => !keys[key]);
+  for (const [key, rec] of gone) revertKey(settings, key, rec);
+  pruneEmpty(settings, gone.map(([key]) => key.split(".")[0]!));
   return { entries, hook, extraHooks: extra.extraHooks, keys, changes };
 }
 

@@ -69,15 +69,15 @@ claude-manager orders              # active owner orders (add --json for machine
 claude-manager orders clear        # revoke every order now
 ```
 
-An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. Until that session ends or you revoke it, it lifts push or control for that main or manager session and the workers it sends in that session. Workers can't run `orders` at all. See [Owner orders](policy.md#owner-orders).
+An order is recorded when you type an explicit command such as "push to origin" in a session, and honoured only after claude-manager verifies a human typed it. Until that session ends or you revoke it, it lifts push or control for that main or manager session and the workers it sends in that session. Orders only exist while protection is on. See [policy.md](policy.md#grants-orders-and-the-24-h-allow).
 
-## Policy flags, sleep and decisions
+## Protection, sleep and decisions
 
 ```bash
-claude-manager policy set-flag workers-ask-manager on|off   # a worker's Ask goes to its manager (default on) or to you
-claude-manager policy set-flag main-uses-agent-row on|off   # `claude --agent manager` reads the manager row (default on)
-claude-manager policy set-flag handback-guard on|off        # a manager asking for an Allow cap is told once to do it (default on)
-claude-manager policy set-paths <row> <globs|none|default>  # paths outside the project a row's workers may read and edit
+claude-manager protect [ask|manager|off]                    # show or set the mode (default off: never asks or denies)
+claude-manager policy set <agent> <capability> <allow|ask|deny|default>  # your own choice for one cell, in every mode
+claude-manager policy show                                  # the mode and the cells you set
+claude-manager policy audit --since 7d                      # what was asked, denied or noticed
 claude-manager sleep on --until 07:00 --yes                 # managers the host starts
 claude-manager sleep on --all --yes                         # every Claude Code session on this machine
 claude-manager sleep status | report [--last] | off
@@ -88,7 +88,7 @@ claude-manager grant <row> <cap,...> --reason "..." --risk <level> --reversible 
 claude-manager grant list | revoke <id>
 ```
 
-`decisions` is the append-only log of manager decisions on worker permission needs. A worker can't run `decisions add`. `grant` is `grant_worker` for an interactive manager session: it lifts this session's workers on `<row>` inside the delegation scope and records the grant. A worker can't run it. See [policy.md](policy.md).
+`decisions` is the append-only log of manager decisions on worker permission needs. `grant` is `grant_worker` for an interactive manager session: it lifts this session's workers on `<row>` inside the delegation scope and records the grant. With protection on, a worker that runs it asks you. See [policy.md](policy.md).
 
 ## Service
 

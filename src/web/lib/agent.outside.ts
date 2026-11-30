@@ -1,6 +1,6 @@
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import type { AgentRow } from "../../server/agents.types.ts";
-import { migrateExtraPaths } from "../../policy/policy.extrapaths.ts";
+import { migrateExtraPaths } from "./policy.legacy.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { plural } from "./format.ts";
 import { rowForAgent } from "./policy.use.ts";

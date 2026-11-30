@@ -36,7 +36,7 @@ describe("permissions", () => {
   test("away denies at once without asking the owner", async () => {
     const cwd = project();
     const until = new Date(T0 + 8 * 60 * MIN).toISOString();
-    const snapshot: PolicySnapshot = { version: 2, compiledBy: "test", configSha: "test", matrix: {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
+    const snapshot: PolicySnapshot = { version: 3, compiledBy: "test", configSha: "test", protect: "ask", matrix: {}, testCommands: [], delegate: { caps: [], maxTtlMin: 0 },
       sleep: { since: new Date(T0).toISOString(), until, projectDir: cwd, maxContinues: 5 } };
     const s = setup({ fixture: "permission-deny", snapshot });
     await s.reg.start({ cwd, prompt: "run git status" });
@@ -45,7 +45,7 @@ describe("permissions", () => {
     expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "away", by: "away" });
   });
 
-  test("a chat-mode worker's tool prompt is denied at once, never filed for the owner", async () => {
+  test("a chat-mode worker's tool prompt is filed for the owner", async () => {
     const fixture = join(home.home, "worker-prompt.jsonl");
     const cwd = project();
     writeFileSync(fixture, [
@@ -56,11 +56,10 @@ describe("permissions", () => {
       { __cue: "wait_control_response", request_id: "p1", expect: "deny" },
       { type: "result", subtype: "success", is_error: false, user_message_uuid: "{{USER_UUID}}" },
     ].map((l) => JSON.stringify(l)).join("\n"));
-    const s = setup({ fixture, snapshot: snapshotFor("balanced", {}, { workersAskManager: true }) });
+    const s = setup({ fixture, snapshot: snapshotFor("manager") });
     await s.reg.start({ cwd, prompt: "go" });
+    s.approvals.answer((await s.approval()).id, "loopback", "deny", { message: "no" });
     await s.turnEnd(); // the fake exits 2 unless the deny reached the child
-    expect(s.events.filter((e) => e.type === "approval")).toEqual([]);
-    expect(s.events.find((e) => e.type === "resolved")).toMatchObject({ decision: "deny", by: "host" });
   });
 
   test("approvals still pending when the child exits are denied", async () => {

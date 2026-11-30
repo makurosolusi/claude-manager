@@ -9,7 +9,7 @@ import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { appendDecision } from "../src/policy/decisions.log.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
-import { applyPreset } from "../src/policy/policy.service.ts";
+import { setProtect } from "../src/policy/policy.service.ts";
 import { appendReport } from "../src/policy/sleep.store.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -25,10 +25,10 @@ function repo(): string {
   return realpathSync(dir);
 }
 
-/** Install + apply `preset` at user scope. */
-async function enforced(preset: "balanced" | "strict" | "autonomous" = "balanced") {
+/** Install + protection `mode` at user scope. */
+async function enforced(mode: "off" | "ask" = "ask") {
   await install(resolveTarget("user"), await loadConfig());
-  await applyPolicy((c) => applyPreset(c, preset, "user"));
+  await applyPolicy((c) => setProtect(c, mode));
 }
 
 async function run(...args: string[]): Promise<{ out: string; code: number }> {
@@ -62,10 +62,8 @@ describe("sleep command", () => {
     await enforced();
     const dir = repo();
     const { out } = await run(...sleepAllArgs(dir));
-    expect(out).toContain("owner-only actions (push, publish, deploy, rm -r) are queued, never run, unless that row's push is allow");
+    expect(out).toContain("what would ask you (push/release, recursive delete, secret files) is denied and queued");
     expect(out).toContain("denies prompts instead of waiting (permissions.denyInsteadOfPrompting)");
-    expect(out).toContain("Sleep never loosens a main-session rule you set yourself (your deny/ask overrides stay).");
-    expect(out).toContain("The manager may edit and commit in this project; an edited build script, test or git hook could run commands indirectly — review the night's commits when you wake.");
     expect(out).toContain("up to 10 extra turns per manager session");
     expect(out).toContain(`project: ${dir}`);
     expect(out).toMatch(/until \d\d:\d\d \(2\.0 h from now\)/);
@@ -105,19 +103,22 @@ describe("sleep command", () => {
     expect(settings()).toBe(before);
   });
 
-  test("the Autonomous preset starts sleep as is (no preset change)", async () => {
-    await enforced("autonomous");
-    const { code } = await run(...sleepAllArgs(repo()));
+  test("with protection off it only keeps managers working: nothing is denied or queued, and the output says so", async () => {
+    await enforced("off");
+    const { code, out } = await run(...sleepAllArgs(repo()));
     expect(code).toBe(0);
-    expect((await loadConfig()).policy).toMatchObject({ preset: "autonomous", sleep: { maxContinues: 10 } });
-    expect(settings()).toContain('"denyInsteadOfPrompting": true');
+    expect(out).toContain("protection is off: nothing is denied or queued");
+    expect(out).not.toContain("owner-only");
+    expect((await loadConfig()).policy).toMatchObject({ protect: "off", sleep: { maxContinues: 10 } });
+    expect(settings()).not.toContain("denyInsteadOfPrompting");
+    expect(settings()).not.toContain("AskUserQuestion");
   });
 
   test("with --all a project-scope policy moves to user scope for the night and back on wake", async () => {
     const dir = repo();
     await install(resolveTarget("user"), await loadConfig()); // the night's user-scope settings need the user install
     await install(resolveTarget("project", dir), await loadConfig());
-    await applyPolicy((c) => applyPreset(c, "balanced", "project", { projectDir: dir }));
+    await applyPolicy((c) => setProtect(c, "ask", { scope: "project", projectDir: dir }));
     const { code, out } = await run(...sleepAllArgs(dir));
     expect(code).toBe(0);
     expect(out).toContain("the policy moves to user scope for the night; wake moves it back");

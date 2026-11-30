@@ -37,7 +37,7 @@ const covered = (snap: PolicySnapshot) => !!snap.sleep && sleepCovers(snap.sleep
 const budgetPaused = (sessionId: string) => readModState()?.perManager?.[sessionId]?.dropPrompts === true;
 
 function askUser(input: SleepHookInput, snap: PolicySnapshot, now: Date): Outcome | null {
-  if (input.tool_name !== ASK_USER_TOOL || !covered(snap) || !asleepAt(snap, now, roots(input))) return null;
+  if (snap.protect === "off" || input.tool_name !== ASK_USER_TOOL ||!covered(snap) || !asleepAt(snap, now, roots(input))) return null;
   const reason = `The owner is asleep until ${clockOf(snap.sleep!.until)}. Decide yourself, log the decision in your sleep report and continue.`;
   const out = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
   return { out, decision: "deny", rule: "asleep:ask-user" };

@@ -7,15 +7,14 @@ import { checkPolicy } from "../src/commands/doctor.policy.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { policyHandlers } from "../src/host/host.policy.ts";
-import { loadManifest, skippedPresets } from "../src/install/install.manifest.ts";
+import { loadManifest } from "../src/install/install.manifest.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy, previewPolicy, sleepOn } from "../src/policy/policy.apply.ts";
 import { effectivePolicy } from "../src/policy/policy.effective.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { previewRequest, staleChanges } from "../src/policy/policy.request.review.ts";
-import { applyPreset, assertCell, cellValue, migratePolicy, setCell, setExtraPaths, setOverrides } from "../src/policy/policy.service.ts";
-import { suggest } from "../src/policy/policy.suggest.ts";
+import { assertCell, cellValue, setCell, setOverrides, setProtect } from "../src/policy/policy.service.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { PolicyPreview, PolicyResponse } from "../src/server/policy.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -38,7 +37,7 @@ beforeEach(async () => {
   mkdirSync(agents, { recursive: true });
   writeFileSync(join(agents, "releaser.md"), "my own releaser");
   await install(resolveTarget("user"), await loadConfig());
-  await applyPolicy((c) => applyPreset(c, "balanced", "user"));
+  await applyPolicy((c) => setProtect(c, "ask"));
 });
 afterEach(() => db.close());
 
@@ -86,7 +85,6 @@ describe("a skipped row is refused clearly", () => {
     const c = await config();
     expect(() => assertCell(c, "releaser", "push", SKIP)).toThrow(WHY);
     expect(() => setCell(c, "releaser", "push", "allow", SKIP)).toThrow(WHY);
-    expect(() => setExtraPaths(c, "releaser", ["~/a/**"], SKIP)).toThrow(WHY);
     expect(() => setOverrides(c, { releaser: { push: "allow" } }, SKIP)).toThrow(WHY);
     expect(() => setCell(c, "ghost", "push", "allow", SKIP)).toThrow("unknown policy row");
     expect(cellValue(c, "releaser", "push", SKIP)).toBeUndefined();
@@ -103,25 +101,22 @@ describe("a skipped row is refused clearly", () => {
     expect(() => setOverrides(c, { releaser: { push: "allow", shell: "allow" } }, SKIP, overrides)).toThrow(WHY);
   });
 
-  test("CLI: policy set and set-paths", async () => {
+  test("CLI: policy set", async () => {
     await expect(run(["policy", "set", "releaser", "push", "allow"])).rejects.toThrow(WHY);
-    await expect(run(["policy", "set-paths", "releaser", "~/a/**"])).rejects.toThrow(WHY);
   });
 
   test("API: PATCH and PUT answer 409 and write nothing", async () => {
     const { etag, config: before } = await get();
-    for (const body of [{ push: "allow" }, { extraPaths: ["~/a/**"] }]) {
-      const res = await send("PATCH", "/api/policy/rows/releaser", body, etag);
-      expect([res.status, await res.text()]).toEqual([409, expect.stringContaining(WHY)]);
-    }
-    const input = { preset: "balanced", scope: "user", overrides: { releaser: { push: "allow" } } };
+    const res = await send("PATCH", "/api/policy/rows/releaser", { push: "allow" }, etag);
+    expect([res.status, await res.text()]).toEqual([409, expect.stringContaining(WHY)]);
+    const input = { protect: "ask", overrides: { releaser: { push: "allow" } } };
     expect((await send("POST", "/api/policy/preview", input)).status).toBe(409);
     const ok = (await (await send("POST", "/api/policy/preview", { ...input, overrides: {} })).json()) as PolicyPreview;
     expect(ok.rows.map((r) => r.row)).not.toContain("releaser");
     expect((await get()).config).toEqual(before);
   });
 
-  test("policy requests and suggestions", async () => {
+  test("policy requests", async () => {
     const changes = [{ row: "releaser", capability: "push" as const, decision: "allow" as const, before: "ask" as const }];
     const noop = () => {};
     const h = policyHandlers({ loadConfig, send: async () => {}, onEvent: noop, notify: noop });
@@ -130,16 +125,5 @@ describe("a skipped row is refused clearly", () => {
     const c = await config();
     expect(staleChanges(c, { changes }, SKIP)).toEqual(changes);
     await expect(previewRequest(c, { changes }, SKIP)).rejects.toThrow(WHY);
-    const counts = [{ role: "releaser", cap: "push", denied: 9, asked: 0, recent: 0, lastAt: new Date().toISOString() }];
-    expect(suggest(counts, c, [], new Date(), undefined, SKIP)).toEqual([]);
-    expect(suggest(counts, c, [], new Date())).toHaveLength(1);
-  });
-
-  test("the v1 migration adds no override on it", async () => {
-    const c = await config();
-    const v1 = { ...c, policy: { ...c.policy!, protectRecursiveDelete: false } as never };
-    const { overrides } = migratePolicy(v1, new Date(), skippedPresets(await loadManifest())).config.policy!;
-    expect(Object.keys(overrides)).toContain("coder");
-    expect(Object.keys(overrides)).not.toContain("releaser");
   });
 });

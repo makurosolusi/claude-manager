@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { appendFileSync, readFileSync } from "node:fs";
 import { decisionsCommand } from "../src/commands/decisions.command.ts";
 import { appendDecision, countDecisions, decisionProjects, decisionsPath, readDecisions } from "../src/policy/decisions.log.ts";
-import { isHostControl } from "../src/policy/policy.bash.host.ts";
 import { decisionsModule, routeDecisionProjects, routeDecisions } from "../src/server/decisions.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { useTempHome } from "./test.home.ts";
@@ -99,19 +98,6 @@ describe("decisions command", () => {
     expect(out[1]).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
     expect(out[1]).toContain("line one line two red bell");
     expect(out[1]).toContain("a b c");
-  });
-});
-
-describe("bash host classification", () => {
-  test("decisions add/list are not host control; other claude-manager calls stay control", () => {
-    expect(isHostControl(`claude-manager decisions add --worker coder --decision declined --reason "not in the brief" --risk low --reversible yes --outside-project no --secrets no`)).toBe(false);
-    expect(isHostControl("claude-manager decisions list --project --limit 50")).toBe(false);
-    expect(isHostControl("claude-manager decisions rm x")).toBe(true);
-    expect(isHostControl("claude-manager policy apply")).toBe(true);
-    expect(isHostControl("claude-manager decisions list && claude-manager policy apply")).toBe(true);
-    // From a worker (subagent), add is control: it can't forge its manager's decisions.
-    expect(isHostControl("claude-manager decisions add --worker coder --decision granted --reason forged", true)).toBe(true);
-    expect(isHostControl("claude-manager decisions list", true)).toBe(false);
   });
 });
 

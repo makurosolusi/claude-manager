@@ -17,8 +17,9 @@ import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import { detectOrder } from "../src/policy/policy.orders.detect.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { clearOrders, listOrders, orderedCaps, writeOrder } from "../src/policy/policy.orders.ts";
-import { toManager } from "../src/policy/policy.eval.manager.ts";
+import { decide } from "../src/policy/policy.eval.ts";
 import { stopDecision } from "../src/policy/policy.sleep.ts";
+import { snapshotFor } from "./policy.eval.fixture.ts";
 import { termSetup } from "./manager.terminal.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -210,7 +211,9 @@ describe("hook output and tool results (never prompts) order nothing even if the
     });
     expect(stop.decision).toBe("block");
     if (stop.decision === "block") expect(detectOrder(stop.reason)).toEqual([]);
-    const snap = { delegate: { enabled: true, caps: ["push"] } } as never;
-    for (const row of ["coder", "unknown"]) expect(detectOrder(toManager(row, "push", "matrix", snap).reason!)).toEqual([]);
+    const snap = snapshotFor("manager", {}, { delegate: { caps: ["push"], maxTtlMin: 60 } });
+    const denied = decide({ tool_name: "Bash", tool_input: { command: "git push" }, agent_id: "a", agent_type: "coder" }, snap, nodePolicyFs);
+    expect(denied.decision).toBe("deny");
+    expect(detectOrder(denied.reason)).toEqual([]);
   });
 });

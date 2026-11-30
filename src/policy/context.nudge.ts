@@ -40,7 +40,6 @@ function readMarker(key: string): Marker {
   } catch {
     // falls through: same recovery as a null marker
   }
-  process.stderr.write(`context marker ${markerPath(key)} was corrupt; reset\n`);
   return { size: 0, band: 0 }; // the caller rewrites it at the end of this call
 }
 

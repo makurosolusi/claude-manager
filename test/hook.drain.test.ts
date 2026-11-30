@@ -67,15 +67,4 @@ describe("hook pre-tool-use with the drain and no snapshot", () => {
       e.cleanup();
     }
   });
-
-  test("outside a host child a missing snapshot is still a hook-error:snapshot", async () => {
-    const e = hookEnv(false);
-    try {
-      const r = await runHookProc(CLI, e.env, JSON.stringify(call()));
-      expect(r.stdout).toBe("");
-      expect(e.auditLines().map((l) => JSON.parse(l).rule)).toEqual(["hook-error:snapshot"]);
-    } finally {
-      e.cleanup();
-    }
-  });
 });

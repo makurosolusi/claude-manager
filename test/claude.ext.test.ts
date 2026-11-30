@@ -281,7 +281,7 @@ describe("locks on the skillOverrides and .mcp.json writes (PLAN/17 section 6 st
     const etag = (await get(`/api/claude/skills${p.q}`)).headers.get("etag")!;
     const over = await send(`/api/claude/skills/override${p.q}`, { scope: "local", name: "mine", value: "off" }, { mod: mod(), etag });
     expect(over.status).toBe(409);
-    expect(await errorOf(over)).toContain("claude-manager policy disable");
+    expect(await errorOf(over)).toContain("claude-manager protect off");
     expect((await send(`/api/claude/mcp/project-server${p.q}`, { name: "web", enabled: false }, { mod: mod(), etag })).status).toBe(409);
   });
 });

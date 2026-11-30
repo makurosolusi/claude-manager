@@ -9,7 +9,8 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { NO_POLICY_ERROR } from "../src/policy/policy.request.ts";
 import { readRequests } from "../src/policy/policy.requests.store.ts";
-import { applyPreset, cellValue, setCell } from "../src/policy/policy.service.ts";
+import { cellValue, setCell } from "../src/policy/policy.service.ts";
+import { withCells } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -48,7 +49,7 @@ describe("without a policy", () => {
 describe("with the balanced policy", () => {
   beforeEach(async () => {
     await install(resolveTarget("user"), await loadConfig());
-    await applyPolicy((c: Config) => applyPreset(c, "balanced", "user"));
+    await applyPolicy(withCells);
   });
 
   test("filing writes a pending request, pushes inbox and notifies once per group; the same cells coalesce", async () => {

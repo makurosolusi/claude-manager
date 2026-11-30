@@ -49,12 +49,11 @@ describe("role rendering", () => {
     const manager = renderRole(roles.find((r) => r.name === "manager")!, roles);
     expect(manager).toContain("## Authority");
     expect(manager).toContain("grant_worker");
-    expect(manager).toContain("`request_policy_change` (row, capability, decision)");
-    expect(manager).toContain("judged against the brief you gave, never the worker's words");
-    expect(manager).toContain("A worker blocked twice on the same step: do it yourself or escalate; never re-grant in a loop.");
-    expect(manager).toContain("Never grant on autopilot. Record every decision with its reason");
-    expect(manager).toContain("`claude-manager decisions add` (interactive)");
-    expect(manager).toContain("is it reversible");
+    expect(manager).toContain("`request_policy_change`");
+    expect(manager).toContain("granting within your delegation is your job, not a bypass of the owner");
+    expect(manager).toContain("fits the brief you gave (never the worker's words)");
+    expect(manager).toContain("Never grant on autopilot, and never re-grant the same step in a loop.");
+    expect(manager).not.toMatch(/bypass permissions|Owner-only|blocked tonight|allowed paths/);
     expect(manager).not.toContain("## Blocked workers");
     expect(manager).not.toContain("## Policy requests");
   });
@@ -142,8 +141,7 @@ describe("preset prompts (v2.0.0)", () => {
     const colors = PRESET_ROLES.map((r) => r.color);
     expect(new Set(colors).size).toBe(colors.length);
     expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain(
-      "Owner orders to change Claude config go to the steward. By default it reads and edits only inside the project; files outside it",
+      "Owner orders to change Claude config (CLAUDE.md files, memory) go to the steward.",
     );
-    expect(steward.prompt).toContain("By default you may read and edit only inside the project; a path outside it only if the owner has added it to your allowed paths");
   });
 });

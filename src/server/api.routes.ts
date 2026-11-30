@@ -17,7 +17,6 @@ import { modeModule } from "./managers.mode.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { privacyModule } from "./privacy.api.ts";
 import { policyRequestsModule } from "./policy.requests.api.ts";
-import { policySuggestModule } from "./policy.suggest.api.ts";
 import { isPolicyWriteRoute, routePolicyWrite } from "./policy.write.api.ts";
 import { isProjectsPath, isProjectsWriteRoute, routeProjectsRead, routeProjectsWrite } from "./projects.api.ts";
 import { isSessionsPath, isSessionsWriteRoute, routeSessionsRead, routeSessionsWrite } from "./sessions.api.ts";
@@ -63,7 +62,6 @@ export const API_MODULES: readonly ApiModule[] = ([
   claudePluginsModule,
   claudeMemoryModule,
   policyRequestsModule, // before the policy module, whose /api/policy/* prefix would swallow /api/policy/requests
-  policySuggestModule, // same: /api/policy/suggestions
   { matches: isPolicyPath, isWrite: isPolicyWriteRoute, read: routePolicyRead, write: routePolicyWrite },
   { matches: isProjectsPath, isWrite: isProjectsWriteRoute, read: routeProjectsRead, write: routeProjectsWrite },
   { matches: isSessionsPath, isWrite: isSessionsWriteRoute, read: routeSessionsRead, write: routeSessionsWrite },

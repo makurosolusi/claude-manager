@@ -8,7 +8,7 @@ import { resolveTarget, type Target } from "../src/install/install.target.ts";
 import { applyPolicySettings, type PolicyDesired, policySettingsPath } from "../src/install/settings.lists.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { applyPolicy } from "../src/policy/policy.apply.ts";
-import { applyPreset } from "../src/policy/policy.service.ts";
+import { setProtect } from "../src/policy/policy.service.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -72,7 +72,7 @@ describe("uninstall reverts the policy first", () => {
     const target = resolveTarget("user");
     await setUp(target, settingsFile(), WITH_EXTRAS);
     expect(Object.keys(JSON.parse(readFileSync(settingsFile(), "utf8")).hooks).sort()).toEqual(
-      ["PermissionRequest", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"], // install's brain lifecycle + heartbeat groups
+      ["PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"], // install's brain lifecycle + heartbeat groups
     );
     const ops = await uninstall(target);
     expect(ops.filter((o) => o.path === settingsFile()).map((o) => o.op)).toEqual(["restore", "restore"]);
@@ -138,7 +138,7 @@ describe("uninstall restores a settings.json that had no env section", () => {
     writeFileSync(settingsFile(), ORIGINAL);
     const target = resolveTarget("user");
     await install(target, await loadConfig());
-    await applyPolicy((c) => applyPreset(c, "balanced", "user"));
+    await applyPolicy((c) => setProtect(c, "manager"));
     await uninstall(target);
     expect(readFileSync(settingsFile(), "utf8")).toBe(ORIGINAL);
   });

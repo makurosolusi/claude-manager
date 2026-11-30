@@ -3,23 +3,14 @@ import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
 import { assertDelegation, delegationOf } from "./policy.delegation.ts";
 import { assertRow, effectivePolicy } from "./policy.effective.ts";
-import { assertExtraPaths, assertExtraPathsMap, chosenExtraPaths, migrateExtraPaths } from "./policy.extrapaths.ts";
-import { OWNER_BY, type Overlay } from "./policy.overlays.ts";
-import {
-  assertCells, assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision, isPresetName, PRESET_NAMES,
-} from "./policy.presets.ts";
+import { assertOverrides, assertTestCommands, CAPABILITIES, DECISIONS, isCapability, isDecision, isProtect, PROTECT_MODES } from "./policy.presets.ts";
 import { assertSleep, clockOf, parseUntil, SLEEP_DEFAULT_CONTINUES } from "./policy.sleep.ts";
 import { SLEEP_DEFAULT_SCOPE } from "./policy.sleep.constants.ts";
-import type { Capability, Decision, PolicyConfig, PresetName, SleepScope } from "./policy.types.ts";
+import type { Capability, Decision, PolicyConfig, Protect, SleepScope } from "./policy.types.ts";
 
-const POLICY_KEYS = new Set([
-  "enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "sleep", "lastSleep", "delegation",
-  "workersAskManager", "mainUsesAgentRow", "handbackGuard", "extraPaths",
-]);
-/** v1 fields v2 drops on read (`migratePolicy`). */
-const DROPPED_KEYS = ["escalate", "temporary", "triage", "triageModel", "triageEnabled"];
+const POLICY_KEYS = new Set(["enabled", "protect", "scope", "projectDir", "overrides", "testCommands", "sleep", "lastSleep", "delegation"]);
 const SLEEP_ENDS = new Set(["off", "auto"]);
-const SLEEP_NEEDS_POLICY = 'sleep mode needs the permission policy on. Run "claude-manager policy apply balanced"';
+const NOT_INSTALLED = 'claude-manager is not set up yet. Run "claude-manager install"';
 
 /** Throws the 409 CliError used for state conflicts (no policy yet, source-run hook). */
 export const conflict = (msg: string): never => {
@@ -28,13 +19,13 @@ export const conflict = (msg: string): never => {
 
 /** The stored policy; 409 when it was never set up. */
 export function requirePolicy(config: Config): PolicyConfig {
-  if (!config.policy) conflict('no permission policy yet. Run "claude-manager policy apply balanced" first');
+  if (!config.policy) conflict(NOT_INSTALLED);
   return config.policy!;
 }
 
-/** 409 while a sleep is set (`update` and other unattended-unsafe steps call this). */
+/** 409 while a sleep is set (`update` and other unattended-unsafe steps call this); a 2.x sleep is ended by the migration instead. */
 export function assertAwake(config: Config): void {
-  if (config.policy?.sleep) conflict(`sleep mode is on until ${clockOf(config.policy.sleep.until)}; run "claude-manager sleep off" first`);
+  if (config.policy?.protect && config.policy.sleep) conflict(`sleep mode is on until ${clockOf(config.policy.sleep.until)}; run "claude-manager sleep off" first`);
 }
 
 /** Throws a 400 CliError unless `policy` is a complete, valid PolicyConfig (used on every write, whoever built it). */
@@ -44,23 +35,14 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
   const unknown = Object.keys(p).find((k) => !POLICY_KEYS.has(k));
   if (unknown) throw new CliError(`policy: unknown field "${unknown}"`);
   if (typeof p.enabled !== "boolean") throw new CliError("policy.enabled: expected true or false");
-  if (!isPresetName(p.preset)) throw new CliError(`unknown preset "${String(p.preset)}". Use ${PRESET_NAMES.join(", ")}`);
+  if (!isProtect(p.protect)) throw new CliError(`unknown protection "${String(p.protect)}". Use ${PROTECT_MODES.join(", ")}`);
   if (p.scope !== "user" && p.scope !== "project") throw new CliError(`invalid scope "${String(p.scope)}": use "user" or "project"`);
   if (p.scope === "project" && (typeof p.projectDir !== "string" || !isAbsolute(p.projectDir))) {
     throw new CliError("project scope policy needs an absolute project directory (the git root)");
   }
   if (p.scope === "user" && p.projectDir !== undefined) throw new CliError("projectDir is only valid with project scope");
   assertOverrides(p.overrides);
-  if (p.defaultMode !== undefined && p.defaultMode !== null && p.defaultMode !== "acceptEdits") {
-    throw new CliError('defaultMode: only "acceptEdits" (or null) can be written');
-  }
   if (p.testCommands !== undefined) assertTestCommands(p.testCommands);
-  if (p.workersAskManager !== undefined && typeof p.workersAskManager !== "boolean") {
-    throw new CliError("policy.workersAskManager: expected true or false");
-  }
-  for (const k of ["mainUsesAgentRow", "handbackGuard"] as const) {
-    if (p[k] !== undefined && typeof p[k] !== "boolean") throw new CliError(`policy.${k}: expected true or false`);
-  }
   if (p.sleep !== undefined) assertStoredSleep(p.sleep);
   if (p.lastSleep !== undefined) {
     assertStoredSleep(p.lastSleep);
@@ -69,7 +51,6 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
     if (!SLEEP_ENDS.has(last.how as string)) throw new CliError('policy.lastSleep.how: expected "off" or "auto"');
   }
   if (p.delegation !== undefined) assertDelegation(p.delegation);
-  if (p.extraPaths !== undefined) assertExtraPathsMap(p.extraPaths);
 }
 
 /** A stored window is checked against its own start, so it stays valid after `since`; `restore` only holds a project scope. */
@@ -84,47 +65,25 @@ function assertStoredSleep(v: unknown): void {
 }
 
 /**
- * v1 → v2 (idempotent): drops escalate, triage fields, `delegation.managers`/`enabled` (off = no caps) and the sleep
- * restore's enabled/escalate; turns `protectRecursiveDelete: false` (no `rm -r` settings ask rules) into `delete: "allow"`
- * overrides on every row and drops the key; turns each unexpired temporary allow into an owner
- * overlay, putting its cell back to the value it had before. `overlays` = the ones to add (empty when nothing changed).
+ * 2.x → 3 (idempotent; a policy with `protect` is returned as is): protection starts off, the cells the owner set are
+ * kept, a sleep in progress ends, and presets, flags and `extraPaths` are dropped. `notice` = the one line to show.
  */
-export function migratePolicy(config: Config, now: Date, skipped: readonly string[] = []): { config: Config; overlays: Overlay[] } {
-  const raw = config.policy as (PolicyConfig & Record<string, unknown>) | undefined;
-  if (!raw) return { config, overlays: [] };
-  const temporary = Array.isArray(raw.temporary) ? (raw.temporary as unknown as Array<Record<string, unknown>>) : [];
-  const policy = structuredClone(raw) as PolicyConfig & Record<string, unknown>;
-  for (const k of DROPPED_KEYS) delete policy[k];
-  const rmAskOff = policy.protectRecursiveDelete === false;
-  delete policy.protectRecursiveDelete;
-  if (rmAskOff) {
-    const overrides = (policy.overrides = structuredClone(policy.overrides ?? {}));
-    for (const { row } of effectivePolicy({ ...config, policy }, skipped)) (overrides[row] ??= {}).delete ??= "allow";
-  }
+export function migratePolicy(config: Config, now: Date): { config: Config; notice?: string } {
+  const old = config.policy as (PolicyConfig & Record<string, unknown>) | undefined;
+  if (!old || old.protect !== undefined) return { config };
+  const policy = Object.fromEntries(Object.entries(structuredClone(old)).filter(([k]) => POLICY_KEYS.has(k))) as unknown as PolicyConfig;
+  policy.protect = "off";
+  policy.overrides ??= {};
   const d = policy.delegation as Record<string, unknown> | undefined;
   if (d) {
     if (d.enabled === false) d.caps = [];
     delete d.enabled;
     delete d.managers;
   }
-  const restore = policy.sleep?.restore as { scope?: { projectDir: string } } | undefined;
-  if (policy.sleep && restore) {
-    if (restore.scope) policy.sleep.restore = { scope: restore.scope };
-    else delete policy.sleep.restore;
-  }
-  // v2.3.0 ships the steward without paths outside the project: a stored copy of an earlier default is emptied.
-  if (policy.extraPaths) policy.extraPaths = migrateExtraPaths(policy.extraPaths);
-  let next: Config = { ...config, policy };
-  const overlays: Overlay[] = [];
-  for (const t of temporary) {
-    const row = String(t.row), cap = t.cap as Capability;
-    if (!isCapability(cap) || !isDecision(t.from)) continue;
-    if (cellValue(next, row, cap, skipped) === t.decision) next = setCell(next, row, cap, t.from, skipped);
-    if (t.decision === "allow" && Date.parse(String(t.until)) > now.getTime()) {
-      overlays.push({ id: crypto.randomUUID(), row, cap, until: String(t.until), by: OWNER_BY, reason: "Allowed for 24 h (migrated)" });
-    }
-  }
-  return { config: next, overlays };
+  const kept = Object.values(policy.overrides).reduce((n, cells) => n + Object.keys(cells).length, 0);
+  const next = clearSleep({ ...config, policy }, "off", now);
+  const gone = old.extraPaths && Object.keys(old.extraPaths as object).length ? " Paths set with set-paths are no longer needed and were removed." : "";
+  return { config: next, notice: `Presets are gone; ${kept} cell(s) you set by hand were kept.${policy.sleep ? " Sleep mode was ended." : ""}${gone}` };
 }
 
 /** The effective decision of one cell; undefined when the row doesn't exist. */
@@ -136,6 +95,11 @@ const withPolicy = (config: Config, policy: PolicyConfig): Config => {
   return { ...structuredClone(config), policy };
 };
 
+/** Sets the protection mode, turning the policy on (created at `where` when there is none; the stored scope wins). */
+export function setProtect(config: Config, protect: Protect, where: { scope: "user" | "project"; projectDir?: string } = { scope: "user" }): Config {
+  return withPolicy(config, { overrides: {}, ...where, ...config.policy, enabled: true, protect });
+}
+
 /**
  * Starts a sleep window for `projectDir` (absolute; the git-root check is the apply layer's). `until` is HH:MM, ISO or
  * empty (default hours). `scope` (default "managers") = who it covers. Only for "all", a project-scope policy moves to
@@ -146,7 +110,7 @@ export function setSleep(
   config: Config, input: { until?: string; maxContinues?: number; projectDir: string; scope?: SleepScope }, now: Date,
 ): Config {
   const stored = config.policy;
-  if (!stored?.enabled) return conflict(SLEEP_NEEDS_POLICY);
+  if (!stored?.enabled) return conflict(NOT_INSTALLED);
   if (stored.sleep) conflict(`sleep mode is already on until ${clockOf(stored.sleep.until)}. Run "claude-manager sleep off" first`);
   const { projectDir: scopeDir, ...policy } = stored;
   const scope = input.scope ?? SLEEP_DEFAULT_SCOPE;
@@ -171,31 +135,6 @@ export function clearSleep(config: Config, how: "off" | "auto", now: Date): Conf
 export const finalizeExpiredSleep = (config: Config, now: Date): Config =>
   config.policy?.sleep && Date.parse(config.policy.sleep.until) <= now.getTime() ? clearSleep(config, "auto", now) : config;
 
-/**
- * Sets the preset and scope and turns the policy on. Resets overrides (§7). `defaultMode`/`testCommands` left out keep
- * their stored value; `projectDir` is required for project scope. Sleep, delegation and the owner switches survive.
- */
-export function applyPreset(
-  config: Config, preset: PresetName, scope: "user" | "project",
-  extra: { projectDir?: string; defaultMode?: "acceptEdits" | null; testCommands?: string[] } = {},
-): Config {
-  const prev = config.policy;
-  const policy: PolicyConfig = { enabled: true, preset, scope, overrides: {} };
-  if (scope === "project") policy.projectDir = extra.projectDir;
-  const defaultMode = extra.defaultMode !== undefined ? extra.defaultMode : prev?.defaultMode;
-  if (defaultMode !== undefined) policy.defaultMode = defaultMode;
-  const testCommands = extra.testCommands ?? prev?.testCommands;
-  if (testCommands !== undefined) policy.testCommands = [...testCommands];
-  if (prev?.sleep) policy.sleep = structuredClone(prev.sleep);
-  if (prev?.lastSleep) policy.lastSleep = structuredClone(prev.lastSleep);
-  if (prev?.delegation) policy.delegation = structuredClone(prev.delegation);
-  if (prev?.mainUsesAgentRow !== undefined) policy.mainUsesAgentRow = prev.mainUsesAgentRow;
-  if (prev?.workersAskManager !== undefined) policy.workersAskManager = prev.workersAskManager;
-  if (prev?.handbackGuard !== undefined) policy.handbackGuard = prev.handbackGuard;
-  if (prev?.extraPaths) policy.extraPaths = structuredClone(prev.extraPaths);
-  return withPolicy(config, policy);
-}
-
 // Below, `skipped` = the presets install left out (`skippedPresets` of the manifest): they have no row, so setting one is refused.
 
 /** Throws unless `row.cap` exists; returns the capability. */
@@ -205,19 +144,15 @@ export function assertCell(config: Config, row: string, cap: string, skipped: re
   return cap;
 }
 
-/**
- * Sets one cell. A value equal to the preset drops the override, so the cell reads `source: "preset"` again;
- * `default` is a real value ("no hook decision"), not "back to preset".
- */
+/** Sets one cell. A value equal to the mode's rule drops the override. */
 export function setCell(config: Config, row: string, cap: string, decision: string, skipped: readonly string[] = []): Config {
   const policy = requirePolicy(config);
   const c = assertCell(config, row, cap, skipped);
   if (!isDecision(decision)) throw new CliError(`bad decision "${decision}". Use ${DECISIONS.join(", ")}`);
-  assertCells({ [c]: decision }, row);
-  const base = effectivePolicy({ ...config, policy: { ...policy, overrides: {} } }).find((r) => r.row === row)!.cells;
+  const base = cellValue({ ...config, policy: { ...policy, overrides: {} } }, row, c, skipped);
   const overrides = structuredClone(policy.overrides);
   const cells: Partial<Record<Capability, Decision>> = Object.hasOwn(overrides, row) ? overrides[row]! : {};
-  if (base[c].decision === decision) delete cells[c];
+  if (base === decision) delete cells[c];
   else cells[c] = decision;
   if (Object.keys(cells).length) overrides[row] = cells;
   else delete overrides[row];
@@ -242,35 +177,6 @@ export function setTestCommands(config: Config, testCommands: unknown): Config {
   return withPolicy(config, { ...policy, testCommands: [...testCommands] });
 }
 
-/** Sets one row's `extraPaths` globs ([] = none); null drops the override, back to the default, which is none. 404 for an unknown row. */
-export function setExtraPaths(config: Config, row: string, globs: unknown, skipped: readonly string[] = []): Config {
-  const policy = requirePolicy(config);
-  assertRow(config, row, skipped);
-  const extraPaths = structuredClone(policy.extraPaths ?? {});
-  if (globs === null) delete extraPaths[row];
-  else {
-    assertExtraPaths(globs, row);
-    extraPaths[row] = chosenExtraPaths(globs);
-  }
-  const { extraPaths: _old, ...rest } = policy;
-  return withPolicy(config, Object.keys(extraPaths).length ? { ...rest, extraPaths } : rest);
-}
-
-/**
- * Turns `policy.workersAskManager` on or off. On: a worker's Ask and permission prompts are denied with a report-to-your-
- * manager message (hook and host). Off: the hook returns ask and the owner's dialog or host approvals answer, as in v1.
- */
-export const setWorkersAskManager = (config: Config, on: boolean): Config =>
-  withPolicy(config, { ...requirePolicy(config), workersAskManager: on });
-
-/** Turns `policy.mainUsesAgentRow` on or off: a main session started as a role reads that role's row, or always main. */
-export const setMainUsesAgentRow = (config: Config, on: boolean): Config =>
-  withPolicy(config, { ...requirePolicy(config), mainUsesAgentRow: on });
-
-/** Turns `policy.handbackGuard` on or off: the Stop hook pushes a manager back once when it asks for a cap it is allowed. */
-export const setHandbackGuard = (config: Config, on: boolean): Config =>
-  withPolicy(config, { ...requirePolicy(config), handbackGuard: on });
-
 /** Merges `patch` (caps and/or maxTtlMin) onto the current delegation and stores the full value. 400 on a bad field. */
 export function setDelegation(config: Config, patch: unknown): Config {
   const policy = requirePolicy(config);
@@ -280,10 +186,7 @@ export function setDelegation(config: Config, patch: unknown): Config {
   return withPolicy(config, { ...policy, delegation: structuredClone(next) });
 }
 
-/** Turns the stored policy back on (writes settings + snapshot again on apply). */
-export const enablePolicy = (config: Config): Config => withPolicy(config, { ...requirePolicy(config), enabled: true });
-
-/** Turns the policy off (ending any sleep first, `how: "off"`); the matrix stays in config.json so enable restores it (§5 DELETE). */
+/** Turns the policy off (ending any sleep first, `how: "off"`): hook and snapshot go; the cells stay in config.json. */
 export const disablePolicy = (config: Config): Config => {
   const policy = requirePolicy(clearSleep(config, "off", new Date()));
   return withPolicy(config, { ...policy, enabled: false });

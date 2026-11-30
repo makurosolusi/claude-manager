@@ -36,29 +36,23 @@ describe("checkHookRuns", () => {
   };
   const SRC = { command: "bun", args: [join(import.meta.dir, "..", "src", "cli.ts"), ...TAIL] };
 
-  test("a working hook decides; its probe is one audited call and reads nothing", async () => {
-    expect(await check(SRC)).toEqual([{ ok: true, label: "the installed policy hook runs and decides" }]);
-    expect(e.auditLines().map((l) => JSON.parse(l))).toMatchObject([{ session_id: "doctor-check", decision: "deny", rule: "path-too-long" }]);
+  test("a working hook runs; its probe records nothing", async () => {
+    expect(await check(SRC)).toEqual([{ ok: true, label: "the installed policy hook runs" }]);
+    expect(e.auditLines()).toEqual([]);
   });
 
-  test.each([
-    ["exit 1", "exits 1"], ["exit 0", "gives no decision"], ["echo hello", "gives no decision"], ["echo null", "gives no decision"],
-    ["echo '{}'", "gives no decision"], ["echo '{\"hookSpecificOutput\":{\"permissionDecision\":\"allow\"}}'", "gives no decision"],
-  ])("a hook that runs %s: FAIL", async (body, what) => {
-    const [c] = await check(script(body));
+  test("a hook that exits 1: FAIL", async () => {
+    const [c] = await check(script("exit 1"));
     expect(c!.ok).toBe(false);
-    expect(c!.label).toContain(`hook ${what}, so the policy is OFF`);
+    expect(c!.label).toContain("hook exits 1, so nothing is recorded or asked");
     expect(c!.label).toEndWith('Fix: run "claude-manager install"');
   });
 
-  test("a missing program, a slow one, a missing snapshot and an env operand with =: FAIL", async () => {
+  test("a missing program, a slow one and an env operand with =: FAIL", async () => {
     expect((await check({ command: join(e.root, "gone"), args: TAIL }))[0]!.label).toContain("can't be started (ENOENT)");
     expect((await check(script("exec sleep 5"), 200))[0]!.label).toContain("was stopped by");
     const bad = join(e.root, "a=b", "claude-manager");
-    expect((await check({ command: "/usr/bin/env", args: ["-u", "BUN_BE_BUN", "-u", "BUN_OPTIONS", bad, ...TAIL] }))[0]!.ok).toBe(false);
-    rmSync(join(e.app, "policy.compiled.json"));
-    expect((await check(SRC))[0]!.label).toContain("gives no decision");
-  });
+    expect((await check({ command: "/usr/bin/env", args: ["-u", "BUN_BE_BUN", "-u", "BUN_OPTIONS", bad, ...TAIL] }))[0]!.ok).toBe(false);  });
 
   test("no policy, or no hook in the file: no line", async () => {
     expect(await checkHookRuns(undefined)).toEqual([]);
@@ -116,23 +110,23 @@ describe.skipIf(process.platform === "win32")("installed under a path with =", (
       return r.stdout.toString();
     };
     ok("install", "--no-link");
-    ok("policy", "apply", "balanced", "--yes");
+    ok("policy", "set", "main", "read", "deny");
     const path = join(claude, "settings.json");
     const groups = () => Object.values(JSON.parse(readFileSync(path, "utf8")).hooks).flat() as { hooks: { command: string; args: string[] }[] }[];
     const hooks = groups().flatMap((g) => g.hooks);
     expect(hooks.every((h) => unwrapHook(h).command === join(app, "bin", "claude-manager"))).toBe(true);
     const pre = hooks.find((h) => h.args.at(-1) === "pre-tool-use")!;
-    const stdin = Buffer.from(JSON.stringify({ session_id: "s", tool_name: "Read", tool_input: { file_path: `/${"a".repeat(5000)}` } }));
+    const stdin = Buffer.from(JSON.stringify({ session_id: "s", tool_name: "Read", tool_input: { file_path: "/a" } }));
     const r = Bun.spawnSync([pre.command, ...pre.args], { cwd: home, env: { ...env, BUN_BE_BUN: "1", BUN_OPTIONS: "--preload ./none.ts" }, stdin });
     expect([r.exitCode, JSON.parse(r.stdout.toString()).hookSpecificOutput.permissionDecision]).toEqual([0, "deny"]);
-    expect(run("doctor").stdout.toString()).toContain("ok    the installed policy hook runs and decides");
+    expect(run("doctor").stdout.toString()).toContain("ok    the installed policy hook runs");
     // The form without nice, as an earlier build wrote it: doctor fails.
     writeFileSync(path, readFileSync(path, "utf8").replace(/"\/usr\/bin\/nice",\s*"-n",\s*"0",\s*/g, ""));
     const bad = run("doctor");
     expect(bad.exitCode).toBe(1);
-    expect(bad.stdout.toString()).toContain("so the policy is OFF");
+    expect(bad.stdout.toString()).toContain("so nothing is recorded or asked");
     ok("install", "--no-link");
-    expect(run("doctor").stdout.toString()).toContain("the installed policy hook runs and decides");
+    expect(run("doctor").stdout.toString()).toContain("the installed policy hook runs");
     ok("uninstall");
     expect(existsSync(path)).toBe(false);
   }, 60_000);
