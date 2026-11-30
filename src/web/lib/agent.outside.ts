@@ -1,5 +1,6 @@
 import type { PolicyRow, PolicyResponse } from "../../server/policy.types.ts";
 import type { AgentRow } from "../../server/agents.types.ts";
+import { migrateExtraPaths } from "../../policy/policy.extrapaths.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { plural } from "./format.ts";
 import { rowForAgent } from "./policy.use.ts";
@@ -11,6 +12,8 @@ export interface OutsideView {
   on: boolean;
   /** Globs as stored (`~/`, `/` or `**\/` anchored); empty when off. */
   globs: string[];
+  /** The row's stored value as the API reports it: null = never set, [] = explicitly none. Undo restores it exactly. */
+  stored: string[] | null;
   /** False while the policy is not enforced: the globs are stored but nothing applies them yet. */
   applied: boolean;
   /** Why it is not applied, in words; null when it is. */
@@ -23,7 +26,9 @@ export function outsideView(policy: PolicyResponse | undefined, agent: Pick<Agen
   if (!policy || !row || row.kind === "unknown" || row.row !== agent.name) return undefined;
   const globs = row.extraPaths?.globs ?? [];
   const applied = policy.status === "enforced";
-  return { row: row.row, on: globs.length > 0, globs, applied, notApplied: applied ? null : `Not applied: the policy is ${STATUS_LABEL[policy.status].toLowerCase()}, so workers ask for every tool.` };
+  const map = migrateExtraPaths(policy.config?.extraPaths); // the server reads an old steward default as none; so does Undo
+  const stored = map && Object.hasOwn(map, row.row) ? [...map[row.row]!] : null;
+  return { row: row.row, on: globs.length > 0, globs, stored, applied, notApplied: applied ? null : `Not applied: the policy is ${STATUS_LABEL[policy.status].toLowerCase()}, so workers ask for every tool.` };
 }
 
 /** Same for a matrix row. */

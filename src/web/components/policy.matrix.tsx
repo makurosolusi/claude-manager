@@ -26,7 +26,7 @@ const noteOf = (p: PolicyResponse, kind: string): string | undefined =>
 export const EXTRA_PATHS_NOTE = "Also allowed outside the project:";
 /** The row whose "off" is spelled out: its list was a default once, so a bare row reads as a bug. */
 const STEWARD_ROW = "steward";
-function ExtraNote({ r, hidden }: { r: PolicyRow; hidden?: boolean }) {
+export function ExtraNote({ r, hidden }: { r: PolicyRow; hidden?: boolean }) {
   if (!r.extraPaths) return r.row === STEWARD_ROW ? <span className="mt-0.5 block text-[11px] text-muted-foreground">{OUTSIDE_OFF_NOTE}</span> : null;
   return (
     <span className="mt-0.5 block max-w-48 break-words text-[11px] text-muted-foreground" title={`Change it: claude-manager policy set-paths ${r.row} <glob,...|none|default>`}>
@@ -54,7 +54,7 @@ interface Props {
 /** Matrix editor: rows × capabilities; each change saves at once with "Saved · Undo" (Allow on Push/Secrets/Settings confirms first). */
 export function PolicyMatrix({ policy, editable, roles, onChanged, onFailure, tick = 0 }: Props) {
   const overlays = useApi<Pick<AuthorityResponse, "overlays">>(AUTHORITY_PATH, {}, tick).data?.overlays ?? [];
-  const privacy = usePrivacy(tick) === true;
+  const privacy = usePrivacy(tick) !== false; // globs stay hidden until privacy mode is known to be off
   const w = useCellWrite(policy.etag, onChanged, onFailure);
   const lock = policy.can_apply || !editable ? undefined : NO_APPLY_TITLE;
   const tiers = Object.fromEntries((roles ?? []).map((r) => [r.name, r.tier]));

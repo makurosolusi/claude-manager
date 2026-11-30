@@ -8,7 +8,7 @@ import type { PolicyResponse, PolicyRow } from "../src/server/policy.types.ts";
 import { AgentStateLine, AGENT_STATE_NOTE } from "../src/web/components/agent.permissions.tsx";
 import { AgentNameCell } from "../src/web/components/agent.name.cell.tsx";
 import { OutsideAccess } from "../src/web/components/agent.outside.tsx";
-import { PolicyMatrix } from "../src/web/components/policy.matrix.tsx";
+import { ExtraNote, PolicyMatrix } from "../src/web/components/policy.matrix.tsx";
 import { OUTSIDE_EMPTY, outsideError, outsideLine, outsideView, parseGlobs, saveOutside, type OutsideView } from "../src/web/lib/agent.outside.ts";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import { PRIVACY_HIDDEN } from "../src/web/lib/privacy.ts";
@@ -23,8 +23,8 @@ const row = (name: string, kind: PolicyRow["kind"], globs?: string[]): PolicyRow
 const policy = (rows: PolicyRow[], status: PolicyResponse["status"] = "enforced") =>
   ({ status, reasons: [], config: null, rows, settings_path: null, hook_command: null, hook_source: "binary", can_apply: true, installed_scopes: [], warnings: [], audit_summary: [], sleep: null, etag: "e1" }) as unknown as PolicyResponse;
 const agent = { name: "steward", kind: "preset" } as Pick<AgentRow, "name" | "kind">;
-const off: OutsideView = { row: "steward", on: false, globs: [], applied: true, notApplied: null };
-const on: OutsideView = { ...off, on: true, globs: GLOBS };
+const off: OutsideView = { row: "steward", on: false, globs: [], stored: null, applied: true, notApplied: null };
+const on: OutsideView = { ...off, on: true, globs: GLOBS, stored: GLOBS };
 const full = (view: OutsideView, o: Partial<Parameters<typeof OutsideAccess>[0]> = {}) =>
   renderToStaticMarkup(createElement(OutsideAccess, { view, etag: "e1", canWrite: true, canApply: true, privacy: false, onChanged: () => {}, ...o }));
 /** The card without its (closed) confirm dialog, whose confirm button repeats the trigger's label. */
@@ -127,17 +127,21 @@ describe("policy matrix note", () => {
     expect(out.match(/Outside the project: off/g)).toHaveLength(2); // desktop table + phone list, steward only
     expect(html([row("coder", "preset")])).not.toContain("Outside the project: off");
   });
-  test("steward with paths shows them, not the off note", () => {
+  test("steward with paths: no off note; the first render hides the paths until privacy is known to be off", () => {
     const out = html([row("steward", "preset", GLOBS)]);
-    expect(out).toContain("~/notes/**");
     expect(out).not.toContain("Outside the project: off");
+    expect(out).toContain(PRIVACY_HIDDEN);
+    expect(out).not.toContain("~/notes");
+    const shown = (hidden: boolean) => renderToStaticMarkup(createElement(ExtraNote, { r: row("steward", "preset", GLOBS), hidden }));
+    expect(shown(false)).toContain("~/notes/**, ~/docs/readme.md");
+    expect(shown(true)).not.toContain("~/notes");
   });
 });
 
 describe("writes", () => {
   const realFetch = globalThis.fetch;
   afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
-  test("Off sends extraPaths null and restoring sends the list, each with If-Match", async () => {
+  test("the client sends what it is given (null, [] or a list) with If-Match", async () => {
     const calls: { url: string; method: string; body: unknown; ifMatch: string | null }[] = [];
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
       if (url === "/api/session") return Response.json({ write: true, token: "t" });

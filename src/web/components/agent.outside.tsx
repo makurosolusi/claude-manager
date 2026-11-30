@@ -21,7 +21,7 @@ interface Props {
   onChanged: () => void;
 }
 
-/** What Undo puts back: the globs before the change (null = off). */
+/** What Undo puts back: the stored value before the change (null = never set, [] = explicitly none). */
 interface Saved { text: string; back: string[] | null; undone: boolean }
 const TEXTAREA = "min-h-24 w-full rounded-md border bg-background p-2 font-mono text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const BTN = "max-sm:min-h-11";
@@ -37,13 +37,14 @@ export function OutsideAccess({ view, etag, canWrite, canApply, privacy, onChang
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setTag(etag), [etag]);
 
-  async function write(globs: string[] | null, label: (n: number) => string, back: string[] | null, undone: boolean): Promise<boolean> {
+  const label = (globs: string[] | null) => (globs?.length ? `outside access is on for ${plural(globs.length, "place")}` : "outside access is off");
+  async function write(globs: string[] | null, back: string[] | null, undone: boolean): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       const res = await saveOutside(view.row, globs, tag);
       setTag(res.etag);
-      setSaved({ text: `${undone ? "Undone" : "Saved"} · ${view.row}: ${label(globs?.length ?? 0)}`, back, undone });
+      setSaved({ text: `${undone ? "Undone" : "Saved"} · ${view.row}: ${label(globs)}`, back, undone });
       onChanged();
       return true;
     } catch (e) {
@@ -53,16 +54,14 @@ export function OutsideAccess({ view, etag, canWrite, canApply, privacy, onChang
       setBusy(false);
     }
   }
-  const turnOff = () => write(null, () => "outside access is off", view.globs, false);
+  // Off stores an explicit "none" (what `policy set-paths <row> none` stores), never the unset default, so a later change of defaults cannot turn it back on.
+  const turnOff = () => write([], view.stored, false);
   const confirmOn = async () => {
     const globs = parseGlobs(text);
     if (!globs.length) return setError(OUTSIDE_EMPTY);
-    if (await write(globs, (n) => `outside access is on for ${plural(n, "place")}`, null, false)) setAsking(false);
+    if (await write(globs, view.stored, false)) setAsking(false);
   };
-  const undo = () => {
-    if (!saved?.back) return void write(null, () => "outside access is off", view.globs, true);
-    void write(saved.back, (n) => `outside access is on for ${plural(n, "place")}`, null, true);
-  };
+  const undo = () => { if (saved && !saved.undone) void write(saved.back, saved.back, true); };
   const lock = canApply ? undefined : NO_APPLY_TITLE;
 
   return (

@@ -10,7 +10,7 @@ import { auditColumns } from "../src/web/components/policy.audit.columns.tsx";
 import { PolicyCell } from "../src/web/components/policy.cell.tsx";
 import { CellWriteFeedback } from "../src/web/components/policy.cell.notice.tsx";
 import { type CellChange, type SavedChange, undoOf } from "../src/web/lib/policy.cell.write.ts";
-import { PolicyMatrix } from "../src/web/components/policy.matrix.tsx";
+import { ExtraNote, PolicyMatrix } from "../src/web/components/policy.matrix.tsx";
 import { cellOverlay, overlayLabel, overlayTip } from "../src/web/lib/authority.client.ts";
 import { allowConfirm, needsConfirm } from "../src/web/lib/policy.matrix.ts";
 
@@ -52,7 +52,10 @@ describe("matrix UI", () => {
   test("a row with extraPaths shows them under its name; a row without shows nothing", () => {
     const steward = { ...row("steward", "preset"), extraPaths: { globs: ["~/.claude/CLAUDE.md", "~/.claude/agents/**"], source: "override" as const } };
     const out = renderToStaticMarkup(createElement(PolicyMatrix, { policy: { ...policy, rows: [row("coder", "preset"), steward] }, editable: true, onChanged: () => {}, onFailure: () => {} }));
-    expect(out).toContain("Also allowed outside the project: <code>~/.claude/CLAUDE.md, ~/.claude/agents/**</code>");
+    // first render: privacy mode is not known yet, so the paths stay hidden
+    expect(out).toContain("Also allowed outside the project: Hidden in privacy mode");
+    expect(out).not.toContain("~/.claude/CLAUDE.md");
+    expect(renderToStaticMarkup(createElement(ExtraNote, { r: steward, hidden: false }))).toContain("Also allowed outside the project: <code>~/.claude/CLAUDE.md, ~/.claude/agents/**</code>");
     expect(out).toContain("policy set-paths steward");
     expect(html(true)).not.toContain("Also allowed outside the project");
   });
