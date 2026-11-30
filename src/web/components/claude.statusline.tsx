@@ -18,7 +18,12 @@ const CHOICES: { mode: StatusLineMode; title: string; text: string }[] = [
 ];
 const DONE: Record<StatusLineMode, string> = { standard: "Standard status line shown.", minimal: "Minimal status line shown.", off: "Status line off." };
 
-type Notice = { tone: "success" | "danger"; text: string; undo?: StatusLineMode; reload?: boolean };
+type Notice = { tone: "success" | "danger"; text: string; undo?: StatusLineMode; etag?: string; reload?: boolean };
+
+/** Notice after a save. Undo (set only for a first save) carries the etag that save returned, so a newer change is a 412. */
+export function savedNotice(mode: StatusLineMode, etag: string, prev?: StatusLineMode): Notice {
+  return prev ? { tone: "success", text: DONE[mode], undo: prev, etag } : { tone: "success", text: "Undone." };
+}
 
 /** The card's content for one view; the preview is what the terminal renderer prints. */
 export function StatusLineBody({ view, readOnly, busy, onPick }: { view: StatusLineView; readOnly: boolean; busy: boolean; onPick: (m: StatusLineMode) => void }) {
@@ -51,11 +56,11 @@ export function StatusLineCard({ project, readOnly }: { project: string | undefi
   const [notice, setNotice] = useState<Notice | null>(null);
   const state = useApi<StatusLineView>(PATH, { project }, tick);
   const reload = () => setTick((t) => t + 1);
-  const pick = async (mode: StatusLineMode, view: StatusLineView, undone = false) => {
+  const pick = async (mode: StatusLineMode, etag: string, prev?: StatusLineMode) => {
     setBusy(true);
     try {
-      await sendJson<StatusLineView>("PUT", PATH, { mode }, view.etag);
-      setNotice({ tone: "success", text: undone ? "Undone." : DONE[mode], ...(undone ? {} : { undo: view.mode }) });
+      const saved = await sendJson<StatusLineView>("PUT", PATH, { mode }, etag);
+      setNotice(savedNotice(mode, saved.etag, prev));
     } catch (err) {
       setNotice({ tone: "danger", ...claudeError(err) });
     } finally {
@@ -71,13 +76,13 @@ export function StatusLineCard({ project, readOnly }: { project: string | undefi
           <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>
             <span className="flex flex-wrap items-center gap-2">
               {notice.text}
-              {notice.undo && state.data && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={() => void pick(notice.undo!, state.data!, true)}>Undo</Button>}
+              {notice.undo && notice.etag && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={() => void pick(notice.undo!, notice.etag!)}>Undo</Button>}
               {notice.reload && <Button size="xs" variant="outline" className={TAP} onClick={() => { setNotice(null); reload(); }}>Reload</Button>}
             </span>
           </NoticeBar>
         )}
         <Async state={state} what="the status line" reload={reload}>
-          {(view) => <StatusLineBody view={view} readOnly={readOnly} busy={busy} onPick={(m) => void pick(m, view)} />}
+          {(view) => <StatusLineBody view={view} readOnly={readOnly} busy={busy} onPick={(m) => void pick(m, view.etag, view.mode ?? "off")} />}
         </Async>
       </CardContent>
     </Card>

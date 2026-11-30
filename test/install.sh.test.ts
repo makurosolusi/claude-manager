@@ -1,79 +1,161 @@
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assetName } from "../src/update/update.service.ts";
 
 const REPO = "test-owner/claude-manager"; // test-only
-const BIN = "#!/bin/sh\necho installed\n"; // test-only
 const asset = assetName(); // the script picks the host's asset via uname
 const sha = (s: string) => new Bun.CryptoHasher("sha256").update(s).digest("hex");
+const binFor = (v: string) => `#!/bin/sh\necho ${v}\n`; // test-only: a stand-in that answers `-v`
+const BIN = binFor("1.2.3");
+const ESC = String.fromCharCode(27);
+const shells = ["sh", ...(Bun.which("dash") ? ["dash"] : [])];
 
 let files: Record<string, string> = {};
 let latestTag: string | undefined; // test-only: the tag `/releases/latest` redirects to
 let seen: string[] = [];
+let hang = false; // test-only: stream the asset forever
+let cutShort = false; // test-only: promise 1000 bytes, send 10
+let zeroLen = false; // test-only: HEAD answers Content-Length 0
+let hangClosed = false; // test-only: the client dropped the streaming connection
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
     const path = new URL(req.url).pathname;
-    seen.push(path);
+    seen.push(`${req.method} ${path}`);
     if (path === `/${REPO}/releases/latest` && latestTag) {
       return new Response(null, { status: 302, headers: { location: `/${REPO}/releases/tag/${latestTag}` } });
     }
     if (path.startsWith(`/${REPO}/releases/tag/`)) return new Response("page");
+    if (path.endsWith(`/${asset}`) && (hang || cutShort) && req.method === "GET") {
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode("0123456789"));
+          if (cutShort) c.close();
+        },
+        cancel() {
+          hangClosed = true;
+        },
+      });
+      return new Response(body, { headers: cutShort ? { "content-length": "1000" } : {} });
+    }
+    if (zeroLen && req.method === "HEAD" && path.endsWith(`/${asset}`)) return new Response(null, { headers: { "content-length": "0" } });
     const body = files[path];
     return body === undefined ? new Response("not found", { status: 404 }) : new Response(body);
   },
 });
 afterAll(() => server.stop(true));
 
+const got = (p: string) => seen.includes(`GET ${p}`);
 let dir: string;
+let bindir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "cm-install-sh-"));
+  bindir = join(dir, "bin");
   latestTag = "v1.2.3";
   seen = [];
+  hang = false;
+  cutShort = false;
+  hangClosed = false;
+  zeroLen = false;
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function serve(prefix: string, sums: string) {
-  files = { [`/${REPO}/releases/${prefix}/${asset}`]: BIN, [`/${REPO}/releases/${prefix}/SHA256SUMS`]: sums };
+function serve(prefix: string, sums: string, bin = BIN) {
+  files = { [`/${REPO}/releases/${prefix}/${asset}`]: bin, [`/${REPO}/releases/${prefix}/SHA256SUMS`]: sums };
+}
+const serveOk = () => serve("download/v1.2.3", `${sha(BIN)}  ${asset}\n`);
+function place(content: string) {
+  mkdirSync(bindir, { recursive: true });
+  writeFileSync(join(bindir, "claude-manager"), content, { mode: 0o755 });
 }
 
-async function install(env: Record<string, string> = {}) {
-  const proc = Bun.spawn(["sh", "install.sh"], {
+function spawnInstall(opts: { sh?: string; args?: string[]; env?: Record<string, string>; script?: string; detached?: boolean } = {}) {
+  return Bun.spawn([opts.sh ?? "sh", opts.script ?? "install.sh", ...(opts.args ?? [])], {
+    detached: opts.detached,
     env: {
       PATH: process.env.PATH ?? "",
       HOME: dir,
       CLAUDE_MANAGER_REPO: REPO,
       CLAUDE_MANAGER_RELEASE_DOWNLOAD: `http://127.0.0.1:${server.port}`,
-      CLAUDE_MANAGER_INSTALL_DIR: join(dir, "bin"),
-      ...env,
+      CLAUDE_MANAGER_INSTALL_DIR: bindir,
+      CLAUDE_MANAGER_RETRY_DELAY: "0",
+      ...opts.env,
     },
     stdout: "pipe",
     stderr: "pipe",
   });
+}
+async function install(opts: Parameters<typeof spawnInstall>[0] = {}) {
+  const proc = spawnInstall(opts);
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-  return { code, out, err, bin: join(dir, "bin", "claude-manager") };
+  return { code, out, err, bin: join(bindir, "claude-manager") };
 }
 
-test("installs latest verified binary with mode 755 and warns about PATH", async () => {
-  serve("download/v1.2.3", `${sha(BIN)}  ${asset}\n`);
-  const r = await install();
-  expect(r.code).toBe(0);
-  expect(readFileSync(r.bin, "utf8")).toBe(BIN);
-  expect(statSync(r.bin).mode & 0o777).toBe(0o755);
-  expect(r.err).toContain("is not in PATH");
-});
+for (const sh of shells) {
+  describe(`install.sh under ${sh}`, () => {
+    test("fresh install: steps, mode 755, PATH warning, next steps in order", async () => {
+      serveOk();
+      const r = await install({ sh });
+      expect(r.code).toBe(0);
+      expect(readFileSync(r.bin, "utf8")).toBe(BIN);
+      expect(statSync(r.bin).mode & 0o777).toBe(0o755);
+      expect(r.err).toContain("is not in PATH");
+      for (const s of ["Detecting platform", "Resolving version", "Installing claude-manager 1.2.3", "Downloading", "Verifying checksum", "Installing to"]) {
+        expect(r.out).toContain(s);
+      }
+      const at = ["Put ", " install ", " doctor "].map((s) => r.out.indexOf(s, r.out.indexOf("Next steps")));
+      expect(at[0]).toBeGreaterThan(0);
+      expect(at[1]).toBeGreaterThan(at[0]!);
+      expect(at[2]).toBeGreaterThan(at[1]!);
+      expect(readdirSync(bindir)).toEqual(["claude-manager"]); // no temp leftovers
+    });
+
+    test("update shows what it replaces", async () => {
+      serveOk();
+      place(binFor("1.0.0"));
+      const r = await install({ sh });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("Updating 1.0.0 -> 1.2.3");
+      expect(readFileSync(r.bin, "utf8")).toBe(BIN);
+    });
+
+    test("up to date skips the download; --force repeats it", async () => {
+      serveOk();
+      place(BIN);
+      const r = await install({ sh });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("already up to date");
+      expect(seen.some((p) => p.includes(asset))).toBe(false);
+      const f = await install({ sh, args: ["--force"] });
+      expect(f.out).toContain("Reinstalling claude-manager 1.2.3");
+      expect(got(`/${REPO}/releases/download/v1.2.3/${asset}`)).toBe(true);
+    });
+  });
+}
 
 test("latest is resolved once: asset and SHA256SUMS both come from that tag, never from latest/download", async () => {
-  serve("download/v1.2.3", `${sha(BIN)}  ${asset}\n`);
+  serveOk();
   const r = await install();
   expect(r.code).toBe(0);
-  expect(seen.filter((p) => p === `/${REPO}/releases/latest`)).toHaveLength(1);
+  expect(seen.filter((p) => p === `GET /${REPO}/releases/latest` || p === `HEAD /${REPO}/releases/latest`)).toHaveLength(1);
   expect(seen.some((p) => p.includes("/latest/download/"))).toBe(false);
-  expect(seen).toContain(`/${REPO}/releases/download/v1.2.3/${asset}`);
-  expect(seen).toContain(`/${REPO}/releases/download/v1.2.3/SHA256SUMS`);
+  expect(got(`/${REPO}/releases/download/v1.2.3/${asset}`)).toBe(true);
+  expect(got(`/${REPO}/releases/download/v1.2.3/SHA256SUMS`)).toBe(true);
 });
 
 test("fails clearly when latest cannot be resolved", async () => {
@@ -84,24 +166,297 @@ test("fails clearly when latest cannot be resolved", async () => {
   expect(r.err).toContain("could not resolve the latest release");
 });
 
-test("pinned version uses /download/vX", async () => {
+test("--version and CLAUDE_MANAGER_VERSION pin the tag", async () => {
   serve("download/v1.2.3", `${sha(BIN)} *${asset}\n`);
-  const r = await install({ CLAUDE_MANAGER_VERSION: "1.2.3" });
+  expect((await install({ env: { CLAUDE_MANAGER_VERSION: "1.2.3" } })).code).toBe(0);
+  rmSync(bindir, { recursive: true });
+  const r = await install({ args: ["--version", "v1.2.3"] });
   expect(r.code).toBe(0);
   expect(existsSync(r.bin)).toBe(true);
+  expect(seen.some((p) => p.endsWith("/releases/latest"))).toBe(false);
 });
 
-test("checksum mismatch fails and installs nothing", async () => {
+test("checksum mismatch fails, deletes the download and installs nothing", async () => {
   serve("download/v1.2.3", `${sha("tampered")}  ${asset}\n`);
   const r = await install();
   expect(r.code).not.toBe(0);
   expect(r.err).toContain("checksum mismatch");
-  expect(existsSync(r.bin)).toBe(false);
+  expect(r.err).toContain("nothing was installed");
+  expect(readdirSync(bindir)).toEqual([]);
 });
 
-test("missing release fails with the URL", async () => {
+test("a missing release says 404, the URL and what to do", async () => {
   files = {};
   const r = await install();
   expect(r.code).not.toBe(0);
-  expect(r.err).toContain(`/${REPO}/releases/download/v1.2.3/${asset}`);
+  expect(r.err).toContain("not found");
+  expect(r.err).toContain(`/${REPO}/releases/download/v1.2.3/SHA256SUMS`);
+  expect(readdirSync(bindir)).toEqual([]);
+});
+
+test("a truncated payload fails the checksum and installs nothing", async () => {
+  serveOk();
+  cutShort = true;
+  const r = await install();
+  expect(r.code).not.toBe(0);
+  expect(r.err).toContain("checksum mismatch");
+  expect(readdirSync(bindir)).toEqual([]);
+});
+
+test("a connection cut mid-body is retried, then fails without installing", async () => {
+  let gets = 0;
+  const raw = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      data(sock, buf) {
+        const [method, path] = new TextDecoder().decode(buf).split(" ");
+        const head = "HTTP/1.1 200 OK\r\nconnection: close\r\n";
+        if (path?.endsWith("SHA256SUMS")) {
+          const body = `${sha(BIN)}  ${asset}\n`;
+          sock.end(`${head}content-length: ${body.length}\r\n\r\n${body}`);
+        } else if (method === "HEAD") {
+          sock.end(`${head}content-length: 1000\r\n\r\n`);
+        } else {
+          gets++;
+          sock.end(`${head}content-length: 1000\r\n\r\n0123456789`); // closes 990 bytes early
+        }
+      },
+    },
+  });
+  const r = await install({ env: { CLAUDE_MANAGER_RELEASE_DOWNLOAD: `http://127.0.0.1:${raw.port}`, CLAUDE_MANAGER_VERSION: "1.2.3" } });
+  raw.stop(true);
+  expect(r.code).not.toBe(0);
+  expect(r.err).toContain("retrying");
+  expect(gets).toBeGreaterThanOrEqual(3);
+  expect(readdirSync(bindir)).toEqual([]);
+});
+
+test("wget fallback installs when curl is absent", async () => {
+  const wget = Bun.which("wget");
+  if (!wget) return; // skipped: no wget on this machine (the fallback is then untested)
+  serveOk();
+  // PATH with every tool the script needs except curl: symlink them into a private dir
+  const tools = join(dir, "tools");
+  mkdirSync(tools);
+  for (const t of ["wget", "sh", "uname", "mktemp", "awk", "sed", "tr", "cut", "head", "tail", "grep", "cat", "df", "mv", "rm", "chmod", "mkdir", "sleep", "ls", "readlink", "basename", "sysctl", "sha256sum", "shasum", "ldd", "kill", "dirname", "perl"]) {
+    const p = Bun.which(t);
+    if (p) symlinkSync(p, join(tools, t));
+  }
+  const r = await install({ env: { PATH: tools } });
+  expect(r.err).toBe("warning: " + bindir + " is not in PATH\n");
+  expect(r.code).toBe(0);
+  expect(readFileSync(r.bin, "utf8")).toBe(BIN);
+});
+
+test("no write permission: refuses before downloading", async () => {
+  if (process.getuid?.() === 0) return; // root ignores modes
+  serveOk();
+  mkdirSync(bindir);
+  chmodSync(bindir, 0o555);
+  const r = await install();
+  chmodSync(bindir, 0o755);
+  expect(r.code).not.toBe(0);
+  expect(r.err).toContain("no write permission");
+  expect(seen.some((p) => p.includes(asset))).toBe(false);
+});
+
+// Interrupt mid-download: the temp dir goes, nothing is installed, and the transfer is killed (the server sees the connection drop).
+for (const [name, signal, group] of [
+  ["Ctrl-C (SIGINT to the whole process group)", "SIGINT", true],
+  ["SIGTERM to the shell only", "SIGTERM", false],
+] as const) {
+  test(`${name} mid-download cleans up and stops curl`, async () => {
+    serveOk();
+    hang = true;
+    const proc = spawnInstall({ detached: true }); // its own session and group, like a terminal's foreground job
+    for (let i = 0; i < 100 && !got(`/${REPO}/releases/download/v1.2.3/${asset}`); i++) await Bun.sleep(50);
+    await Bun.sleep(300);
+    expect(readdirSync(bindir).some((f) => f.startsWith(".claude-manager-install."))).toBe(true);
+    process.kill(group ? -proc.pid : proc.pid, signal);
+    const code = await proc.exited;
+    expect(code).not.toBe(0);
+    expect(readdirSync(bindir)).toEqual([]);
+    for (let i = 0; i < 40 && !hangClosed; i++) await Bun.sleep(50);
+    expect(hangClosed).toBe(true);
+  });
+}
+
+test("piped output has no escape codes or carriage returns", async () => {
+  serveOk();
+  const r = await install({ env: { TERM: "xterm-256color" } });
+  expect(r.out + r.err).not.toContain(ESC);
+  expect(r.out + r.err).not.toContain("\r");
+});
+
+test("--quiet and CLAUDE_MANAGER_QUIET=1 print nothing on success", async () => {
+  serveOk();
+  const a = await install({ args: ["--quiet"] });
+  expect(a.out).toBe("");
+  rmSync(bindir, { recursive: true });
+  const b = await install({ env: { CLAUDE_MANAGER_QUIET: "1" } });
+  expect(b.out).toBe("");
+  expect(b.code).toBe(0);
+});
+
+test("works piped into `sh -s -- --quiet` (the curl | sh form)", async () => {
+  serveOk();
+  const proc = Bun.spawn(["sh", "-s", "--", "--quiet"], {
+    stdin: Bun.file("install.sh"),
+    env: { PATH: process.env.PATH ?? "", HOME: dir, CLAUDE_MANAGER_REPO: REPO, CLAUDE_MANAGER_RELEASE_DOWNLOAD: `http://127.0.0.1:${server.port}`, CLAUDE_MANAGER_INSTALL_DIR: bindir },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(await proc.exited).toBe(0);
+  expect(readFileSync(join(bindir, "claude-manager"), "utf8")).toBe(BIN);
+});
+
+test("--help prints usage and does nothing else; an unknown option fails", async () => {
+  const h = await install({ args: ["--help"] });
+  expect(h.code).toBe(0);
+  expect(h.out).toContain("--version");
+  expect(seen).toEqual([]);
+  const u = await install({ args: ["--nope"] });
+  expect(u.code).not.toBe(0);
+  expect(u.err).toContain("unknown option");
+});
+
+test("a truncated script runs nothing", async () => {
+  const lines = readFileSync("install.sh", "utf8").split("\n");
+  const cuts = [lines.length - 2, Math.floor(lines.length / 2), 40, 12]; // all but `main "$@"`, mid-function, early
+  for (const n of cuts) {
+    const script = join(dir, `cut-${n}.sh`);
+    writeFileSync(script, lines.slice(0, n).join("\n"));
+    const r = await install({ script });
+    expect(r.out).toBe("");
+  }
+  expect(seen).toEqual([]);
+  expect(existsSync(bindir)).toBe(false);
+});
+
+describe("an existing claude-manager at the destination", () => {
+  test("a symlink to the live binary is replaced by the file, with a clear hooks warning first in the next steps", async () => {
+    serveOk();
+    const live = join(dir, "live", "claude-manager");
+    mkdirSync(join(dir, "live"));
+    writeFileSync(live, binFor("1.0.0"), { mode: 0o755 });
+    mkdirSync(bindir);
+    symlinkSync(live, join(bindir, "claude-manager"));
+    const r = await install();
+    expect(r.code).toBe(0);
+    expect(() => readlinkSync(r.bin)).toThrow(); // no longer a link
+    expect(readFileSync(r.bin, "utf8")).toBe(BIN);
+    expect(readFileSync(live, "utf8")).toBe(binFor("1.0.0")); // never written through
+    expect(r.err).toContain("Hooks still run 1.0.0");
+    expect(r.out).toContain("Updating 1.0.0 -> 1.2.3");
+    expect(r.out).toMatch(/Next steps:\n {2}1\. \S*claude-manager install\s+\(hooks still run 1\.0\.0/);
+  });
+
+  test("up to date compares with the live version behind the link", async () => {
+    serveOk();
+    const live = join(dir, "live-claude-manager");
+    writeFileSync(live, BIN, { mode: 0o755 });
+    mkdirSync(bindir);
+    symlinkSync(live, join(bindir, "claude-manager"));
+    const r = await install();
+    expect(r.out).toContain("already up to date");
+    expect(readlinkSync(r.bin)).toBe(live);
+  });
+
+  test("a file that is not claude-manager is refused without --force, replaced with it", async () => {
+    serveOk();
+    const foreign = "#!/bin/sh\necho not ours\n"; // test-only
+    place(foreign);
+    const r = await install();
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("does not look like claude-manager");
+    expect(readFileSync(r.bin, "utf8")).toBe(foreign);
+    expect(seen.some((p) => p.includes(asset))).toBe(false);
+    const f = await install({ args: ["--force"] });
+    expect(f.code).toBe(0);
+    expect(readFileSync(f.bin, "utf8")).toBe(BIN);
+  });
+
+  test("a directory is refused even with --force", async () => {
+    serveOk();
+    mkdirSync(join(bindir, "claude-manager"), { recursive: true });
+    const r = await install({ args: ["--force"] });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("is a directory");
+  });
+});
+
+describe("unsupported platforms (uname stubbed on PATH)", () => {
+  function stub(name: string, body: string) {
+    const d = join(dir, "stubs");
+    mkdirSync(d, { recursive: true });
+    writeFileSync(join(d, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return `${d}:${process.env.PATH ?? ""}`;
+  }
+
+  test("Git Bash on Windows gets a clear message and no network call", async () => {
+    const PATH = stub("uname", 'case "$1" in -s) echo MINGW64_NT-10.0;; *) echo x86_64;; esac');
+    const r = await install({ env: { PATH } });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("Windows");
+    expect(r.err).toContain("claude-manager-windows-x64.exe");
+    expect(seen).toEqual([]);
+  });
+
+  test("an unsupported architecture names it", async () => {
+    const PATH = stub("uname", 'case "$1" in -s) echo Linux;; *) echo riscv64;; esac');
+    const r = await install({ env: { PATH } });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("unsupported architecture riscv64");
+  });
+
+  test("musl Linux is refused with the reason", async () => {
+    const PATH = stub("uname", 'case "$1" in -s) echo Linux;; *) echo x86_64;; esac');
+    stub("ldd", "echo 'musl libc (x86_64)'");
+    const r = await install({ env: { PATH } });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("musl");
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("failure wording and unknown sizes", () => {
+  test("a version that does not exist ends non-zero and names the release", async () => {
+    files = {};
+    const r = await install({ args: ["--version", "9.9.9"] });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("not found");
+    expect(r.err).toContain("v9.9.9");
+    expect(readdirSync(bindir)).toEqual([]);
+  });
+
+  // The script runs `main` on its last line; drop it to call explain_fetch for a downloader that is not installed here.
+  const explain = async (fetcher: string, rc: string) => {
+    const lib = join(dir, "install.lib.sh");
+    writeFileSync(lib, readFileSync("install.sh", "utf8").replace(/^main "\$@"$/m, ""));
+    const p = Bun.spawn(["sh", "-c", `. "${lib}"; R=""; B=""; RED="";  FETCH=${fetcher}; tag=v1.0.0; asset=a; REPO=o/r; explain_fetch 000 ${rc} http://x/y`], { stdout: "pipe", stderr: "pipe" });
+    const [err, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
+    return { err, code };
+  };
+
+  test("curl exit 28 reads as stalled or timed out", async () => {
+    const r = await explain("curl", "28");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("transfer stalled or timed out");
+  });
+
+  test("wget exit 8 is neutral, not a 404", async () => {
+    const r = await explain("wget", "8");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("answered with an error");
+    expect(r.err).not.toContain("not found");
+  });
+
+  test("a Content-Length of 0 is an unknown size: no 0.0 MB in the step line", async () => {
+    serveOk();
+    zeroLen = true;
+    const r = await install();
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("0.0 MB)");
+  });
 });

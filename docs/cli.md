@@ -139,6 +139,16 @@ claude-manager brain move <id> [--section <s>]     # between global and this pro
 
 `--global` limits `list`, `search` and `add` to notes for every project; `--project <dir>` picks the project (default: this directory). Notes are loaded at the start of a session within a budget (Global 1000 and Project 1600 characters); pinned notes always load, and the rest wait in the archive, where `search` finds them. Managers use the same command, and each note records who wrote it. `doctor` warns when a project's notes no longer fit the budget. See [Project brain](managers.md#project-brain).
 
+## Status line
+
+```bash
+claude-manager statusline use standard    # or minimal; "off" hides it and setup never turns it on again
+claude-manager statusline status          # what is on, and why it may not show in this folder
+claude-manager statusline preview         # both styles with made-up numbers
+```
+
+It is the line under the prompt in Claude Code: model, context, limits, sleep, workers, what needs you. A status line of your own is kept aside and comes back with `use off`. Only the user settings are written, with a backup; `uninstall` restores them. Without a subcommand the command prints the line from Claude Code's JSON on stdin; Claude Code runs that.
+
 ## Maintenance
 
 ```bash

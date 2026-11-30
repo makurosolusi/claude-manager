@@ -22,7 +22,8 @@ import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/agent.write.ts";
 import { builtinInsight } from "@/lib/agents.insight.ts";
-import { AGENT_TABS, agentTab, MAX_COMPARE, openTab, parseCompare, tabTotals, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
+import { useBudget } from "@/lib/smart.client.ts";
+import { AGENT_TABS, routedText, agentTab, MAX_COMPARE, openTab, parseCompare, tabTotals, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { plural } from "@/lib/format.ts";
@@ -54,6 +55,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const policy = usePolicy(tick).data;
   const tiersApi = useApi<TiersResponse>("/api/tiers", {}, tick);
   const privacy = usePrivacy(tick);
+  const routing = useBudget().view?.smart.routing;
   const [editing, setEditing] = useState<{ tier: Tier; preselect?: string } | null>(null);
   const [tierSaved, setTierSaved] = useState<string | null>(null);
   const tab = openTab(params, data?.items ?? [], parseTableQuery(params, AGENTS_SPEC));
@@ -72,7 +74,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const empty = hidden ? PRIVACY_HIDDEN : tab === "team" ? <>No agents yet. Run <code className="font-mono">claude-manager install</code>.</> : "No agents from plugins or projects yet. Add one to a project's .claude/agents folder or install a plugin that has agents.";
   const card = (r: AgentRow) => (
     <AgentCard row={r} etag={data!.etag} write={write === true} uses={usesOf(r.name)} compared={compare.includes(r.name)} compareFull={compare.length >= MAX_COMPARE}
-      onCompare={() => setCompare(toggleCompare(compare, r.name))} onNotice={setNotice} onReload={reload} />
+      onCompare={() => setCompare(toggleCompare(compare, r.name))} onNotice={setNotice} onReload={reload} routed={routedText(r, routing, data?.tiers)} />
   );
 
   return (

@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { useWriteStatus } from "@/lib/agent.write.ts";
-import { todayText } from "@/lib/budget.model.ts";
+import { budgetLine } from "@/lib/budget.model.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useBudget, useSmartSave, type BudgetView } from "@/lib/smart.client.ts";
@@ -26,7 +26,7 @@ export function BudgetSettings({ view, managers, readOnly, busy, save }: {
   const rows = managers.map((m) => ({ id: m.id, label: managers.filter((x) => x.cwd === m.cwd).length > 1 ? `${fmtProject(m.cwd)} · ${m.id.slice(0, 8)}` : fmtProject(m.cwd) }));
   return (
     <>
-      <p className="text-sm tabular-nums" data-level={view.state.level}>{s.budget.enabled ? todayText(view.state) : "Budget is off: nothing is paused or forced."}</p>
+      <p className="text-sm tabular-nums" data-level={view.state.level}>{budgetLine(s.budget, view.state)}</p>
       <BudgetLimits key={JSON.stringify(s.budget)} budget={s.budget} managers={rows} readOnly={readOnly} busy={busy} onSave={save} />
       <RoutingSettings routing={s.routing} planGuard={s.planGuard} readOnly={readOnly} busy={busy} onSave={save} />
     </>

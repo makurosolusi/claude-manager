@@ -26,6 +26,8 @@ claude-manager run "fix the failing tests"
 
 `run` starts a manager in the current project and opens a chat in your terminal. Ctrl-C interrupts a turn. Press it twice to detach. The manager keeps running. Or run `claude-manager dashboard`, open http://127.0.0.1:5757 and type your request on Home. The install script checks the binary against `SHA256SUMS`. See [docs/install.md](docs/install.md) for manual install, upgrade and options.
 
+The script picks the binary for your OS and arch, shows a progress bar, installs atomically, skips the download when you are already up to date, and ends with the next steps. Options: `CLAUDE_MANAGER_VERSION` or `--version X`, `CLAUDE_MANAGER_INSTALL_DIR` (default `~/.local/bin`, warns if not in `PATH`), `--quiet`, `--force`. See the [install script section](docs/install.md#install-script).
+
 ## What you can say
 
 | You say | What happens |
@@ -73,13 +75,21 @@ Each project has a brain at `~/.claude-manager/brain/<key>/brain.md`: goal, stat
 - Global notes apply to every project. Manage them on the Memory page or with `claude-manager brain`.
 - Notes you write are yours: managers cannot change or remove them. Every change goes into history with Undo, and secret-looking text is rejected.
 
-## Protection
+## How Claude works
+
+Pick one preset for how Claude Code asks about permissions: Auto, Manual, Accept edits, Plan or Dangerously skip permissions (or one of your own). It applies to new sessions in all projects, at once, with Undo. Use the Protection page or `claude-manager preset use plan`.
+
+## Status line
+
+The line under the Claude Code prompt shows the model, context, limits, sleep, workers and what needs you. Choose Standard, Minimal or Off on the Claude page or with `claude-manager statusline use minimal`. A status line of your own is kept.
+
+## Protection (Advanced)
 
 Protection is off by default and has one switch. By default claude-manager blocks nothing. Claude Code's own permission mode still applies. It only records push or release, recursive folder delete and secret-file access, and shows them under "What happened".
 
 ```bash
 claude-manager protect            # show the mode
-claude-manager protect ask        # push, delete and secrets ask you first
+claude-manager protect ask        # push, delete, secrets and changes to this protection ask you first
 claude-manager protect manager    # a worker is sent to its manager instead
 claude-manager protect off        # the default
 ```
@@ -92,8 +102,8 @@ Three things hold in every mode: a cell you set by hand (`policy set`), a worker
 
 | Group | Commands |
 |---|---|
-| Setup | `install`, `uninstall`, `roles`, `tier` |
-| Permissions | `protect`, `policy`, `orders`, `sleep`, `decisions`, `grant` |
+| Setup | `install`, `uninstall`, `roles`, `tier`, `statusline` |
+| Permissions | `preset`, `protect`, `policy`, `orders`, `sleep`, `decisions`, `grant` |
 | Managers | `run`, `attach`, `workers`, `host`, `budget`, `devices`, `brain` |
 | Analytics | `dashboard`, `service`, `stats`, `sync`, `sessions`, `projects` |
 | Control the app | `app`, `config`, `usage`, `open`, `agents`, `managers`, `claude`, `machine`, `privacy` |

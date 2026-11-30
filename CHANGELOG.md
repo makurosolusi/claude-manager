@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking / Changed
 
-- **claude-manager no longer asks, denies or prompts by default**, for any agent, in any permission mode. Your Claude Code mode decides. It only records push/release, recursive folder delete and secret files. `claude-manager protect ask` makes those three ask you first; `protect manager` sends a worker to its manager with the command that grants it.
+- **claude-manager no longer asks, denies or prompts by default**, for any agent, in any permission mode. Your Claude Code mode decides. It only records push/release, recursive folder delete and secret files. `claude-manager protect ask` makes those three, and changes to this protection, ask you first; `protect manager` sends a worker to its manager with the command that grants it.
 - The budget no longer pauses anyone by default: spend is tracked and one notice a day appears past $20. Saving a limit turns pausing on; a limit saved earlier with `enabled: true`, and per-manager limits, keep pausing as before.
 - `install` and `update` move you to protection off, keep the cells you set by hand, end a sleep in progress and drop what 2.x wrote to `settings.json`.
 - **Policy is now Protection**: one card with Off, Ask me and Let the manager decide, applied at once with Undo. Below it, What happened lists what was recorded, with a count in the sidebar. The cells you set by hand, sleep mode and grants are under Advanced. `#/policy` still works; `#/policy/audit` opens the same page.
@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Permission presets**: one choice for how Claude Code asks (Auto, Manual, Accept edits, Plan, Dangerously skip permissions, or your own), applied at once with Undo. CLI: `claude-manager preset`.
+- **Status line** under the Claude Code prompt (model, context, limits, sleep, workers, what needs you): Standard, Minimal or Off, from the Claude page or `claude-manager statusline`. A status line of your own is kept.
+- **Manager-first dashboard**: Home takes your order for a manager, and Managers shows what needs you. Protection and the advanced settings sit below the preset choice. The Agents page says when routing runs a built-in agent on another model.
+- **Installer**: `install.sh` shows a progress bar, checks the download, installs atomically, skips the download when you are up to date, and prints the next steps. Stalled transfers and a missing release get a plain message.
 - Control everything without the dashboard: `app`, `config`, `usage`, `open`, `agents`, `managers`, `claude`, `machine` and `privacy`, with `--json` and `--dry-run`. Managers the host starts have the same as tools (`app_read`, `app_change`, `usage`, `open_link`). See docs/control.md.
 - `claude-manager guide` says who you are, what you can do and the exact command for it. `install` writes it as a Claude Code skill, and a mistyped command answers with one that works.
 - `claude-manager open protection` and `open manager <id> --tab rules` go straight to the Protection page or a manager's tab.
