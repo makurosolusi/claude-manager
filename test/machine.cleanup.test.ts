@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
@@ -291,6 +291,63 @@ describe("plans and runs", () => {
     expect(r.count).toBe(1);
     const out = await runCleanup(r.planId, deps({}, [{ argv: `claude --resume ${S1}`, startMs: Date.now() }]));
     expect(out).toMatchObject({ moved: 0, skipped: [{ reason: "protected", count: 1 }] });
+  });
+
+  test("a session that starts between two moves is protected at its own move; a failed check protects the rest", async () => {
+    for (const s of [S1, S2]) put(c("projects", "p", `${s}.jsonl`), 40);
+    const live: LiveClaude[] = [];
+    const start = async (from: string, to: string) => {
+      await rename(from, to);
+      live.push({ argv: `claude --resume ${S2}`, startMs: Date.now() });
+    };
+    const r = await preview("transcripts");
+    expect(await runCleanup(r.planId, deps({ rename: start }, live))).toMatchObject({ moved: 1, skipped: [{ reason: "protected", count: 1 }] });
+    expect(await Bun.file(c("projects", "p", `${S2}.jsonl`)).exists()).toBe(true);
+
+    for (const n of ["a", "b"]) put(c("plans", n), 40);
+    const r2 = await preview("plans");
+    let broken = false;
+    const out = await runCleanup(r2.planId, deps({
+      rename: async (from, to) => { await rename(from, to); broken = true; },
+      liveClaude: async () => { if (broken) throw new Error("ps failed"); return []; },
+    }));
+    expect(out).toMatchObject({ moved: 1, skipped: [{ reason: "protected", count: 1 }] });
+  });
+
+  test("the same inode with another size or mtime is another file, and so is another type", async () => {
+    for (const n of ["size", "mtime", "type"]) put(c("plans", n), 40);
+    const r = await preview("plans");
+    const old = statSync(c("plans", "mtime"));
+    writeFileSync(c("plans", "size"), "longer");
+    utimesSync(c("plans", "size"), old.atime, old.mtime);
+    age(c("plans", "mtime"), 41);
+    rmSync(c("plans", "type"));
+    mkdirSync(c("plans", "type"));
+    age(c("plans", "type"), 40);
+    const out = await runCleanup(r.planId, deps());
+    expect(out).toMatchObject({ moved: 0, skipped: [{ reason: "changed", count: 3 }] });
+  });
+
+  test("an entry replaced, or its folder swapped for a link, between the recheck and its own rename stays", async () => {
+    for (const n of ["a", "b"]) put(c("plans", n), 40);
+    const r = await preview("plans");
+    const replaceB = async (from: string, to: string) => {
+      await rename(from, to);
+      put(c("plans", "b"), 40, "another file");
+    };
+    expect(await runCleanup(r.planId, deps({ rename: replaceB }))).toMatchObject({ moved: 1, skipped: [{ reason: "changed", count: 1 }] });
+    expect(readFileSync(c("plans", "b"), "utf8")).toBe("another file");
+
+    put(c("plans", "a"), 40);
+    const r2 = await preview("plans");
+    const outside = join(ctx.home, "outside");
+    const swapDir = async (from: string, to: string) => {
+      await rename(from, to);
+      renameSync(c("plans"), outside); // the very same files, now reached through a link out of the folder
+      symlinkSync(outside, c("plans"));
+    };
+    expect(await runCleanup(r2.planId, deps({ rename: swapDir }))).toMatchObject({ moved: 1, skipped: [{ reason: "outside its folder", count: 1 }] });
+    expect(readFileSync(join(outside, "b"), "utf8")).toBe("another file");
   });
 
   test("an entry Claude Code deletes mid-run (ENOENT at rename) is skipped as gone", async () => {

@@ -51,7 +51,7 @@ export function SaveTo({ scope, hasProject, onChange }: { scope: WritableScope; 
       <legend className="mb-1 text-sm font-medium text-foreground">Save to</legend>
       <div className="flex flex-wrap gap-x-4">
         {opts.map(([v, label]) => (
-          <label key={v} className="flex min-h-11 items-center gap-1.5 text-sm text-foreground sm:min-h-8">
+          <label key={v} className="flex min-h-11 items-center gap-1.5 text-sm text-foreground max-sm:min-w-11 max-sm:px-2 sm:min-h-8">
             <input type="radio" name={name} value={v} checked={scope === v} onChange={() => onChange(v)} />{label}
           </label>
         ))}

@@ -23,6 +23,9 @@ export interface InstallOptions {
   execPath?: string;
 }
 
+/** Presets added after 2.3.x: an agent file of the owner's with the same name is left alone and the preset is not installed. */
+const SKIPPABLE_PRESETS = ["releaser"];
+
 /** One planned change: `run` touches disk (absent = nothing to write), `done` records it in the manifest once it succeeded. */
 type Step = { run?: () => Promise<unknown>; done: (rec: InstallRecord) => void };
 
@@ -53,9 +56,23 @@ export async function install(target: Target, config: Config, opts: InstallOptio
   const ops: FileOp[] = [];
   const steps: Step[] = [];
 
+  // A preset shipped after the owner may have made an agent of that name: skip it (file and settings untouched) instead of stopping every install.
+  const skipped: string[] = [];
   for (const role of roles) {
     const path = join(target.agentsDir, `${role.name}.md`);
-    const content = renderRole(role, roles);
+    if (role.source !== "preset" || !SKIPPABLE_PRESETS.includes(role.name) || prior?.files[path]) continue;
+    const onDisk = await readText(path);
+    if (onDisk !== undefined && onDisk !== renderRole(role, roles)) {
+      skipped.push(role.name);
+      ops.push({ path, op: "skipped" });
+    }
+  }
+  if (skipped.length) record.skipped = skipped;
+  const installable = roles.filter((r) => !skipped.includes(r.name));
+
+  for (const role of installable) {
+    const path = join(target.agentsDir, `${role.name}.md`);
+    const content = renderRole(role, installable);
     const owned = prior?.files[path];
     const onDisk = await readText(path);
     record.files[path] = { sha256: sha256(content), backup: owned?.backup };

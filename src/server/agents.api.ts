@@ -7,7 +7,8 @@ import { agentUsage } from "../db/agents.repository.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { HTTP } from "./filter.params.ts";
-import { isPrivacy } from "./privacy.state.ts";
+import type { AgentDetail, AgentRow } from "./agents.types.ts";
+import { isPrivacy, maskKnown, maskPaths, privatePath } from "./privacy.state.ts";
 
 /** Usage window of the Agents page, in days. */
 export const AGENT_USAGE_DAYS = 30;
@@ -16,7 +17,16 @@ const DAY_MS = 86_400_000;
 export const agentUsageSince = (now = Date.now()) => new Date(now - AGENT_USAGE_DAYS * DAY_MS).toISOString();
 const AGENT_PATH = /^\/api\/agents(?:\/([^/]+))?$/;
 
-const fail = (status: number, error: string) => Response.json({ error }, { status });
+const fail = (status: number, error: string) => Response.json({ error: maskPaths(error) }, { status });
+
+/** A row as the page may show it: file paths shortened in privacy mode. */
+const privateRow = <T extends AgentRow>(a: T): T => ({ ...a, scopes: a.scopes.map((s) => ({ ...s, path: privatePath(s.path) })) });
+
+/** `privateRow` for a detail: also its file path, and the paths named in its warnings. */
+export function privateDetail(d: AgentDetail): AgentDetail {
+  const paths = [...d.scopes.map((s) => s.path), ...(d.file_path ? [d.file_path] : [])];
+  return { ...privateRow(d), file_path: d.file_path && privatePath(d.file_path), warnings: d.warnings.map((w) => maskKnown(w, paths)) };
+}
 
 /** Routing checks that are not ok, split into global labels and per-role labels. */
 async function routingWarnings(config: ReturnType<typeof loadConfigSync>): Promise<DoctorCheck[]> {
@@ -34,12 +44,12 @@ async function respond(db: Database, name: string | undefined, now: number): Pro
   const bad = priv ? [] : await routingWarnings(config);
   if (name === undefined) {
     const list = await buildAgents(config, usage, opts);
-    if (priv) return Response.json({ ...list, items: list.items.filter((a) => a.kind !== "external"), warnings: [] });
+    if (priv) return Response.json({ ...list, items: list.items.filter((a) => a.kind !== "external").map(privateRow), warnings: [] });
     return Response.json({ ...list, warnings: [...list.warnings, ...bad.filter((c) => !c.role).map((c) => c.label)] });
   }
   const detail = await buildAgentDetail(config, name, usage, opts);
   if (!detail || (priv && detail.kind === "external")) return fail(HTTP.notFound, `agent "${name}" not found`);
-  return Response.json({ ...detail, warnings: [...detail.warnings, ...bad.filter((c) => c.role === name).map((c) => c.label)] });
+  return Response.json({ ...privateDetail(detail), warnings: [...privateDetail(detail).warnings, ...bad.filter((c) => c.role === name).map((c) => c.label)] });
 }
 
 /** True for /api/agents and /api/agents/:name. */

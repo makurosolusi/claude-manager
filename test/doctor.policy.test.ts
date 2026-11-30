@@ -52,11 +52,12 @@ async function setup(extra: Record<string, unknown> = {}) {
   return { rec, config, bin, matrix };
 }
 
-const run = async (s: Awaited<ReturnType<typeof setup>>) => checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [] });
+const run = async (s: Awaited<ReturnType<typeof setup>>) => checkPolicy(s.config, manifestOf(s.rec), { cwd: ctx.home, managed: [] });
+const manifestOf = (policy?: PolicyRecord) => ({ installs: {}, policy });
 const labels = (cs: { label: string }[]) => cs.map((c) => c.label).join("\n");
 
 test("no policy: exactly one warn line with the fix command", async () => {
-  const cs = await checkPolicy(await loadConfig(), undefined, { cwd: ctx.home, managed: [] });
+  const cs = await checkPolicy(await loadConfig(), manifestOf(), { cwd: ctx.home, managed: [] });
   expect(cs).toHaveLength(1);
   expect(cs[0]!.ok).toBe("warn");
   expect(cs[0]!.label).toContain('"claude-manager policy apply balanced"');
@@ -193,13 +194,13 @@ test("bare deny on Edit conflicts with a policy edit allow; scoped deny and no d
 test("managed settings: absent is silent, present warns softly, blocking hooks fails", async () => {
   const s = await setup();
   const managed = join(ctx.home, "managed-settings.json");
-  const missing = await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed] });
+  const missing = await checkPolicy(s.config, manifestOf(s.rec), { cwd: ctx.home, managed: [managed] });
   expect(missing).toHaveLength(2);
   write(managed, { model: "x" });
-  const soft = (await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed] })).at(-1)!;
+  const soft = (await checkPolicy(s.config, manifestOf(s.rec), { cwd: ctx.home, managed: [managed] })).at(-1)!;
   expect(soft.ok).toBe("warn");
   write(managed, { allowManagedHooksOnly: true });
-  const hard = (await checkPolicy(s.config, s.rec, { cwd: ctx.home, managed: [managed] })).at(-1)!;
+  const hard = (await checkPolicy(s.config, manifestOf(s.rec), { cwd: ctx.home, managed: [managed] })).at(-1)!;
   expect(hard.ok).toBe(false);
   expect(hard.label).toContain("allowManagedHooksOnly");
 });
@@ -262,7 +263,7 @@ describe("sleep mode checks", () => {
     },
   } as Config);
   const sleepRun = (s: Awaited<ReturnType<typeof setup>>, hours: number, version: string | null) =>
-    checkPolicy(withSleep(s, hours), s.rec, { cwd: ctx.home, managed: [], now: NOW, claudeVersion: async () => version });
+    checkPolicy(withSleep(s, hours), manifestOf(s.rec), { cwd: ctx.home, managed: [], now: NOW, claudeVersion: async () => version });
 
   test("not asleep: no sleep lines at all", async () => {
     const s = await setup();

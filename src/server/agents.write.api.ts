@@ -6,14 +6,15 @@ import type { Config } from "../config/config.store.ts";
 import { agentUsage } from "../db/agents.repository.ts";
 import { assertRoleName } from "../roles/roles.registry.ts";
 import { addRole, removeRole, updateRole } from "../roles/roles.service.ts";
-import { agentUsageSince } from "./agents.api.ts";
+import { agentUsageSince, privateDetail } from "./agents.api.ts";
+import { maskPaths } from "./privacy.state.ts";
 import type { AgentInput, AgentPatch, AgentWriteResult } from "./agents.types.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const STATUS = { ok: 200, created: 201, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, internal: 500 } as const;
 const PATH = /^\/api\/agents(?:\/([^/]+))?$/;
 
-const fail = (status: number, error: string) => Response.json({ error }, { status });
+const fail = (status: number, error: string) => Response.json({ error: maskPaths(error) }, { status });
 
 /** True when method + path is an agents write route: POST /api/agents, PATCH|DELETE /api/agents/:name. */
 export function isAgentsWriteRoute(method: string, pathname: string): boolean {
@@ -74,7 +75,7 @@ export async function routeAgentsWrite(req: Request, db: Database, pathname: str
     const agentName = name ?? (body as AgentInput).name;
     const detail = await buildAgentDetail(config, agentName, usage, catalogOpts());
     if (!detail) throw new Error(`agent "${agentName}" missing after write`);
-    const result: AgentWriteResult = { agent: { ...detail, etag }, applied, etag };
+    const result: AgentWriteResult = { agent: { ...privateDetail(detail), etag }, applied, etag };
     return Response.json(result, { status: req.method === "POST" ? STATUS.created : STATUS.ok });
   } catch (err) {
     return errorResponse(err, `${req.method} agent${name ? ` "${name}"` : ""}`);

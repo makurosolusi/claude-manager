@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
+import { loadManifest, skippedPresets } from "../install/install.manifest.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
 import { coalesce, newRequest, validateRequest } from "../policy/policy.request.ts";
 import { staleChanges } from "../policy/policy.request.review.ts";
@@ -44,6 +45,8 @@ export interface PolicyDeps {
 
 type PolicyVerbs = Pick<HostHandlers, "policy.request" | "policy.requests.list" | "policy.answer">;
 
+/** Presets without a row: a request on one is refused. */
+const skippedRows = async () => skippedPresets(await loadManifest());
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const cells = (changes: PolicyChange[]) => changes.map((c) => `${c.row}.${c.capability} = ${c.decision}`).join(", ");
 const bad = (msg: string): never => {
@@ -83,7 +86,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
   async function file(args: HostArgs<"policy.request">) {
     const reason = typeof args.reason === "string" ? args.reason.trim() : "";
     if (!reason) bad("reason must be a non-empty string.");
-    const v = validateRequest(await d.loadConfig(), args.changes);
+    const v = validateRequest(await d.loadConfig(), args.changes, await skippedRows());
     if (!v.ok) return bad(v.toolError);
     if ("alreadySet" in v) return { status: "answered" as const, message: v.message };
     const managerId = typeof args.managerId === "string" && args.managerId ? args.managerId : undefined;
@@ -116,9 +119,10 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
       const at = now();
       const until = new Date(at.getTime() + TEMPORARY_MS).toISOString();
       if (decision === "temporary" && !req.changes.every((c) => c.decision === "allow")) conflict(`policy request ${id} can't be allowed for 24 h: only allow changes can be temporary`);
+      const skipped = await skippedRows();
       const check = (config: Config) => {
-        const v = validateRequest(config, req.changes.map(({ row, capability, decision: dec }) => ({ row, capability, decision: dec })));
-        const stale = staleChanges(config, req);
+        const v = validateRequest(config, req.changes.map(({ row, capability, decision: dec }) => ({ row, capability, decision: dec })), skipped);
+        const stale = staleChanges(config, req, skipped);
         if (stale.length) conflict(`${STALE_PREFIX}: ${stale.map((c) => `${c.row}.${c.capability}`).join(", ")}. Review it again.`);
         if (!v.ok) conflict(`policy request ${id} can't be applied: ${v.toolError}`);
       };
@@ -127,7 +131,7 @@ export function policyHandlers(d: PolicyDeps): PolicyVerbs {
         check(await d.loadConfig());
         await addOverlays(req.changes.map((c) => ({ id: crypto.randomUUID(), row: c.row, cap: c.capability, until, by: OWNER_BY, reason: `Request ${id}` })), at);
       }
-      if (decision === "approve") await apply((config) => (check(config), req.changes.reduce((c, ch) => setCell(c, ch.row, ch.capability, ch.decision), config)));
+      if (decision === "approve") await apply((config) => (check(config), req.changes.reduce((c, ch) => setCell(c, ch.row, ch.capability, ch.decision, skipped), config)));
       const status = decision === "deny" ? ("denied" as const) : ("approved" as const);
       const from = Object.fromEntries(req.changes.map((c) => [`${c.row}.${c.capability}`, c.before ?? "ask"]));
       const done: PolicyRequest = {

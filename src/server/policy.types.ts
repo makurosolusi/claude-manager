@@ -18,6 +18,8 @@ export interface PolicyResponse {
   /** Why status is drift or blocked (first one is the banner text); empty otherwise. */
   reasons: string[];
   config: PolicyConfigView | null;
+  /** Privacy mode: `config.extraPaths` is left out and each row's `extraPaths` carries a count only. */
+  globs_hidden?: true;
   /** Effective matrix; the Balanced preview when not set up. */
   rows: PolicyRow[];
   /** Settings file holding the applied policy; null when nothing is applied. */
@@ -79,8 +81,8 @@ export type { Conflict as PolicyConflict } from "../policy/policy.conflicts.ts";
 
 export type PolicyPutInput = PolicyInput & { confirm: true };
 
-/** PATCH /api/policy/rows/:row body: cells, and/or `extraPaths` (globs; [] = none, null = the default, also none). */
-export type PolicyRowPatch = Partial<Record<Capability, Decision>> & { extraPaths?: string[] | null };
+/** PATCH /api/policy/rows/:row body: cells, and/or `extraPaths` (globs; [] = none, null = the default, also none; "previous" = what the `extraPaths` PATCH that returned this If-Match replaced, so a privacy view can undo). */
+export type PolicyRowPatch = Partial<Record<Capability, Decision>> & { extraPaths?: string[] | null | "previous" };
 
 /** POST /api/policy/preview; writes nothing. `etag` is the If-Match for the PUT. */
 export interface PolicyPreview { changes: SettingsChange[]; settings_path: string; rows: PolicyRow[]; etag: string }

@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { Config } from "../config/config.store.ts";
-import { effectivePolicy } from "./policy.effective.ts";
+import { effectivePolicy, skippedRowError } from "./policy.effective.ts";
 import { CAPABILITIES, DECISIONS, isCapability, isDecision } from "./policy.presets.ts";
 import { cellValue, migratePolicy, setCell } from "./policy.service.ts";
 import type { Capability, PolicyChange, PolicyRequest } from "./policy.types.ts";
@@ -29,14 +29,14 @@ const fail = (toolError: string) => ({ ok: false as const, toolError });
  * still needed, each with its current cell as `before`. Any cell can be requested; the owner decides. `alreadySet` when every cell already holds the value; else a
  * tool error for the manager model naming what was refused and what to do instead. `setupPolicy` = no enabled policy.
  */
-export function validateRequest(stored: Config, changes: unknown): ValidateResult {
+export function validateRequest(stored: Config, changes: unknown, skipped: readonly string[] = []): ValidateResult {
   // A config not yet applied under v2 still holds v1 fields; validate against its migrated copy.
-  const config = migratePolicy(stored, new Date()).config;
+  const config = migratePolicy(stored, new Date(), skipped).config;
   if (!config.policy?.enabled) return { ok: false, setupPolicy: true, toolError: NO_POLICY_ERROR };
   if (!Array.isArray(changes) || changes.length < 1 || changes.length > REQUEST_CHANGES_MAX) {
     return fail(`changes must be a list of 1 to ${REQUEST_CHANGES_MAX} { row, capability, decision } items. Split bigger requests.`);
   }
-  const rows = effectivePolicy(config).map((r) => r.row);
+  const rows = effectivePolicy(config, skipped).map((r) => r.row);
   const out: PolicyChange[] = [];
   const already: string[] = [];
   const seen = new Set<string>();
@@ -44,6 +44,7 @@ export function validateRequest(stored: Config, changes: unknown): ValidateResul
   for (const c of changes) {
     if (!isRecord(c)) return fail("each change must be an object { row, capability, decision }.");
     const { row, capability: cap, decision } = c;
+    if (typeof row === "string" && skipped.includes(row) && !rows.includes(row)) return fail(`${skippedRowError(row)}.`);
     if (typeof row !== "string" || !rows.includes(row)) return fail(`unknown row "${String(row)}". Use the worker's role name: ${rows.join(", ")}.`);
     if (!isCapability(cap)) return fail(`unknown capability "${String(cap)}". Use one of: ${CAPABILITIES.join(", ")}.`);
     if (!isDecision(decision)) return fail(`unknown decision "${String(decision)}". Use one of: ${DECISIONS.join(", ")}.`);
@@ -55,7 +56,7 @@ export function validateRequest(stored: Config, changes: unknown): ValidateResul
       continue;
     }
     try {
-      next = setCell(next, row, cap, decision); // the same floors and checks as the Policy page
+      next = setCell(next, row, cap, decision, skipped); // the same floors and checks as the Policy page
     } catch (err) {
       if (!(err instanceof CliError)) throw err;
       return fail(`${row}.${cap} → ${decision} was refused: ${err.message}. Ask the owner in your report.`);

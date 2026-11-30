@@ -11,8 +11,8 @@ import { restoreByWalk, restoreFromManifest } from "./trash.restore.ts";
 // The cleanup trash (PLAN/18 §7.2): moves, restores, empties and purges. Layout and manifest live in trash.manifest.ts.
 
 export { rootDir, trashDir, TRASH_RETENTION_DAYS, type ManifestEntry, type TrashRoot } from "./trash.manifest.ts";
-/** An entry to move: `abs` must be `rootDir(root)/rel` (the caller has checked it). */
-export interface MoveEntry extends ManifestEntry { abs: string }
+/** An entry to move: `abs` must be `rootDir(root)/rel` (the caller has checked it). `recheck` runs right before its rename; a reason skips it. */
+export interface MoveEntry extends ManifestEntry { abs: string; recheck?: () => Promise<string | null> }
 export type RenameFn = (from: string, to: string) => Promise<void>;
 /** What moveToTrash did: `failed` entries did not move; `gone` is the part of them that vanished (ENOENT) first. */
 export interface MoveResult { batch: string; moved: ManifestEntry[]; failed: number; gone: number }
@@ -76,8 +76,12 @@ export async function moveToTrash(item: CleanupId, entries: MoveEntry[], now: Da
     const to = join(dir, "files", e.root, e.rel);
     try {
       await mkdir(dirname(to), { recursive: true, mode: DIR_MODE });
-      await rename(e.abs, to);
-      moved.push(e);
+      const why = await e.recheck?.();
+      if (why) fails.set(why === "gone" ? "ENOENT" : why, (fails.get(why === "gone" ? "ENOENT" : why) ?? 0) + 1);
+      else {
+        await rename(e.abs, to);
+        moved.push(e);
+      }
     } catch (err) {
       if (code(err) === "EXDEV") await rollBack(item, batch, dir, moved, rename);
       const c = code(err) ?? "error";

@@ -40,7 +40,7 @@ export const SECRET_DENY_RULES: readonly string[] = [
 
 type Cells = Partial<Record<Capability, Decision>>;
 /** Preset templates; a role row is picked by preset role name, a custom role by its tier (§2.2 table). */
-type Template = "manager" | "analyst" | "coder" | "reviewer" | "writer" | "steward";
+type Template = "manager" | "analyst" | "coder" | "reviewer" | "writer" | "steward" | "releaser";
 
 /** The manager looks itself (quick shell checks) and delegates the work: edit stays `default`, so it never edits by default. */
 const MANAGER: Cells = { read: "allow", agents: "allow", shell: "allow" };
@@ -50,6 +50,11 @@ const MANAGER: Cells = { read: "allow", agents: "allow", shell: "allow" };
  * `default` (its manager decides), push and delete keep the owner default (ask).
  */
 const STEWARD: Cells = { read: "allow", edit: "allow", shell: "ask", secrets: "deny", control: "deny" };
+/**
+ * The releaser, the same in every preset: it reads, tests, runs shell and local git, never edits, never gets secrets or
+ * host control. Push and delete keep the owner default (ask); an owner release order lifts push. Web, agents and mcp stay `default`.
+ */
+const RELEASER: Cells = { read: "allow", edit: "deny", test: "allow", shell: "allow", git: "allow", secrets: "deny", control: "deny" };
 const PRESETS: Record<PresetName, Record<Template, Cells>> = {
   strict: {
     manager: { ...MANAGER, shell: "ask" },
@@ -58,6 +63,7 @@ const PRESETS: Record<PresetName, Record<Template, Cells>> = {
     reviewer: { read: "allow", test: "ask", edit: "deny" },
     writer: { read: "allow", edit: "ask" },
     steward: STEWARD,
+    releaser: RELEASER,
   },
   balanced: {
     manager: MANAGER,
@@ -66,6 +72,7 @@ const PRESETS: Record<PresetName, Record<Template, Cells>> = {
     reviewer: { read: "allow", test: "allow", edit: "deny", shell: "ask" },
     writer: { read: "allow", edit: "allow", shell: "deny" },
     steward: STEWARD,
+    releaser: RELEASER,
   },
   autonomous: {
     manager: MANAGER,
@@ -74,10 +81,11 @@ const PRESETS: Record<PresetName, Record<Template, Cells>> = {
     reviewer: { read: "allow", test: "allow", shell: "allow", edit: "deny" },
     writer: { read: "allow", edit: "allow", web: "allow" },
     steward: STEWARD,
+    releaser: RELEASER,
   },
 };
 const ROLE_TEMPLATE: Record<string, Template> = {
-  manager: "manager", architect: "analyst", researcher: "analyst", coder: "coder", reviewer: "reviewer", writer: "writer", steward: "steward",
+  manager: "manager", architect: "analyst", researcher: "analyst", coder: "coder", reviewer: "reviewer", writer: "writer", steward: "steward", releaser: "releaser",
 };
 const TIER_TEMPLATE: Record<Tier, Template> = { think: "analyst", work: "coder", basic: "writer" };
 

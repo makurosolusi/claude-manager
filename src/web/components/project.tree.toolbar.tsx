@@ -5,7 +5,7 @@ import { fmtInt } from "@/lib/format.ts";
 import type { ProjectsMode } from "@/lib/projects.table.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
-const BTN = `inline-flex h-10 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap sm:h-8 ${FOCUS}`;
+const BTN = `inline-flex h-10 max-sm:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap sm:h-8 ${FOCUS}`;
 
 function Toggle({ on, icon: Icon, onClick, children }: { on: boolean; icon: LucideIcon; onClick: () => void; children: ReactNode }) {
   return (
@@ -40,7 +40,7 @@ export function ProjectsModeBar({ mode, onMode, tempCount, hiddenCount, onExpand
             type="button"
             aria-pressed={mode.view === v}
             onClick={() => onMode({ view: v })}
-            className={cn("inline-flex h-9 items-center gap-1.5 rounded-sm px-3 text-sm font-medium sm:h-7", FOCUS, mode.view === v ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}
+            className={cn("inline-flex h-9 max-sm:min-h-11 items-center gap-1.5 rounded-sm px-3 text-sm font-medium sm:h-7", FOCUS, mode.view === v ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground")}
           >
             <Icon aria-hidden className="size-4" />
             {label}

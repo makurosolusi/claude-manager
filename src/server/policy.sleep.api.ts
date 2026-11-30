@@ -9,6 +9,7 @@ import { listReports, readReport, REPORT_READ_MAX } from "../policy/sleep.store.
 import type { PolicyConfig, SleepScope } from "../policy/policy.types.ts";
 import { bad, HTTP, HttpError } from "./filter.params.ts";
 import type { SleepReport, SleepView } from "./policy.types.ts";
+import { maskPaths } from "./privacy.state.ts";
 
 /** PUT/DELETE target and the read-only report endpoint. */
 export const SLEEP_PATH = "/api/policy/sleep";
@@ -76,7 +77,7 @@ export function sleepReport(url: URL, policy: PolicyConfig | undefined): SleepRe
       const text = readReport(since, sessionId, room);
       // ponytail: a cut inside a UTF-8 char decodes to U+FFFD, so the total may overshoot by a few bytes.
       room = Math.max(0, room - Buffer.byteLength(text));
-      return { id: sessionId, text, bytes };
+      return { id: sessionId, text: maskPaths(text), bytes };
     }),
   };
 }

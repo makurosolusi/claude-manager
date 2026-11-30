@@ -1,6 +1,7 @@
 import { loadConfig } from "../config/config.store.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
+import { loadManifest, skippedPresets } from "../install/install.manifest.ts";
 import { previewRequest, type RequestPreview } from "../policy/policy.request.review.ts";
 import { readRequests } from "../policy/policy.requests.store.ts";
 import type { PolicyRequest } from "../policy/policy.types.ts";
@@ -8,6 +9,8 @@ import { requestInfo } from "./access.guard.ts";
 import { deviceOf } from "./devices.store.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { hostDownResponse } from "./host.down.ts";
+import { privateChanges } from "./policy.api.ts";
+import { maskPaths } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // Policy change requests (PLAN/10 §8): the list reads the file directly (works read-only, no host); answers go through the host.
@@ -38,12 +41,14 @@ async function listView(): Promise<RequestsList> {
   const all = readRequests(); // oldest first
   const requests = all.slice(-MAX_PENDING_LIST);
   const config = requests.some((r) => r.status === "pending") ? await loadConfig() : undefined;
+  const skipped = config ? skippedPresets(await loadManifest()) : [];
   const views = await Promise.all(requests.map(async (r): Promise<RequestView> => {
     if (r.status !== "pending" || !config) return r;
     try {
-      return { ...r, preview: await previewRequest(config, r) };
+      const preview = await previewRequest(config, r, skipped);
+      return { ...r, preview: { ...preview, settings: privateChanges(preview.settings) } };
     } catch (err) {
-      return { ...r, previewError: (err as Error).message };
+      return { ...r, previewError: maskPaths((err as Error).message) };
     }
   }));
   return { requests: views, total: all.length, truncated: all.length > requests.length };

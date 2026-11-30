@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
+import { skippedPresets } from "../install/install.manifest.ts";
 import { isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
 import { applyPreset, disablePolicy, enablePolicy, setCell, setExtraPaths, setHandbackGuard, setMainUsesAgentRow, setWorkersAskManager } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
@@ -72,13 +73,13 @@ export const policyCommand: Command = {
       case "set": {
         const [row, cap, decision, ...more] = opts(rest, {}).positionals;
         if (!row || !cap || !decision || more.length) throw usageError("policy set", "expected <row> <capability> <allow|ask|deny|default>", USAGE);
-        return runPolicyChange((c) => setCell(c, row, cap, decision), { dryRun: false, yes: true, confirm: false, done: `Set ${row}.${cap} = ${decision}.` });
+        return runPolicyChange((c, m) => setCell(c, row, cap, decision, skippedPresets(m)), { dryRun: false, yes: true, confirm: false, done: `Set ${row}.${cap} = ${decision}.` });
       }
       case "set-paths": {
         const [row, list, ...more] = opts(rest, {}).positionals;
         if (!row || !list || more.length) throw usageError("policy set-paths", "expected <row> <glob,...|none|default>", USAGE);
         const globs = list === "default" ? null : list === "none" ? [] : list.split(",").map((g) => g.trim()).filter(Boolean);
-        return runPolicyChange((c) => setExtraPaths(c, row, globs), { dryRun: false, yes: true, confirm: false, done: `Set ${row}.extraPaths = ${list}.` });
+        return runPolicyChange((c, m) => setExtraPaths(c, row, globs, skippedPresets(m)), { dryRun: false, yes: true, confirm: false, done: `Set ${row}.extraPaths = ${list}.` });
       }
       case "set-flag": {
         const [name, value, ...more] = opts(rest, {}).positionals;

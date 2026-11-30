@@ -7,7 +7,7 @@ import {
 import type { AgentInput, AgentPatch, ModelChoice, ResetField } from "../server/agents.types.ts";
 import { ALIAS_VALUES, MODEL_ID_MAX, MODEL_ID_RE } from "./model.ids.ts";
 import { PRESET_ROLES } from "./roles.presets.ts";
-import { assertRoleName, BUILTIN_AGENTS, defaultRole, ownValue } from "./roles.registry.ts";
+import { assertRoleName, BUILTIN_AGENTS, defaultRole, isPresetRole, ownValue } from "./roles.registry.ts";
 
 /** Pure config transforms shared by the CLI and the dashboard API: each returns the next Config or throws a CliError with a reason. */
 
@@ -27,7 +27,7 @@ const fail = (message: string, reason: ErrorReason = "invalid"): never => {
   throw new CliError(message, 1, reason);
 };
 
-const isPreset = (name: string) => PRESET_ROLES.some((r) => r.name === name);
+const isPreset = isPresetRole;
 const isCustom = (config: Config, name: string) => Object.hasOwn(config.customRoles, name);
 
 function assertKnownKeys(body: object, allowed: string[]): void {
@@ -71,14 +71,14 @@ function parseChoice(choice: unknown): ModelChoice {
 }
 
 function assertRoleExists(config: Config, name: string): void {
-  if (!isPreset(name) && !isCustom(config, name)) fail(`role "${name}" not found. Run "claude-manager roles".`, "not_found");
+  if (!isPreset(config, name) && !isCustom(config, name)) fail(`role "${name}" not found. Run "claude-manager roles".`, "not_found");
 }
 
 /** Creates a custom role; conflicts with presets, customs and Claude Code built-ins. */
 export function addRole(config: Config, input: AgentInput): Config {
   assertKnownKeys(input, INPUT_KEYS);
   assertRoleName(input.name);
-  if (isPreset(input.name) || isCustom(config, input.name)) fail(`role "${input.name}" already exists`, "conflict");
+  if (isPreset(config, input.name) || isCustom(config, input.name)) fail(`role "${input.name}" already exists`, "conflict");
   if (BUILTIN_AGENTS.some((b) => b.toLowerCase() === input.name.toLowerCase())) {
     fail(`"${input.name}" is a Claude Code built-in agent name`, "conflict");
   }
@@ -100,7 +100,7 @@ export function setRoleModel(config: Config, name: string, choice: ModelChoice):
   assertRoleExists(config, name);
   const parsed = parseChoice(choice);
   const next = structuredClone(config);
-  const presetTier = PRESET_ROLES.find((r) => r.name === name)?.tier;
+  const presetTier = isPreset(config, name) ? PRESET_ROLES.find((r) => r.name === name)?.tier : undefined;
   // A preset routed to its own default tier is no override: drop it, like any other value equal to the default.
   if ("default" in parsed || ("tier" in parsed && parsed.tier === presetTier)) delete next.roleModels[name];
   else next.roleModels[name] = "tier" in parsed ? parsed.tier : parsed.pin;
@@ -127,7 +127,7 @@ export function enableRole(config: Config, name: string): Config {
  * disallowed_tools and color are overrides.
  */
 function applyOverrides(config: Config, name: string, patch: AgentPatch): Config {
-  const custom = !isPreset(name);
+  const custom = !isPreset(config, name);
   const reset = "reset" in patch ? parseReset(patch.reset) : [];
   const explicit = patch.reset !== true;
   if (custom && explicit && reset.some((f) => f === "model" || CUSTOM_OWN.some((o) => API_FIELD[o] === f))) {
@@ -152,7 +152,7 @@ function applyOverrides(config: Config, name: string, patch: AgentPatch): Config
 export function updateRole(config: Config, name: string, patch: AgentPatch, manifest?: Manifest): Config {
   assertKnownKeys(patch, PATCH_KEYS);
   assertRoleExists(config, name);
-  if (!isPreset(name) && "enabled" in patch) fail("custom agents have no enabled state; delete it instead");
+  if (!isPreset(config, name) && "enabled" in patch) fail("custom agents have no enabled state; delete it instead");
   let next = structuredClone(config);
   if ("enabled" in patch) {
     if (typeof patch.enabled !== "boolean") fail("enabled must be true or false");
@@ -182,13 +182,18 @@ export function updateRole(config: Config, name: string, patch: AgentPatch, mani
 export function removeRole(config: Config, name: string, manifest: Manifest): Config {
   assertRoleExists(config, name);
   assertNotMain(manifest, name);
-  if (isPreset(name)) fail(`presets can't be deleted; disable it with PATCH {"enabled":false}`, "conflict");
+  if (isPreset(config, name)) fail(`presets can't be deleted; disable it with PATCH {"enabled":false}`, "conflict");
   const next = structuredClone(config);
   delete next.customRoles[name];
   delete next.roleModels[name];
   const overrides = nextOverrides(next.roleOverrides, name, defaultRole(config, name)!, {}, OVERRIDE_FIELDS);
   if (overrides) next.roleOverrides = overrides;
   else delete next.roleOverrides;
+  // The preset of that name takes the row over: it must not inherit what the owner allowed the custom role.
+  if (next.policy && PRESET_ROLES.some((r) => r.name === name)) {
+    delete next.policy.overrides?.[name];
+    delete next.policy.extraPaths?.[name];
+  }
   return next;
 }
 
@@ -196,7 +201,7 @@ export function removeRole(config: Config, name: string, manifest: Manifest): Co
 export function disableRole(config: Config, name: string, manifest: Manifest): Config {
   assertNotMain(manifest, name);
   if (isCustom(config, name)) return removeRole(config, name, manifest);
-  if (isPreset(name) && !config.disabledRoles.includes(name)) return disablePreset(config, name, manifest);
+  if (isPreset(config, name) && !config.disabledRoles.includes(name)) return disablePreset(config, name, manifest);
   return fail(`role "${name}" not found`, "not_found");
 }
 
