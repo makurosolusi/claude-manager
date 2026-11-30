@@ -3,7 +3,7 @@ import { realpath, stat } from "node:fs/promises";
 import { dirname, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { CleanupId, CleanupPreview, CleanupResult } from "../server/machine.types.ts";
-import { inspect, isCleanupId, itemRoot, listEntries, usesRetention, verdict, type Candidate, type SelectCtx } from "./cleanup.catalog.ts";
+import { inspect, isCleanupId, itemRoot, listEntries, signature, usesRetention, verdict, type Candidate, type SelectCtx } from "./cleanup.catalog.ts";
 import { protectedSessions, psClaude, retention, type ProtectDeps, type Retention } from "./cleanup.protect.ts";
 import { displayPath } from "./disk.walk.ts";
 import { moveToTrash, rootDir, trashDir, underLock, type RenameFn } from "./trash.store.ts";
@@ -22,7 +22,7 @@ export const BUDGET_MS = 60_000;
 /** Injected by tests; the server passes `projects` (its db) and leaves the rest. */
 export interface CleanupDeps extends ProtectDeps { rename?: RenameFn; budgetMs?: number }
 
-interface Plan { preview: CleanupPreview; rels: string[]; inos: Map<string, number>; expiresMs: number }
+interface Plan { preview: CleanupPreview; rels: string[]; sigs: Map<string, string>; expiresMs: number }
 const plans = new Map<string, Plan>();
 
 const clock = (deps: CleanupDeps) => (deps.now ?? Date.now)();
@@ -104,21 +104,29 @@ export async function previewCleanup(item: CleanupId, olderThanDays?: number, de
     count: picked.length, bytes: picked.reduce((s, c) => s + c.bytes, 0), protectedSkipped,
     sample: picked.slice(0, SAMPLE_MAX).map((c) => displayPath(c.abs)), blocked, expiresAt: new Date(expiresMs).toISOString(), partialReason,
   };
-  plans.set(planId, { preview, rels: picked.map((c) => c.rel), inos: new Map(picked.map((c) => [c.rel, c.ino])), expiresMs });
+  plans.set(planId, { preview, rels: picked.map((c) => c.rel), sigs: new Map(picked.map((c) => [c.rel, c.sig])), expiresMs });
   return preview;
 }
 
 /** Why one planned entry may not move now; null when it still may. */
 async function recheck(item: CleanupId, plan: Plan, rel: string, c: Candidate | null, rootReal: string, ctx: SelectCtx): Promise<string | null> {
   if (!c) return "gone";
-  if (c.ino !== plan.inos.get(rel)) return "changed";
+  if (c.sig !== plan.sigs.get(rel)) return "changed";
   if (c.partial) return "not fully readable";
+  const why = await misplaced(c, rootReal);
+  if (why) return why;
+  const v = verdict(item, c, ctx);
+  return v === "yes" ? null : v === "protected" ? "protected" : "changed";
+}
+
+/** Resolves and stats the entry now: why it is no longer the inspected one inside its folder, or null. */
+async function misplaced(c: Candidate, rootReal: string): Promise<"gone" | "outside its folder" | "changed" | null> {
   // The parent's real path must stay inside the root's; the entry itself is never resolved, so a link moves as a link.
   const parent = await realpath(dirname(c.abs)).catch((err: NodeJS.ErrnoException) => (err.code === "ENOENT" ? "gone" : null));
   if (parent === "gone") return "gone";
   if (parent === null || (parent !== rootReal && !parent.startsWith(rootReal + sep))) return "outside its folder";
-  const v = verdict(item, c, ctx);
-  return v === "yes" ? null : v === "protected" ? "protected" : "changed";
+  const sig = await signature(c.root, c.rel);
+  return sig === null ? "gone" : sig === c.sig ? null : "changed";
 }
 
 /** POST /cleanup/run: re-checks every planned entry and moves what still matches to a new trash batch. */
@@ -153,9 +161,19 @@ export async function runCleanup(planId: string, deps: CleanupDeps = {}): Promis
       else ok.push(fresh[i]!);
     }
     // Claude Code's own sweep may delete an entry between the recheck and the rename: moveToTrash counts it as gone.
-    const { batch, moved, failed, gone } = await moveToTrash(item, ok.map((c) => ({ root: c.root, rel: c.rel, bytes: c.bytes, abs: c.abs })), new Date(ctx.nowMs), deps.rename);
+    // Each entry is resolved and compared once more right before its own rename: earlier renames in the batch take time.
+    const refused = new Map<string, number>();
+    const recheckNow = async (c: Candidate) => {
+      const why = await misplaced(c, rootReal);
+      if (why && why !== "gone") refused.set(why, (refused.get(why) ?? 0) + 1);
+      return why;
+    };
+    const entries = ok.map((c) => ({ root: c.root, rel: c.rel, bytes: c.bytes, abs: c.abs, recheck: () => recheckNow(c) }));
+    const { batch, moved, failed, gone } = await moveToTrash(item, entries, new Date(ctx.nowMs), deps.rename);
     if (gone) skip("gone", gone);
-    if (failed - gone) skip("could not move", failed - gone);
+    for (const [why, n] of refused) skip(why, n);
+    const unmoved = failed - gone - [...refused.values()].reduce((a, b) => a + b, 0);
+    if (unmoved) skip("could not move", unmoved);
     const bytes = moved.reduce((s, e) => s + e.bytes, 0);
     console.info(`machine: cleanup ${item}: moved ${moved.length} (${bytes} bytes), skipped ${plan.rels.length - moved.length} (${skipped.get("gone") ?? 0} already gone)${partialReason ? `; ${partialReason}` : ""}`);
     return { batch, moved: moved.length, bytes, skipped: [...skipped].map(([reason, count]) => ({ reason, count })), partialReason };
