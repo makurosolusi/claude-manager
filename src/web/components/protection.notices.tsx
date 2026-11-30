@@ -26,16 +26,16 @@ export const NOTICE_COLUMNS: Column<AuditRow>[] = [
   { id: "time", header: "When", cell: (r) => <RelativeTime iso={r.ts} />, width: "w-28" },
 ];
 
-/** "What happened": every recorded notice and decision, newest first; looking at it reads the sidebar's count. */
-export function WhatHappened({ since, range, dataVersion, params }: PageProps) {
+/** "What happened": every recorded notice and decision, newest first. Only Activity passes `seen`: looking at it there reads the sidebar's count. */
+export function WhatHappened({ since, range, dataVersion, params, path, seen = false }: PageProps & { path?: string; seen?: boolean }) {
   const state = parseTableQuery(params, AUDIT_SPEC);
-  const go = (patch: Partial<TableState>) => (location.hash = auditHref(patchTable(state, patch), range));
+  const go = (patch: Partial<TableState>) => (location.hash = auditHref(patchTable(state, patch), range, path));
   const [retry, setRetry] = useState(0);
   const req = auditApi(since, state, range);
   const { data, loading, stale, error } = useApi<AuditResponse>(req.path, req.query, dataVersion + retry);
   const filtered = !!state.q || Object.values(state.filters).some((v) => v.length);
   const newest = state.page === 1 && !filtered && !stale ? data?.items[0]?.ts : undefined;
-  useEffect(() => { if (newest) markSeen(newest); }, [newest]);
+  useEffect(() => { if (seen && newest) markSeen(newest); }, [seen, newest]);
   const facets: FacetDef[] = AUDIT_FACET_IDS.map((id) => ({
     id, label: FACET[id][0], icon: FACET[id][1], selected: state.filters[id] ?? [],
     options: auditFacet(data, id).map((o) => ({ ...o, label: label(id, o.value) })),

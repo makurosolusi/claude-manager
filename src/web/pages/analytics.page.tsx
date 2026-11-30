@@ -63,8 +63,8 @@ export const ViewAll = ({ href }: { href: string }) => (
 );
 const Skeleton = ({ className }: { className: string }) => <div aria-hidden className={`animate-pulse rounded-sm bg-muted ${className}`} />;
 
-/** Overview dashboard: 4 KPIs with deltas, stacked daily cost by model family, top projects/sessions, cost by tier. */
-export function OverviewPage({ since, range, dataVersion, tiers }: PageProps) {
+/** `#/analytics`: 4 KPIs with deltas, stacked daily cost by model family, top projects/sessions, cost by tier. */
+export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const [retry, setRetry] = useState(0);
   const now = useNow(SECOND_TICK_MS);
   const tick = dataVersion + retry;
@@ -77,7 +77,7 @@ export function OverviewPage({ since, range, dataVersion, tiers }: PageProps) {
   const allTime = useApi<Overview>(emptyRange && range !== "all" ? "/api/overview" : null, { since: sinceFor("all"), range: "all" }, tick);
   const stale = ov.stale || projects.stale || sessions.stale;
   const rangeParam = range === DEFAULT_RANGE ? undefined : range;
-  const header = <PageHeader icon={NAV_ICON.overview} title="Overview" description={range === "all" ? PERIOD_TEXT.all : `${PERIOD_TEXT[range]} · all projects`} />;
+  const header = <PageHeader icon={NAV_ICON.overview} title="Usage" description={range === "all" ? PERIOD_TEXT.all : `${PERIOD_TEXT[range]} · all projects`} />;
 
   if (ov.error && !ov.data) return <OverviewFailed header={header} message={ov.error.message} onRetry={onRetry} />;
   const d = ov.data;
