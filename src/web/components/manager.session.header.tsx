@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { ChevronLeft, MessageSquare, Pencil, Play, Radio, Square, SquareTerminal, Star } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
@@ -47,8 +47,6 @@ interface Props {
   chat?: Pick<ChatState, "lastModels" | "rateLimit">;
   /** Model switch (v0.7.0 Smart); hidden when absent. */
   smart?: SessionSmart;
-  /** Shown in every mode, before the owner buttons (the phone Workers button). */
-  extra?: ReactNode;
 }
 
 /** The manager's process is up: Stop applies. Otherwise Resume does. */
@@ -68,7 +66,7 @@ export function ContextPct({ pct }: { pct: number }) {
 }
 
 /** Back link, name (renamable), status, mode, model, cost; Stop or Resume in view, everything else under "More actions". */
-export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, running, readOnly, busy, onInterrupt, onStop, workers, onResume, onPin, onRename, onForget, onMode, extra }: Props) {
+export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, running, readOnly, busy, onInterrupt, onStop, workers, onResume, onPin, onRename, onForget, onMode }: Props) {
   const [renaming, setRenaming] = useState(false);
   const [renamed, setRenamed] = useState<{ was: string | undefined; now: string | null } | null>(null);
   const status = managerStatus(m, useNow());
@@ -95,7 +93,6 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
           {contextPct !== null && contextPct !== undefined && <ContextPct pct={contextPct} />}
         </div>
       </div>
-      {extra}
       {!readOnly && (
         <div className="flex shrink-0 items-center gap-1">
           {running && <Button size="sm" variant="outline" disabled={busy === "interrupt"} onClick={onInterrupt} className="max-sm:min-h-11"><Square aria-hidden /> Interrupt</Button>}

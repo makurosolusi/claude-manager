@@ -42,7 +42,7 @@ export function StopAllDialog({ workers, busy, onConfirm, onCancel }: { workers:
 }
 
 /** Background workers from the parent's list (one source of truth), with per-row and stop-all controls (none when the dashboard is read-only). */
-export function LiveWorkers({ managerId, workers, readOnly, onWorkers }: { managerId: string; workers: WorkerView[]; readOnly: boolean; onWorkers?: (list: WorkerView[]) => void }) {
+export function LiveWorkers({ managerId, workers, readOnly, onWorkers, onMessage }: { managerId: string; workers: WorkerView[]; readOnly: boolean; onWorkers?: (list: WorkerView[]) => void; /** "Message via manager": prefills, never sends. */ onMessage?: (w: WorkerView) => void }) {
   const [notes, setNotes] = useState<Notes>({});
   const [busy, setBusy] = useState(false);
   const [stopAll, setStopAll] = useState(false);
@@ -90,7 +90,7 @@ export function LiveWorkers({ managerId, workers, readOnly, onWorkers }: { manag
       )}
       {head && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{head}</p>}
       <ul className="flex flex-col divide-y">
-        {list.map((w) => <WorkerRow key={w.taskId} worker={w} readOnly={readOnly} busy={busy} note={notes[w.taskId]} onAct={(verb, force) => act(w.taskId, verb, force)} />)}
+        {list.map((w) => <WorkerRow key={w.taskId} worker={w} readOnly={readOnly} busy={busy} note={notes[w.taskId]} onAct={(verb, force) => act(w.taskId, verb, force)} onMessage={onMessage && (() => onMessage(w))} />)}
       </ul>
       {stopAll && <StopAllDialog workers={list} busy={busy} onConfirm={all} onCancel={() => setStopAll(false)} />}
     </>

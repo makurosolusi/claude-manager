@@ -9,8 +9,7 @@ import type { PolicyRow } from "../src/server/policy.types.ts";
 import { Composer, TEMPLATES } from "../src/web/components/manager.chat.composer.tsx";
 import { EXAMPLE_PROMPTS } from "../src/web/components/manager.chat.empty.tsx";
 import { showLoadEarlier } from "../src/web/components/manager.chat.list.tsx";
-import { DecisionsList, managerDecisionsQuery } from "../src/web/components/manager.decisions.panel.tsx";
-import { RulesView } from "../src/web/components/manager.rules.panel.tsx";
+import { AbilitiesView } from "../src/web/components/manager.abilities.tsx";
 import { emptyView, mergeSnapshot } from "../src/web/components/manager.session.model.tsx";
 import { FORGET_BODY } from "../src/web/components/manager.session.menu.tsx";
 import { RenamedNotice } from "../src/web/components/manager.session.rename.tsx";
@@ -151,7 +150,7 @@ describe("rename undo", () => {
   });
 });
 
-describe("Rules tab", () => {
+describe("Abilities tab", () => {
   const cell = (decision: "allow" | "ask" | "deny") => ({ decision, source: "preset" as const });
   const row = (name: string): PolicyRow => ({
     row: name, kind: "preset",
@@ -161,23 +160,22 @@ describe("Rules tab", () => {
   const authority = (over: Partial<AuthorityResponse> = {}): AuthorityResponse => ({
     delegation: { caps: ["edit", "test", "git"], maxTtlMin: 90 }, policyEnabled: true, overlays: [], today: { granted: 0, used: 0 }, etag: "e", ...over,
   });
-  const view = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(RulesView, { manager: { id: ID, agent: "manager" }, ...over } as never));
+  const view = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(AbilitiesView, { manager: { id: ID }, ...over } as never));
 
   test("only the cells set by hand are listed", () => {
     const html = view({ policy: { protect: "off", rows: [{ ...row("coder"), cells: { ...row("coder").cells, web: { decision: "deny", source: "override" } } }] } });
-    expect(html).toContain("coder · Use the web: Block");
-    expect(html).not.toContain("Run shell commands");
+    expect(html).toContain("coder may not use the web.");
+    expect(html).not.toContain("run shell commands");
   });
 
-  test("it shows the role, the protection, the link and the own-work meter; grants only when the manager decides", () => {
+  test("it shows the protection, the link and the own-work meter; grants only when the manager decides", () => {
     const work = { edit: 12, shell: 3, read: 4, dispatch: 1, other: 0 };
     const html = view({ policy: { protect: "manager", rows: [] }, authority: authority(), work });
-    expect(html).toContain("manager (preset)");
     expect(html).toContain("Let the manager decide.");
-    expect(html).toContain("Edit files, Run tests, Use git (local) · up to 90 min per grant");
+    expect(html).toContain("It may grant its workers: Edit files, Run tests, Use git (local). Each grant lasts up to 90 min.");
     expect(html).toContain("Change on the Protection page");
     expect(html).toContain("Own work: 12 edits");
-    expect(view({ policy: { protect: "off", rows: [] }, authority: authority() })).not.toContain("What it may grant");
+    expect(view({ policy: { protect: "off", rows: [] }, authority: authority() })).not.toContain("It may grant");
   });
 
   test("the own-work meter is hidden when everything is zero", () => {
@@ -195,27 +193,6 @@ describe("Rules tab", () => {
     expect(html).toContain("run the build");
     expect(html).not.toContain("99999999");
     expect(view({ authority: authority() })).not.toContain("Temporary permissions");
-  });
-});
-
-describe("Decisions tab", () => {
-  const dec = (id: string) => ({ id, at: new Date().toISOString(), project: "/p", managerId: ID, worker: "coder", summary: "Allow git commit", decision: "granted" as const, reason: "Needed to finish the fix", riskCheck: { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" as const } });
-
-  test("the request is filtered to this manager and limited to 20", () => {
-    expect(managerDecisionsQuery(ID)).toEqual({ manager: ID, limit: 20 });
-  });
-
-  test("a row has the badge, the reason and the worker; a link goes to the Policy page", () => {
-    const html = renderToStaticMarkup(createElement(DecisionsList, { items: [dec("d1")] }));
-    expect(html).toContain("Granted");
-    expect(html).toContain("Needed to finish the fix");
-    expect(html).toContain("Allow git commit");
-    expect(html).toContain("See all on the Protection page");
-  });
-
-  test("with none it says so", () => {
-    const html = renderToStaticMarkup(createElement(DecisionsList, { items: [] }));
-    expect(html).toContain("No decisions by this manager yet.");
   });
 });
 

@@ -22,6 +22,12 @@ export interface WorkerView {
   transcriptPath: string | null;
   /** Set when the host put a `stopping` worker back to `running` because the stop was never confirmed. */
   lastNote?: string;
+  /** The manager's Agent call that started it; absent when the host never saw it (terminal mode). */
+  toolUseId?: string;
+  /** ISO time it stopped, completed or failed. */
+  endedAt?: string;
+  /** What it reported back: secrets masked, at most WORKER_RESULT_MAX characters. */
+  result?: string;
   /** From the worker's heartbeat: last beat (ms epoch), whole minutes idle, and stalled (silent past `STALL_AFTER_MS`). */
   lastActiveAt?: number;
   idleMin?: number;

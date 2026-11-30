@@ -1,7 +1,5 @@
 import type { ManagerRecord } from "../../host/host.types.ts";
-import type { WorkerView } from "../../host/workers.types.ts";
-import type { SessionActions } from "@/components/manager.session.actions.tsx";
-import type { ChatView } from "@/components/manager.session.model.tsx";
+import type { SessionViewProps } from "@/components/manager.session.view.tsx";
 
 /** The project brain key the status view carries (`brainKey`); undefined from a host without brains. */
 export const brainKeyOf = (m: object): string | undefined => {
@@ -9,21 +7,17 @@ export const brainKeyOf = (m: object): string | undefined => {
   return typeof v === "string" && v ? v : undefined;
 };
 
-/** Props shared by the workers rail and the mobile sheet: the worker list, its refetch hook and the brain panel's inputs. */
-export function railProps(m: ManagerRecord, view: ChatView, o: { readOnly: boolean; busy: string | null; onWorkers?: (list: WorkerView[]) => void }, a: SessionActions) {
+/** What the page's four panels take from the session: team, timeline, memory and abilities inputs. */
+export function panelProps(p: SessionViewProps, onPrefill?: (text: string) => void) {
+  const { manager: m, view } = p;
+  const brainKey = brainKeyOf(m satisfies ManagerRecord);
+  const brainUpdates = view.chat.messages.filter((x) => x.system === "brain").length;
+  // Grows with each thing the Timeline could list: a finished turn, a brain update, a worker, an answered approval.
+  const tick = view.footers.length + brainUpdates + (view.workerViews?.length ?? 0) + p.approvals.filter((a) => a.status !== "pending").length;
   return {
-    manager: { id: m.id, agent: m.agent },
-    workers: view.workers,
-    workerViews: view.workerViews,
-    onWorkers: o.onWorkers,
-    tools: view.chat.tools,
-    brain: {
-      brainKey: brainKeyOf(m),
-      managerId: m.id,
-      readOnly: o.readOnly,
-      refresh: view.chat.messages.filter((x) => x.system === "brain").length,
-      checkpointBusy: o.busy === "checkpoint",
-      onCheckpoint: a.checkpoint,
-    },
+    team: { manager: m, workers: view.workers, workerViews: view.workerViews, onWorkers: p.onWorkers, tools: view.chat.tools, readOnly: p.readOnly, onPrefill },
+    timeline: { managerId: m.id, brainKey, approvals: p.approvals, deviceNames: p.deviceNames, tick },
+    memory: { brainKey, managerId: m.id, readOnly: p.readOnly, refresh: brainUpdates, checkpointBusy: p.busy === "checkpoint", onCheckpoint: p.actions.checkpoint },
+    abilities: { manager: m, workers: view.workerViews },
   };
 }

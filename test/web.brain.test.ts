@@ -6,7 +6,6 @@ import { NeedsHistory, historyRows } from "../src/web/components/needs.history.t
 import { BrainPanel, BrainSummary } from "../src/web/components/manager.session.brain.tsx";
 import { SessionHeader } from "../src/web/components/manager.session.header.tsx";
 import { checkpointNote } from "../src/web/components/manager.session.actions.tsx";
-import { WorkersRail } from "../src/web/components/manager.session.workers.tsx";
 import { BrainBody, type BrainActions } from "../src/web/pages/brain.page.tsx";
 import type { BrainApi } from "../src/web/lib/brain.client.ts";
 import { applyEdit, brainSummary, canUndo, costLine, historyText, isEmptyBrain, saveEdit, sectionRows, STALE_TEXT } from "../src/web/lib/brain.model.ts";
@@ -143,15 +142,6 @@ describe("brain page", () => {
 
 describe("session rail and header", () => {
   const panel = { brainKey: "acme-web", managerId: "m1", readOnly: false, refresh: 0, checkpointBusy: false, onCheckpoint: noop };
-
-  test("the rail has the tabs Workers, Rules, Decisions and Brain, in that order", () => {
-    const html = renderToStaticMarkup(createElement(WorkersRail, { workers: [], tools: {}, brain: panel, manager: { id: "m1", agent: "manager" } }));
-    expect(html).toContain('role="tablist"');
-    const at = ["Workers", "Rules", "Decisions", "Brain"].map((t) => html.indexOf(`>${t}<`));
-    expect(at.every((i) => i >= 0)).toBe(true);
-    expect(at).toEqual([...at].sort((a, b) => a - b));
-    expect(html).toContain('aria-selected="true"');
-  });
 
   test("the Brain tab links to the brain page for this manager and offers Checkpoint now (owner only)", () => {
     const owner = renderToStaticMarkup(createElement(BrainPanel, panel));

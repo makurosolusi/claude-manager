@@ -132,7 +132,8 @@ describe("session view render", () => {
 
   test("strips render inside the chat column, so the workers rail never moves (backlog d)", () => {
     const html = render({ health: HEALTH, error: "boom", note: "Queued", reconnecting: true });
-    const row = html.indexOf('class="flex min-h-0 flex-1"');
+    const row = html.indexOf('class="flex min-h-0 min-w-0 flex-col max-lg:order-first');
+    expect(row).toBeGreaterThan(html.indexOf('role="tabpanel"'));
     for (const marker of ['aria-label="Health"', ">boom<", ">Queued<", "Reconnecting"]) expect(html.indexOf(marker)).toBeGreaterThan(row);
   });
 
