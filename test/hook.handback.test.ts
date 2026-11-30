@@ -1,0 +1,105 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { handbackFor } from "../src/commands/hook.handback.ts";
+import { capsIn, handbackCaps, handbackReason } from "../src/policy/policy.handback.ts";
+import type { PolicySnapshot } from "../src/policy/policy.types.ts";
+import { hookEnv, makeSnapshot } from "./hook.fixture.ts";
+
+const CLI = join(resolve(import.meta.dir, ".."), "src", "cli.ts");
+// test-only: main may push and commit; control asks; delete is blocked.
+const snap = (extra: Partial<PolicySnapshot> = {}): PolicySnapshot => {
+  const s = makeSnapshot("/tmp/cm-handback-project") as unknown as PolicySnapshot;
+  s.matrix.main = { ...s.matrix.main!, push: "allow", git: "allow", test: "allow", shell: "allow", control: "ask", delete: "deny" };
+  return { ...s, ...extra };
+};
+const stop = (msg: string, extra: Record<string, unknown> = {}) => ({ hook_event_name: "Stop", session_id: "s1", last_assistant_message: msg, ...extra });
+
+describe("handbackCaps: trigger + action table", () => {
+  test.each([
+    ["All tests pass. Should I push to origin?", ["push"]],
+    ["Done. Shall I commit and push?", ["push", "git"]],
+    ["Do you want me to merge it into main?", ["git"]],
+    ["Ready. Want me to tag a release?", ["push"]],
+    ["May I run the tests again?", ["test"]],
+    ["Please run `bun install` yourself.", ["control", "shell"]],
+    ["You can run the script now.", ["shell"]],
+    ["Selesai. Boleh saya push ke origin?", ["push"]],
+    ["Mau saya merge ke main?", ["git"]],
+    ["Apakah saya perlu hapus file lama?", ["delete"]],
+    ["Silakan jalankan test-nya.", ["test"]],
+    ["Perlu izin untuk commit.", ["git"]],
+  ])("%s -> %j", (msg, caps) => {
+    expect(handbackCaps(msg)).toEqual(caps as never);
+  });
+
+  test("a design question names no action: nothing", () => {
+    expect(handbackCaps("Should I use Postgres or SQLite for this?")).toEqual([]);
+    expect(handbackCaps("Pushed to origin. Tests are green.")).toEqual([]); // no hand-back phrase
+  });
+
+  test("only the end of a long message is read", () => {
+    expect(handbackCaps(`Should I push? ${"Lorem ipsum dolor. ".repeat(500)}Done.`)).toEqual([]);
+    expect(handbackCaps(`${"Lorem ipsum dolor. ".repeat(5000)}Should I push?`)).toEqual(["push"]);
+  });
+
+  test("capsIn: run maps to shell unless a test word is there", () => {
+    expect(capsIn("run the build")).toEqual(["shell"]);
+    expect(capsIn("run the tests")).toEqual(["test"]);
+  });
+});
+
+describe("handbackFor: when it blocks", () => {
+  const env = { HOME: "/tmp/cm-handback-home" };
+  test("every mapped cap Allow -> block naming the caps", () => {
+    expect(handbackFor(stop("Shall I commit and push?"), snap(), env)).toEqual({ caps: ["push", "git"], row: "main" });
+    expect(handbackReason(["git", "push"])).toBe("claude-manager: git, push are Allow for you in the matrix. Do it now and report the result; don't ask the owner.");
+  });
+  test("an Ask or Block cap -> no block", () => {
+    expect(handbackFor(stop("Should I restart the host?"), snap(), env)).toBeNull();
+    expect(handbackFor(stop("Should I push and delete the branch?"), snap(), env)).toBeNull();
+  });
+  test("a design question -> no block", () => {
+    expect(handbackFor(stop("Do you want me to use tabs or spaces?"), snap(), env)).toBeNull();
+  });
+  test("once per turn: stop_hook_active -> no block", () => {
+    expect(handbackFor(stop("Should I push?", { stop_hook_active: true }), snap(), env)).toBeNull();
+  });
+  test("flag off -> no block", () => {
+    expect(handbackFor(stop("Should I push?"), snap({ handbackGuard: false }), env)).toBeNull();
+  });
+  test("a worker never", () => {
+    expect(handbackFor(stop("Should I push?", { agent_id: "a1", agent_type: "coder" }), snap(), env)).toBeNull();
+  });
+  test("the manager row is read like decide does (mainUsesAgentRow)", () => {
+    const s = snap();
+    s.matrix.manager = { ...s.matrix.main!, push: "ask" };
+    expect(handbackFor(stop("Should I push?", { agent_type: "manager" }), s, env)).toBeNull();
+    expect(handbackFor(stop("Should I push?", { agent_type: "manager" }), { ...s, mainUsesAgentRow: false }, env)?.caps).toEqual(["push"]);
+  });
+});
+
+describe("hook handback (subprocess)", () => {
+  test("prints the Stop block JSON once and audits handback:<caps>", async () => {
+    const e = hookEnv(false);
+    try {
+      mkdirSync(e.app, { recursive: true });
+      writeFileSync(join(e.app, "policy.compiled.json"), JSON.stringify(snap({ projectDir: e.project })));
+      const run = async (stdin: unknown) => {
+        const proc = Bun.spawn([process.execPath, CLI, "hook", "handback"], { env: e.env, stdin: new Blob([JSON.stringify(stdin)]), stdout: "pipe", stderr: "pipe" });
+        const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+        return { stdout, code };
+      };
+      const first = await run(stop("Tests green. Should I push?", { cwd: e.project }));
+      expect(first.code).toBe(0);
+      expect(JSON.parse(first.stdout)).toEqual({ decision: "block", reason: handbackReason(["push"]) });
+      const again = await run(stop("Tests green. Should I push?", { cwd: e.project, stop_hook_active: true }));
+      expect(again.stdout).toBe("");
+      const lines = e.auditLines().map((l) => JSON.parse(l));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({ role: "main", tool: "Stop", cap: "push", decision: "block", rule: "handback:push" });
+    } finally {
+      e.cleanup();
+    }
+  });
+});

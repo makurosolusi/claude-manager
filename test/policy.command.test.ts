@@ -96,6 +96,19 @@ describe("policy command", () => {
     expect(await fail("set-flag", "protect-recursive-delete", "on")).toContain("policy set-flag");
   });
 
+  test("set-flag handback-guard: on by default, off lands in config and snapshot and survives a preset change", async () => {
+    await installUser();
+    await run("apply", "balanced", "--yes");
+    expect(snapshot().handbackGuard).toBe(true);
+    expect((await run("set-flag", "handback-guard", "off")).code).toBe(0);
+    expect((await loadConfig()).policy!.handbackGuard).toBe(false);
+    expect(snapshot().handbackGuard).toBe(false);
+    await run("apply", "strict", "--yes");
+    expect(snapshot().handbackGuard).toBe(false);
+    await run("set-flag", "handback-guard", "on");
+    expect(snapshot().handbackGuard).toBe(true);
+  });
+
   test("set-flag main-uses-agent-row off makes a --agent manager session read the main row; on brings it back", async () => {
     await installUser();
     await run("apply", "balanced", "--yes");

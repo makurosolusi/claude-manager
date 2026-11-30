@@ -12,6 +12,8 @@ const LIFECYCLE: { event: HookEvent; name: string; async?: boolean; main?: false
   { event: "SessionStart", name: "session-start" },
   { event: "PreCompact", name: "pre-compact" },
   { event: "Stop", name: "stop", async: true },
+  // Hand-back guard (v2.2.0, hook.handback.ts): synchronous, since only a blocking Stop hook can return `decision: "block"`.
+  { event: "Stop", name: "handback", main: false },
   { event: "SessionEnd", name: "session-end" },
   { event: "UserPromptSubmit", name: "user-prompt-submit", async: true, main: false },
   // Workers never prompt the owner: their permission prompts are denied back to the manager (hook.permission.ts).
@@ -23,7 +25,7 @@ const LIFECYCLE: { event: HookEvent; name: string; async?: boolean; main?: false
 ];
 
 /**
- * Nine groups (no matcher: every source/trigger), each `hook <name> [--main <agent>]` through `hookCommand`, so they use
+ * Ten groups (no matcher: every source/trigger), each `hook <name> [--main <agent>]` through `hookCommand`, so they use
  * the live binary or the dev opt-in. Distinct from the sleep groups (different args), so both can sit under one event.
  */
 export function lifecycleHooks(execPath?: string, mainAgent?: string, devHook?: boolean): ExtraHook[] {

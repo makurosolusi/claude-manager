@@ -25,6 +25,7 @@ export function parseSnapshot(text: string): PolicySnapshot {
   if (s.projectDir !== undefined && typeof s.projectDir !== "string") throw new Error("policy snapshot: bad projectDir");
   if (s.mainUsesAgentRow !== undefined && typeof s.mainUsesAgentRow !== "boolean") throw new Error("policy snapshot: bad mainUsesAgentRow");
   if (s.workersAskManager !== undefined && typeof s.workersAskManager !== "boolean") throw new Error("policy snapshot: bad workersAskManager");
+  if (s.handbackGuard !== undefined && typeof s.handbackGuard !== "boolean") throw new Error("policy snapshot: bad handbackGuard");
   assertExtraPaths(s.extraPaths);
   const d = s.delegate;
   if (!isRecord(d) || !Array.isArray(d.caps) || !d.caps.every(isCapability) || typeof d.maxTtlMin !== "number") {

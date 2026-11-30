@@ -70,6 +70,8 @@ export interface PolicyInput {
   workersAskManager?: boolean;
   /** Main session started as a role reads that role's row; left out keeps the stored value (on by default). */
   mainUsesAgentRow?: boolean;
+  /** The Stop hook pushes back once when a manager asks for a cap it is allowed; left out keeps the stored value (on by default). */
+  handbackGuard?: boolean;
 }
 
 export type PolicyPutInput = PolicyInput & { confirm: true };

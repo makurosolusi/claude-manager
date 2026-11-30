@@ -21,6 +21,8 @@ export interface PolicyConfig {
   workersAskManager?: boolean;
   /** A main session started as a known role (`claude --agent manager`) reads that role's row (v2.0.0 owner switch); absent = true. */
   mainUsesAgentRow?: boolean;
+  /** The Stop hook pushes back once when a manager asks the owner for a cap the matrix allows (v2.2.0 owner switch); absent = true. */
+  handbackGuard?: boolean;
   /** Worker `ask` outcomes become `deny` with "report to the manager" (v0.4.1); absent = false. */
   escalate?: boolean;
   /** Owner sleep mode (v0.5.0); absent = awake. */
@@ -154,6 +156,8 @@ export interface PolicySnapshot {
   mainUsesAgentRow?: boolean;
   /** `policy.workersAskManager`; missing = true. */
   workersAskManager?: boolean;
+  /** `policy.handbackGuard`; missing = true. */
+  handbackGuard?: boolean;
   /** Row → precompiled `extraPaths`; missing = none. */
   extraPaths?: Record<string, ExtraPath[]>;
   /** Active owner sleep window; missing = awake. A missing `scope` reads as "all". */

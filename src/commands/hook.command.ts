@@ -134,6 +134,7 @@ const LIFECYCLE_EVENTS = ["session-start", "subagent-start", "pre-compact", "sto
  */
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
+  if (args[0] === "handback") return (await import("./hook.handback.ts")).runHandbackHook();
   if (args[0] === "user-prompt-submit") return (await import("./hook.prompt.ts")).runPromptHook();
   if (args[0] === "subagent-beat") return (await import("./hook.subagent.ts")).runSubagentBeatHook();
   if (args[0] === "subagent-stop") return (await import("./hook.subagent.ts")).runSubagentStopHook();
@@ -142,7 +143,7 @@ export async function runHook(args: string[]): Promise<number> {
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (args[0] !== "pre-tool-use") {
-    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, subagent-beat, subagent-stop, permission-request, user-prompt-submit, ${LIFECYCLE_EVENTS.join(", ")}.`);
+    throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, handback, term, subagent-beat, subagent-stop, permission-request, user-prompt-submit, ${LIFECYCLE_EVENTS.join(", ")}.`);
   }
   return runPreToolUse();
 }

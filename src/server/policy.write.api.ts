@@ -7,14 +7,14 @@ import { loadManifest } from "../install/install.manifest.ts";
 import { applyPolicy, previewPolicy } from "../policy/policy.apply.ts";
 import { assertCells, isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
 import { assertExtraPaths } from "../policy/policy.extrapaths.ts";
-import { applyPreset, disablePolicy, setCell, setExtraPaths, setMainUsesAgentRow, setOverrides, setWorkersAskManager } from "../policy/policy.service.ts";
+import { applyPreset, disablePolicy, setCell, setExtraPaths, setHandbackGuard, setMainUsesAgentRow, setOverrides, setWorkersAskManager } from "../policy/policy.service.ts";
 import { errorResponse, fail, managedBlocks, policyResponse, STATUS, trim } from "./policy.api.ts";
 import { SLEEP_PATH, sleepWrite } from "./policy.sleep.api.ts";
 import type { PolicyInput, PolicyPreview, PolicyWriteResult } from "./policy.types.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ROW_PATH = /^\/api\/policy\/rows\/([^/]+)$/;
-const INPUT_KEYS = new Set(["preset", "scope", "overrides", "defaultMode", "testCommands", "workersAskManager", "mainUsesAgentRow"]);
+const INPUT_KEYS = new Set(["preset", "scope", "overrides", "defaultMode", "testCommands", "workersAskManager", "mainUsesAgentRow", "handbackGuard"]);
 
 /** True for POST /api/policy/preview, PUT|DELETE /api/policy, PUT|DELETE /api/policy/sleep, PATCH /api/policy/rows/:row (§4.2 `isPolicyWriteRoute`). */
 export function isPolicyWriteRoute(method: string, pathname: string): boolean {
@@ -39,11 +39,14 @@ function inputBuild(body: unknown, extra: string[] = []): ConfigBuild {
   if (workers !== undefined && typeof workers !== "boolean") throw new CliError("workersAskManager: expected true or false");
   const mainRow = input.mainUsesAgentRow;
   if (mainRow !== undefined && typeof mainRow !== "boolean") throw new CliError("mainUsesAgentRow: expected true or false");
+  const handback = input.handbackGuard;
+  if (handback !== undefined && typeof handback !== "boolean") throw new CliError("handbackGuard: expected true or false");
   const projectDir = input.scope === "project" ? gitRoot() : undefined;
   return (config: Config) => {
     const next = applyPreset(config, input.preset, input.scope, { projectDir, defaultMode: input.defaultMode, testCommands: input.testCommands });
     const withWorkers = workers === undefined ? next : setWorkersAskManager(next, workers);
-    const withFlags = mainRow === undefined ? withWorkers : setMainUsesAgentRow(withWorkers, mainRow);
+    const withMain = mainRow === undefined ? withWorkers : setMainUsesAgentRow(withWorkers, mainRow);
+    const withFlags = handback === undefined ? withMain : setHandbackGuard(withMain, handback);
     return input.overrides === undefined ? withFlags : setOverrides(withFlags, input.overrides);
   };
 }
