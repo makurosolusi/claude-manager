@@ -5,7 +5,6 @@ import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { OutsideSession } from "../src/managers/outside.sessions.ts";
 import type { Overlay } from "../src/policy/policy.overlays.ts";
-import { OWNER_ONLY } from "../src/policy/policy.owner.ts";
 import type { PolicyRow } from "../src/server/policy.types.ts";
 import { Composer, TEMPLATES } from "../src/web/components/manager.chat.composer.tsx";
 import { EXAMPLE_PROMPTS } from "../src/web/components/manager.chat.empty.tsx";
@@ -180,10 +179,21 @@ describe("Rules tab", () => {
     expect(html).toContain("manager (preset)");
     expect(html).toContain("Edit files, Run tests, Use git (local)");
     expect(html).toContain("up to 90 min per grant");
-    expect(html).toContain(`Only you can: ${OWNER_ONLY}`);
+    expect(html).toContain("Reports to you. Only you can: push, recursive delete. Publish, deploy and release need your decision on timing.");
     expect(html).toContain("Change on the Policy page");
     expect(html).toContain("Change what managers may grant");
     expect(html).toContain("Own work: 12 edits");
+  });
+
+  test("the owner-only list follows the manager's own row", () => {
+    const withCells = (name: string, push: "allow" | "ask", del: "allow" | "ask"): PolicyRow => ({ ...row(name), cells: { ...row(name).cells, push: cell(push), delete: cell(del) } });
+    const rows = [withCells("main", "ask", "ask"), withCells("manager", "allow", "ask"), withCells("architect", "allow", "allow"), withCells("unknown", "allow", "allow")];
+    const shown = (agent: string, config: unknown = null) => view({ manager: { id: ID, agent }, policy: { rows, config } });
+    expect(shown("manager")).toContain("Only you can: recursive delete. Publish");
+    expect(shown("architect")).toContain("Reports to you. Publish, deploy and release need your decision on timing.");
+    // No row of its own, a reserved name, or mainUsesAgentRow off: the main row.
+    for (const html of [shown("other"), shown("unknown"), shown("manager", { mainUsesAgentRow: false })]) expect(html).toContain("Only you can: push, recursive delete.");
+    expect(view()).toContain("Only you can: push, recursive delete."); // policy not loaded: nothing is allowed
   });
 
   test("the own-work meter is hidden when everything is zero", () => {

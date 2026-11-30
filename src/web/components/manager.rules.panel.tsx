@@ -1,14 +1,13 @@
 import type { LucideIcon } from "lucide-react";
 import { Check, Hand, Info, X } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
-import { OWNER_ONLY } from "../../policy/policy.owner.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { SelfWorkMeter } from "@/components/selfwork.meter.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { AUTHORITY_PATH, byLabel, timeLeft, type AuthorityResponse } from "@/lib/authority.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { grantScope, overlaysOf, VERDICT_LABEL, workerRules, type Verdict } from "@/lib/manager.rules.ts";
+import { grantScope, overlaysOf, ownerText, VERDICT_LABEL, workerRules, type Verdict } from "@/lib/manager.rules.ts";
 import { CAP_PLAIN } from "@/lib/policy.matrix.ts";
 import { useSelfWork, type SelfWork } from "@/lib/selfwork.ts";
 
@@ -55,7 +54,7 @@ export function RulesView({ manager: m, policy, authority, work }: Props) {
           </ul>
         )}
       </Section>
-      <p className="text-sm">Reports to you. Only you can: {OWNER_ONLY}.</p>
+      <p className="text-sm">Reports to you. {ownerText(policy, m.agent)}</p>
       <div className="flex flex-col">
         <a className={LINK} href={hashHref("/policy")}>Change on the Policy page</a>
         <a className={LINK} href={hashHref("/policy")}>Change what managers may grant</a>
