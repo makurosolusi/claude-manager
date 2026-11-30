@@ -1,0 +1,25 @@
+# Fake secrets in test/ masking fixtures (commit:file:rule:line). Fingerprints only; no path or rule allowlist.
+89d0b8cd0fe4ee39566135c36b0d76b2d9f5b9f2:test/brain.render.test.ts:aws-access-token:53
+89d0b8cd0fe4ee39566135c36b0d76b2d9f5b9f2:test/brain.render.test.ts:generic-api-key:63
+ab940ab512acd3262c5da14cdf7b051cc8133a5e:test/claude.mask.test.ts:aws-access-token:41
+ab940ab512acd3262c5da14cdf7b051cc8133a5e:test/claude.mask.test.ts:aws-access-token:94
+ab940ab512acd3262c5da14cdf7b051cc8133a5e:test/claude.mask.test.ts:generic-api-key:38
+b93c519f30c932ccaf7a9f0b2280eaa222b776d5:test/managers.ws.test.ts:generic-api-key:168
+bbdd29976f45ef822c4216b7c40ef5fefb2de996:test/brain.global.test.ts:generic-api-key:41
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:curl-auth-user:104
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:curl-auth-user:105
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:curl-auth-user:106
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:curl-auth-user:107
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:generic-api-key:24
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:generic-api-key:25
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:generic-api-key:26
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:generic-api-key:28
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:generic-api-key:29
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:generic-api-key:31
+e2b66078b55356310515050379507d63b47999e8:test/claude.mask.kv.test.ts:generic-api-key:37
+ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:gitlab-pat:179
+ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:gitlab-pat:75
+ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:private-key:103
+ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:private-key:107
+ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:private-key:99
+ece2f91d6854e5f310c93d44ab645d5eb5ecb908:test/claude.mask.shapes.test.ts:stripe-access-token:77

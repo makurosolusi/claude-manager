@@ -17,6 +17,17 @@ In development, `bunfig.toml` runs Tailwind for the dashboard's HTML import. Com
 
 QA scenarios (scratch scripts in the gitignored `dist/qa/`) that need headless Chrome must start it with `launchQaChrome` from `scripts/qa.chrome.ts`, never a bare `chrome --headless`. It records each instance in `dist/qa/chrome.pids.json` and reaps instances older than an hour on every launch. Stop one with `stopQaChrome(pid)`, or sweep with `reapQaChrome()`. Set `CHROME_BIN` to use a non-default Chrome.
 
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`, with read-only permissions. It runs the tests, the typecheck, a gitleaks secret scan of the pushed commit range, and a `bun-linux-x64` build. It never publishes. The `release` workflow also scans the full history before it builds.
+
+gitleaks is the pinned release binary (v8.30.1), downloaded by URL and checked against a sha256 written in the workflow. To upgrade, take the new version's `gitleaks_<version>_checksums.txt` from the official release page and change the version and sha in both workflows.
+
+If the scan reports a finding:
+
+- A real secret: revoke it first, then remove it. Rewriting history is not enough.
+- A fake value in a test fixture: add its fingerprint (`commit:file:rule:line`, printed with each finding) as one line to `.gitleaksignore`. Never allowlist a path or a rule. Run `gitleaks git --redact` locally to reproduce; `--redact` keeps the secret out of logs.
+
 ## Releasing
 
 1. Bump `version` in `package.json`.
