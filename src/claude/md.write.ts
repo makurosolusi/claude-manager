@@ -8,7 +8,7 @@ import { HttpError } from "../server/filter.params.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { fileView, MD_EDIT_KINDS, mdEditable, resolveFile } from "./file.resolve.ts";
 import { SECRET_REASON, writeMemoryFile } from "./memory.write.ts";
-import { LINK_OUTSIDE_MESSAGE, writeTextAtomic } from "./text.file.ts";
+import { isUserSkillLink, LINK_OUTSIDE_MESSAGE, writeTextAtomic } from "./text.file.ts";
 
 // Edits of user and project skills, commands and rules (PUT /file) and new skills and commands from a fixed template
 // (POST /skills/new), PLAN/18 §9. Paths come from the catalogs and the project, never from the browser.
@@ -17,6 +17,8 @@ import { LINK_OUTSIDE_MESSAGE, writeTextAtomic } from "./text.file.ts";
 export const MD_NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export type NewKind = "skill" | "command";
 const HTTP_NOT_FOUND = 404;
+/** PUT on a skill linked in from outside ~/.claude (e.g. ~/.agents). */
+export const LINKED_VIEW_ONLY_MESSAGE = "Linked from outside ~/.claude; view only";
 const ID_CHARS = 16;
 const conflict = (message: string) => new CliError(message, 1, "conflict");
 
@@ -39,9 +41,11 @@ export async function editMdFile(project: ClaudeProject | null, id: string, text
     throw conflict(`${scope} ${kind} files can't be edited here; edit it in your editor`);
   }
   if (!file.servable) throw conflict(LINK_OUTSIDE_MESSAGE);
+  if (isUserSkillLink(file.path)) throw conflict(LINKED_VIEW_ONLY_MESSAGE);
   if (!mdEditable(file)) throw conflict(SECRET_REASON);
   await writeMemoryFile(file.path, ifMatch, text, scope, [scopeRoot(scope, project)]);
-  return fileView(file);
+  // The atomic write replaced the inode, so the pinned identity from before it is stale: resolve again.
+  return fileView((await resolveFile(project, id)) ?? file);
 }
 
 /** The fixed template: `name` and `description` frontmatter and a placeholder body. */

@@ -47,7 +47,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
       <h2 id={`${id}-t`} className="text-base font-semibold">{title}</h2>
       <div id={`${id}-b`} className="mt-2 text-sm text-muted-foreground">{body}</div>
       <div className="mt-5 flex justify-end gap-2">
-        <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className={FOCUS}>
+        <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className={`${FOCUS} max-sm:min-h-11`}>
           {cancelLabel}
         </Button>
         <Button
@@ -55,7 +55,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
           variant={destructive ? "outline" : "default"}
           disabled={busy}
           onClick={onConfirm}
-          className={`${destructive ? DANGER : ""} ${FOCUS}`}
+          className={`${destructive ? DANGER : ""} ${FOCUS} max-sm:min-h-11`}
         >
           {busy ? "Working…" : confirmLabel}
         </Button>

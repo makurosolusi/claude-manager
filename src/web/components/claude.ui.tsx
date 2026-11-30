@@ -17,11 +17,14 @@ export const Scroll = ({ children }: { children: ReactNode }) => <div className=
 /** Native-style switch (same look as the Policy page ones); callers only render it when the viewer may write. */
 export function Switch({ on, label, busy, onToggle }: { on: boolean; label: string; busy?: boolean; onToggle: () => void }) {
   return (
+    // The button is the 44px hit area on phones; the visible track sits centred inside it.
     <button
       type="button" role="switch" aria-checked={on} aria-label={label} disabled={busy} onClick={onToggle}
-      className={cn("relative h-5 w-9 shrink-0 rounded-full border outline-hidden transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-50 max-sm:my-3 max-sm:before:absolute max-sm:before:-inset-x-2 max-sm:before:-inset-y-3", on ? "bg-tone-success border-tone-success" : "bg-muted")}
+      className="group flex shrink-0 items-center justify-center outline-hidden disabled:opacity-50 max-sm:size-11"
     >
-      <span aria-hidden className={cn("absolute top-0.5 left-0.5 size-3.5 rounded-full bg-background shadow-xs transition-transform", on && "translate-x-4")} />
+      <span className={cn("relative block h-5 w-9 rounded-full border transition-colors group-focus-visible:outline-2 group-focus-visible:outline-solid group-focus-visible:outline-ring", on ? "bg-tone-success border-tone-success" : "bg-muted")}>
+        <span aria-hidden className={cn("absolute top-0.5 left-0.5 size-3.5 rounded-full bg-background shadow-xs transition-transform", on && "translate-x-4")} />
+      </span>
     </button>
   );
 }

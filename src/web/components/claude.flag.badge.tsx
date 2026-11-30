@@ -14,7 +14,7 @@ export function FlagBadge({ flag }: { flag: string }) {
 /** Every flag of a row as badges; nothing for none. */
 export const FlagBadges = ({ flags }: { flags: string[] }) => <>{flags.map((f) => <FlagBadge key={f} flag={f} />)}</>;
 
-/** A hash or version cut to 7 chars, the full value in a tooltip; "unknown" shows "—". */
+/** A hex hash cut to 7 chars (a version stays whole), the full value in a tooltip; "unknown" shows "—". */
 export function ShortHash({ value }: { value: string | null | undefined }) {
   const s = shortHash(value);
   if (s === "—" || s === value) return <span className="font-mono text-xs">{s}</span>;

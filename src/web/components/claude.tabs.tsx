@@ -5,13 +5,13 @@ import { CLAUDE_TABS, claudeHref, type ClaudeTab } from "@/lib/claude.params.ts"
 /** Visible text of the no-project scope option. */
 export const USER_SCOPE = "User (all projects)";
 
-/** Tab links for the Claude page; the project stays in the URL while the tab changes (the search does not). */
-export function ClaudeTabs({ tab, project }: { tab: ClaudeTab; project: string | undefined }) {
+/** Tab links for the Claude page; the project stays in the URL while the tab changes and the search with it. */
+export function ClaudeTabs({ tab, project, q }: { tab: ClaudeTab; project: string | undefined; q?: string }) {
   return (
     <nav aria-label="Claude sections" className="-mx-4 flex overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
       {CLAUDE_TABS.map((t) => (
         <a
-          key={t.id} href={claudeHref(t.id, project)} aria-current={t.id === tab ? "page" : undefined}
+          key={t.id} href={claudeHref(t.id, project, q)} aria-current={t.id === tab ? "page" : undefined}
           className={cn(
             "flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9",
             t.id === tab ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
@@ -23,14 +23,14 @@ export function ClaudeTabs({ tab, project }: { tab: ClaudeTab; project: string |
 }
 
 /** "User (all projects)" first, then manager projects (labelled), then recent ones. A saved project no longer known stays an option so the select never lies. */
-export function ProjectPicker({ projects, value, tab }: { projects: ClaudeProject[]; value: string | undefined; tab: ClaudeTab }) {
+export function ProjectPicker({ projects, value, tab, q }: { projects: ClaudeProject[]; value: string | undefined; tab: ClaudeTab; q?: string }) {
   const ordered = [...projects.filter((p) => p.manager), ...projects.filter((p) => !p.manager)];
   return (
     <label className="flex w-full min-w-0 items-center gap-2 text-sm sm:w-auto">
       <span className="shrink-0 text-muted-foreground">Scope</span>
       <select
         value={value ?? ""} aria-label="Scope"
-        onChange={(e) => { location.hash = claudeHref(tab, e.target.value || undefined); }}
+        onChange={(e) => { location.hash = claudeHref(tab, e.target.value || undefined, q); }}
         className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-9 sm:w-64 sm:flex-none"
       >
         <option value="">{USER_SCOPE}</option>

@@ -7,7 +7,7 @@ import { enabledPluginRoots } from "./md.plugins.ts";
 import { canonicalMemoryPaths, listMemoryFiles, MAX_MD_VIEW_BYTES, OUTSIDE_FLAG, readableFile } from "./memory.read.ts";
 import { SECRET_REASON } from "./memory.write.ts";
 import { maskDeep, maskText } from "./secret.mask.ts";
-import { etagOf, readTextCapped } from "./text.file.ts";
+import { etagOf, identityOf, readPinned, readTextCapped, type FileIdentity } from "./text.file.ts";
 
 // Opaque id -> file. The browser never sends a path: every request re-lists the memory, skill and command catalogs for the
 // project and matches the id (PLAN/17 §7.3).
@@ -16,7 +16,7 @@ import { etagOf, readTextCapped } from "./text.file.ts";
  * A listed file; `canonical` is true for the four files PUT /memory may write. `servable` is false when its real path is
  * outside the project, claudeDir() and enabled plugin roots (or it looks like a secret): GET /file answers 404 for it.
  */
-export interface ResolvedFile { path: string; entry: MdEntry; canonical: boolean; servable: boolean }
+export interface ResolvedFile { path: string; entry: MdEntry; canonical: boolean; servable: boolean; id?: FileIdentity }
 
 const home = () => process.env.HOME || homedir();
 const VIEW_ONLY_REASON = "view only here; edit it in your editor";
@@ -40,7 +40,8 @@ export async function resolveFile(project: ClaudeProject | null, id: string): Pr
     if (!entry) continue;
     const path = entry.path_display.startsWith("~/") ? join(home(), entry.path_display.slice(2)) : entry.path_display;
     const roots = [claudeDir(), ...(project ? [project.root, project.cwd] : []), ...(await enabledPluginRoots(project)).map((p) => p.installPath)];
-    return { path, entry, canonical: false, servable: readableFile(path, roots) };
+    const servable = readableFile(path, roots);
+    return { path, entry, canonical: false, servable, id: servable ? identityOf(path) : undefined };
   }
   return undefined;
 }
@@ -60,8 +61,9 @@ function jsonOf(raw: string | undefined): object | undefined {
  * (an `@package.json` import) goes through maskDeep, which catches the short key-named secrets prose masking lets by, and
  * is always shown masked and read-only.
  */
-export async function fileView(file: ResolvedFile): Promise<FileView> {
-  const raw = await readTextCapped(file.path, MAX_MD_VIEW_BYTES);
+export async function fileView(file: ResolvedFile, beforeOpen?: () => void): Promise<FileView> {
+  // A skill link is read through the realpath that was checked, pinned by ino/dev (no second walk through the link).
+  const raw = file.id ? await readPinned(file.id, MAX_MD_VIEW_BYTES, beforeOpen) : await readTextCapped(file.path, MAX_MD_VIEW_BYTES);
   const json = jsonOf(raw);
   const { text, masked } = json ? { text: `${JSON.stringify(maskDeep(json), null, 2)}\n`, masked: true } : maskText(raw ?? "", { prose: true });
   const editable = (file.canonical || mdEditable(file)) && !masked;

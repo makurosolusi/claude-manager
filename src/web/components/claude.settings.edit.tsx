@@ -43,10 +43,12 @@ export function SettingEdit({ k, kind, hasProject, busy, onSave }: { k: Effectiv
   const env = kind.type === "env";
   const [draft, setDraft] = useState<unknown>(env ? "" : draftOf(kind, k.value));
   const [scope, setScope] = useState<WritableScope>(defaultScope(hasProject));
-  const close = () => { setOpen(false); setDraft(env ? "" : draftOf(kind, k.value)); };
+  const close = () => setOpen(false);
+  // The draft restarts from the current row value on every open, so a saved value never reopens stale.
+  const show = () => { setDraft(env ? "" : draftOf(kind, k.value)); setScope(defaultScope(hasProject)); setOpen(true); };
   return (
     <>
-      <Button size="xs" variant="outline" disabled={busy} aria-label={`Edit ${k.key}`} onClick={() => setOpen(true)} className={TAP}><UI_ICON.edit aria-hidden />Edit</Button>
+      <Button size="xs" variant="outline" disabled={busy} aria-label={`Edit ${k.key}`} onClick={show} className={TAP}><UI_ICON.edit aria-hidden />Edit</Button>
       <ConfirmDialog
         open={open} title={`Edit ${k.key}`} busy={busy} onCancel={close}
         confirmLabel={env && needsConfirm(k.key.slice(ENV_PREFIX.length)) ? "Save anyway" : SAVE_SETTING}

@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Redesigned the Claude page: a Scope switcher, search that follows you across tabs, grouped Settings with an Edit dialog (Preview, Diff and Undo), hook details, and 44 px tap targets on phones.
+- Skills linked in from outside `~/.claude` are view-only and say so when you try to save.
+
+### Fixed
+
+- "outside-project" no longer shows as a skill's description.
+- "Update available" no longer shows when the installed plugin is newer, and version numbers such as 10.10.10 are shown in full.
+- `hooks.SessionStart` is no longer hidden as a secret.
+- The Settings Edit dialog no longer reopens with a stale value.
+
 ## [2.2.0] - 2026-11-30
 
 ### Added

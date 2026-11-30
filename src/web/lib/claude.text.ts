@@ -21,8 +21,9 @@ export const flagLabel = (flag: string): string => FLAGS[flag]?.label ?? humaniz
 export const flagTip = (flag: string): string | undefined => FLAGS[flag]?.tip;
 
 const HASH_CHARS = 7;
-/** First 7 chars of a hash or version id; missing or "unknown" becomes "—". */
-export const shortHash = (v: string | null | undefined): string => (!v || v === "unknown" ? "—" : v.slice(0, HASH_CHARS));
+const HEX_HASH_RE = /^[0-9a-f]{8,}$/i;
+/** First 7 chars of a hex hash; a version such as 10.10.10 stays whole; missing or "unknown" becomes "—". */
+export const shortHash = (v: string | null | undefined): string => (!v || v === "unknown" ? "—" : HEX_HASH_RE.test(v) ? v.slice(0, HASH_CHARS) : v);
 
 /** A command with every absolute or home path token cut to its basename: "/usr/bin/node ~/x/run.js -v" -> "node run.js -v". */
 export const basenameArgs = (cmd: string): string =>

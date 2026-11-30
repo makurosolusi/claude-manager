@@ -21,9 +21,15 @@ export function splitId(id: string): { name: string; market: string } {
   return at > 0 ? { name: id.slice(0, at), market: id.slice(at + 1) } : { name: id, market: "" };
 }
 
-/** True when the marketplace's version and the installed one are both semver and differ; a hash or a missing version never says "update". */
-export const updateKnown = (installed: string, available: string | null | undefined): boolean =>
-  !!available && SEMVER.test(installed) && SEMVER.test(available) && installed !== available;
+const core = (v: string) => v.split(/[-+]/)[0]!.split(".").map(Number);
+
+/** True when both versions are semver and the marketplace's is newer than the installed one; build metadata is ignored, a hash or an older one never says "update". */
+export function updateKnown(installed: string, available: string | null | undefined): boolean {
+  if (!available || !SEMVER.test(installed) || !SEMVER.test(available)) return false;
+  const [a, b] = [core(available), core(installed)];
+  const i = a.findIndex((n, k) => n !== b[k]);
+  return i >= 0 ? a[i]! > b[i]! : available.includes("-") ? false : installed.includes("-");
+}
 
 /** Installed rows grouped by marketplace (first-seen order); a plugin without one goes under "Other". */
 export const groupByMarket = (rows: PluginRow[]): [string, PluginRow[]][] => [...Map.groupBy(rows, (p) => splitId(p.id).market || "Other")];

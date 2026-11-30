@@ -1,5 +1,5 @@
 import { realpathSync, statSync } from "node:fs";
-import { chmod, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { claudeDir } from "../app.paths.ts";
@@ -41,6 +41,38 @@ export async function readTextCapped(path: string, maxBytes: number): Promise<st
   if (!(await file.exists())) return undefined;
   if (file.size > maxBytes) throw new FileTooLargeError(path, file.size, maxBytes);
   return file.text();
+}
+
+/** The identity of a checked file: its realpath plus the `ino`/`dev` of the stat taken during the check. */
+export interface FileIdentity { real: string; ino: number; dev: number }
+
+/** The identity of `path` now, or undefined when it can't be stat-ed (missing, loop). */
+export function identityOf(path: string): FileIdentity | undefined {
+  try {
+    const real = realPathOf(path);
+    const { ino, dev } = statSync(real);
+    return { real, ino, dev };
+  } catch (err) {
+    if (err instanceof Error) return undefined; // not checkable: the caller falls back to a plain read
+    throw err;
+  }
+}
+
+/**
+ * Reads the checked realpath (never the link again) and refuses when the opened file is not the one the check saw
+ * (ino/dev differ: swapped between check and read). `beforeOpen` is a test hook that runs between check and read.
+ */
+export async function readPinned(id: FileIdentity, maxBytes: number, beforeOpen?: () => void): Promise<string> {
+  beforeOpen?.();
+  const fh = await open(id.real, "r");
+  try {
+    const st = await fh.stat();
+    if (st.ino !== id.ino || st.dev !== id.dev) throw new HttpError(409, "file changed while reading; try again");
+    if (st.size > maxBytes) throw new FileTooLargeError(id.real, st.size, maxBytes);
+    return await fh.readFile("utf8");
+  } finally {
+    await fh.close();
+  }
 }
 
 /** Lines in a text: a trailing newline doesn't start one more; 0 for an empty or missing text. */

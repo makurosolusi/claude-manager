@@ -157,7 +157,7 @@ export async function readSettingsView(project: ClaudeProject | null, opts: Read
     if (s.file.legacy && s.source.exists) warnings.push(`${s.file.path} is an older local settings copy Claude Code still reads; it is shown read-only`);
   }
   return {
-    project: project?.cwd ?? null, sources: sources.map((s) => s.source), effective: effectiveKeys(sources, manifest),
+    project: project ? displayPath(project.cwd) : null, sources: sources.map((s) => s.source), effective: effectiveKeys(sources, manifest),
     writableEtags: writableEtags(sources, project?.root ?? null), warnings: warnings.map(tildify),
   };
 }

@@ -33,6 +33,7 @@ export function ClaudeTabBody({ tab, project, readOnly, q = "" }: { tab: ClaudeT
 export function ClaudePage({ params }: { params: URLSearchParams }) {
   const tab = parseTab(params.get("tab"));
   const project = parseProject(params.get("project"));
+  const q = parseQuery(params.get("q"));
   const readOnly = useWriteStatus().status !== "write";
   const projects = useApi<ClaudeProject[]>("/api/claude/projects");
   const known = project ? projects.data?.find((p) => p.cwd === project) ?? { name: project.split("/").filter(Boolean).at(-1) ?? project, path_display: project } : undefined;
@@ -40,11 +41,11 @@ export function ClaudePage({ params }: { params: URLSearchParams }) {
     <div className="flex flex-col gap-4">
       <PageHeader title="Claude Code" icon={Sparkles} description={SUBTITLE} />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-        <ProjectPicker projects={projects.data ?? []} value={project} tab={tab} />
+        <ProjectPicker projects={projects.data ?? []} value={project} tab={tab} q={q} />
         <LayerChips project={known} />
       </div>
-      <ClaudeTabs tab={tab} project={project} />
-      <ClaudeTabBody tab={tab} project={project} readOnly={readOnly} q={parseQuery(params.get("q"))} />
+      <ClaudeTabs tab={tab} project={project} q={q} />
+      <ClaudeTabBody tab={tab} project={project} readOnly={readOnly} q={q} />
     </div>
   );
 }

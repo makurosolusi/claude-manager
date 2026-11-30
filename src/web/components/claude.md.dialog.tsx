@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MdEntry } from "../../server/claude.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { MdEditor } from "@/components/claude.md.editor.tsx";
+import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 
 /**
  * Modal viewer/editor for one skill or command file. Editing is offered only for `entry.editable` and a writer; closing
@@ -11,6 +12,8 @@ export function MdDialog({ entry, project, readOnly, onClose }: { entry: MdEntry
   const ref = useRef<HTMLDialogElement>(null);
   const [dirty, setDirty] = useState(false);
   const [asking, setAsking] = useState(false);
+  // beforeunload and Back/hash navigation ask first while the dialog holds unsaved edits.
+  const { pending, confirmDiscard, keepEditing } = useDirtyGuard(dirty);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -29,6 +32,10 @@ export function MdDialog({ entry, project, readOnly, onClose }: { entry: MdEntry
       <ConfirmDialog
         open={asking} title="Discard unsaved changes?" body="Your edits haven't been saved and will be lost." confirmLabel="Discard" cancelLabel="Keep editing" destructive
         onConfirm={() => { setAsking(false); setDirty(false); onClose(); }} onCancel={() => setAsking(false)}
+      />
+      <ConfirmDialog
+        open={pending !== null} title="Discard unsaved changes?" body="Your edits haven't been saved and will be lost." confirmLabel="Discard" cancelLabel="Keep editing" destructive
+        onConfirm={confirmDiscard} onCancel={keepEditing}
       />
     </>
   );

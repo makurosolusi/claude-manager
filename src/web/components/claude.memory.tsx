@@ -33,9 +33,9 @@ export function MemoryList({ entries, readOnly, selected, onOpen }: { entries: M
     <ol className="divide-y rounded-md border">
       {entries.map((e) => (
         <li key={e.id} aria-current={selected === e.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 ${indentOf(e.depth)}`}>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-sm font-medium break-all">{e.name}</span>
-            <code className="text-xs break-all text-muted-foreground">{e.path_display}</code>
+          <div className="flex min-w-32 flex-1 basis-40 flex-col gap-0.5">
+            <span className="truncate text-sm font-medium" title={e.name}>{e.name}</span>
+            <code className="truncate text-xs text-muted-foreground" title={e.path_display}>{e.path_display}</code>
           </div>
           <SourceBadge scope={e.scope} />
           <span className="text-xs tabular-nums text-muted-foreground">{sizeText(e)}</span>
@@ -60,7 +60,7 @@ export function MemoryTab({ project, readOnly }: { project: string | undefined; 
   return (
     <Async state={state} what="CLAUDE.md files" reload={() => setTick((t) => t + 1)}>
       {(entries) => !entries.length ? <Empty>No CLAUDE.md files yet. Create one in your project or in ~/.claude, and it shows up here.</Empty> : (
-        <div className={`grid gap-4 ${open ? "min-[1025px]:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]" : ""}`}>
+        <div className={`grid gap-4 ${open ? "min-[1025px]:grid-cols-[minmax(18rem,26rem)_minmax(0,1fr)]" : ""}`}>
           <MemoryList entries={entries} readOnly={readOnly} selected={open?.id ?? null} onOpen={request} />
           {open && <MdEditor key={open.id} project={project} id={open.id} name={open.name} readOnly={readOnly} allowEdit={open.editable} viaFile={open.kind === "rule"} onDirty={setDirty} onClose={() => request(null)} />}
           <ConfirmDialog open={asking !== null} title="Discard unsaved changes?" body="Your edits haven't been saved and will be lost." confirmLabel="Discard" cancelLabel="Keep editing" destructive onConfirm={() => { const to = asking?.to ?? null; setAsking(null); go(to); }} onCancel={() => setAsking(null)} />
