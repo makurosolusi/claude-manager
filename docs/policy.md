@@ -71,7 +71,7 @@ claude-manager policy set-paths steward none
 claude-manager policy set-paths steward default                 # drops your list: none
 ```
 
-`policy apply` keeps `extraPaths` (it resets only the cell overrides).
+`policy apply` keeps `extraPaths` (it resets only the cell overrides). In privacy mode the API sends a count instead of the globs; `"extraPaths": "previous"` with the etag of the last change undoes it without sending them. A preset install skipped because you have an agent of that name has no row, so setting it is refused.
 
 ## Hierarchy: worker, manager, owner
 

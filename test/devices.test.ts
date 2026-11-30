@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { Server } from "bun";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { run } from "../src/cli.ts";
@@ -25,6 +25,7 @@ const access = allowlists({ allowedHosts: ["box.tail.ts.net"], allowedOrigins: [
 const RW: WriteSession = { readOnly: false, token: TOKEN, access };
 
 beforeEach(() => resetPairLimits());
+afterEach(() => resetPairLimits()); // a lockout must not reach the next test file
 
 const withCookie = (token: string) => new Request(`http://${HOST}/api/devices`, { headers: { host: HOST, cookie: `x=1; cm_device=${token}` } });
 const later = (ms: number) => new Date(Date.now() + ms);

@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { claudeDir } from "../app.paths.ts";
 import type { Config } from "../config/config.store.ts";
-import type { PolicyRecord } from "../install/install.manifest.ts";
+import { type Manifest, type PolicyRecord, skippedPresets } from "../install/install.manifest.ts";
 import { isPlainHook, unwrapHook } from "../install/hook.command.form.ts";
 import { liveHookCheck, liveInfo, liveVersionCheck } from "../install/live.binary.ts";
 import { readText } from "../install/install.target.ts";
@@ -109,12 +109,16 @@ async function checkLocalIgnored(settingsPath: string): Promise<DoctorCheck[]> {
   return [{ ok: true, label: `git check-ignore could not decide (exit ${code}): skipped the gitignore check for ${settingsPath}` }];
 }
 
-/** Doctor section for the permission policy; without an applied policy it is exactly one line. */
+/**
+ * Policy checks for doctor, the API status and `sleep on`; without an applied policy it is exactly one line. Takes the
+ * manifest, so every caller compares the snapshot with the same rows `applyPolicy` compiled (skipped presets left out).
+ */
 export async function checkPolicy(
   config: Config,
-  rec: PolicyRecord | undefined,
-  opts: { cwd?: string; managed?: string[]; now?: Date; claudeVersion?: ClaudeVersion; skipped?: string[] } = {},
+  manifest: Pick<Manifest, "installs" | "policy">,
+  opts: { cwd?: string; managed?: string[]; now?: Date; claudeVersion?: ClaudeVersion } = {},
 ): Promise<DoctorCheck[]> {
+  const rec = manifest.policy;
   if (!rec) return [{ ok: "warn", label: `no permission policy: agents will prompt you for every tool. ${APPLY_FIX}` }];
   const cwd = opts.cwd ?? process.cwd();
   const paths = [...new Set([rec.settingsPath, join(claudeDir(), "settings.json"), join(cwd, ".claude", "settings.json"), join(cwd, ".claude", "settings.local.json")])];
@@ -124,7 +128,7 @@ export async function checkPolicy(
     ? [checkHook(rec, own.settings), ...checkEntries(rec, own.settings)]
     : [{ ok: false, label: `${own.error}. Fix: correct the file, then run "claude-manager policy apply balanced"` }];
   out.push(...(await liveVersionCheck()));
-  const snap = await checkSnapshot(rec, config, opts.skipped ?? []);
+  const snap = await checkSnapshot(rec, config, skippedPresets(manifest));
   out.push(snap.check, ...checkModes(files), ...(snap.matrix ? checkConflicts(files, snap.matrix) : []));
   out.push(...(await checkLocalIgnored(rec.settingsPath)));
   out.push(...(await checkManaged(opts.managed ?? managedSettingsPaths())));

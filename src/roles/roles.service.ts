@@ -189,6 +189,11 @@ export function removeRole(config: Config, name: string, manifest: Manifest): Co
   const overrides = nextOverrides(next.roleOverrides, name, defaultRole(config, name)!, {}, OVERRIDE_FIELDS);
   if (overrides) next.roleOverrides = overrides;
   else delete next.roleOverrides;
+  // The preset of that name takes the row over: it must not inherit what the owner allowed the custom role.
+  if (next.policy && PRESET_ROLES.some((r) => r.name === name)) {
+    delete next.policy.overrides?.[name];
+    delete next.policy.extraPaths?.[name];
+  }
   return next;
 }
 

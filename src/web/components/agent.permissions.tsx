@@ -24,6 +24,9 @@ export function AgentStateLine({ status }: { status: AgentDetail["status"] }) {
   return <p className="text-[13px]"><span className="text-muted-foreground">Agent: </span><span className="font-medium">{status === "disabled" ? "Disabled" : "Enabled"}</span><span className="mt-0.5 block text-xs text-muted-foreground">{AGENT_STATE_NOTE}</span></p>;
 }
 
+/** Link to the matrix, a full-height target on phones. */
+export const EditInPolicy = () => <a href="#/policy" className="inline-flex items-center text-xs underline-offset-2 hover:underline max-sm:min-h-11">Edit in policy</a>;
+
 interface Props {
   agent: Pick<AgentDetail, "name" | "kind" | "status">;
   tick: number;
@@ -41,7 +44,7 @@ export function PermissionsPanel({ agent, tick, canWrite }: Props) {
   const off = data.status !== "enforced";
   const outside = outsideView(data, agent);
   return (
-    <Panel title="Permissions" action={<a href="#/policy" className="text-xs underline-offset-2 hover:underline">Edit in policy</a>}>
+    <Panel title="Permissions" action={<EditInPolicy />}>
       {agent.kind !== "external" && <AgentStateLine status={agent.status} />}
       {off && <p className="text-xs text-muted-foreground">Policy is not enforced, so workers ask for every tool. Cells below apply once it is.</p>}
       {agent.kind === "external" && <p className="text-sm text-muted-foreground">Uses the unknown row</p>}

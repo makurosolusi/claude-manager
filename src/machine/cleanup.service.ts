@@ -13,6 +13,8 @@ import { moveToTrash, rootDir, trashDir, underLock, type RenameFn } from "./tras
 
 /** How long a preview's plan can be run. */
 export const PLAN_TTL_MS = 5 * 60_000;
+/** Skip reason of an entry the budget didn't reach. */
+const LATE = "not checked in time";
 const SAMPLE_MAX = 20;
 const MAX_DAYS = 3650;
 const INSPECT_CONCURRENCY = 16;
@@ -153,18 +155,29 @@ export async function runCleanup(planId: string, deps: CleanupDeps = {}): Promis
     // ponytail: the lstat/realpath checks and the rename are separate syscalls; an entry swapped in that window (by
     // something racing us inside ~/.claude) still moves into the trash, where restore puts it back. Closing it needs
     // renameat on held directory fds, which Bun doesn't expose.
-    const { out: fresh, partialReason } = await inspectAll(item, plan.rels, deps.budgetMs ?? BUDGET_MS);
+    const { out: fresh, partialReason: checkCut } = await inspectAll(item, plan.rels, deps.budgetMs ?? BUDGET_MS);
     for (const [i, rel] of plan.rels.entries()) {
       // Only entries checked within the budget move.
-      const why = i < fresh.length ? await recheck(item, plan, rel, fresh[i]!, rootReal, ctx) : "not checked in time";
+      const why = i < fresh.length ? await recheck(item, plan, rel, fresh[i]!, rootReal, ctx) : LATE;
       if (why) skip(why);
       else ok.push(fresh[i]!);
     }
     // Claude Code's own sweep may delete an entry between the recheck and the rename: moveToTrash counts it as gone.
-    // Each entry is resolved and compared once more right before its own rename: earlier renames in the batch take time.
+    // Each entry is resolved and compared once more right before its own rename, and its session protection is read fresh:
+    // earlier renames in the batch take time, and a session may start or resume meanwhile. A failed read protects all.
+    // ponytail: one `ps` per entry, so a move pass ends at the same budget as a check pass. A write nested inside a dir
+    // entry after its walk changes neither the dir's own stat nor the session set, so it moves along to the trash, where
+    // restore puts it back; catching it needs a second walk of every entry.
     const refused = new Map<string, number>();
+    const deadline = performance.now() + (deps.budgetMs ?? BUDGET_MS);
+    const guard = async (c: Candidate) => {
+      if (performance.now() >= deadline) return LATE;
+      const prot = await protectedSessions(deps.liveClaude ?? (() => psClaude(clock(deps))));
+      if (verdict(item, c, { ...ctx, prot }) !== "yes") return "protected";
+      return misplaced(c, rootReal);
+    };
     const recheckNow = async (c: Candidate) => {
-      const why = await misplaced(c, rootReal);
+      const why = await guard(c);
       if (why && why !== "gone") refused.set(why, (refused.get(why) ?? 0) + 1);
       return why;
     };
@@ -174,6 +187,8 @@ export async function runCleanup(planId: string, deps: CleanupDeps = {}): Promis
     for (const [why, n] of refused) skip(why, n);
     const unmoved = failed - gone - [...refused.values()].reduce((a, b) => a + b, 0);
     if (unmoved) skip("could not move", unmoved);
+    const moveCut = refused.has(LATE) ? "ran out of time while moving; preview again for the rest" : null;
+    const partialReason = checkCut ?? moveCut;
     const bytes = moved.reduce((s, e) => s + e.bytes, 0);
     console.info(`machine: cleanup ${item}: moved ${moved.length} (${bytes} bytes), skipped ${plan.rels.length - moved.length} (${skipped.get("gone") ?? 0} already gone)${partialReason ? `; ${partialReason}` : ""}`);
     return { batch, moved: moved.length, bytes, skipped: [...skipped].map(([reason, count]) => ({ reason, count })), partialReason };

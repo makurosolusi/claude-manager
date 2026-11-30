@@ -50,7 +50,7 @@ export function ReroutedCount({ count, total }: { count: number; total?: number 
 export function ReroutedLink({ count, href }: { count: number; href: string }) {
   return (
     <Tooltip content={`${REROUTE_HINT} Open Sessions to find them.`} side="bottom" className="max-w-full">
-      <a href={href} className={`inline-flex items-center gap-1 rounded-sm underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring ${TONE_CLASSES.warning.text}`}>
+      <a href={href} className={`inline-flex items-center gap-1 rounded-sm max-sm:min-h-11 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring ${TONE_CLASSES.warning.text}`}>
         <Shuffle aria-hidden className="size-3" />
         {rerouteChipLabel(count)}
       </a>

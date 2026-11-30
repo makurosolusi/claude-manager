@@ -15,8 +15,8 @@ export const WATCH_WINDOW_MS = 30 * 60_000;
 export const WATCH_DENIED_QUIET_MS = 24 * 3_600_000;
 
 /** Changes whose cell no longer holds the value it had at filing (non-empty = 409 with a fresh preview). */
-export const staleChanges = (config: Config, req: Pick<PolicyRequest, "changes">): PolicyChange[] =>
-  req.changes.filter((c) => c.before !== undefined && cellValue(config, c.row, c.capability) !== c.before);
+export const staleChanges = (config: Config, req: Pick<PolicyRequest, "changes">, skipped: readonly string[] = []): PolicyChange[] =>
+  req.changes.filter((c) => c.before !== undefined && cellValue(config, c.row, c.capability, skipped) !== c.before);
 
 export interface CellDiff { row: string; capability: Capability; before: Decision; after: Decision }
 export interface RequestPreview {
@@ -30,11 +30,11 @@ export interface RequestPreview {
 }
 
 /** What approving `req` would write, through the Policy page preview path; writes nothing. Throws like `setCell`/`previewPolicy`. */
-export async function previewRequest(config: Config, req: Pick<PolicyRequest, "changes">): Promise<RequestPreview> {
-  const next = req.changes.reduce((c, ch) => setCell(c, ch.row, ch.capability, ch.decision), config);
+export async function previewRequest(config: Config, req: Pick<PolicyRequest, "changes">, skipped: readonly string[] = []): Promise<RequestPreview> {
+  const next = req.changes.reduce((c, ch) => setCell(c, ch.row, ch.capability, ch.decision, skipped), config);
   // `set` in a plan also means "already ours, unchanged", so compare against a re-apply of the current config.
   const [plan, current] = await Promise.all([previewPolicy(next), previewPolicy(config)]);
-  const before = matrixOf(effectivePolicy(config));
+  const before = matrixOf(effectivePolicy(config, skipped));
   const cells: CellDiff[] = [];
   for (const [row, after] of Object.entries(matrixOf(plan.rows))) {
     for (const cap of CAPABILITIES) {

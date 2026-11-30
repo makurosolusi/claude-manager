@@ -293,6 +293,27 @@ describe("plans and runs", () => {
     expect(out).toMatchObject({ moved: 0, skipped: [{ reason: "protected", count: 1 }] });
   });
 
+  test("a session that starts between two moves is protected at its own move; a failed check protects the rest", async () => {
+    for (const s of [S1, S2]) put(c("projects", "p", `${s}.jsonl`), 40);
+    const live: LiveClaude[] = [];
+    const start = async (from: string, to: string) => {
+      await rename(from, to);
+      live.push({ argv: `claude --resume ${S2}`, startMs: Date.now() });
+    };
+    const r = await preview("transcripts");
+    expect(await runCleanup(r.planId, deps({ rename: start }, live))).toMatchObject({ moved: 1, skipped: [{ reason: "protected", count: 1 }] });
+    expect(await Bun.file(c("projects", "p", `${S2}.jsonl`)).exists()).toBe(true);
+
+    for (const n of ["a", "b"]) put(c("plans", n), 40);
+    const r2 = await preview("plans");
+    let broken = false;
+    const out = await runCleanup(r2.planId, deps({
+      rename: async (from, to) => { await rename(from, to); broken = true; },
+      liveClaude: async () => { if (broken) throw new Error("ps failed"); return []; },
+    }));
+    expect(out).toMatchObject({ moved: 1, skipped: [{ reason: "protected", count: 1 }] });
+  });
+
   test("the same inode with another size or mtime is another file, and so is another type", async () => {
     for (const n of ["size", "mtime", "type"]) put(c("plans", n), 40);
     const r = await preview("plans");

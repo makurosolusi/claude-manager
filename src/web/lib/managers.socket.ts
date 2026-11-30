@@ -122,6 +122,7 @@ export class ManagersSocket {
     try {
       token = await this.o.getToken(freshToken);
     } catch (err) {
+      if (this.closed) return; // nobody waits for it any more
       console.warn(`managers socket: token fetch failed: ${(err as Error).message}`);
       return this.retryLater();
     }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Capability, Decision } from "../../policy/policy.types.ts";
+import { canUndo, type SavePin, writeTag } from "./etag.pin.ts";
 import { CAP_PLAIN, DECISION_LABEL, needsConfirm } from "./policy.matrix.ts";
 import { setCell } from "./policy.write.ts";
 
@@ -22,6 +23,8 @@ export function savedText(s: SavedChange): string {
 export interface CellWrite {
   busy: boolean;
   saved: SavedChange | null;
+  /** False once a newer change reached the page: Undo would overwrite it. */
+  canUndo: boolean;
   /** An Allow on Push, Secrets or Settings waiting for its confirm. */
   confirm: CellChange | null;
   /** Values being written or just written, by `row.cap`, shown until the page refetches. */
@@ -35,25 +38,26 @@ export interface CellWrite {
 }
 
 /**
- * Immediate cell writes with Undo. `etag` is the page's; each write threads the returned etag into the next, so Undo
- * right after a save does not wait for the refetch. A failure rolls the cell back and goes to `onFailure`.
+ * Immediate cell writes with Undo. `etag` is the page's; Undo carries the etag its save returned and a confirm the one it
+ * was opened with, never a refetched one, so neither overwrites a newer change. A failure rolls the cell back and goes to `onFailure`.
  */
 export function useCellWrite(etag: string, onChanged: () => void, onFailure: (e: unknown) => void): CellWrite {
-  const [tag, setTag] = useState(etag);
+  const [pin, setPin] = useState<SavePin | null>(null);
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<SavedChange | null>(null);
-  const [confirm, setConfirm] = useState<CellChange | null>(null);
+  const [confirm, setConfirm] = useState<(CellChange & { tag: string }) | null>(null);
   const [shown, setShown] = useState<Record<string, Decision>>({});
-  useEffect(() => { setTag(etag); setShown({}); }, [etag]);
+  useEffect(() => setShown({}), [etag]);
+  const tag = writeTag(pin, etag);
 
-  const write = async (c: CellChange, undone: boolean) => {
+  const write = async (c: CellChange, undone: boolean, ifMatch: string) => {
     const k = cellKey(c.row, c.cap);
     setBusy(true);
     setShown((s) => ({ ...s, [k]: c.to }));
     try {
-      const res = await setCell(c.row, { [c.cap]: c.to }, tag);
-      setTag(res.etag);
-      setSaved({ ...c, undone });
+      const res = await setCell(c.row, { [c.cap]: c.to }, ifMatch);
+      setPin({ etag: res.etag, page: etag });
+      setSaved({ row: c.row, cap: c.cap, from: c.from, to: c.to, undone });
       onChanged();
     } catch (e) {
       setShown(({ [k]: _drop, ...rest }) => rest);
@@ -63,11 +67,11 @@ export function useCellWrite(etag: string, onChanged: () => void, onFailure: (e:
     }
   };
   return {
-    busy, saved, confirm, shown,
-    change: (c) => (needsConfirm(c.cap, c.to) ? setConfirm(c) : void write(c, false)),
-    confirmed: () => { if (confirm) void write(confirm, false); setConfirm(null); },
+    busy, saved, confirm, shown, canUndo: canUndo(pin, etag),
+    change: (c) => (needsConfirm(c.cap, c.to) ? setConfirm({ ...c, tag }) : void write(c, false, tag)),
+    confirmed: () => { if (confirm) void write(confirm, false, confirm.tag); setConfirm(null); },
     cancel: () => setConfirm(null),
-    undo: () => { if (saved && !saved.undone) void write(undoOf(saved), true); },
+    undo: () => { if (saved && !saved.undone && pin) void write(undoOf(saved), true, pin.etag); },
     close: () => setSaved(null),
   };
 }

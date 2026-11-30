@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../config/config.store.ts";
-import { type InstallRecord, loadManifest, skippedPresets } from "../install/install.manifest.ts";
+import { type InstallRecord, loadManifest } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
 import { checkHookRuns } from "./doctor.hook.run.ts";
 import { unwrapHook } from "../install/hook.command.form.ts";
@@ -120,7 +120,7 @@ export const doctorCommand: Command = {
       ["Claude Code", [await checkClaude(claudeVersion), checkProvider()]],
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name))],
-      ["Permission policy", [...(await checkPolicy(config, manifest.policy, { claudeVersion, skipped: skippedPresets(manifest) })), ...(await checkHookRuns(manifest.policy))]],
+      ["Permission policy", [...(await checkPolicy(config, manifest, { claudeVersion })), ...(await checkHookRuns(manifest.policy))]],
       ["Rules vs matrix", checkRules(config)],
       ["Manager host", await checkHost(config, manifest.policy !== undefined)],
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],

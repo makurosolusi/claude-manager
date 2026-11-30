@@ -1,4 +1,4 @@
-import type { PolicyRow, PolicyResponse } from "../../server/policy.types.ts";
+import type { PolicyResponse } from "../../server/policy.types.ts";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { migrateExtraPaths } from "../../policy/policy.extrapaths.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
@@ -6,14 +6,19 @@ import { plural } from "./format.ts";
 import { rowForAgent } from "./policy.use.ts";
 import { STATUS_LABEL } from "./policy.status.ts";
 
+/** A row's `extraPaths` as PATCH takes it: null = never set, [] = explicitly none, "previous" = what the last save replaced. */
+export type OutsideValue = string[] | null | "previous";
+
 /** What the policy says about one agent's access outside the project, from `GET /api/policy` only. */
 export interface OutsideView {
   row: string;
   on: boolean;
-  /** Globs as stored (`~/`, `/` or `**\/` anchored); empty when off. */
+  /** How many globs the row has, also in privacy mode. */
+  count: number;
+  /** Globs as stored (`~/`, `/` or `**\/` anchored); empty when off, and in privacy mode (the server withholds them). */
   globs: string[];
-  /** The row's stored value as the API reports it: null = never set, [] = explicitly none. Undo restores it exactly. */
-  stored: string[] | null;
+  /** What Undo of a change sends. In privacy mode the value is unknown here, so it is "previous": the server puts it back. */
+  stored: OutsideValue;
   /** False while the policy is not enforced: the globs are stored but nothing applies them yet. */
   applied: boolean;
   /** Why it is not applied, in words; null when it is. */
@@ -27,15 +32,19 @@ export function outsideView(policy: PolicyResponse | undefined, agent: Pick<Agen
   const globs = row.extraPaths?.globs ?? [];
   const applied = policy.status === "enforced";
   const map = migrateExtraPaths(policy.config?.extraPaths); // the server reads an old steward default as none; so does Undo
-  const stored = map && Object.hasOwn(map, row.row) ? [...map[row.row]!] : null;
-  return { row: row.row, on: globs.length > 0, globs, stored, applied, notApplied: applied ? null : `Not applied: the policy is ${STATUS_LABEL[policy.status].toLowerCase()}, so workers ask for every tool.` };
+  const stored = policy.globs_hidden ? "previous" : map && Object.hasOwn(map, row.row) ? [...map[row.row]!] : null;
+  const count = row.extraPaths?.hidden ?? globs.length;
+  return { row: row.row, on: count > 0, count, globs, stored, applied, notApplied: applied ? null : `Not applied: the policy is ${STATUS_LABEL[policy.status].toLowerCase()}, so workers ask for every tool.` };
 }
 
-/** Same for a matrix row. */
-export const outsideOfRow = (r: PolicyRow): string[] => r.extraPaths?.globs ?? [];
-
 /** "Off" or "On: 2 places". */
-export const outsideLine = (globs: readonly string[]): string => (globs.length ? `On: ${plural(globs.length, "place")}` : "Off");
+export const outsideLine = (count: number): string => (count ? `On: ${plural(count, "place")}` : "Off");
+
+/** "Saved · steward: outside access is off", or what Undo put back. */
+export function outsideSaved(row: string, value: OutsideValue, undone: boolean): string {
+  const what = value === "previous" ? "back as it was" : value?.length ? `on for ${plural(value.length, "place")}` : "off";
+  return `${undone ? "Undone" : "Saved"} · ${row}: outside access is ${what}`;
+}
 
 /** Label of the list badge and the matrix note. */
 export const OUTSIDE_BADGE = "Outside access";
@@ -48,8 +57,8 @@ export const OUTSIDE_EMPTY = "Add at least one path, or leave outside access off
 /** Lines of the editor as a glob list: trimmed, no blanks, no repeats. */
 export const parseGlobs = (text: string): string[] => [...new Set(text.split("\n").map((l) => l.trim()).filter(Boolean))];
 
-/** Sets one row's globs (null = off) with the page's etag; resolves to the new etag. */
-export const saveOutside = (row: string, globs: string[] | null, etag: string): Promise<{ etag: string }> =>
+/** Sets one row's globs with `etag` as If-Match; resolves to the new etag. */
+export const saveOutside = (row: string, globs: OutsideValue, etag: string): Promise<{ etag: string }> =>
   sendJson("PATCH", `/api/policy/rows/${encodeURIComponent(row)}`, { extraPaths: globs }, etag);
 
 /** "Could not change outside access. <why>. <fix>." */

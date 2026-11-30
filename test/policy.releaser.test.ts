@@ -166,10 +166,14 @@ describe("a custom role already called releaser", () => {
     expect(row.cells.edit.decision).toBe("allow"); // the basic-tier (writer) template, not the preset's deny
   });
 
-  test("it can be deleted like any custom role, and a stored override on its row is kept", () => {
+  test("it can be deleted like any custom role, and the preset inherits neither its cells nor its paths", () => {
     const rows = effectivePolicy({ ...config(), policy: policyConfig("balanced", { releaser: { shell: "ask" } }) });
     expect(rows.find((r) => r.row === "releaser")!.cells.shell).toEqual({ decision: "ask", source: "override" });
-    const next = removeRole(config(), "releaser", { version: 1, installs: {} });
+    const policy = { ...policyConfig("balanced", { releaser: { push: "allow" }, coder: { shell: "deny" } }), extraPaths: { releaser: ["~/a/**"], steward: ["~/b/**"] } };
+    const next = removeRole({ ...config(), policy }, "releaser", { version: 1, installs: {} });
+    expect(next.policy).toMatchObject({ overrides: { coder: { shell: "deny" } }, extraPaths: { steward: ["~/b/**"] } });
+    expect(matrixOf(effectivePolicy(next)).releaser).toEqual(RELEASER_ROW as never);
+    expect(effectivePolicy(next).find((r) => r.row === "releaser")!.extraPaths).toBeUndefined();
     expect(Object.keys(next.customRoles)).toEqual([]);
     expect(resolveRoles(next).find((r) => r.name === "releaser")?.source).toBe("preset");
   });

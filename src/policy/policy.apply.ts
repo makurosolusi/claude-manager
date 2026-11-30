@@ -6,7 +6,7 @@ import { CliError } from "../cli.error.ts";
 import { checkPolicy } from "../commands/doctor.policy.ts";
 import { type ConfigBuild, StaleConfigError, withConfigLock } from "../config/config.apply.ts";
 import { type Config, configPath, loadConfig } from "../config/config.store.ts";
-import { backupPath, loadManifest, type Manifest, type PolicyRecord, saveManifest } from "../install/install.manifest.ts";
+import { backupPath, loadManifest, type Manifest, type PolicyRecord, saveManifest, skippedPresets } from "../install/install.manifest.ts";
 import { parseSettings, readText, resolveTarget } from "../install/install.target.ts";
 import { getKey, type Settings } from "../install/settings.merge.ts";
 import { type HookGroup, sameCommand } from "../install/settings.hooks.ts";
@@ -131,7 +131,7 @@ export interface PolicyWriteOpts { devHook?: boolean }
 async function planChange(next: Config, manifest: Manifest, configText: string | undefined, opts: PolicyWriteOpts): Promise<Planned> {
   if (next.policy !== undefined) assertPolicy(next.policy);
   const prior = manifest.policy;
-  const base = { compiledPath: policySnapshotPath(), rows: effectivePolicy(next), hook: null, snapshot: null };
+  const base = { compiledPath: policySnapshotPath(), rows: effectivePolicy(next, skippedPresets(manifest)), hook: null, snapshot: null };
   if (!next.policy?.enabled) {
     if (!prior) return { plan: { ...base, settingsPath: null, changes: [], etag: policyEtag(configText, undefined) } };
     const { raw, settings } = await readSettings(prior.settingsPath);
@@ -152,20 +152,22 @@ async function planChange(next: Config, manifest: Manifest, configText: string |
 }
 
 /** Migrates a v1 policy and ends an expired sleep; preview and apply both plan from this. */
-const finalizeExpired = (config: Config, now: Date): Config => finalizeExpiredSleep(migratePolicy(config, now).config, now);
+const finalizeExpired = (config: Config, now: Date, manifest: Manifest): Config =>
+  finalizeExpiredSleep(migratePolicy(config, now, skippedPresets(manifest)).config, now);
 
 /** What `applyPolicy` would write for `next`; writes nothing. */
 export async function previewPolicy(next: Config, opts: PolicyWriteOpts = {}): Promise<PolicyPlan> {
-  return (await planChange(finalizeExpired(next, new Date()), await loadManifest(), await readText(configPath()), opts)).plan;
+  const manifest = await loadManifest();
+  return (await planChange(finalizeExpired(next, new Date(), manifest), manifest, await readText(configPath()), opts)).plan;
 }
 
 /** v1 files v2 no longer reads: the order lift marker and the per-manager grants. Removed on the first v2 apply. */
 const V1_LEFTOVERS = () => [join(appDir(), "orders", ".lifted.json"), join(appDir(), "host", "grants")];
 
 /** After a write: adds the migrated overlays, sets the night overlays to match `next`, removes v1 leftovers (logged). */
-async function syncOverlays(next: Config, migrated: Overlay[], now: Date): Promise<void> {
+async function syncOverlays(next: Config, rows: PolicyRow[], migrated: Overlay[], now: Date): Promise<void> {
   const p = next.policy;
-  const night = p?.enabled && p.sleep ? nightOverlaysFor(p.preset, effectivePolicy(next), p.sleep, p.mainUsesAgentRow) : [];
+  const night = p?.enabled && p.sleep ? nightOverlaysFor(p.preset, rows, p.sleep, p.mainUsesAgentRow) : [];
   await updateOverlays(nodePolicyFs, (list) => withNight([...list, ...migrated], night), now);
   if (migrated.length) process.stderr.write(`claude-manager: moved ${migrated.length} temporary cell(s) to overlays\n`);
   for (const path of V1_LEFTOVERS().filter((x) => existsSync(x))) {
@@ -212,8 +214,8 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
     const stateEtag = await currentEtag(config, manifest, configText);
     // Every write migrates v1 and ends an expired sleep first, so it is never compiled back into denyInsteadOfPrompting.
     const now = opts.now ?? new Date();
-    const migration = migratePolicy(config, now);
-    const next = finalizeExpired(await build(migration.config, structuredClone(manifest)), now);
+    const migration = migratePolicy(config, now, skippedPresets(manifest));
+    const next = finalizeExpired(await build(migration.config, structuredClone(manifest)), now, manifest);
     const { plan, write, revert } = await planChange(next, manifest, configText, opts);
     // The state etag (GET, or a previous write) or this plan's etag (a preview of this exact change, which also covers a new target file).
     const expected = opts.expectedEtag;
@@ -241,7 +243,7 @@ export function applyPolicy(build: ConfigBuild, opts: PolicyWriteOpts & { expect
       throw await rollback(err, before);
     }
     try { // not part of the rollback: the policy write stands, so an overlay failure is a warning only
-      await syncOverlays(next, migration.overlays, now);
+      await syncOverlays(next, plan.rows, migration.overlays, now);
     } catch (err) {
       process.stderr.write(`claude-manager: warning: policy applied, but updating the overlays failed: ${message(err)}\n`);
     }
@@ -258,7 +260,7 @@ async function assertEnforced(config: Config, manifest: Manifest, managed: strin
   }
   const fix = 'Run "claude-manager policy enable"';
   if (!manifest.policy) conflict(`policy is not enforced: policy is on in config.json but was never written to settings. ${fix}`);
-  const failed = (await checkPolicy(config, manifest.policy, { managed: [] })).find((c) => c.ok === false);
+  const failed = (await checkPolicy(config, manifest, { managed: [] })).find((c) => c.ok === false);
   if (failed) conflict(`policy is not enforced: ${failed.label}. ${fix}`);
 }
 

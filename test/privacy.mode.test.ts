@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -8,9 +8,10 @@ import { parseConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { liveMeta } from "../src/server/dashboard.meta.ts";
-import type { AgentsResponse } from "../src/server/agents.types.ts";
+import type { AgentDetail, AgentsResponse } from "../src/server/agents.types.ts";
 import type { MachineResponse } from "../src/server/machine.api.ts";
-import { maskPaths, privatePath, setPrivacy } from "../src/server/privacy.state.ts";
+import { run } from "../src/cli.ts";
+import { maskKnown, maskPaths,privatePath, setPrivacy } from "../src/server/privacy.state.ts";
 import { withProjectPaths } from "../src/server/project.env.ts";
 import { PrivacyChip } from "../src/web/components/privacy.control.tsx";
 import { ProcessesPanel } from "../src/web/components/machine.processes.tsx";
@@ -54,6 +55,25 @@ describe("privacy mode on the server", () => {
     expect(res.status).toBe(404);
     setPrivacy(false);
     expect((await get<AgentsResponse>("/api/agents")).items.some((a) => a.name === "outsider")).toBe(true);
+  });
+
+  test("agents: file paths and the not-on-disk warning carry no HOME, in the list and the detail", async () => {
+    const log = console.log;
+    console.log = () => {};
+    try { await run(["install"]); } finally { console.log = log; }
+    rmSync(join(ctx.claude, "agents", "coder.md"));
+    for (const path of ["/api/agents", "/api/agents/coder"]) {
+      const body = JSON.stringify(await get(path));
+      expect(body).not.toContain(ctx.home);
+      expect(body).toContain("~/.claude/agents/coder.md");
+    }
+    expect((await get<AgentDetail>("/api/agents/coder")).warnings[0]).toStartWith("~/.claude/agents/coder.md is not on disk");
+    setPrivacy(false);
+    expect((await get<AgentDetail>("/api/agents/coder")).warnings[0]).toStartWith(join(ctx.claude, "agents", "coder.md"));
+  });
+
+  test("a known path with spaces is hidden whole", () => {
+    expect(maskKnown("/srv/my dir/x.md is not on disk", ["/srv/my dir/x.md"])).toBe("[path] is not on disk");
   });
 
   test("session titles with an absolute path are masked, live and in the list", async () => {

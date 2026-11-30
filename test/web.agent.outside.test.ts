@@ -23,8 +23,8 @@ const row = (name: string, kind: PolicyRow["kind"], globs?: string[]): PolicyRow
 const policy = (rows: PolicyRow[], status: PolicyResponse["status"] = "enforced") =>
   ({ status, reasons: [], config: null, rows, settings_path: null, hook_command: null, hook_source: "binary", can_apply: true, installed_scopes: [], warnings: [], audit_summary: [], sleep: null, etag: "e1" }) as unknown as PolicyResponse;
 const agent = { name: "steward", kind: "preset" } as Pick<AgentRow, "name" | "kind">;
-const off: OutsideView = { row: "steward", on: false, globs: [], stored: null, applied: true, notApplied: null };
-const on: OutsideView = { ...off, on: true, globs: GLOBS, stored: GLOBS };
+const off: OutsideView = { row: "steward", on: false, count: 0, globs: [], stored: null, applied: true, notApplied: null };
+const on: OutsideView = { ...off, on: true, count: GLOBS.length, globs: GLOBS, stored: GLOBS };
 const full = (view: OutsideView, o: Partial<Parameters<typeof OutsideAccess>[0]> = {}) =>
   renderToStaticMarkup(createElement(OutsideAccess, { view, etag: "e1", canWrite: true, canApply: true, privacy: false, onChanged: () => {}, ...o }));
 /** The card without its (closed) confirm dialog, whose confirm button repeats the trigger's label. */
@@ -34,13 +34,13 @@ describe("outsideView", () => {
   test("off: a policy row without globs", () => {
     const v = outsideView(policy([row("steward", "preset"), row("unknown", "unknown")]), agent)!;
     expect(v).toMatchObject({ row: "steward", on: false, globs: [], applied: true, notApplied: null });
-    expect(outsideLine(v.globs)).toBe("Off");
+    expect(outsideLine(v.count)).toBe("Off");
   });
   test("on: counts the places", () => {
     const v = outsideView(policy([row("steward", "preset", GLOBS)]), agent)!;
     expect(v.on).toBe(true);
-    expect(outsideLine(v.globs)).toBe("On: 2 places");
-    expect(outsideLine(["~/a/**"])).toBe("On: 1 place");
+    expect(outsideLine(v.count)).toBe("On: 2 places");
+    expect(outsideLine(1)).toBe("On: 1 place");
   });
   test("not applied when the policy is not enforced, and it says why", () => {
     const v = outsideView(policy([row("steward", "preset", GLOBS)], "disabled"), agent)!;

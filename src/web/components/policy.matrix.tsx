@@ -30,7 +30,7 @@ export function ExtraNote({ r, hidden }: { r: PolicyRow; hidden?: boolean }) {
   if (!r.extraPaths) return r.row === STEWARD_ROW ? <span className="mt-0.5 block text-[11px] text-muted-foreground">{OUTSIDE_OFF_NOTE}</span> : null;
   return (
     <span className="mt-0.5 block max-w-48 break-words text-[11px] text-muted-foreground" title={`Change it: claude-manager policy set-paths ${r.row} <glob,...|none|default>`}>
-      {EXTRA_PATHS_NOTE} {hidden ? PRIVACY_HIDDEN : <code>{r.extraPaths.globs.join(", ")}</code>}
+      {EXTRA_PATHS_NOTE} {hidden || r.extraPaths.hidden !== undefined ? PRIVACY_HIDDEN : <code>{r.extraPaths.globs.join(", ")}</code>}
     </span>
   );
 }

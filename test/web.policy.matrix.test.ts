@@ -101,7 +101,7 @@ describe("Allow confirm", () => {
 describe("Saved · Undo", () => {
   const change: CellChange = { row: "coder", cap: "shell", from: "ask", to: "deny" };
   const feedback = (saved: SavedChange | null, confirm: CellChange | null = null) => renderToStaticMarkup(createElement(CellWriteFeedback, {
-    w: { busy: false, saved, confirm, confirmed: () => {}, cancel: () => {}, undo: () => {}, close: () => {} },
+    w: { busy: false, saved, canUndo: true, confirm, confirmed: () => {}, cancel: () => {}, undo: () => {}, close: () => {} },
   }));
 
   test("Undo puts the previous value back on the same cell", () => {

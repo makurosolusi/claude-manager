@@ -31,5 +31,9 @@ export function privatePath(path: string): string {
   return shown.startsWith("~") ? shown : "[path]";
 }
 
+/** `maskPaths` after hiding `paths` whole, so one with spaces in it is not left half visible. */
+export const maskKnown = (text: string, paths: readonly string[]): string =>
+  maskPaths(on ? paths.filter(Boolean).reduce((t, p) => t.replaceAll(p, privatePath(p)), text) : text);
+
 /** `maskPaths` for a nullable title. */
 export const maskTitle = (title: string | null): string | null => (title === null ? null : maskPaths(title));
