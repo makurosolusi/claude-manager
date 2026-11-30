@@ -32,7 +32,7 @@ describe("worker Ask → its manager", () => {
     expect(r.reason).toBe(
       "claude-manager: coder needs its manager's OK for running shell commands. Stop this step. Report to your manager the exact command and why. " +
       "Never ask the owner, and don't retry until your manager says it is granted. " +
-      "Your manager can grant it: grant_worker agentType=coder caps=[shell], or claude-manager grant coder shell, with a reason.",
+      "Your manager can grant it: grant_worker agentType=coder caps=[shell], or `claude-manager grant coder shell --reason \"why this worker needs it\" --risk medium --reversible no`.",
     );
     expect(r.reason).not.toContain("zz-marker");
   });

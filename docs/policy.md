@@ -91,7 +91,7 @@ Managers record every call on a worker's permission need: granted, declined, did
 
 ```bash
 claude-manager decisions list [--project] [--decision granted] [--limit 20]
-claude-manager decisions add --worker coder --decision declined --reason "..." --risk low \
+claude-manager decisions add --worker coder --decision declined --reason "<why, 10+ chars>" --risk low \
   --reversible yes --outside-project no --secrets no
 ```
 

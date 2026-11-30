@@ -60,6 +60,7 @@ const brainRead = (a: string[]) => (a[0] === "list" ? brainFlags(a.slice(1), fal
 /** Allowlist (B1): the only `claude-manager` calls that read without changing the host, policy, config or workers. */
 const READ_ONLY = new Map<string, (args: string[]) => boolean>([
   ["doctor", () => true],
+  ["guide", () => true],
   ["stats", () => true],
   ["sync", () => true],
   ["roles", (a) => a.length === 0],

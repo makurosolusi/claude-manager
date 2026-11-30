@@ -28,6 +28,8 @@ export interface InstallRecord {
   files: Record<string, FileRecord>;
   /** Presets not installed because the owner's own agent file has that name; absent = none, so older manifests stay valid. */
   skipped?: string[];
+  /** The Claude Code skill file written (user scope); absent = none, so older manifests stay valid. */
+  skill?: import("../guide/guide.skill.ts").SkillRecord;
   /** backup absent = settings file did not exist before the first install. */
   settings: { backup?: string; keys: Record<string, KeyRecord> };
   installedAt: string;
