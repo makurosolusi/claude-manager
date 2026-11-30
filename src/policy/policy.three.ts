@@ -77,8 +77,24 @@ const FREE_POLICY = ["show", "audit"];
 const HELP = ["-h", "--help"];
 /** Operations of `app change` (and the app_change tool) that change the protection; every other one is free. */
 export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation", "preset.use", "preset.create", "preset.edit", "preset.delete", "preset.undo"];
-const API_RE = /\/api\/(?:policy|grants|delegation|authority)\b/;
-const API_WRITE_RE = /^(?:-X|--request|-d|--data|-T|-F|--json|--method|--post)/;
+/**
+ * The dashboard's API, on any host: a write to it passes as the owner's click. Every write route is listed (owner.call.test.ts).
+ * Limits: an address built at run time, or a program that isn't listed, is not seen.
+ */
+const API_RE = /\/api\/(?:agents|approvals|authority|brain|budget|claude|delegation|devices|grants|machine|managers|policy|privacy|projects|service|sessions|smart|statusline|tiers)(?![\w-])/;
+const CURL_WRITE_RE = /^(?:-[a-zA-Z#]*[XdTFK]|--(?:request|data|upload-file|form|json|method|post|body|config))/;
+const HTTP_PROGRAM_RE = /^(?:https?|xh|xhs|bun|deno|node|python[\d.]*|ruby|perl|php|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
+const METHOD_RE = /\b(?:post|put|patch|delete)/i;
+
+/** A write to the dashboard's HTTP API. */
+function callsApi(name: string, argv: string[]): boolean {
+  if (!argv.some((w) => API_RE.test(w))) return false;
+  if (name === "curl" || name === "wget") return argv.some((w) => CURL_WRITE_RE.test(w));
+  // An address or code, not a file path (`bun test src/api/agents/patch.test.ts`); httpie posts when given `key=value`.
+  return HTTP_PROGRAM_RE.test(name) && argv.some((w) => API_RE.test(w) && /[:('"`]/.test(w)) && (argv.some((w) => METHOD_RE.test(w)) || (/^h|^x/.test(name) && argv.some((w) => /^[\w-]+:?=/.test(w))));
+}
+/** The host's socket, which takes the owner's answers and messages; named as a path, inside a longer word, or from its folder. */
+const SOCKET_RE = /host\/host\.sock\b|(?:^|[:=])host\.sock$/;
 
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
 function changesByCli(argv: string[], worker: boolean): boolean {
@@ -100,8 +116,8 @@ export function changesProtection(call: Call, worker: boolean, cwd: string | und
   const name = baseName(argv[0] ?? "");
   if (changesByCli(argv, worker)) return true;
   if (outs.some((p) => isProtectionFile(p, cwd))) return true;
-  if ((name === "curl" || name === "wget") && argv.some((w) => API_RE.test(w))) return argv.some((w) => API_WRITE_RE.test(w));
+  if (callsApi(name, argv)) return true;
   if (name === "cp") return isProtectionFile(argv.at(-1)!, cwd);
   const reads = READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));
-  return !reads && argv.slice(1).some((w) => isProtectionFile(w, cwd));
+  return !reads && argv.slice(1).some((w) => SOCKET_RE.test(w) || isProtectionFile(w, cwd));
 }
