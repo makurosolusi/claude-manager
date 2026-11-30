@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import { plainGroup, unwrapHook } from "./hook.command.form.ts";
 import { getKey, setKey, type Settings } from "./settings.merge.ts";
 
 /** Hook events the policy writes; per https://code.claude.com/docs/en/hooks Stop and UserPromptSubmit ignore matchers. */
@@ -38,8 +39,17 @@ export function listAt(obj: Settings, path: string, create: boolean): unknown[] 
 export function addHookGroup(obj: Settings, group: HookGroup, event: HookEvent = "PreToolUse"): boolean {
   const groups = listAt(obj, hookPath(event), true)!;
   if (groups.some((g) => Bun.deepEquals(g, group))) return false;
-  groups.push(structuredClone(group));
+  // The same group in the other command form (written by 2.2.0) is replaced, or every hook would run twice.
+  const other = groups.findIndex((g) => Bun.deepEquals(plainGroup(g), plainGroup(group)));
+  groups.splice(other < 0 ? groups.length : other, other < 0 ? 0 : 1, structuredClone(group));
   return true;
+}
+
+/** True when both run the same program with the same args, whichever form each is written in. */
+export function sameCommand(a: HookGroup["hooks"][number] | undefined, b: HookGroup["hooks"][number] | undefined): boolean {
+  if (!a || !b) return false;
+  const [x, y] = [unwrapHook(a), unwrapHook(b)];
+  return x.command === y.command && Bun.deepEquals(x.args, y.args);
 }
 
 /** Removes the group only if unchanged; an edited group (same command + args) is kept and reported. */
@@ -51,10 +61,7 @@ export function removeHookGroup(obj: Settings, group: unknown, event: HookEvent 
     return "removed";
   }
   const ours = (group as HookGroup).hooks?.[0];
-  const edited = groups.some((g) =>
-    (g as HookGroup)?.hooks?.some?.((h) => h?.command === ours?.command && Bun.deepEquals(h?.args, ours?.args)),
-  );
-  return edited ? "keep-modified" : "missing";
+  return groups.some((g) => (g as HookGroup)?.hooks?.some?.((h) => sameCommand(h, ours))) ? "keep-modified" : "missing";
 }
 
 /** Deletes each path holding an empty list/object; order paths leaf first. */

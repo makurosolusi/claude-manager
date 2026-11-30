@@ -155,8 +155,9 @@ describe("compile", () => {
   });
 
   test("sleep groups use the main hook's binary resolution: compiled binary → exec form `hook sleep`", () => {
-    expect(hookCommand("/opt/cm/claude-manager", false, SLEEP_HOOK_ARGS)).toEqual({ command: "/opt/cm/claude-manager", args: ["hook", "sleep"] });
-    const h = { type: "command" as const, command: "/opt/cm/claude-manager", args: ["hook", "sleep"], timeout: 5 };
+    const form = { command: "/usr/bin/env", args: ["-u", "BUN_BE_BUN", "-u", "BUN_OPTIONS", "/opt/cm/claude-manager", "hook", "sleep"] };
+    expect(hookCommand("/opt/cm/claude-manager", false, SLEEP_HOOK_ARGS)).toEqual(form);
+    const h = { type: "command" as const, ...form, timeout: 5 };
     expect(sleepHooks("/opt/cm/claude-manager")).toEqual([
       { event: "PreToolUse", group: { matcher: "^AskUserQuestion$", hooks: [h] } },
       { event: "Stop", group: { hooks: [h] } },

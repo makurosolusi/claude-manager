@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { loadConfig } from "../config/config.store.ts";
 import { type InstallRecord, loadManifest } from "../install/install.manifest.ts";
 import { parseSettings, readText } from "../install/install.target.ts";
+import { unwrapHook } from "../install/hook.command.form.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import type { HookGroup } from "../install/settings.hooks.ts";
 import { getKey, type Settings } from "../install/settings.merge.ts";
@@ -47,7 +48,7 @@ export async function checkClaude(version: ClaudeVersion): Promise<DoctorCheck> 
  */
 export function checkLifecycle(rec: InstallRecord, live: string = liveBinPath()): DoctorCheck[] {
   if (!existsSync(live)) return [];
-  const commands = new Set((rec.hooks ?? []).flatMap((h) => ((h.group as Partial<HookGroup>)?.hooks ?? []).map((x) => x?.command)));
+  const commands = new Set((rec.hooks ?? []).flatMap((h) => ((h.group as Partial<HookGroup>)?.hooks ?? []).map((x) => x && unwrapHook(x).command)));
   const stray = [...commands].filter((c): c is string => typeof c === "string" && isCompiledBinary(c) && c !== live);
   if (!stray.length) return [];
   return [{

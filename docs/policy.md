@@ -121,6 +121,19 @@ Worker access to host control is denied and managers are asked, unless you order
 - **Session identity.** Setting `CLAUDE_CODE_SESSION_ID` or `CLAUDE_MANAGER_HOST_SESSION` inline needs control. Any other possible write to one (`+=`, `read`, `for`, `printf -v`, `export`, `unset`, `env -u`, `${X:=v}`) makes every claude-manager call in that command need control, even a read-only one. Reading the variable is fine.
 - **Text counts too.** Words in a heredoc, `echo` text or a `grep` pattern are scanned like the rest of the command, so a command that only mentions a secret file or a settings path can be held back.
 
+## Threat model
+
+The policy limits an agent's mistakes and what untrusted text (web pages, issues, files it reads) can talk it into. **It is not a sandbox against a malicious project you trusted.** A project you trust in Claude Code can already run code through its own hooks, settings and scripts, and `claude -p` applies a project's settings without asking. Don't trust, or run `claude -p` in, a project you wouldn't run code from.
+
+Hooks inherit variables a project sets in `.claude/settings.json`, so the installed hook doesn't take its policy from them, and on macOS and Linux it runs as `/usr/bin/env -u BUN_BE_BUN -u BUN_OPTIONS <binary> hook …`: those two would replace or precede the program. What is left:
+
+- an invalid `BUN_JSC_*` variable stops Bun before the hook starts, and Claude Code then goes on without its decision;
+- on Linux, `LD_PRELOAD` and the like load into `/usr/bin/env` itself (macOS drops `DYLD_*` there);
+- on Windows there is no `env`, so `BUN_BE_BUN` and `BUN_OPTIONS` still apply;
+- other uses of the binary (`mcp serve`, the command line) are not covered.
+
+`doctor` warns about a hook still in the 2.2.0 form; `claude-manager install` or `update` rewrites it.
+
 ## Known limits
 
 The classifier is a heuristic that reads command text. It is not a sandbox: it can miss a command written to get past it, and only an operating system sandbox closes that. Shell Allow lets an agent run arbitrary code. Not detected:

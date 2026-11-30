@@ -93,7 +93,8 @@ describe("pure transforms", () => {
   });
 
   test("hook command: compiled binary vs running from source (refused without the dev opt-in, hardened with it)", async () => {
-    expect(hookCommand("/opt/bin/claude-manager")).toEqual({ command: "/opt/bin/claude-manager", args: ["hook", "pre-tool-use"] });
+    expect(hookCommand("/opt/bin/claude-manager")).toEqual({ command: "/usr/bin/env", args: ["-u", "BUN_BE_BUN", "-u", "BUN_OPTIONS", "/opt/bin/claude-manager", "hook", "pre-tool-use"] });
+    expect(hookCommand("/opt/bin/claude-manager", false, ["mcp", "serve"])).toEqual({ command: "/opt/bin/claude-manager", args: ["mcp", "serve"] }); // not a hook
     const saved = { node: process.env.NODE_ENV, dev: process.env[DEV_POLICY_ENV] };
     delete process.env.NODE_ENV;
     delete process.env[DEV_POLICY_ENV];

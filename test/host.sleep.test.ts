@@ -9,6 +9,7 @@ import type { ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { childLaunch } from "../src/host/manager.spawn.ts";
 import { PtyProcess } from "../src/host/pty.process.ts";
+import { unwrapHook } from "../src/install/hook.command.form.ts";
 import type { PolicySnapshot, SleepScope } from "../src/policy/policy.types.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -38,7 +39,7 @@ describe("sleepSpawnSettings", () => {
     expect(s.permissions).toEqual({ denyInsteadOfPrompting: true });
     expect(Object.keys(s.hooks)).toEqual(EVENTS);
     expect(s.hooks.PreToolUse![0]!.matcher).toBe("^AskUserQuestion$");
-    expect(s.hooks.Stop![0]!.hooks[0]).toMatchObject({ command: expect.stringContaining("claude-manager"), args: ["hook", "sleep"] });
+    expect(unwrapHook(s.hooks.Stop![0]!.hooks[0]!)).toMatchObject({ command: expect.stringContaining("claude-manager"), args: ["hook", "sleep"] });
   });
   test("nothing when awake, for scope all (the user settings hold it), outside the project, or without a policy", () => {
     const dir = project();
@@ -59,7 +60,7 @@ describe("sleepSpawnSettings", () => {
     const base = { hooks: { Stop: [{ hooks: [{ type: "command" as const, command: "/x", args: ["hook", "term"] }] }] } };
     expect(withSleepSettings(base, null)).toBe(base);
     const merged = withSleepSettings(base, sleepSpawnSettings(asleepIn(project()), project(), new Date(), () => {}, BIN));
-    expect(merged.hooks.Stop!.map((g) => g.hooks[0]!.args.join(" "))).toEqual(["hook term", "hook sleep"]);
+    expect(merged.hooks.Stop!.map((g) => unwrapHook(g.hooks[0]!).args.join(" "))).toEqual(["hook term", "hook sleep"]);
     expect((merged as { permissions?: unknown }).permissions).toEqual({ denyInsteadOfPrompting: true });
   });
   test("childLaunch passes --settings only when given", () => {

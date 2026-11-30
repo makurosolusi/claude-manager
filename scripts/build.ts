@@ -21,9 +21,12 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
     compile: {
       outfile,
       ...(target ? { target } : {}),
-      // Without these the binary would load .env/bunfig.toml from the user's cwd (RND/03 §1).
+      // Without these the binary would load .env/bunfig.toml from the user's cwd (RND/03 §1). The other two are off by
+      // default in 1.4.2; stated so a Bun upgrade can't turn them on. BUN_BE_BUN and BUN_OPTIONS have no switch (hook.command.form.ts).
       autoloadDotenv: false,
       autoloadBunfig: false,
+      autoloadTsconfig: false,
+      autoloadPackageJson: false,
     },
   });
   if (!result.success) {
