@@ -174,7 +174,14 @@ describe("compiled dashboard", () => {
       expect(html).toContain('<div id="root">');
       const css = html.match(/href="([^"]+\.css)"/)?.[1];
       expect(css).toBeDefined();
-      expect(html).toMatch(/<script[^>]+src="[^"]+\.js"/);
+      // The build splits chunks, so the page's script may import a shared one: each must be served too.
+      const scripts = [html.match(/<script[^>]+src="([^"]+\.js)"/)![1]!];
+      for (const src of scripts) {
+        const r = await fetch(new URL(src, `${url}/`));
+        expect({ src, status: r.status, type: r.headers.get("content-type") }).toEqual({ src, status: 200, type: expect.stringContaining("javascript") });
+        const imports = new Bun.Transpiler({ loader: "js" }).scanImports(await r.text()).filter((i) => i.kind === "import-statement");
+        for (const i of imports) if (!scripts.includes(i.path)) scripts.push(i.path);
+      }
 
       const sheet = await fetch(new URL(css as string, `${url}/`));
       expect(sheet.status).toBe(200);
