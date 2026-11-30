@@ -54,7 +54,7 @@ function FolderPicker({ draft: d, dispatch, folders }: Pick<Props, "draft" | "di
   );
 }
 
-/** An absolute path, or the name privacy mode gives one (`~/app`, `[path 2]`). */
+/** An absolute path, or the name privacy mode gives one (`~/app`, `[path 1a2b3c4d]`). */
 const isFolder = (cwd: string): boolean => /^(\/|~|\[path)/.test(cwd);
 
 /** "Tell the manager…": one text, one named target. The target is locked from the first character; a failed send keeps both. */

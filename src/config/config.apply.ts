@@ -41,6 +41,8 @@ export interface ApplyOptions {
   skipUnchanged?: boolean;
   /** Who asked, for a change that can drop a role's cells; absent = the owner's page or the host. */
   caller?: Caller;
+  /** Runs last, still under the lock, once config.json holds the result (also when nothing changed). It must not write config. */
+  underLock?: () => Promise<void>;
 }
 
 export interface ApplyResult { applied: number; config: Config; etag: string }
@@ -125,7 +127,7 @@ async function pruneConfigBackups(dir: string): Promise<void> {
  * back up config.json, write it atomically, re-render every install, recompile the policy snapshot, roll back on I/O failure.
  */
 export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promise<ApplyResult> {
-  return withConfigLock(async () => {
+  const write = async (): Promise<ApplyResult> => {
     const path = configPath();
     const before = await readText(path);
     if (opts.expectedEtag !== undefined && configEtag(before) !== opts.expectedEtag) throw new StaleConfigError();
@@ -148,5 +150,10 @@ export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promis
     } catch (err) {
       throw await rollback(err, path, before, config, snapshotBefore);
     }
+  };
+  return withConfigLock(async () => {
+    const result = await write();
+    await opts.underLock?.();
+    return result;
   });
 }

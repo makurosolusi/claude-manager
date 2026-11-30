@@ -66,7 +66,8 @@ export async function pushSaved(call: BudgetTickDeps["call"], state: BudgetState
 /**
  * Sync-loop step (after sync): computes spend, evaluates the budget and pushes it to the host (`budget.state`). Skipped
  * read-only. A down host is skipped silently (it keeps its last state); anything else comes back as one sync warning.
- * With the budget off, `limitTodayUsd` is sent as 0, which the host reads as "no limit".
+ * `now` is taken before the config is read (a save stamps after its write), so a tick that read the old limits is always
+ * older than the save and the host ignores it. With the budget off, `limitTodayUsd` is sent as 0, which the host reads as "no limit".
  */
 export async function budgetTick(db: Database, readOnly: boolean, now = new Date(), deps: Partial<BudgetTickDeps> = {}): Promise<string | null> {
   if (readOnly) return null;

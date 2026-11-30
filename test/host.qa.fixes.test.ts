@@ -63,13 +63,14 @@ describe("limits just saved reach the host at once, so a resume is not refused b
     expect(await runBudget(["set", "--daily", "7"], { now: () => NOW, out, call: async () => { throw new HostDownError("down"); } })).toBe(0);
     expect(smartSettings(await loadConfig(), NOW).settings.budget.dailyUsd).toBe(7);
   });
-  test("so does the budget form, and a setting that is no limit pushes nothing", async () => {
+  test("so does the budget form, once per save, and says whether the host took it", async () => {
     const calls: HostCall[] = [];
     const db = openDb();
     const put = async (body: unknown) => putSmart(new Request("http://x/", { method: "PUT", headers: { "if-match": configEtag(await readText(configPath())) } }), db, body, { now: () => NOW, call: async (r) => void calls.push(r) });
-    expect((await put({ budget: { dailyUsd: 9 } })).status).toBe(200);
-    expect((await put({ planGuard: false })).status).toBe(200);
+    expect(await (await put({ budget: { dailyUsd: 9 } })).json()).toMatchObject({ pushed: true });
     expect(calls.map((c) => c.verb)).toEqual(["budget.state"]);
+    expect((await put({ planGuard: false })).status).toBe(200);
+    expect(calls.map((c) => c.verb)).toEqual(["budget.state", "budget.state"]);
     db.close();
   });
 });

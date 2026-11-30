@@ -4,13 +4,14 @@ import { applyConfig } from "../config/config.apply.ts";
 import { smartSettings, nextBudgetOverride } from "../config/config.smart.ts";
 import type { Config } from "../config/config.store.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
-import type { HostCall } from "../host/host.types.ts";
+import type { HostCall, ManagerRecord } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
 import { hostDownResponse } from "./host.down.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
-import { budgetView } from "./smart.budget.api.ts";
+import { privateRecord } from "./privacy.state.ts";
+import { type BudgetView, budgetView } from "./smart.budget.api.ts";
 import { bad, isObj, putSmart, SMART_PATH } from "./smart.settings.api.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -28,12 +29,12 @@ const MODEL_ROUTE = /^\/api\/managers\/([^/]+)\/model$/;
 async function postOverride(db: Database, body: unknown, deps: SmartDeps): Promise<Response> {
   if (!isObj(body) || body.confirm !== true) return bad("confirm: true is required");
   const now = deps.now();
+  let view!: BudgetView; // stamped under the lock, after the write: no older state can pass for newer
   try {
     await applyConfig((config) => {
       const current = smartSettings(config, now).settings.budgetOverride;
       return { ...config, smart: { ...(config.smart ?? {}), budgetOverride: nextBudgetOverride(current, now) } } as Config;
-    });
-    const view = await budgetView(db, now);
+    }, { underLock: async () => { view = await budgetView(db, deps.now()); } });
     const { state } = view;
     const pushed = await deps.call({ verb: "budget.state", args: { state: hostBudgetState(state, view.smart) } }).then(() => true, (e: unknown) => {
       if (e instanceof HostDownError) return false; // host down: it enforces the next pushed state
@@ -51,7 +52,8 @@ async function postModel(req: Request, pathname: string, body: unknown, deps: Sm
   const model = isObj(body) ? body.model : undefined;
   if (model !== null && (typeof model !== "string" || !model.trim())) return bad("model: expected a model name or null");
   try {
-    return Response.json(await deps.call({ verb: "model", args: { managerId, model: model === null ? null : (model as string).trim(), by: actedBy(req) } }));
+    const rec = await deps.call({ verb: "model", args: { managerId, model: model === null ? null : (model as string).trim(), by: actedBy(req) } });
+    return Response.json(isObj(rec) && typeof rec.cwd === "string" ? privateRecord(rec as unknown as ManagerRecord) : rec);
   } catch (e) {
     if (e instanceof HostDownError) return hostDownResponse(e.message);
     if (e instanceof HostCallError) return fail(e.status, e.message);

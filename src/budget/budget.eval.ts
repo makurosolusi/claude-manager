@@ -49,7 +49,8 @@ export function evaluateBudget(spend: BudgetSpend, settings: SmartSettings, now:
   let level = globalLevel;
   for (const [id, s] of Object.entries(spend.perManager)) {
     const own = budget.perManager[id];
-    const limit = own?.dailyUsd === undefined ? undefined : own.dailyUsd + extra;
+    // Off for good: no limit may travel with the state, or the host would still cap this manager's turns by it.
+    const limit = own?.dailyUsd === undefined || budget.perManagerOff ? undefined : own.dailyUsd + extra;
     // A per-manager limit is an explicit choice, so it holds even while the global budget is off.
     const mine = budget.perManagerOff ? "ok" : worst(levelOf(s.today, limit), levelOf(s.week, own?.weeklyUsd), globalLevel);
     perManager[id] = { level: mine, spentTodayUsd: s.today, ...(limit === undefined ? {} : { limitTodayUsd: limit }) };

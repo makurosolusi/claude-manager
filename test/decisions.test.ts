@@ -5,6 +5,7 @@ import { appendDecision, countDecisions, decisionProjects, decisionsPath, readDe
 import { decisionsModule, routeDecisionProjects, routeDecisions } from "../src/server/decisions.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { useTempHome } from "./test.home.ts";
+const OUTSIDE = expect.stringMatching(/^\[path [0-9a-f]{8}\]$/) as unknown as string;
 
 useTempHome();
 const RISK = { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" } as const;
@@ -168,11 +169,11 @@ describe("GET /api/decisions/projects", () => {
     appendDecision(ok({ project: "/work/a" }));
     setPrivacy(true);
     try {
-      expect(await routeDecisionProjects().json()).toEqual({ projects: ["~/code/app"] });
+      expect(await routeDecisionProjects().json()).toEqual({ projects: expect.arrayContaining(["~/code/app", OUTSIDE]) });
       const page = (await routeDecisions(new URL("http://x/api/decisions?project=~/code/app")).json()) as { items: { project: string }[] };
       expect(page.items.map((d) => d.project)).toEqual(["~/code/app"]);
       const all = (await routeDecisions(new URL("http://x/api/decisions")).json()) as { items: { project: string }[] };
-      expect(all.items.map((d) => d.project).sort()).toEqual(["[path]", "~/code/app"]);
+      expect(all.items.map((d) => d.project).sort()).toEqual([OUTSIDE, "~/code/app"]);
     } finally {
       setPrivacy(false);
     }

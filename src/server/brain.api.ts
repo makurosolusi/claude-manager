@@ -88,7 +88,8 @@ export function makeBrainModule(call: BrainHostCaller): ApiModule {
       if (planned instanceof Response) return planned;
       try {
         const by = actorOf(req); // a command or an MCP tool; a page has none
-        return Response.json(await call(by && planned.verb !== "checkpoint" ? { ...planned, args: { ...planned.args, by } } : planned));
+        const out = await call(by && planned.verb !== "checkpoint" ? { ...planned, args: { ...planned.args, by } } : planned);
+        return Response.json(isObject(out) ? hideCwd(out) : out);
       } catch (err) {
         return hostErrorResponse(err, `brain ${planned.verb}`);
       }

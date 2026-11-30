@@ -17,7 +17,7 @@ import type { Warning } from "../host/health.ts";
 import type { HostCall, PingResult } from "../host/host.types.ts";
 import { hostDownResponse, stoppedFlag } from "./host.down.ts";
 import type { HealthItem, HealthLink } from "./managers.types.ts";
-import { maskTitle, privateId } from "./privacy.state.ts";
+import { maskTitle, privatePath } from "./privacy.state.ts";
 
 // Shared by managers.api.ts and approvals.api.ts: host error mapping, body helpers, and the outside-sessions list.
 
@@ -146,5 +146,5 @@ export async function outsideNow(db: Database, now = Date.now()): Promise<(Outsi
     return { ...s, context_window: window, context_left_pct: Math.max(0, Math.round((1 - s.context_used / window) * 100)) };
   });
   return outsideSessions(live, list, Object.keys(readOwned()), now, await installedMainAgents(), readForgotten())
-    .map((o) => ({ ...o, title: maskTitle(o.title), cwd: o.cwd && privateId(o.cwd), ...workerCounts(o.sessionId, now) }));
+    .map((o) => ({ ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(o.cwd), ...workerCounts(o.sessionId, now) }));
 }
