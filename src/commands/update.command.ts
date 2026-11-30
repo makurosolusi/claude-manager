@@ -4,6 +4,7 @@ import pkg from "../../package.json" with { type: "json" };
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { assertAwake } from "../policy/policy.service.ts";
+import { wrapHook } from "../install/hook.command.form.ts";
 import { liveBinPath, probeVersion } from "../install/live.binary.ts";
 import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../update/update.local.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary } from "../update/update.service.ts";
@@ -80,6 +81,7 @@ Options:
     }
     // A host restart mid-night would suspend the managers the owner left working.
     assertAwake(await loadConfig());
+    wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
     // realpath so a symlinked install (e.g. ~/.local/bin -> elsewhere) replaces the real file, not the link.
     const target = realpathSync(process.execPath);
     await installRelease(tag, target, assetName());

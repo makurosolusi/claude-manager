@@ -7,7 +7,8 @@ import { restartHost } from "../host/host.ensure.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { install, reapplyAll, refreshPolicySnapshot } from "../install/install.service.ts";
 import { formatOps, resolveTarget } from "../install/install.target.ts";
-import { type LiveInfo, promoteBinary } from "../install/live.binary.ts";
+import { wrapHook } from "../install/hook.command.form.ts";
+import { liveBinPath, type LiveInfo, promoteBinary } from "../install/live.binary.ts";
 import { linkLive } from "../install/live.link.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
 import { assertAwake } from "../policy/policy.service.ts";
@@ -81,6 +82,7 @@ Options:
       },
     });
     const target = resolveTarget(values.scope!);
+    if (isCompiledBinary()) wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
     // Like update: it rewrites hooks and settings and restarts the host, which would suspend the managers left working.
     if (!values["dry-run"]) assertAwake(await loadConfig());
     // One lock for the whole write phase (install.service never takes it, so nothing re-enters): a dashboard write can't interleave.

@@ -17,5 +17,5 @@ const unreadable = (input: HookInput): OnUnreadable => (what, err) => {
 
 /** `decide` (PreToolUse) with the real filesystem and this process's env. */
 export function decideInProcess(input: HookInput, snap: PolicySnapshot): PolicyResult {
-  return decide(input, snap, nodePolicyFs, processEnv(),new Date(), unreadable(input));
+  return decide(input, snap, nodePolicyFs, processEnv(), new Date(), unreadable(input));
 }

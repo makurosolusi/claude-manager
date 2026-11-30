@@ -2,6 +2,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, renameSync, rmSync } fr
 import { join, resolve } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { appDir, claudeDir, home } from "../app.paths.ts";
+import { wrapHook } from "./hook.command.form.ts";
 import { type DoctorCheck, fixRun } from "../commands/doctor.types.ts";
 import type { InstallPaths } from "../policy/policy.hook.env.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
@@ -46,6 +47,7 @@ export async function probeVersion(bin: string, timeoutMs = VERSION_TIMEOUT_MS):
  */
 export async function promoteBinary(src: string): Promise<LiveInfo> {
   const live = liveBinPath();
+  wrapHook(live, []); // refuses a path the hooks couldn't run from, before anything is written
   const tmp = `${live}.${process.pid}.tmp`;
   const dir = join(live, "..");
   mkdirSync(dir, { recursive: true, mode: BIN_DIR_MODE });

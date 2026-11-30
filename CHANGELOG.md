@@ -40,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The start-of-session text and the Rules tab list push and delete as owner-only only when the manager's row doesn't allow them.
 - More ways of running the CLI from source need the settings permission: the common JavaScript runners, a directory change, a `package.json` script, a glob, a variable or stdin. Scripts that start the CLI themselves are not seen.
 - Writing a session-identity variable beside a CLI call needs the settings permission.
-
+- `doctor` runs the installed policy hook once and fails when it gives no decision, so a policy that is silently off shows.
+- Hooks also run from a home path with a `=` in it.
 - An overlays or orders file that can't be read no longer fails the check: it lifts nothing, and the hook notes it in stderr and the audit. A file name too long to exist no longer fails it either.
 - The host folder is created with mode 700 on a fresh install, and an existing 755 one is repaired the next time an overlay is written.
 

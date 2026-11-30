@@ -134,7 +134,7 @@ Hooks inherit variables a project sets in `.claude/settings.json`, so the instal
 - on Windows there is no `env`, so `BUN_BE_BUN` and `BUN_OPTIONS` still apply;
 - other uses of the binary (`mcp serve`, the command line) are not covered.
 
-`doctor` warns about a hook still in the 2.2.0 form; `claude-manager install` or `update` rewrites it.
+`doctor` warns about a hook still in the 2.2.0 form; `claude-manager install` or `update` rewrites it. It also runs the installed hook once (a Read of an over-long path, audited under session `doctor-check`) and fails when it gives no decision, because Claude Code goes on silently without a hook that can't start.
 
 ## Known limits
 
