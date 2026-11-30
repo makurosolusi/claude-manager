@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
-import { stripData } from "./policy.bash.data.ts";
+import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { isClaudeConfigCall, namesClaudeConfig, normalizePaths, realPathCached } from "./policy.bash.claudecfg.ts";
 import { cliCalls } from "./policy.bash.launch.ts";
 import { maskLiveBinary } from "./policy.bash.livebin.ts";
@@ -138,8 +138,8 @@ const namesControl = (flat: string) => HOST_SOCK_RE.test(flat) || APP_DIR_PATH_R
  * `fromWorker` (a subagent's call): `decisions add` and `grant` (not their `list`) are control too. `cwd` resolves a relative `src/cli.ts`.
  */
 export function isHostControl(cmd: string, fromWorker = false, cwd?: string): boolean {
-  const plain = unquote(stripData(cmd));
-  // A shell with no `-c` or `xargs` runs text the command may hold as data (printf the CLI call into a file, then `bash` it).
+  const plain = unquote(stripCommitMessages(cmd));
+  // A shell with no `-c` or `xargs` runs text the command may hold in a commit message or behind the masked live binary.
   const named = unquote(cmd).toLowerCase();
   // The installed binary's path names the app dir: read-only calls through it and `ls`/`stat` of it are not control.
   const flat = maskLiveBinary(plain.toLowerCase(), (args) => isReadOnlyCall(args, fromWorker));

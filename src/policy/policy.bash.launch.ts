@@ -94,7 +94,7 @@ const hasCallWord = (flat: string, word: Pick<RegExp, "test">) => flat.split(/[\
 /**
  * Argument texts of every `word` call (claude-manager by default) at a command position in `flat`; `withAssigns` puts its
  * `NAME=value` words first. `opaqueShells`: a shell with no `-c` counts as a call (OPAQUE_CALL) when `opaqueText` (the
- * command before its data was stripped; `flat` by default) names the word.
+ * command before commit messages were stripped; `flat` by default) names the word.
  */
 export function* cliCalls(flat: string, word: Pick<RegExp, "test"> = CLI_WORD_RE, withAssigns = false, opaqueShells = true, opaqueText = flat): Generator<string> {
   const opaque = hasCallWord(opaqueText, word);

@@ -1,5 +1,5 @@
 import { SHELL_META_RE, TEST_COMMAND_MAX_CHARS } from "./policy.presets.ts";
-import { stripData } from "./policy.bash.data.ts";
+import { stripCommitMessages } from "./policy.bash.commit.ts";
 import { fileOp } from "./policy.bash.fileops.ts";
 import { unquote } from "./policy.bash.host.ts";
 import { cliCalls, OPAQUE_CALL } from "./policy.bash.launch.ts";
@@ -26,8 +26,8 @@ export const SECRET_CMD_RE = new RegExp(
     suffixed(String.raw`(?:credentials|service-account)[\w.-]*?\.json`),
   ].join("|"),
 );
-/** True when a shell command names a secret path; data it only carries (policy.bash.data.ts) doesn't count. */
-export const secretCmd = (cmd: string) => SECRET_CMD_RE.test(unquote(stripData(cmd)).toLowerCase());
+/** True when a shell command names a secret path anywhere in its text. */
+export const secretCmd = (cmd: string) => SECRET_CMD_RE.test(unquote(cmd).toLowerCase());
 const GIT_LOCAL = ["add", "commit", "switch", "checkout", "restore", "stash", "branch"];
 
 export { isHostControl, unquote } from "./policy.bash.host.ts";
@@ -58,7 +58,7 @@ const PUSH_HINT_RE = /git|gh|publish|vercel|deploy|docker/;
 
 /** True when a command-position segment pushes, publishes, releases, merges a PR or deploys (`grep release x` doesn't). */
 export function touchesPush(cmd: string): boolean {
-  const flat = unquote(stripData(cmd)).toLowerCase();
+  const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
   if (!PUSH_HINT_RE.test(flat)) return false;
   return PUSH_CALLS.some(([re, hit]) => [...cliCalls(flat, re, false, false)].some((args) => hit(args.split(" ").filter(Boolean))));
 }
@@ -112,7 +112,7 @@ const RECURSIVE_FLAG_RE = /^-[a-z]*r[a-z]*$/;
  * substitution (`$(echo rm)`). Quoted text holding a separator before `rm -r` (`grep 'a|rm -r' f`) reads as a call: fails safe.
  */
 export function recursiveRm(cmd: string): boolean {
-  const flat = unquote(stripData(cmd)).toLowerCase();
+  const flat = unquote(stripCommitMessages(cmd)).toLowerCase();
   if (!flat.includes("rm")) return false;
   for (const args of cliCalls(flat, RM_RE, false, false)) {
     if (args === OPAQUE_CALL || args.split(" ").some((w) => w === "--recursive" || RECURSIVE_FLAG_RE.test(w))) return true;
