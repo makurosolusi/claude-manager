@@ -147,6 +147,6 @@ describe("termSettings", () => {
     const s = termSettings(exec, "manager");
     expect(s.hooks.PreToolUse![0]).toEqual(hookGroup(exec));
     for (const h of lifecycleHooks(exec, "manager")) expect(s.hooks[h.event]).toContainEqual(h.group);
-    expect(s.hooks.Stop).toHaveLength(2); // lifecycle stop + term stop, distinct args
+    expect(s.hooks.Stop).toHaveLength(3); // lifecycle stop + hand-back + term stop, distinct args
   });
 });
