@@ -12,13 +12,14 @@ import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
 import { uninstall } from "../src/install/uninstall.service.ts";
 import { installCommand } from "../src/commands/install.command.ts";
-import { autoStatusLine, AUTO_ON, KEPT, ownStatusLine, setStatusLine, statusLineState } from "../src/statusline/statusline.service.ts";
+import { autoStatusLine, AUTO_ON, REPLACED, ownStatusLine, setStatusLine, statusLineState } from "../src/statusline/statusline.service.ts";
 import { statusLineView } from "../src/statusline/statusline.status.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
 // test-only: odd formatting on purpose, so only the exact bytes coming back passes.
 const MINE = '{\n    "model": "opus",\n    "statusLine": {"type": "command", "command": "~/mine.sh"},\n  "language":"x"}\n';
+const MY_LINE = { type: "command", command: "~/mine.sh" };
 const NONE = '{\n\t"model": "opus",\n\t"language": "x"\n}\n';
 let path: string;
 const read = () => readFileSync(path, "utf8");
@@ -43,12 +44,23 @@ describe("setup and update", () => {
     expect(read()).toBe(before);
   });
 
-  test("the owner's own line is left alone and said once", async () => {
+  test("the owner's own line gets ours on by default, kept as prev, and `use off` puts back the exact bytes", async () => {
     await setup(MINE);
+    expect(await autoStatusLine()).toBe(REPLACED);
+    expect(line()).toEqual(ownStatusLine());
+    expect((await statusLineState()).record?.prev).toEqual(MY_LINE);
+    expect(await autoStatusLine()).toBeNull();
+    await setStatusLine("off");
+    expect(line()).toEqual(MY_LINE);
+  });
+
+  test("a saved off leaves the owner's own line untouched", async () => {
+    await setup(MINE);
+    await setStatusLine("off");
     const before = read();
-    expect(await autoStatusLine()).toBe(KEPT);
     expect(await autoStatusLine()).toBeNull();
     expect(read()).toBe(before);
+    expect(line()).toEqual(MY_LINE);
   });
 
   test("off is remembered: by command, after removing ours by hand, and across uninstall and install", async () => {
@@ -78,7 +90,7 @@ describe("setup and update", () => {
     const s = JSON.parse(read());
     s.statusLine = { type: "command", command: "theirs" };
     writeFileSync(path, JSON.stringify(s));
-    expect(await autoStatusLine()).toBe(KEPT);
+    expect(await autoStatusLine()).toBeNull();
     expect(line()).toEqual({ type: "command", command: "theirs" });
     await setStatusLine("off");
     expect(line()).toEqual({ type: "command", command: "theirs" });

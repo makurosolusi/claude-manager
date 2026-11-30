@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The status line is now on by default, also when you already have a status line of your own: setup and update turn ours on and keep yours. `claude-manager statusline use off` brings yours back and keeps ours off.
+
 ## [3.0.0] - 2026-11-30
 
 3.0 gets out of your way: install it, open Claude and work. Nothing is asked or blocked unless you turn it on.

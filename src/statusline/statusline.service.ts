@@ -110,19 +110,23 @@ export async function setStatusLine(mode: StatusLineMode, etag?: string, execPat
 }
 
 export const AUTO_ON = "Status line on (off: claude-manager statusline use off).";
-export const KEPT = "Your own status line is kept (ours: claude-manager statusline use standard).";
+export const REPLACED = "Status line on. Your own is kept: claude-manager statusline use off brings it back.";
 
 /**
- * Setup and update: on when the user has no status line and never turned ours off; a line of the user's own is left, said
- * once. Ours removed by hand counts as off. Never fails the install: a problem comes back as the notice. Takes the config lock.
+ * Setup and update: on unless the user turned ours off. A line of the user's own is kept as `prev` and said once (`use off`
+ * puts it back); one put over ours later is theirs to keep. Ours removed by hand counts as off. Never fails the install: a problem comes back as the notice. Takes the config lock.
  */
 export async function autoStatusLine(execPath?: string): Promise<string | null> {
   try {
     const s = await statusLineState();
     if (!s.installed || s.mode === "off") return null;
     if (s.state === "yours") {
-      await setStatusLine("off");
-      return KEPT;
+      if (s.mode !== null) {
+        await setStatusLine("off");
+        return null;
+      }
+      await setStatusLine("standard", undefined, execPath);
+      return REPLACED;
     }
     if (s.state === "none" && s.record) {
       await setStatusLine("off");
