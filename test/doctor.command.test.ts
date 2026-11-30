@@ -36,7 +36,7 @@ test("doctor prints sections, ends every warn/FAIL with a Fix, and spawns claude
   };
   const proc = Bun.spawnSync([process.execPath, "src/cli.ts", "doctor"], { env, timeout: 30_000 });
   const out = proc.stdout.toString();
-  expect(out.split("\n").filter((l) => /^\S/.test(l))).toEqual(["Claude Code", "Install", "Model routing", "Permission policy", "Manager host", "Smart", "Brain"]);
+  expect(out.split("\n").filter((l) => /^\S/.test(l))).toEqual(["Claude Code", "Install", "Model routing", "Permission policy", "Rules vs matrix", "Manager host", "Smart", "Brain"]);
   const flagged = out.split("\n").filter((l) => /^ {2}(warn|FAIL)/.test(l));
   expect(flagged.length).toBeGreaterThan(0); // not installed, no policy
   for (const line of flagged) expect(line).toMatch(/Fix: /);

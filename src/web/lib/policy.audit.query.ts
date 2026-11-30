@@ -8,7 +8,7 @@ import { tableParams, type TableSpec, type TableState } from "@/lib/table.query.
 export const POLICY_AUDIT_PATH = "/policy/audit";
 /** Facet ids; each is the URL key and the API param (`cap` is served from `facets.capability`). */
 export const AUDIT_FACET_IDS = ["decision", "role", "cap", "tool"] as const;
-export const AUDIT_DECISIONS = ["allow", "ask", "deny", "error"] as const;
+export const AUDIT_DECISIONS = ["allow", "ask", "deny", "error", "block"] as const;
 
 /** URL contract of the audit table (no sorting or grouping: the server orders by time). */
 export const AUDIT_SPEC: TableSpec = {

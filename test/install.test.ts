@@ -141,7 +141,9 @@ describe("install / uninstall", () => {
     expect(hooks.SessionStart[0].hooks[0].command).toBe("/usr/bin/true");
     const ours = (e: string) => hooks[e].at(-1).hooks[0];
     expect(ours("SessionStart").args.slice(-4)).toEqual(["hook", "session-start", "--main", "manager"]);
-    expect(ours("Stop").async).toBe(true);
+    expect(hooks.Stop.at(-2).hooks[0].async).toBe(true); // brain stop: background
+    expect(ours("Stop").async).toBeUndefined(); // hand-back guard: must block, so synchronous
+    expect(ours("Stop").args.slice(-2)).toEqual(["hook", "handback"]);
     expect(ours("SessionEnd").async).toBeUndefined();
     expect(ours("UserPromptSubmit").args.slice(-2)).toEqual(["hook", "user-prompt-submit"]); // no --main
     expect(ours("PermissionRequest").args.slice(-3)).toEqual(["hook", "permission-request", "--workers-only"]);
@@ -150,7 +152,7 @@ describe("install / uninstall", () => {
     expect(watch.args.slice(-2)).toEqual(["hook", "subagent-beat"]); // start beat: its own group, beside identity
     expect(watch.asyncRewake).toBeUndefined(); // spike S1: asyncRewake did not wake the main session
     expect(ours("SubagentStop")).toMatchObject({ async: true, args: expect.arrayContaining(["hook", "subagent-stop"]) });
-    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(9);
+    expect(Object.values((await loadManifest()).installs)[0]!.hooks).toHaveLength(10);
     expect(checkOrderHook({ settingsPath: settingsFile() }, readSettings())).toEqual([]);
     await install(target, await loadConfig(), { mainAgent: "manager" }); // idempotent: no duplicates
     expect(readSettings().hooks.SessionStart).toHaveLength(2);

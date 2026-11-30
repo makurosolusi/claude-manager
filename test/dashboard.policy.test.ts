@@ -135,6 +135,12 @@ describe("POST /api/policy/preview", () => {
     expect((await preview({ ...BALANCED, protectRecursiveDelete: false })).status).toBe(400);
   });
 
+  test("handbackGuard: a boolean lands in the snapshot, anything else is a 400", async () => {
+    expect(await error(await preview({ ...BALANCED, handbackGuard: "no" }))).toContain("handbackGuard: expected true or false");
+    await put({ ...BALANCED, handbackGuard: false });
+    expect(JSON.parse(text(policySnapshotPath())).handbackGuard).toBe(false);
+  });
+
   test("workersAskManager survives a PUT that leaves it out", async () => {
     await put({ ...BALANCED, workersAskManager: false });
     expect(JSON.parse(text(configPath())).policy.workersAskManager).toBe(false);

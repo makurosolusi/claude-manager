@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { isPresetName, PRESET_NAMES } from "../policy/policy.presets.ts";
-import { applyPreset, disablePolicy, enablePolicy, setCell, setExtraPaths, setMainUsesAgentRow, setWorkersAskManager } from "../policy/policy.service.ts";
+import { applyPreset, disablePolicy, enablePolicy, setCell, setExtraPaths, setHandbackGuard, setMainUsesAgentRow, setWorkersAskManager } from "../policy/policy.service.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 import { auditPolicy } from "./policy.command.audit.ts";
@@ -28,6 +28,9 @@ const USAGE = `Usage: claude-manager policy <subcommand>
   policy set-flag main-uses-agent-row <on|off>
                                        Your own session started as a role (claude --agent manager) uses that
                                        role's row (on, the default), or always the main row (off)
+  policy set-flag handback-guard <on|off>
+                                       A manager that ends its turn asking you for something its row allows
+                                       is told once to do it (on, the default), or may ask (off)
   policy enable | disable [--dry-run]  Turn the stored policy on or off (disable reverts settings)
   policy audit [--since 7d] [--role <r>] [--decision <d>] [--limit 20]
                                        Recent hook decisions
@@ -36,7 +39,8 @@ Scope: user = ~/.claude/settings.json (default), project = <git root>/.claude/se
 
 const WORKERS_FLAG = "workers-ask-manager";
 const MAIN_AGENT_FLAG = "main-uses-agent-row";
-const FLAGS = { [WORKERS_FLAG]: setWorkersAskManager, [MAIN_AGENT_FLAG]: setMainUsesAgentRow } as const;
+const HANDBACK_FLAG = "handback-guard";
+const FLAGS = { [WORKERS_FLAG]: setWorkersAskManager, [MAIN_AGENT_FLAG]: setMainUsesAgentRow, [HANDBACK_FLAG]: setHandbackGuard } as const;
 
 const opts = (args: string[], options: Record<string, { type: "string" | "boolean"; default?: string | boolean }>, positionals = true) =>
   parseArgs({ args, options, allowPositionals: positionals });
@@ -80,7 +84,7 @@ export const policyCommand: Command = {
         const [name, value, ...more] = opts(rest, {}).positionals;
         const set = name && Object.hasOwn(FLAGS, name) ? FLAGS[name as keyof typeof FLAGS] : undefined;
         if (!set || (value !== "on" && value !== "off") || more.length) {
-          throw usageError("policy set-flag", `expected ${WORKERS_FLAG} <on|off> or ${MAIN_AGENT_FLAG} <on|off>`, USAGE);
+          throw usageError("policy set-flag", `expected ${WORKERS_FLAG} <on|off>, ${MAIN_AGENT_FLAG} <on|off> or ${HANDBACK_FLAG} <on|off>`, USAGE);
         }
         return runPolicyChange((c) => set(c, value === "on"), { dryRun: false, yes: true, confirm: false, done: `Set ${name} = ${value}.` });
       }

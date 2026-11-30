@@ -13,7 +13,7 @@ export const POLICY_AUDIT_ROTATE_BYTES = 5 * 1024 * 1024;
 
 const DAY_MS = 86_400_000;
 const FIELD_MAX = 200; // the hook caps every value well below this; guards a hand-edited file
-const DECISIONS = new Set(["allow", "ask", "deny", "error"]);
+const DECISIONS = new Set(["allow", "ask", "deny", "error", "block"]); // block: a Stop hook kept the session going (sleep, hand-back)
 
 export interface PolicyAuditOptions {
   maxRows?: number;

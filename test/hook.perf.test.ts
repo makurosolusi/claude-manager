@@ -92,6 +92,30 @@ test(`hook sleep (Stop) p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async
   expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
 }, 60_000);
 
+test(`hook handback (Stop) with a 20 KB last message, p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
+  // test-only: ends in a hand-back the shared snapshot does not allow (main push is ask), so every run detects and looks up the row.
+  const message = `${"Summary line of a long report. ".repeat(650)}Should I push and run the tests?`;
+  const stdin = JSON.stringify({ hook_event_name: "Stop", session_id: "s", cwd: e.project, permission_mode: "default", last_assistant_message: message });
+  const run = async () => {
+    const proc = Bun.spawn([bin, "hook", "handback"], { env: e.env, stdin: new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
+    const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    return { stdout, code };
+  };
+  await run();
+  const times: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const t0 = performance.now();
+    const r = await run();
+    times.push(performance.now() - t0);
+    expect(r).toEqual({ stdout: "", code: 0 });
+  }
+  times.sort((a, b) => a - b);
+  const p50 = times[Math.floor(RUNS * 0.5)]!;
+  const p95 = times[Math.ceil(RUNS * 0.95) - 1]!;
+  console.log(`hook handback perf: p50=${p50.toFixed(1)}ms p95=${p95.toFixed(1)}ms over ${RUNS} runs (budget ${P95_BUDGET_MS}ms, asserting ${P95_LIMIT_MS}ms${STRICT ? ", strict" : ""})`);
+  expect(p95).toBeLessThanOrEqual(P95_LIMIT_MS);
+}, 60_000);
+
 test(`hook user-prompt-submit p95 <= ${P95_LIMIT_MS} ms on the compiled binary`, async () => {
   // test-only: a push order writes the order and an audit line; with no transcript the check rejects at once (no wait).
   const session = "11111111-2222-4333-8444-555555555555";

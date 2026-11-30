@@ -18,7 +18,11 @@ import type { HookGroup } from "../install/settings.hooks.ts";
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
 import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
-import type { AuditResponse, PolicyResponse, PolicyStatus } from "./policy.types.ts";
+import { ownerConflicts } from "../policy/policy.conflicts.owner.ts";
+import type { AuditResponse, PolicyConflict, PolicyResponse, PolicyStatus } from "./policy.types.ts";
+
+/** GET: CLAUDE.md lines that contradict the manager's matrix row. */
+export const CONFLICTS_PATH = "/api/policy/conflicts";
 
 export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, internal: 500 } as const;
 const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
@@ -110,12 +114,13 @@ function audit(db: Database, url: URL): AuditResponse {
   return { items: items.map(({ agent_id: _a, ...row }) => row), total, page: pq.page, size: pq.pageSize, facets };
 }
 
-/** GET /api/policy, /api/policy/audit and /api/policy/sleep/report; works in read-only mode. */
+/** GET /api/policy, /api/policy/audit, /api/policy/conflicts and /api/policy/sleep/report; works in read-only mode. */
 export async function routePolicyRead(db: Database, url: URL): Promise<Response> {
   const path = trim(url.pathname);
   try {
     if (path === "/api/policy") return Response.json(await policyResponse(db));
     if (path === "/api/policy/audit") return Response.json(audit(db, url));
+    if (path === CONFLICTS_PATH) return Response.json(ownerConflicts(await loadConfig()) satisfies PolicyConflict[]);
     if (path === SLEEP_REPORT_PATH) return Response.json(sleepReport(url, (await loadConfig()).policy));
     return fail(STATUS.notFound, `unknown endpoint ${path}`);
   } catch (err) {

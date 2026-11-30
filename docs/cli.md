@@ -76,6 +76,7 @@ An order is recorded when you type an explicit command such as "push to origin" 
 ```bash
 claude-manager policy set-flag workers-ask-manager on|off   # a worker's Ask goes to its manager (default on) or to you
 claude-manager policy set-flag main-uses-agent-row on|off   # `claude --agent manager` reads the manager row (default on)
+claude-manager policy set-flag handback-guard on|off        # a manager asking for an Allow cap is told once to do it (default on)
 claude-manager sleep on --until 07:00 --yes                 # managers the host starts
 claude-manager sleep on --all --yes                         # every Claude Code session on this machine
 claude-manager sleep status | report [--last] | off

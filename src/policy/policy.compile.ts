@@ -49,6 +49,7 @@ export function compileSnapshot(config: Config, _manifest?: unknown): PolicySnap
     delegate: { caps, maxTtlMin },
     mainUsesAgentRow: policy.mainUsesAgentRow !== false,
     workersAskManager: policy.workersAskManager !== false,
+    handbackGuard: policy.handbackGuard !== false,
   };
   const extraPaths = extraPathsSnapshot(rows);
   if (extraPaths) snapshot.extraPaths = extraPaths;

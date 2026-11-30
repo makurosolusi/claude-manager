@@ -55,7 +55,7 @@ function roleRow(name: unknown, snap: PolicySnapshot): string | null {
  * 2026-11-29) unless `mainUsesAgentRow` is off, else main. A role row with `extraPaths` whose agent file a project
  * could override runs as unknown (`agentBound`).
  */
-function selectRow(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, cwd: string | undefined): string {
+export function selectRow(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env: PolicyEnv, cwd: string | undefined): string {
   const role = roleRow(input.agent_type, snap);
   if (role && !agentBound(role, snap, env, cwd, fs)) return UNKNOWN_ROW;
   if (isMainSession(input)) return (snap.mainUsesAgentRow !== false && role) || MAIN_ROW;
@@ -82,7 +82,7 @@ function insideProject(target: string | null, root: string | null, cap: Capabili
   return !!rel && !segs.some((s) => PROTECTED_NAMES.includes(s));
 }
 
-const cellOf = (snap: PolicySnapshot, row: string, cap: Capability): Decision => {
+export const cellOf = (snap: PolicySnapshot, row: string, cap: Capability): Decision => {
   const cells = ownValue(snap.matrix, row) as Record<string, unknown> | undefined;
   const d = cells && typeof cells === "object" ? ownValue(cells, cap) : undefined;
   return isDecision(d) ? d : "default";

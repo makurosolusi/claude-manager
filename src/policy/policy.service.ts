@@ -14,7 +14,7 @@ import type { Capability, Decision, PolicyConfig, PresetName, SleepScope } from 
 
 const POLICY_KEYS = new Set([
   "enabled", "preset", "scope", "projectDir", "overrides", "defaultMode", "testCommands", "sleep", "lastSleep", "delegation",
-  "workersAskManager", "mainUsesAgentRow", "extraPaths",
+  "workersAskManager", "mainUsesAgentRow", "handbackGuard", "extraPaths",
 ]);
 /** v1 fields v2 drops on read (`migratePolicy`). */
 const DROPPED_KEYS = ["escalate", "temporary", "triage", "triageModel", "triageEnabled"];
@@ -58,8 +58,8 @@ export function assertPolicy(policy: unknown): asserts policy is PolicyConfig {
   if (p.workersAskManager !== undefined && typeof p.workersAskManager !== "boolean") {
     throw new CliError("policy.workersAskManager: expected true or false");
   }
-  if (p.mainUsesAgentRow !== undefined && typeof p.mainUsesAgentRow !== "boolean") {
-    throw new CliError("policy.mainUsesAgentRow: expected true or false");
+  for (const k of ["mainUsesAgentRow", "handbackGuard"] as const) {
+    if (p[k] !== undefined && typeof p[k] !== "boolean") throw new CliError(`policy.${k}: expected true or false`);
   }
   if (p.sleep !== undefined) assertStoredSleep(p.sleep);
   if (p.lastSleep !== undefined) {
@@ -191,6 +191,7 @@ export function applyPreset(
   if (prev?.delegation) policy.delegation = structuredClone(prev.delegation);
   if (prev?.mainUsesAgentRow !== undefined) policy.mainUsesAgentRow = prev.mainUsesAgentRow;
   if (prev?.workersAskManager !== undefined) policy.workersAskManager = prev.workersAskManager;
+  if (prev?.handbackGuard !== undefined) policy.handbackGuard = prev.handbackGuard;
   if (prev?.extraPaths) policy.extraPaths = structuredClone(prev.extraPaths);
   return withPolicy(config, policy);
 }
@@ -266,6 +267,10 @@ export const setWorkersAskManager = (config: Config, on: boolean): Config =>
 /** Turns `policy.mainUsesAgentRow` on or off: a main session started as a role reads that role's row, or always main. */
 export const setMainUsesAgentRow = (config: Config, on: boolean): Config =>
   withPolicy(config, { ...requirePolicy(config), mainUsesAgentRow: on });
+
+/** Turns `policy.handbackGuard` on or off: the Stop hook pushes a manager back once when it asks for a cap it is allowed. */
+export const setHandbackGuard = (config: Config, on: boolean): Config =>
+  withPolicy(config, { ...requirePolicy(config), handbackGuard: on });
 
 /** Merges `patch` (caps and/or maxTtlMin) onto the current delegation and stores the full value. 400 on a bad field. */
 export function setDelegation(config: Config, patch: unknown): Config {

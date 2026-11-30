@@ -8,6 +8,7 @@ claude-manager policy apply balanced --dev-hook   # development only: allow a ho
 claude-manager policy set coder shell allow       # override one cell (allow, ask, deny or default)
 claude-manager policy set-flag workers-ask-manager on|off   # see "Hierarchy"
 claude-manager policy set-flag main-uses-agent-row on|off   # see "Your own session"
+claude-manager policy set-flag handback-guard on|off        # see "Hand-back guard"
 claude-manager policy audit --since 7d            # recent hook decisions (also --role, --decision, --limit)
 claude-manager policy disable                     # revert the settings; `enable` turns it back on
 ```
@@ -73,6 +74,8 @@ A worker's Ask becomes a deny that tells it to stop and report to its manager. T
 - **Identity.** At start (SubagentStart, SessionStart) every agent gets a block saying who it is, its project, its manager and where it reports.
 - **Flag `workers-ask-manager`** (default on). Off sends a worker's Ask to you as in 1.x.
 - **Your own session.** `main` is your session's row. Started as a role (`claude --agent manager`), it uses that role's row instead; `main-uses-agent-row off` keeps it on `main`.
+- **Hand-back guard** (flag `handback-guard`, default on; API field `handbackGuard`). A manager sometimes ends its turn by asking you for something its row already allows, like "Should I push?" or "Boleh saya merge?". The guard maps the action words to caps. When every one of those caps is Allow, the Stop hook (`hook handback`) sends the manager back to work once, with "claude-manager: push is Allow for you in the matrix. Do it now and report the result; don't ask the owner." It never fires for an Ask, Block or default cap, a question with no action word, a worker, while you sleep, or twice in one turn. Each one is logged in the audit as `block` with the rule `handback:<caps>`.
+- **Rules vs matrix.** Some of your CLAUDE.md lines can disagree with the manager's row, for example "don't push unless told" while push is Allow. The checked files are `~/.claude/CLAUDE.md` and the project's `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md`. A manager's session start then gets a short note (600 characters or fewer) saying the matrix wins. `doctor` lists each line under "Rules vs matrix", and the Policy page shows a notice above the matrix. `GET /api/policy/conflicts` returns `[{file, line, quote, cap, cell}]`.
 
 ## Manager decisions
 
