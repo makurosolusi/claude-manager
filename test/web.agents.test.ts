@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import { routedText } from "../src/web/lib/agents.owner.ts";
 import type { AgentRow } from "../src/server/agents.types.ts";
 import { AGENTS_DEFAULT_GROUP, AGENTS_SPEC, agentGroupKey, agentTableOptions, chainText, levelKey, levelLabel, orderByGroup, scopeKey, tierKey, toolsLabel, toolsTitle } from "../src/web/lib/agents.table.ts";
 import { agentRerouteNote } from "../src/web/lib/reroute.ts";
@@ -134,4 +135,19 @@ test("alias pin groups under its tier like the hierarchy panel; full-id pins sta
   expect(agentGroupKey("tier", full)).toBe("pinned");
   const { counts } = runClientTable([alias, full], base, agentTableOptions);
   expect(Object.fromEntries(counts.tier!)).toEqual({ work: 1, pinned: 1 });
+});
+
+describe("routed line", () => {
+  const tiers = { think: "claude-opus-4-1", work: "claude-sonnet-4-5", basic: "claude-haiku-4-5" } as never;
+  const ext = (name: string, source = "builtin") => ({ name, source, kind: "external" }) as never;
+  test("a routed built-in names the model its tier gives", () => {
+    expect(routedText(ext("Explore"), "auto", tiers)).toContain("auto routing runs it on haiku-4-5 (the basic tier)");
+    expect(routedText(ext("general-purpose"), "saver", tiers)).toContain("sonnet-4-5");
+  });
+  test("nothing when routing is off, unknown, or the agent is not a routed built-in", () => {
+    expect(routedText(ext("Explore"), "off", tiers)).toBeNull();
+    expect(routedText(ext("Explore"), undefined, tiers)).toBeNull();
+    expect(routedText(ext("Plan"), "auto", tiers)).toBeNull();
+    expect(routedText(ext("Explore", "plugin"), "auto", tiers)).toBeNull();
+  });
 });

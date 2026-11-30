@@ -58,10 +58,12 @@ export interface AgentCardProps {
   onCompare: () => void;
   onNotice: (n: Notice) => void;
   onReload: () => void;
+  /** The line from `routedText`, when routing changes this agent's model. */
+  routed?: string | null;
 }
 
 /** One agent: whose it is, what it is for, its state, what can be changed and who used it. */
-export function AgentCard({ row, etag, write, uses, compared, compareFull, onCompare, onNotice, onReload }: AgentCardProps) {
+export function AgentCard({ row, etag, write, uses, compared, compareFull, onCompare, onNotice, onReload, routed }: AgentCardProps) {
   const link = ownerLink(row);
   const blocked = compareFull && !compared;
   return (
@@ -77,6 +79,7 @@ export function AgentCard({ row, etag, write, uses, compared, compareFull, onCom
       </header>
       <p className="text-sm break-words text-muted-foreground">{purposeText(row)}</p>
       <FactList facts={[...agentFacts(row, write), ["Used by", <UsedBy uses={uses} requests={row.usage.requests} />]]} />
+      {routed && <p className="text-xs text-muted-foreground">{routed}</p>}
       <div className="mt-auto flex flex-wrap gap-2 pt-1">
         {write && row.kind !== "external" && <AgentActions agent={{ ...row, etag }} onNotice={onNotice} onReload={onReload} />}
         {link && <a href={link.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:min-h-11")}>{link.label}</a>}

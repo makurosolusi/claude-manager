@@ -4,6 +4,9 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { runClientTable } from "@/lib/table.client.ts";
 import type { TableState } from "@/lib/table.query.ts";
 import { fmtModel } from "@/lib/format.ts";
+import { BUILTIN_AGENT_INFO } from "../../roles/roles.builtins.ts";
+import type { SmartSettings } from "../../config/config.smart.ts";
+import type { Tier } from "../../config/config.store.ts";
 
 /** Tabs of the Agents page: one per owner of the agents, plus usage by role and model. */
 export const AGENT_TABS = [
@@ -122,4 +125,11 @@ export function usesByAgent(items: readonly AgentUseRow[]): Map<string, AgentUse
   const out = new Map<string, AgentUseRow[]>();
   for (const u of items) out.set(u.agent, [...(out.get(u.agent) ?? []), u]);
   return out;
+}
+
+/** One line when routing changes a built-in agent's model in manager sessions (mirrors spawnModel in src/mod/register.js); null otherwise. */
+export function routedText(r: Pick<AgentRow, "name" | "source" | "kind">, routing: SmartSettings["routing"] | undefined, tiers: Record<Tier, string> | undefined): string | null {
+  const tier = r.kind === "external" && r.source === "builtin" ? BUILTIN_AGENT_INFO[r.name]?.managerRoute : undefined;
+  if (!tier || !routing || routing === "off" || !tiers?.[tier]) return null;
+  return `In manager sessions, ${routing} routing runs it on ${fmtModel(tiers[tier])} (the ${tier} tier), not the session's model. Change it on the Budget page.`;
 }
