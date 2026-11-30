@@ -24,8 +24,8 @@ describe("turns are never typed over the TUI", () => {
     const m = await s.terminal();
     const t = s.reg.terminal(m.id)!;
     t.take("dev1", true);
-    await s.reg.send(m.id, "first", crypto.randomUUID());
-    await s.reg.send(m.id, "second", crypto.randomUUID());
+    await s.reg.send(m.id, "first", crypto.randomUUID(), "owner");
+    await s.reg.send(m.id, "second", crypto.randomUUID(), "owner");
     expect(s.rec(m.id).note).toBe("first\n\nsecond");
     await Bun.sleep(100);
     expect(s.typed()).toBe("");
@@ -41,7 +41,7 @@ describe("turns are never typed over the TUI", () => {
     const t = s.reg.terminal(m.id)!;
     t.take("dev1", true);
     s.clock.t = T0 + IDLE + 1; // the device forgot to release
-    await s.reg.send(m.id, "late", crypto.randomUUID());
+    await s.reg.send(m.id, "late", crypto.randomUUID(), "owner");
     await s.until(() => s.typed().includes("\r"), "turn past a stale holder");
     expect(s.typed()).toBe("\x1b[200~late\x1b[201~\r");
     expect(s.rec(m.id).note).toBeUndefined();
@@ -51,12 +51,12 @@ describe("turns are never typed over the TUI", () => {
     const s = setup();
     const m = await s.terminal();
     const { approval } = s.reg.relayApproval(m.id, { toolName: "Bash", input: { command: "ls" } });
-    await s.reg.send(m.id, "after the dialog", crypto.randomUUID());
+    await s.reg.send(m.id, "after the dialog", crypto.randomUUID(), "owner");
     expect(s.rec(m.id).note).toBe("after the dialog");
     s.reg.resolveTerminal(approval.id);
     s.ledger(m.id, { ev: "prompt" }, { ev: "notify", kind: "permission_prompt" });
     expect(s.pending()).toMatchObject([{ kind: "terminal" }]);
-    await s.reg.send(m.id, "and this", crypto.randomUUID());
+    await s.reg.send(m.id, "and this", crypto.randomUUID(), "owner");
     await Bun.sleep(100);
     expect(s.typed()).toBe("");
     s.ledger(m.id, { ev: "stop" }); // clears the waiting card, then sends the held turn
@@ -82,7 +82,7 @@ describe("turns are never typed over the TUI", () => {
     const painted = Buffer.from(s.reg.terminal(m.id)!.snapshot().data, "base64").byteLength > 0;
     if (!painted) expect(s.rec(m.id).note).toBe("N");
     await s.until(() => s.typed().includes("\r"), "paste");
-    expect(s.typed()).toBe("\x03\x03\x1b[200~N\n\nT\x1b[201~\r"); // the stop's two Ctrl-C reached the first TUI
+    expect(s.typed()).toBe("\x03\x03\x1b[200~[claude-manager] N\n\nT\x1b[201~\r"); // the stop's two Ctrl-C reached the first TUI
     expect(s.rec(m.id).note).toBeUndefined();
   });
 });

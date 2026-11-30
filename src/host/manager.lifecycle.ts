@@ -3,6 +3,7 @@ import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Approval } from "./approvals.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
+import { recordDelivered } from "../policy/policy.orders.delivered.ts";
 import { reapOrphans } from "./crash.recovery.ts";
 import { writeOwned } from "./host.owned.ts";
 import { flushState, hostLog, loadBootState, saveStateDebounced } from "./host.state.ts";
@@ -189,9 +190,16 @@ export abstract class RegistryCore {
     return new WorkerRegistry({ managerId: id, now: () => this.now().getTime(), retryStop, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
   }
 
-  /** Writes one user turn; the first one to a new child goes through `firstTurn` (brain injection). */
-  protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string): void {
-    live.child.send(!live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text, uuid);
+  /** Records a turn the host (not the owner) wrote, before it is delivered: the prompt hook ignores it. */
+  protected recordApp(rec: ManagerRecord, text: string): void {
+    this.guard(rec.id, "recording a delivered turn", () => recordDelivered(rec.id, text));
+  }
+
+  /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
+  protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean): void {
+    const body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
+    if (app || body !== text) this.recordApp(rec, body);
+    live.child.send(body, uuid);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
   }

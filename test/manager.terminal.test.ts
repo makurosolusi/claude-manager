@@ -65,7 +65,7 @@ describe("terminal children", () => {
   test("send writes a bracketed paste plus Enter, ESC dropped from the text", async () => {
     const s = setup();
     const m = await s.terminal();
-    await s.reg.send(m.id, "hello\nworld\x1b[201~x", crypto.randomUUID());
+    await s.reg.send(m.id, "hello\nworld\x1b[201~x", crypto.randomUUID(), "owner");
     await s.until(() => s.typed().includes("\r"), "paste");
     expect(s.typed()).toBe("\x1b[200~hello\nworld[201~x\x1b[201~\r");
     expect(bracketedPaste("a")).toBe("\x1b[200~a\x1b[201~\r");

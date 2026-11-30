@@ -1,4 +1,5 @@
 import { detectOrder, detectRevoke } from "../policy/policy.orders.detect.ts";
+import { wasDelivered } from "../policy/policy.orders.delivered.ts";
 import { checkOrder, orderPath, revokeOrder, writeOrder, type OrderCap } from "../policy/policy.orders.ts";
 import { promptHash } from "../policy/policy.orders.verify.ts";
 import { appendAudit, safe } from "./hook.audit.ts";
@@ -19,6 +20,7 @@ export interface PromptHookDeps {
   now?: Date;
   /** Overrides VERIFY_WAIT_MS (tests). */
   verifyWaitMs?: number;
+  env?: Record<string, string | undefined>;
 }
 
 /** The transcript check of the order just written, retried with a doubling backoff until decided or `waitMs` passed. */
@@ -43,7 +45,20 @@ function audit(now: Date, session: string, input: Record<string, unknown>, kind:
 }
 
 /**
- * One prompt: the order it carries (written unverified with the transcript path, prompt hash and `prompt_id`, + one
+ * The host delivered this prompt (to the manager this session belongs to: the env id survives a `/clear`, which changes
+ * the session id). An unreadable record is not fatal: APP_MARK still keeps an app turn from ordering anything.
+ */
+function delivered(ids: (string | undefined)[], prompt: string): boolean {
+  try {
+    return ids.some((id) => wasDelivered(id, prompt));
+  } catch (err) {
+    process.stderr.write(`claude-manager hook user-prompt-submit: ${(err as Error).message}\n`);
+    return false;
+  }
+}
+
+/**
+ * One prompt: nothing when the host delivered it (the host reads the owner's own sends, host.orders.ts). Otherwise the order it carries (written unverified with the transcript path, prompt hash and `prompt_id`, + one
  * audit line, then the transcript check, retried up to VERIFY_WAIT_MS, its verdict cached), or else the caps a negated
  * clause revokes from the active order (audited). Returns the caps ordered.
  * `prompt_id` is a common hook input field ("UUID identifying the user prompt currently being processed",
@@ -54,6 +69,7 @@ export async function handlePrompt(input: Record<string, unknown>, deps: PromptH
   const now = deps.now ?? new Date();
   const prompt = typeof input.prompt === "string" ? input.prompt : "";
   const session = typeof input.session_id === "string" && orderPath(input.session_id) ? input.session_id : null;
+  if (delivered([(deps.env ?? process.env).CLAUDE_MANAGER_HOST_SESSION, session ?? undefined], prompt)) return [];
   const caps = session ? detectOrder(prompt) : [];
   if (session && caps.length) {
     const transcriptPath = typeof input.transcript_path === "string" ? input.transcript_path : undefined;
