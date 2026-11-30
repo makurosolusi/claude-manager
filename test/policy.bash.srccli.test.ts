@@ -113,6 +113,13 @@ describe("r157: any runner whose target is, or may be, the checkout's entry is c
     }
   });
 
+  test("too many case variants of one entry path count, so none can hide behind the others", () => {
+    const spellings = (n: number) => Array.from({ length: n }, (_, i) => [..."x/srcx/cli.ts"].map((c, j) => (i >> j) & 1 ? c.toUpperCase() : c).join("")).filter((w, i, all) => all.indexOf(w) === i);
+    const names = [...new Set(spellings(64))];
+    expect(isHostControl(`ls ${names.slice(0, 8).join(" ")}`, true, other())).toBe(false);
+    expect(isHostControl(`ls ${names.slice(0, 9).join(" ")}`, true, other())).toBe(true);
+  });
+
   test("from inside src", () => {
     for (const c of ["bun ./cli.ts policy apply", "bun cli.ts policy apply"]) expect([c, isHostControl(c, true, `${checkout()}/src`)]).toEqual([c, true]);
   });

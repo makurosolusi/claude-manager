@@ -36,6 +36,8 @@ const MAX_WORK = 200_000;
 const STAT_WORK = 20;
 const SCRIPT_WORK = 500;
 const MAX_EXEC_DEPTH = 8;
+/** Case variants of one entry path that are looked up; more than that counts. */
+const MAX_SPELLINGS = 8;
 /** Words read after one runner call; what lies past it can't be shown harmless. */
 const ARG_WINDOW = 256;
 const VERSION_FLAGS = ["-v", "--version", "-h", "--help", "--revision"];
@@ -236,7 +238,12 @@ function scanSource(text: string, named: string, cwd: string | undefined, isRead
   if (!/cli/i.test(named)) return false;
   // The entry as the command word itself, through any launcher, or in text fed to a shell.
   const originals = new Map<string, string[]>();
-  for (const o of new Set(words)) originals.set(o.toLowerCase(), [...(originals.get(o.toLowerCase()) ?? []).slice(0, 8), o]);
+  for (const o of new Set(words)) {
+    if (!CLI_BASE_RE.test(o.slice(o.lastIndexOf("/") + 1))) continue;
+    const spellings = originals.get(o.toLowerCase()) ?? [];
+    if (spellings.length >= MAX_SPELLINGS) throw new ScanBudgetError("too many spellings of one path");
+    originals.set(o.toLowerCase(), [...spellings, o]);
+  }
   const word = { test: (w: string) => CLI_BASE_RE.test(w.slice(w.lastIndexOf("/") + 1)) && (originals.get(w) ?? []).some(isEntry) };
   for (const args of cliCalls(text.toLowerCase(), word, false, true, named.toLowerCase())) if (!isReadOnly(args)) return true;
   return false;
