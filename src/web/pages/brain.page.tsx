@@ -41,10 +41,11 @@ interface BodyProps {
 export function BrainBody({ view, history, readOnly, stale, error, busy, actions }: BodyProps) {
   const now = useNow();
   const failure = view.meta.failure;
+  const back = typeof location !== "undefined" && location.hash.startsWith("#/memory") ? { href: "#/memory", label: "Back to memory" } : { href: "#/managers", label: "Back to managers" };
   return (
     <div className="flex flex-col gap-4">
       <header className="flex min-w-0 items-start gap-2">
-        <a href="#/managers" aria-label="Back to managers" className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
+        <a href={back.href} aria-label={back.label} className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
           <ChevronLeft aria-hidden className="size-4" />
         </a>
         <div className="flex min-w-0 flex-col gap-0.5">

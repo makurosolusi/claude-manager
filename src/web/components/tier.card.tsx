@@ -43,7 +43,7 @@ export function TierCard({ tier, summary, agents, price, newer, write, editBlock
         <h3 className="text-sm font-semibold capitalize">{tier}</h3>
         <span className="rounded-sm border border-border px-1.5 font-mono text-xs text-muted-foreground">{alias}</span>
         {write && (
-          <Button type="button" size="sm" variant="outline" className={cn("ml-auto min-h-9", FOCUS)} disabled={!!editBlocked} title={editBlocked} onClick={() => onEdit(tier)}>
+          <Button type="button" size="sm" variant="outline" className={cn("ml-auto min-h-9 max-sm:min-h-11", FOCUS)} disabled={!!editBlocked} title={editBlocked} onClick={() => onEdit(tier)}>
             <UI_ICON.edit aria-hidden />Edit
           </Button>
         )}
@@ -58,7 +58,7 @@ export function TierCard({ tier, summary, agents, price, newer, write, editBlock
           ) : " · — req · —"}
         </span>
         {newer && (write ? (
-          <button type="button" onClick={() => onEdit(tier, newer)} className={cn("w-fit rounded-sm border px-1.5 font-mono text-xs", TONE_CLASSES.info.badge, FOCUS)}>
+          <button type="button" onClick={() => onEdit(tier, newer)} className={cn("w-fit rounded-sm border px-1.5 font-mono text-xs max-sm:min-h-11", TONE_CLASSES.info.badge, FOCUS)}>
             Newer: {newer}
           </button>
         ) : (
@@ -69,7 +69,7 @@ export function TierCard({ tier, summary, agents, price, newer, write, editBlock
         {agents.slice(0, MAX_CHIPS).map((a, i) => (
           <li key={a.name} className={cn("flex items-center gap-1", a.status === "disabled" && "opacity-60", i >= MAX_CHIPS_NARROW && "max-sm:hidden")}>
             {a.main_agent && <UI_ICON.crown aria-label="Main agent" className="size-3.5 shrink-0" />}
-            <a href={`#/agents/${encodeURIComponent(a.name)}`} className={cn("rounded-sm", FOCUS)}><RoleBadge role={a.name} /></a>
+            <a href={`#/agents/${encodeURIComponent(a.name)}`} className={cn("rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}><RoleBadge role={a.name} /></a>
             {a.pin && <span title={`Pinned to the ${a.pin} alias: still follows this tier's model`} className="rounded-sm border border-border px-1 text-xs text-muted-foreground">Pin</span>}
           </li>
         ))}

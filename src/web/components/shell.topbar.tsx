@@ -30,7 +30,7 @@ export function Topbar({ route, range, meta, menuOpen, onMenu, onSearch }: Props
       <Breadcrumb path={route.path} range={range} />
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <SearchButton onClick={onSearch} />
-        {showRange(route.path) && (
+        {showRange(route.path, route.params) && (
           <RangePicker
             value={range}
             onChange={(r) => {

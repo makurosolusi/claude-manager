@@ -110,7 +110,7 @@ export function OwnerPanel({ agent, write }: { agent: AgentDetail; write: boolea
   const s = statusText(agent);
   const rows: [string, string][] = [["Owner", ownerLabel(agent)], ["Status", s.why ? `${s.word}, ${s.why}.` : s.word], ["Edit", answerText(editAnswer(agent, write))], ["Delete", answerText(deleteAnswer(agent, write))]];
   return (
-    <Panel title="Whose agent is this" action={link && <a href={link.href} className={buttonVariants({ variant: "outline", size: "sm" })}>{link.label}</a>}>
+    <Panel title="Whose agent is this" action={link && <a href={link.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:min-h-11")}>{link.label}</a>}>
       <FactList facts={rows} />
     </Panel>
   );

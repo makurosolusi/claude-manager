@@ -85,7 +85,7 @@ export function RolesPage({ since, range, dataVersion, params, tiers, roles, pat
     <div className="flex flex-col gap-4">
       {path ? <p className="text-[13px] text-muted-foreground">{RANGE_LABEL[range]}{counts && ` · ${counts}`}</p> : <PageHeader
         icon={NAV_ICON.roles} title="Roles"
-        description={<>{RANGE_LABEL[range]} · Spend and usage by agent role and model. Manage agents on the <a href="#/agents" className="rounded-sm underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">Agents page</a>.</>}
+        description={<>{RANGE_LABEL[range]} · Spend and usage by agent role and model. Manage agents on the <a href="#/agents" className="rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">Agents page</a>.</>}
         actions={counts && <span className="text-[13px] text-muted-foreground tabular-nums">{counts}</span>}
       />}
       <div className="flex flex-wrap items-center gap-2">

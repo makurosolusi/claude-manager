@@ -10,6 +10,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
 import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, ownerLink, purposeText, statusText } from "@/lib/agents.owner.ts";
+import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
@@ -78,7 +79,7 @@ export function AgentCard({ row, etag, write, uses, compared, compareFull, onCom
       <FactList facts={[...agentFacts(row, write), ["Used by", <UsedBy uses={uses} requests={row.usage.requests} />]]} />
       <div className="mt-auto flex flex-wrap gap-2 pt-1">
         {write && row.kind !== "external" && <AgentActions agent={{ ...row, etag }} onNotice={onNotice} onReload={onReload} />}
-        {link && <a href={link.href} className={buttonVariants({ variant: "outline", size: "sm" })}>{link.label}</a>}
+        {link && <a href={link.href} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:min-h-11")}>{link.label}</a>}
         <Button size="sm" variant="ghost" aria-pressed={compared} disabled={blocked} title={blocked ? "Three agents are already being compared" : undefined} onClick={onCompare}>
           <GitCompareArrows aria-hidden />{compared ? "Remove from compare" : "Compare"}<span className="sr-only"> {row.name}</span>
         </Button>

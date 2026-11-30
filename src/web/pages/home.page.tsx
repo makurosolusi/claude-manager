@@ -6,7 +6,7 @@ import { CARDS_MAX, HomeView } from "@/components/home.view.tsx";
 import { FEED_SIZE } from "@/components/home.feed.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { deliver, draftTargets, emptyDraft, isFirstRun, NEW, reduceDraft, targetNames } from "@/lib/home.draft.ts";
+import { deliver, draftTargets, isFirstRun, NEW, reduceDraft, rememberDraft, restoreDraft, targetNames } from "@/lib/home.draft.ts";
 import { useHomeDetail } from "@/lib/home.workers.ts";
 import { ManagersApiError, startHost } from "@/lib/managers.client.ts";
 import { sortManagers } from "@/lib/managers.list.ts";
@@ -31,7 +31,8 @@ export function HomePage({ dataVersion }: { dataVersion: number }) {
   const feed = useApi<AuditResponse>("/api/policy/audit", { since: all, size: FEED_SIZE }, dataVersion);
   const usage = useApi<Overview>("/api/overview", { since: day, range: "24h" }, dataVersion).data;
   const firstRun = isFirstRun(live.data, live.error, budget?.state.perManager);
-  const [draft, dispatch] = useReducer(reduceDraft, undefined, emptyDraft);
+  const [draft, dispatch] = useReducer(reduceDraft, undefined, restoreDraft);
+  useEffect(() => rememberDraft(draft), [draft]);
   const projects = useApi<ProjectsResponse>(draft.target === NEW ? "/api/projects" : null, { since: all, range: "all", page: 1, pageSize: FOLDER_CHOICES }, dataVersion).data;
 
   const down = live.error instanceof ManagersApiError && live.error.startHost;

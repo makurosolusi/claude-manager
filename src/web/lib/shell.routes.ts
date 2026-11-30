@@ -41,7 +41,9 @@ export function activeNav(path: string): string | undefined {
 
 /** Pages whose data is filtered by the time range; the top bar shows the picker only there. */
 const RANGE_PATHS = ["/analytics", "/projects", "/sessions", "/roles", "/policy", "/activity"];
-export const showRange = (path: string): boolean => RANGE_PATHS.includes(path);
+/** The Agents page filters its usage tab by range too. */
+export const showRange = (path: string, params?: URLSearchParams): boolean =>
+  RANGE_PATHS.includes(path) || (path === "/agents" && params?.get("tab") === "usage");
 
 const MANAGERS: Crumb = { label: "Managers", path: "/managers" };
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import { deliver, draftTargets, emptyDraft, isFirstRun, isLocked, NEW, newUuid, reduceDraft, targetNames, type Draft, type DraftAction, type SendDeps } from "../src/web/lib/home.draft.ts";
+import { deliver, draftTargets, emptyDraft, isFirstRun, isLocked, NEW, newUuid, reduceDraft, rememberDraft, restoreDraft, targetNames, type Draft, type DraftAction, type SendDeps } from "../src/web/lib/home.draft.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 
 // test-only fixtures
@@ -125,4 +125,22 @@ test("first run: only a host that is down, not stopped by the owner, with no man
 test("two managers with one name are told apart; uuids have the v4 shape the server asks for", () => {
   expect(targetNames([rec("abcd-1", { cwd: "/w/app" }), rec("efgh-2", { cwd: "/x/app" }), rec("c", { name: "Night" })])).toEqual({ "abcd-1": "app (abcd)", "efgh-2": "app (efgh)", c: "Night" });
   expect(newUuid()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+});
+
+describe("a draft kept across leaving Home", () => {
+  test("restores the text with its locked target, and forgets it once cleared or sent", () => {
+    let d = reduceDraft(emptyDraft(), { type: "targets", ids: ["a", "b"] });
+    d = reduceDraft(d, { type: "pick", id: "b" });
+    d = reduceDraft(d, { type: "type", text: "ship it" });
+    rememberDraft(d);
+    const back = restoreDraft();
+    expect(back.text).toBe("ship it");
+    expect(back.target).toBe("b");
+    expect(isLocked(back)).toBe(true);
+    rememberDraft(reduceDraft(d, { type: "type", text: "" }));
+    expect(restoreDraft().text).toBe("");
+    rememberDraft(d);
+    rememberDraft(reduceDraft(d, { type: "sent", id: "b", name: "B" }));
+    expect(restoreDraft().text).toBe("");
+  });
 });

@@ -41,7 +41,7 @@ function Skeleton() {
 
 function Failure({ name, error, onRetry }: { name: string; error: Error; onRetry: () => void }) {
   if (isNotFound(error)) {
-    return <p className="p-6 text-center text-sm text-muted-foreground">Agent "{name}" not found. <a href={BACK} className="underline">Back to agents</a></p>;
+    return <p className="p-6 text-center text-sm text-muted-foreground">Agent "{name}" not found. <a href={BACK} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Back to agents</a></p>;
   }
   return (
     <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">

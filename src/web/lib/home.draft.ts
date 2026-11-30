@@ -47,6 +47,17 @@ export function newUuid(): string {
 
 export const emptyDraft = (): Draft => ({ text: "", target: null, cwd: "", uuid: newUuid(), busy: false, error: null, sent: null, folderLocked: false, started: null });
 
+let kept: Pick<Draft, "text" | "target" | "cwd" | "uuid" | "folderLocked"> | null = null;
+
+/** Remembers an unsent text (in memory only) so it survives leaving Home; an empty or sent box forgets it. */
+export function rememberDraft(d: Draft): void {
+  if (d.busy) return;
+  kept = d.text === "" ? null : { text: d.text, target: d.target, cwd: d.cwd, uuid: d.uuid, folderLocked: d.folderLocked };
+}
+
+/** The box as it was left: the kept text with its locked target, else empty. Home calls this when it opens. */
+export const restoreDraft = (): Draft => ({ ...emptyDraft(), ...kept });
+
 /** The picker is closed while there is text; it opens again only when the locked target is gone. */
 export const isLocked = (d: Draft): boolean => d.busy || (d.text !== "" && d.target !== "");
 

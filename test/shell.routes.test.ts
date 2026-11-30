@@ -57,6 +57,8 @@ test("Roles has no sidebar row but the palette still finds it", () => {
 
 test("the range picker shows on analytics pages, Protection and Activity only", () => {
   for (const p of ["/analytics", "/projects", "/sessions", "/roles", "/policy", "/activity"]) expect(showRange(p)).toBe(true);
+  expect(showRange("/agents", new URLSearchParams("tab=usage"))).toBe(true);
+  expect(showRange("/agents", new URLSearchParams("tab=team"))).toBe(false);
   for (const p of ["/", "/memory", "/agents", "/live", "/managers", "/sessions/abc", "/claude", "/machine"]) expect(showRange(p)).toBe(false);
 });
 

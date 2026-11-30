@@ -60,7 +60,7 @@ export function TableBody<T>(p: DataTableProps<T> & { columns: Column<T>[] }) {
         {columns.map((c, i) => (
           <td key={c.id} className={cn("px-3 text-[13px]", colClass(c), i === fi && "w-full max-w-0")}>
             {i === pi && href ? (
-              <a href={href} className="block min-w-0 truncate rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+              <a href={href} className="block min-w-0 truncate max-sm:flex max-sm:min-h-11 max-sm:items-center rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
                 {c.cell(r)}
               </a>
             ) : (

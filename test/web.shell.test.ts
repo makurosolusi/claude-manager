@@ -19,11 +19,11 @@ test("errors follow \"Couldn't <verb>. <reason>. Try again.\" whatever punctuati
   expect(tryAgain("")).toBe("Try again.");
 });
 
-test("an unknown route renders the 404 with a link back to Overview", () => {
+test("an unknown route renders the 404 with a link back to Home", () => {
   const html = renderToStaticMarkup(createElement(NotFoundPage, { path: "/nope" }));
   expect(html).toContain("Page not found");
   expect(html).toContain("/nope");
   expect(html).toContain('href="#/"');
   const page = renderPage({ path: "/nope", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 });
-  expect(renderToStaticMarkup(page as never)).toContain("Back to Overview");
+  expect(renderToStaticMarkup(page as never)).toContain("Back to Home");
 });
