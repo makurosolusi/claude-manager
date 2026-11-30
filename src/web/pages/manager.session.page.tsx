@@ -1,4 +1,5 @@
-import { useSessionActions } from "@/components/manager.session.actions.tsx";
+import { useEffect } from "react";
+import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { OutsideSessionView } from "@/components/manager.session.outside.tsx";
 import { useManagerSession } from "@/components/manager.session.state.tsx";
 import { HostDown, LoadError, NotFound, SessionSkeleton } from "@/components/manager.session.states.tsx";
@@ -17,6 +18,8 @@ function Session({ id }: { id: string }) {
   const readOnly = useWriteMode() === false;
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const smart = useSessionSmart(id);
+  const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
+  useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
 
   switch (s.load.state) {
     case "loading": return <SessionSkeleton />;

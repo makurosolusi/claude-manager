@@ -48,8 +48,11 @@ export interface HostBudgetDeps {
   statePath?: string;
   /** Raises a host notice (once per call). */
   notice?: (code: string, message: string) => void;
+  /** Takes a host notice back (a no-op when it is gone). */
+  withdraw?: (code: string) => void;
 }
 
+const OVER_GUIDE = "budget-over-guide";
 /** The host's copy of the last pushed budget state. */
 export const budgetStatePath = () => join(hostDir(), "budget.json");
 
@@ -196,11 +199,13 @@ export class HostBudget {
   /** With the global budget off, crossing the daily guide gives one notice a day and nothing else. */
   private noticeOverGuide(s: BudgetState): void {
     const guide = s.guideUsd;
+    // "Nothing was paused" is only true while no global limit pauses, and only for the guide it named.
+    if (guide === undefined || s.spentTodayUsd < guide) this.d.withdraw?.(OVER_GUIDE);
     if (!this.d.notice || !(guide !== undefined && guide > 0) || s.spentTodayUsd < guide) return;
     const day = localDate((this.d.now ?? (() => new Date()))());
     if (day === this.noticedDay) return;
     this.noticedDay = day;
-    this.d.notice("budget-over-guide", `Spent ${usd(s.spentTodayUsd)} today, past the ${usd(guide)} daily guide. Nothing was paused. Set a budget to pause at a limit.`);
+    this.d.notice(OVER_GUIDE, `Spent ${usd(s.spentTodayUsd)} today, past the ${usd(guide)} daily guide. Nothing was paused. Set a budget to pause at a limit.`);
   }
 
   /**

@@ -8,7 +8,7 @@ import { openDb } from "../db/db.schema.ts";
 import { hostCall, HostDownError } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import type { Command } from "./command.types.ts";
-import { budgetManagerIds, budgetSpend, hostBudgetState } from "./dashboard.budget.tick.ts";
+import { budgetManagerIds, budgetSpend, hostBudgetState, pushSaved } from "./dashboard.budget.tick.ts";
 
 const USAGE = `Usage: claude-manager budget [--json]
        claude-manager budget set [--daily <usd>] [--weekly <usd>] [--manager <id> ...] [--off|--on]
@@ -69,7 +69,7 @@ function limit(flag: string, v: string | undefined): number | undefined {
   return n;
 }
 
-async function set(values: { daily?: string; weekly?: string; manager?: string[]; on?: boolean; off?: boolean }, now: Date, out: (t: string) => void): Promise<number> {
+async function set(values: { daily?: string; weekly?: string; manager?: string[]; on?: boolean; off?: boolean }, now: Date, call: (req: HostCall) => Promise<unknown>, out: (t: string) => void): Promise<number> {
   const [daily, weekly] = [limit("daily", values.daily), limit("weekly", values.weekly)];
   const ids = values.manager ?? [];
   if (values.on && values.off) throw new CliError("budget set: --on and --off conflict");
@@ -92,6 +92,8 @@ async function set(values: { daily?: string; weekly?: string; manager?: string[]
     return { ...config, smart: { ...raw, budget } } as unknown as Config; // raw config.smart is validated by smartSettings on read
   });
   if (ids.length && smartSettings(await loadConfig(), now).settings.budget.perManagerOff) out("note: limits are off (budget.enabled is false), so this limit pauses nothing. Run: claude-manager budget set --on");
+  const { settings, state } = await view(now);
+  await pushSaved(call, state, settings);
   out("budget updated");
   return show(false, now, out);
 }
@@ -126,8 +128,9 @@ export async function runBudget(args: string[], deps: BudgetDeps = {}): Promise<
   if (rest.length || (action !== undefined && action !== "set" && action !== "add")) throw new CliError(USAGE);
   const flagged = values.daily ?? values.weekly ?? values.manager ?? values.on ?? values.off;
   if (action !== "set" && flagged !== undefined) throw new CliError(`only "budget set" takes limit flags\n${USAGE}`);
-  if (action === "set") return set(values, now, out);
-  if (action === "add") return add(now, deps.call ?? ((req) => hostCall(req)), out);
+  const call = deps.call ?? ((req: HostCall) => hostCall(req));
+  if (action === "set") return set(values, now, call, out);
+  if (action === "add") return add(now, call, out);
   return show(values.json, now, out);
 }
 

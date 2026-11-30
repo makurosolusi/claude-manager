@@ -50,6 +50,20 @@ export const hostBudgetState = (state: BudgetState, settings: SmartSettings): Bu
   settings.budget.enabled && !settings.budget.dailyOff ? state : { ...state, limitTodayUsd: 0, guideUsd: state.limitTodayUsd || settings.budget.dailyUsd + settings.budgetOverride.extraUsd };
 
 /**
+ * Tells the host about limits that were just saved, so it neither pauses nor refuses by the old ones until the next sync.
+ * The save stands either way: false when the host is down or refused (the next sync pushes it again).
+ */
+export async function pushSaved(call: BudgetTickDeps["call"], state: BudgetState, settings: SmartSettings): Promise<boolean> {
+  try {
+    await call({ verb: "budget.state", args: { state: hostBudgetState(state, settings) } });
+    return true;
+  } catch (err) {
+    if (!(err instanceof HostDownError)) console.warn(`budget: saved, but the host did not take it yet: ${(err as Error).message}`);
+    return false;
+  }
+}
+
+/**
  * Sync-loop step (after sync): computes spend, evaluates the budget and pushes it to the host (`budget.state`). Skipped
  * read-only. A down host is skipped silently (it keeps its last state); anything else comes back as one sync warning.
  * With the budget off, `limitTodayUsd` is sent as 0, which the host reads as "no limit".

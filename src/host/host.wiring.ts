@@ -138,6 +138,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   };
   // A broken state.json never stops the host: it is saved aside and the managers come back from owned.json.
   const hostWarnings: Warning[] = [];
+  const dismiss = ({ code }: { code: string }) => {
+    const i = hostWarnings.findIndex((w) => w.code === code);
+    if (i >= 0) hostWarnings.splice(i, 1);
+    return { dismissed: i >= 0 };
+  };
   const loaded = o.registry?.state ? null : loadStateOrRecover(() => rebuildFromOwned({ now: new Date(), log }));
   if (loaded?.corrupt) hostWarnings.push(stateCorruptWarning(loaded.corrupt));
   // Before each spawn: the mod state (so the new session's plan guard has its model) and the mod's dir and env.
@@ -162,6 +167,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   budget = new HostBudget({ reg, log, onEvent: (e) => subscribers.emit(e), writeModState: o.writeModState ?? writeModState, modBase,
     defaultModel: (rec) => roleDefaultModel(loadConfigSync(), rec), statePath: budgetStatePath(),
     notice: (code, message) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: { label: "Dismiss", verb: "health.dismiss", args: { code } } }); },
+    withdraw: (code) => void dismiss({ code }),
   });
   budget.writeMod();
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
@@ -200,11 +206,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants,
     stopping: () => shuttingDown, log,
   });
-  const dismiss: HostHandler<"health.dismiss"> = (args) => {
-    const i = hostWarnings.findIndex((w) => w.code === args.code);
-    if (i >= 0) hostWarnings.splice(i, 1);
-    return { dismissed: i >= 0 };
-  };
   return {
     handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss },
     managers: () => reg.list(),

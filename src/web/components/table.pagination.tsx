@@ -67,7 +67,7 @@ export function TablePagination(p: { page: number; pageSize: number; total: numb
         <select
           value={p.pageSize}
           onChange={(e) => p.onPageSize(Number(e.target.value))}
-          className="h-8 rounded-md border bg-background px-2 text-foreground outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="h-8 max-sm:h-11 rounded-md border bg-background px-2 text-foreground outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {sizes.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>

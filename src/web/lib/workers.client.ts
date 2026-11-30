@@ -1,5 +1,5 @@
 import type { WorkerView } from "../../host/workers.types.ts";
-import { call } from "./managers.client.ts";
+import { call, whyOf } from "./managers.client.ts";
 
 export type WorkerOutcome = "stopped" | "paused" | "stopping" | "resumed" | "refused" | "error";
 export interface WorkerResult { taskId: string; outcome: WorkerOutcome; reason?: string }
@@ -22,5 +22,5 @@ export const stopAllWorkers = (id: string, force?: boolean) =>
 export function workerErrorText(err: unknown): string {
   const status = (err as { status?: number }).status;
   if (status === 501) return "This manager runs in a terminal; stop workers there.";
-  return (err as Error).message;
+  return whyOf(err);
 }

@@ -7,7 +7,7 @@ import { WorkersList } from "@/components/manager.session.workers.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { fmtProject } from "@/lib/format.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
-import { managerStatus } from "@/lib/managers.status.ts";
+import { managerStatus, runningOf } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
 
 /** What "Message via manager" puts in the chat box; the owner finishes and sends it. */
@@ -28,7 +28,7 @@ interface Props {
 
 /** Team tab: the manager and, under it, its workers. */
 export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, readOnly, onPrefill }: Props) {
-  const status = managerStatus(m, useNow());
+  const status = managerStatus(m, useNow(), runningOf(workerViews));
   return (
     <ul aria-label="Team" className="flex flex-col">
       <li>

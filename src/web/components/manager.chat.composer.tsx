@@ -29,16 +29,14 @@ interface Props {
 export function Composer({ onSend, sending, fill }: Props) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
-  const fit = () => {
+  const set = setText;
+  // After React wrote the text: measured any earlier, a text that was put in (not typed) kept the old height.
+  useEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
-  };
-  const set = (v: string) => {
-    setText(v);
-    requestAnimationFrame(fit);
-  };
+  }, [text]);
   useEffect(() => {
     if (!fill) return;
     set(fill.text);

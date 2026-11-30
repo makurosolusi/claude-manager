@@ -5,6 +5,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { StopButton } from "@/components/manager.session.stop.tsx";
 import { SessionMenu } from "@/components/manager.session.menu.tsx";
 import { RenamedNotice, RenameDialog } from "@/components/manager.session.rename.tsx";
+import { costText } from "@/components/managers.cells.tsx";
 import { UsageChips } from "@/components/usage.chips.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -69,7 +70,7 @@ export function ContextPct({ pct }: { pct: number }) {
 export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, running, readOnly, busy, onInterrupt, onStop, workers, onResume, onPin, onRename, onForget, onMode }: Props) {
   const [renaming, setRenaming] = useState(false);
   const [renamed, setRenamed] = useState<{ was: string | undefined; now: string | null } | null>(null);
-  const status = managerStatus(m, useNow());
+  const status = managerStatus(m, useNow(), workers);
   const project = fmtProject(m.cwd);
   const ModeIcon = m.mode === "terminal" ? SquareTerminal : MessageSquare;
   const save = (name: string | null) => { setRenamed({ was: m.name, now: name }); setRenaming(false); onRename(name); };
@@ -90,7 +91,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span title={status.reason}><ToneBadge tone={status.tone} icon={Radio}>{status.label}</ToneBadge></span>
           <Tooltip content={MODE_TIP[m.mode]} focusable side="bottom"><span className="inline-flex items-center gap-1"><ModeIcon aria-hidden className="size-3.5" />Runs in: {m.mode === "terminal" ? "Terminal" : "Chat"}</span></Tooltip>
-          <span className="shrink-0 tabular-nums">{fmtUsd(costUsd)}</span>
+          <span className="shrink-0 tabular-nums">{smart ? costText(smart.spentTodayUsd) : fmtUsd(costUsd)}</span>
           {contextPct !== null && contextPct !== undefined && <ContextPct pct={contextPct} />}
         </div>
       </div>

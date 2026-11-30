@@ -88,8 +88,8 @@ describe("managers page", () => {
   const live = (data: ManagersList | undefined, over: Partial<ManagersViewState["live"]> = {}) => ({ data, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: noop, ...over });
 
   test("renders the table and the phone cards from fixtures, pinned first", () => {
-    const html = view({ live: live(list([rec("alpha"), rec("beta", { pinned: true, status: "working" })]), { summaries: { beta: { costUsd: 0.42, workers: 2 } } }) });
-    expect(html).toContain("2 running · est. $0.42 ·");
+    const html = view({ live: live(list([rec("alpha"), rec("beta", { pinned: true, status: "working" })]), { summaries: { beta: { costUsd: 0, workers: 2 } } }), spent: { beta: { level: "ok", spentTodayUsd: 0.42 } } });
+    expect(html).toContain("2 running · est. $0.42 today ·");
     expect(html).toContain("Managers plan work and hand it to workers. Your main Claude session is one too.");
     expect(html).toContain("Managers on this host");
     expect(html.indexOf("beta")).toBeLessThan(html.indexOf("alpha"));

@@ -52,8 +52,7 @@ export function useBudget(): BudgetLive {
 }
 
 /** The bar's controls; undefined while loading, when the budget is off, or when the view is unavailable. */
-export function useBudgetCtl(): BudgetCtl | undefined {
-  const { view, apply } = useBudget();
+export function useBudgetCtl({ view, apply }: Pick<BudgetLive, "view" | "apply">): BudgetCtl | undefined {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const onOverride = () => {
@@ -64,17 +63,18 @@ export function useBudgetCtl(): BudgetCtl | undefined {
 }
 
 /** What the session header needs: the budget bar controls and the model switch. */
-export interface SessionSmart { budget?: BudgetCtl; modelBusy: boolean; modelError: string | null; onModel: (model: string | null) => void }
+export interface SessionSmart { budget?: BudgetCtl; /** Today's spend, as Home shows it. */ spentTodayUsd?: number; modelBusy: boolean; modelError: string | null; onModel: (model: string | null) => void }
 
 export function useSessionSmart(managerId: string): SessionSmart {
-  const budget = useBudgetCtl();
+  const live = useBudget();
+  const budget = useBudgetCtl(live);
   const [modelBusy, setBusy] = useState(false);
   const [modelError, setError] = useState<string | null>(null);
   const onModel = (model: string | null) => {
     setBusy(true);
     setManagerModel(managerId, model).then(() => setError(null), (e: unknown) => setError(messageOf(e))).finally(() => setBusy(false));
   };
-  return { ...(budget ? { budget } : {}), modelBusy, modelError, onModel };
+  return { ...(budget ? { budget } : {}), spentTodayUsd: live.view?.state.perManager[managerId]?.spentTodayUsd, modelBusy, modelError, onModel };
 }
 
 export interface SaveFailure { text: string; reload: boolean }
