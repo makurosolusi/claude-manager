@@ -1,56 +1,45 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, ShieldCheck } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import type { PageProps } from "@/lib/page.props.ts";
-import type { AgentRow, AgentsResponse } from "../../server/agents.types.ts";
+import type { AgentRow, AgentsResponse, AgentUseResponse } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
+import { AgentBanner } from "@/components/agent.banner.tsx";
+import { AgentCard } from "@/components/agent.card.tsx";
 import { AgentForm } from "@/components/agent.form.tsx";
 import { AgentFormHeader } from "@/components/agent.form.header.tsx";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
+import { AgentsCompare } from "@/components/agents.compare.tsx";
+import { AgentsHierarchy } from "@/components/agents.hierarchy.tsx";
+import { AgentsInsight } from "@/components/agents.insight.tsx";
+import { AgentsList, useAgentsView } from "@/components/agents.list.tsx";
+import { AgentsTabs } from "@/components/agents.tabs.tsx";
+import { CostCell } from "@/components/cost.cell.tsx";
+import { NoticeBar } from "@/components/notice.bar.tsx";
+import { PageHeader } from "@/components/page.header.tsx";
+import { SleepBannerBar } from "@/components/sleep.banner.tsx";
+import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/agent.write.ts";
-import { AgentBanner } from "@/components/agent.banner.tsx";
-import { AgentsHierarchy } from "@/components/agents.hierarchy.tsx";
-import { SleepBannerBar } from "@/components/sleep.banner.tsx";
-import { NoticeBar } from "@/components/notice.bar.tsx";
-import { TierEditorHost } from "@/components/tier.editor.host.tsx";
-import { AGENT_HIDEABLE, agentColumns } from "@/components/agents.columns.tsx";
-import { ClientTable, type ClientGrouping } from "@/components/client.table.tsx";
-import { CostCell } from "@/components/cost.cell.tsx";
-import { PageHeader } from "@/components/page.header.tsx";
+import { builtinInsight } from "@/lib/agents.insight.ts";
+import { AGENT_TABS, agentTab, MAX_COMPARE, openTab, parseCompare, tabTotals, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
+import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
 import { useApi } from "@/lib/api.client.ts";
+import { plural } from "@/lib/format.ts";
+import { withParams } from "@/lib/hash.route.ts";
+import { NAV_ICON } from "@/lib/icon.map.ts";
+import type { Tier } from "@/lib/model.tier.ts";
 import { usePolicy } from "@/lib/policy.use.ts";
-import { AGENTS_DEFAULT_GROUP, AGENTS_PATH, AGENTS_SPEC, TIER_PINNED, agentGroupKey, agentTableOptions, levelLabel, orderByGroup } from "@/lib/agents.table.ts";
-import { fmtInt } from "@/lib/format.ts";
-import { hashHref, withParams } from "@/lib/hash.route.ts";
-import { NAV_ICON, TIER_ICON, UI_ICON } from "@/lib/icon.map.ts";
-import type { Tier, TierKey } from "@/lib/model.tier.ts";
+import { PRIVACY_HIDDEN, usePrivacy } from "@/lib/privacy.ts";
+import { parseTableQuery } from "@/lib/table.query.ts";
 import { TIER_LIVE_NOTE, tierSavedText } from "@/lib/tier.write.ts";
-import { runClientTable } from "@/lib/table.client.ts";
-import { NO_GROUP, patchTable, tableParams, type TableState } from "@/lib/table.query.ts";
-import { facetOptions, useTableView, type TableView } from "@/lib/use.table.view.ts";
+import { RolesPage } from "@/pages/roles.page.tsx";
 
-const SUBTITLE = "What each agent does, which model it runs on, and where its file lives.";
-const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
-const KIND_OPTS = ["preset", "custom", "external"], TIER_OPTS = ["think", "work", "basic", TIER_PINNED, "none"];
-const SCOPE_OPTS = ["user", "project", "both", "none"], STATUS_OPTS = ["enabled", "disabled"];
-const opts = (vs: string[]) => vs.map((value) => ({ value, label: value === TIER_PINNED ? "Pinned" : cap(value), icon: Object.hasOwn(TIER_ICON, value) ? TIER_ICON[value as TierKey] : undefined }));
-
-/** Table view whose default group is the level (main agent, then tiers): the URL carries `group` only when it differs, so "No grouping" is written out as `group=none`. */
-function useAgentsView(params: URLSearchParams): TableView {
-  const base = useTableView({ id: "agents", path: AGENTS_PATH, params, spec: AGENTS_SPEC, hideable: AGENT_HIDEABLE });
-  const state: TableState = { ...base.state, group: params.has("group") ? base.state.group : AGENTS_DEFAULT_GROUP };
-  const go = (patch: Partial<TableState>) => {
-    const next = patchTable(state, patch);
-    location.hash = withParams({ path: AGENTS_PATH, params }, { ...tableParams(next, AGENTS_SPEC), group: next.group === AGENTS_DEFAULT_GROUP ? undefined : next.group });
-  };
-  return { ...base, state, go, reset: () => go({ q: "", group: AGENTS_DEFAULT_GROUP, filters: {} }) };
-}
-
-/** Agents list: presets, custom roles and external agents with model chain, tools, scope and 30-day usage; filtering runs in the browser over one fetch. */
-export function AgentsPage({ dataVersion, params, tiers, roles }: PageProps) {
+/** Agents page: one tab per owner (your team, Claude Code, plugins and projects), never merged, plus usage by role. */
+export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: PageProps) {
   const [retry, setRetry] = useState(0);
+  const reload = () => setRetry((n) => n + 1);
+  const tick = dataVersion + retry;
   const write = useWriteMode();
   const newParam = params.get("new") === "1";
   const creating = newParam && write === true;
@@ -60,73 +49,66 @@ export function AgentsPage({ dataVersion, params, tiers, roles }: PageProps) {
     holdNotice({ tone: "info", text: `Creating agents is unavailable. ${READ_ONLY_REASON}` }, AGENTS_PATH);
     location.replace(`#${AGENTS_PATH}`);
   }, [newParam, write]);
-  const view = useAgentsView(params);
-  const { state } = view;
-  const { data, error, loading, stale } = useApi<AgentsResponse>("/api/agents", {}, dataVersion + retry);
-  const policy = usePolicy(dataVersion + retry).data;
-  const tiersApi = useApi<TiersResponse>("/api/tiers", {}, dataVersion + retry);
+  const { data, error, loading, stale } = useApi<AgentsResponse>("/api/agents", {}, tick);
+  const use = useApi<AgentUseResponse>("/api/agent-use", {}, tick);
+  const policy = usePolicy(tick).data;
+  const tiersApi = useApi<TiersResponse>("/api/tiers", {}, tick);
+  const privacy = usePrivacy(tick);
   const [editing, setEditing] = useState<{ tier: Tier; preselect?: string } | null>(null);
   const [tierSaved, setTierSaved] = useState<string | null>(null);
-  const result = useMemo(() => {
-    if (!data) return undefined;
-    const r = runClientTable(data.items, state, agentTableOptions);
-    return { ...r, filtered: orderByGroup(r.filtered, state.group) };
-  }, [data, JSON.stringify(state)]);
-  const showRerouted = !!data?.items.some((r) => (r.usage.rerouted_pct ?? 0) > 0);
-  const columns = useMemo(() => agentColumns(roles, data?.tiers ?? tiers, showRerouted, state.group !== "tier", policy), [roles, data?.tiers, tiers, showRerouted, state.group, policy]);
-
-  const grouping: ClientGrouping<AgentRow> = {
-    options: [{ value: "tier", label: "Tier" }, { value: "kind", label: "Kind" }, { value: "scope", label: "Scope" }, { value: NO_GROUP, label: "No grouping" }],
-    of: (r) => { const key = agentGroupKey(state.group, r); return { key, label: state.group === "tier" ? levelLabel(key, data?.tiers) : cap(key) }; },
-    totals: (rows) => ({ requests: fmtInt(rows.reduce((a, r) => a + r.usage.requests, 0)), cost: <CostCell usd={rows.reduce((a, r) => a + r.usage.cost_usd, 0)} /> }),
-  };
-  const facet = (id: string, label: string, icon: LucideIcon, values: ReturnType<typeof opts>) => ({
-    id, label, icon, options: facetOptions(values, result?.counts[id]), selected: state.filters[id] ?? [],
-    onChange: (next: string[]) => view.go({ filters: { ...state.filters, [id]: next } }),
-  });
-  const total = data?.items.length ?? 0;
+  const tab = openTab(params, data?.items ?? [], parseTableQuery(params, AGENTS_SPEC));
+  const view = useAgentsView(params, tab);
+  const rows = useMemo(() => data?.items.filter((r) => agentTab(r) === tab), [data, tab]);
+  // Privacy mode withholds every agent outside the team: no count, rather than a false zero.
+  const counts = data && Object.fromEntries(AGENT_TABS.filter((t) => t.id === "team" || (t.id !== "usage" && privacy === false)).map((t) => [t.id, data.items.filter((r) => agentTab(r) === t.id).length]));
+  const uses = useMemo(() => use.data && usesByAgent(use.data.items), [use.data]);
+  const usesOf = (name: string) => ({ rows: uses && (uses.get(name) ?? []), truncated: use.data?.truncated, error: use.error });
+  const compare = parseCompare(params);
+  const setCompare = (names: string[]) => { location.hash = withParams({ path: AGENTS_PATH, params }, { tab, compare: names.join(",") || undefined }); };
+  const totals = tabTotals(rows ?? []);
+  const hidden = privacy && tab !== "team";
+  const about = AGENT_TABS.find((t) => t.id === tab)!;
+  const summary = data && !hidden && <>{plural(totals.count, "agent")} · {plural(totals.requests, "request")} · est. <CostCell usd={totals.cost} unpriced={totals.unpriced} /> in this tab, last 30 days{data.truncated ? " · list truncated" : ""}</>;
+  const empty = hidden ? PRIVACY_HIDDEN : tab === "team" ? <>No agents yet. Run <code className="font-mono">claude-manager install</code>.</> : "No agents from plugins or projects yet. Add one to a project's .claude/agents folder or install a plugin that has agents.";
+  const card = (r: AgentRow) => (
+    <AgentCard row={r} etag={data!.etag} write={write === true} uses={usesOf(r.name)} compared={compare.includes(r.name)} compareFull={compare.length >= MAX_COMPARE}
+      onCompare={() => setCompare(toggleCompare(compare, r.name))} onNotice={setNotice} onReload={reload} />
+  );
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       {creating
         ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel="Agents" title="New agent" />
-        : <PageHeader title="Agents" icon={NAV_ICON.agents} description={SUBTITLE}
+        : <PageHeader title="Agents" icon={NAV_ICON.agents} description={about.about}
             actions={<>
               <a href="#/policy" className={buttonVariants({ variant: "outline" })}><ShieldCheck aria-hidden />Protection</a>
               {write === false ? <ReadOnlyBadge /> : write ? <a href="#/agents?new=1" className={buttonVariants()}><Plus aria-hidden />New agent</a> : undefined}
             </>} />}
+      {!creating && <AgentsTabs tab={tab} params={params} counts={counts} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} />
       {tierSaved && (
         <NoticeBar tone="success" onClose={() => setTierSaved(null)}>
           {tierSaved}<span className="mt-0.5 block text-xs opacity-80">{TIER_LIVE_NOTE}</span>
         </NoticeBar>
       )}
-      {!creating && <SleepBannerBar policy={policy} readOnly={write === false} onChanged={() => setRetry((n) => n + 1)} />}
+      {!creating && <SleepBannerBar policy={policy} readOnly={write === false} onChanged={reload} />}
       {data && <AgentBanner data={data} />}
-      {!creating && <AgentsHierarchy items={data?.items ?? []} tiers={tiersApi.data} tiersError={tiersApi.error} onRetry={() => setRetry((n) => n + 1)} write={write === true} onEdit={(tier, preselect) => setEditing({ tier, preselect })} />}
       {editing && tiersApi.data && data && (
         <TierEditorHost
-          tier={editing.tier} preselect={editing.preselect} data={tiersApi.data} items={data.items}
-          onClose={() => setEditing(null)} onReload={() => setRetry((n) => n + 1)}
-          onSaved={(r) => { setEditing(null); setTierSaved(tierSavedText(r)); setRetry((n) => n + 1); }}
+          tier={editing.tier} preselect={editing.preselect} data={tiersApi.data} items={data.items} onClose={() => setEditing(null)} onReload={reload}
+          onSaved={(r) => { setEditing(null); setTierSaved(tierSavedText(r)); reload(); }}
         />
       )}
       {creating ? (data
-        ? <AgentForm tiers={data.tiers} knownTools={data.known_tools} etag={data.etag} onReload={() => setRetry((n) => n + 1)} />
-        : <p role="status" className="text-sm text-muted-foreground">Loading…</p>
-      ) : <ClientTable
-        label="Agents" noun="agents" empty={<>No agents yet. Run <code className="font-mono">claude-manager install</code>.</>} view={view} columns={columns}
-        facets={[
-          facet("kind", "Kind", NAV_ICON.roles, opts(KIND_OPTS)),
-          facet("tier", "Tier", UI_ICON.tier, opts(TIER_OPTS)),
-          facet("scope", "Scope", UI_ICON.project, opts(SCOPE_OPTS)),
-          facet("status", "Status", UI_ICON.check, opts(STATUS_OPTS)),
-        ]}
-        searchPlaceholder="Search name, description or tool…" grouping={grouping} result={result}
-        summary={error ? undefined : `${fmtInt(result?.filtered.length ?? 0)} of ${fmtInt(total)} agents${data?.truncated ? " · list truncated" : ""} · last 30 days`}
-        rowKey={(r) => r.name} rowHref={(r) => hashHref(`${AGENTS_PATH}/${encodeURIComponent(r.name)}`)}
-        loading={loading} stale={stale} error={error && new Error(`Couldn't load agents. ${error.message}`)} onRetry={() => setRetry((n) => n + 1)}
-      />}
+        ? <AgentForm tiers={data.tiers} knownTools={data.known_tools} etag={data.etag} onReload={reload} />
+        : <p role="status" className="text-sm text-muted-foreground">Loading…</p>)
+      : tab === "usage" ? <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} path={AGENTS_PATH} />
+      : <>
+          {data && <AgentsCompare names={compare} items={data.items} write={write === true} usesOf={usesOf} onRemove={(n) => setCompare(toggleCompare(compare, n))} onClear={() => setCompare([])} />}
+          {tab === "builtin" && data && <AgentsInsight insight={builtinInsight(data.items)} write={write === true} onNotice={setNotice} />}
+          <AgentsList tab={tab} params={params} view={view} rows={rows} data={data} roles={roles} policy={policy} empty={empty} summary={summary} card={card} loading={loading} stale={stale} error={error} onRetry={reload} />
+          {tab === "team" && <AgentsHierarchy items={data?.items.filter((r) => r.kind !== "external") ?? []} tiers={tiersApi.data} tiersError={tiersApi.error} onRetry={reload} write={write === true} onEdit={(tier, preselect) => setEditing({ tier, preselect })} />}
+        </>}
     </div>
   );
 }

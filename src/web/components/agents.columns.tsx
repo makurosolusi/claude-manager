@@ -7,6 +7,7 @@ import { ModelChain } from "@/components/model.chain.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { TONE_CLASSES, type RoleMeta } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
+import { purposeText } from "@/lib/agents.owner.ts";
 import { chainText } from "@/lib/agents.table.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { REROUTE_COLUMN_NOTE, agentRerouteNote } from "@/lib/reroute.ts";
@@ -58,11 +59,11 @@ export function agentColumns(roles: readonly RoleMeta[] | undefined, tiers: Tier
       cell: (r) => (
         <span className="block min-w-0">
           <AgentNameCell row={r} roles={roles} showMain={showMain} />
-          {r.description && <span className="mt-0.5 line-clamp-1 whitespace-normal text-xs text-muted-foreground lg:hidden">{r.description}</span>}
+          <span className="mt-0.5 line-clamp-1 whitespace-normal text-xs text-muted-foreground lg:hidden">{purposeText(r)}</span>
         </span>
       ),
     },
-    { id: "description", header: "When to use", fill: true, hideBelow: "lg", width: "min-w-48", cell: (r) => <span title={r.description ?? undefined} className="line-clamp-2 whitespace-normal text-[13px] text-muted-foreground">{r.description ?? "—"}</span> },
+    { id: "description", header: "When to use", fill: true, hideBelow: "lg", width: "min-w-48", cell: (r) => <span title={purposeText(r)} className="line-clamp-2 whitespace-normal text-[13px] text-muted-foreground">{purposeText(r)}</span> },
     { id: "model", header: "Model", width: "w-24 md:w-52 2xl:w-72", cell: (r) => <ModelCell row={r} tiers={tiers} /> },
     { id: "tools", header: "Tools", hideBelow: "2xl", width: "w-40", cell: (r) => <ToolsCell row={r} /> },
     { id: "permission", header: "Set by hand", hideBelow: "2xl", width: "w-56", cell: (r) => <PermissionCell row={r} policy={policy} /> },

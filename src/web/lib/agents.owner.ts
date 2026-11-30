@@ -1,0 +1,125 @@
+import type { AgentRow, AgentUseRow } from "../../server/agents.types.ts";
+import { agentTableOptions } from "@/lib/agents.table.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { runClientTable } from "@/lib/table.client.ts";
+import type { TableState } from "@/lib/table.query.ts";
+import { fmtModel } from "@/lib/format.ts";
+
+/** Tabs of the Agents page: one per owner of the agents, plus usage by role and model. */
+export const AGENT_TABS = [
+  { id: "team", label: "My team", noun: "agents on your team", about: "Agents from claude-manager and the ones you made." },
+  { id: "builtin", label: "Claude Code built-in", noun: "built-in agents", about: "These come inside Claude Code, made by Anthropic. They can't be edited or deleted." },
+  { id: "plugins", label: "Plugins & projects", noun: "agents from plugins and projects", about: "These belong to a plugin or a repository. Change them there." },
+  { id: "usage", label: "Usage", noun: "roles", about: "Spend and usage by agent role and model." },
+] as const;
+export type AgentTab = (typeof AGENT_TABS)[number]["id"];
+
+/** A team agent with no file or an agent file no one claims still needs a home: only these three hold agents. */
+export function agentTab(r: Pick<AgentRow, "kind" | "source" | "origin">): Exclude<AgentTab, "usage"> {
+  if (r.kind !== "external") return "team";
+  if (r.source === "builtin") return "builtin";
+  return r.source === "file" && !r.origin?.project ? "team" : "plugins";
+}
+
+/** The open tab: `?tab=`, else the first tab an old filter or search link matches, else My team. */
+export function openTab(params: URLSearchParams, rows: AgentRow[], state: TableState): AgentTab {
+  const named = AGENT_TABS.find((t) => t.id === params.get("tab"));
+  if (named) return named.id;
+  if (!state.q && !Object.values(state.filters).some((f) => f.length)) return "team";
+  const hits = new Set(runClientTable(rows, state, agentTableOptions).filtered.map(agentTab));
+  return AGENT_TABS.find((t) => t.id !== "usage" && hits.has(t.id))?.id ?? "team";
+}
+
+/** Count, requests and cost of one tab's agents; tabs are never added together. */
+export const tabTotals = (rows: readonly AgentRow[]) => ({
+  count: rows.length,
+  requests: rows.reduce((n, r) => n + r.usage.requests, 0),
+  cost: rows.reduce((n, r) => n + r.usage.cost_usd, 0),
+  unpriced: rows.reduce((n, r) => n + r.usage.unpriced, 0),
+});
+
+type Owned = Pick<AgentRow, "name" | "kind" | "source" | "origin">;
+const pluginOf = (r: Owned) => r.origin?.plugin ?? r.name.split(":")[0]!;
+
+/** Who the agent belongs to, as its badge says it. */
+export function ownerLabel(r: Owned): string {
+  if (r.kind === "preset") return "claude-manager";
+  if (r.kind === "custom") return "Yours";
+  if (r.source === "builtin") return "Claude Code";
+  if (r.source === "plugin") return `Plugin: ${pluginOf(r)}`;
+  if (r.source === "file") return r.origin?.project ? `Project: ${r.origin.project}` : "Yours";
+  return "Owner unknown";
+}
+
+/** What the agent is for; never blank. */
+export function purposeText(r: Pick<AgentRow, "description" | "source">): string {
+  if (r.description) return r.description;
+  return r.source === "builtin" || r.source === "unknown" ? "No description from Claude Code" : "No description in its file";
+}
+
+/** The model in plain words. */
+export function modelText(r: Pick<AgentRow, "pin" | "tier" | "alias" | "model_id" | "source" | "origin">): string {
+  if (r.pin) return `Always ${fmtModel(r.model_id ?? r.pin)}`;
+  if (r.tier) return `${r.model_id ? fmtModel(r.model_id) : r.alias}, the model of the ${r.tier} tier`;
+  if ((r.source === "plugin" || r.source === "unknown") && !r.origin) return "Not known, its file was not found";
+  return !r.alias || r.alias === "inherit" ? "Same model as the session that starts it" : `Always ${r.alias}`;
+}
+
+/** Active, Off or Unknown, with why when it is not plainly active. */
+export function statusText(r: Pick<AgentRow, "kind" | "source" | "status" | "denied" | "scopes" | "origin">): { word: "Active" | "Off" | "Unknown"; why: string | null } {
+  if (r.status === "disabled") return { word: "Off", why: "turned off in claude-manager" };
+  if (r.denied) return { word: "Off", why: "blocked in your Claude Code settings" };
+  if (r.kind !== "external" && !r.scopes.some((s) => s.state !== "missing")) return { word: "Off", why: "its file is not installed, run claude-manager install" };
+  if (r.source === "plugin" && !r.origin) return { word: "Unknown", why: "seen in usage, but its plugin is not enabled in your user settings" };
+  if (r.source === "unknown") return { word: "Unknown", why: "seen in usage, but no file was found" };
+  return { word: "Active", why: null };
+}
+
+export interface Answer { yes: boolean; why: string }
+/** "no, because it is part of Claude Code." */
+export const answerText = (a: Answer): string => `${a.yes ? "yes" : "no"}, because ${a.why}.`;
+/** Why an agent claude-manager does not manage can't be changed here. */
+function foreign(r: Owned): string {
+  if (r.source === "builtin") return "it is part of Claude Code";
+  if (r.source === "plugin") return `the plugin ${pluginOf(r)} owns it`;
+  if (r.source === "file") return r.origin?.project ? `it belongs to the repository ${r.origin.project}` : "it is your own file, made outside claude-manager. Change the file directly";
+  return "its file was not found";
+}
+const READ_ONLY = "the dashboard is read-only";
+
+/** "Edit: yes/no, because ...". */
+export function editAnswer(r: Owned, write: boolean): Answer {
+  if (r.kind === "external") return { yes: false, why: foreign(r) };
+  if (!write) return { yes: false, why: READ_ONLY };
+  return { yes: true, why: r.kind === "custom" ? "you made it" : "it is a claude-manager preset and keeps your changes" };
+}
+
+/** "Delete: yes/no, because ...". */
+export function deleteAnswer(r: Owned, write: boolean): Answer {
+  if (r.kind === "external") return { yes: false, why: foreign(r) };
+  if (r.kind === "preset") return { yes: false, why: "it ships with claude-manager. Turn it off instead" };
+  return write ? { yes: true, why: "you made it" } : { yes: false, why: READ_ONLY };
+}
+
+/** Where to change a plugin's or project's agent; null when no page can open it. */
+export function ownerLink(r: Owned): { label: string; href: string } | null {
+  if (r.kind !== "external") return null;
+  if (r.source === "plugin") return { label: "Open in plugin", href: hashHref("/claude", { tab: "plugins", q: pluginOf(r) }) };
+  return r.source === "file" && r.origin?.project ? { label: "Open in project", href: hashHref("/projects", { q: r.origin.project }) } : null;
+}
+
+/** Agents that fit side by side. */
+export const MAX_COMPARE = 3;
+/** Names in `?compare=a,b,c`: distinct, at most MAX_COMPARE. */
+export const parseCompare = (params: URLSearchParams): string[] =>
+  [...new Set(params.getAll("compare").flatMap((v) => v.split(",")).filter(Boolean))].slice(0, MAX_COMPARE);
+/** `names` with `name` added or removed; a fourth is ignored. */
+export const toggleCompare = (names: readonly string[], name: string): string[] =>
+  names.includes(name) ? names.filter((n) => n !== name) : names.length < MAX_COMPARE ? [...names, name] : [...names];
+
+/** Uses per agent, newest first as the API sends them. */
+export function usesByAgent(items: readonly AgentUseRow[]): Map<string, AgentUseRow[]> {
+  const out = new Map<string, AgentUseRow[]>();
+  for (const u of items) out.set(u.agent, [...(out.get(u.agent) ?? []), u]);
+  return out;
+}

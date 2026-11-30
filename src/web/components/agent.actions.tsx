@@ -7,34 +7,43 @@ import { appliedText, holdNotice, toFailure, type Notice } from "@/lib/agent.wri
 import { sendJson } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
 
-type Pending = "delete" | "disable" | null;
 const BTN = "max-sm:min-h-11 max-sm:flex-1";
 
 interface Props {
-  agent: AgentDetail;
+  agent: Pick<AgentDetail, "name" | "kind" | "status" | "scopes" | "etag">;
   /** Report a result on this page (same-page actions: enable/disable, errors). */
   onNotice: (n: Notice) => void;
-  /** Refetch the detail so its etag is current. */
+  /** Refetch the agent so its etag is current. */
   onReload: () => void;
 }
 
-/** Detail actions: Edit (managed), Disable/Enable (preset), Delete (custom), each with its §5.4 confirm. */
+/** Edit (managed), Disable/Enable with Undo (preset), Delete after a confirm (custom). */
 export function AgentActions({ agent, onNotice, onReload }: Props) {
-  const [pending, setPending] = useState<Pending>(null);
+  const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const url = `/api/agents/${encodeURIComponent(agent.name)}`;
   const paths = agent.scopes.map((s) => s.path);
 
-  async function run(kind: "delete" | "disable" | "enable") {
+  async function run(kind: "delete" | "disable" | "enable", etag: string) {
     setBusy(true);
     try {
       if (kind === "delete") {
-        const r = await sendJson<{ removed: string; applied: number }>("DELETE", url, undefined, agent.etag);
-        holdNotice({ tone: "success", text: appliedText("Deleted", agent.name, r.applied), live: true }, "/agents");
-        location.hash = "#/agents";
+        const r = await sendJson<{ removed: string; applied: number }>("DELETE", url, undefined, etag);
+        const n: Notice = { tone: "success", text: appliedText("Deleted", agent.name, r.applied), live: true };
+        if (location.hash.startsWith(`#/agents/${encodeURIComponent(agent.name)}`)) {
+          holdNotice(n, "/agents");
+          location.hash = "#/agents";
+        } else {
+          onNotice(n);
+          onReload();
+        }
       } else {
-        const r = await sendJson<AgentWriteResult>("PATCH", url, { enabled: kind === "enable" }, agent.etag);
-        onNotice({ tone: "success", text: appliedText(kind === "enable" ? "Enabled" : "Disabled", agent.name, r.applied), live: true });
+        const r = await sendJson<AgentWriteResult>("PATCH", url, { enabled: kind === "enable" }, etag);
+        const undo = () => {
+          onNotice({ tone: "info", text: "Working…" });
+          void run(kind === "enable" ? "disable" : "enable", r.etag);
+        };
+        onNotice({ tone: "success", text: appliedText(kind === "enable" ? "Enabled" : "Disabled", agent.name, r.applied), live: true, undo });
         onReload();
       }
     } catch (err) {
@@ -43,21 +52,19 @@ export function AgentActions({ agent, onNotice, onReload }: Props) {
       if (f.reload) onReload();
     } finally {
       setBusy(false);
-      setPending(null);
+      setDeleting(false);
     }
   }
 
   return (
     <div className="flex flex-wrap gap-2 max-sm:w-full">
-      <a href={`#/agents/${encodeURIComponent(agent.name)}?edit=1`} className={cn(buttonVariants({ variant: "outline" }), BTN)}><Pencil aria-hidden />Edit</a>
+      <a href={`#/agents/${encodeURIComponent(agent.name)}?edit=1`} className={cn(buttonVariants({ variant: "outline" }), BTN)}><Pencil aria-hidden />Edit<span className="sr-only"> {agent.name}</span></a>
       {agent.kind === "preset" && (agent.status === "enabled"
-        ? <Button variant="outline" className={BTN} onClick={() => setPending("disable")}><Power aria-hidden />Disable</Button>
-        : <Button variant="outline" className={BTN} disabled={busy} onClick={() => run("enable")}><Play aria-hidden />Enable</Button>)}
-      {agent.kind === "custom" && <Button variant="outline" className={BTN} onClick={() => setPending("delete")}><Trash2 aria-hidden />Delete agent</Button>}
-      {agent.kind === "custom" && <ConfirmDialog open={pending === "delete"} destructive busy={busy} title={`Delete ${agent.name}?`} confirmLabel="Delete agent" onCancel={() => setPending(null)} onConfirm={() => run("delete")}
+        ? <Button variant="outline" className={BTN} disabled={busy} onClick={() => run("disable", agent.etag)}><Power aria-hidden />{busy ? "Working…" : "Disable"}<span className="sr-only"> {agent.name}</span></Button>
+        : <Button variant="outline" className={BTN} disabled={busy} onClick={() => run("enable", agent.etag)}><Play aria-hidden />{busy ? "Working…" : "Enable"}<span className="sr-only"> {agent.name}</span></Button>)}
+      {agent.kind === "custom" && <Button variant="outline" className={cn(BTN, "ml-auto")} onClick={() => setDeleting(true)}><Trash2 aria-hidden />Delete agent<span className="sr-only"> {agent.name}</span></Button>}
+      {agent.kind === "custom" && <ConfirmDialog open={deleting} destructive busy={busy} title={`Delete ${agent.name}?`} confirmLabel="Delete agent" onCancel={() => setDeleting(false)} onConfirm={() => run("delete", agent.etag)}
         body={<>Removes it from claude-manager and deletes {paths.length ? paths.map((p, i) => <span key={p}>{i > 0 && ", "}<code className="font-mono text-xs break-all">{p}</code></span>) : "its installed files"}. A file you had before claude-manager is restored from backup.</>} />}
-      {agent.kind === "preset" && <ConfirmDialog open={pending === "disable"} destructive busy={busy} title={`Disable ${agent.name}?`} confirmLabel="Disable" onCancel={() => setPending(null)} onConfirm={() => run("disable")}
-        body={<>Its file is removed from every install; you can re-enable it here or with <code className="font-mono text-xs">claude-manager roles enable {agent.name}</code>.</>} />}
     </div>
   );
 }
