@@ -12,6 +12,7 @@ import { devicesCommand } from "./devices.command.ts";
 import { doctorCommand } from "./doctor.command.ts";
 import { grantCommand } from "./grant.command.ts";
 import { guideCommand } from "./guide.command.ts";
+import { housekeepCommand } from "./housekeep.command.ts";
 import { hostCommand } from "./host.command.ts";
 import { installCommand } from "./install.command.ts";
 import { ordersCommand } from "./orders.command.ts";
@@ -38,7 +39,7 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, remindCommand] },
   { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
-  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand] },
+  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, housekeepCommand] },
 ];
 
 commandGroups.push({ title: "Control the app", commands: [appCommand, ...groupCommands, configCommand, usageCommand, openCommand] });
