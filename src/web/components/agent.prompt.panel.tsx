@@ -17,6 +17,10 @@ function Sections({ text, prefix }: { text: string; prefix: string }) {
   return <>{parts.map((p, i) => <pre key={i} id={/^## +\S/.test(p) ? ids.get(++n) : undefined} className="scroll-mt-20 whitespace-pre-wrap break-words font-mono text-[12.5px]">{p}</pre>)}</>;
 }
 
+/** Source badge text; "Edited by you" only for a preset whose prompt differs from its default (a custom agent has nothing to compare). */
+export const promptSourceLabel = (a: AgentDetail): string | null =>
+  !a.prompt_source ? null : a.prompt_source === "config" && !(a.kind === "preset" && a.customized.includes("prompt")) ? null : PROMPT_SOURCE[a.prompt_source];
+
 /** System prompt: source badge, word and token counts, a jump outline, the shared worker rules collapsed, and Copy. */
 export function PromptPanel({ agent }: { agent: AgentDetail }) {
   const prompt = agent.prompt;
@@ -25,7 +29,7 @@ export function PromptPanel({ agent }: { agent: AgentDetail }) {
   return (
     <Panel
       title="System prompt"
-      action={<span className="flex items-center gap-2 text-xs text-fg-subtle">{agent.prompt_source && <span className="rounded-sm border px-1.5 py-0.5">{PROMPT_SOURCE[agent.prompt_source]}</span>}{prompt && <CopyButton text={prompt} label="Copy system prompt" withLabel />}</span>}
+      action={<span className="flex items-center gap-2 text-xs text-fg-subtle">{promptSourceLabel(agent) && <span className="rounded-sm border px-1.5 py-0.5">{promptSourceLabel(agent)}</span>}{prompt && <CopyButton text={prompt} label="Copy system prompt" withLabel />}</span>}
     >
       {!prompt ? <p className="text-sm text-muted-foreground">{missing(agent, "No prompt available.")}</p> : (
         <>

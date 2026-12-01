@@ -37,3 +37,15 @@ test("tokens exist in all three theme places; blink is guarded; index.css import
   expect(botCss).toMatch(/prefers-reduced-motion: no-preference\) \{\s*\[data-blink\]/);
   expect(indexCss).toContain('@import "./bot.tokens.css"');
 });
+
+test("every avatar animation is applied only under prefers-reduced-motion: no-preference", () => {
+  const names = [...botCss.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]!);
+  expect(names.length).toBeGreaterThan(0);
+  const guard = /@media \(prefers-reduced-motion: no-preference\) \{([\s\S]*?)\n\}/g;
+  const guarded = [...botCss.matchAll(guard)].map((m) => m[1]!).join("\n");
+  const outside = botCss.replace(guard, "");
+  for (const n of names) {
+    expect(guarded).toContain(`animation: ${n} `);
+    expect(outside).not.toMatch(new RegExp(`animation(-name)?:[^;]*\\b${n}\\b`));
+  }
+});
