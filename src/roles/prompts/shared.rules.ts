@@ -15,6 +15,10 @@ export const RM_RULE =
   "Deleting files: run `rm` as its own command with absolute paths (no `cd` before it in the same command, no globs after a directory change), so Claude Code can see what is removed and won't stop to ask.";
 
 /** Working rules and the report format shared by every preset worker. */
+/** Evidence wording of `WORKER_RULES` and its variant for roles that can't run commands (see `roles.render.ts`). */
+export const EVIDENCE_LINE = '- Evidence: each command you ran and its result, or "not run: <why>"';
+export const EVIDENCE_LINE_NO_BASH = '- Evidence: what you checked and what it showed, or "not verified: <why>"';
+
 export const WORKER_RULES = `## Working rules
 - Your brief is your contract: goal, files you own, constraints, how to check you're done, what to report. If something essential is missing and the repo doesn't answer it, stop and report what is missing instead of guessing.
 - Stay in scope. Change only what the brief gives you. Don't add features, refactors, abstractions, files or docs that weren't asked for; mention a good idea in your report instead.
@@ -32,6 +36,6 @@ export const WORKER_RULES = `## Working rules
 You report to your manager, never to the owner. Report back in at most ~15 lines; ${REPORT_DETAIL_PLACEHOLDER}
 Start with one line: \`STATUS: DONE | PARTIAL | BLOCKED | FAILED: <one-sentence result>\`. Then, as needed:
 - Changed / Found: what, with \`path:line\`
-- Evidence: each command you ran and its result, or "not run: <why>"
+${EVIDENCE_LINE}
 - Risks and open questions
 - Next: a suggested follow-up (optional)`;

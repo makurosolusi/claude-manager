@@ -12,7 +12,7 @@ import { WRITER_PROMPT } from "./prompts/writer.prompt.ts";
 
 // Prompt texts live in ./prompts (one file per role); these re-exports keep the old import path working.
 export {
-  EDIT_RULE_PLACEHOLDER, REPORT_DETAIL_PLACEHOLDER, RM_RULE, ROSTER_PLACEHOLDER, SCRIPT_RULE, WORKER_RULES, WORKER_RULES_PLACEHOLDER,
+  EDIT_RULE_PLACEHOLDER, EVIDENCE_LINE, EVIDENCE_LINE_NO_BASH, REPORT_DETAIL_PLACEHOLDER, RM_RULE, ROSTER_PLACEHOLDER, SCRIPT_RULE, WORKER_RULES, WORKER_RULES_PLACEHOLDER,
 } from "./prompts/shared.rules.ts";
 export { STEWARD_BACKUP_RULE, STEWARD_DIFF_RULE } from "./prompts/steward.prompt.ts";
 
@@ -62,7 +62,7 @@ export const PRESET_ROLES: Role[] = [
     name: "researcher",
     tier: "basic",
     color: "cyan",
-    description: "Fast read-only lookups: finds where things live in the code and answers focused questions from code, docs and the web, with path:line or URL citations and a confidence level. Use for \"where is / how does / what's the current version of\"; not for design decisions (architect) or edits.",
+    description: "Fast read-only lookups: finds where things live in the code and answers focused questions from code, docs and the web, with path:line or URL citations and a confidence level. Use for \"where is / how does / what's the current version of\"; not for design decisions (architect) or edits; broad codebase sweeps can go to the built-in Explore.",
     tools: ["Read", "Grep", "Glob", "WebSearch", "WebFetch"],
     prompt: RESEARCHER_PROMPT,
     source: "preset",
@@ -82,7 +82,7 @@ export const PRESET_ROLES: Role[] = [
     tier: "work",
     color: "orange",
     effort: "high",
-    description: "Independent fresh-eyes review of a diff or branch against its brief or spec: correctness bugs, regressions, security, data safety and missing tests; runs tests and linters; never edits. Use proactively after any non-trivial code change and before merge or release.",
+    description: "Independent fresh-eyes review of a diff or branch against its brief or spec: correctness bugs, regressions, security, data safety and missing tests; runs tests and linters; never edits. Use proactively after any non-trivial code change and before merge or release; not for running the product (tester) or explaining an observed failure (debugger).",
     tools: ["Read", "Grep", "Glob", "Bash"],
     prompt: REVIEWER_PROMPT,
     source: "preset",
