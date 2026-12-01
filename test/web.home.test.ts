@@ -10,10 +10,7 @@ import { createThrottle } from "../src/web/lib/home.workers.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { activityOf, firstLine, LAST_MAX } from "../src/web/lib/managers.live.ts";
 import { applyEvent, emptyChat, type WireEvent } from "../src/web/lib/managers.model.ts";
-import { activityTab, ActivityTabs } from "../src/web/pages/activity.page.tsx";
 import { MemoryList } from "../src/web/pages/memory.page.tsx";
-import { auditHref, AUDIT_SPEC } from "../src/web/lib/policy.audit.query.ts";
-import { parseTableQuery } from "../src/web/lib/table.query.ts";
 
 // test-only fixtures
 const noop = () => {};
@@ -160,7 +157,7 @@ describe("manager cards and feed", () => {
     const items = Array.from({ length: 7 }, (_, i) => ({ id: i, ts: "2026-11-28T10:00:00.000Z", role: "coder", cap: "push", decision: "notice", rule: "x" }) as unknown as AuditRow);
     const html = view({ feed: { data: { items }, error: undefined } });
     expect(html.match(/<li class="flex items-start justify-between/g)).toHaveLength(5);
-    expect(html).toContain('href="#/activity"');
+    expect(html).toContain('href="#/logs"');
   });
 
   test("the usage line links to the same window on Usage, and is absent until known", () => {
@@ -169,19 +166,11 @@ describe("manager cards and feed", () => {
   });
 });
 
-test("activity tabs live in the hash, unknown ones fall back to notices, and filters stay on Activity", () => {
-  expect(["decisions", "answers", "x"].map((t) => activityTab(new URLSearchParams({ tab: t })))).toEqual(["decisions", "answers", "notices"]);
-  const html = renderToStaticMarkup(createElement(ActivityTabs, { tab: "answers", range: "7d" }));
-  expect(html).toContain('href="#/activity?tab=answers&amp;range=7d" aria-current="page"');
-  expect(html.match(/min-h-11/g)).toHaveLength(3);
-  expect(auditHref(parseTableQuery(new URLSearchParams(), AUDIT_SPEC), "30d", "/activity")).toBe("#/activity");
-});
-
-test("only Activity marks notices as seen", async () => {
+test("only Logs marks notices as seen", async () => {
   const src = new Bun.Glob("**/*.tsx").scan(`${import.meta.dir}/../src/web`);
   const users: string[] = [];
   for await (const f of src) if (/<WhatHappened[^>]*\sseen\b/.test(await Bun.file(`${import.meta.dir}/../src/web/${f}`).text())) users.push(f);
-  expect(users).toEqual(["pages/activity.page.tsx"]);
+  expect(users).toEqual(["pages/logs.page.tsx"]);
 });
 
 test("memory lists Global first, then each project with its note count", () => {

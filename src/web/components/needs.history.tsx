@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { TemporaryLine } from "@/components/policy.request.card.tsx";
@@ -19,19 +19,18 @@ export function historyRows(approvals: readonly Approval[], requests: readonly R
   return rows.sort((a, b) => (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0)).slice(0, 100);
 }
 
-/** History disclosure: fetches the host's resolved approvals when first opened (`listApprovalHistory`), merged with the page's policy requests. */
-export function NeedsHistory({ requests, names }: { requests: readonly RequestView[]; names: Record<string, string> }) {
+/** The answered list: fetches the host's resolved approvals when `enabled` (`listApprovalHistory`), merged with the page's policy requests. */
+export function AnswersList({ requests, names, enabled = true }: { requests: readonly RequestView[]; names: Record<string, string>; enabled?: boolean }) {
   const [approvals, setApprovals] = useState<Approval[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const readOnly = useWriteMode() === false;
-  const load = () => {
-    if (approvals) return;
+  useEffect(() => {
+    if (!enabled || approvals) return;
     listApprovalHistory().then((r) => setApprovals(r.items), (e: unknown) => setError((e as Error).message));
-  };
+  }, [enabled, approvals]);
   const rows = historyRows(approvals ?? [], requests, names);
   return (
-    <details className="rounded-lg border bg-card p-4" onToggle={(e) => e.currentTarget.open && load()}>
-      <summary className="min-h-6 max-sm:py-3 cursor-pointer rounded-sm text-[13px] font-medium text-muted-foreground outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">History</summary>
+    <>
       {error && <p role="alert" className="mt-2 text-xs text-tone-danger-fg">{error}</p>}
       {!rows.length && !error && <p className="mt-2 text-sm text-muted-foreground">No answered items yet. Replies you send show here.</p>}
       <ul className="mt-2 flex flex-col divide-y">
@@ -45,6 +44,17 @@ export function NeedsHistory({ requests, names }: { requests: readonly RequestVi
           </li>
         ))}
       </ul>
+    </>
+  );
+}
+
+/** History disclosure (kept until the last importer moves to Logs): loads the list when first opened. */
+export function NeedsHistory({ requests, names }: { requests: readonly RequestView[]; names: Record<string, string> }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details className="rounded-lg border bg-card p-4" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
+      <summary className="min-h-6 max-sm:py-3 cursor-pointer rounded-sm text-[13px] font-medium text-muted-foreground outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">History</summary>
+      <AnswersList requests={requests} names={names} enabled={opened} />
     </details>
   );
 }
