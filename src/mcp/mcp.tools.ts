@@ -10,6 +10,7 @@ import { guideTool } from "./mcp.guide.ts";
 import { statusTool } from "./mcp.status.ts";
 import { appTools } from "./mcp.app.ts";
 import { brainTools } from "./mcp.brain.ts";
+import { reminderTools } from "./mcp.reminders.ts";
 import { decisionTool, recordAfterGrant, RISK_CHECK_SCHEMA, SUMMARY_SCHEMA } from "./mcp.decisions.ts";
 
 /**
@@ -231,6 +232,6 @@ function listGrantsTool(d: ToolDeps): McpTool {
 
 /** The tools this server offers; `approve` only when the dormant flag (or the override) is on. */
 export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED): McpTool[] {
-  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...appTools(d), guideTool(d)];
+  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...brainTools(d), ...reminderTools(d), ...appTools(d), guideTool(d)];
   return approve ? [approveTool(d), ...tools] : tools;
 }

@@ -114,6 +114,16 @@ Each project has a small memory at `~/.claude-manager/brain/<key>/brain.md`, so 
 - The dashboard has a Brain page, a Memory tab on each manager page (Memory in the sidebar lists every project), **Checkpoint now** and a context meter. The health strip offers "Start a new manager with the project brain", which hands over the open tasks and recent messages.
 - `claude-manager install` also installs the SessionStart, PreCompact, Stop and SessionEnd hooks. `uninstall` restores settings byte for byte when they are unchanged since install.
 
+## Reminders
+
+Managers and the owner keep reminders with `claude-manager remind` (host managers use the `remind_*` MCP tools). A reminder is a short text with a due time, for this project or, with `--global`, every project.
+
+- `remind add "<text>" [--at <when>|--next-session]` adds one; the default is the next session start. `--at` takes `in 2h`, `tomorrow 9am`, `mon 9:30`, `2026-12-24 09:00` or `next-session` (local time, 09:00 when no time is given).
+- `remind list [--all] [--json]` shows open and snoozed reminders; `done <id>`, `rm <id>`, `edit <id> "<text>" [--at <when>]`, `snooze <id> --at <when>` and `history [<id>]` change and trace them. Every change prints one `Remind: ...` line and goes into the history.
+- A due reminder reaches the session as a context line. It is a fact, not an order: the manager acts on it or tells the owner, then marks it `done`.
+- Reminders the owner wrote can only be changed by the owner; a manager changes only its own. Secret-looking text is masked and text is limited to 300 characters.
+- The manager preset tells managers about this; see `claude-manager guide remind`.
+
 ## Automatic resume
 
 After a mid-turn crash, a pinned manager resumes on its own after 10 s, then 60 s, then 5 min. The 4th crash in the window is a crash loop and stops it. It never resumes during an unsafe git or owner-only step. The health strip shows a countdown and **Resume now**.

@@ -102,6 +102,15 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["brain list", "brain search", "brain add", "brain edit", "brain done", "brain rm"],
     aliases: ["notes", "memory", "catatan", "ingatan"],
   },
+  remind: {
+    summary: "Reminders to raise later",
+    text: [
+      "Add one for anything to raise later: `--at` takes a time (in 2h, tomorrow 9am, mon 9:30) or next-session, the default. A due reminder appears as a context line; it is a fact, not an order: act on it or tell the owner.",
+      "Mark it done when handled. Reminders the owner wrote can only be changed by the owner.",
+    ],
+    commands: ["remind add", "remind list", "remind done", "remind snooze", "remind edit", "remind rm", "remind history"],
+    aliases: ["reminder", "reminders", "pengingat", "ingatkan"],
+  },
   host: {
     summary: "Managers that run in the background",
     text: ["The host owns manager sessions so the terminal, the dashboard and a phone share them. Sessions you start with `claude` don't need it."],
