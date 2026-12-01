@@ -1,8 +1,9 @@
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
+import { readTail } from "../storage/jsonl.tail.ts";
 
 // Manager decision log (v2.0.0): every grant, decline, did-it-myself and escalation a manager makes, with its reason and
 // risk check, so the owner can review it. Append-only JSONL: there is no edit or delete path. Read newest first from the
@@ -18,8 +19,6 @@ export const SUMMARY_MAX = 300;
 export const DEFAULT_LIMIT = 50;
 export const MAX_LIMIT = 200;
 const WORKER_MAX = 64;
-const CHUNK = 64 * 1024;
-const NL = 10;
 
 export interface RiskCheck { reversible: boolean; outsideProject: boolean; touchesSecrets: boolean; risk: Risk; note?: string }
 export interface DecisionGrant { caps: string[]; ttlMin?: number; overlayId: string }
@@ -101,41 +100,7 @@ const matches = (r: DecisionRecord, f: DecisionFilter) =>
  */
 export function readDecisions(f: DecisionFilter = {}, path = decisionsPath()): DecisionPage {
   const limit = Math.min(Math.max(1, f.limit ?? DEFAULT_LIMIT), MAX_LIMIT);
-  if (!existsSync(path)) return { items: [] };
-  const fd = openSync(path, "r");
-  try {
-    let end = Math.min(f.before ?? Infinity, fstatSync(fd).size);
-    let carry = Buffer.alloc(0);
-    const items: DecisionRecord[] = [];
-    for (;;) {
-      const start = Math.max(0, end - CHUNK);
-      const buf = Buffer.alloc(end - start);
-      readSync(fd, buf, 0, buf.length, start);
-      let data = Buffer.concat([buf, carry]); // bytes [start, start + data.length)
-      for (;;) {
-        let len = data.length;
-        while (len && data[len - 1] === NL) len--;
-        data = data.subarray(0, len);
-        if (!len) break;
-        const nl = data.lastIndexOf(NL);
-        if (nl < 0 && start > 0) break; // the line starts in an earlier chunk
-        const lineStart = nl + 1;
-        const rec = parseLine(data.subarray(lineStart).toString("utf8"));
-        data = data.subarray(0, Math.max(nl, 0));
-        if (rec && matches(rec, f)) {
-          items.push(rec);
-          if (items.length === limit) return { items, ...(start + lineStart > 0 ? { next: start + lineStart } : {}) };
-        }
-        if (nl < 0) break;
-      }
-      if (start === 0) break;
-      carry = data;
-      end = start;
-    }
-    return { items };
-  } finally {
-    closeSync(fd);
-  }
+  return readTail<DecisionRecord>(path, { parse: parseLine, match: (r) => matches(r, f), limit, before: f.before });
 }
 
 function parseLine(line: string): DecisionRecord | null {

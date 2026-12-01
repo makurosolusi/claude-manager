@@ -1,0 +1,66 @@
+import { readOwned, type OwnedMap } from "../host/host.owned.ts";
+import { sweepDue } from "../reminders/reminder.store.ts";
+import { anyDue, eventsBlock } from "./hook.reminders.ts";
+import { isManagerSession } from "./hook.lifecycle.ts";
+import { readStdin } from "./hook.stdin.ts";
+
+// What a manager hears from the shared event log through hooks (UserPromptSubmit, PreToolUse). Sync reads only (no
+// sqlite, no config store), so the per-prompt and per-tool paths stay on the fast path.
+
+type Env = Record<string, string | undefined>;
+interface Input { session_id?: unknown; cwd?: unknown; agent_id?: unknown; agent_type?: unknown }
+
+const cwdOf = (input: Input, env: Env): string | null => (typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR ?? null);
+
+const ownedOrEmpty = (): OwnedMap => {
+  try {
+    return readOwned();
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: owned.json unreadable (${(err as Error).name}); treating sessions as terminal\n`);
+    return {};
+  }
+};
+
+/**
+ * Event lines this manager session has not heard yet, as a context block; "" for any other session (workers, subagents,
+ * plain sessions) and when nothing is new. The common case costs one stat of events.jsonl (events.deliver.ts).
+ */
+export function pendingContext(input: Input, env: Env, owned: OwnedMap, mainAgent?: string): string {
+  if (typeof input.session_id !== "string") return "";
+  const cwd = cwdOf(input, env);
+  if (!cwd || !isManagerSession(input, env, owned, mainAgent)) return "";
+  return eventsBlock(input.session_id, cwd);
+}
+
+/** For PreToolUse: `pendingContext` with the real owned map; never throws (a failure is one stderr line, no context). */
+export function preToolContext(input: Input, env: Env): string {
+  try {
+    return pendingContext(input, env, ownedOrEmpty());
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: events skipped (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
+    return "";
+  }
+}
+
+/** `claude-manager hook prompt-context [--main <agent>]`: sync UserPromptSubmit hook; prints `additionalContext` for a manager, nothing else. Always 0. */
+export async function runPromptContextHook(args: string[]): Promise<number> {
+  let out = "";
+  try {
+    const parsed: unknown = JSON.parse(await readStdin());
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
+    const input = parsed as Input;
+    const main = args.includes("--main") ? args[args.indexOf("--main") + 1] : undefined;
+    // Cheap: `anyDue` is one file read, no lock. Only managers sweep, so workers pay nothing.
+    const owned = ownedOrEmpty();
+    if (typeof input.session_id === "string" && (input.agent_id === undefined || input.agent_id === null) && isManagerSession(input, process.env, owned, main)) {
+      if (anyDue()) await sweepDue();
+      const text = pendingContext(input, process.env, owned, main);
+      if (text) out = JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
+    }
+  } catch (err) {
+    // Name only: error messages can quote the input.
+    process.stderr.write(`claude-manager hook prompt-context: failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); prompt continues\n`);
+  }
+  process.stdout.write(out);
+  return 0;
+}

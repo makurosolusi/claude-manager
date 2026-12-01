@@ -10,6 +10,8 @@ import { assertOwnerLoosens } from "../policy/policy.owner.ts";
 import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
+import { appendEvent } from "../events/events.log.ts";
+import { configEvents } from "./config.events.ts";
 import { type Config, configPath, loadConfig } from "./config.store.ts";
 
 /** Config backups kept in the backups dir; older ones are deleted on the next apply. Install backups are never pruned. */
@@ -122,6 +124,17 @@ async function pruneConfigBackups(dir: string): Promise<void> {
   await Promise.all(old.map((f) => rm(join(dir, f), { force: true })));
 }
 
+/** Tells managers what changed (app events). Outside the rollback try: a failed append never undoes a saved config. */
+async function announce(prev: Config, next: Config): Promise<void> {
+  for (const e of configEvents(prev, next)) {
+    try {
+      await appendEvent(e.kind, e.project, e.detail);
+    } catch (err) {
+      console.warn(`config: saved, but the ${e.kind} event was not recorded: ${message(err)}`);
+    }
+  }
+}
+
 /**
  * Under the config lock: check the etag, load config + manifest, build the next config, dry-run (conflict = nothing written),
  * back up config.json, write it atomically, re-render every install, recompile the policy snapshot, roll back on I/O failure.
@@ -146,6 +159,7 @@ export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promis
       await writeJson(path, next);
       const applied = (await reapplyAll(next)).length;
       await refreshPolicySnapshot(next);
+      await announce(config, next);
       return { applied, config: next, etag: configEtag(await readText(path)) };
     } catch (err) {
       throw await rollback(err, path, before, config, snapshotBefore);

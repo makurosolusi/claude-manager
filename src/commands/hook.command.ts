@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { noteContext } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
@@ -11,6 +14,9 @@ import { readStdin } from "./hook.stdin.ts";
 
 export { appendAudit, HOOK_AUDIT_MAX_BYTES, safe, type AuditLine } from "./hook.audit.ts";
 export { HOOK_STDIN_MAX_BYTES, readStdin, StdinTooLargeError } from "./hook.stdin.ts";
+
+/** Name of the shared event log in the app dir (events.log.ts owns it; not imported here to keep the hook path light). */
+const EVENTS_FILE = "events.jsonl";
 
 /** Exact PreToolUse output (code.claude.com/docs/en/hooks); empty string = no decision. */
 const render = (r: PolicyResult | null): string =>
@@ -27,6 +33,21 @@ function beat(input: HookInput): void {
 function record(input: HookInput, r: PolicyResult): void {
   if (r.notice) appendAudit({ ...auditLine(input, { ...r, decision: "notice" }), role: safe(input.agent_type) ?? r.row });
   else if (r.decision !== "default") appendAudit(auditLine(input, r));
+}
+
+/**
+ * The decision JSON, plus pending app events as `additionalContext` for the main manager session when the call is not
+ * denied. Fast path: no events file adds nothing and loads nothing (hook.context.ts is imported lazily; a nothing-new
+ * session costs one stat there).
+ */
+async function withEvents(input: HookInput, result: PolicyResult | null): Promise<string> {
+  const base = render(result);
+  if (result?.decision === "deny" || !existsSync(join(appDir(), EVENTS_FILE))) return base;
+  const text = (await import("./hook.context.ts")).preToolContext(input, process.env);
+  if (!text) return base;
+  const out = base ? (JSON.parse(base) as { hookSpecificOutput: Record<string, unknown> }) : { hookSpecificOutput: { hookEventName: "PreToolUse" } };
+  out.hookSpecificOutput.additionalContext = text;
+  return JSON.stringify(out);
 }
 
 /**
@@ -53,7 +74,7 @@ export async function runPreToolUse(): Promise<number> {
   if (input.tool_name === "TaskStop") attempt("TaskStop note", () => noteTaskStop(input, process.env));
   const result = attempt("drain check", () => drainResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
-  process.stdout.write(render(result));
+  process.stdout.write(await withEvents(input, result));
   if (result) attempt("audit", () => record(input, result));
   return 0;
 }
@@ -69,6 +90,7 @@ const RETIRED = ["handback"];
 export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "pre-tool-use") return runPreToolUse();
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
+  if (args[0] === "prompt-context") return (await import("./hook.context.ts")).runPromptContextHook(args.slice(1));
   if (args[0] === "user-prompt-submit") return (await import("./hook.prompt.ts")).runPromptHook();
   if (args[0] === "subagent-beat") return (await import("./hook.subagent.ts")).runSubagentBeatHook();
   if (args[0] === "subagent-stop") return (await import("./hook.subagent.ts")).runSubagentStopHook();
@@ -77,5 +99,5 @@ export async function runHook(args: string[]): Promise<number> {
   const lifecycle = LIFECYCLE_EVENTS.find((e) => e === args[0]);
   if (lifecycle) return (await import("./hook.lifecycle.ts")).runLifecycleHook(lifecycle, args.slice(1));
   if (RETIRED.includes(args[0] ?? "")) return 0;
-  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, subagent-beat, subagent-stop, permission-request, user-prompt-submit, ${LIFECYCLE_EVENTS.join(", ")}.`);
+  throw new CliError(`unknown hook event "${args[0] ?? ""}". Supported: pre-tool-use, sleep, term, subagent-beat, subagent-stop, permission-request, user-prompt-submit, prompt-context, ${LIFECYCLE_EVENTS.join(", ")}.`);
 }

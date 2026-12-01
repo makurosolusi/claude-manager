@@ -15,6 +15,7 @@ import { pidAlive } from "../storage/file.lock.owner.ts";
 import { appendAudit, auditLine } from "./hook.audit.ts";
 import { readStdin } from "./hook.command.ts";
 import { loadSnapshot } from "./hook.snapshot.blocks.ts";
+import { eventsBlock, prepareReminders, remindersBlock } from "./hook.reminders.ts";
 
 // Fast path like `hook pre-tool-use`: no config store, no sqlite, never the host socket (PLAN/10 §7.4).
 
@@ -97,6 +98,28 @@ function resumeCapsule(input: LifecycleInput, env: Env, manager: boolean): strin
   return capsule(brain, beats, now);
 }
 
+const cwdOf = (input: LifecycleInput, env: Env): string => (typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR ?? "");
+
+/** The Reminders block for this manager's project; a failure leaves it out (one stderr line), never the brain. */
+function remindersOf(input: LifecycleInput, env: Env): string {
+  try {
+    return remindersBlock(cwdOf(input, env));
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: reminders left out of the session context (${(err as Error).message})\n`);
+    return "";
+  }
+}
+
+/** Events this manager missed while its session was closed; also sets its delivery cursor, so later hooks only see newer ones. */
+function eventsOf(input: LifecycleInput, env: Env): string {
+  try {
+    return typeof input.session_id === "string" ? eventsBlock(input.session_id, cwdOf(input, env)) : "";
+  } catch (err) {
+    process.stderr.write(`claude-manager hook: events left out of the session context (${(err as Error).message})\n`);
+    return "";
+  }
+}
+
 /**
  * SessionStart `additionalContext`: the brain summary (managers only), the resume capsule, then who this session is (every main session). Read only: the host records `meta.injected` (at the child's init, after this hook ran), so the
  * hook and the host never race on meta.json.
@@ -109,7 +132,7 @@ function sessionStart(input: LifecycleInput, env: Env, manager: boolean): string
     const source = SOURCES.includes(input.source as string) ? (input.source as InjectSource) : "startup";
     summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(key) }).slice(0, INJECT_MAX_CHARS);
   }
-  return context("SessionStart", [summary, resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
+  return context("SessionStart", [summary, manager ? remindersOf(input, env) : "", manager ? eventsOf(input, env) : "", resumeCapsule(input, env, manager), managerIdentity(loadSnapshot(), env)].filter(Boolean).join("\n\n").slice(0, SESSION_CONTEXT_MAX_CHARS));
 }
 
 /** A session the running host owns was opened here too: both write one transcript. Never blocked, only recorded once per start. */
@@ -165,6 +188,16 @@ function settle(input: LifecycleInput): void {
   }
 }
 
+/** A manager's SessionStart: next-session reminders come due and due ones fire (events), so the block and the events are current. Never fails the hook. */
+async function prepare(input: LifecycleInput, owned: OwnedMap, mainAgent?: string): Promise<void> {
+  try {
+    if (isSubagent(input) || !isManagerSession(input, process.env, owned, mainAgent)) return;
+    await prepareReminders(cwdOf(input, process.env));
+  } catch (err) {
+    process.stderr.write(`claude-manager hook session-start: reminders not swept (${(err as Error).message})\n`);
+  }
+}
+
 /** `claude-manager hook <event> [--main <agent>]`. Always returns 0; on any error prints nothing and one stderr line. */
 export async function runLifecycleHook(event: LifecycleEvent, args: string[]): Promise<number> {
   let out = "";
@@ -172,6 +205,7 @@ export async function runLifecycleHook(event: LifecycleEvent, args: string[]): P
     const parsed: unknown = JSON.parse(await readStdin());
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     if (event === "stop") settle(parsed as LifecycleInput);
+    if (event === "session-start") await prepare(parsed as LifecycleInput, ownedOrEmpty(event), mainOf(args));
     out = handleLifecycle(event, parsed as LifecycleInput, process.env, ownedOrEmpty(event), mainOf(args));
   } catch (err) {
     out = "";
