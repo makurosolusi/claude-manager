@@ -1,11 +1,13 @@
-import { closeSync, existsSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { autopilotOn, recordAutopilot } from "../policy/autopilot.record.ts";
 import { canApplyHook, DEV_POLICY_ENV, hookCommand } from "../policy/policy.hook.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, HostDownError, pingHost } from "./host.client.ts";
 import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath } from "./host.paths.ts";
-import { hostLog, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
+import { hostLog, loadState, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
 
 /** Restart cap (PLAN/10 §1.5): at most this many spawns per window, then ensureHost throws with the last cause. */
 export const HOST_START_CAP = 3;
@@ -36,16 +38,88 @@ function withCause(text: string): string {
   return tail ? `${text}: ${tail}` : text;
 }
 
-/** Nobody answers on the socket: remove host.pid/host.sock left by a dead host. A live host process that doesn't answer is reported, never killed. */
-function cleanStale(): void {
+/** A live host process that has not answered for this long is wedged: autopilot stops it so ensure can respawn it. */
+export const HOST_WEDGED_MS = 120_000;
+const HOST_STOP_GRACE_MS = 10_000;
+const wedgedPath = () => join(hostDir(), "unanswered.json");
+
+/**
+ * True once host `pid` has gone unanswered for HOST_WEDGED_MS. The first sighting is kept in a marker file (callers
+ * are separate CLI runs); a marker naming another pid starts over. `ensureHost` drops it whenever the host answers.
+ */
+export function wedgedLongEnough(pid: number, now = Date.now()): boolean {
+  const text = existsSync(wedgedPath()) ? readFileSync(wedgedPath(), "utf8") : "";
+  const seen = /^(\d+) (\d+)$/.exec(text.trim());
+  if (seen && Number(seen[1]) === pid) return now - Number(seen[2]) >= HOST_WEDGED_MS;
+  writeFileSync(wedgedPath(), `${pid} ${now}\n`, { mode: 0o600 });
+  return false;
+}
+
+/** What `stopWedgedHost` needs of the system; tests pass fakes. */
+export interface WedgeDeps {
+  /** Parent pid and command line of `pid`, or null when it is gone. */
+  ps: (pid: number) => { ppid: number; command: string } | null;
+  kill: (pid: number, signal: NodeJS.Signals) => void;
+  alive: (pid: number) => boolean;
+}
+
+function psInfo(pid: number): { ppid: number; command: string } | null {
+  const out = Bun.spawnSync(["ps", "-o", "ppid=,command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
+  const m = /^\s*(\d+)\s+(.*)$/.exec(new TextDecoder().decode(out.stdout).trim());
+  return m ? { ppid: Number(m[1]), command: m[2]! } : null;
+}
+
+const REAL_WEDGE: WedgeDeps = { ps: psInfo, kill: (pid, sig) => process.kill(pid, sig), alive: pidAlive };
+
+/**
+ * Stops a wedged host (Unix): first the manager children state.json lists, each only after `ps` shows it is the host's
+ * own child running that session (a recycled pid is never signalled), then the host (SIGTERM, SIGKILL after a grace).
+ * Runs under the ensure lock, so a second ensure caller can't spawn a host while this one stops it. Returns the children signalled.
+ */
+export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE): Promise<number[]> {
+  let managers: { id: string; pid: number | null }[] = [];
+  try {
+    managers = loadState().managers;
+  } catch (err) {
+    hostLog(`wedged host ${hostPid}: state.json unreadable, stopping the host only: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const ours = managers.filter((m) => {
+    if (typeof m.pid !== "number" || m.pid <= 1) return false;
+    const info = d.ps(m.pid);
+    return info !== null && info.ppid === hostPid && info.command.includes(m.id);
+  }).map((m) => m.pid!);
+  const signal = (pid: number, sig: NodeJS.Signals) => {
+    try {
+      d.kill(pid, sig);
+    } catch (err) {
+      hostLog(`wedged host ${hostPid}: ${sig} to pid ${pid} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  for (const pid of ours) signal(pid, "SIGTERM");
+  signal(hostPid, "SIGTERM");
+  for (const deadline = Date.now() + HOST_STOP_GRACE_MS; d.alive(hostPid) && Date.now() < deadline;) await Bun.sleep(POLL_MS);
+  if (d.alive(hostPid)) signal(hostPid, "SIGKILL");
+  const detail = `stopped host pid ${hostPid}, unanswered for ${HOST_WEDGED_MS / 1000} s, and ${ours.length} manager child${ours.length === 1 ? "" : "ren"}; restarting it`;
+  hostLog(`autopilot: ${detail}`);
+  await recordAutopilot("recovered", null, detail);
+  return ours;
+}
+
+/**
+ * Nobody answers on the socket: remove host.pid/host.sock left by a dead host. A live host process that doesn't answer
+ * is reported; with `allowStart` and autopilot on, once it stayed silent for HOST_WEDGED_MS it is stopped and respawned.
+ */
+async function cleanStale(allowStart: boolean): Promise<void> {
   const pid = readPid();
   if (pid !== null && pidAlive(pid) && isHostProcess(pid)) {
-    // ponytail: a wedged host is left for the owner to kill; auto-kill it once crash recovery (§7.3) can take over its children.
-    throw new HostDownError(`claude-manager host pid ${pid} is running but not answering on ${hostSockPath()}; stop it with: kill ${pid}`);
-  }
-  if (pid !== null) hostLog(`removed stale host.pid (pid ${pid} is gone)`);
+    if (!wedgedLongEnough(pid) || !allowStart || !autopilotOn()) {
+      throw new HostDownError(`claude-manager host pid ${pid} is running but not answering on ${hostSockPath()}; stop it with: kill ${pid}`);
+    }
+    await stopWedgedHost(pid);
+  } else if (pid !== null) hostLog(`removed stale host.pid (pid ${pid} is gone)`);
   rmSync(hostPidPath(), { force: true });
   rmSync(hostSockPath(), { force: true });
+  rmSync(wedgedPath(), { force: true });
 }
 
 /** Throws when HOST_START_CAP spawns already happened within the window; else records this one. */
@@ -141,7 +215,10 @@ export const clearStoppedByOwner = (): void => rmSync(hostStoppedPath(), { force
 export async function ensureHost({ allowStart, explicit = true }: { allowStart: boolean; explicit?: boolean }): Promise<{ started: boolean; pid: number; stoppedByOwner?: true }> {
   if (explicit) clearStoppedByOwner();
   const live = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
-  if (live) return { started: false, pid: live.pid };
+  if (live) {
+    rmSync(wedgedPath(), { force: true }); // it answers again: a later silence starts a new 2 min wait
+    return { started: false, pid: live.pid };
+  }
   if (allowStart && isStoppedByOwner()) return { started: false, pid: 0, stoppedByOwner: true };
   ensureHostDir();
   return withFileLock(
@@ -149,7 +226,7 @@ export async function ensureHost({ allowStart, explicit = true }: { allowStart: 
     async () => {
       const again = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
       if (again) return { started: false, pid: again.pid };
-      cleanStale();
+      await cleanStale(allowStart);
       if (!allowStart) throw new HostDownError(withCause("claude-manager host is not running"));
       claimStart();
       const proc = spawnHost();

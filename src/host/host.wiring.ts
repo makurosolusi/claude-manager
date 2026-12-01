@@ -9,6 +9,7 @@ import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
+import { AutopilotWake } from "./autopilot.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, readClaudeVersion, type HostFacts } from "./health.context.ts";
@@ -176,12 +177,16 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   const agents = o.agents ?? (() => runAgents(claudeBin).catch((err: unknown) => (log(`claude agents unavailable: ${msg(err)}`), null)));
 
-  // A manager that was working when the previous host died: suspended, resumed on the next message with the note.
+  // A manager that was working when the previous host died: suspended, resumed with the note on the next message (or by autopilot).
   markHostRestarts(reg);
   reg.onChildExit((m) => (vaultCopy(m.id), brain.onExit(m)));
   brain.start();
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
-  const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused: (id) => budget?.paused(id) ?? false });
+  const paused = (id: string) => budget?.paused(id) ?? false;
+  const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused });
+  // Autopilot: the managers marked above are resumed 30 s after boot; crash loops retry after a cool-down; due project reminders wake their manager.
+  const wake = new AutopilotWake({ registry: reg, resumer, log, paused });
+  wake.start();
 
   const stall = stallTicker({
     managers: () => reg.list().filter((m) => m.pid !== null).map((m) => m.id),
@@ -193,7 +198,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const timers = [
     setInterval(() => void stall().catch((err: unknown) => log(`stall tick failed: ${msg(err)}`)), STALL_INTERVAL_MS),
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
-    setInterval(() => void notifyDueReminders(settings.notifyCommand, log), REMINDER_INTERVAL_MS),
+    setInterval(() => void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
+      .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`)), REMINDER_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
       void refreshInstalls();
@@ -219,6 +225,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     onShutdown: async () => {
       for (const t of timers) clearInterval(t);
       resumer.dispose();
+      wake.dispose();
       brain.beginClose();
       approvals.dispose();
       await reg.stopAll();
