@@ -13,7 +13,7 @@ const FILL: Record<string, string> = {
   row: "coder", "cap,...": "git", capability: "shell", role: "coder", "role|name": "coder", name: "coder", id: "11111111-2222-4333-8444-555555555555",
   managerId: "11111111-2222-4333-8444-555555555555", taskId: "task-1", "id...": "1111-2222", "path...": "~/old-work", dir: ".", usd: "30",
   text: "Run bun test before every commit", "why, 10+ chars": "the brief needs it to commit its own work", "what it runs": "git commit",
-  min: "30", d: "granted", "policy d": "allow", r: "coder", s: "decisions", why: "the owner asked for it", "brain id": "b1", "words...": "deploy", "glob,...": '"~/notes/**"', t: "work",
+  min: "30", d: "granted", "policy d": "allow", r: "coder", s: "decisions", why: "the owner asked for it", "brain id": "b1", "remind id": "r1", when: "tomorrow 9am", "words...": "deploy", "glob,...": '"~/notes/**"', t: "work",
   "model-id": "claude-opus-5-5", addr: "127.0.0.1", n: "50", "dashboard n": "5757", "agent|family|stop": "agent", lines: "50", "roles add name": "ui-ux", "roles rm name": "ui-ux", "roles enable name": "writer",
   "roles set tier": "work", "roles add text": "Designs UI layouts", "grant revoke id": "11111111-2222-4333-8444-555555555555",
   "policy apply strict": "balanced", "decisions add granted": "declined", date: "2026-11-01","topic": "grants", "command": "grant", "topic|command": "grants", preset: "balanced", manager: "11111111-2222-4333-8444-555555555555", task: "task-1", "globs": "none", level: "low", tier: "think", port: "5757",
