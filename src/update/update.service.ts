@@ -1,4 +1,4 @@
-import { chmodSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { probeVersion } from "../install/live.binary.ts";
@@ -46,28 +46,28 @@ export function isCompiledBinary(execPath: string = process.execPath): boolean {
   return !BUN_RUNTIMES.has(basename(execPath).toLowerCase());
 }
 
-/** Reads the body in chunks, reporting progress; total is null without a Content-Length. */
-async function download(res: Response, ui?: UpdateProgress): Promise<Uint8Array> {
+/** Streams the body into `path` while hashing it, reporting progress; returns the sha256 hex. Total is null without a Content-Length. */
+async function download(res: Response, path: string, ui?: UpdateProgress): Promise<string> {
   const len = Number(res.headers.get("content-length"));
   const total = Number.isFinite(len) && len > 0 ? len : null;
-  const chunks: Uint8Array[] = [];
+  const hasher = new Bun.CryptoHasher("sha256");
+  const fd = openSync(path, "w");
   let done = 0;
-  if (res.body) {
-    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-      chunks.push(chunk);
-      done += chunk.byteLength;
-      ui?.download(done, total);
+  try {
+    if (res.body) {
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        writeSync(fd, chunk);
+        hasher.update(chunk);
+        done += chunk.byteLength;
+        ui?.download(done, total);
+      }
     }
+    ui?.download(done, total);
+  } finally {
+    closeSync(fd);
+    ui?.endDownload();
   }
-  ui?.download(done, total);
-  ui?.endDownload();
-  const out = new Uint8Array(done);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.byteLength;
-  }
-  return out;
+  return hasher.digest("hex");
 }
 
 async function get(url: string): Promise<Response> {
@@ -100,16 +100,18 @@ export async function installRelease(tag: string, target: string, asset: string,
   const res = await get(`${base}/${asset}`);
   const size = Number(res.headers.get("content-length"));
   ui?.step(`Downloading ${asset}${size > 0 ? ` (${mb(size)} MB)` : ""}`);
-  const bytes = await download(res, ui);
-  ui?.step("Verifying checksum…");
-  const got = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-  if (got !== want) throw new CliError(`checksum mismatch for ${asset} (${tag}): expected ${want}, got ${got}; nothing was changed`);
-
-  ui?.step("Installing…");
   // Same directory as the target so rename() stays on one filesystem and is atomic.
   const tmp = join(dirname(target), `.${basename(target)}.update-${process.pid}`);
   try {
-    await Bun.write(tmp, bytes);
+    let got: string;
+    try {
+      got = await download(res, tmp, ui);
+    } catch (err) {
+      throw new CliError(`download of ${asset} (${tag}) failed: ${(err as Error).message}; nothing was changed`);
+    }
+    ui?.step("Verifying checksum…");
+    if (got !== want) throw new CliError(`checksum mismatch for ${asset} (${tag}): expected ${want}, got ${got}; nothing was changed`);
+    ui?.step("Installing…");
     chmodSync(tmp, EXEC_MODE);
     // Run it before it replaces anything: a release that can't start (wrong arch, broken build) must leave the old binary.
     const version = await probeVersion(tmp);
@@ -117,6 +119,7 @@ export async function installRelease(tag: string, target: string, asset: string,
     renameSync(tmp, target);
   } catch (err) {
     rmSync(tmp, { force: true });
+    if (err instanceof CliError) throw err;
     throw new CliError(`could not replace ${target}: ${(err as Error).message}; the old binary was kept`);
   }
 }
