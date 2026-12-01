@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { NAV_ICON } from "./icon.map.ts";
 
-export interface NavItem { path: string; label: string; icon: LucideIcon; /** The count it shows: what waits for the owner, or unread notices. */ badge?: "needs" | "notices" }
+export interface NavItem { path: string; label: string; icon: LucideIcon; /** The count it shows: what waits for the owner, unread notices, or reminders that are due. */ badge?: "needs" | "notices" | "reminders" }
 export interface NavGroup { id: string; label: string; items: NavItem[] }
 /** One breadcrumb; a crumb without `path` is the current page. */
 export interface Crumb { label: string; path?: string }
@@ -13,6 +13,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },
     { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
     { path: "/logs", label: "Logs", icon: NAV_ICON.logs, badge: "notices" },
+    { path: "/reminders", label: "Reminders", icon: NAV_ICON.reminders, badge: "reminders" },
     { path: "/memory", label: "Memory", icon: NAV_ICON.memory },
   ] },
   { id: "protection", label: "Protection", items: [
@@ -44,7 +45,7 @@ const RANGE_PATHS = ["/analytics", "/projects", "/sessions", "/roles", "/policy"
 /** The Agents page filters its usage tab by range too; Logs only on its notices source (the others are not time-filtered). */
 export const showRange = (path: string, params?: URLSearchParams): boolean =>
   RANGE_PATHS.includes(path) || (path === "/agents" && params?.get("tab") === "usage")
-  || (path === "/logs" && !["decisions", "answers"].includes(params?.get("source") ?? ""));
+  || (path === "/logs" && !["decisions", "answers", "reminders"].includes(params?.get("source") ?? ""));
 
 const MANAGERS: Crumb = { label: "Managers", path: "/managers" };
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };

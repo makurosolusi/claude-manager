@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
 import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
+import { NAV_ICON } from "../src/web/lib/icon.map.ts";
+import { logsHrefFromActivity } from "../src/web/pages/logs.page.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { activeNav, crumbs, NAV_GROUPS, showRange } from "../src/web/lib/shell.routes.ts";
@@ -21,7 +23,7 @@ const ROUTES: [string, string | undefined][] = [
   ["/", "/"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/memory"], ["/memory/proj", "/memory"], ["/memory/_global", "/memory"],
   ["/projects", "/projects"], ["/sessions", "/sessions"], ["/sessions/abc-123", "/sessions"],
   ["/roles", "/agents"], ["/agents", "/agents"], ["/agents/reviewer", "/agents"],
-  ["/policy", "/policy"], ["/policy/audit", "/policy"],
+  ["/policy", "/policy"], ["/policy/audit", "/policy"], ["/policy/activity", "/policy"], ["/policy/decisions", "/policy"], ["/reminders", "/reminders"],
   ["/managers", "/managers"], ["/managers/needs-you", "/managers"], ["/managers/budget", "/managers"],
   ["/managers/brain/proj", "/managers"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
   ["/claude", "/claude"], ["/machine", "/machine"], ["/nope", undefined],
@@ -41,14 +43,34 @@ test("every old and new hash renders its own page, never the 404; an unknown one
     .toEqual(["HomePage", "HomePage", "AnalyticsPage", "BrainPage", "MemoryGlobalPage", "BrainPage", "RolesPage"]);
 });
 
-test("nav groups are Work, Protection, Analytics, System; Managers counts what waits, Logs the unread notices", () => {
+test("nav groups are Work, Protection, Analytics, System; Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-    ["Work", ["Home", "Managers", "Agents", "Logs", "Memory"]],
+    ["Work", ["Home", "Managers", "Agents", "Logs", "Reminders", "Memory"]],
     ["Protection", ["Protection"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
     ["System", ["Claude", "Machine"]],
   ]);
-  expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"]]);
+  expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"], ["Reminders", "reminders"]]);
+});
+
+test("the old Protection tabs activity and decisions redirect to Logs, keeping the range", () => {
+  const ctx = { since: "", range: "30d" as const, dataVersion: 0 };
+  const to = (hash: string) => {
+    const el = renderPage(parseHash(hash), ctx) as { type: { name: string }; props: { params: URLSearchParams } };
+    return [el.type.name, logsHrefFromActivity(el.props.params)];
+  };
+  expect(to("#/policy/activity")).toEqual(["ActivityRedirect", "#/logs"]);
+  expect(to("#/policy/decisions")).toEqual(["ActivityRedirect", "#/logs?source=decisions"]);
+  expect(to("#/policy/decisions?range=7d")).toEqual(["ActivityRedirect", "#/logs?source=decisions&range=7d"]);
+  expect((renderPage(parseHash("#/policy/audit"), ctx) as { type: { name: string } }).type.name).toBe("PolicyPage");
+  expect((renderPage(parseHash("#/reminders"), ctx) as { type: { name: string } }).type.name).toBe("RemindersPage");
+});
+
+test("Reminders sits in Work with the bell icon, a due badge and a crumb", () => {
+  expect(NAV_GROUPS[0]!.items.find((i) => i.path === "/reminders")).toMatchObject({ label: "Reminders", badge: "reminders", icon: NAV_ICON.reminders });
+  expect(crumbs("/reminders")).toEqual([{ label: "Reminders" }]);
+  expect(showRange("/reminders")).toBe(false);
+  expect(showRange("/logs", new URLSearchParams("source=reminders"))).toBe(false);
 });
 
 test("Roles has no sidebar row but the palette still finds it", () => {

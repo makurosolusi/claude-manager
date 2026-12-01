@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AnswersList } from "@/components/needs.history.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
+import { ReminderHistoryList } from "@/components/reminder.history.tsx";
 import { PolicyDecisions } from "@/components/policy.decisions.tsx";
 import { WhatHappened } from "@/components/protection.notices.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -15,6 +16,7 @@ const SOURCES = [
   ["notices", "What happened", "What your agents did; for your information, nothing here waits for you."],
   ["decisions", "Manager decisions", "What managers decided on their own, and why."],
   ["answers", "Your answers", "Approvals and requests you answered."],
+  ["reminders", "Reminders", "Every change to reminders."],
 ] as const;
 export type LogSource = (typeof SOURCES)[number][0];
 /** The source in the URL; unknown or missing = What happened. */
@@ -65,6 +67,7 @@ export function LogsPage(props: PageProps) {
       {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} seen />}
       {source === "decisions" && <PolicyDecisions tick={props.dataVersion} />}
       {source === "answers" && <Answers />}
+      {source === "reminders" && <div className="rounded-lg border bg-card p-4"><ReminderHistoryList tick={props.dataVersion} /></div>}
     </div>
   );
 }
