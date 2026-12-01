@@ -1,5 +1,5 @@
 import { CostCell } from "@/components/cost.cell.tsx";
-import { RoleBadge } from "@/components/role.badge.tsx";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { AgentRow } from "../../server/agents.types.ts";
 import type { TierSummary } from "../../server/tiers.types.ts";
@@ -69,7 +69,7 @@ export function TierCard({ tier, summary, agents, price, newer, write, editBlock
         {agents.slice(0, MAX_CHIPS).map((a, i) => (
           <li key={a.name} className={cn("flex items-center gap-1", a.status === "disabled" && "opacity-60", i >= MAX_CHIPS_NARROW && "max-sm:hidden")}>
             {a.main_agent && <UI_ICON.crown aria-label="Main agent" className="size-3.5 shrink-0" />}
-            <a href={`#/agents/${encodeURIComponent(a.name)}`} className={cn("rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}><RoleBadge role={a.name} /></a>
+            <a href={`#/agents/${encodeURIComponent(a.name)}`} className={cn("rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}><span className="inline-flex items-center gap-1.5"><AgentAvatar role={a.name} size={20} decorative /><span className="text-xs">{a.name}</span></span></a>
             {a.pin && <span title={`Pinned to the ${a.pin} alias: still follows this tier's model`} className="rounded-sm border border-border px-1 text-xs text-muted-foreground">Pin</span>}
           </li>
         ))}

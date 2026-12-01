@@ -49,11 +49,9 @@ export function FactList({ facts }: { facts: [string, ReactNode][] }) {
   );
 }
 
-/** An agent row as the list API returns it; `default_changed` shows once the list endpoint sends it (the detail endpoint already does). */
-export type CardRow = AgentRow & { default_changed?: boolean };
 
 export interface AgentCardProps {
-  row: CardRow;
+  row: AgentRow;
   etag: string;
   write: boolean;
   compared: boolean;
