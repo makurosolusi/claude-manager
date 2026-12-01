@@ -7,7 +7,7 @@ import { NEXT_SESSION, type Reminder } from "../reminders/reminder.types.ts";
 // The reminder list as a SessionStart block, and the pending-events text. A project is its git root (the brain's
 // resolver, projectRootOf), so a manager in a subdirectory sees repo-level reminders and events,, read sync (no sqlite) so hooks and the host's first turn can use it.
 
-export const EVENTS_HEADER = "claude-manager events:";
+export const EVENTS_HEADER = "App events (claude-manager):";
 export const REMINDERS_MAX = 5;
 export const REMINDERS_BLOCK_MAX_CHARS = 800;
 const REMIND_LIST = "claude-manager remind list";

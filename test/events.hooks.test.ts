@@ -32,7 +32,7 @@ describe("pending events as context", () => {
     expect(pendingContext(worker(cwd), process.env, {})).toBe("");
     expect(pendingContext({ session_id: "plain", cwd, agent_type: "coder" }, process.env, {})).toBe("");
     const text = pendingContext(manager(cwd), process.env, {});
-    expect(text).toStartWith("claude-manager events:");
+    expect(text).toStartWith("App events (claude-manager):");
     expect(text).toContain("Owner sleep mode turned on until tomorrow");
     expect(pendingContext(manager(cwd), process.env, {})).toBe(""); // delivered once
   });
