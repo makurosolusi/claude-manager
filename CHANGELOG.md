@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The status line is now on by default, also when you already have a status line of your own: setup and update turn ours on and keep yours. `claude-manager statusline use off` brings yours back and keeps ours off.
 
+### Fixed
+
+- The installer no longer prints "Downloading ... (0.0 MB)" for a version that does not exist: it checks the release first and fails with a not-found message and the releases link.
+
 ## [3.0.0] - 2026-11-30
 
 3.0 gets out of your way: install it, open Claude and work. Nothing is asked or blocked unless you turn it on.
