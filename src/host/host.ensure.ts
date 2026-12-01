@@ -6,6 +6,7 @@ import { canApplyHook, DEV_POLICY_ENV, hookCommand } from "../policy/policy.hook
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, HostDownError, pingHost } from "./host.client.ts";
+import type { PingResult } from "./host.types.ts";
 import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath } from "./host.paths.ts";
 import { hostLog, loadState, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
 
@@ -40,19 +41,34 @@ function withCause(text: string): string {
 
 /** A live host process that has not answered for this long is wedged: autopilot stops it so ensure can respawn it. */
 export const HOST_WEDGED_MS = 120_000;
+/** Last, patient ping before a wedged host is stopped: a slow but alive host answers within this and is kept. */
+export const HOST_WEDGED_PROBE_MS = 8000;
 const HOST_STOP_GRACE_MS = 10_000;
 const wedgedPath = () => join(hostDir(), "unanswered.json");
+const clearWedged = () => rmSync(wedgedPath(), { force: true });
 
 /**
- * True once host `pid` has gone unanswered for HOST_WEDGED_MS. The first sighting is kept in a marker file (callers
- * are separate CLI runs); a marker naming another pid starts over. `ensureHost` drops it whenever the host answers.
+ * Records one sighting of host `pid` not answering and returns true once there were at least two separate sightings
+ * HOST_WEDGED_MS or more apart. The sightings live in a marker file `<pid> <first ms> <count>` (callers are separate
+ * CLI runs); a marker naming another pid, or unparseable, starts over. `ensureHost` drops it whenever a ping answers.
  */
 export function wedgedLongEnough(pid: number, now = Date.now()): boolean {
-  const text = existsSync(wedgedPath()) ? readFileSync(wedgedPath(), "utf8") : "";
-  const seen = /^(\d+) (\d+)$/.exec(text.trim());
-  if (seen && Number(seen[1]) === pid) return now - Number(seen[2]) >= HOST_WEDGED_MS;
-  writeFileSync(wedgedPath(), `${pid} ${now}\n`, { mode: 0o600 });
-  return false;
+  const path = wedgedPath();
+  let text = "";
+  try {
+    if (existsSync(path)) text = readFileSync(path, "utf8");
+  } catch (err) {
+    throw new Error(`read wedged-host marker ${path}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
+  const seen = /^(\d+) (\d+) (\d+)$/.exec(text.trim());
+  const first = seen && Number(seen[1]) === pid ? Number(seen[2]) : now;
+  const count = seen && Number(seen[1]) === pid ? Number(seen[3]) + 1 : 1;
+  try {
+    writeFileSync(path, `${pid} ${first} ${count}\n`, { mode: 0o600 });
+  } catch (err) {
+    throw new Error(`write wedged-host marker ${path}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+  }
+  return count >= 2 && now - first >= HOST_WEDGED_MS;
 }
 
 /** What `stopWedgedHost` needs of the system; tests pass fakes. */
@@ -107,19 +123,27 @@ export async function stopWedgedHost(hostPid: number, d: WedgeDeps = REAL_WEDGE)
 
 /**
  * Nobody answers on the socket: remove host.pid/host.sock left by a dead host. A live host process that doesn't answer
- * is reported; with `allowStart` and autopilot on, once it stayed silent for HOST_WEDGED_MS it is stopped and respawned.
+ * is reported; with `allowStart` and autopilot on, once it stayed silent for HOST_WEDGED_MS (two sightings) and misses
+ * one last HOST_WEDGED_PROBE_MS ping, it is stopped and respawned. Returns the ping when that last probe answered.
  */
-async function cleanStale(allowStart: boolean): Promise<void> {
+async function cleanStale(allowStart: boolean): Promise<PingResult | null> {
   const pid = readPid();
   if (pid !== null && pidAlive(pid) && isHostProcess(pid)) {
     if (!wedgedLongEnough(pid) || !allowStart || !autopilotOn()) {
       throw new HostDownError(`claude-manager host pid ${pid} is running but not answering on ${hostSockPath()}; stop it with: kill ${pid}`);
     }
+    const slow = await pingHost({ timeoutMs: HOST_WEDGED_PROBE_MS });
+    if (slow) {
+      clearWedged();
+      hostLog(`host pid ${pid} answered a slow ping; not restarting it`);
+      return slow;
+    }
     await stopWedgedHost(pid);
   } else if (pid !== null) hostLog(`removed stale host.pid (pid ${pid} is gone)`);
   rmSync(hostPidPath(), { force: true });
   rmSync(hostSockPath(), { force: true });
-  rmSync(wedgedPath(), { force: true });
+  clearWedged();
+  return null;
 }
 
 /** Throws when HOST_START_CAP spawns already happened within the window; else records this one. */
@@ -216,7 +240,7 @@ export async function ensureHost({ allowStart, explicit = true }: { allowStart: 
   if (explicit) clearStoppedByOwner();
   const live = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
   if (live) {
-    rmSync(wedgedPath(), { force: true }); // it answers again: a later silence starts a new 2 min wait
+    clearWedged(); // it answers again: a later silence starts a new 2 min wait
     return { started: false, pid: live.pid };
   }
   if (allowStart && isStoppedByOwner()) return { started: false, pid: 0, stoppedByOwner: true };
@@ -225,13 +249,18 @@ export async function ensureHost({ allowStart, explicit = true }: { allowStart: 
     hostEnsureLockPath(),
     async () => {
       const again = await pingHost({ timeoutMs: PROBE_TIMEOUT_MS });
-      if (again) return { started: false, pid: again.pid };
-      await cleanStale(allowStart);
+      if (again) {
+        clearWedged();
+        return { started: false, pid: again.pid };
+      }
+      const slow = await cleanStale(allowStart);
+      if (slow) return { started: false, pid: slow.pid };
       if (!allowStart) throw new HostDownError(withCause("claude-manager host is not running"));
       claimStart();
       const proc = spawnHost();
       return { started: true, pid: await waitForHost(proc) };
     },
-    { timeoutMs: HOST_START_TIMEOUT_MS + 5000 },
+    // A waiter outlasts the holder's worst case: slow probe, wedged-host stop, then a start.
+    { timeoutMs: HOST_WEDGED_PROBE_MS + HOST_STOP_GRACE_MS + HOST_START_TIMEOUT_MS + 5000 },
   );
 }
