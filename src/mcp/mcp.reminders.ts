@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import { addReminder, doneReminder, editReminder, listReminders, reminderHistory, removeReminder, snoozeReminder } from "../reminders/reminder.store.ts";
 import { parseDue } from "../reminders/reminder.time.ts";
 import { NEXT_SESSION, type Actor } from "../reminders/reminder.types.ts";
@@ -26,7 +25,7 @@ async function guarded(what: string, fn: () => Promise<unknown> | unknown): Prom
 }
 
 export function reminderTools(d: RemindToolDeps): McpTool[] {
-  const project = () => resolve(d.project ?? process.cwd());
+  const project = () => d.project ?? process.cwd(); // the store maps it to the git root
   const actor: Actor = `manager:${d.managerId}`;
   const byId = (name: string, description: string, run: (id: string, args: Record<string, unknown>) => Promise<unknown>, extra: Record<string, unknown> = {}, required: string[] = []): McpTool => ({
     name,
