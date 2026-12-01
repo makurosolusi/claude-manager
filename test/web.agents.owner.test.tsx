@@ -239,3 +239,13 @@ describe("team header and empty state", () => {
     expect(html).toContain("Copy install command");
   });
 });
+
+describe("card order", () => {
+  test("manager first, then workers alphabetically", async () => {
+    const { runCards } = await import("../src/web/lib/agents.table.ts");
+    const rows = [mk({ name: "coder", kind: "preset" }), mk({ name: "manager", kind: "preset", main_agent: true }), mk({ name: "architect", kind: "preset" })];
+    const state = { q: "", filters: {}, sort: "name", dir: "asc" as const, page: 1, size: 20 };
+    expect(runCards(rows, state).page.map((r) => r.name)).toEqual(["manager", "architect", "coder"]);
+    expect(runCards(rows, { ...state, size: 1, page: 2 }).page.map((r) => r.name)).toEqual(["architect"]);
+  });
+});

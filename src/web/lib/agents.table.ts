@@ -1,7 +1,7 @@
 import { BUILTIN_AGENT_INFO } from "../../roles/roles.builtins.ts";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { pinTier, TIER_ALIAS } from "@/lib/agents.hierarchy.ts";
-import type { ClientTableOptions } from "@/lib/table.client.ts";
+import { runClientTable, type ClientTableOptions, type ClientTableResult, type ClientTableState } from "@/lib/table.client.ts";
 import { NO_GROUP, type TableSpec } from "@/lib/table.query.ts";
 
 /** Hash route of the Agents page. */
@@ -118,3 +118,12 @@ export function toolsLabel(r: ToolsInput): string {
 
 /** Full tool list for the cell's tooltip. */
 export const toolsTitle = (r: ToolsInput): string => (r.tools ? r.tools.join(", ") || "None" : toolsLabel(r));
+
+/** Card view order: the managed main agent (the manager) first, everyone else keeps their sort. */
+export function runCards(rows: AgentRow[], s: ClientTableState): ClientTableResult<AgentRow> {
+  const all = runClientTable(rows, { ...s, page: 1, size: Number.MAX_SAFE_INTEGER }, agentTableOptions);
+  const main = (r: AgentRow) => r.main_agent && r.kind !== "external";
+  const filtered = [...all.filtered.filter(main), ...all.filtered.filter((r) => !main(r))];
+  const start = (Math.max(1, s.page) - 1) * s.size;
+  return { ...all, filtered, page: filtered.slice(start, start + s.size) };
+}

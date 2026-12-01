@@ -12,7 +12,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { AGENT_TABS, type AgentTab } from "@/lib/agents.owner.ts";
-import { AGENTS_DEFAULT_GROUP, AGENTS_PATH, AGENTS_SPEC, TIER_NONE, TIER_PINNED, agentGroupKey, agentTableOptions, levelLabel, orderByGroup } from "@/lib/agents.table.ts";
+import { AGENTS_DEFAULT_GROUP, AGENTS_PATH, AGENTS_SPEC, TIER_NONE, TIER_PINNED, agentGroupKey, agentTableOptions, levelLabel, orderByGroup, runCards } from "@/lib/agents.table.ts";
 import type { RoleMeta } from "@/lib/color.tokens.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
@@ -67,9 +67,9 @@ export function AgentsList({ tab, params, view, rows, data, roles, policy, empty
   const noun = AGENT_TABS.find((t) => t.id === tab)!.noun;
   const result = useMemo(() => {
     if (!rows) return undefined;
-    const r = runClientTable(rows, state, agentTableOptions);
+    const r = table ? runClientTable(rows, state, agentTableOptions) : runCards(rows, state);
     return { ...r, filtered: orderByGroup(r.filtered, state.group) };
-  }, [rows, JSON.stringify(state)]);
+  }, [rows, table, JSON.stringify(state)]);
   const rerouted = !!rows?.some((r) => (r.usage.rerouted_pct ?? 0) > 0);
   const columns = useMemo(() => agentColumns(roles, data?.tiers, rerouted, state.group !== "tier", policy), [roles, data?.tiers, rerouted, state.group, policy]);
   const label = (key: string) => (state.group !== "tier" ? KIND_LABEL[key] ?? cap(key) : key === TIER_NONE ? "No tier" : levelLabel(key, data?.tiers));

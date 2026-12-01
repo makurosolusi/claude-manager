@@ -77,8 +77,10 @@ describe("prompt panel", () => {
   test("an agent without a prompt says so", () => {
     expect(html(<PromptPanel agent={detail({ prompt: null })} />)).toContain("No prompt available.");
   });
-  test("source badge reads Edited by you for an override", () => {
-    expect(html(<PromptPanel agent={detail({ prompt_source: "config" })} />)).toContain("Edited by you");
+  test("source badge reads Edited by you only for a preset whose prompt differs from the default", () => {
+    expect(html(<PromptPanel agent={detail({ kind: "preset", prompt_source: "config", customized: ["prompt"] })} />)).toContain("Edited by you");
+    expect(html(<PromptPanel agent={detail({ kind: "preset", prompt_source: "config", customized: [] })} />)).not.toContain("Edited by you");
+    expect(html(<PromptPanel agent={detail({ kind: "custom", prompt_source: "config", customized: [] })} />)).not.toContain("Edited by you");
   });
 });
 
