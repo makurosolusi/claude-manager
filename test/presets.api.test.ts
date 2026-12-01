@@ -58,7 +58,7 @@ describe("the command line", () => {
   test("preset, preset show and preset list print the active one and the list as text; --json stays JSON", async () => {
     await fresh({ permissions: { defaultMode: "plan" } });
     const out = await cli();
-    expect(out).toStartWith("Active: Plan (plan), mode Plan, protection off\n");
+    expect(out).toStartWith("Active: Plan (plan), mode Plan\n");
     expect(out).toMatch(/^\* plan /m);
     expect(out).toMatch(/^ {2}accept-edits /m);
     for (const args of [["show"], ["list"]]) expect(await cli(...args)).toBe(out);
@@ -71,9 +71,9 @@ describe("the command line", () => {
   });
   test("a preset of your own shows its name, and settings of your own show as such", async () => {
     await fresh();
-    await send("POST", BASE, { name: "Review", from: "plan", protect: "ask", overrides: { coder: { push: "deny" } }, use: true });
+    await send("POST", BASE, { name: "Review", from: "plan", overrides: { coder: { push: "deny" } }, use: true });
     expect(await cli()).toMatch(/^Active: Review \(c-/);
-    expect(await cli("show", "Review")).toContain("Protection: ask. Set by hand: coder.push=deny.");
+    expect(await cli("show", "Review")).toContain("Set by hand: coder.push=deny.");
     await applyPolicy((c) => ({ ...c, policy: { ...setProtect(c, "ask").policy!, presets: undefined } }));
     expect(await cli()).toStartWith("Active: your own settings, ");
   });
@@ -90,7 +90,7 @@ describe("what each preset writes", () => {
       expect([r.status, r.body.active, mode()]).toEqual([200, id, want]);
       const { permissions, ...rest } = JSON.parse(text()!);
       expect([permissions, rest]).toEqual([{ defaultMode: want }, JSON.parse(before!)]);
-      expect((await loadConfig()).policy).toMatchObject({ protect: "off", overrides: {} });
+      expect((await loadConfig()).policy).toMatchObject({ protect: "off", overrides: {} }); // protection was off and stays off
       expect((await undo()).status).toBe(200);
       expect(text()).toBe(before);
       await use(id, { confirm: true });
@@ -183,27 +183,64 @@ describe("the owner's own choice", () => {
     await fresh({ permissions: { defaultMode: "auto" } });
     expect(mode()).toBe("auto");
   });
-  test("switching keeps hand-set protection and cells as a preset", async () => {
+  test("switching keeps hand-set cells as a preset, and leaves protection alone", async () => {
     await fresh();
     await applyPolicy((c) => setCell(setProtect(c, "ask"), "coder", "web", "deny"));
-    expect((await view()).active).toBeNull();
     const r = await use("plan");
-    expect(custom(r.body)).toMatchObject([{ name: "My settings", protect: "ask", overrides: { coder: { web: "deny" } } }]);
-    expect(r.body.current).toMatchObject({ protect: "off", overrides: {} });
+    expect(custom(r.body)).toMatchObject([{ name: "My settings", overrides: { coder: { web: "deny" } } }]);
+    expect(custom(r.body)[0]).not.toHaveProperty("protect");
+    expect(r.body.current).toMatchObject({ overrides: {} });
+    expect((await loadConfig()).policy).toMatchObject({ protect: "ask", overrides: {} });
     await undo();
     expect((await loadConfig()).policy).toMatchObject({ protect: "ask", overrides: { coder: { web: "deny" } } });
   });
 
-  // The owner's 3.0.1 report, step by step: each "by itself" change is one of these, not a stale writer.
-  test("protection set on a ready preset leaves no preset active; picking it again turns protection off and keeps a My settings copy", async () => {
+  // The owner's 3.0.1 report, now the other way round: protection and presets are separate.
+  for (const p of ["off", "ask", "manager"] as const) {
+    test(`switching presets keeps protection ${p}, undo too`, async () => {
+      await fresh();
+      await applyPolicy((c) => setProtect(c, p));
+      for (const id of ["plan", "auto", "accept-edits"]) {
+        const r = await use(id);
+        expect([r.body.active, (await loadConfig()).policy!.protect]).toEqual([id, p]);
+      }
+      await undo();
+      expect((await loadConfig()).policy!.protect).toBe(p);
+      expect((await view()).active).toBe("auto"); // undo went back one switch
+    });
+  }
+  test("setting protection keeps the Active marker and creates no preset", async () => {
     await fresh();
     await use("skip", { confirm: true });
-    await send("POST", BASE, { name: "My settings", mode: "plan", protect: "ask" });
+    for (const p of ["manager", "ask", "off"] as const) {
+      await applyPolicy((c) => setProtect(c, p));
+      expect((await view()).active).toBe("skip");
+    }
+    const r = await use("plan");
+    expect([r.body.active, custom(r.body)]).toEqual(["plan", []]);
+    await send("POST", BASE, { name: "Mine", mode: "plan", use: true });
+    const id = custom(await view())[0]!.id;
+    await applyPolicy((c) => setProtect(c, "ask"));
+    const v = await view();
+    expect([v.active, v.can_undo, custom(v).length]).toEqual([id, true, 1]); // protection alone neither ends Undo nor edits the preset
+    await use("auto");
+    expect(custom(await view())).toHaveLength(1); // no "My settings N"
+  });
+  test("a preset saved with a protect field before is read without effect, and the field is kept", async () => {
+    await fresh();
+    await send("POST", BASE, { name: "Old", mode: "plan" });
+    await applyPolicy((c) => ({ ...c, policy: { ...setProtect(c, "manager").policy!, presets: { custom: [{ ...c.policy!.presets!.custom[0]!, protect: "ask" as const }] } } }));
+    const r = await use(custom(await view())[0]!.id);
+    expect([r.body.active === custom(r.body)[0]!.id, (await loadConfig()).policy!.protect]).toEqual([true, "manager"]);
+    expect(custom(r.body)).toHaveLength(1);
+    expect((await loadConfig()).policy!.presets!.custom[0]).toMatchObject({ protect: "ask" });
+  });
+  test("the command line: preset use keeps protection", async () => {
+    await fresh();
     await applyPolicy((c) => setProtect(c, "manager"));
-    expect((await view()).active).toBeNull(); // the Active marker goes: a ready preset means protection off
-    const r = await use("skip", { confirm: true });
-    expect([r.body.active, r.body.current.protect]).toEqual(["skip", "off"]); // protection flips to Off
-    expect(custom(r.body).map((p) => [p.name, p.protect])).toEqual([["My settings", "ask"], ["My settings 2", "manager"]]); // a deleted copy "reappears"
+    expect(await runGroup("preset", ["use", "plan"], { out: () => {}, env: {} })).toBe(0);
+    expect((await loadConfig()).policy).toMatchObject({ protect: "manager" });
+    expect((await view()).active).toBe("plan");
   });
 });
 
@@ -308,16 +345,16 @@ describe("custom presets", () => {
   const make = (body: Record<string, unknown>) => send("POST", BASE, body);
   test("create from current, duplicate, edit, rename, delete, each with undo", async () => {
     await fresh();
-    const made = await make({ name: " Review ", mode: "plan", protect: "ask", overrides: { coder: { push: "deny" } }, notes: "n", use: true });
+    const made = await make({ name: " Review ", mode: "plan", overrides: { coder: { push: "deny" } }, notes: "n", use: true });
     expect([made.status, mode()]).toEqual([200, "plan"]);
     const { id } = custom(made.body)[0]!;
     expect(made.body.active).toBe(id);
-    expect((await loadConfig()).policy).toMatchObject({ protect: "ask", overrides: { coder: { push: "deny" } } });
+    expect((await loadConfig()).policy).toMatchObject({ overrides: { coder: { push: "deny" } } });
     const dup = await make({ name: "Review copy", from: "review" });
-    expect(custom(dup.body)[1]).toMatchObject({ name: "Review copy", mode: "plan", protect: "ask", overrides: { coder: { push: "deny" } } });
+    expect(custom(dup.body)[1]).toMatchObject({ name: "Review copy", mode: "plan", overrides: { coder: { push: "deny" } } });
     expect(dup.body.active).toBe(id);
-    const edited = await send("PATCH", `${BASE}/${id}`, { name: "Careful", mode: "acceptEdits", protect: "off", overrides: {}, notes: "" });
-    expect([edited.body.active, mode(), edited.body.current.protect]).toEqual([id, "acceptEdits", "off"]);
+    const edited = await send("PATCH", `${BASE}/${id}`, { name: "Careful", mode: "acceptEdits", overrides: {}, notes: "" });
+    expect([edited.body.active, mode()]).toEqual([id, "acceptEdits"]);
     expect(custom(edited.body)[0]!.notes).toBeUndefined();
     await undo();
     expect([mode(), custom(await view())[0]!.name]).toEqual(["plan", "Review"]);
@@ -329,22 +366,22 @@ describe("custom presets", () => {
   });
   test("deleting the active one switches to Auto; undo brings it back, active", async () => {
     await fresh();
-    const { id } = custom((await make({ name: "Mine", mode: "dontAsk", protect: "manager", use: true })).body)[0]!;
+    const { id } = custom((await make({ name: "Mine", mode: "dontAsk", use: true })).body)[0]!;
     const gone = await send("DELETE", `${BASE}/${id}`);
-    expect([gone.body.active, mode(), gone.body.current.protect]).toEqual(["auto", "auto", "off"]);
+    expect([gone.body.active, mode()]).toEqual(["auto", "auto"]);
     const back = await undo();
-    expect([back.body.active, mode(), back.body.current.protect]).toEqual([id, "dontAsk", "manager"]);
+    expect([back.body.active, mode()]).toEqual([id, "dontAsk"]);
   });
-  test("protect and policy set go into the active custom preset, and end a pending undo", async () => {
+  test("a cell set by hand goes into the active custom preset, and ends a pending undo", async () => {
     await fresh();
     const { id } = custom((await make({ name: "Mine", mode: "plan", use: true })).body)[0]!;
-    await applyPolicy((c) => setCell(setProtect(c, "ask"), "coder", "web", "deny"));
+    await applyPolicy((c) => setCell(c, "coder", "web", "deny"));
     const v = await view();
     expect([v.active, v.can_undo]).toEqual([id, false]);
-    expect(custom(v)[0]).toMatchObject({ protect: "ask", overrides: { coder: { web: "deny" } } });
+    expect(custom(v)[0]).toMatchObject({ overrides: { coder: { web: "deny" } } });
     await use("auto");
     await use(id);
-    expect((await loadConfig()).policy).toMatchObject({ protect: "ask", overrides: { coder: { web: "deny" } } });
+    expect((await loadConfig()).policy).toMatchObject({ overrides: { coder: { web: "deny" } } });
   });
   test("bad input is refused by field, nothing written", async () => {
     await fresh();
@@ -352,7 +389,7 @@ describe("custom presets", () => {
     const before = JSON.stringify(await loadConfig());
     const bad: [Record<string, unknown>, string][] = [
       [{}, "name: Give it a name"], [{ name: "  " }, "name: Give it a name"], [{ name: "x".repeat(41) }, "at most 40"], [{ name: "mine" }, "already used"], [{ name: "PLAN" }, "already used"], [{ name: "a/b" }, "without a slash"],
-      [{ name: "a", mode: "yolo" }, "mode: use one of"], [{ name: "a", protect: "x" }, "protect: use one of"], [{ name: "a", notes: "x".repeat(501) }, "notes"], [{ name: "a", overrides: { ghost: { push: "deny" } } }, "unknown policy row"],
+      [{ name: "a", mode: "yolo" }, "mode: use one of"], [{ name: "a", protect: "ask" }, 'unknown field "protect"'], [{ name: "a", notes: "x".repeat(501) }, "notes"], [{ name: "a", overrides: { ghost: { push: "deny" } } }, "unknown policy row"],
       [{ name: "a", overrides: { coder: { push: "maybe" } } }, "bad decision"], [{ name: "a", extra: 1 }, 'unknown field "extra"'], [{ name: "a", from: "ghost" }, 'no preset "ghost"'], [{ name: "a", use: "yes" }, "use: expected true or false"],
     ];
     for (const [body, want] of bad) {

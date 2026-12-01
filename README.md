@@ -77,7 +77,7 @@ Each project has a brain at `~/.claude-manager/brain/<key>/brain.md`: goal, stat
 
 ## How Claude works
 
-Pick one preset for how Claude Code asks about permissions: Auto, Manual, Accept edits, Plan or Dangerously skip permissions (or one of your own). It applies to new sessions in all projects, at once, with Undo. Use the Protection page or `claude-manager preset use plan`.
+Pick one preset for how Claude Code asks about permissions: Auto, Manual, Accept edits, Plan or Dangerously skip permissions (or one of your own). It applies to new sessions in all projects, at once, with Undo. Use the Protection page or `claude-manager preset use plan`. Protection (off, ask, manager) is its own switch; presets never change it.
 
 ## Status line
 

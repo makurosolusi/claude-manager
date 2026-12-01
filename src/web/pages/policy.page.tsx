@@ -80,14 +80,18 @@ export function PolicyPage(props: PageProps) {
       )}
       {data && presets.data && <PresetSection data={presets.data} policy={data} writable={writable} busy={busy} error={preset.failure?.text ?? null}
         onChange={(c) => { write.close(); return preset.save(c); }} />}
+      {data && (
+        <section className="flex flex-col gap-2">
+          <p className="text-sm text-muted-foreground">Protection is separate from presets: switching presets never changes it.</p>
+          <ProtectionCard policy={data} writable={writable} busy={busy}
+            onChange={(mode) => { preset.close(); write.save({ protect: mode }, modeSaved(mode, false), { protect: data.protect }, modeSaved(data.protect, true)); }} />
+        </section>
+      )}
       <a className={`inline-flex min-h-11 items-center self-start text-sm underline underline-offset-4 lg:min-h-0 ${FOCUS}`} href={LOGS_HREF}>View in Logs</a>
       {data && (
         <details id="advanced" key={String(advanced)} open={advanced} className="scroll-mt-16 rounded-lg border bg-card">
           <summary className={`min-h-11 cursor-pointer px-4 py-3 text-[13px] font-medium text-muted-foreground ${FOCUS}`}>Advanced</summary>
           <div className="flex flex-col gap-4 px-4 pb-4">
-            <p className="text-sm text-muted-foreground">Protection and choices set by hand are saved in your own preset when one is active. On a ready preset they become your settings.</p>
-            <ProtectionCard policy={data} writable={writable} busy={busy}
-              onChange={(mode) => { preset.close(); write.save({ protect: mode }, modeSaved(mode, false), { protect: data.protect }, modeSaved(data.protect, true)); }} />
             <Panel title="Set by hand"><ProtectionCells policy={data} writable={writable} busy={busy} onSave={cells} /></Panel>
             <PolicySleep policy={data} writable={writable} reportOpen={params.get("sleep") === "report"} onFailure={write.fail} onDone={done} />
             <PolicyAuthority readOnly={!writable} tick={tick} onDone={done} onFailure={write.fail} />

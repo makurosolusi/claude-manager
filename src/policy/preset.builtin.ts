@@ -1,4 +1,4 @@
-import type { PermissionMode, PresetDef, Protect } from "./policy.types.ts";
+import type { PermissionMode, PresetDef } from "./policy.types.ts";
 
 // The ready presets and the plain words for every mode; pure, shared by the server, the CLI and the page.
 // Mode facts read 2026-11-30 from https://code.claude.com/docs/en/permission-modes and /settings.
@@ -40,19 +40,14 @@ export const BUILTINS: readonly Builtin[] = [
   { id: "skip", name: "Dangerously skip permissions", mode: "bypassPermissions", bestFor: "Best for speed when you know the risk, in a container or VM." },
 ];
 export const builtin = (id: string): Builtin | undefined => BUILTINS.find((b) => b.id === id);
-/** The settings a ready preset stands for: its mode, protection off, nothing set by hand. */
-export const builtinDef = (b: Builtin): PresetDef => ({ mode: b.mode, protect: "off", overrides: {} });
+/** The settings a ready preset stands for: its mode, nothing set by hand. */
+export const builtinDef = (b: Builtin): PresetDef => ({ mode: b.mode, overrides: {} });
 
-const PROTECT_LINE: Record<Protect, string> = {
-  off: "claude-manager asks and blocks nothing.",
-  ask: "claude-manager asks you before push or release, folder delete, secret files and changes to this protection.",
-  manager: "Workers need their manager's OK for push or release, folder delete and secret files; your own session asks you.",
-};
 /** What a preset does, in plain sentences; the custom editor shows it live. */
 export function previewLines(d: PresetDef): string[] {
   const t = MODE_TEXT[d.mode];
   const n = Object.values(d.overrides).reduce((sum, cells) => sum + Object.keys(cells).length, 0);
-  return [`By itself: ${t.itself}`, `Asks: ${t.asks}`, `Never: ${t.never}`, PROTECT_LINE[d.protect], ...(n ? [`${n} ${n === 1 ? "choice" : "choices"} set by hand.`] : [])];
+  return [`By itself: ${t.itself}`, `Asks: ${t.asks}`, `Never: ${t.never}`, ...(n ? [`${n} ${n === 1 ? "choice" : "choices"} set by hand.`] : [])];
 }
 
 export const NAME_MAX = 40;

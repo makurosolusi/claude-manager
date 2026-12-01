@@ -27,13 +27,13 @@ This is a fence, not a wall. Any program running as your user can call the local
 
 ## Presets
 
-A preset sets Claude Code's own starting mode (`permissions.defaultMode`) and the protection in one step, for new sessions in all projects. Pick one on the Protection page or:
+A preset sets Claude Code's own starting mode (`permissions.defaultMode`) and any cells set by hand, for new sessions in all projects. Protection is separate: switching presets never changes it (`protect off|ask|manager` does). Pick one on the Protection page or:
 
 ```bash
 claude-manager preset                   # the active one and the list, the same as preset list
 claude-manager preset use plan          # auto, manual, accept-edits, plan, or your own
 claude-manager preset use skip --confirm true
-claude-manager preset create --name "Review" --from plan --protect ask
+claude-manager preset create --name "Review" --from plan --cells coder.push=deny
 claude-manager preset undo
 ```
 
@@ -45,7 +45,7 @@ claude-manager preset undo
 | Plan | `plan` |
 | Dangerously skip permissions | `bypassPermissions` |
 
-All five keep protection off. Your own presets add a protection mode, cells and notes; deleting the active one switches to Auto.
+Your own presets add cells and notes (a protection field saved by an older version is ignored); deleting the active one switches to Auto.
 
 - A fresh install is on Auto and writes no mode: Auto is Claude Code's own default. A mode you already set is shown as the matching preset and left alone until you pick one. A mode you change by hand later is never overwritten.
 - The mode is written only to your user settings, because Claude Code ignores `auto` and `bypassPermissions` in project files. A project's own mode, a managed setting and a flag such as `--permission-mode` still win; the page lists the projects. `uninstall` restores what you had.

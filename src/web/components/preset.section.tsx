@@ -28,7 +28,7 @@ export function PresetSection({ data, policy, writable, busy, error, onChange }:
   const [editing, setEditing] = useState<Editing | null>(null);
   const custom = data.presets.filter((p) => !p.ready);
   const names = custom.map((p) => p.name);
-  const draftOf = (p: PresetView, name: string): PresetDraft => ({ name, mode: p.mode, protect: p.protect, overrides: p.overrides, notes: p.notes ?? "" });
+  const draftOf = (p: PresetView, name: string): PresetDraft => ({ name, mode: p.mode, overrides: p.overrides, notes: p.notes ?? "" });
   const choose = (p: PresetView) => {
     if (p.mode === "bypassPermissions" && data.current.mode !== "bypassPermissions") setRisk(p);
     else void onChange(pick(p.id, p.name, false));
@@ -58,7 +58,7 @@ export function PresetSection({ data, policy, writable, busy, error, onChange }:
       )}
       {can && (
         <div className="flex justify-end">
-          <Button className="max-sm:min-h-11" disabled={busy} onClick={() => setEditing({ kind: "create", draft: { name: "", mode: current.mode ?? "auto", protect: current.protect, overrides: current.overrides, notes: "" } })}>Create your own preset</Button>
+          <Button className="max-sm:min-h-11" disabled={busy} onClick={() => setEditing({ kind: "create", draft: { name: "", mode: current.mode ?? "auto", overrides: current.overrides, notes: "" } })}>Create your own preset</Button>
         </div>
       )}
       <ConfirmDialog open={!!risk} title="Skip permissions?" body={`${SKIP_RISK} Use it only in a container or VM. Claude Code shows its own warning once.`} confirmLabel="Skip permissions" destructive busy={busy}
