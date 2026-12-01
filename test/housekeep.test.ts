@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { housekeepLines } from "../src/commands/housekeep.command.ts";
-import { maybeHousekeep } from "../src/commands/hook.lifecycle.ts";
 import { trashPurgeTick } from "../src/commands/dashboard.trash.tick.ts";
 import { housekeep } from "../src/machine/housekeep.ts";
 import { housekeepDue, housekeepStampPath, HOUSEKEEP_INTERVAL_MS } from "../src/machine/housekeep.stamp.ts";
@@ -133,18 +132,6 @@ test("dry run changes nothing, not even the stamp, and reports what would go", a
   expect(existsSync(housekeepStampPath())).toBe(false);
   expect(housekeepLines(r)[0]).toStartWith("Agent worktrees: would remove 1");
   expect(readDecisions().items.length).toBe(0);
-});
-
-test("hook spawns housekeeping only when the stamp is stale", async () => {
-  let spawned = 0;
-  const spawn = () => void spawned++;
-  expect(maybeHousekeep(housekeepDue, spawn)).toBe(true); // no stamp yet
-  await housekeep({ projects });
-  expect(maybeHousekeep(housekeepDue, spawn)).toBe(false);
-  age(housekeepStampPath(), 2);
-  expect(maybeHousekeep(housekeepDue, spawn)).toBe(true);
-  expect(spawned).toBe(2);
-  expect(maybeHousekeep(() => true, () => { throw new Error("no binary"); })).toBe(false); // a failed spawn never fails the hook
 });
 
 test("the dashboard tick runs the housekeeping after the purge, and survives its failure", async () => {

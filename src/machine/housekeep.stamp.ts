@@ -23,8 +23,8 @@ export function touchHousekeepStamp(): void {
   writeFileSync(housekeepStampPath(), `${new Date().toISOString()}\n`, { mode: 0o600 });
 }
 
-/** Starts `claude-manager housekeep` detached and returns at once; the caller never awaits its work. */
+/** Starts `claude-manager housekeep --force` detached and returns at once (the caller stamps first, so the child must not be throttled by it). */
 export function spawnHousekeep(): void {
-  const { command, args } = hookCommand(process.execPath, false, ["housekeep"]);
+  const { command, args } = hookCommand(process.execPath, false, ["housekeep", "--force"]);
   Bun.spawn([command, ...args], { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore", env: process.env }).unref();
 }

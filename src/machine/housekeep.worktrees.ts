@@ -8,11 +8,12 @@ export const WORKTREE_MIN_AGE_MS = 3 * 24 * 60 * 60_000;
 export const MAX_REPOS = 50;
 const AGENT_DIR = /^agent-/;
 
-export interface WorktreeResult { removed: number; kept: number; bytes: number; branches: number }
+/** `kept` counts every worktree left alone; `keptIgnored` is the part kept only because it holds gitignored files (.env, build output) that removal would delete. */
+export interface WorktreeResult { removed: number; kept: number; bytes: number; branches: number; keptIgnored: number }
 
 interface Git { code: number; out: string }
 function git(cwd: string, args: string[]): Git {
-  const p = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawnSync(["git", "--no-optional-locks", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
   return { code: p.exitCode ?? 1, out: `${p.stdout.toString()}${p.stderr.toString()}`.trim() };
 }
 
@@ -33,6 +34,13 @@ function lastTouch(wt: string, admin: string): number {
   return Math.max(mtime(wt), mtime(join(admin, "HEAD")), mtime(join(admin, "index")), mtime(join(admin, "locked")));
 }
 
+/** True when the worktree holds gitignored files other than dependency folders: `worktree remove` deletes them without asking. */
+function hasIgnoredFiles(wt: string): boolean {
+  const st = git(wt, ["status", "--porcelain", "--ignored"]);
+  if (st.code !== 0) return true; // can't tell: keep
+  return st.out.split("\n").some((l) => l.startsWith("!! ") && !l.slice(3).split("/").includes("node_modules"));
+}
+
 const sizeBytes = (p: string): number => {
   const p2 = Bun.spawnSync(["du", "-sk", p], { stdout: "pipe", stderr: "ignore" });
   return (Number.parseInt(p2.stdout.toString(), 10) || 0) * 1024;
@@ -51,6 +59,7 @@ function cleanRepo(repo: string, nowMs: number, dryRun: boolean, into: WorktreeR
     // Unmerged work stays visible as a worktree: keep it unless its branch (or detached commit) is already in the repo's HEAD.
     const tip = branch.out === "HEAD" ? git(wt, ["rev-parse", "HEAD"]).out : branch.out;
     if (branch.code !== 0 || git(repo, ["merge-base", "--is-ancestor", tip, "HEAD"]).code !== 0) { into.kept++; continue; }
+    if (hasIgnoredFiles(wt)) { into.kept++; into.keptIgnored++; continue; }
     const bytes = sizeBytes(wt);
     if (dryRun) {
       const clean = git(wt, ["status", "--porcelain"]);
@@ -69,7 +78,7 @@ function cleanRepo(repo: string, nowMs: number, dryRun: boolean, into: WorktreeR
 
 /** Cleans the agent worktrees of up to MAX_REPOS repos. Never throws: a failing repo is logged with its path and counted as nothing. */
 export function cleanWorktrees(repos: string[], nowMs: number, dryRun: boolean): WorktreeResult {
-  const out: WorktreeResult = { removed: 0, kept: 0, bytes: 0, branches: 0 };
+  const out: WorktreeResult = { removed: 0, kept: 0, bytes: 0, branches: 0, keptIgnored: 0 };
   for (const repo of [...new Set(repos)].slice(0, MAX_REPOS)) {
     try {
       cleanRepo(repo, nowMs, dryRun, out);
