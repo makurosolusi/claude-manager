@@ -10,6 +10,8 @@ const LIFECYCLE: { event: HookEvent; name: string; async?: boolean; main?: false
   { event: "PreCompact", name: "pre-compact" },
   { event: "Stop", name: "stop", async: true },
   { event: "SessionEnd", name: "session-end" },
+  // Sync (unlike the async order hook): its additionalContext must reach the prompt. Prints nothing for non-managers.
+  { event: "UserPromptSubmit", name: "prompt-context" },
   { event: "SubagentStart", name: "subagent-start", main: false },
   // Worker `start` beat (v2.1.0, hook.subagent.ts): its own group beside the identity hook; the `stop` beat follows.
   { event: "SubagentStart", name: "subagent-beat", main: false },
@@ -17,7 +19,7 @@ const LIFECYCLE: { event: HookEvent; name: string; async?: boolean; main?: false
 ];
 
 /**
- * Seven groups (no matcher: every source/trigger), each `hook <name> [--main <agent>]` through `hookCommand`, so they use
+ * Eight groups (no matcher: every source/trigger), each `hook <name> [--main <agent>]` through `hookCommand`, so they use
  * the live binary or the dev opt-in. Distinct from the sleep groups (different args), so both can sit under one event.
  */
 export function lifecycleHooks(execPath?: string, mainAgent?: string, devHook?: boolean): ExtraHook[] {

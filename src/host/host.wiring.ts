@@ -28,7 +28,7 @@ import { DEFAULT_CLAUDE_BIN } from "./manager.spawn.ts";
 import { managerMode } from "../policy/preset.facts.ts";
 import { BEAT_SWEEP_MS, beatSessions } from "../policy/heartbeat.ts";
 import { stallTicker, STALL_INTERVAL_MS } from "./workers.stall.ts";
-import { runNotify, type NotifyKind } from "./notify.ts";
+import { notifyDueReminders, runNotify, type NotifyKind } from "./notify.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 
 // `host serve` wiring: the registry, subscribers, brain, crash resumer, timers and verbs behind the daemon's socket.
@@ -36,6 +36,8 @@ import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 /** Idle-reap check and vault copy of running managers (PLAN/10 §5.4, §7.2). */
 export const REAP_INTERVAL_MS = 60_000;
 export const VAULT_COPY_INTERVAL_MS = 60_000;
+/** How often due reminders are swept; each newly due one notifies the owner once. */
+export const REMINDER_INTERVAL_MS = 60_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export interface ManagerHostOptions {
@@ -191,6 +193,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const timers = [
     setInterval(() => void stall().catch((err: unknown) => log(`stall tick failed: ${msg(err)}`)), STALL_INTERVAL_MS),
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
+    setInterval(() => void notifyDueReminders(settings.notifyCommand, log), REMINDER_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
       void refreshInstalls();

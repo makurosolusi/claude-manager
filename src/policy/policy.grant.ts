@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { type Config, loadConfigSync } from "../config/config.store.ts";
+import { appendEvent } from "../events/events.log.ts";
 import { appendDecision } from "./decisions.log.ts";
 import { delegationOf } from "./policy.delegation.ts";
 import { delegationProblem, MANAGER_BY_PREFIX, type Overlay, OVERLAY_REASON_MAX } from "./policy.overlays.ts";
@@ -83,6 +84,9 @@ export function recordGrant(
       ...who, worker: g.worker, decision: "granted", reason: g.reason, riskCheck: g.riskCheck, summary: g.summary,
       grant: { caps: g.caps, ...(typeof g.ttlMin === "number" ? { ttlMin: g.ttlMin } : {}), overlayId: g.overlayIds.join(",") },
     });
+    // Fire and forget: recordGrant is sync for its callers; a failed event never changes the grant or its reply.
+    void appendEvent("grant.added", who.project, `${g.worker} ${g.caps.join(",")}${typeof g.ttlMin === "number" ? ` for ${g.ttlMin}m` : ""}`)
+      .catch((err: unknown) => console.warn(`grant: the grant.added event was not recorded: ${err instanceof Error ? err.message : String(err)}`));
     return `${granted} Recorded for the owner.`;
   } catch (err) {
     return `${granted} But the decision was NOT recorded (${err instanceof Error ? err.message : String(err)}); say so in your report.`;

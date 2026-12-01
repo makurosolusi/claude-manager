@@ -9,6 +9,8 @@ import { USER_MESSAGE_MAX_BYTES } from "./chat.process.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { projectRootOf } from "./pins.ts";
 import { vaultDir } from "./vault.ts";
+import { markNextSession } from "../reminders/reminder.store.ts";
+import { remindersBlock } from "../commands/hook.reminders.ts";
 
 // What the host puts into a manager's first turn (the brain summary without lifecycle hooks, the takeover turn), the
 // record of that injection, and the brain dir a child reads.
@@ -39,14 +41,34 @@ export function lastMessages(rec: ManagerRecord, maxBytes = TAKEOVER_MESSAGES_MA
   return out.join("\n");
 }
 
+/**
+ * The Reminders block for this manager's project (same text as the SessionStart hook). A next-session reminder is shown as
+ * such and turned due in the background; the host's reminder tick then fires it. A failure leaves the block out.
+ */
+function remindersFor(rec: ManagerRecord): string {
+  try {
+    const block = remindersBlock(rec.cwd);
+    if (block) void markNextSession(rec.cwd).catch((err: unknown) => process.stderr.write(`host: next-session reminders not marked for ${rec.id}: ${err instanceof Error ? err.message : String(err)}\n`));
+    return block;
+  } catch (err) {
+    process.stderr.write(`host: reminders left out of the first turn of ${rec.id}: ${err instanceof Error ? err.message : String(err)}\n`);
+    return "";
+  }
+}
+
 /** `text` with the brain summary prepended and the etag injected, or null when there is nothing to add or it won't fit. */
 export function withSummary(rec: ManagerRecord, text: string): { text: string; etag: string } | null {
   const view = store.readBrain(rec.brainKey);
   const source = rec.transcriptPath ? "resume" : "startup";
   const summary = summaryFor(view, { source, lastInjectedEtag: view.meta.injected?.etag, path: brainFile(rec.brainKey) });
-  if (!summary) return null;
-  const out = `${summary}\n\n${text}`;
-  return bytes(out) > USER_MESSAGE_MAX_BYTES ? null : { text: out, etag: view.etag };
+  const reminders = remindersFor(rec);
+  if (!summary && !reminders) return null;
+  const fit = (parts: string[]) => {
+    const out = [...parts.filter(Boolean), text].join("\n\n");
+    return bytes(out) <= USER_MESSAGE_MAX_BYTES ? out : null;
+  };
+  const out = fit([summary, reminders]) ?? (summary ? fit([summary]) : null);
+  return out ? { text: out, etag: view.etag } : null;
 }
 
 /** The child's brain dir (created 0700, `meta.cwd` filled once), for `--add-dir`. Throws when it can't be made. */

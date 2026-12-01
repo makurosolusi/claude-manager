@@ -1,9 +1,11 @@
+import { sweepDue } from "../reminders/reminder.store.ts";
+
 /** Kill the notify command after this long (PLAN/10 §10.4). */
 export const NOTIFY_TIMEOUT_MS = 5_000;
 export const NOTIFY_TITLE_MAX = 80;
 const FIELD_MAX = 120;
 
-export type NotifyKind = "approval" | "policy_request" | "crash" | "crash_loop" | "turn_end" | "test";
+export type NotifyKind = "approval" | "policy_request" | "crash" | "crash_loop" | "turn_end" | "reminder" | "test";
 export interface NotifyEvent {
   kind: NotifyKind;
   managerId: string;
@@ -42,5 +44,23 @@ export async function runNotify(
     return { ok: false, error: `notify command failed to run: ${err instanceof Error ? err.message : String(err)}` };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Fires the reminders that came due (`sweepDue` marks each once, so none repeats) and runs the notify command per
+ * reminder with kind "reminder". Never throws: a failure is one `log` line naming the step. Returns how many fired.
+ */
+export async function notifyDueReminders(cmd: string[] | null, log: (line: string) => void, now: Date = new Date()): Promise<number> {
+  try {
+    const fired = await sweepDue(now);
+    for (const r of fired) {
+      const res = await runNotify(cmd, { kind: "reminder", managerId: "reminders", title: `${r.id} ${r.text}` });
+      if (!res.ok) log(`notify reminder ${r.id}: ${res.error}`);
+    }
+    return fired.length;
+  } catch (err) {
+    log(`reminder sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+    return 0;
   }
 }

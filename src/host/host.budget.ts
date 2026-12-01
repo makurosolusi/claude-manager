@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { dayStart, levelOf } from "../budget/budget.eval.ts";
+import { appendEvent } from "../events/events.log.ts";
 import { CliError } from "../cli.error.ts";
 import { BUDGET_RUNAWAY_RATIO, localDate } from "../config/config.smart.ts";
 import type { ModState } from "../mod/mod.state.ts";
@@ -144,7 +145,12 @@ export class HostBudget {
   /** Enforces a new state: warn = saver routing, paused = stop once quiet, runaway = interrupt and stop now. */
   apply(state: BudgetState): void {
     if (this.outdated(state)) return this.d.log(`budget: ignored a state from ${state.at}, older than the one in effect`);
+    const before = this.fresh()?.level ?? "ok"; // a state from yesterday counts as ok
     this.state = state;
+    if (state.level !== before) {
+      appendEvent("budget.level", null, `${before} -> ${state.level} (${usd(state.spentTodayUsd)} of ${usd(state.limitTodayUsd)} today)`)
+        .catch((err: unknown) => this.d.log(`budget: the budget.level event was not recorded: ${msg(err)}`));
+    }
     try {
       if (this.d.statePath) writeWorkersJson(this.d.statePath, state);
     } catch (err) {
