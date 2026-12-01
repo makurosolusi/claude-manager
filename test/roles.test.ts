@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { run } from "../src/cli.ts";
 import { loadConfig } from "../src/config/config.store.ts";
 import { resolveRoles } from "../src/roles/roles.registry.ts";
+import { RM_RULE } from "../src/roles/roles.presets.ts";
 import { renderRole } from "../src/roles/roles.render.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -20,6 +21,13 @@ const quiet = async (argv: string[]) => {
 };
 
 describe("role rendering", () => {
+  test("every role is told to run rm as its own command", async () => {
+    const roles = resolveRoles(await loadConfig());
+    for (const name of ["manager", "coder"]) {
+      expect(renderRole(roles.find((r) => r.name === name)!, roles)).toContain(RM_RULE);
+    }
+  });
+
   test("manager cannot write by default (Bash for checks) and lists the team", async () => {
     const roles = resolveRoles(await loadConfig());
     const manager = renderRole(roles.find((r) => r.name === "manager")!, roles);
