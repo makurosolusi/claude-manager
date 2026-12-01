@@ -28,15 +28,17 @@ describe("role rendering", () => {
     }
   });
 
-  test("manager cannot write by default (Bash for checks) and lists the team", async () => {
+  test("manager writes owner-intent documents (Write/Edit, Bash for checks) and lists the team", async () => {
     const roles = resolveRoles(await loadConfig());
     const manager = renderRole(roles.find((r) => r.name === "manager")!, roles);
     const frontmatter = manager.split("---")[1]!;
     expect(frontmatter).toContain("model: opus");
     expect(frontmatter).toMatch(/tools: Agent, Read, Grep, Glob, Bash/);
     const tools = frontmatter.match(/^tools: (.*)$/m)![1]!.split(", ");
-    for (const banned of ["Edit", "Write", "NotebookEdit"]) expect(tools).not.toContain(banned);
-    expect(manager).toContain("You don't edit files; delegate changes to workers.");
+    expect(tools).toContain("Write");
+    expect(tools).toContain("Edit");
+    expect(tools).not.toContain("NotebookEdit");
+    expect(manager).toContain("Write owner-intent documents yourself");
     expect(manager).not.toContain("{{EDIT_RULE}}");
     expect(manager).toContain("- **coder** (model: sonnet)");
     expect(manager).not.toContain("{{ROSTER}}");
@@ -87,12 +89,12 @@ describe("roles / tier commands", () => {
 
   test("roles set pins a model or moves a tier", async () => {
     await quiet(["install"]);
-    await quiet(["roles", "set", "writer", "work"]);
-    expect(readFileSync(agent("writer"), "utf8")).toContain("model: sonnet");
+    await quiet(["roles", "set", "writer", "basic"]);
+    expect(readFileSync(agent("writer"), "utf8")).toContain("model: haiku");
     await quiet(["roles", "set", "writer", "claude-haiku-5-5"]);
     expect(readFileSync(agent("writer"), "utf8")).toContain("model: claude-haiku-5-5");
     await quiet(["roles", "set", "writer", "default"]);
-    expect(readFileSync(agent("writer"), "utf8")).toContain("model: haiku");
+    expect(readFileSync(agent("writer"), "utf8")).toContain("model: sonnet"); // the writer default: owner-intent docs never default to haiku
   });
 
   test("roles add / rm / enable manage files", async () => {
