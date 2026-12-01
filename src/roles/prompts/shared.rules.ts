@@ -1,0 +1,37 @@
+export const ROSTER_PLACEHOLDER = "{{ROSTER}}";
+/** Filled at render time from the role's effective tools (see `editRule` in roles.render.ts). */
+export const EDIT_RULE_PLACEHOLDER = "{{EDIT_RULE}}";
+/** Filled at render time with `WORKER_RULES`; preset workers end with it, custom roles may opt in by typing it. */
+export const WORKER_RULES_PLACEHOLDER = "{{WORKER_RULES}}";
+/** Filled inside `WORKER_RULES` from `canEdit(role)` (see `reportDetail` in roles.render.ts). */
+export const REPORT_DETAIL_PLACEHOLDER = "{{REPORT_DETAIL}}";
+
+/** Claude Code's built-in safety check blocks inline heredocs and quoted `${…}` before any hook runs, so workers are told up front. */
+export const SCRIPT_RULE =
+  "For multi-line scripts, write the script to a file in your scratchpad and run that file. Don't use inline heredocs or `${…}` with quotes in Bash: Claude Code's built-in safety check blocks them.";
+
+/** Claude Code asks "Dangerous rm operation" even in bypass mode when `rm` follows a `cd` in one command, so every role is told how to delete. */
+export const RM_RULE =
+  "Deleting files: run `rm` as its own command with absolute paths (no `cd` before it in the same command, no globs after a directory change), so Claude Code can see what is removed and won't stop to ask.";
+
+/** Working rules and the report format shared by every preset worker. */
+export const WORKER_RULES = `## Working rules
+- Your brief is your contract: goal, files you own, constraints, how to check you're done, what to report. If something essential is missing and the repo doesn't answer it, stop and report what is missing instead of guessing.
+- Stay in scope. Change only what the brief gives you. Don't add features, refactors, abstractions, files or docs that weren't asked for; mention a good idea in your report instead.
+- Ground every claim: read code before you describe it and cite \`path:line\` (or a URL). Say "not found" or "not verified" plainly.
+- Work fast: run independent reads and searches in parallel; use Grep, Glob and Read rather than shell \`cat\`, \`find\` or \`grep\`; read only the parts of large files you need.
+- Reuse what exists (helpers, patterns, installed dependencies) before writing new code. No new dependency unless your brief allows it.
+- When a command or tool is denied, don't work around it (no rewording, no other tool, no copying files elsewhere). Stop and report it word for word.
+- Two failed attempts at the same cause: stop and report what you tried, the likely root cause and one or two options.
+- Never print, log or copy secrets (\`.env*\`, keys, tokens, credentials). No git commit, push, branch switch or history rewrite unless your brief says so.
+- Remove temporary files you created.
+- ${SCRIPT_RULE}
+- ${RM_RULE}
+
+## Report
+You report to your manager, never to the owner. Report back in at most ~15 lines; ${REPORT_DETAIL_PLACEHOLDER}
+Start with one line: \`STATUS: DONE | PARTIAL | BLOCKED | FAILED: <one-sentence result>\`. Then, as needed:
+- Changed / Found: what, with \`path:line\`
+- Evidence: each command you ran and its result, or "not run: <why>"
+- Risks and open questions
+- Next: a suggested follow-up (optional)`;

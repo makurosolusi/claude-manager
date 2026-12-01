@@ -50,6 +50,7 @@ interface Extra {
   file_path: string | null;
   warnings: string[];
   defaults: AgentDefaults | null;
+  default_changed?: boolean;
 }
 
 /** Override fields set for a managed role, plus `model` when a preset is routed off its default tier. */
@@ -59,7 +60,7 @@ function customizedOf(config: Config, role: Role): ResetField[] {
 }
 
 const defaultsOf = (r: Role): AgentDefaults => ({
-  description: r.description, tools: r.tools ?? null, disallowed_tools: r.disallowedTools ?? null, color: r.color ?? null, prompt: r.prompt, tier: r.tier,
+  description: r.description, tools: r.tools ?? null, disallowed_tools: r.disallowedTools ?? null, color: r.color ?? null, effort: r.effort ?? null, prompt: r.prompt, tier: r.tier,
 });
 
 interface Catalog {
@@ -185,7 +186,7 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
     const pin = role.model ?? null;
     rows.push(row({
       name: role.name, kind: role.source, source: null, status: role.disabled ? "disabled" : "enabled",
-      description: role.description, color: role.color ?? null, tier: role.tier, pin,
+      description: role.description, color: role.color ?? null, effort: role.effort ?? null, tier: role.tier, pin,
       alias: role.model ?? TIER_ALIAS[role.tier],
       model_id: tierRouted ? config.tiers[role.tier] : pin && !PIN_ALIASES.includes(pin) ? pin : null,
       tools: role.tools ?? null, disallowed_tools: role.disallowedTools ?? null, scopes, customized,
@@ -198,7 +199,9 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
       if (s.state === "missing" && !role.disabled) w.push(`${s.path} is not on disk; run "claude-manager install"`);
     }
     if (role.disabled && mains.has(role.name)) w.push("this agent is disabled but still set as the main agent");
-    extras.set(role.name, { prompt: role.prompt, prompt_source: fromConfig ? "config" : "default", file_path: scopes[0]?.path ?? null, warnings: w, defaults: defaultsOf(base) });
+    const basedOn = ownValue(config.roleOverrides ?? {}, role.name)?.basedOn;
+    const default_changed = customized.includes("prompt") && basedOn !== undefined && basedOn !== sha256(base.prompt);
+    extras.set(role.name, { prompt: role.prompt, prompt_source: fromConfig ? "config" : "default", file_path: scopes[0]?.path ?? null, warnings: w, defaults: defaultsOf(base), default_changed });
   }
 
   for (const [name, { file, meta }] of fileBy) {

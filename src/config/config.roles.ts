@@ -1,5 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import { KNOWN_TOOLS, type Role } from "../roles/roles.presets.ts";
+import { sha256 } from "../storage/json.file.ts";
 
 /**
  * Owner overrides of a role's defaults (preset or custom). An absent key keeps the default; `null` on a tool list
@@ -11,13 +12,19 @@ export interface RoleOverride {
   disallowedTools?: string[] | null;
   color?: string;
   prompt?: string;
+  /** Claude Code `effort` frontmatter value. */
+  effort?: string;
+  /** sha256 of the default prompt this `prompt` override was written against; a different hash means the default changed since. Not an editable field. */
+  basedOn?: string;
 }
 export type RoleOverrides = Record<string, RoleOverride>;
-export type OverrideField = keyof RoleOverride;
+export type OverrideField = Exclude<keyof RoleOverride, "basedOn">;
 
-export const OVERRIDE_FIELDS: OverrideField[] = ["description", "tools", "disallowedTools", "color", "prompt"];
+export const OVERRIDE_FIELDS: OverrideField[] = ["description", "tools", "disallowedTools", "color", "prompt", "effort"];
 /** Colors Claude Code accepts in a subagent's `color` frontmatter. */
 export const ROLE_COLORS = ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"];
+/** Values Claude Code accepts in a subagent's `effort` frontmatter. */
+export const ROLE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const MAX_DESCRIPTION = 1000;
 const MAX_PROMPT = 20_000;
 const MAX_TOOLS = 64;
@@ -67,6 +74,11 @@ export function parseColor(value: unknown): string {
   return value;
 }
 
+export function parseEffort(value: unknown): string {
+  if (typeof value !== "string" || !ROLE_EFFORTS.includes(value)) return fail(`effort must be one of ${ROLE_EFFORTS.join(", ")}`);
+  return value;
+}
+
 /** One validated override field value; `undefined` means "drop the field" (an empty prompt). */
 export function parseOverrideField(field: OverrideField, value: unknown): RoleOverride[OverrideField] {
   switch (field) {
@@ -75,6 +87,7 @@ export function parseOverrideField(field: OverrideField, value: unknown): RoleOv
     case "disallowedTools": return parseToolList(value, "disallowed_tools", true);
     case "color": return parseColor(value);
     case "prompt": return parsePrompt(value);
+    case "effort": return parseEffort(value);
   }
 }
 
@@ -88,6 +101,11 @@ export function pickRoleOverrides(raw: unknown): { roleOverrides?: RoleOverrides
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw where(`.${name}`, new Error("must be an object"));
     const clean: RoleOverride = {};
     for (const [key, value] of Object.entries(entry)) {
+      if (key === "basedOn") {
+        if (typeof value !== "string" || !/^[0-9a-f]{64}$/.test(value)) throw where(`.${name}.${key}`, new Error("must be a sha256 hex string"));
+        Object.assign(clean, { basedOn: value });
+        continue;
+      }
       if (!OVERRIDE_FIELDS.includes(key as OverrideField)) throw where(`.${name}`, new Error(`unknown field "${key}"`));
       try {
         const parsed = parseOverrideField(key as OverrideField, value);
@@ -108,6 +126,7 @@ export function applyOverride(role: Role, override: RoleOverride | undefined): R
   if (override.description !== undefined) next.description = override.description;
   if (override.color !== undefined) next.color = override.color;
   if (override.prompt !== undefined) next.prompt = override.prompt;
+  if (override.effort !== undefined) next.effort = override.effort;
   if (override.tools !== undefined) next.tools = override.tools ?? undefined;
   if (override.disallowedTools !== undefined) next.disallowedTools = override.disallowedTools ?? undefined;
   return next;
@@ -121,11 +140,16 @@ export const isDefault = (base: Role, field: OverrideField, value: unknown): boo
 
 const own = (map: RoleOverrides | undefined, name: string) => (map && Object.hasOwn(map, name) ? map[name] : undefined);
 
-/** Returns the next override map: `patch` fields set (dropped when equal to `base` or undefined), `reset` fields removed; undefined when empty. */
+/**
+ * Returns the next override map: `patch` fields set (dropped when equal to `base` or undefined), `reset` fields removed; undefined when empty.
+ * `basedOn` follows the prompt override: set to the hash of `base.prompt` when the prompt is first saved or changes (or to `patch.basedOn`
+ * when given, "Keep mine"), and removed with the prompt.
+ */
 export function nextOverrides(
   overrides: RoleOverrides | undefined, name: string, base: Role, patch: RoleOverride, reset: OverrideField[] = [],
 ): RoleOverrides | undefined {
   const entry: RoleOverride = { ...own(overrides, name) };
+  const before = entry.prompt;
   for (const field of reset) delete entry[field];
   for (const field of OVERRIDE_FIELDS) {
     if (!Object.hasOwn(patch, field)) continue;
@@ -133,6 +157,9 @@ export function nextOverrides(
     if (value === undefined || isDefault(base, field, value)) delete entry[field];
     else Object.assign(entry, { [field]: value });
   }
+  if (entry.prompt === undefined) delete entry.basedOn;
+  else if (patch.basedOn !== undefined) entry.basedOn = patch.basedOn;
+  else if (entry.basedOn === undefined || entry.prompt !== before) entry.basedOn = sha256(base.prompt);
   const next: RoleOverrides = { ...overrides };
   delete next[name];
   if (Object.keys(entry).length) Object.defineProperty(next, name, { value: entry, enumerable: true, writable: true, configurable: true });

@@ -1,5 +1,7 @@
 import { TIER_ALIAS } from "../config/config.store.ts";
-import { EDIT_RULE_PLACEHOLDER, ROSTER_PLACEHOLDER, type Role } from "./roles.presets.ts";
+import {
+  EDIT_RULE_PLACEHOLDER, REPORT_DETAIL_PLACEHOLDER, ROSTER_PLACEHOLDER, WORKER_RULES, WORKER_RULES_PLACEHOLDER, type Role,
+} from "./roles.presets.ts";
 
 export const roleModel = (role: Role) => role.model ?? TIER_ALIAS[role.tier];
 
@@ -13,6 +15,12 @@ export const canEdit = (role: Pick<Role, "tools" | "disallowedTools">): boolean 
 
 /** The `{{EDIT_RULE}}` sentence for this role's effective tools. */
 export const editRule = (role: Role): string => (canEdit(role) ? EDIT_RULE : NO_EDIT_RULE);
+
+/** The `{{REPORT_DETAIL}}` clause: roles that can't write files put details in the reply instead of a file. */
+export const reportDetail = (role: Role): string =>
+  canEdit(role)
+    ? "write long details to a file and give its path."
+    : 'put longer details after the summary under a "Details" heading (at most ~60 lines). Never use Bash to write files.';
 
 function renderRoster(roles: Role[], self: Role): string {
   return roles
@@ -33,7 +41,10 @@ export function renderRole(role: Role, roster: Role[]): string {
   if (role.tools) lines.push(`tools: ${role.tools.join(", ")}`);
   if (role.disallowedTools) lines.push(`disallowedTools: ${role.disallowedTools.join(", ")}`);
   if (role.color) lines.push(`color: ${role.color}`);
+  if (role.effort) lines.push(`effort: ${role.effort}`);
   lines.push("---", "");
-  const prompt = role.prompt.replace(ROSTER_PLACEHOLDER, () => renderRoster(roster, role)).replace(EDIT_RULE_PLACEHOLDER, () => editRule(role));
+  const prompt = role.prompt
+    .replace(WORKER_RULES_PLACEHOLDER, () => WORKER_RULES.replace(REPORT_DETAIL_PLACEHOLDER, () => reportDetail(role)))
+    .replace(ROSTER_PLACEHOLDER, () => renderRoster(roster, role)).replace(EDIT_RULE_PLACEHOLDER, () => editRule(role));
   return `${lines.join("\n")}${prompt}\n`;
 }

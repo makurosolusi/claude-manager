@@ -126,15 +126,30 @@ describe("roles / tier commands", () => {
 describe("preset prompts (v2.0.0)", () => {
   test("the manager does 1-3 step checks itself and delegates the rest; every worker reports in ~15 lines", async () => {
     const { PRESET_ROLES } = await import("../src/roles/roles.presets.ts");
-    const byName = Object.fromEntries(PRESET_ROLES.map((r) => [r.name, r.prompt]));
-    expect(byName.manager).toContain("Do quick checks yourself when they take 1–3 steps and produce short output");
-    expect(byName.manager).toContain("your context is precious");
-    for (const name of ["coder", "reviewer", "researcher", "architect", "writer", "steward", "releaser"]) {
-      expect([name, byName[name]]).toEqual([name, expect.stringContaining("Report back in at most ~15 lines; write long details to a file and give its path.")]);
-      expect([name, byName[name]]).toEqual([name, expect.stringContaining("You report to your manager, never to the owner.")]);
-      expect([name, byName[name]]).toEqual([name, expect.stringContaining("write the script to a file in your scratchpad and run that file. Don't use inline heredocs")]);
+    const { renderRole, canEdit } = await import("../src/roles/roles.render.ts");
+    const manager = PRESET_ROLES.find((r) => r.name === "manager")!;
+    expect(manager.prompt).toContain("Do quick checks yourself when they take 1–3 steps and produce short output");
+    expect(manager.prompt).toContain("your context is precious");
+    for (const role of PRESET_ROLES.filter((r) => r.name !== "manager")) {
+      const text = renderRole(role, PRESET_ROLES);
+      for (const needle of [
+        "Report back in at most ~15 lines;",
+        "You report to your manager, never to the owner.",
+        "STATUS: DONE | PARTIAL | BLOCKED | FAILED",
+        "write the script to a file in your scratchpad and run that file. Don't use inline heredocs",
+        RM_RULE,
+      ]) expect([role.name, text]).toEqual([role.name, expect.stringContaining(needle)]);
+      // Read-only roles can't write a file, so they put details in the reply instead.
+      if (canEdit(role)) {
+        expect(text).toContain("write long details to a file and give its path.");
+        expect(text).not.toContain('under a "Details" heading');
+      } else {
+        expect(text).toContain('under a "Details" heading');
+        expect(text).not.toContain("write long details to a file");
+      }
     }
-    expect(byName.manager).not.toContain("Report back in at most ~15 lines");
+    expect(["architect", "researcher", "reviewer", "releaser"].map((n) => canEdit(PRESET_ROLES.find((r) => r.name === n)!))).toEqual([false, false, false, false]);
+    expect(manager.prompt).not.toContain("Report back in at most ~15 lines");
   });
 
   test("steward: backup and diff rules, owner-order only, never secrets or claude-manager state; manager routes config orders to it", async () => {
@@ -148,7 +163,8 @@ describe("preset prompts (v2.0.0)", () => {
     expect(steward.prompt).toContain("Change only what was ordered");
     expect(steward.prompt).toContain("rule numbering");
     expect(steward.prompt).toContain("~/.claude-manager/");
-    const colors = PRESET_ROLES.map((r) => r.color);
+    // Claude Code has 8 colours for 10 presets: tester and debugger share one (reviewer's and releaser's); the original 8 stay unique.
+    const colors = PRESET_ROLES.filter((r) => r.name !== "tester" && r.name !== "debugger").map((r) => r.color);
     expect(new Set(colors).size).toBe(colors.length);
     expect(PRESET_ROLES.find((r) => r.name === "manager")!.prompt).toContain(
       "Owner orders to change Claude config (CLAUDE.md files, memory) go to the steward.",
