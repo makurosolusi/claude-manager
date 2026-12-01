@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildAgentDetail } from "../src/agents/agents.catalog.ts";
+import { buildAgentDetail, buildAgents } from "../src/agents/agents.catalog.ts";
 import { run } from "../src/cli.ts";
 import { parseOverrideField } from "../src/config/config.roles.ts";
 import { configPath, loadConfig } from "../src/config/config.store.ts";
@@ -180,6 +180,9 @@ describe("{{WORKER_RULES}} placeholder and default_changed", () => {
     raw.roleOverrides.coder.basedOn = "0".repeat(64);
     writeFileSync(configPath(), JSON.stringify(raw));
     expect((await detail()).default_changed).toBe(true);
+    const listed = async (n: string) => (await buildAgents(await loadConfig(), [], { cwd: ctx.home })).items.find((r) => r.name === n)!;
+    expect((await listed("coder")).default_changed).toBe(true);
+    expect((await listed("reviewer")).default_changed).toBe(false);
     const kept = updateRole(await loadConfig(), "coder", { based_on: true });
     expect(kept.roleOverrides?.coder?.basedOn).not.toBe("0".repeat(64));
     expect(kept.roleOverrides?.coder?.prompt).toBe("My coder prompt");

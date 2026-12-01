@@ -4,7 +4,7 @@ import { ApiWriteError, resetSession, sendJson } from "../src/web/lib/api.write.
 import { MCP_RE, emptyForm, fieldForError, fromDetail, isDirty, parseMcpList, previewChain, toInput, toPatch, validate, type FormState } from "../src/web/lib/agent.form.ts";
 
 const detail = (o: Partial<AgentDetail> = {}): AgentDetail => ({
-  name: "ui-ux", kind: "custom", source: null, status: "enabled", description: "UI work", color: null,
+  default_changed: false, name: "ui-ux", kind: "custom", source: null, status: "enabled", description: "UI work", color: null,
   tier: "work", pin: null, alias: "sonnet", model_id: "claude-sonnet-5-5", tools: ["Read", "mcp__gh__issues"], disallowed_tools: null,
   scopes: [], main_agent: false, usage: { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null },
   prompt: "Be nice", prompt_source: "config", file_path: null, warnings: [], etag: "e1", customized: [], defaults: null, ...o,

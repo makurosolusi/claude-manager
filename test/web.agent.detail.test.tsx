@@ -13,7 +13,7 @@ import { EditorFixture } from "./web.agent.detail.fixture.tsx";
 
 const coder = PRESET_ROLES.find((r) => r.name === "coder")!;
 const detail = (o: Partial<AgentDetail> = {}): AgentDetail => ({
-  name: "coder", kind: "preset", source: null, status: "enabled", description: coder.description, color: "green",
+  default_changed: false, name: "coder", kind: "preset", source: null, status: "enabled", description: coder.description, color: "green",
   tier: "work", pin: null, alias: "sonnet", model_id: "claude-sonnet-5-5", tools: ["Read", "Grep", "Bash"], disallowed_tools: null,
   scopes: [], main_agent: false, usage: { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null },
   prompt: "Intro text.\n\n## Role\nBuild.\n\n## Checks\nTest.\n\n## Working rules\n- be brief\n\n## Report\nSTATUS: DONE", prompt_source: "default",

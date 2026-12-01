@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AgentRow } from "../src/server/agents.types.ts";
-import { AgentCard, type CardRow } from "../src/web/components/agent.card.tsx";
+import { AgentCard } from "../src/web/components/agent.card.tsx";
 import { UsedBy } from "../src/web/components/agent.usedby.tsx";
 import { addPreferCoder, AgentsInsight } from "../src/web/components/agents.insight.tsx";
 import { AgentsTeamHeader, TeamEmpty } from "../src/web/components/agents.team.header.tsx";
@@ -17,7 +17,7 @@ import { parseTableQuery } from "../src/web/lib/table.query.ts";
 
 const usage = { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null };
 const mk = (o: Partial<AgentRow> & { name: string }): AgentRow => ({
-  kind: "external", source: null, status: "enabled", description: "Does things", color: null, tier: null, pin: null, alias: null, model_id: null,
+  default_changed: false, kind: "external", source: null, status: "enabled", description: "Does things", color: null, tier: null, pin: null, alias: null, model_id: null,
   tools: null, disallowed_tools: null, scopes: [], main_agent: false, usage, customized: [], ...o,
 });
 const installed: AgentRow["scopes"] = [{ scope: "user", path: "/u/a.md", state: "installed" }];
@@ -110,7 +110,7 @@ describe("compare", () => {
 });
 
 describe("card", () => {
-  const card = (row: CardRow, write = true, compareFull = false) => renderToStaticMarkup(
+  const card = (row: AgentRow, write = true, compareFull = false) => renderToStaticMarkup(
     <AgentCard row={row} etag="e" write={write} compared={false} compareFull={compareFull} onCompare={() => {}} onNotice={() => {}} onReload={() => {}} />);
   test("a built-in explains itself and offers no write action", () => {
     const html = card(builtin);
@@ -123,6 +123,7 @@ describe("card", () => {
     for (const s of ["Cody", ">coder<", "Active", "Ships the smallest change that works, with tests.", "Good for: ", "Model", "Last used", "30 days", "Edited by you", "New default available"]) expect(html).toContain(s);
     expect(html).not.toContain("Used by");
     expect(html).toContain('data-avatar="coder"');
+    expect(card({ ...preset, customized: ["prompt"] })).not.toContain("New default available");
   });
   test("a custom agent shows its own name and description, no persona facts", () => {
     const html = card({ ...custom, description: "Reviews UI copy" });

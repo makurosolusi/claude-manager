@@ -9,7 +9,7 @@ import { customizedOf, fromDefaults, fromDetail, resetFields } from "../src/web/
 const manager = PRESET_ROLES.find((r) => r.name === "manager")!;
 const defaults = { description: manager.description, tools: manager.tools!, disallowed_tools: null, color: "purple", prompt: manager.prompt, tier: manager.tier };
 const detail = (o: Partial<AgentDetail> = {}): AgentDetail => ({
-  name: "manager", kind: "preset", source: null, status: "enabled", description: defaults.description, color: "purple",
+  default_changed: false, name: "manager", kind: "preset", source: null, status: "enabled", description: defaults.description, color: "purple",
   tier: "think", pin: null, alias: "opus", model_id: "claude-opus-5-5", tools: defaults.tools, disallowed_tools: null,
   scopes: [], main_agent: false, usage: { requests: 0, cost_usd: 0, unpriced: 0, last_ts: null, rerouted_pct: null },
   prompt: defaults.prompt, prompt_source: "default", file_path: null, warnings: [], etag: "e1", customized: [], defaults, ...o,

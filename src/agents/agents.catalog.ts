@@ -50,7 +50,6 @@ interface Extra {
   file_path: string | null;
   warnings: string[];
   defaults: AgentDefaults | null;
-  default_changed?: boolean;
 }
 
 /** Override fields set for a managed role, plus `model` when a preset is routed off its default tier. */
@@ -136,7 +135,7 @@ async function scopesFor(name: string, disabled: boolean, installs: InstallRecor
   return scopes;
 }
 
-const empty = (): Omit<AgentRow, "name" | "kind" | "source" | "status" | "usage" | "main_agent"> => ({
+const empty = (): Omit<AgentRow, "default_changed" | "name" | "kind" | "source" | "status" | "usage" | "main_agent"> => ({
   description: null, color: null, tier: null, pin: null, alias: null, model_id: null,
   tools: null, disallowed_tools: null, scopes: [], customized: [],
 });
@@ -173,8 +172,8 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
   const rows: AgentRow[] = [];
   const extras = new Map<string, Extra>();
   const denied = await deniedAgents();
-  const row = (r: Omit<AgentRow, "usage" | "main_agent">): AgentRow => ({
-    ...r, usage: toUsage(usageBy.get(r.name)), main_agent: mains.has(r.name), ...(denied(r.name) ? { denied: true } : {}),
+  const row = (r: Omit<AgentRow, "usage" | "main_agent" | "default_changed"> & { default_changed?: boolean }): AgentRow => ({
+    default_changed: false, ...r, usage: toUsage(usageBy.get(r.name)), main_agent: mains.has(r.name), ...(denied(r.name) ? { denied: true } : {}),
   });
 
   const defaults = new Map(defaultRoles(config).map((r) => [r.name, r]));
@@ -184,12 +183,14 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
     const scopes = await scopesFor(role.name, role.disabled, installs, shadows.has(role.name));
     const tierRouted = role.model === undefined;
     const pin = role.model ?? null;
+    const basedOn = ownValue(config.roleOverrides ?? {}, role.name)?.basedOn;
+    const default_changed = customized.includes("prompt") && basedOn !== undefined && basedOn !== sha256(base.prompt);
     rows.push(row({
       name: role.name, kind: role.source, source: null, status: role.disabled ? "disabled" : "enabled",
       description: role.description, color: role.color ?? null, effort: role.effort ?? null, tier: role.tier, pin,
       alias: role.model ?? TIER_ALIAS[role.tier],
       model_id: tierRouted ? config.tiers[role.tier] : pin && !PIN_ALIASES.includes(pin) ? pin : null,
-      tools: role.tools ?? null, disallowed_tools: role.disallowedTools ?? null, scopes, customized,
+      tools: role.tools ?? null, disallowed_tools: role.disallowedTools ?? null, scopes, customized, default_changed,
     }));
     const fromConfig = customized.includes("prompt") || (role.source === "custom" && Boolean(ownValue(config.customRoles, role.name)?.prompt));
     const w: string[] = [];
@@ -199,9 +200,7 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
       if (s.state === "missing" && !role.disabled) w.push(`${s.path} is not on disk; run "claude-manager install"`);
     }
     if (role.disabled && mains.has(role.name)) w.push("this agent is disabled but still set as the main agent");
-    const basedOn = ownValue(config.roleOverrides ?? {}, role.name)?.basedOn;
-    const default_changed = customized.includes("prompt") && basedOn !== undefined && basedOn !== sha256(base.prompt);
-    extras.set(role.name, { prompt: role.prompt, prompt_source: fromConfig ? "config" : "default", file_path: scopes[0]?.path ?? null, warnings: w, defaults: defaultsOf(base), default_changed });
+    extras.set(role.name, { prompt: role.prompt, prompt_source: fromConfig ? "config" : "default", file_path: scopes[0]?.path ?? null, warnings: w, defaults: defaultsOf(base) });
   }
 
   for (const [name, { file, meta }] of fileBy) {

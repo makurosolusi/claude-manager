@@ -22,6 +22,8 @@ export interface AgentRow {
   origin?: { plugin?: string; project?: string; path: string };
   /** True when the user's Claude Code settings block this agent (`permissions.deny: ["Agent(name)"]`). */
   denied?: boolean;
+  /** True when a prompt override was written against an older default prompt than the current one. */
+  default_changed: boolean;
 }
 /** One session that used one agent: its runs there and the latest request. */
 export interface AgentUseRow { agent: string; session_id: string; title: string | null; project_cwd: string | null; main_agent: string | null; runs: number; last_ts: string }
@@ -30,9 +32,7 @@ export interface AgentUseResponse { items: AgentUseRow[]; truncated: boolean }
 /** A managed role's values before owner overrides: what a reset returns to. */
 export interface AgentDefaults { description: string; tools: string[] | null; disallowed_tools: string[] | null; color: string | null; effort?: string | null; prompt: string; tier: Tier }
 export interface AgentsResponse { items: AgentRow[]; truncated: boolean; etag: string; tiers: Record<Tier, string>; known_tools: string[]; warnings: string[]; installed: boolean }
-export interface AgentDetail extends AgentRow { prompt: string | null; prompt_source: "config" | "file" | "default" | null; file_path: string | null; warnings: string[]; etag: string; defaults: AgentDefaults | null;
-  /** True when a prompt override was written against an older default prompt than the current one. */
-  default_changed?: boolean }
+export interface AgentDetail extends AgentRow { prompt: string | null; prompt_source: "config" | "file" | "default" | null; file_path: string | null; warnings: string[]; etag: string; defaults: AgentDefaults | null }
 export type ModelChoice = { tier: Tier } | { pin: string } | { default: true }; // default: presets only
 export interface AgentInput { name: string; description: string; model: { tier: Tier } | { pin: string }; tools: string[] | null; prompt?: string }
 /** Field names a PATCH `reset` list (and `customized`) uses. */
