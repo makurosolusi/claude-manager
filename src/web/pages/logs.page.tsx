@@ -1,0 +1,70 @@
+import { useEffect } from "react";
+import { AnswersList } from "@/components/needs.history.tsx";
+import { PageHeader } from "@/components/page.header.tsx";
+import { PolicyDecisions } from "@/components/policy.decisions.tsx";
+import { WhatHappened } from "@/components/protection.notices.tsx";
+import { cn } from "@/lib/cn.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { NAV_ICON } from "@/lib/icon.map.ts";
+import type { PageProps } from "@/lib/page.props.ts";
+import { rangeParam, type Range } from "@/lib/range.ts";
+import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
+
+export const LOGS_PATH = "/logs";
+const SOURCES = [
+  ["notices", "What happened", "What your agents did; for your information, nothing here waits for you."],
+  ["decisions", "Manager decisions", "What managers decided on their own, and why."],
+  ["answers", "Your answers", "Approvals and requests you answered."],
+] as const;
+export type LogSource = (typeof SOURCES)[number][0];
+/** The source in the URL; unknown or missing = What happened. */
+export const logSource = (params: URLSearchParams): LogSource => SOURCES.find(([id]) => id === params.get("source"))?.[0] ?? "notices";
+
+/** Where an old `#/activity?tab=` link goes: the old tab names are the source names, and the range is kept. */
+export function logsHrefFromActivity(params: URLSearchParams): string {
+  const source = logSource(new URLSearchParams({ source: params.get("tab") ?? "" }));
+  return hashHref(LOGS_PATH, { source: source === "notices" ? undefined : source, range: params.get("range") ?? undefined });
+}
+
+/** Sends an old `#/activity` link to Logs, replacing the history entry so Back does not bounce; app.routes matches it with startsWith, so the route table need not list a redirect-only page. */
+export function ActivityRedirect({ params }: { params: URLSearchParams }) {
+  const to = logsHrefFromActivity(params);
+  useEffect(() => { location.replace(to); }, [to]);
+  return null;
+}
+
+/** Links, not buttons: the source lives in the hash, so a reload or a shared link opens it. */
+export function LogSources({ source, range }: { source: LogSource; range: Range }) {
+  return (
+    <nav aria-label="Log source" className="flex gap-1 border-b">
+      {SOURCES.map(([id, label]) => (
+        <a key={id} href={hashHref(LOGS_PATH, { source: id === "notices" ? undefined : id, range: source === "notices" ? rangeParam(range) : undefined })} aria-current={source === id ? "page" : undefined}
+          className={cn("inline-flex min-h-11 items-center rounded-t-md px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+            source === id ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
+          {label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+function Answers() {
+  const inbox = useInbox();
+  const names = useDeviceNames();
+  return <div className="rounded-lg border bg-card p-4"><AnswersList requests={inbox.requests} names={names} /></div>;
+}
+
+/** `#/logs`: the one place for records, with a switch for what happened, manager decisions and your answers. The only page that reads the notices count. */
+export function LogsPage(props: PageProps) {
+  const source = logSource(props.params);
+  const purpose = SOURCES.find(([id]) => id === source)![2];
+  return (
+    <div className="flex flex-col gap-4">
+      <PageHeader icon={NAV_ICON.logs} title="Logs" description={purpose} />
+      <LogSources source={source} range={props.range} />
+      {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} seen />}
+      {source === "decisions" && <PolicyDecisions tick={props.dataVersion} />}
+      {source === "answers" && <Answers />}
+    </div>
+  );
+}

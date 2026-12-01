@@ -12,7 +12,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/", label: "Home", icon: NAV_ICON.home },
     { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },
     { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
-    { path: "/activity", label: "Activity", icon: NAV_ICON.activity, badge: "notices" },
+    { path: "/logs", label: "Logs", icon: NAV_ICON.logs, badge: "notices" },
     { path: "/memory", label: "Memory", icon: NAV_ICON.memory },
   ] },
   { id: "protection", label: "Protection", items: [
@@ -40,10 +40,11 @@ export function activeNav(path: string): string | undefined {
 }
 
 /** Pages whose data is filtered by the time range; the top bar shows the picker only there. */
-const RANGE_PATHS = ["/analytics", "/projects", "/sessions", "/roles", "/policy", "/activity"];
-/** The Agents page filters its usage tab by range too. */
+const RANGE_PATHS = ["/analytics", "/projects", "/sessions", "/roles", "/policy"];
+/** The Agents page filters its usage tab by range too; Logs only on its notices source (the others are not time-filtered). */
 export const showRange = (path: string, params?: URLSearchParams): boolean =>
-  RANGE_PATHS.includes(path) || (path === "/agents" && params?.get("tab") === "usage");
+  RANGE_PATHS.includes(path) || (path === "/agents" && params?.get("tab") === "usage")
+  || (path === "/logs" && !["decisions", "answers"].includes(params?.get("source") ?? ""));
 
 const MANAGERS: Crumb = { label: "Managers", path: "/managers" };
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };

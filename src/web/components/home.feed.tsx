@@ -12,11 +12,11 @@ import { noticeText } from "@/lib/protection.text.ts";
 export const FEED_SIZE = 5;
 const LINK = "inline-flex items-center rounded-sm text-sm underline underline-offset-4 outline-hidden max-sm:min-h-11 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/** The newest notices; looking here does not read them (only Activity does). */
+/** The newest notices; looking here does not read them (only Logs does). */
 export function HomeFeed({ feed }: { feed: Pick<ApiState<{ items: AuditRow[] }>, "data" | "error"> }) {
   const items = feed.data?.items.slice(0, FEED_SIZE);
   return (
-    <Panel title="What happened" action={<a href={hashHref("/activity")} className={LINK}>See all</a>}>
+    <Panel title="What happened" action={<a href={hashHref("/logs")} className={LINK}>See all</a>}>
       {!items && (feed.error ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load what happened. {feed.error.message}</p> : <p role="status" className="text-sm text-muted-foreground">Loading…</p>)}
       {items?.length === 0 && <p className="text-sm text-muted-foreground">{NOTHING_YET}</p>}
       {items && items.length > 0 && (

@@ -9,7 +9,7 @@ Start it with `claude-manager dashboard`. It serves a single page app with these
 ## Pages
 
 - **Home** (`#/`): give a manager an order and see the rest at a glance. The **Tell the manager…** box sends to an existing manager or starts a new one in a folder you pick ("Start a manager and send"). With the host down, it offers a button to start it (Home never starts the host by itself). Below it are the **Needs you** strip ("Nothing needs you." when empty), up to six manager cards (with a **See all** link), terminal managers, a **What happened** feed and a line with the last 24 hours of estimated cost, requests and sessions.
-- **Activity** (`#/activity`): three tabs, **Notices** (what happened, the same list as on Protection, with the unseen count in the sidebar), **Decisions** (what managers decided) and **Answers** (your answers to approvals and requests).
+- **Logs** (`#/logs`): the one place for records, with a source switch: **What happened** (notices, the same list as on Protection, with the unseen count in the sidebar), **Manager decisions** and **Your answers** (to approvals and requests). Pick one with `?source=notices|decisions|answers`; old `#/activity` links redirect here.
 - **Memory** (`#/memory`): what managers remember. **Global** (`#/memory/_global`) comes first, then one row per project with its note count and last change. A row opens that project's brain (`#/memory/<key>`). It reads the files directly, so it works with the host down.
 - **Usage** (`#/analytics`): four KPI cards (estimated cost, requests, sessions, cache hit rate), each with its change against the previous window of the same length when there is one (not for `all`). It also shows daily cost stacked by model family, top projects, top sessions, and cost by tier. With no usage yet, a getting-started checklist replaces the charts. A read-only "Leftover processes" card flags claude-manager dashboards whose parent process is gone, headless Chrome left over from automation, and orphaned bun processes. Each entry shows its memory use and a `kill <pid>` hint. Dashboards that still have a parent are listed separately under "Other dashboards".
 - **Sessions** (`#/sessions`): every session with status, model, role, agents, requests, tokens, cache hit rate, cost, started, duration and last active (with an absolute date underneath). Facet filters cover project, model, role and status. Sessions are grouped by day (Today, Yesterday, then dates, newest first), and phones get a compact layout.
@@ -50,9 +50,9 @@ The tables share one toolkit:
 - **Pagination** with 25, 50 or 100 rows per page.
 - **Sorting** by clicking a column header.
 
-The range picker sets the time window for each page: `24h`, `7d`, `30d` (default), `90d` or `all`. The picker sits in the top bar and shows only on pages that filter by time: Usage, Projects, Sessions, Roles, Protection and Activity. The range stays in the URL as you move between pages, and changing it resets the page number.
+The range picker sets the time window for each page: `24h`, `7d`, `30d` (default), `90d` or `all`. The picker sits in the top bar and shows only on pages that filter by time: Usage, Projects, Sessions, Roles, Protection and Logs (What happened only). The range stays in the URL as you move between pages, and changing it resets the page number.
 
-Navigation is a sidebar in four groups: Work (Home, Managers, Agents, Activity, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). The Managers badge counts what waits for you, and the Activity badge counts notices you haven't seen. It is 240 px wide on large screens and collapses to a 56 px icon rail with the toggle at its foot (the choice is stored in your browser); between 1024 and 1279 px it is always the rail. Below 1024 px a menu button in the top bar opens the same links in a drawer; its badge mirrors the Needs-you count. The top bar also holds a breadcrumb, with a link to the parent on detail pages. The sidebar foot shows host and sync status, Devices (when writes are allowed) and the theme switch. When the manager host is down or sync has stalled, a chip appears in the top bar.
+Navigation is a sidebar in four groups: Work (Home, Managers, Agents, Logs, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). The Managers badge counts what waits for you, and the Logs badge counts notices you haven't seen. It is 240 px wide on large screens and collapses to a 56 px icon rail with the toggle at its foot (the choice is stored in your browser); between 1024 and 1279 px it is always the rail. Below 1024 px a menu button in the top bar opens the same links in a drawer; its badge mirrors the Needs-you count. The top bar also holds a breadcrumb, with a link to the parent on detail pages. The sidebar foot shows host and sync status, Devices (when writes are allowed) and the theme switch. When the manager host is down or sync has stalled, a chip appears in the top bar.
 
 Page state lives in the URL hash, so a reload or a shared link keeps the same view: range, search, filters, group, sort, page and page size. Default values are left out of the URL.
 
@@ -63,8 +63,8 @@ Page state lives in the URL hash, so a reload or a shared link keeps the same vi
 | ![Home with the box to tell a manager, what needs you and one card per manager](../README_ASSETS/home.png) | <img src="../README_ASSETS/home-mobile.png" alt="Home on a phone-sized screen" width="280"> |
 | **Manager, Team tab** | **Agents** |
 | ![Manager page with its team of workers next to the chat](../README_ASSETS/manager-team.png) | ![Agents page with a card per agent and one tab per owner](../README_ASSETS/agents.png) |
-| **Protection presets** | **Activity** |
-| ![Protection page with the five permission presets](../README_ASSETS/presets.png) | ![Activity page with the list of notices](../README_ASSETS/activity.png) |
+| **Protection presets** | **Logs** |
+| ![Protection page with the five permission presets](../README_ASSETS/presets.png) | ![Logs page with the list of notices](../README_ASSETS/activity.png) |
 | **Memory** | **Sessions** |
 | ![Memory page with the notes of one project](../README_ASSETS/memory.png) | ![Sessions page grouped by day](../README_ASSETS/sessions-dark.png) |
 

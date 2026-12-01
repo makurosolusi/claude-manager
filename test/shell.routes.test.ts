@@ -18,7 +18,7 @@ afterAll(() => { if (!hadLocation) delete g.location; });
 
 // Every route renderPage in app.routes.tsx handles, with the nav item that must be highlighted.
 const ROUTES: [string, string | undefined][] = [
-  ["/", "/"], ["/analytics", "/analytics"], ["/activity", "/activity"], ["/memory", "/memory"], ["/memory/proj", "/memory"], ["/memory/_global", "/memory"],
+  ["/", "/"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/memory"], ["/memory/proj", "/memory"], ["/memory/_global", "/memory"],
   ["/projects", "/projects"], ["/sessions", "/sessions"], ["/sessions/abc-123", "/sessions"],
   ["/roles", "/agents"], ["/agents", "/agents"], ["/agents/reviewer", "/agents"],
   ["/policy", "/policy"], ["/policy/audit", "/policy"],
@@ -41,22 +41,25 @@ test("every old and new hash renders its own page, never the 404; an unknown one
     .toEqual(["HomePage", "HomePage", "AnalyticsPage", "BrainPage", "MemoryGlobalPage", "BrainPage", "RolesPage"]);
 });
 
-test("nav groups are Work, Protection, Analytics, System; Managers counts what waits, Activity the unread notices", () => {
+test("nav groups are Work, Protection, Analytics, System; Managers counts what waits, Logs the unread notices", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-    ["Work", ["Home", "Managers", "Agents", "Activity", "Memory"]],
+    ["Work", ["Home", "Managers", "Agents", "Logs", "Memory"]],
     ["Protection", ["Protection"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
     ["System", ["Claude", "Machine"]],
   ]);
-  expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Activity", "notices"]]);
+  expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"]]);
 });
 
 test("Roles has no sidebar row but the palette still finds it", () => {
   expect(mergeItems("roles", [], []).map((i) => i.href)).toContain("#/roles");
 });
 
-test("the range picker shows on analytics pages, Protection and Activity only", () => {
-  for (const p of ["/analytics", "/projects", "/sessions", "/roles", "/policy", "/activity"]) expect(showRange(p)).toBe(true);
+test("the range picker shows on analytics pages, Protection and Logs (notices only)", () => {
+  for (const p of ["/analytics", "/projects", "/sessions", "/roles", "/policy", "/logs"]) expect(showRange(p)).toBe(true);
+  expect(showRange("/logs", new URLSearchParams("source=decisions"))).toBe(false);
+  expect(showRange("/logs", new URLSearchParams("source=answers"))).toBe(false);
+  expect(showRange("/logs", new URLSearchParams("source=x"))).toBe(true);
   expect(showRange("/agents", new URLSearchParams("tab=usage"))).toBe(true);
   expect(showRange("/agents", new URLSearchParams("tab=team"))).toBe(false);
   for (const p of ["/", "/memory", "/agents", "/live", "/managers", "/sessions/abc", "/claude", "/machine"]) expect(showRange(p)).toBe(false);

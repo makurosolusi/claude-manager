@@ -17,7 +17,7 @@ const EXIT_USAGE = 2;
 /** What a page shows and the command that does the same; a page of the route table missing here fails open.links.test.ts. */
 export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/": { page: "home", what: "Tell a manager what to do, what needs you, what happened", command: "managers list" },
-  "/activity": { what: "What happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers"] },
+  "/logs": { what: "Logs: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers"] },
   "/memory": { what: "Every project with notes, and the global ones", command: "brain list" },
   "/memory/:key": { page: "notes", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
   "/analytics": { page: "overview", what: "Totals, cost and activity", command: "usage" },
@@ -86,7 +86,8 @@ async function segment(db: Database, page: string, id: string): Promise<string> 
 export async function linkFor(db: Database, q: LinkQuery): Promise<string> {
   const rows = await linkMap();
   const singular: Record<string, string> = { sessions: "session", managers: "manager", agents: "agent", memory: "notes" };
-  const name = (q.page ?? "home").replace(/^#?\//, "") || "home";
+  // `activity` is the old name of Logs.
+  const name = ((q.page ?? "home").replace(/^#?\//, "") || "home").replace(/^activity$/, "logs");
   // `open agents coder` reads as `open agent coder`.
   const row = rows.find((r) => r.page === (q.id !== undefined ? (singular[name] ?? name) : name)) ?? rows.find((r) => r.path.slice(1) === name);
   if (!row) throw bad(`no page "${q.page}"`);
@@ -98,6 +99,6 @@ export async function linkFor(db: Database, q: LinkQuery): Promise<string> {
   const seg = row.needs ? encodeURIComponent(await segment(db, row.page, q.id!)) : "";
   const [k, v] = q.param?.split("=") ?? [];
   return hashHref(row.path.replace(/:\w+$/, seg), {
-    ...(q.tab !== undefined && q.tab !== row.tabs![0] ? { tab: q.tab } : {}), ...(q.project ? { project: resolve(q.project) } : {}), ...(k ? { [k]: v } : {}),
+    ...(q.tab !== undefined && q.tab !== row.tabs![0] ? { [row.path === "/logs" ? "source" : "tab"]: q.tab } : {}), ...(q.project ? { project: resolve(q.project) } : {}), ...(k ? { [k]: v } : {}),
   });
 }
