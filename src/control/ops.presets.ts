@@ -1,5 +1,4 @@
 import { CliError } from "../cli.error.ts";
-import { PROTECT_MODES } from "../policy/policy.presets.ts";
 import { MODE_TEXT, MODES } from "../policy/preset.builtin.ts";
 import type { PresetsResponse, PresetView } from "../server/presets.types.ts";
 import type { EtagSource, Field, Op, Values } from "./control.types.ts";
@@ -11,7 +10,7 @@ const ETAG: EtagSource = { path: () => BASE, pick: (b) => b.etag as string | und
 const before = () => BASE;
 const CONFIRM: Field = { name: "confirm", type: "bool" };
 const FIELDS: Field[] = [
-  { name: "mode", type: "text", values: [...MODES, "manual"], hint: "permission mode" }, { name: "protect", type: "text", values: PROTECT_MODES },
+  { name: "mode", type: "text", values: [...MODES, "manual"], hint: "permission mode" },
   { name: "cells", type: "list", nullable: true, hint: "agent.cap=decision,...|none" }, { name: "notes", type: "text" }, CONFIRM,
 ];
 
@@ -33,7 +32,7 @@ export function presetListText(result: unknown): string {
   const now = presets.find((p) => p.id === active);
   const width = Math.max(...presets.map((p) => p.id.length));
   return [
-    `Active: ${now ? `${now.name} (${now.id})` : "your own settings"}, mode ${current.label}, protection ${current.protect}`, "",
+    `Active: ${now ? `${now.name} (${now.id})` : "your own settings"}, mode ${current.label}`, "",
     ...presets.map((p) => `${p.id === active ? "*" : " "} ${p.id.padEnd(width)}  ${p.ready ? "" : `${p.name}. `}${p.disabled ?? p.bestFor}`), "",
     ...notes, ...(why ? [why] : []), ...projects.map((p) => `${p.name}: ${p.effect} (${p.path})`),
     "Switch: claude-manager preset use <preset>",
@@ -48,7 +47,7 @@ export function presetText(result: unknown): string {
   const cells = cellsText(p.overrides);
   return [
     `${p.name} (${p.id})${p.active ? ", active" : ""}`, p.bestFor, ...(p.notes ? [p.notes] : []),
-    `By itself: ${p.itself}`, `Asks: ${p.asks}`, `Never: ${p.never}`, `Mode: ${MODE_TEXT[p.mode].label}. Protection: ${p.protect}.${cells ? ` Set by hand: ${cells}.` : ""}`,
+    `By itself: ${p.itself}`, `Asks: ${p.asks}`, `Never: ${p.never}`, `Mode: ${MODE_TEXT[p.mode].label}.${cells ? ` Set by hand: ${cells}.` : ""}`,
     ...(p.disabled ? [p.disabled] : []),
   ].join("\n");
 }

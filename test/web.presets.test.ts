@@ -16,7 +16,7 @@ const view = (id: string, over: Partial<PresetView> = {}): PresetView => {
   return { id: b.id, name: b.name, ...builtinDef(b), ready: id !== "c-1", bestFor: b.bestFor, itself: t.itself, asks: t.asks, never: t.never, disabled: null, ...over };
 };
 const data = (over: Partial<PresetsResponse> = {}): PresetsResponse => ({
-  presets: [...BUILTINS.map((b) => view(b.id)), view("c-1", { notes: "for reviews" })], active: "auto", current: { mode: null, label: "Claude Code's default", protect: "off", overrides: {} },
+  presets: [...BUILTINS.map((b) => view(b.id)), view("c-1", { notes: "for reviews" })], active: "auto", current: { mode: null, label: "Claude Code's default", overrides: {} },
   notes: [], blocked: {}, projects: [], can_apply: true, why: null, can_undo: false, etag: "e", ...over,
 });
 const policy = { protect: "off", config: null, rows: [], can_apply: true, sleep: null, etag: "e" } as PolicyResponse;
@@ -64,23 +64,24 @@ describe("preset cards", () => {
 
 describe("editor", () => {
   const editor = (over: Record<string, unknown> = {}) => html(createElement(PresetEditor, {
-    title: "Edit preset", saveLabel: "Save preset", start: { name: "Mine", mode: "plan", protect: "ask", overrides: { coder: { push: "deny" } }, notes: "n" }, others: [], blocked: { bypassPermissions: "Turned off." },
+    title: "Edit preset", saveLabel: "Save preset", start: { name: "Mine", mode: "plan", overrides: { coder: { push: "deny" } }, notes: "n" }, others: [], blocked: { bypassPermissions: "Turned off." },
     policy, busy: false, error: null, activates: true, onSave: () => {}, onCancel: () => {}, ...over,
   } as Parameters<typeof PresetEditor>[0]));
   test("every field has a label, and the preview says it in plain words", () => {
     const out = editor();
-    for (const s of ["Name", "Claude Code mode", "Protection", "Notes (optional)", "Set by hand", "What this does", "By itself: ", "1 choice set by hand.", "asks you before push"]) expect(out).toContain(s);
+    for (const s of ["Name", "Claude Code mode", "Notes (optional)", "Set by hand", "What this does", "By itself: ", "1 choice set by hand."]) expect(out).toContain(s);
+    expect(out).not.toContain("Protection");
     expect(out).toContain('<option value="bypassPermissions" disabled="">');
     expect(editor({ error: "Could not save" })).toContain('role="alert"');
   });
   test("preview lines follow the preset", () => {
-    expect(previewLines({ mode: "dontAsk", protect: "off", overrides: {} })).toEqual(["By itself: Read files in your project and use tools you allowed beforehand.", "Asks: Nothing.", "Never: Anything you did not allow beforehand; it is denied.", "claude-manager asks and blocks nothing."]);
-    expect(previewLines({ mode: "plan", protect: "ask", overrides: { coder: { push: "deny", web: "ask" } } }).at(-1)).toBe("2 choices set by hand.");
+    expect(previewLines({ mode: "dontAsk", overrides: {} })).toEqual(["By itself: Read files in your project and use tools you allowed beforehand.", "Asks: Nothing.", "Never: Anything you did not allow beforehand; it is denied."]);
+    expect(previewLines({ mode: "plan", overrides: { coder: { push: "deny", web: "ask" } } }).at(-1)).toBe("2 choices set by hand.");
   });
 });
 
 test("the requests: only skip permissions sends a confirmation, and ids are encoded", () => {
-  const draft = { name: " A ", mode: "plan" as const, protect: "off" as const, overrides: {}, notes: "" };
+  const draft = { name: " A ", mode: "plan" as const, overrides: {}, notes: "" };
   expect(pick("a b", "A", false)).toEqual({ method: "PUT", path: "/api/policy/presets/a%20b/use", body: {}, text: "Done · Preset: A" });
   expect(pick("skip", "S", true).body).toEqual({ confirm: true });
   expect(create(draft, false).body).toEqual({ ...draft, use: true });
@@ -91,6 +92,6 @@ test("the requests: only skip permissions sends a confirmation, and ids are enco
 
 test("with protection on, a preset change counts as changing the protection; reading one does not", () => {
   const changes = (s: string) => changesProtection({ argv: s.split(" "), ins: [], outs: [] } as unknown as Parameters<typeof changesProtection>[0], false, "/w");
-  for (const s of ["claude-manager preset use skip --confirm true", "claude-manager preset edit x --protect off", "claude-manager app change preset.undo", "curl -X PUT http://127.0.0.1:5757/api/policy/presets/auto/use"]) expect([s, changes(s)]).toEqual([s, true]);
+  for (const s of ["claude-manager preset use skip --confirm true", "claude-manager preset edit x --mode plan", "claude-manager app change preset.undo", "curl -X PUT http://127.0.0.1:5757/api/policy/presets/auto/use"]) expect([s, changes(s)]).toEqual([s, true]);
   for (const s of ["claude-manager preset list", "claude-manager preset show plan", "claude-manager preset use plan --dry-run", "claude-manager app read preset.list"]) expect([s, changes(s)]).toEqual([s, false]);
 });

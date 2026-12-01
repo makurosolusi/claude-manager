@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import { assertOverrides, isProtect, PROTECT_MODES } from "./policy.presets.ts";
+import { assertOverrides } from "./policy.presets.ts";
 import type { ActivePreset, CustomPreset, PresetsConfig } from "./policy.types.ts";
 import { builtin, modeOf, MODES, nameProblem, NOTES_MAX } from "./preset.builtin.ts";
 
@@ -17,7 +17,6 @@ function assertCustom(list: unknown): asserts list is CustomPreset[] {
     const problem = typeof c.name === "string" ? nameProblem(c.name, names) : "Give it a name.";
     if (problem) throw bad(problem);
     if (modeOf(c.mode) !== c.mode) throw bad(`mode: use one of ${MODES.join(", ")}`);
-    if (!isProtect(c.protect)) throw bad(`protect: use one of ${PROTECT_MODES.join(", ")}`);
     assertOverrides(c.overrides);
     if (c.notes !== undefined && (typeof c.notes !== "string" || c.notes.length > NOTES_MAX)) throw bad(`notes: use at most ${NOTES_MAX} characters`);
     names.push(c.name as string);
@@ -36,7 +35,7 @@ export function assertPresets(v: unknown): asserts v is PresetsConfig {
   assertCustom(v.custom);
   assertActive(v.active);
   if (v.undo === undefined) return;
-  if (!isObject(v.undo) || !isProtect(v.undo.protect)) throw bad("undo: expected the previous state");
+  if (!isObject(v.undo)) throw bad("undo: expected the previous state");
   assertCustom(v.undo.custom);
   assertActive(v.undo.active);
   assertOverrides(v.undo.overrides);

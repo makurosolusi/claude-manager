@@ -3,9 +3,8 @@ import { ProtectionCells } from "@/components/protection.cells.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import type { PresetDraft } from "@/lib/presets.use.ts";
-import { PROTECT_MODES, PROTECT_TEXT } from "@/lib/protection.text.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
-import type { PermissionMode, PolicyMatrix, PolicyRow, Protect } from "../../policy/policy.types.ts";
+import type { PermissionMode, PolicyMatrix, PolicyRow } from "../../policy/policy.types.ts";
 import { MODE_TEXT, MODES, NAME_MAX, nameProblem, NOTES_MAX, previewLines, SKIP_RISK } from "../../policy/preset.builtin.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 
@@ -67,11 +66,6 @@ export function PresetEditor({ title, saveLabel, start, others, blocked, policy,
             <span>I understand: {SKIP_RISK}{tried && !sure && <span className="block text-tone-danger-fg">Tick the box to save with this mode.</span>}</span>
           </label>
         )}
-        <label className="flex flex-col gap-1">Protection
-          <select className={`${FIELD} h-11 sm:h-9`} value={d.protect} onChange={(e) => set({ protect: e.target.value as Protect })}>
-            {PROTECT_MODES.map((m) => <option key={m} value={m}>{PROTECT_TEXT[m][0]}</option>)}
-          </select>
-        </label>
         <label className="flex flex-col gap-1">Notes (optional)
           <textarea className={`${FIELD} min-h-16 py-1.5`} value={d.notes} maxLength={NOTES_MAX} onChange={(e) => set({ notes: e.target.value })} />
         </label>
@@ -79,7 +73,7 @@ export function PresetEditor({ title, saveLabel, start, others, blocked, policy,
       <details className="mt-3 rounded-md border">
         <summary className={`min-h-11 cursor-pointer px-3 py-3 text-[13px] text-muted-foreground ${FOCUS}`}>Set by hand</summary>
         <div className="px-3 pb-3">
-          <ProtectionCells policy={{ rows: withCells(policy.rows, d.overrides), config: { enabled: true, scope: "user", protect: d.protect, overrides: d.overrides }, can_apply: true }}
+          <ProtectionCells policy={{ rows: withCells(policy.rows, d.overrides), config: { enabled: true, scope: "user", protect: policy.config?.protect ?? "off", overrides: d.overrides }, can_apply: true }}
             writable busy={busy} onSave={(overrides) => set({ overrides })} />
         </div>
       </details>

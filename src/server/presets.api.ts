@@ -60,7 +60,7 @@ async function presetsResponse(db: Database, deps: FactDeps, facts?: PresetFacts
       ...(p?.presets?.custom ?? []).map(({ id, name, notes, ...def }) => view(id, name, def, { ready: false, bestFor: "Your own preset.", ...(notes ? { notes } : {}) })),
     ],
     active: activePreset(config, userMode, f.autoBuiltin),
-    current: { mode: userMode ?? null, label: userMode ? MODE_TEXT[userMode].label : "Claude Code's default", protect: p?.protect ?? "off", overrides: p?.overrides ?? {} },
+    current: { mode: userMode ?? null, label: userMode ? MODE_TEXT[userMode].label : "Claude Code's default", overrides: p?.overrides ?? {} },
     notes: [f.managedMode ? `Your organization set the starting mode to ${MODE_TEXT[f.managedMode].label}; it wins over the preset.` : null, f.autoNote, builtinNote].filter((n): n is string => !!n),
     blocked,
     projects: projectRows(db, deps),
