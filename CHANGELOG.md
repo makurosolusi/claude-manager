@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Managers and workers are now told to run `rm` as its own command with absolute paths, so Claude Code no longer stops with a "Dangerous rm operation" prompt after a `cd … && rm <glob>` chain.
 - Presets and Protection are now separate: switching presets never changes protection, setting protection keeps the Active preset marker and no longer creates a "My settings" preset.
 - Manager replies are now short and to the point: result first, every important finding and recommendation kept, no progress chatter, one yes/no question at a time.
 - Managers now save brain notes with the `claude-manager brain` commands instead of ending a turn with a raw JSON block, so the terminal shows one readable line such as `Brain: added b97 (state) — 3.0.1 released`. `brain add` takes `--why "<why>"` and `brain done <id>` marks a task done. Old `BRAIN-UPDATE` blocks are still read.
