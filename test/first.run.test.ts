@@ -132,7 +132,9 @@ describe.skipIf(process.platform === "win32")("first run", () => {
   test("off installs no hook that only serves ask or manager", () => {
     const s = JSON.parse(offSettings);
     expect(s.permissions).toBeUndefined();
-    expect(Object.keys(s.hooks).sort()).toEqual(["PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop"]);
+    // UserPromptSubmit is `hook prompt-context`: manager awareness (reminders, app events) like SessionStart, not protection;
+    // it prints nothing for non-managers, which the "nothing is printed" tests below check.
+    expect(Object.keys(s.hooks).sort()).toEqual(["PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
     expect(offSettings).not.toContain("handback");
   });
 

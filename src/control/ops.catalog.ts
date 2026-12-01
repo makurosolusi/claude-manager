@@ -23,6 +23,10 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/brain/_global/move", cli: "brain move" },
   { method: "POST", path: "/api/brain/:key/items/:id", cli: "brain pin" },
   { method: "PUT", path: "/api/brain/:key", cli: "brain edit" },
+  { method: "POST", path: "/api/reminders", cli: "remind add" },
+  { method: "PATCH", path: "/api/reminders/:id", cli: "remind edit" },
+  { method: "POST", path: "/api/reminders/:id/snooze", cli: "remind snooze" },
+  { method: "DELETE", path: "/api/reminders/:id", cli: "remind rm" },
 ];
 
 /** A write no command offers, and why. */
