@@ -38,12 +38,59 @@ describe("preset set", () => {
       const text = renderRole(r, PRESET_ROLES);
       expect([r.name, text]).toEqual([r.name, expect.stringContaining("STATUS: DONE | PARTIAL | BLOCKED | FAILED")]);
       expect(text).toContain("You report to your manager, never to the owner.");
-      expect(text).toContain(SCRIPT_RULE);
-      expect(text).toContain(RM_RULE);
       expect(text).toContain("\nCharacter: ");
       expect(text).not.toContain("{{");
     }
     expect(renderRole(role("manager"), PRESET_ROLES)).not.toContain("STATUS: DONE | PARTIAL");
+  });
+});
+
+describe("review fixes", () => {
+  const rendered = (name: string) => renderRole(role(name), PRESET_ROLES);
+
+  test("roles without Bash drop the script and rm rules and the commands-you-ran wording; Bash roles keep them", () => {
+    for (const name of ["architect", "researcher", "writer"]) {
+      const text = rendered(name);
+      expect([name, text]).toEqual([name, expect.not.stringContaining(RM_RULE)]);
+      expect(text).not.toContain(SCRIPT_RULE);
+      expect(text).not.toContain("each command you ran");
+      expect(text).toContain('- Evidence: what you checked and what it showed, or "not verified: <why>"');
+      expect(text).toContain("STATUS: DONE | PARTIAL | BLOCKED | FAILED");
+    }
+    for (const name of ["coder", "reviewer", "steward", "releaser", "tester", "debugger"]) {
+      const text = rendered(name);
+      expect([name, text]).toEqual([name, expect.stringContaining(RM_RULE)]);
+      expect(text).toContain(SCRIPT_RULE);
+      expect(text).toContain("each command you ran");
+    }
+  });
+
+  test("role-specific report sections are named Report contents; the shared one stays Report", () => {
+    for (const name of ["steward", "releaser", "tester", "debugger"]) {
+      const text = rendered(name);
+      expect([name, text]).toEqual([name, expect.stringContaining("\n## Report contents\n")]);
+      expect(text.match(/\n## Report\n/g)).toHaveLength(1);
+    }
+  });
+
+  test("reviewer and researcher answers come after the STATUS line", () => {
+    expect(rendered("reviewer")).toContain("After the STATUS line, give the verdict: APPROVE | APPROVE WITH FIXES | CHANGES REQUIRED.");
+    expect(rendered("researcher")).toContain("- Answer: directly after the STATUS line.");
+  });
+
+  test("only the architect may exceed the ~60 line Details limit, and the manager saves long plans", () => {
+    expect(rendered("architect")).toContain("up to ~150 lines");
+    expect(rendered("architect")).toContain("The manager saves a long plan to a file");
+    for (const name of ["researcher", "reviewer", "releaser"]) expect(rendered(name)).not.toContain("~150 lines");
+  });
+
+  test("routing text: manager delegates code and test edits, speaks of the owner; descriptions point to the right neighbour", () => {
+    expect(role("manager").prompt).toContain("Delegate code and test edits, work that iterates");
+    expect(role("manager").prompt).not.toContain("give the user");
+    expect(role("researcher").description).toContain("built-in Explore");
+    expect(role("reviewer").description).toContain("not for running the product (tester) or explaining an observed failure (debugger)");
+    expect(role("debugger").prompt).toContain("only in files your brief names");
+    expect(role("tester").prompt).toContain("mark browser checks NOT RUN");
   });
 });
 

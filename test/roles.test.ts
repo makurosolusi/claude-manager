@@ -126,7 +126,7 @@ describe("roles / tier commands", () => {
 describe("preset prompts (v2.0.0)", () => {
   test("the manager does 1-3 step checks itself and delegates the rest; every worker reports in ~15 lines", async () => {
     const { PRESET_ROLES } = await import("../src/roles/roles.presets.ts");
-    const { renderRole, canEdit } = await import("../src/roles/roles.render.ts");
+    const { renderRole, canEdit, canRun } = await import("../src/roles/roles.render.ts");
     const manager = PRESET_ROLES.find((r) => r.name === "manager")!;
     expect(manager.prompt).toContain("Do quick checks yourself when they take 1–3 steps and produce short output");
     expect(manager.prompt).toContain("your context is precious");
@@ -136,15 +136,23 @@ describe("preset prompts (v2.0.0)", () => {
         "Report back in at most ~15 lines;",
         "You report to your manager, never to the owner.",
         "STATUS: DONE | PARTIAL | BLOCKED | FAILED",
-        "write the script to a file in your scratchpad and run that file. Don't use inline heredocs",
-        RM_RULE,
       ]) expect([role.name, text]).toEqual([role.name, expect.stringContaining(needle)]);
+      // Only roles with Bash get the script and rm rules (see workerRules).
+      if (canRun(role)) {
+        expect(text).toContain("write the script to a file in your scratchpad and run that file. Don't use inline heredocs");
+        expect(text).toContain(RM_RULE);
+      } else {
+        expect(text).not.toContain("Don't use inline heredocs");
+        expect(text).not.toContain(RM_RULE);
+      }
       // Read-only roles can't write a file, so they put details in the reply instead.
       if (canEdit(role)) {
         expect(text).toContain("write long details to a file and give its path.");
         expect(text).not.toContain('under a "Details" heading');
       } else {
         expect(text).toContain('under a "Details" heading');
+        expect(text).toContain("don't create report files.");
+        expect(text).not.toContain("Never use Bash to write files");
         expect(text).not.toContain("write long details to a file");
       }
     }
