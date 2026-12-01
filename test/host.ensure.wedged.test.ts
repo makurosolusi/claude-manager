@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HostDownError } from "../src/host/host.client.ts";
 import { ensureHost, HOST_WEDGED_MS, stopWedgedHost, wedgedLongEnough, type WedgeDeps } from "../src/host/host.ensure.ts";
-import { ensureHostDir, hostDir, hostPidPath, hostStatePath } from "../src/host/host.paths.ts";
+import { ensureHostDir, hostDir, hostPidPath, hostSockPath, hostStatePath } from "../src/host/host.paths.ts";
 import { pidAlive } from "../src/storage/file.lock.owner.ts";
 import { readDecisions } from "../src/policy/decisions.log.ts";
 import { useTempHome } from "./test.home.ts";
@@ -18,15 +18,60 @@ afterEach(() => {
 
 const HOST = 5000; // test-only pids
 const mgr = (id: string, pid: number | null) => ({ id, pid, cwd: "/tmp/x", restarts: [] });
+const markerPath = () => join(hostDir(), "unanswered.json");
+const servers: { stop: (closeActive?: boolean) => void }[] = [];
+afterEach(() => {
+  for (const s of servers.splice(0)) s.stop(true);
+});
+
+/** A process whose command line reads like the host's ("… host serve"); host.pid names it and the marker says it was already seen silent 2 min ago. */
+function silentHost(): Bun.Subprocess {
+  ensureHostDir();
+  const p = Bun.spawn(["bash", "-c", "sleep 30; true", "host", "serve"], { stdout: "ignore", stderr: "ignore" });
+  procs.push(p);
+  writeFileSync(hostPidPath(), `${p.pid}\n`);
+  writeFileSync(markerPath(), `${p.pid} ${Date.now() - HOST_WEDGED_MS - 1} 1\n`);
+  return p;
+}
+
+/** A fake host socket answering `ping` after `delayMs`; the first `ignore` connections get no answer at all. */
+function fakeHost(delayMs: number, ignore = 0) {
+  let n = 0;
+  servers.push(Bun.listen({
+    unix: hostSockPath(),
+    socket: {
+      data(s, chunk) {
+        if (n++ < ignore) return;
+        const { id } = JSON.parse(new TextDecoder().decode(chunk).split("\n")[0]!) as { id: string };
+        const reply = { type: "reply", id, ok: true, result: { pid: 4242, startedAt: new Date().toISOString(), uptimeMs: 1 } };
+        setTimeout(() => s.write(`${JSON.stringify(reply)}\n`), delayMs);
+      },
+    },
+  }));
+}
+
+/** ensureHost, killing any host it might have spawned so a failing test leaves nothing running. */
+async function ensure(): Promise<unknown> {
+  const res = await ensureHost({ allowStart: true }).catch((err: unknown) => err);
+  if (!(res instanceof Error) && (res as { started: boolean }).started) process.kill((res as { pid: number }).pid, "SIGTERM");
+  return res;
+}
 
 describe("wedged host", () => {
-  test("the 2 min wait starts at the first sighting and restarts for another pid", () => {
+  test("two separate sightings at least 2 min apart are required; another pid starts over", () => {
     ensureHostDir();
     const t = 1_000_000;
-    expect(wedgedLongEnough(HOST, t)).toBe(false);
-    expect(wedgedLongEnough(HOST, t + HOST_WEDGED_MS - 1)).toBe(false);
+    expect(wedgedLongEnough(HOST, t)).toBe(false); // one sighting is never enough
+    expect(wedgedLongEnough(HOST, t + HOST_WEDGED_MS - 1)).toBe(false); // second sighting, too soon
     expect(wedgedLongEnough(HOST, t + HOST_WEDGED_MS)).toBe(true);
-    expect(wedgedLongEnough(HOST + 1, t + HOST_WEDGED_MS)).toBe(false);
+    expect(wedgedLongEnough(HOST + 1, t + 10 * HOST_WEDGED_MS)).toBe(false);
+    writeFileSync(markerPath(), `${HOST} ${t}\n`); // unparseable (old shape): starts over as a first sighting
+    expect(wedgedLongEnough(HOST, t + 10 * HOST_WEDGED_MS)).toBe(false);
+  });
+
+  test("a marker that can't be read fails with its path", () => {
+    mkdirSync(markerPath(), { recursive: true });
+    expect(() => wedgedLongEnough(HOST)).toThrow(`read wedged-host marker ${markerPath()}`);
   });
 
   test("only children ps shows as the host's own claude for that session are signalled, then the host; recorded", async () => {
@@ -57,17 +102,27 @@ describe("wedged host", () => {
   });
 
   test("autopilot off: a long-silent host process is reported, never killed", async () => {
-    ensureHostDir();
+    const p = silentHost();
     writeFileSync(join(home.app, "config.json"), '{"autopilot": false}');
-    // A process whose command line reads like the host's ("… host serve") and never answers on the socket.
-    const p = Bun.spawn(["bash", "-c", "sleep 30; true", "host", "serve"], { stdout: "ignore", stderr: "ignore" });
-    procs.push(p);
-    writeFileSync(hostPidPath(), `${p.pid}\n`);
-    writeFileSync(join(hostDir(), "unanswered.json"), `${p.pid} ${Date.now() - HOST_WEDGED_MS - 1}\n`);
-    const res = await ensureHost({ allowStart: true }).catch((err: unknown) => err);
-    if (!(res instanceof Error)) process.kill((res as { pid: number }).pid, "SIGTERM"); // never leave a spawned host behind
-    expect(res).toBeInstanceOf(HostDownError);
+    expect(await ensure()).toBeInstanceOf(HostDownError);
     expect(pidAlive(p.pid)).toBe(true);
     expect(readDecisions().items).toEqual([]);
   });
+
+  test("a slow but alive host that answers the last 8 s ping is never killed; the marker goes", async () => {
+    const p = silentHost();
+    fakeHost(1500); // misses both 1 s probes, answers the patient one
+    expect(await ensure()).toEqual({ started: false, pid: 4242 });
+    expect(pidAlive(p.pid)).toBe(true);
+    expect(existsSync(markerPath())).toBe(false);
+    expect(readDecisions().items).toEqual([]);
+  }, 15_000);
+
+  test("a host answering the in-lock ping clears the marker", async () => {
+    const p = silentHost();
+    fakeHost(0, 1); // the first probe (outside the lock) gets nothing, the in-lock one an answer
+    expect(await ensure()).toEqual({ started: false, pid: 4242 });
+    expect(pidAlive(p.pid)).toBe(true);
+    expect(existsSync(markerPath())).toBe(false);
+  }, 15_000);
 });
