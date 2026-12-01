@@ -18,7 +18,7 @@ test("valid values pass through", () => {
   const over = {
     hostMaxManagers: 8, hostIdleSuspendMin: 5, approvalTimeoutMin: 0, crashMaxResumes: 0, crashWindowMin: 30,
     brainCheckpointMinIntervalMin: 2, brainMirrorToAutoMemory: false, dashboardHost: "0.0.0.0",
-    allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"], terminalInput: "paired" as const,
+    allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"], terminalInput: "paired" as const, autopilot: false,
   };
   const { settings, warnings } = run(over);
   expect(settings).toEqual(over);

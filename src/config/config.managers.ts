@@ -17,6 +17,8 @@ export interface ManagersSettings {
   notifyCommand: string[] | null;
   /** Who may type, resize or take the keyboard of a terminal manager: the local browser only, or paired devices too. */
   terminalInput: TerminalInput;
+  /** Managers recover by themselves and clean up after agents; absent = on. */
+  autopilot: boolean;
 }
 
 export type TerminalInput = "loopback" | "paired";
@@ -34,6 +36,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   allowedOrigins: [],
   notifyCommand: null,
   terminalInput: "loopback",
+  autopilot: true,
 };
 
 const MINUTES_PER_DAY = 1440;
