@@ -5,7 +5,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { DEFAULT_RANGE, type Range } from "@/lib/range.ts";
 import { tableParams, type TableSpec, type TableState } from "@/lib/table.query.ts";
 
-const NOTICES_PATH = "/policy";
+const NOTICES_PATH = "/logs";
 /** Facet ids; each is the URL key and the API param (`cap` is served from `facets.capability`). */
 export const AUDIT_FACET_IDS = ["decision", "role", "cap"] as const;
 export const AUDIT_DECISIONS = ["notice", "allow", "ask", "deny", "error", "block"] as const;

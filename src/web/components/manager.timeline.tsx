@@ -77,7 +77,7 @@ export function TimelinePanel({ managerId, brainKey, approvals, deviceNames, tic
         </div>
       )}
       {loading && items.length === 0 ? <p role="status" className="text-sm text-muted-foreground">Loading…</p> : <TimelineList items={items} />}
-      <a className={LINK} href={hashHref("/policy", { view: "advanced" })}>See all decisions on the Protection page</a>
+      <a className={LINK} href={hashHref("/logs", { source: "decisions" })}>See all in Logs</a>
     </div>
   );
 }

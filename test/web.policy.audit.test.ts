@@ -23,7 +23,7 @@ test("unknown decision values are dropped from the URL state", () => {
 });
 
 test("auditHref leaves defaults out and round-trips filters", () => {
-  expect(auditHref(state(""), "30d")).toBe("#/policy");
+  expect(auditHref(state(""), "30d")).toBe("#/logs");
   const href = auditHref(state("decision=deny&page=3"), "24h");
   expect(href).toContain("range=24h");
   expect(href).toContain("decision=deny");

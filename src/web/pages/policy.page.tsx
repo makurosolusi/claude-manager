@@ -3,12 +3,10 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { PolicyAuthority } from "@/components/policy.authority.tsx";
-import { PolicyDecisions } from "@/components/policy.decisions.tsx";
 import { PolicySleep } from "@/components/policy.sleep.tsx";
 import { PresetSection } from "@/components/preset.section.tsx";
 import { ProtectionCard } from "@/components/protection.card.tsx";
 import { ProtectionCells } from "@/components/protection.cells.tsx";
-import { WhatHappened } from "@/components/protection.notices.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { tryAgain } from "@/lib/error.copy.ts";
@@ -20,6 +18,7 @@ import { usePresets, usePresetWrite } from "@/lib/presets.use.ts";
 import { modeSaved } from "@/lib/protection.text.ts";
 import type { PolicyMatrix } from "../../policy/policy.types.ts";
 
+const LOGS_HREF = "#/logs";
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /** "Done · Undo"; Undo goes once it is used or a newer change reached the page. */
@@ -43,7 +42,7 @@ function FailureNotice({ failure, onClose, onReload }: { failure: Failure; onClo
   );
 }
 
-/** Protection: pick a preset, what happened, and everything rare under Advanced. `#/policy` is the address since 2.x. */
+/** Protection: pick a preset and everything rare under Advanced; the log of what happened lives on the Logs page. `#/policy` is the address since 2.x. */
 export function PolicyPage(props: PageProps) {
   const { dataVersion, params } = props;
   const [retry, setRetry] = useState(0);
@@ -57,9 +56,11 @@ export function PolicyPage(props: PageProps) {
   const busy = write.busy || preset.busy;
   const writable = useWriteMode() === true;
   const advanced = params.get("view") === "advanced" || params.get("sleep") === "report";
-  const happened = params.get("view") === "what-happened";
-  const target = !data ? null : advanced ? "advanced" : happened ? "what-happened" : null;
+  const target = data && advanced ? "advanced" : null;
   useEffect(() => { if (target) document.getElementById(target)?.scrollIntoView(); }, [target]);
+  // Old `?view=what-happened` links: that log moved to the Logs page.
+  const moved = params.get("view") === "what-happened";
+  useEffect(() => { if (moved) location.hash = LOGS_HREF; }, [moved]);
   const done = (text: string) => { setNote(text); refetch(); };
   const cells = (next: PolicyMatrix, text: string) => { preset.close(); write.save({ overrides: next }, text, { overrides: data?.config?.overrides ?? {} }, "Undone · back as it was"); };
   const failed = error ?? presets.error;
@@ -79,7 +80,7 @@ export function PolicyPage(props: PageProps) {
       )}
       {data && presets.data && <PresetSection data={presets.data} policy={data} writable={writable} busy={busy} error={preset.failure?.text ?? null}
         onChange={(c) => { write.close(); return preset.save(c); }} />}
-      <div id="what-happened" className="scroll-mt-16"><WhatHappened {...props} /></div>
+      <a className={`inline-flex min-h-11 items-center self-start text-sm underline underline-offset-4 lg:min-h-0 ${FOCUS}`} href={LOGS_HREF}>View in Logs</a>
       {data && (
         <details id="advanced" key={String(advanced)} open={advanced} className="scroll-mt-16 rounded-lg border bg-card">
           <summary className={`min-h-11 cursor-pointer px-4 py-3 text-[13px] font-medium text-muted-foreground ${FOCUS}`}>Advanced</summary>
@@ -90,7 +91,6 @@ export function PolicyPage(props: PageProps) {
             <Panel title="Set by hand"><ProtectionCells policy={data} writable={writable} busy={busy} onSave={cells} /></Panel>
             <PolicySleep policy={data} writable={writable} reportOpen={params.get("sleep") === "report"} onFailure={write.fail} onDone={done} />
             <PolicyAuthority readOnly={!writable} tick={tick} onDone={done} onFailure={write.fail} />
-            <PolicyDecisions tick={tick} />
           </div>
         </details>
       )}
