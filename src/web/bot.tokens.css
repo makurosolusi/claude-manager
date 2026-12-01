@@ -1,0 +1,166 @@
+/* Agent bots: role slots 7-10 (steward, releaser, tester, debugger) and the --bot-* avatar tokens.
+   Own file so index.css stays under the 500-line limit. Same three theme places as the other tokens:
+   :root (light), OS dark unless the user chose light, and an explicit [data-theme="dark"].
+   --bot-<name> is the head colour; --bot-<name>-bg tints the disc behind big avatars. Screen, eye, accessory
+   fill and ink are the same in both themes on purpose: the screen stays dark and the accessory is a light
+   sticker with a dark outline, so both read on any background and on any head colour. */
+@theme inline {
+  --color-role-7: var(--role-7);
+  --color-role-7-fg: var(--role-7-fg);
+  --color-role-7-bg: var(--role-7-bg);
+  --color-role-7-border: var(--role-7-border);
+  --color-role-8: var(--role-8);
+  --color-role-8-fg: var(--role-8-fg);
+  --color-role-8-bg: var(--role-8-bg);
+  --color-role-8-border: var(--role-8-border);
+  --color-role-9: var(--role-9);
+  --color-role-9-fg: var(--role-9-fg);
+  --color-role-9-bg: var(--role-9-bg);
+  --color-role-9-border: var(--role-9-border);
+  --color-role-10: var(--role-10);
+  --color-role-10-fg: var(--role-10-fg);
+  --color-role-10-bg: var(--role-10-bg);
+  --color-role-10-border: var(--role-10-border);
+}
+
+:root {
+  --role-7: #b45600;
+  --role-7-fg: #893500;
+  --role-7-bg: #fff2e9;
+  --role-7-border: #eec4a9;
+  --role-8: #1577c8;
+  --role-8-fg: #00539b;
+  --role-8-bg: #ebf7ff;
+  --role-8-border: #b1d2f4;
+  --role-9: #9f51a4;
+  --role-9-fg: #77307c;
+  --role-9-bg: #fcf1fd;
+  --role-9-border: #e3c1e4;
+  --role-10: #008f67;
+  --role-10-fg: #006946;
+  --role-10-bg: #e9faf3;
+  --role-10-border: #a7dbc8;
+  --bot-manager: #7544cd;
+  --bot-manager-bg: color-mix(in srgb, var(--bot-manager) 16%, var(--background));
+  --bot-architect: #2563eb;
+  --bot-architect-bg: color-mix(in srgb, var(--bot-architect) 16%, var(--background));
+  --bot-researcher: #0891b2;
+  --bot-researcher-bg: color-mix(in srgb, var(--bot-researcher) 16%, var(--background));
+  --bot-coder: #16a34a;
+  --bot-coder-bg: color-mix(in srgb, var(--bot-coder) 16%, var(--background));
+  --bot-reviewer: #ea580c;
+  --bot-reviewer-bg: color-mix(in srgb, var(--bot-reviewer) 16%, var(--background));
+  --bot-writer: #b87a00;
+  --bot-writer-bg: color-mix(in srgb, var(--bot-writer) 16%, var(--background));
+  --bot-steward: #db2777;
+  --bot-steward-bg: color-mix(in srgb, var(--bot-steward) 16%, var(--background));
+  --bot-releaser: #dc2626;
+  --bot-releaser-bg: color-mix(in srgb, var(--bot-releaser) 16%, var(--background));
+  --bot-tester: #0d9488;
+  --bot-tester-bg: color-mix(in srgb, var(--bot-tester) 16%, var(--background));
+  --bot-debugger: #4f46e5;
+  --bot-debugger-bg: color-mix(in srgb, var(--bot-debugger) 16%, var(--background));
+  --bot-default: #64748b;
+  --bot-default-bg: color-mix(in srgb, var(--bot-default) 16%, var(--background));
+  --bot-screen: #0b1220;
+  --bot-eye: #e6f4ff;
+  --bot-ink: #0f172a;
+  --bot-acc: #f8fafc;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --role-7: #e48233;
+    --role-7-fg: #ffc298;
+    --role-7-bg: #2e1a0c;
+    --role-7-border: #623512;
+    --role-8: #4ba3f7;
+    --role-8-fg: #a4d6ff;
+    --role-8-bg: #102031;
+    --role-8-border: #1d456b;
+    --role-9: #cc7bd1;
+    --role-9-fg: #f0bdf2;
+    --role-9-bg: #29182a;
+    --role-9-border: #57325a;
+    --role-10: #00bb90;
+    --role-10-fg: #93e5c8;
+    --role-10-bg: #07251c;
+    --role-10-border: #00503c;
+    --bot-manager: #a78bfa;
+    --bot-manager-bg: color-mix(in srgb, var(--bot-manager) 16%, var(--background));
+    --bot-architect: #60a5fa;
+    --bot-architect-bg: color-mix(in srgb, var(--bot-architect) 16%, var(--background));
+    --bot-researcher: #22d3ee;
+    --bot-researcher-bg: color-mix(in srgb, var(--bot-researcher) 16%, var(--background));
+    --bot-coder: #4ade80;
+    --bot-coder-bg: color-mix(in srgb, var(--bot-coder) 16%, var(--background));
+    --bot-reviewer: #fb923c;
+    --bot-reviewer-bg: color-mix(in srgb, var(--bot-reviewer) 16%, var(--background));
+    --bot-writer: #facc15;
+    --bot-writer-bg: color-mix(in srgb, var(--bot-writer) 16%, var(--background));
+    --bot-steward: #f472b6;
+    --bot-steward-bg: color-mix(in srgb, var(--bot-steward) 16%, var(--background));
+    --bot-releaser: #f87171;
+    --bot-releaser-bg: color-mix(in srgb, var(--bot-releaser) 16%, var(--background));
+    --bot-tester: #2dd4bf;
+    --bot-tester-bg: color-mix(in srgb, var(--bot-tester) 16%, var(--background));
+    --bot-debugger: #818cf8;
+    --bot-debugger-bg: color-mix(in srgb, var(--bot-debugger) 16%, var(--background));
+    --bot-default: #94a3b8;
+    --bot-default-bg: color-mix(in srgb, var(--bot-default) 16%, var(--background));
+  }
+}
+
+:root[data-theme="dark"] {
+  --role-7: #e48233;
+  --role-7-fg: #ffc298;
+  --role-7-bg: #2e1a0c;
+  --role-7-border: #623512;
+  --role-8: #4ba3f7;
+  --role-8-fg: #a4d6ff;
+  --role-8-bg: #102031;
+  --role-8-border: #1d456b;
+  --role-9: #cc7bd1;
+  --role-9-fg: #f0bdf2;
+  --role-9-bg: #29182a;
+  --role-9-border: #57325a;
+  --role-10: #00bb90;
+  --role-10-fg: #93e5c8;
+  --role-10-bg: #07251c;
+  --role-10-border: #00503c;
+  --bot-manager: #a78bfa;
+  --bot-manager-bg: color-mix(in srgb, var(--bot-manager) 16%, var(--background));
+  --bot-architect: #60a5fa;
+  --bot-architect-bg: color-mix(in srgb, var(--bot-architect) 16%, var(--background));
+  --bot-researcher: #22d3ee;
+  --bot-researcher-bg: color-mix(in srgb, var(--bot-researcher) 16%, var(--background));
+  --bot-coder: #4ade80;
+  --bot-coder-bg: color-mix(in srgb, var(--bot-coder) 16%, var(--background));
+  --bot-reviewer: #fb923c;
+  --bot-reviewer-bg: color-mix(in srgb, var(--bot-reviewer) 16%, var(--background));
+  --bot-writer: #facc15;
+  --bot-writer-bg: color-mix(in srgb, var(--bot-writer) 16%, var(--background));
+  --bot-steward: #f472b6;
+  --bot-steward-bg: color-mix(in srgb, var(--bot-steward) 16%, var(--background));
+  --bot-releaser: #f87171;
+  --bot-releaser-bg: color-mix(in srgb, var(--bot-releaser) 16%, var(--background));
+  --bot-tester: #2dd4bf;
+  --bot-tester-bg: color-mix(in srgb, var(--bot-tester) 16%, var(--background));
+  --bot-debugger: #818cf8;
+  --bot-debugger-bg: color-mix(in srgb, var(--bot-debugger) 16%, var(--background));
+  --bot-default: #94a3b8;
+  --bot-default-bg: color-mix(in srgb, var(--bot-default) 16%, var(--background));
+}
+
+/* Idle blink: hero avatar only (data-blink), off for reduced motion. */
+@keyframes bot-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  97% { transform: scaleY(0.1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-blink] [data-eyes] {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bot-blink 6s infinite;
+  }
+}
