@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { actorOfBy, addNote,editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
+import { actorOfBy, addNote, doneNote, editNote, listNotes, moveNote, pinNote, removeNote, searchNotes, type Actor } from "../brain/brain.memory.ts";
 import type { MemoryItem, MemoryScope } from "../brain/brain.memory.types.ts";
 import { toSectionId } from "../brain/brain.update.ts";
 import { CliError } from "../cli.error.ts";
@@ -12,9 +12,10 @@ const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <d
 
   brain list [--json]                    Notes for every project, then this project's
   brain search <words...> [--json]       Notes holding every word (archive included); counts as a use
-  brain add "<text>" [--section <s>] [--pin]
+  brain add "<text>" [--section <s>] [--why "<why>"] [--pin]
                                          Add a project note (default section: conventions), or a global one with --global
   brain edit <id> "<text>"               Change a note (g<n> = global, b<n> = project)
+  brain done <id>                        Mark an open task (project note in section tasks) done
   brain rm <id>                          Remove a note
   brain pin <id> [--off]                 Pin (always injected) or unpin a note
   brain move <id> [--section <s>]        Move a note between global and this project
@@ -24,7 +25,7 @@ const USAGE = `Usage: claude-manager brain <subcommand> [--global] [--project <d
 
 const OPTIONS = {
   global: { type: "boolean", default: false }, project: { type: "string" }, json: { type: "boolean", default: false },
-  section: { type: "string" }, pin: { type: "boolean", default: false }, off: { type: "boolean", default: false },
+  section: { type: "string" }, why: { type: "string" }, pin: { type: "boolean", default: false }, off: { type: "boolean", default: false },
 } as const;
 
 /** The writer, as every control command sees it. */
@@ -41,6 +42,11 @@ const sectionOf = (raw: string | undefined) => {
   if (!s) throw new CliError(`unknown section "${raw}"`);
   return s;
 };
+
+const SHOW_CHARS = 100;
+const clip = (t: string) => (t.length > SHOW_CHARS ? `${t.slice(0, SHOW_CHARS - 1).trimEnd()}…` : t);
+/** The one readable line every write prints. */
+const said = (what: string) => console.log(`Brain: ${what}`);
 
 const line = (n: MemoryItem) => {
   const when = (n.lastUsedAt ?? n.createdAt).slice(0, 10);
@@ -66,15 +72,20 @@ async function run(args: string[]): Promise<number> {
     case "search":
       return print(await searchNotes(pos.join(" "), { scope, key }), v.json, "No notes match.");
     case "add": {
-      const r = await addNote({ scope: scope ?? "project", text: pos.join(" "), actor, key, section: sectionOf(v.section), pinned: v.pin });
-      console.log(r.merged ? `already noted as ${r.item.id}: ${r.item.text}` : `added ${r.item.id}. ${r.saved}`);
+      const r = await addNote({ scope: scope ?? "project", text: pos.join(" "), actor, key, section: sectionOf(v.section), why: v.why, pinned: v.pin });
+      const sec = r.item.section ? ` (${r.item.section})` : "";
+      said(r.merged ? `already noted as ${r.item.id}${sec} — ${clip(r.item.text)}` : `added ${r.item.id}${sec} — ${clip(r.item.text)}${r.saved === "Saved" ? "" : ` [${r.saved}]`}`);
       return 0;
     }
     case "edit":
-      console.log(`changed ${(await editNote(scopeOfId(pos[0]), pos[0]!, pos.slice(1).join(" "), actor, key)).id}`);
+      said(`edited ${(await editNote(scopeOfId(pos[0]), pos[0]!, pos.slice(1).join(" "), actor, key)).id}`);
+      return 0;
+    case "done":
+      if (scopeOfId(pos[0]) === "global") throw new CliError("done applies to project tasks (b<n>), not global notes");
+      said(`${(await doneNote(pos[0]!, actor, key)).id} done`);
       return 0;
     case "rm":
-      console.log(`removed ${(await removeNote(scopeOfId(pos[0]), pos[0]!, actor, key)).id}`);
+      said(`removed ${(await removeNote(scopeOfId(pos[0]), pos[0]!, actor, key)).id}`);
       return 0;
     case "pin":
       console.log(`${v.off ? "unpinned" : "pinned"} ${(await pinNote(scopeOfId(pos[0]), pos[0]!, !v.off, actor, key)).id}`);

@@ -135,14 +135,14 @@ describe("brain CLI", () => {
     const dir = mkdtempSync(join(tmpdir(), "cm-brain-cli-"));
     process.env.CLAUDE_MANAGER_HOST_SESSION = MANAGER;
     try {
-      expect(await capture(["add", "--global", "Reply", "in", "short", "lines"])).toBe("added g1. Saved");
-      expect(await capture(["add", "--project", dir, "Docs live in docs/"])).toBe("added b1. Saved");
+      expect(await capture(["add", "--global", "Reply", "in", "short", "lines"])).toBe("Brain: added g1 — Reply in short lines");
+      expect(await capture(["add", "--project", dir, "Docs live in docs/"])).toBe("Brain: added b1 (conventions) — Docs live in docs/");
       const all = await capture(["list", "--project", dir]);
       expect(all).toContain(`g1      global   `);
       expect(all).toContain(`manager:${MANAGER}  Reply in short lines`);
       expect(all).toContain("Docs live in docs/");
       expect(await capture(["list", "--global", "--project", dir])).not.toContain("Docs live");
-      expect(await capture(["rm", "g1"])).toBe("removed g1");
+      expect(await capture(["rm", "g1"])).toBe("Brain: removed g1");
       expect(JSON.parse(await capture(["list", "--global", "--json"]))).toEqual([]);
       expect(readBrain(projectKeyOf(dir)).sections.conventions[0]).toMatchObject({ text: "Docs live in docs/", src: "update" });
     } finally {
@@ -150,6 +150,37 @@ describe("brain CLI", () => {
     }
     expect(actorFromEnv({})).toBe("owner");
     expect(() => brainCommand.run(["rm", "x1"])).toThrow("expected a note id");
+  });
+});
+
+describe("brain CLI: why, done, edit lines", () => {
+  const capture = async (args: string[]) => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(await brainCommand.run(args)).toBe(0);
+      return log.mock.calls.map((c) => String(c[0])).join("\n");
+    } finally {
+      log.mockRestore();
+    }
+  };
+  test("add --why, edit, done print one line and record the manager", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cm-brain-cli2-"));
+    const key = projectKeyOf(dir);
+    process.env.CLAUDE_MANAGER_HOST_SESSION = MANAGER;
+    try {
+      expect(await capture(["add", "--project", dir, "--section", "tasks", "Ship 3.0.2", "--why", "owner asked"])).toBe("Brain: added b1 (tasks) — Ship 3.0.2: why owner asked");
+      expect(readBrain(key).sections.tasks[0]).toMatchObject({ src: "update", session: MANAGER.slice(0, 8) });
+      expect(await capture(["edit", "--project", dir, "b1", "Ship 3.0.3"])).toBe("Brain: edited b1");
+      expect(await capture(["done", "--project", dir, "b1"])).toBe("Brain: b1 done");
+      expect(readBrain(key).sections.tasks).toHaveLength(0); // done drops the task
+      const long = await capture(["add", "--project", dir, "x".repeat(300)]);
+      expect(long.length).toBeLessThanOrEqual(150);
+      expect(long).toContain("…");
+      expect(long.split("\n")).toHaveLength(1);
+    } finally {
+      delete process.env.CLAUDE_MANAGER_HOST_SESSION;
+    }
+    expect(() => brainCommand.run(["done", "g1"])).toThrow("project tasks");
   });
 });
 
