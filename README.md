@@ -46,12 +46,12 @@ Each role has a tier: think (opus), work (sonnet) or basic (haiku). `tier set` c
 
 | Role | Tier | What it does | Tools |
 |---|---|---|---|
-| manager | think | Plans, delegates, reviews. Never edits files. | Agent, Read, Grep, Glob, Bash, TaskCreate, TaskGet, TaskList, TaskUpdate, TodoWrite, TaskStop, SendMessage, mcp__cm |
+| manager | think | Plans, delegates, reviews. Writes owner-intent documents (prompts, specs, plans, short README/CHANGELOG entries) itself; code goes to workers. | Agent, Read, Grep, Glob, Bash, Write, Edit, TaskCreate, TaskGet, TaskList, TaskUpdate, TodoWrite, TaskStop, SendMessage, mcp__cm |
 | architect | think | Designs a plan. | Read, Grep, Glob, WebSearch, WebFetch |
 | researcher | basic | Looks things up. | Read, Grep, Glob, WebSearch, WebFetch |
 | coder | work | Writes code and runs tests. | Everything except Agent and mcp__cm |
 | reviewer | work | Reviews changes. Does not edit. | Read, Grep, Glob, Bash |
-| writer | basic | Writes docs and copy. | Read, Grep, Glob, Edit, Write |
+| writer | work | Writes docs and copy. | Read, Grep, Glob, Edit, Write |
 | steward | work | Edits CLAUDE.md files and memory on your order. | Read, Grep, Glob, Edit, Write, Bash |
 | releaser | work | Runs releases on your order. Never edits source. | Read, Grep, Glob, Bash |
 

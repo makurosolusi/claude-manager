@@ -39,19 +39,26 @@ async function cli(...argv: string[]) {
 }
 
 describe("manager default", () => {
-  test("has Bash, never Edit/Write/NotebookEdit, and the no-edit rule", () => {
+  test("has Bash, Write and Edit (not NotebookEdit), and the owner-intent document rule", () => {
     const m = preset("manager");
     expect(m.tools).toContain("Bash");
-    for (const t of ["Edit", "Write", "NotebookEdit"]) expect(m.tools).not.toContain(t);
-    expect(canEdit(m)).toBe(false);
+    for (const t of ["Edit", "Write"]) expect(m.tools).toContain(t);
+    expect(m.tools).not.toContain("NotebookEdit");
+    expect(canEdit(m)).toBe(true);
     const text = renderRole(m, [m]);
-    expect(text).toContain(NO_EDIT_RULE);
-    expect(text).not.toContain(EDIT_RULE);
+    expect(text).toContain(EDIT_RULE);
+    expect(text).toContain("Write owner-intent documents yourself");
+    expect(text).toContain("Owner-intent documents need at least `sonnet`");
+    expect(text).not.toContain(NO_EDIT_RULE);
+  });
+
+  test("writer defaults to sonnet", () => {
+    expect(renderRole(preset("writer"), [])).toContain("model: sonnet");
   });
 
   test("the edit rule follows the effective tools", () => {
     const m = preset("manager");
-    expect(renderRole(applyOverride(m, { tools: [...m.tools!, "Edit"] }), [])).toContain(EDIT_RULE);
+    expect(renderRole(applyOverride(m, { tools: m.tools!.filter((t) => t !== "Edit" && t !== "Write") }), [])).toContain(NO_EDIT_RULE);
     expect(renderRole(applyOverride(m, { tools: null }), [])).toContain(EDIT_RULE); // inherit all
     expect(renderRole(applyOverride(m, { tools: null, disallowedTools: ["Edit", "Write"] }), [])).toContain(NO_EDIT_RULE);
   });
@@ -96,8 +103,8 @@ describe("updateRole overrides and reset", () => {
   });
 
   test("an empty prompt and the default tier both reset", async () => {
-    let c = updateRole(await loadConfig(), "writer", { prompt: "x", model: { tier: "work" } });
-    c = updateRole(c, "writer", { prompt: "", model: { tier: "basic" } });
+    let c = updateRole(await loadConfig(), "writer", { prompt: "x", model: { tier: "basic" } });
+    c = updateRole(c, "writer", { prompt: "", model: { tier: "work" } });
     expect(c.roleOverrides).toBeUndefined();
     expect(c.roleModels.writer).toBeUndefined();
   });
@@ -173,16 +180,16 @@ describe("PATCH /api/agents/manager", () => {
 
   test("edits a preset, reports customized + defaults, and resets", async () => {
     await cli("install");
-    const res = await send({ tools: ["Agent", "Read", "Bash", "Edit"], description: "Lead", disallowed_tools: ["WebFetch"] });
+    const res = await send({ tools: ["Agent", "Read", "Bash"], description: "Lead", disallowed_tools: ["WebFetch"] });
     expect(res.status).toBe(200);
     const { agent } = (await res.json()) as AgentWriteResult;
     expect(agent.customized).toEqual(["description", "tools", "disallowed_tools"]);
     expect(agent.defaults).toMatchObject({ description: preset("manager").description, tools: preset("manager").tools, tier: "think" });
-    expect(agent.tools).toEqual(["Agent", "Read", "Bash", "Edit"]);
-    expect(readFileSync(agentFile("manager"), "utf8")).toContain(EDIT_RULE);
+    expect(agent.tools).toEqual(["Agent", "Read", "Bash"]);
+    expect(readFileSync(agentFile("manager"), "utf8")).toContain(NO_EDIT_RULE);
     const reset = (await (await send({ reset: true })).json()) as AgentWriteResult;
     expect(reset.agent.customized).toEqual([]);
-    expect(readFileSync(agentFile("manager"), "utf8")).toContain(NO_EDIT_RULE);
+    expect(readFileSync(agentFile("manager"), "utf8")).toContain(EDIT_RULE);
   });
 
   test("a bad reset list is 400", async () => {

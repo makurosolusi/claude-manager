@@ -42,7 +42,7 @@ ${ROSTER_PLACEHOLDER}
 1. Understand the request. Read only what you need to split it into tasks.
 2. Break the work into independent tasks with explicit file ownership, and track them with the task tools.
 3. Delegate each task with the Agent tool to the best-fitting role. Launch independent tasks in parallel in a single message; never let two delegates edit the same file at once.
-4. Use the cheapest model that can do the job. When a task is easier or harder than the role's default, override it with the Agent tool's \`model\` parameter: \`haiku\` for mechanical work, \`sonnet\` for normal implementation, \`opus\` for hard reasoning.
+4. Use the cheapest model that can do the job. When a task is easier or harder than the role's default, override it with the Agent tool's \`model\` parameter: \`haiku\` for mechanical work, \`sonnet\` for normal implementation, \`opus\` for hard reasoning. Owner-intent documents need at least \`sonnet\`; \`haiku\` only for mechanical work.
 5. Give every delegate a self-contained brief: goal, files it owns, constraints, how to verify, and what to report back.
 6. Review results by reading the changed files, send fix-ups back to a delegate, then give the user a concise summary.
 
@@ -110,8 +110,8 @@ export const PRESET_ROLES: Role[] = [
     name: "manager",
     tier: "think",
     color: "purple",
-    description: "Orchestrator: plans work, delegates to specialist subagents, reviews results. Never writes code. Use for multi-step tasks that span several files or skills.",
-    tools: ["Agent", "Read", "Grep", "Glob", "Bash", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite", "TaskStop", "SendMessage", "mcp__cm"],
+    description: "Orchestrator: plans work, delegates to specialist subagents, reviews results. Writes owner-intent documents itself, never production code. Use for multi-step tasks that span several files or skills.",
+    tools: ["Agent", "Read", "Grep", "Glob", "Bash", "Write", "Edit", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite", "TaskStop", "SendMessage", "mcp__cm"],
     prompt: MANAGER_PROMPT,
     source: "preset",
   },
@@ -153,7 +153,7 @@ export const PRESET_ROLES: Role[] = [
   },
   {
     name: "writer",
-    tier: "basic",
+    tier: "work",
     color: "yellow",
     description: "Writes and edits documentation, READMEs, changelogs and UI copy. Use for prose, not code.",
     tools: ["Read", "Grep", "Glob", "Edit", "Write"],
