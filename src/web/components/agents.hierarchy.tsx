@@ -2,7 +2,7 @@ import { ArrowRight, UserRound } from "lucide-react";
 import { useId, useState } from "react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
-import { RoleBadge } from "@/components/role.badge.tsx";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { TierCard } from "@/components/tier.card.tsx";
 import { buildHierarchy, TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -12,6 +12,7 @@ import { couldnt } from "@/lib/error.copy.ts";
 import { TIER_ICON, UI_ICON } from "@/lib/icon.map.ts";
 import { modelFamily, tierFamily, type Tier } from "@/lib/model.tier.ts";
 import { newerSuggestion, normalizeModelId } from "@/lib/tier.models.ts";
+import { personaOf } from "../../roles/roles.persona.ts";
 
 interface Props {
   items: AgentRow[];
@@ -23,6 +24,18 @@ interface Props {
   onEdit: (tier: Tier, preselect?: string) => void;
 }
 
+/** Bot link: 40 px face and nickname (custom agents keep their own name), 44 px tall on phones. */
+function BotLink({ a }: { a: AgentRow }) {
+  const nick = personaOf(a.name, a.kind).nickname;
+  return (
+    <a href={`#/agents/${encodeURIComponent(a.name)}`} className="inline-flex min-h-11 items-center gap-2 rounded-sm text-sm outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+      <AgentAvatar role={a.name} size={40} decorative />
+      <span className="min-w-0 truncate font-medium">{nick}</span>
+      {nick !== a.name && <code className="font-mono text-xs text-muted-foreground">{a.name}</code>}
+    </a>
+  );
+}
+
 const NODE = "flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm";
 
 function MainNode({ a, multiple }: { a: AgentRow; multiple: boolean }) {
@@ -31,7 +44,7 @@ function MainNode({ a, multiple }: { a: AgentRow; multiple: boolean }) {
   return (
     <div className={NODE} title={multiple ? "Main agent in at least one install" : undefined}>
       <UI_ICON.crown aria-hidden className="size-4 shrink-0" />
-      <a href={`#/agents/${encodeURIComponent(a.name)}`} className="max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"><RoleBadge role={a.name} /></a>
+      <BotLink a={a} />
       <Icon aria-hidden className={cn("size-4 shrink-0", family.text)} />
       <span className={cn("truncate font-mono text-xs", family.text)}>{[a.alias, a.model_id].filter((v, i, r) => v && r.indexOf(v) === i).join(" → ") || "inherit"}</span>
     </div>
@@ -43,7 +56,7 @@ function Chips({ agents }: { agents: AgentRow[] }) {
     <ul className="flex flex-wrap gap-1.5">
       {agents.map((a) => (
         <li key={a.name} className={a.status === "disabled" ? "opacity-60" : undefined}>
-          <a href={`#/agents/${encodeURIComponent(a.name)}`} className="max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"><RoleBadge role={a.name} /></a>
+          <BotLink a={a} />
         </li>
       ))}
     </ul>

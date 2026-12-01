@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentRow } from "../src/server/agents.types.ts";
 import { BUILTIN_AGENT_INFO } from "../src/roles/roles.builtins.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AgentsHierarchy } from "../src/web/components/agents.hierarchy.tsx";
 import { affectedBy, buildHierarchy, pinTier } from "../src/web/lib/agents.hierarchy.ts";
 
 const row = (o: Partial<AgentRow> & { name: string }): AgentRow => ({
@@ -105,5 +108,15 @@ describe("affectedBy", () => {
     expect(l).toHaveLength(0);
     const w = affectedBy("work", [ext("statusline-setup", "sonnet")]).filter((i) => i.label === "statusline-setup");
     expect(w).toHaveLength(1);
+  });
+});
+
+describe("AgentsHierarchy faces", () => {
+  test("bots show a 40 px face and nickname; a custom agent keeps its name", () => {
+    const items = [row({ name: "manager", tier: "think", main_agent: true }), row({ name: "coder", pin: "claude-opus-5-5" }), row({ name: "ui-ux", kind: "custom", status: "disabled" })];
+    const html = renderToStaticMarkup(createElement(AgentsHierarchy, { items, tiers: undefined, write: false, onEdit: () => {} }));
+    expect(html).toContain('data-avatar="coder"');
+    expect(html).toContain('width="40"');
+    for (const s of ["Max", "Cody", "ui-ux", "min-h-11"]) expect(html).toContain(s);
   });
 });
