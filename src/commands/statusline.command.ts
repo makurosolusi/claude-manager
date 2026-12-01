@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { runOpCli } from "../control/control.cli.ts";
 import { findOp } from "../control/ops.catalog.ts";
+import { statusLineText } from "../control/ops.text.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { previewStatusLine } from "../statusline/statusline.render.ts";
 import { statusLineView } from "../statusline/statusline.status.ts";
@@ -23,14 +24,11 @@ Exit codes: 0 done, 1 failed or refused, 2 wrong usage. The line itself always e
 
 const EXIT_USAGE = 2;
 const MODES = ["standard", "minimal", "off"];
-const MODE_TEXT = { standard: "Standard", minimal: "Minimal", off: "Off" } as const;
 
 async function status(json: boolean): Promise<void> {
   const v = await statusLineView(process.cwd());
   if (json) return console.log(JSON.stringify({ ok: true, mode: v.mode, state: v.state, installed: v.installed, notes: v.notes }));
-  console.log(`Status line: ${MODE_TEXT[v.mode]}`);
-  if (v.state === "yours") console.log("Your own status line is kept. Use ours instead: claude-manager statusline use standard");
-  for (const n of v.notes) console.log(n);
+  console.log(statusLineText(v));
 }
 
 async function preview(json: boolean): Promise<void> {

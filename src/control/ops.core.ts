@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { CAPABILITIES } from "../policy/policy.presets.ts";
 import { FAMILIES, SESSION_GROUPS, SESSION_SORTS, SESSION_STATUSES } from "../server/dashboard.types.ts";
+import { agentsListText, statusLineText } from "./ops.text.ts";
 import type { EtagSource, Field, Op, Values } from "./control.types.ts";
 
 // Operations on agents, tiers, budget, projects, sessions, usage, devices, service and privacy.
@@ -27,7 +28,7 @@ function agentBody(v: Values): Values {
 }
 
 const AGENTS: Op[] = [
-  { id: "agents.list", method: "GET", path: "/api/agents", summary: "Every agent: model, tools, usage, where it is installed" },
+  { id: "agents.list", method: "GET", path: "/api/agents", text: agentsListText, summary: "Every agent: model, tools, usage, where it is installed" },
   { id: "agents.show", method: "GET", path: "/api/agents/:name", summary: "One agent with its prompt and defaults" },
   { id: "agents.create", method: "POST", path: "/api/agents", summary: "Create an agent (tools none = all except Agent)", etag: AGENTS_ETAG,
     fields: [text("name", { required: true, hint: "name" }), ...AGENT_FIELDS.map((f) => (f.name === "description" ? { ...f, required: true } : f))],
@@ -91,8 +92,8 @@ const SYSTEM: Op[] = [
   { id: "service.restart", method: "POST", path: "/api/service/restart", summary: "Restart the service", destructive: true, before: () => "/api/service", body: () => ({}) },
   { id: "privacy.show", method: "GET", path: "/api/privacy", summary: "Privacy mode of the running dashboard", live: true },
   { id: "privacy.set", method: "PUT", path: "/api/privacy", summary: "Turn privacy mode of the running dashboard on or off", live: true, fields: [{ name: "on", type: "bool", required: true }] },
-  { id: "statusline.show", method: "GET", path: "/api/statusline", summary: "The status line in Claude Code: what is on, a preview, why it may not show", fields: [text("project", { hint: "dir" })] },
-  { id: "statusline.use", method: "PUT", path: "/api/statusline", summary: "Show the standard or minimal status line, or turn it off", etag: bodyEtag("/api/statusline"), before: () => "/api/statusline",
+  { id: "statusline.show", method: "GET", path: "/api/statusline", text: statusLineText, summary: "The status line in Claude Code: what is on, a preview, why it may not show", fields: [text("project", { hint: "dir" })] },
+  { id: "statusline.use", method: "PUT", path: "/api/statusline", text: statusLineText, summary: "Show the standard or minimal status line, or turn it off", etag: bodyEtag("/api/statusline"), before: () => "/api/statusline",
     fields: [text("mode", { required: true, values: ["standard", "minimal", "off"] })] },
   { id: "decisions.list",method: "GET", path: "/api/decisions", summary: "Managers' decisions, newest first", fields: [text("project", { hint: "dir" }), text("manager", { hint: "id" }), text("decision", { hint: "d" }), { name: "limit", type: "int" }, text("before", { hint: "cursor" })] },
   { id: "decisions.projects", method: "GET", path: "/api/decisions/projects", summary: "Projects with recorded decisions" },

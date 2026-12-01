@@ -1,5 +1,6 @@
 import type { Caller } from "./control.caller.ts";
 import type { Field, Op, Values } from "./control.types.ts";
+import { managersListText } from "./ops.text.ts";
 
 // Operations on managers, their workers and their approvals (all through the host, as the page does).
 
@@ -13,7 +14,7 @@ const text = (name: string, o: Partial<Field> = {}): Field => ({ name, type: "te
 export const markMessage = (t: unknown, caller: Caller): string => `[claude-manager] Message sent with the command line by ${caller.by}:\n${String(t)}`;
 
 export const MANAGER_OPS: readonly Op[] = [
-  { id: "managers.list", method: "GET", path: M, summary: "Host managers and other live sessions" },
+  { id: "managers.list", method: "GET", path: M, text: managersListText, summary: "Host managers and other live sessions" },
   { id: "managers.outside", method: "GET", path: `${M}/outside`, summary: "Live sessions the host does not own" },
   { id: "managers.show", method: "GET", path: `${M}/:id`, summary: "One manager: status, health, open approvals" },
   { id: "managers.transcript", method: "GET", path: `${M}/:id/transcript`, summary: "A manager's conversation, newest page", fields: [{ name: "limit", type: "int" }, { name: "before", type: "int" }] },
