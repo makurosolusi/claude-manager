@@ -45,3 +45,13 @@ test("the fallback prints key: value lines and never JSON braces", () => {
   expect(plainText([])).toBe("Nothing found.");
   expect(agentsListText({ items: [] })).toBe("No agents.");
 });
+
+test("nested data falls back to compact JSON instead of printing empty", () => {
+  expect(plainText({ a: { b: { c: 1 } } })).toBe('a: {"b":{"c":1}}');
+  expect(plainText([{ a: { b: 1 } }])).toBe('{"a":{"b":1}}');
+});
+
+test("an empty or missing list does not throw", () => {
+  expect(agentsListText({})).toBe("No agents.");
+  expect(managersListText({})).toBe("No managers.");
+});

@@ -20,8 +20,8 @@ export function statusLineText(result: unknown): string {
 
 /** One line per agent: name, kind, model and whether it is on. */
 export function agentsListText(result: unknown): string {
-  const { items, warnings } = result as { items: Row[]; warnings?: unknown[] };
-  const rows = items.map((a) => {
+  const { items, warnings } = result as { items?: Row[]; warnings?: unknown[] };
+  const rows = (items ?? []).map((a) => {
     const tools = Array.isArray(a.tools) ? `${a.tools.length} tools` : "all tools";
     return [String(a.name), String(a.kind), `${a.tier} (${a.alias ?? a.model_id ?? "default"})`, String(a.status), tools];
   });
@@ -43,7 +43,8 @@ export function managersListText(result: unknown): string {
 }
 
 const value = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
-const summary = (row: Row) => Object.entries(row).filter(([, v]) => isScalar(v) && v !== null).slice(0, 6).map(([k, v]) => `${k}=${value(v)}`).join(" ");
+const summary = (row: Row) => nonEmpty(row) || value(row);
+const nonEmpty = (row: Row) => Object.entries(row).filter(([, v]) => isScalar(v) && v !== null).slice(0, 6).map(([k, v]) => `${k}=${value(v)}`).join(" ");
 
 /** Any other result as short `key: value` lines (lists as one line per item); nothing is printed as JSON braces. */
 export function plainText(result: unknown): string {
