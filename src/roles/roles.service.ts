@@ -5,6 +5,7 @@ import {
   nextOverrides, OVERRIDE_FIELDS, type OverrideField, parseDescription, parseOverrideField, parsePrompt, parseToolList, type RoleOverride,
 } from "../config/config.roles.ts";
 import type { AgentInput, AgentPatch, ModelChoice, ResetField } from "../server/agents.types.ts";
+import { sha256 } from "../storage/json.file.ts";
 import { ALIAS_VALUES, MODEL_ID_MAX, MODEL_ID_RE } from "./model.ids.ts";
 import { PRESET_ROLES } from "./roles.presets.ts";
 import { assertRoleName, BUILTIN_AGENTS, defaultRole, isPresetRole, ownValue } from "./roles.registry.ts";
@@ -14,10 +15,10 @@ import { assertRoleName, BUILTIN_AGENTS, defaultRole, isPresetRole, ownValue } f
 /** Tier stored for a custom role created with a pinned model (the pin wins at render time). */
 const PINNED_CUSTOM_TIER: Tier = "work";
 const INPUT_KEYS = ["name", "description", "model", "tools", "prompt"];
-const PATCH_KEYS = ["description", "model", "tools", "disallowed_tools", "color", "prompt", "enabled", "reset"];
+const PATCH_KEYS = ["description", "model", "tools", "disallowed_tools", "color", "prompt", "effort", "based_on", "enabled", "reset"];
 /** API name of each override field. */
 export const API_FIELD: Record<OverrideField, ResetField> = {
-  description: "description", tools: "tools", disallowedTools: "disallowed_tools", color: "color", prompt: "prompt",
+  description: "description", tools: "tools", disallowedTools: "disallowed_tools", color: "color", prompt: "prompt", effort: "effort",
 };
 export const RESET_FIELDS: ResetField[] = [...OVERRIDE_FIELDS.map((f) => API_FIELD[f]), "model"];
 /** Fields a custom role stores in `customRoles` itself (edited in place, no default to reset to). */
@@ -131,7 +132,7 @@ function applyOverrides(config: Config, name: string, patch: AgentPatch): Config
   const reset = "reset" in patch ? parseReset(patch.reset) : [];
   const explicit = patch.reset !== true;
   if (custom && explicit && reset.some((f) => f === "model" || CUSTOM_OWN.some((o) => API_FIELD[o] === f))) {
-    fail("custom agents only reset disallowed_tools and color; edit description, tools, prompt and model instead");
+    fail("custom agents only reset disallowed_tools, color and effort; edit description, tools, prompt and model instead");
   }
   const next = structuredClone(config);
   if (!custom && reset.includes("model")) delete next.roleModels[name];
@@ -142,7 +143,12 @@ function applyOverrides(config: Config, name: string, patch: AgentPatch): Config
     if (Object.hasOwn(patch, key)) Object.assign(edits, { [field]: parseOverrideField(field, (patch as Record<string, unknown>)[key]) });
   }
   const resetFields = fields.filter((f) => reset.includes(API_FIELD[f]));
-  const overrides = nextOverrides(next.roleOverrides, name, defaultRole(next, name)!, edits, resetFields);
+  const base = defaultRole(next, name)!;
+  if (patch.based_on !== undefined) {
+    if (patch.based_on !== true) fail("based_on must be true (keep the prompt override against the current default)");
+    if (!custom) edits.basedOn = sha256(base.prompt);
+  }
+  const overrides = nextOverrides(next.roleOverrides, name, base, edits, resetFields);
   if (overrides) next.roleOverrides = overrides;
   else delete next.roleOverrides;
   return next;

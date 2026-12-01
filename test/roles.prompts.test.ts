@@ -1,0 +1,141 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildAgentDetail } from "../src/agents/agents.catalog.ts";
+import { run } from "../src/cli.ts";
+import { parseOverrideField } from "../src/config/config.roles.ts";
+import { configPath, loadConfig } from "../src/config/config.store.ts";
+import { PRESET_ROLES, RM_RULE, SCRIPT_RULE, WORKER_RULES } from "../src/roles/roles.presets.ts";
+import { renderRole } from "../src/roles/roles.render.ts";
+import { updateRole } from "../src/roles/roles.service.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+const role = (name: string) => PRESET_ROLES.find((r) => r.name === name)!;
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+const quiet = async (argv: string[]) => {
+  const log = console.log;
+  console.log = () => {};
+  try {
+    return await run(argv);
+  } finally {
+    console.log = log;
+  }
+};
+
+describe("preset set", () => {
+  test("ten presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
+    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger"]);
+    for (const name of ["tester", "debugger"]) {
+      expect(role(name)).toMatchObject({ tier: "work", tools: ["Read", "Grep", "Glob", "Bash", "Edit", "Write"], source: "preset" });
+    }
+    expect(role("tester")).toMatchObject({ color: "orange", effort: "medium" });
+    expect(role("debugger")).toMatchObject({ color: "red", effort: "high" });
+  });
+
+  test("every worker's rendered file has the shared rules, the report format and its character line", () => {
+    for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
+      const text = renderRole(r, PRESET_ROLES);
+      expect([r.name, text]).toEqual([r.name, expect.stringContaining("STATUS: DONE | PARTIAL | BLOCKED | FAILED")]);
+      expect(text).toContain("You report to your manager, never to the owner.");
+      expect(text).toContain(SCRIPT_RULE);
+      expect(text).toContain(RM_RULE);
+      expect(text).toContain("\nCharacter: ");
+      expect(text).not.toContain("{{");
+    }
+    expect(renderRole(role("manager"), PRESET_ROLES)).not.toContain("STATUS: DONE | PARTIAL");
+  });
+});
+
+describe("prompt size", () => {
+  test("each rendered worker is 300-900 words, the manager prompt at most 1,600", () => {
+    for (const r of PRESET_ROLES.filter((p) => p.name !== "manager")) {
+      const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
+      expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
+    }
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(1600);
+    expect(words(WORKER_RULES)).toBeLessThan(400);
+  });
+
+  test("all descriptions together stay under 2,000 words", () => {
+    expect(PRESET_ROLES.reduce((n, r) => n + words(r.description), 0)).toBeLessThan(2000);
+  });
+});
+
+describe("manager prompt keeps the owner-approved sections", () => {
+  const manager = () => role("manager").prompt;
+
+  test("new routing sections and every string pinned before", () => {
+    for (const needle of [
+      "## Do, delegate or ask", "## Verify, don't trust", "## Which role", "→ debugger", "→ tester",
+      "Do quick checks yourself when they take 1–3 steps and produce short output", "your context is precious",
+      "Owner orders to change Claude config (CLAUDE.md files, memory) go to the steward.",
+      "## Authority", "## Controlling workers", "list_workers", "unsafe", "SLEEP-REPORT: DONE", "## Owner asleep",
+      RM_RULE,
+    ]) expect(manager()).toContain(needle);
+  });
+
+  test("owner-intent documents (EDIT_RULE placeholder) and the brain CLI and reminders", () => {
+    expect(manager()).toContain("{{EDIT_RULE}}");
+    const text = renderRole(role("manager"), PRESET_ROLES);
+    expect(text).toContain("Write owner-intent documents yourself");
+    expect(manager()).toContain('claude-manager brain add "<text>" --section <s> [--why "<why>"]');
+    expect(manager()).toContain("brain done <id>");
+    expect(manager()).toContain("## Project brain");
+    expect(manager()).toContain("## Reminders");
+    expect(manager()).toContain("`remind done <id>`");
+    expect(manager()).toContain("Reminders the owner wrote are owner-only.");
+  });
+
+  test("Replying to the owner section with its pinned bullets", () => {
+    expect(manager()).toContain("## Replying to the owner");
+    expect(manager()).toContain("- First sentence is the result: done / not done / needs your decision.");
+    expect(manager()).toContain("- At most ~5 short bullets in plain words;");
+    expect(manager()).toContain("- One question at a time, with a clear recommendation, answerable yes/no.");
+  });
+});
+
+describe("effort", () => {
+  test("renders for roles that set it and is absent for the manager", () => {
+    expect(renderRole(role("reviewer"), PRESET_ROLES)).toContain("\neffort: high\n");
+    expect(renderRole(role("tester"), PRESET_ROLES)).toContain("\neffort: medium\n");
+    expect(renderRole(role("manager"), PRESET_ROLES)).not.toContain("effort:");
+    expect(renderRole(role("researcher"), PRESET_ROLES)).not.toContain("effort:");
+  });
+
+  test("an invalid effort is a CliError; an override reaches the installed file and --effort works", async () => {
+    expect(() => parseOverrideField("effort", "turbo")).toThrow("effort must be one of low, medium, high, xhigh, max");
+    await quiet(["install"]);
+    await quiet(["roles", "edit", "coder", "--effort", "xhigh"]);
+    expect((await loadConfig()).roleOverrides?.coder?.effort).toBe("xhigh");
+    expect(readFileSync(join(ctx.claude, "agents", "coder.md"), "utf8")).toContain("\neffort: xhigh\n");
+    await quiet(["roles", "edit", "coder", "--effort", "medium"]);
+    expect((await loadConfig()).roleOverrides).toBeUndefined();
+  });
+});
+
+describe("{{WORKER_RULES}} placeholder and default_changed", () => {
+  test("a custom role gets the shared rules only when its prompt has the placeholder", () => {
+    const base = { name: "ui-ux", tier: "work" as const, description: "UI", tools: ["Read"], source: "custom" as const };
+    expect(renderRole({ ...base, prompt: "Mine." }, PRESET_ROLES)).not.toContain("STATUS: DONE");
+    expect(renderRole({ ...base, prompt: "Mine.\n{{WORKER_RULES}}" }, PRESET_ROLES)).toContain("STATUS: DONE | PARTIAL | BLOCKED | FAILED");
+  });
+
+  test("default_changed: false with no override and right after saving; true once the default hash differs; Keep mine clears it", async () => {
+    await quiet(["install"]);
+    const detail = async () => (await buildAgentDetail(await loadConfig(), "coder", [], { cwd: ctx.home }))!;
+    expect((await detail()).default_changed).toBe(false);
+    writeFileSync(join(ctx.home, "p.md"), "My coder prompt");
+    await quiet(["roles", "edit", "coder", "--prompt-file", join(ctx.home, "p.md")]);
+    expect((await detail()).default_changed).toBe(false);
+    // Stub "the default prompt changed since the override was saved": point basedOn at another hash.
+    const raw = JSON.parse(readFileSync(configPath(), "utf8"));
+    raw.roleOverrides.coder.basedOn = "0".repeat(64);
+    writeFileSync(configPath(), JSON.stringify(raw));
+    expect((await detail()).default_changed).toBe(true);
+    const kept = updateRole(await loadConfig(), "coder", { based_on: true });
+    expect(kept.roleOverrides?.coder?.basedOn).not.toBe("0".repeat(64));
+    expect(kept.roleOverrides?.coder?.prompt).toBe("My coder prompt");
+    expect(() => updateRole(kept, "coder", { based_on: false as never })).toThrow("based_on must be true");
+  });
+});

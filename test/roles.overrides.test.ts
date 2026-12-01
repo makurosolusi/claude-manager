@@ -93,9 +93,9 @@ describe("override merge", () => {
 describe("updateRole overrides and reset", () => {
   test("preset fields are stored as overrides; reset per field and for the whole role", async () => {
     let c = updateRole(await loadConfig(), "manager", { tools: ["Agent", "Read", "Edit"], prompt: "Lead. {{EDIT_RULE}}", model: { pin: "fable" } });
-    expect(c.roleOverrides).toEqual({ manager: { tools: ["Agent", "Read", "Edit"], prompt: "Lead. {{EDIT_RULE}}" } });
+    expect(c.roleOverrides).toEqual({ manager: { tools: ["Agent", "Read", "Edit"], prompt: "Lead. {{EDIT_RULE}}", basedOn: expect.stringMatching(/^[0-9a-f]{64}$/) } });
     c = updateRole(c, "manager", { reset: ["tools"] });
-    expect(c.roleOverrides).toEqual({ manager: { prompt: "Lead. {{EDIT_RULE}}" } });
+    expect(c.roleOverrides).toEqual({ manager: { prompt: "Lead. {{EDIT_RULE}}", basedOn: expect.any(String) } });
     expect(c.roleModels.manager).toBe("fable");
     c = updateRole(c, "manager", { reset: true });
     expect(c.roleOverrides).toBeUndefined();

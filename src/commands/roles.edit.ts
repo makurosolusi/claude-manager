@@ -13,9 +13,10 @@ export const EDIT_USAGE = `Usage: claude-manager roles edit <name> [flags]
   --tools <A,B,...|all>  Tool allowlist; "all" = no allowlist
   --disallowed-tools <A,B,...|none>   Blocked tools; "none" = block nothing
   --color <name>         red, blue, green, yellow, purple, orange, pink or cyan
+  --effort <level>       low, medium, high, xhigh or max (Claude Code effort for this agent)
   --prompt-file <path>   System prompt from a file (empty file = default prompt)
   --reset [all|field,...]   Back to the default first: all, or description, tools,
-                         disallowed-tools, color, prompt, model
+                         disallowed-tools, color, effort, prompt, model
   --enable | --disable   Presets only`;
 
 async function readPrompt(path: string): Promise<string> {
@@ -46,6 +47,7 @@ async function buildPatch(rest: string[]): Promise<AgentPatch> {
       tools: { type: "string" },
       "disallowed-tools": { type: "string" },
       color: { type: "string" },
+      effort: { type: "string" },
       "prompt-file": { type: "string" },
       reset: { type: "string" },
       enable: { type: "boolean" },
@@ -64,6 +66,7 @@ async function buildPatch(rest: string[]): Promise<AgentPatch> {
   const blocked = v["disallowed-tools"];
   if (blocked !== undefined) patch.disallowed_tools = blocked.trim() === "none" ? null : list(blocked);
   if (v.color !== undefined) patch.color = v.color;
+  if (v.effort !== undefined) patch.effort = v.effort;
   if (v["prompt-file"] !== undefined) patch.prompt = await readPrompt(v["prompt-file"]);
   if (v.enable) patch.enabled = true;
   if (v.disable) patch.enabled = false;

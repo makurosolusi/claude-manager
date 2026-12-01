@@ -15,11 +15,11 @@ const agentsDir = () => join(ctx.claude, "agents");
 const readSettings = () => JSON.parse(readFileSync(settingsFile(), "utf8"));
 
 describe("install / uninstall", () => {
-  test("fresh install writes 8 roles + tier env, uninstall leaves nothing", async () => {
+  test("fresh install writes 10 roles + tier env, uninstall leaves nothing", async () => {
     const target = resolveTarget("user");
     await install(target, await loadConfig());
     expect(readdirSync(agentsDir()).sort()).toEqual(
-      ["architect.md", "coder.md", "manager.md", "releaser.md", "researcher.md", "reviewer.md", "steward.md", "writer.md"],
+      ["architect.md", "coder.md", "debugger.md", "manager.md", "releaser.md", "researcher.md", "reviewer.md", "steward.md", "tester.md", "writer.md"],
     );
     expect(readSettings().env).toEqual({
       ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5",
@@ -108,7 +108,7 @@ describe("install / uninstall", () => {
 
   test("dry-run writes nothing", async () => {
     const ops = await install(resolveTarget("user"), await loadConfig(), { dryRun: true });
-    expect(ops.filter((o) => o.op === "create")).toHaveLength(10); // 8 roles + settings + the skill
+    expect(ops.filter((o) => o.op === "create")).toHaveLength(12); // 10 roles + settings + the skill
     expect(existsSync(ctx.claude)).toBe(false);
     expect(existsSync(ctx.app)).toBe(false);
   });
