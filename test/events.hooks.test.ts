@@ -191,8 +191,8 @@ describe("due reminders", () => {
     const out = join(ctx.home, "notified.txt");
     const cmd = ["sh", "-c", `echo "$CM_EVENT $CM_TITLE" >> '${out}'`];
     const logs: string[] = [];
-    expect(await notifyDueReminders(cmd, (l) => logs.push(l))).toBe(1);
-    expect(await notifyDueReminders(cmd, (l) => logs.push(l))).toBe(0);
+    expect(await notifyDueReminders(cmd, (l) => logs.push(l))).toHaveLength(1);
+    expect(await notifyDueReminders(cmd, (l) => logs.push(l))).toHaveLength(0);
     expect(readFileSync(out, "utf8").trim().split("\n")).toEqual(["reminder r1 ship the release"]);
     expect(events().map((x) => x.kind)).toEqual(["reminder.due"]);
     expect(logs).toEqual([]);
@@ -201,7 +201,7 @@ describe("due reminders", () => {
   test("a failing notify command is logged with context and does not throw", async () => {
     await addReminder({ text: "x", due: new Date(Date.now() - 1000).toISOString(), scope: "global" }, "owner");
     const logs: string[] = [];
-    expect(await notifyDueReminders(["sh", "-c", "exit 3"], (l) => logs.push(l))).toBe(1);
+    expect(await notifyDueReminders(["sh", "-c", "exit 3"], (l) => logs.push(l))).toHaveLength(1);
     expect(logs[0]).toContain("notify reminder r1: notify command exited with code 3");
   });
 });

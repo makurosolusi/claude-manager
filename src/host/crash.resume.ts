@@ -119,6 +119,36 @@ export class CrashResumer {
       .finally(() => this.pushCurrent(id));
   }
 
+  /**
+   * Autopilot's resume of a pinned chat manager without a child: its pending note as the turn, else a plain resume.
+   * `count` adds it to the crash history, so it counts toward the crash-loop limit. False (nothing started) when the
+   * host is closing, the manager is gone, unpinned, running, terminal-mode or budget-paused, the history is a loop, or
+   * the resume failed (logged).
+   */
+  async wake(id: string, why: string, count: boolean): Promise<boolean> {
+    const reg = this.d.registry;
+    const rec = reg.list().find((m) => m.id === id);
+    if (this.disposed || !rec || !rec.pinned || rec.pid !== null || rec.mode === "terminal" || this.d.paused?.(id)) return false;
+    if (count) {
+      const h = crashHistory(rec.restarts, this.now(), this.d.settings);
+      if (h.loop) {
+        this.d.log(`manager ${id}: autopilot resume skipped, the crash-loop limit is reached`);
+        return false;
+      }
+      reg.recordExit(id, { exit: rec.exit, restarts: h.restarts });
+    }
+    this.d.log(`manager ${id}: autopilot ${why}`);
+    try {
+      await (rec.note ? reg.sendNote(id, crypto.randomUUID()) : reg.resume(id));
+      return true;
+    } catch (err) {
+      this.d.log(`manager ${id}: autopilot resume failed: ${msg(err)}`);
+      return false;
+    } finally {
+      this.pushCurrent(id);
+    }
+  }
+
   private cancel(id: string): void {
     if (this.clear(id)) this.pushCurrent(id);
   }
