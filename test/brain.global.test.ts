@@ -163,6 +163,20 @@ describe("brain CLI: why, done, edit lines", () => {
       log.mockRestore();
     }
   };
+  test("pin and move print the Brain: prefix too (owner caller)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "cm-brain-cli3-"));
+    const names = ["CLAUDE_MANAGER_HOST_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"];
+    const saved = names.map((n) => process.env[n]);
+    for (const n of names) delete process.env[n]; // an owner terminal: pins are owner-only
+    try {
+      expect(await capture(["add", "--project", dir, "Keep lines short"])).toBe("Brain: added b1 (conventions) — Keep lines short");
+      expect(await capture(["pin", "--project", dir, "b1"])).toBe("Brain: pinned b1");
+      expect(await capture(["pin", "--project", dir, "b1", "--off"])).toBe("Brain: unpinned b1");
+      expect(await capture(["move", "--project", dir, "b1"])).toMatch(/^Brain: moved b1 to global as g\d+$/);
+    } finally {
+      names.forEach((n, i) => { if (saved[i] !== undefined) process.env[n] = saved[i]; });
+    }
+  });
   test("add --why, edit, done print one line and record the manager", async () => {
     const dir = mkdtempSync(join(tmpdir(), "cm-brain-cli2-"));
     const key = projectKeyOf(dir);

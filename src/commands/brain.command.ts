@@ -88,11 +88,11 @@ async function run(args: string[]): Promise<number> {
       said(`removed ${(await removeNote(scopeOfId(pos[0]), pos[0]!, actor, key)).id}`);
       return 0;
     case "pin":
-      console.log(`${v.off ? "unpinned" : "pinned"} ${(await pinNote(scopeOfId(pos[0]), pos[0]!, !v.off, actor, key)).id}`);
+      said(`${v.off ? "unpinned" : "pinned"} ${(await pinNote(scopeOfId(pos[0]), pos[0]!, !v.off, actor, key)).id}`);
       return 0;
     case "move": {
       const moved = await moveNote(scopeOfId(pos[0]), pos[0]!, actor, key, sectionOf(v.section));
-      console.log(`moved to ${moved.scope} as ${moved.id}`);
+      said(`moved ${pos[0]} to ${moved.scope} as ${moved.id}`);
       return 0;
     }
     default:
