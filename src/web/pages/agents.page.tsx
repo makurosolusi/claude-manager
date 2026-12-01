@@ -13,6 +13,7 @@ import { AgentsCompare } from "@/components/agents.compare.tsx";
 import { AgentsHierarchy } from "@/components/agents.hierarchy.tsx";
 import { AgentsInsight } from "@/components/agents.insight.tsx";
 import { AgentsList, useAgentsView } from "@/components/agents.list.tsx";
+import { AgentsTeamHeader, TeamEmpty } from "@/components/agents.team.header.tsx";
 import { AgentsTabs } from "@/components/agents.tabs.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -71,9 +72,9 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const hidden = privacy && tab !== "team";
   const about = AGENT_TABS.find((t) => t.id === tab)!;
   const summary = data && !hidden && <>{plural(totals.count, "agent")} · {plural(totals.requests, "request")} · est. <CostCell usd={totals.cost} unpriced={totals.unpriced} /> in this tab, last 30 days{data.truncated ? " · list truncated" : ""}</>;
-  const empty = hidden ? PRIVACY_HIDDEN : tab === "team" ? <>No agents yet. Run <code className="font-mono">claude-manager install</code>.</> : "No agents from plugins or projects yet. Add one to a project's .claude/agents folder or install a plugin that has agents.";
+  const empty = hidden ? PRIVACY_HIDDEN : tab === "team" ? <TeamEmpty /> : "No agents from plugins or projects yet. Add one to a project's .claude/agents folder or install a plugin that has agents.";
   const card = (r: AgentRow) => (
-    <AgentCard row={r} etag={data!.etag} write={write === true} uses={usesOf(r.name)} compared={compare.includes(r.name)} compareFull={compare.length >= MAX_COMPARE}
+    <AgentCard row={r} etag={data!.etag} write={write === true} compared={compare.includes(r.name)} compareFull={compare.length >= MAX_COMPARE}
       onCompare={() => setCompare(toggleCompare(compare, r.name))} onNotice={setNotice} onReload={reload} routed={routedText(r, routing, data?.tiers)} />
   );
 
@@ -107,6 +108,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
       : tab === "usage" ? <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} path={AGENTS_PATH} />
       : <>
           {data && <AgentsCompare names={compare} items={data.items} write={write === true} usesOf={usesOf} onRemove={(n) => setCompare(toggleCompare(compare, n))} onClear={() => setCompare([])} />}
+          {tab === "team" && data && data.items.some((r) => r.kind !== "external") && <AgentsTeamHeader rows={data.items.filter((r) => r.kind !== "external")} />}
           {tab === "builtin" && data && <AgentsInsight insight={builtinInsight(data.items)} write={write === true} onNotice={setNotice} />}
           <AgentsList tab={tab} params={params} view={view} rows={rows} data={data} roles={roles} policy={policy} empty={empty} summary={summary} card={card} loading={loading} stale={stale} error={error} onRetry={reload} />
           {tab === "team" && <AgentsHierarchy items={data?.items.filter((r) => r.kind !== "external") ?? []} tiers={tiersApi.data} tiersError={tiersApi.error} onRetry={reload} write={write === true} onEdit={(tier, preselect) => setEditing({ tier, preselect })} />}

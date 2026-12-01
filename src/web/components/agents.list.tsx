@@ -8,7 +8,9 @@ import { ClientTable, NoMatchState, type ClientGrouping } from "@/components/cli
 import { CostCell } from "@/components/cost.cell.tsx";
 import { TablePagination } from "@/components/table.pagination.tsx";
 import { TableToolbar } from "@/components/table.toolbar.tsx";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
 import { AGENT_TABS, type AgentTab } from "@/lib/agents.owner.ts";
 import { AGENTS_DEFAULT_GROUP, AGENTS_PATH, AGENTS_SPEC, TIER_NONE, TIER_PINNED, agentGroupKey, agentTableOptions, levelLabel, orderByGroup } from "@/lib/agents.table.ts";
 import type { RoleMeta } from "@/lib/color.tokens.ts";
@@ -20,6 +22,8 @@ import { runClientTable } from "@/lib/table.client.ts";
 import { NO_GROUP, patchTable, tableParams, type TableState } from "@/lib/table.query.ts";
 import { facetOptions, useTableView, type TableView } from "@/lib/use.table.view.ts";
 
+/** Card grid: one column on phones, as many 280 px columns as fit above. */
+const GRID = "grid gap-4 grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(280px,1fr))]";
 const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 const KIND_LABEL: Record<string, string> = { preset: "claude-manager", custom: "Yours", external: "Other owner" };
 const KINDS = ["preset", "custom", "external"], TIERS = ["think", "work", "basic", TIER_PINNED, TIER_NONE];
@@ -86,8 +90,8 @@ export function AgentsList({ tab, params, view, rows, data, roles, policy, empty
   const layout = (to: "cards" | "table") => { location.hash = withParams({ path: AGENTS_PATH, params }, { tab, layout: to, page: undefined }); };
   const toggle = (
     <div role="group" aria-label="Layout" className="flex gap-2 self-start">
-      <Button size="sm" variant={table ? "ghost" : "secondary"} aria-pressed={!table} onClick={() => layout("cards")}><LayoutGrid aria-hidden />Cards</Button>
-      <Button size="sm" variant={table ? "secondary" : "ghost"} aria-pressed={table} onClick={() => layout("table")}><Table2 aria-hidden />Table</Button>
+      <Button size="sm" className="max-sm:min-h-11" variant={table ? "ghost" : "secondary"} aria-pressed={!table} onClick={() => layout("cards")}><LayoutGrid aria-hidden />Cards</Button>
+      <Button size="sm" className="max-sm:min-h-11" variant={table ? "secondary" : "ghost"} aria-pressed={table} onClick={() => layout("table")}><Table2 aria-hidden />Table</Button>
     </div>
   );
   if (table) return (
@@ -102,10 +106,10 @@ export function AgentsList({ tab, params, view, rows, data, roles, policy, empty
     <>
       {toggle}
       <TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: search, label: "Search agents" }} facets={facets} onReset={view.reset} summary={error ? undefined : summary} />
-      {failure && !result ? <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">{failure.message}<Button size="sm" variant="outline" onClick={onRetry}>Try again</Button></div>
-        : !result ? <div role="status" aria-label="Loading agents" className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-72 rounded-lg border bg-muted motion-safe:animate-pulse" />)}</div>
+      {failure && !result ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm"><AgentAvatar role="error" size={64} decorative />{failure.message}<Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>Try again</Button></div>
+        : !result ? <div role="status" aria-busy="true" aria-label="Loading agents" className={GRID}>{[0, 1, 2].map((i) => <div key={i} className="flex h-48 gap-3 rounded-lg border p-4"><div className="size-16 shrink-0 rounded-full bg-muted motion-safe:animate-pulse sm:size-24" /><div className="flex flex-1 flex-col gap-2"><div className="h-5 w-1/2 rounded bg-muted motion-safe:animate-pulse" /><div className="h-4 w-3/4 rounded bg-muted motion-safe:animate-pulse" /><div className="h-4 w-2/3 rounded bg-muted motion-safe:animate-pulse" /></div></div>)}</div>
         : !result.total ? <div className="p-6 text-center text-sm text-muted-foreground">{filtering ? <NoMatchState noun="agents" onReset={view.reset} /> : empty}</div>
-        : <section aria-label={noun} className="grid items-stretch gap-4 md:grid-cols-2 2xl:grid-cols-3">{result.page.map((r) => <div key={r.name} className="grid min-w-0">{card(r)}</div>)}</section>}
+        : <section aria-label={noun} className={cn(GRID, "items-stretch")}>{result.page.map((r) => <div key={r.name} className="grid min-w-0">{card(r)}</div>)}</section>}
       {result && result.total > 0 && <TablePagination label="Agents" noun="agents" page={state.page} pageSize={state.size} total={result.total} onPage={(page) => view.go({ page })} onPageSize={(size) => view.go({ size })} />}
     </>
   );

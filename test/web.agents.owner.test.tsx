@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AgentRow } from "../src/server/agents.types.ts";
-import { AgentCard } from "../src/web/components/agent.card.tsx";
+import { AgentCard, type CardRow } from "../src/web/components/agent.card.tsx";
 import { UsedBy } from "../src/web/components/agent.usedby.tsx";
 import { addPreferCoder, AgentsInsight } from "../src/web/components/agents.insight.tsx";
+import { AgentsTeamHeader, TeamEmpty } from "../src/web/components/agents.team.header.tsx";
 import { AgentsCompare } from "../src/web/components/agents.compare.tsx";
 import { isTableLayout } from "../src/web/components/agents.list.tsx";
 import { AgentsTabs } from "../src/web/components/agents.tabs.tsx";
@@ -109,13 +110,40 @@ describe("compare", () => {
 });
 
 describe("card", () => {
-  const card = (row: AgentRow, write = true, compareFull = false) => renderToStaticMarkup(
-    <AgentCard row={row} etag="e" write={write} uses={{ rows: [] }} compared={false} compareFull={compareFull} onCompare={() => {}} onNotice={() => {}} onReload={() => {}} />);
+  const card = (row: CardRow, write = true, compareFull = false) => renderToStaticMarkup(
+    <AgentCard row={row} etag="e" write={write} compared={false} compareFull={compareFull} onCompare={() => {}} onNotice={() => {}} onReload={() => {}} />);
   test("a built-in explains itself and offers no write action", () => {
     const html = card(builtin);
-    for (const s of ["Claude Code", "Active", "no, because it is part of Claude Code.", "Same model as the session that starts it"]) expect(html).toContain(s);
+    for (const s of ["Claude Code", "Active", "Can&#x27;t edit: it is part of Claude Code.", "Same model as the session that starts it"]) expect(html).toContain(s);
     for (const s of ["Disable", "Enable", "Delete agent", "?edit=1"]) expect(html).not.toContain(s);
     expect(html).not.toContain("—");
+  });
+  test("a preset shows nickname, role, status, tagline and three facts", () => {
+    const html = card({ ...preset, customized: ["prompt"], default_changed: true });
+    for (const s of ["Cody", ">coder<", "Active", "Ships the smallest change that works, with tests.", "Good for: ", "Model", "Last used", "30 days", "Edited by you", "New default available"]) expect(html).toContain(s);
+    expect(html).not.toContain("Used by");
+    expect(html).toContain('data-avatar="coder"');
+  });
+  test("a custom agent shows its own name and description, no persona facts", () => {
+    const html = card({ ...custom, description: "Reviews UI copy" });
+    expect(html).toContain("ui-ux");
+    expect(html).toContain("Reviews UI copy");
+    expect(html).not.toContain("Good for");
+    expect(html).not.toContain("Edited by you");
+    expect(html).not.toContain("New default available");
+  });
+  test("a disabled agent says Off and its face is greyscale", () => {
+    const html = card({ ...preset, status: "disabled" });
+    expect(html).toContain("Off");
+    expect(html).toContain("data-off");
+    expect(html).toContain("grayscale");
+  });
+  test("phone layout: smaller face, 44 px targets, no button inside a link", () => {
+    const html = card(preset);
+    expect(html).toContain("sm:hidden");
+    expect(html).toContain("max-sm:min-h-11");
+    expect(html).toContain("max-sm:size-11");
+    expect(html).not.toMatch(/<a [^>]*>(?:(?!<\/a>).)*<button/);
   });
   test("actions only where they work", () => {
     expect(card(preset)).toContain("Disable");
@@ -123,7 +151,6 @@ describe("card", () => {
     expect(card(custom)).toContain("Delete agent");
     expect(card(plugin)).toContain("Open in plugin");
     expect(card(preset, false)).not.toContain("?edit=1");
-    expect(card(plugin)).toContain("/p/lint.md");
   });
   test("a full comparison says why Compare is off", () => {
     expect(card(preset, true, true)).toContain("Three agents are already being compared");
@@ -194,5 +221,20 @@ describe("insight", () => {
   test("a note the brain already had is never removed, and a failure says why", async () => {
     expect((await run(true)).notices[0]!.undo).toBeUndefined();
     expect((await run(false, true)).notices[0]).toMatchObject({ tone: "danger", text: "Couldn't add the note. disk full. Try again." });
+  });
+});
+
+describe("team header and empty state", () => {
+  test("manager, worker count, active count", () => {
+    const manager = mk({ name: "manager", kind: "preset", tier: "think", scopes: installed });
+    const html = renderToStaticMarkup(<AgentsTeamHeader rows={[manager, preset, { ...custom, status: "disabled" }]} />);
+    for (const s of ["Your manager", "Max", "2 workers", "1 active", "in 30 days"]) expect(html).toContain(s);
+    expect(renderToStaticMarkup(<AgentsTeamHeader rows={[preset]} />)).toContain("Not installed");
+  });
+  test("the empty team shows the install command with a copy button", () => {
+    const html = renderToStaticMarkup(<TeamEmpty />);
+    expect(html).toContain("No agents yet");
+    expect(html).toContain("claude-manager install");
+    expect(html).toContain("Copy install command");
   });
 });
