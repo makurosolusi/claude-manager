@@ -7,21 +7,20 @@ import { AgentForm } from "@/components/agent.form.tsx";
 import { AgentFormHeader } from "@/components/agent.form.header.tsx";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { PermissionError, ReadOnlyBadge } from "@/components/agent.readonly.tsx";
-import { AgentStatus, OwnerBadge } from "@/components/agent.card.tsx";
+import { AgentHero } from "@/components/agent.hero.tsx";
+import { DefaultBanner } from "@/components/agent.default.banner.tsx";
+import { JobPanel } from "@/components/agent.job.panel.tsx";
+import { PromptPanel } from "@/components/agent.prompt.panel.tsx";
 import { UsedByPanel } from "@/components/agent.usedby.tsx";
-import { purposeText } from "@/lib/agents.owner.ts";
-import { FilesPanel, ModelPanel, OwnerPanel, PromptPanel, ToolsPanel, UsagePanel, WarningsPanel } from "@/components/agent.panels.tsx";
+import { FilesPanel, ModelPanel, OwnerPanel, ToolsPanel, UsagePanel, WarningsPanel } from "@/components/agent.panels.tsx";
 import { PermissionsPanel } from "@/components/agent.permissions.tsx";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
-import { ToneBadge } from "@/components/tone.badge.tsx";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { RoleBadge } from "@/components/role.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
 import { AGENT_LIVE_NOTE } from "@/lib/agent.copy.ts";
-import { holdNotice, nextFrozen, useNotice, useWriteStatus, READ_ONLY_REASON, type WriteStatus } from "@/lib/agent.write.ts";
+import { holdNotice, nextFrozen, useNotice, type Notice, useWriteStatus, READ_ONLY_REASON, type WriteStatus } from "@/lib/agent.write.ts";
 import { AGENTS_PATH } from "@/lib/agents.table.ts";
-import { ROLE_ICON, UI_ICON } from "@/lib/icon.map.ts";
+import { UI_ICON } from "@/lib/icon.map.ts";
 
 const BACK = `#${AGENTS_PATH}`;
 
@@ -59,6 +58,8 @@ interface BodyProps extends Pick<PageProps, "tiers" | "roles"> {
   /** Edit permission: `write` shows actions, `read-only` the badge, `error` a Retry; `loading` shows nothing. */
   write: WriteStatus;
   onRetryWrite: () => void;
+  onNotice: (n: Notice) => void;
+  onReload: () => void;
   /** Replaces the detail grid while editing. */
   form?: React.ReactNode;
   actions?: React.ReactNode;
@@ -66,27 +67,19 @@ interface BodyProps extends Pick<PageProps, "tiers" | "roles"> {
   hideLiveNote?: boolean;
 }
 
-function Body({ tick, agent, tiers, roles, write, onRetryWrite, form, actions, hideLiveNote }: BodyProps) {
+function Body({ tick, agent, tiers, roles, write, onRetryWrite, onNotice, onReload, form, actions, hideLiveNote }: BodyProps) {
   return (
     <>
-      {!form && <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <AgentAvatar role={agent.name} size={48} decorative />
-          <h1 className="text-xl font-semibold"><span className="sr-only">{agent.name}</span><span aria-hidden className="inline-flex [&>span]:h-7 [&>span]:px-2.5 [&>span]:text-base"><RoleBadge role={agent.name} roles={roles} /></span></h1>
-          <OwnerBadge row={agent} />
-          <AgentStatus row={agent} />
-          {agent.main_agent && <ToneBadge tone="info" icon={ROLE_ICON.main!}>Main agent</ToneBadge>}
-          {agent.kind !== "external" && !form && (
-            <div className="flex flex-wrap items-center gap-2 sm:ml-auto max-sm:w-full">{write === "write" ? actions : write === "read-only" ? <ReadOnlyBadge /> : write === "error" && <PermissionError onRetry={onRetryWrite} />}</div>
-          )}
-        </div>
-        <p className="max-w-prose text-sm break-words text-muted-foreground">{purposeText(agent)}</p>
-      </div>}
+      {!form && <AgentHero agent={agent} roles={roles} actions={agent.kind !== "external" ? (write === "write" ? actions : write === "read-only" ? <ReadOnlyBadge /> : write === "error" ? <PermissionError onRetry={onRetryWrite} /> : null) : null} />}
+      {!form && <DefaultBanner agent={agent} write={write === "write"} onNotice={onNotice} onReload={onReload} />}
       {form ?? <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="min-w-0 max-lg:order-2"><PromptPanel agent={agent} /></div>
+        <div className="flex min-w-0 flex-col gap-4 max-lg:contents lg:[&>*]:min-w-0">
+          <JobPanel name={agent.name} kind={agent.kind} />
+          <div className="min-w-0 max-lg:order-2"><PromptPanel agent={agent} /></div>
+        </div>
         <div className="flex min-w-0 flex-col gap-4 max-lg:contents [&>*]:min-w-0">
-          <div className="max-lg:order-1 flex flex-col gap-4"><WarningsPanel warnings={agent.warnings} /><OwnerPanel agent={agent} write={write === "write"} /><ModelPanel agent={agent} tiers={tiers} /><ToolsPanel agent={agent} /><PermissionsPanel agent={agent} tick={tick} /></div>
-          <div className="max-lg:order-3 flex flex-col gap-4"><FilesPanel agent={agent} /><UsagePanel agent={agent} /><UsedByPanel name={agent.name} requests={agent.usage.requests} tick={tick} /></div>
+          <div className="max-lg:order-3 flex flex-col gap-4"><WarningsPanel warnings={agent.warnings} /><OwnerPanel agent={agent} write={write === "write"} /><ModelPanel agent={agent} tiers={tiers} /><ToolsPanel agent={agent} /><PermissionsPanel agent={agent} tick={tick} /></div>
+          <div className="max-lg:order-4 flex flex-col gap-4"><FilesPanel agent={agent} /><UsagePanel agent={agent} /><UsedByPanel name={agent.name} requests={agent.usage.requests} tick={tick} /></div>
         </div>
       </div>}
       {!hideLiveNote && <p className="text-xs text-fg-subtle">{AGENT_LIVE_NOTE}</p>}
@@ -130,7 +123,7 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
       {!form && <SleepBanner tick={dataVersion + retry} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} />
       {!data && error ? <Failure name={name} error={error} onRetry={reload} />
-        : !data ? <Skeleton /> : <Body tick={dataVersion + retry} agent={data} tiers={tiers} roles={roles} write={write} onRetryWrite={retryWrite} form={form} hideLiveNote={!!notice?.live} actions={<AgentActions agent={data} onNotice={setNotice} onReload={reload} />} />}
+        : !data ? <Skeleton /> : <Body tick={dataVersion + retry} agent={data} tiers={tiers} roles={roles} write={write} onRetryWrite={retryWrite} onNotice={setNotice} onReload={reload} form={form} hideLiveNote={!!notice?.live} actions={<AgentActions agent={data} onNotice={setNotice} onReload={reload} />} />}
     </div>
   );
 }
