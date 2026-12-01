@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Manager replies are now short and to the point: result first, every important finding and recommendation kept, no progress chatter, one yes/no question at a time.
 - Managers now save brain notes with the `claude-manager brain` commands instead of ending a turn with a raw JSON block, so the terminal shows one readable line such as `Brain: added b97 (state) — 3.0.1 released`. `brain add` takes `--why "<why>"` and `brain done <id>` marks a task done. Old `BRAIN-UPDATE` blocks are still read.
 
 ## [3.0.1] - 2026-12-01
