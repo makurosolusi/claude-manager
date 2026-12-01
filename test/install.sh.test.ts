@@ -190,7 +190,11 @@ test("a missing release says 404, the URL and what to do", async () => {
   const r = await install();
   expect(r.code).not.toBe(0);
   expect(r.err).toContain("not found");
-  expect(r.err).toContain(`/${REPO}/releases/download/v1.2.3/SHA256SUMS`);
+  expect(r.err).toContain(`/${REPO}/releases/download/v1.2.3/${asset}`);
+  expect(r.err).toContain(`/${REPO}/releases`);
+  // the 404 body has a Content-Length too: it must never be shown as a download size
+  expect(r.out).not.toContain("MB");
+  expect(r.out).not.toContain("Downloading");
   expect(readdirSync(bindir)).toEqual([]);
 });
 

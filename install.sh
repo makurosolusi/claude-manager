@@ -194,9 +194,20 @@ resolve_latest() {
   fi
 }
 
-content_length() {
-  [ "$FETCH" = curl ] || return 0
-  curl -fsSIL --connect-timeout 15 --max-time 30 "$1" </dev/null 2>/dev/null | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -n 1
+# probe URL: prints "STATUS LENGTH" of the final response to a HEAD request (STATUS 000 when unknown, LENGTH empty when absent).
+# A 404 page has its own Content-Length, so the length only counts for a 2xx answer.
+probe() {
+  if [ "$FETCH" = curl ]; then
+    p_out="$(curl -sIL --connect-timeout 15 --max-time 30 -w '\n%{http_code}' "$1" </dev/null 2>/dev/null | tr -d '\r')" || p_out=""
+    p_code="$(printf '%s\n' "$p_out" | tail -n 1)"
+    p_len="$(printf '%s\n' "$p_out" | sed -n 's/^[Cc]ontent-[Ll]ength: *//p' | tail -n 1)"
+  else
+    p_out="$(wget -q -S --spider -T 30 "$1" 2>&1 </dev/null | tr -d '\r')" || true
+    p_code="$(printf '%s\n' "$p_out" | sed -n 's/^ *HTTP\/[0-9.]* *\([0-9][0-9]*\).*/\1/p' | tail -n 1)"
+    p_len="$(printf '%s\n' "$p_out" | sed -n 's/^ *[Cc]ontent-[Ll]ength: *//p' | tail -n 1)"
+  fi
+  case "$p_code" in 2[0-9][0-9]) ;; *) p_len="" ;; esac
+  echo "${p_code:-000} $p_len"
 }
 
 parse_args() {
@@ -260,7 +271,10 @@ preflight() {
   # The temp dir sits next to the destination so the final rename is atomic and the space check is on the right disk.
   TMP="$(mktemp -d "$INSTALL_DIR/.$BIN-install.XXXXXX" 2>/dev/null)" || fail "cannot create a temp directory in $INSTALL_DIR" \
     "Check the free space and permissions of that directory."
-  size="$(content_length "$url/$asset")"
+  probe_res="$(probe "$url/$asset")"
+  # Fail before any size is shown: a missing release has a body too, and it used to print as "0.0 MB".
+  [ "${probe_res%% *}" != 404 ] || explain_fetch 404 0 "$url/$asset"
+  size="${probe_res#* }"
   case "$size" in "" | *[!0-9]*) size="" ;; esac
   [ "${size:-0}" -gt 0 ] || size="" # Content-Length 0 means unknown, not an empty file
   if [ -n "$size" ]; then need_kb=$((size / 1024 + SLACK_KB)); else need_kb=$DEFAULT_NEED_KB; fi
