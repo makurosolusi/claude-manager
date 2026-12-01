@@ -93,6 +93,33 @@ describe("release download", () => {
     expect(readFileSync(target, "utf8")).toBe(NEW_BIN);
   });
 
+  test("a stream that errors mid-way leaves no temp file and ends the bar line", async () => {
+    publish(NEW_TAG);
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => {
+      if (!url.endsWith(ASSET)) return realFetch(url);
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode("partial"));
+        },
+        pull(c) {
+          c.error(new Error("connection reset")); // test-only
+        },
+      });
+      return new Response(body, { headers: { "content-length": "100" } });
+    }) as typeof fetch;
+    try {
+      let out = "";
+      const ui = createProgress({ write: (s) => (out += s) }, true, false, () => 0);
+      await expect(installRelease(NEW_TAG, target, ASSET, src, ui)).rejects.toThrow(`download of ${ASSET} (${NEW_TAG}) failed: connection reset`);
+      expect(out.endsWith("\n")).toBe(true);
+      expect(readdirSync(dir)).toEqual(["claude-manager"]);
+      expect(readFileSync(target, "utf8")).toBe("old");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   test("404 names the URL and status", async () => {
     files = {};
     const p = fetchLatestTag(src);
