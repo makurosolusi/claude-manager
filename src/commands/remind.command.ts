@@ -115,4 +115,14 @@ async function run(args: string[]): Promise<number> {
   }
 }
 
-export const remindCommand: Command = { name: "remind", summary: "Reminders for the owner and managers: add, list, done, snooze", usage: USAGE, run };
+/** The store reports an unknown id as a plain error; a missing reminder is a state problem (not_found), not bad input. */
+async function runChecked(args: string[]): Promise<number> {
+  try {
+    return await run(args);
+  } catch (err) {
+    if (err instanceof CliError && /^reminder r\d+ not found$/.test(err.message)) throw new CliError(err.message, err.exitCode, "not_found");
+    throw err;
+  }
+}
+
+export const remindCommand: Command = { name: "remind", summary: "Reminders for the owner and managers: add, list, done, snooze", usage: USAGE, run: runChecked };
