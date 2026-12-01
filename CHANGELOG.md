@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reminders: a page to add, edit, snooze, finish and delete them, with a history of changes, plus the `claude-manager remind` command and matching manager tools. Managers see open reminders when a session starts and due ones while they work, and the dashboard or your phone tells you when one is due.
 - Managers are now told about app events (sleep mode, presets, permission changes, budget, grants) through their hooks.
 - `claude-manager update` now shows its steps and a download progress bar (percent, MB, speed) on a terminal, so a long update no longer looks stuck.
+- Autopilot (on by default; toggle it on the Managers page or with `claude-manager config set autopilot off`): managers that were working come back by themselves after a host restart; a manager stuck in a crash loop is retried after an hour (at most 3 times a day); a due project reminder wakes that project's manager; a host that stops answering for 2 minutes is restarted. Budget pauses are never resumed automatically.
+- Daily clean-up (part of Autopilot): removes agent worktrees that are clean, merged and untouched for 3 days, moves old claude-manager backups (beyond the newest 20 per file and older than 30 days) and leftovers to the trash, and drops old event cursors. It never touches your files, transcripts or memory. `claude-manager housekeep --dry-run` shows what it would do.
+- Everything Autopilot does is listed in Logs › Manager decisions, and managers are told about it.
 
 ### Changed
 
