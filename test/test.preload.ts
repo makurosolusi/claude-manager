@@ -1,7 +1,7 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { appDir, assertNotRealHome, claudeDir } from "../src/app.paths.ts";
+import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 
 /**
  * `bun test` preload (bunfig.toml). Two guards against a test process that outlives its run:
@@ -29,6 +29,8 @@ export function watchdogVerdict(s: { startPpid: number; ppid: number; elapsedMs:
 const inTmp = (path: string | undefined) => !!path && [tmpdir(), realpathSync(tmpdir())].some((r) => path.startsWith(r + sep));
 
 // A CLAUDE_MANAGER_HOME inherited from the shell (e.g. one pointing at the real ~/.claude-manager) is never trusted.
+// Recorded before HOME is swapped (a nested run keeps the outer value), so the guard knows the owner's real dirs.
+process.env[TEST_REAL_HOME_ENV] ??= process.env.HOME || homedir();
 if (!inTmp(process.env.CLAUDE_MANAGER_HOME)) {
   const home = mkdtempSync(join(tmpdir(), "cm-test-"));
   process.env.HOME = home;

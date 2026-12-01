@@ -1,16 +1,19 @@
 import { realpathSync } from "node:fs";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 
 export const home = () => process.env.HOME || homedir();
 
+/** Env var the test preload sets to the owner's real HOME; child processes inherit it with the rest of the env. */
+export const TEST_REAL_HOME_ENV = "CLAUDE_MANAGER_TEST_REAL_HOME";
+
 /**
- * Under `bun test` (NODE_ENV=test) throws when `dir` is the account's real `~/.claude` or `~/.claude-manager` (from the
- * passwd entry, so a changed or missing HOME can't hide it): a test must never read or write the owner's live state.
+ * Under `bun test` throws when `dir` is the owner's real `~/.claude` or `~/.claude-manager` (recorded by the preload before
+ * it swaps HOME; os.userInfo() can't be used, as Bun's follows HOME): a test must never read or write the live state.
  */
 export function assertNotRealHome(dir: string): string {
-  if (process.env.NODE_ENV !== "test") return dir;
-  const real = userInfo().homedir;
+  const real = process.env[TEST_REAL_HOME_ENV];
+  if (process.env.NODE_ENV !== "test" || !real) return dir;
   for (const name of [".claude", ".claude-manager"]) {
     const root = join(real, name);
     if (dir === root || dir.startsWith(root + sep)) throw new Error(`refusing ${dir} under test: it is the real ${root} (set HOME / CLAUDE_MANAGER_HOME to a temp dir)`);

@@ -1,11 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { userInfo } from "node:os";
 import { join } from "node:path";
-import { appDir, assertNotRealHome, claudeDir } from "../src/app.paths.ts";
+import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 
 // The preload (bunfig.toml) keeps every test away from the owner's live state: real ~/.claude-manager, ~/.claude, dashboard.
 
-const real = userInfo().homedir;
+const real = process.env[TEST_REAL_HOME_ENV]!;
 const saved = { HOME: process.env.HOME, CLAUDE_MANAGER_HOME: process.env.CLAUDE_MANAGER_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
 afterEach(() => Object.assign(process.env, saved));
 
