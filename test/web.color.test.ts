@@ -24,7 +24,9 @@ test("roleColor: neutral, presets, hashed non-preset", () => {
   expect(roleColor("main")).toEqual({ slot: null, ext: null, custom: false });
   expect(roleColor("subagent")).toEqual({ slot: null, ext: null, custom: false });
   expect(roleColor("coder")).toEqual({ slot: 3, ext: null, custom: false });
-  expect(Object.keys(PRESET_SLOTS)).toHaveLength(6);
+  expect(Object.keys(PRESET_SLOTS)).toHaveLength(10);
+  expect(new Set(Object.values(PRESET_SLOTS)).size).toBe(10);
+  expect(roleColor("tester").slot).toBe(9);
   const c = roleColor("Explore");
   expect(c.custom).toBe(true);
   expect(c.slot).toBeNull();
@@ -56,7 +58,7 @@ test("RoleBadge variant per kind: preset tinted, custom/external outline with th
 });
 
 // Hue separation: parse the light-theme tokens and compare OKLCH hues.
-const css = readFileSync(new URL("../src/web/index.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../src/web/index.css", import.meta.url), "utf8") + readFileSync(new URL("../src/web/bot.tokens.css", import.meta.url), "utf8"); // role 7-10 live in bot.tokens.css
 const token = (name: string, from = css.indexOf(":root {")) => /#[0-9a-f]{6}/.exec(css.slice(css.indexOf(`--${name}:`, from)))![0];
 function oklch(hex: string): { c: number; h: number } {
   const lin = [1, 3, 5].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }) as [number, number, number];
@@ -70,7 +72,7 @@ function oklch(hex: string): { c: number; h: number } {
 }
 test("non-preset palette hues stay clear of preset roles, families and tones", () => {
   const others = [
-    ...[1, 2, 3, 4, 5, 6].map((n) => `role-${n}`), ...["opus", "sonnet", "haiku", "fable"].map((f) => `model-${f}`),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `role-${n}`), ...["opus", "sonnet", "haiku", "fable"].map((f) => `model-${f}`),
     ...["success", "warning", "danger", "info"].map((k) => `tone-${k}`),
   ].map((n) => oklch(token(n)));
   for (let n = 1; n <= EXT_CLASSES.length; n++) {

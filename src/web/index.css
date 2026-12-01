@@ -4,6 +4,7 @@
    All contrast ratios (WCAG AA) are listed in the M5 report; text tokens ≥ 4.5:1 and
    non-text UI (input border, bars, chart series) ≥ 3:1 against background and card. */
 @import "tailwindcss";
+@import "./bot.tokens.css";
 
 /* `dark:` = OS dark unless the user picked light, or an explicit dark choice. */
 @custom-variant dark {

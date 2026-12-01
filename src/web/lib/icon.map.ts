@@ -1,5 +1,5 @@
 import {
-  Activity, ArrowDown, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
+  Activity, ArrowDown, Bug, ClipboardCheck, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
   ChevronsRight, ChevronsUpDown, CircleCheck, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
   Cpu, DatabaseZap, Download, Ellipsis, Feather, FilePen, FilePlus, FileText, FolderGit2, FolderOpen, FolderSearch, FunnelX,
   Gauge, Gem, GitBranch, Globe, Group, Hammer, HardDrive, House, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
@@ -15,7 +15,7 @@ export const FAMILY_ICON: Record<ModelFamily, LucideIcon> = { opus: Gem, sonnet:
 export const TIER_ICON: Record<TierKey, LucideIcon> = { think: Brain, work: Hammer, basic: Zap, other: CircleHelp };
 /** Icon per preset role. */
 export const ROLE_ICON: Record<string, LucideIcon> = {
-  manager: Workflow, architect: Compass, coder: Code, reviewer: ShieldCheck, researcher: Telescope, writer: PenLine, steward: BookKey, releaser: Rocket,
+  manager: Workflow, architect: Compass, coder: Code, reviewer: ShieldCheck, researcher: Telescope, writer: PenLine, steward: BookKey, releaser: Rocket, tester: ClipboardCheck, debugger: Bug,
   main: SquareTerminal, subagent: Bot,
 };
 /** Icon for any non-preset (custom or built-in) role. */

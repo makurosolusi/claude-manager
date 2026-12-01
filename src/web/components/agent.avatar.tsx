@@ -1,9 +1,10 @@
-import { AVATAR_BADGE, avatarKind } from "@/lib/agent.avatar.ts";
+import { Accessory, Eyes } from "@/components/agent.avatar.parts.tsx";
+import { AVATAR_FACE, avatarKind, avatarLabel, avatarLetter, botFill } from "@/lib/agent.avatar.ts";
 import { cn } from "@/lib/cn.ts";
 
 interface Props {
   role: string;
-  /** Pixel size (square). 20 in dense rows, 32 in cards and headers, 48 on agent detail. */
+  /** Pixel size (square). 20 in dense rows, 40 in hierarchy, 96 on list cards, 160 on the detail hero. */
   size?: number;
   className?: string;
   /** The role name is written next to it: hide from assistive tech. Never leave an avatar alone. */
@@ -12,28 +13,39 @@ interface Props {
   manager?: boolean;
 }
 
-const KIND_LABEL = (k: string) => (k === "default" ? "Agent" : k[0]!.toUpperCase() + k.slice(1));
-/** Outline look: fill with the page background, stroke with the body colour. */
-const OUTLINE = { className: "fill-background", stroke: "currentColor", strokeWidth: 2.5, strokeLinejoin: "round" } as const;
+/** Below this size the fine details (`data-detail`) are dropped. */
+const MINI_BELOW = 30;
+/** From this size the avatar sits on a tinted disc. */
+const DISC_FROM = 96;
+/** From this size the eyes blink (CSS, off for reduced motion). */
+const BLINK_FROM = 140;
 
-/** Agent character: round body, two eyes and a small role badge (tie and briefcase, hard hat and set-square, code, magnifier, flask, pencil). Coloured by `currentColor` and the page background, so it flips with the theme. */
+/** Agent bot: a robot head with a dark screen, a role-specific eye shape and accessory. Head colour comes from the `--bot-*` tokens, so it flips with the theme. */
 export function AgentAvatar({ role, size = 32, className, decorative = false, manager }: Props) {
   const kind = avatarKind(role, { manager });
-  const Badge = AVATAR_BADGE[kind];
-  const a11y = decorative ? { "aria-hidden": true } : { role: "img", "aria-label": `${KIND_LABEL(kind)} avatar` };
+  const face = AVATAR_FACE[kind];
+  const mini = size < MINI_BELOW;
+  const a11y = decorative ? { "aria-hidden": true } : { role: "img", "aria-label": avatarLabel(role, kind) };
+  const ink = { stroke: "var(--bot-ink)", strokeWidth: 2.5 } as const;
   return (
-    <svg viewBox="0 0 64 64" width={size} height={size} data-avatar={kind} className={cn("shrink-0 text-foreground", className)} {...a11y}>
-      <circle cx="30" cy="35" r="24" fill="currentColor" />
-      <rect x="21" y="25" width="6" height="11" rx="3" className="fill-background" />
-      <rect x="33" y="25" width="6" height="11" rx="3" className="fill-background" />
-      {kind === "architect" && <path data-badge="hardhat" d="M10 25a20 17 0 0 1 40 0zM27 8h6v11h-6z" {...OUTLINE} />}
-      {kind === "manager" && <path data-badge="tie" d="M27 47h6l2 4-5 8-5-8z" {...OUTLINE} />}
-      {Badge && (
-        <g data-badge="corner">
-          <circle cx="49" cy="49" r="11" {...OUTLINE} />
-          <Badge x={42} y={42} width={14} height={14} strokeWidth={2.5} />
-        </g>
-      )}
+    <svg
+      viewBox="0 0 64 64"
+      width={size}
+      height={size}
+      data-avatar={kind}
+      data-accessory={face.accessory}
+      data-blink={size >= BLINK_FROM ? "" : undefined}
+      className={cn("shrink-0", className)}
+      {...a11y}
+    >
+      {size >= DISC_FROM && <circle data-disc="" cx={32} cy={32} r={31.5} fill={`var(--bot-${kind}-bg)`} />}
+      {!mini && <rect x={19} y={53} width={26} height={11} rx={5} fill={botFill(role, kind)} {...ink} strokeLinejoin="round" />}
+      <circle cx={10} cy={35} r={3.8} fill="var(--bot-acc)" {...ink} />
+      <circle cx={54} cy={35} r={3.8} fill="var(--bot-acc)" {...ink} />
+      <rect x={10} y={16} width={44} height={38} rx={12} fill={botFill(role, kind)} {...ink} strokeLinejoin="round" />
+      <rect x={16} y={24} width={32} height={20} rx={7} fill="var(--bot-screen)" />
+      <Eyes eyes={face.eyes} letter={mini ? "" : avatarLetter(role, kind)} />
+      <Accessory kind={kind} mini={mini} />
     </svg>
   );
 }
