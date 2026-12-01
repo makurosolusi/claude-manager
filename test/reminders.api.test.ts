@@ -76,6 +76,14 @@ describe("reminders API", () => {
     expect(back.reminder).toMatchObject({ status: "open", due: FUTURE });
   });
 
+  test("reopening a done reminder whose time has passed waits for the next session, history kept", async () => {
+    await add({ text: "late", at: PAST });
+    await send("PATCH", "/api/reminders/r1", { status: "done" });
+    const back = await json(send("PATCH", "/api/reminders/r1", { status: "open" }));
+    expect(back.reminder).toMatchObject({ status: "open", due: "next-session" });
+    expect(reminderHistory({ id: "r1" }).items.some((h) => h.op === "edit")).toBe(true);
+  });
+
   test("paging by cursor, newest first", async () => {
     for (const t of ["a", "b", "c"]) await add({ text: t, at: FUTURE });
     const p1 = await json(get("/api/reminders?limit=2"));

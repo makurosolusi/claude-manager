@@ -4,6 +4,8 @@ import { appendEvent, eventsPath } from "../src/events/events.log.ts";
 import {
   addReminder, canChange, doneReminder, editReminder, listReminders, markNextSession, removeReminder, reminderHistory, snoozeReminder, sweepDue,
 } from "../src/reminders/reminder.store.ts";
+import { projectRootOf } from "../src/host/pins.ts";
+import { NEXT_SESSION } from "../src/reminders/reminder.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -135,5 +137,17 @@ describe("markNextSession", () => {
     expect((await sweepDue(at(5))).map((r) => r.text)).toEqual(["here", "everywhere"]);
     expect((await markNextSession("/work/a", at(6)))).toEqual([]);
     await appendEvent("sleep.on", null, "", at(7)); // events log is shared and still appendable
+  });
+});
+
+describe("project root", () => {
+  test("a reminder added from a subdirectory is listed and delivered for the repo root", async () => {
+    const root = process.cwd(); // the repo has .git here (or above)
+    const sub = `${root}/src/reminders`;
+    const r = await addReminder({ text: "from sub", due: NEXT_SESSION, scope: "project", project: sub }, "owner", T0);
+    expect(r.project).toBe(projectRootOf(sub));
+    expect((await listReminders({ project: root })).items.map((x) => x.id)).toContain(r.id);
+    expect((await listReminders({ project: sub })).items.map((x) => x.id)).toContain(r.id);
+    expect((await markNextSession(projectRootOf(root), T0)).map((x) => x.id)).toContain(r.id);
   });
 });

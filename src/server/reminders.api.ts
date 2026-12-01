@@ -89,7 +89,7 @@ async function add(b: Record<string, unknown>): Promise<Reminder> {
   return addReminder({ text: b.text, due, scope: global ? "global" : "project", ...(global ? {} : { project: b.project as string }) }, OWNER);
 }
 
-/** PATCH: edit text and time, mark done, or reopen (a done reminder keeps its time, so a past one is due again). */
+/** PATCH: edit text and time, mark done, or reopen (keeps its time unless that has passed: then next session). */
 async function patch(id: string, b: Record<string, unknown>): Promise<Reminder> {
   const { text, at, status } = b;
   if (text === undefined && at === undefined && status === undefined) throw new CliError("send text, at or status");
@@ -99,7 +99,8 @@ async function patch(id: string, b: Record<string, unknown>): Promise<Reminder> 
   if (status === "open" && edit.due === undefined) {
     const cur = (await everything()).find((r) => r.id === id);
     if (!cur) throw new CliError(`reminder ${id} not found`);
-    edit.due = cur.due;
+    // A past time would fire again at once, so a reopened reminder with a passed time waits for the next session.
+    edit.due = isDue(cur, Date.now()) ? NEXT_SESSION : cur.due;
   }
   let out: Reminder | undefined;
   if (Object.keys(edit).length) out = await editReminder(id, edit, OWNER);

@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A Logs page: one place for what happened, the decisions managers made and your answers. Old Activity links redirect to it.
+- Reminders: a page to add, edit, snooze, finish and delete them, with a history of changes, plus the `claude-manager remind` command and matching manager tools. Managers see open reminders when a session starts and due ones while they work, and the dashboard or your phone tells you when one is due.
+- Managers are now told about app events (sleep mode, presets, permission changes, budget, grants) through their hooks.
 - `claude-manager update` now shows its steps and a download progress bar (percent, MB, speed) on a terminal, so a long update no longer looks stuck.
 
 ### Changed

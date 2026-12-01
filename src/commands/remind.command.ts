@@ -1,4 +1,3 @@
-import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { actorOfBy } from "../brain/brain.memory.ts";
 import { CliError } from "../cli.error.ts";
@@ -68,7 +67,7 @@ function dueOf(at: string | undefined, nextSession: boolean): string | undefined
 async function run(args: string[]): Promise<number> {
   const [sub, ...rest] = args;
   const { values: v, positionals: pos } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
-  const project = resolve(v.project ?? process.cwd());
+  const project = v.project ?? process.cwd(); // the store maps it to the git root
   const actor = actorOfBy(callerOf().by);
   switch (sub) {
     case "add": {

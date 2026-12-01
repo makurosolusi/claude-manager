@@ -26,7 +26,7 @@ function useTitles() {
 
 /** Answered requests are a log, so they live on the Logs page. */
 export function PastAnswersLink() {
-  return <p className="text-sm text-muted-foreground">Past answers: <a className="underline underline-offset-4" href={hashHref("/logs", { source: "answers" })}>View in Logs</a></p>;
+  return <p className="text-sm text-muted-foreground">Past answers: <a className="inline-flex min-h-11 items-center underline underline-offset-4 lg:min-h-0" href={hashHref("/logs", { source: "answers" })}>View in Logs</a></p>;
 }
 
 /** `#/managers/needs-you`: every pending approval and policy request, grouped per manager, oldest first. */

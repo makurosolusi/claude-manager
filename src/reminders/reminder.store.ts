@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { maskText } from "../claude/secret.mask.ts";
 import { appendEvent } from "../events/events.log.ts";
+import { projectRootOf } from "../host/pins.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
 import { readTail, type TailPage } from "../storage/jsonl.tail.ts";
@@ -54,6 +55,9 @@ function checkScope(scope: string, project: string | undefined): void {
   if (scope === "project" && !project?.trim()) fail("a project-scoped reminder needs a project path");
 }
 
+// Project keys are git roots (what the hooks and the brain use), so a reminder added from a subdirectory still matches.
+const rootOf = (p: string) => projectRootOf(p.trim());
+
 async function load(): Promise<Doc> {
   const d = await readJson<Doc>(remindersFile());
   return d && Array.isArray(d.items) ? d : { nextId: 1, items: [] };
@@ -96,7 +100,7 @@ export async function addReminder(input: ReminderInput, by: Actor, now: Date = n
   return mutate((d) => {
     const at = now.toISOString();
     const r: Reminder = {
-      id: `r${d.nextId++}`, text, due, scope: input.scope, ...(input.scope === "project" ? { project: input.project!.trim() } : {}),
+      id: `r${d.nextId++}`, text, due, scope: input.scope, ...(input.scope === "project" ? { project: rootOf(input.project!) } : {}),
       author: by, status: "open", createdAt: at, updatedAt: at,
     };
     d.items.push(r);
@@ -121,7 +125,7 @@ export async function editReminder(id: string, patch: ReminderPatch, by: Actor, 
       delete r.notifiedAt;
     }
     r.scope = scope;
-    if (scope === "project") r.project = project!.trim();
+    if (scope === "project") r.project = rootOf(project!);
     else delete r.project;
     r.updatedAt = now.toISOString();
     history(by, "edit", id, now, before, r);
@@ -169,9 +173,10 @@ const idNum = (r: Reminder) => Number(r.id.slice(1));
 export async function listReminders(f: ReminderFilter = {}): Promise<ReminderPage> {
   if (f.status && !REMINDER_STATUSES.includes(f.status)) fail(`status must be one of: ${REMINDER_STATUSES.join(", ")}`);
   const limit = Math.min(Math.max(1, f.limit ?? DEFAULT_LIMIT), MAX_LIMIT);
+  const project = f.project ? rootOf(f.project) : undefined;
   const all = (await load()).items
     .filter((r) => (f.status ? r.status === f.status : r.status !== "deleted"))
-    .filter((r) => !f.project || r.scope === "global" || r.project === f.project)
+    .filter((r) => !project || r.scope === "global" || r.project === project)
     .filter((r) => f.before === undefined || idNum(r) < f.before)
     .sort((a, b) => idNum(b) - idNum(a));
   const items = all.slice(0, limit);
