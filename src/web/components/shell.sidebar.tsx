@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { NeedsBadge } from "@/components/needs.badge.tsx";
+import { DueBadge } from "@/components/reminders.badge.tsx";
 import { NoticesBadge } from "@/components/notices.badge.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
@@ -27,6 +28,7 @@ function NavLink({ item, active, range, rail, tall, tick = 0 }: { item: NavItem;
       <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
       {item.badge === "needs" && <NeedsBadge className={badge} />}
       {item.badge === "notices" && <NoticesBadge tick={tick} className={badge} />}
+      {item.badge === "reminders" && <DueBadge tick={tick} className={badge} />}
     </a>
   );
   // Rail: the label is sr-only, so show it in a tooltip on hover and keyboard focus.

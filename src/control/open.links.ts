@@ -17,7 +17,8 @@ const EXIT_USAGE = 2;
 /** What a page shows and the command that does the same; a page of the route table missing here fails open.links.test.ts. */
 export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/": { page: "home", what: "Tell a manager what to do, what needs you, what happened", command: "managers list" },
-  "/logs": { what: "Logs: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers"] },
+  "/logs": { what: "Logs: what happened, what managers decided, what you answered", command: "decisions list", tabs: ["notices", "decisions", "answers", "reminders"] },
+  "/reminders": { what: "Reminders: add, edit, snooze, finish, delete, and every change", command: "remind list" },
   "/memory": { what: "Every project with notes, and the global ones", command: "brain list" },
   "/memory/:key": { page: "notes", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
   "/analytics": { page: "overview", what: "Totals, cost and activity", command: "usage" },

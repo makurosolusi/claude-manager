@@ -6,6 +6,7 @@ import { ActivityRedirect, LogsPage } from "@/pages/logs.page.tsx";
 import { AnalyticsPage } from "@/pages/analytics.page.tsx";
 import { HomePage } from "@/pages/home.page.tsx";
 import { GLOBAL_KEY, MemoryGlobalPage, MemoryPage } from "@/pages/memory.page.tsx";
+import { RemindersPage } from "@/pages/reminders.page.tsx";
 import { ProjectsPage } from "@/pages/projects.page.tsx";
 import { SessionsPage } from "@/pages/sessions.page.tsx";
 import { SessionDetailPage } from "@/pages/session-detail.page.tsx";
@@ -25,6 +26,14 @@ import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 /** Everything a page gets from the shell except the URL params, which come from the route. */
 export type PageCtx = Omit<PageProps, "params">;
 
+/** `#/policy/activity` and `#/policy/decisions` were Protection tabs; they live in Logs now. */
+const OLD_POLICY_LOGS = /^\/policy\/(activity|decisions)$/;
+const policyLogsParams = (path: string, params: URLSearchParams) => {
+  const p = new URLSearchParams(params);
+  if (path.endsWith("/decisions")) p.set("tab", "decisions");
+  return p;
+};
+
 /** The page for a route; unknown paths get a not-found note. */
 export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   const { since, range, dataVersion, tiers, roles } = ctx;
@@ -40,6 +49,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/sessions") page = <SessionsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (agentName) page = <AgentDetailPage name={decodeURIComponent(agentName)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/agents") page = <AgentsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (OLD_POLICY_LOGS.test(path)) page = <ActivityRedirect params={policyLogsParams(path, params)} />;
   else if (path === "/policy" || path.startsWith("/policy/")) page = <PolicyPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
@@ -52,6 +62,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/machine") page = <MachinePage />;
   else if (path.startsWith("/activity")) page = <ActivityRedirect params={params} />;
   else if (path === "/logs") page = <LogsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/reminders") page = <RemindersPage dataVersion={dataVersion} params={params} />;
   else if (path === "/memory") page = <MemoryPage dataVersion={dataVersion} />;
   else if (memoryKey === GLOBAL_KEY) page = <MemoryGlobalPage />;
   else if (memoryKey) page = <BrainPage key={memoryKey} brainKey={decodeURIComponent(memoryKey)} params={params} />;

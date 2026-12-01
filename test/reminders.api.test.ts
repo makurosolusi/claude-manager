@@ -1,0 +1,110 @@
+import { describe, expect, test } from "bun:test";
+import { API_MODULES } from "../src/server/api.routes.ts";
+import { remindersModule as mod } from "../src/server/reminders.api.ts";
+import type { WriteSession } from "../src/server/write.guard.ts";
+import { reminderHistory } from "../src/reminders/reminder.store.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+const PORT = 5758;
+const BASE = `http://127.0.0.1:${PORT}`;
+const TOKEN = "t".repeat(64); // test-only token
+const RW: WriteSession = { readOnly: false, token: TOKEN };
+const RO: WriteSession = { readOnly: true, token: null };
+const db = undefined as never; // the module never touches the database
+const FUTURE = new Date(Date.now() + 86_400_000).toISOString();
+const PAST = new Date(Date.now() - 3_600_000).toISOString();
+
+const get = async (path: string) => (await mod.read(db, new URL(`${BASE}${path}`)))!;
+const send = (method: string, path: string, body?: unknown, session = RW) =>
+  mod.write(new Request(`${BASE}${path}`, { method, headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), db, path, session, PORT);
+const json = async (r: Response | Promise<Response>) => (await (await r).json()) as Record<string, any>;
+const add = (body: Record<string, unknown>) => json(send("POST", "/api/reminders", { global: true, ...body }));
+const ids = async (q: string) => (await json(get(q))).items.map((r: { id: string }) => r.id);
+
+describe("reminders API", () => {
+  test("is routed and knows its write routes", () => {
+    expect(API_MODULES.some((m) => m.matches("/api/reminders/history"))).toBe(true);
+    expect(mod.isWrite("POST", "/api/reminders")).toBe(true);
+    expect(mod.isWrite("POST", "/api/reminders/r1/snooze")).toBe(true);
+    expect(mod.isWrite("DELETE", "/api/reminders/r1")).toBe(true);
+    expect(mod.isWrite("GET", "/api/reminders")).toBe(false);
+    expect(mod.isWrite("POST", "/api/reminders/r1")).toBe(false);
+  });
+
+  test("add as the owner, with an ISO time, a human form or next session", async () => {
+    const a = await add({ text: "Ship it", at: FUTURE });
+    expect(a.reminder).toMatchObject({ id: "r1", author: "owner", scope: "global", due: FUTURE, status: "open" });
+    expect((await add({ text: "Later", at: "in 2h" })).reminder.due).toMatch(/^\d{4}-/);
+    expect((await add({ text: "Soon", nextSession: true })).reminder.due).toBe("next-session");
+    const p = await json(send("POST", "/api/reminders", { text: "Here", at: FUTURE, global: false, project: "/tmp/proj" }));
+    expect(p.reminder).toMatchObject({ scope: "project", project: "/tmp/proj" });
+  });
+
+  test("400 with a clear message, 404 unknown, 403 read-only", async () => {
+    const r = await send("POST", "/api/reminders", { global: true, text: "x", at: "someday" });
+    expect(r.status).toBe(400);
+    expect(((await r.json()) as { error: string }).error).toContain("accepted forms: in 30m");
+    expect((await send("POST", "/api/reminders", { global: true, text: "  ", at: FUTURE })).status).toBe(400);
+    expect((await send("POST", "/api/reminders", { global: true, text: "x" })).status).toBe(400);
+    expect((await json(send("POST", "/api/reminders", { text: "x", at: FUTURE }))).error).toContain("Global");
+    await add({ text: "one", at: FUTURE });
+    expect((await send("PATCH", "/api/reminders/r1", {})).status).toBe(400);
+    expect((await send("PATCH", "/api/reminders/r1", { status: "gone" })).status).toBe(400);
+    expect((await send("PATCH", "/api/reminders/r1", [])).status).toBe(400);
+    expect((await send("POST", "/api/reminders/r1/snooze", { at: "never" })).status).toBe(400);
+    expect((await send("PATCH", "/api/reminders/r99", { text: "x" })).status).toBe(404);
+    expect((await send("DELETE", "/api/reminders/r99")).status).toBe(404);
+    expect((await send("POST", "/api/reminders", { global: true, text: "x", at: FUTURE }, RO)).status).toBe(403);
+    for (const q of ["status=x", "limit=0", "limit=999", "before=abc"]) expect([q, (await get(`/api/reminders?${q}`)).status]).toEqual([q, 400]);
+    expect((await get("/api/reminders/history?id=zzz")).status).toBe(400);
+    expect((await get("/api/reminders/nope")).status).toBe(404);
+  });
+
+  test("edit, snooze, done, reopen and the status filter", async () => {
+    await add({ text: "a", at: PAST });
+    await add({ text: "b", at: FUTURE });
+    expect((await json(get("/api/reminders"))).due).toBe(1);
+    expect((await json(send("PATCH", "/api/reminders/r1", { text: "a2", at: FUTURE }))).reminder).toMatchObject({ text: "a2", due: FUTURE });
+    expect((await json(send("POST", "/api/reminders/r2/snooze", { at: "in 3d" }))).reminder.status).toBe("snoozed");
+    expect((await json(send("PATCH", "/api/reminders/r1", { status: "done" }))).reminder.status).toBe("done");
+    expect(await ids("/api/reminders?status=open")).toEqual(["r2"]); // snoozed counts as open
+    expect(await ids("/api/reminders?status=done")).toEqual(["r1"]);
+    expect(await ids("/api/reminders?status=all")).toEqual(["r2", "r1"]);
+    expect((await json(get("/api/reminders"))).counts).toEqual({ open: 1, done: 1, all: 2 });
+    const back = await json(send("PATCH", "/api/reminders/r1", { status: "open" }));
+    expect(back.reminder).toMatchObject({ status: "open", due: FUTURE });
+  });
+
+  test("paging by cursor, newest first", async () => {
+    for (const t of ["a", "b", "c"]) await add({ text: t, at: FUTURE });
+    const p1 = await json(get("/api/reminders?limit=2"));
+    expect(p1.items.map((r: { id: string }) => r.id)).toEqual(["r3", "r2"]);
+    expect(p1.next).toBe(2);
+    const p2 = await json(get(`/api/reminders?limit=2&before=${p1.next}`));
+    expect(p2.items.map((r: { id: string }) => r.id)).toEqual(["r1"]);
+    expect(p2.next).toBeUndefined();
+  });
+
+  test("delete is soft: gone from lists, kept in the history as rm, by the owner", async () => {
+    await add({ text: "tmp", at: FUTURE });
+    expect((await json(send("DELETE", "/api/reminders/r1"))).reminder.status).toBe("deleted");
+    expect(await ids("/api/reminders?status=all")).toEqual([]);
+    expect((await send("DELETE", "/api/reminders/r1")).status).toBe(404);
+    const h = await json(get("/api/reminders/history?id=r1"));
+    expect(h.items.map((l: { op: string; by: string }) => [l.op, l.by])).toEqual([["rm", "owner"], ["add", "owner"]]);
+    expect(h.items[0].before.status).toBe("open");
+    expect(h.items[0].after.status).toBe("deleted");
+    expect(reminderHistory({ id: "r1" }).items).toHaveLength(2);
+  });
+
+  test("history pages with before/next", async () => {
+    await add({ text: "x", at: FUTURE });
+    await send("PATCH", "/api/reminders/r1", { text: "y" });
+    await send("PATCH", "/api/reminders/r1", { text: "z" });
+    const p1 = await json(get("/api/reminders/history?limit=2"));
+    expect(p1.items.map((l: { op: string }) => l.op)).toEqual(["edit", "edit"]);
+    const p2 = await json(get(`/api/reminders/history?limit=2&before=${p1.next}`));
+    expect(p2.items.map((l: { op: string }) => l.op)).toEqual(["add"]);
+  });
+});

@@ -8,7 +8,7 @@ import { logsHrefFromActivity, logSource, LogSources } from "../src/web/pages/lo
 const q = (s: string) => new URLSearchParams(s);
 
 test("the source lives in the hash and an unknown or missing one falls back to notices", () => {
-  expect(["notices", "decisions", "answers", "x", ""].map((s) => logSource(q(`source=${s}`)))).toEqual(["notices", "decisions", "answers", "notices", "notices"]);
+  expect(["notices", "decisions", "answers", "reminders", "x", ""].map((s) => logSource(q(`source=${s}`)))).toEqual(["notices", "decisions", "answers", "reminders", "notices", "notices"]);
   expect(logSource(q(""))).toBe("notices");
   expect(logSource(q("tab=answers"))).toBe("notices");
 });
@@ -26,6 +26,6 @@ test("source switch links keep the range only for notices, and filters stay on L
   expect(html).toContain('href="#/logs?source=answers" aria-current="page"');
   expect(html).not.toContain("range=");
   expect(renderToStaticMarkup(createElement(LogSources, { source: "notices", range: "7d" }))).toContain('href="#/logs?range=7d"');
-  expect(html.match(/min-h-11/g)).toHaveLength(3);
+  expect(html.match(/min-h-11/g)).toHaveLength(4);
   expect(auditHref(parseTableQuery(new URLSearchParams(), AUDIT_SPEC), "30d", "/logs")).toBe("#/logs");
 });
