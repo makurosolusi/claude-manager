@@ -93,6 +93,8 @@ export interface AddInput {
   actor: Actor;
   key?: string;
   section?: BrainSectionId;
+  /** Why the note matters; stored with the text (same fold as a BRAIN-UPDATE add). */
+  why?: string;
   pinned?: boolean;
   now?: Date;
   /** Global only: the etag the caller read; a stale one is a 412, checked under the lock. */
@@ -114,7 +116,8 @@ const result = (item: MemoryItem, merged: boolean, rolled: { id: string }[], fre
   ({ item, merged, saved: savedLine(rolled.filter((r) => !fresh(r.id)).length, rolled.some((r) => r.id === item.id)) });
 
 /** `addNote` plus the way back. */
-async function place(inp: AddInput): Promise<AddResult & { undo: () => Promise<unknown> }> {
+async function place(raw: AddInput): Promise<AddResult & { undo: () => Promise<unknown> }> {
+  const inp = raw.why?.trim() ? { ...raw, text: `${raw.text}: why ${raw.why.trim()}` } : raw;
   const now = (inp.now ?? new Date()).toISOString();
   if (inp.scope === "global") {
     if (inp.pinned && inp.actor !== "owner") throw ownerOnly("pin a global note");
@@ -185,6 +188,16 @@ export async function removeNote(scope: MemoryScope, id: string, actor: Actor, k
   return withMemoryLock(() => {
     const { section, item } = findProject(k, id);
     writeProject(k, [{ op: "remove", id }], actor, now.toISOString());
+    return toNote(k, section, item, {});
+  });
+}
+
+/** Marks an open task done (project notes only); returns it. */
+export async function doneNote(id: string, actor: Actor, key?: string, now = new Date()): Promise<MemoryItem> {
+  const k = needKey(key);
+  return withMemoryLock(() => {
+    const { section, item } = findProject(k, id);
+    writeProject(k, [{ op: "done", id }], actor, now.toISOString());
     return toNote(k, section, item, {});
   });
 }
