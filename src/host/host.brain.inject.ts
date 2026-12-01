@@ -48,7 +48,7 @@ export function lastMessages(rec: ManagerRecord, maxBytes = TAKEOVER_MESSAGES_MA
 function remindersFor(rec: ManagerRecord): string {
   try {
     const block = remindersBlock(rec.cwd);
-    if (block) void markNextSession(rec.cwd).catch((err: unknown) => process.stderr.write(`host: next-session reminders not marked for ${rec.id}: ${err instanceof Error ? err.message : String(err)}\n`));
+    if (block) void markNextSession(projectRootOf(rec.cwd)).catch((err: unknown) => process.stderr.write(`host: next-session reminders not marked for ${rec.id}: ${err instanceof Error ? err.message : String(err)}\n`));
     return block;
   } catch (err) {
     process.stderr.write(`host: reminders left out of the first turn of ${rec.id}: ${err instanceof Error ? err.message : String(err)}\n`);

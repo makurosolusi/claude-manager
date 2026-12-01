@@ -46,6 +46,26 @@ describe("pending events as context", () => {
     expect(start()).not.toContain("Permission preset changed");
   });
 
+  test("a manager in a subdirectory hears repo-level events and sees repo-level reminders", async () => {
+    const root = project();
+    mkdirSync(join(root, ".git"));
+    const sub = join(root, "packages", "app");
+    mkdirSync(sub, { recursive: true });
+    pendingContext(manager(sub), process.env, {});
+    await appendEvent("grant.added", root, "coder push");
+    await addReminder({ text: "repo level", due: "next-session", scope: "project", project: root }, "owner");
+    expect(pendingContext(manager(sub), process.env, {})).toContain("Grant added: coder push");
+    expect(remindersBlock(sub)).toContain("repo level");
+  });
+
+  test("a session that started before the log existed still hears its first event", async () => {
+    const cwd = project();
+    expect(existsSync(eventsPath())).toBe(false);
+    expect(pendingContext(manager(cwd), process.env, {})).toBe(""); // cursor stored for the missing file
+    await appendEvent("sleep.on", null, "until noon");
+    expect(pendingContext(manager(cwd), process.env, {})).toContain("until noon");
+  });
+
   test("an event for another project is not delivered", async () => {
     const cwd = project();
     pendingContext(manager(cwd), process.env, {});
@@ -81,6 +101,21 @@ describe("hook processes", () => {
       expect(out.hookEventName).toBe("UserPromptSubmit");
       expect(out.additionalContext).toContain("until dawn");
       expect((await spawn(e, ["prompt-context"], input)).stdout).toBe(""); // nothing new: fast path
+    } finally {
+      e.cleanup();
+    }
+  }, 30_000);
+
+  test("prompt-context delivers the first event when the log did not exist at session start", async () => {
+    const e = hookEnv();
+    try {
+      const input = { session_id: SID, cwd: e.project, agent_type: "manager", prompt: "hi" };
+      const start = Bun.spawn([process.execPath, CLI, "hook", "session-start"], { env: e.env, stdin: new Blob([JSON.stringify({ ...input, source: "startup" })]), stdout: "pipe", stderr: "pipe" });
+      await start.exited;
+      expect(existsSync(join(e.app, "events.jsonl"))).toBe(false);
+      emit(e, "Owner sleep mode turned on until dawn");
+      const m = await spawn(e, ["prompt-context"], input);
+      expect(JSON.parse(m.stdout).hookSpecificOutput.additionalContext).toContain("until dawn");
     } finally {
       e.cleanup();
     }

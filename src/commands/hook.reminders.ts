@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
+import { projectRootOf } from "../host/pins.ts";
 import { pendingFor } from "../events/events.deliver.ts";
 import { markNextSession, remindersFile, sweepDue } from "../reminders/reminder.store.ts";
 import { NEXT_SESSION, type Reminder } from "../reminders/reminder.types.ts";
 
-// The reminder list as a SessionStart block, and the pending-events text,, read sync (no sqlite) so hooks and the host's first turn can use it.
+// The reminder list as a SessionStart block, and the pending-events text. A project is its git root (the brain's
+// resolver, projectRootOf), so a manager in a subdirectory sees repo-level reminders and events,, read sync (no sqlite) so hooks and the host's first turn can use it.
 
 export const EVENTS_HEADER = "claude-manager events:";
 export const REMINDERS_MAX = 5;
@@ -40,7 +42,7 @@ function openReminders(cwd: string): Reminder[] {
 
 /** "Reminders" block for SessionStart: up to REMINDERS_MAX lines `r3 (due Wed 09:00) text`, within REMINDERS_BLOCK_MAX_CHARS, then "+N more". "" when none. */
 export function remindersBlock(cwd: string): string {
-  const all = openReminders(cwd);
+  const all = openReminders(projectRootOf(cwd));
   if (!all.length) return "";
   const head = "Reminders:";
   const lines: string[] = [];
@@ -58,13 +60,13 @@ export function remindersBlock(cwd: string): string {
 
 /** Before a manager's SessionStart: next-session reminders come due, then everything due fires (one event each). */
 export async function prepareReminders(cwd: string): Promise<void> {
-  await markNextSession(cwd);
+  await markNextSession(projectRootOf(cwd));
   await sweepDue();
 }
 
 
 /** Event lines this session has not heard (see pendingFor), under a header; "" when nothing is new. Advances the session's cursor. */
 export function eventsBlock(session: string, cwd: string): string {
-  const text = pendingFor(session, cwd);
+  const text = pendingFor(session, projectRootOf(cwd));
   return text ? `${EVENTS_HEADER}\n${text}` : "";
 }
