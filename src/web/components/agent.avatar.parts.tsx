@@ -87,8 +87,8 @@ export function Accessory({ kind, mini }: { kind: AvatarKind; mini: boolean }) {
     </>; break;
     case "debugger": g = <>
       <Ln d="M10 23H54" w={3} /><circle cx={32} cy={13} r={6} {...STICKER} />
-      <Detail mini={mini}><path d="M37 10 58 1v17z" fill="var(--bot-acc)" fillOpacity={0.55} /><ellipse cx={51} cy={60} rx={3.4} ry={4} {...STICKER} strokeWidth={1.8} />
-        <Ln d="M47 57l-3-2M47 61h-4M47 64l-3 2M55 57l3-2M55 61h4M55 64l3 2" w={1.2} /></Detail>
+      <Detail mini={mini}><path d="M37 11 48 7v10z" fill="var(--bot-acc)" stroke="var(--bot-ink)" strokeWidth={1.5} strokeLinejoin="round" /><ellipse cx={39} cy={60} rx={3} ry={3.6} {...STICKER} strokeWidth={1.8} />
+        <Ln d="M36 58l-2-1.5M36 61h-2.6M36 63.5l-2 1.5M42 58l2-1.5M42 61h2.6M42 63.5l2 1.5" w={1} /></Detail>
     </>; break;
     default: g = <><Ln d="M32 16V9" w={2} /><circle cx={32} cy={7} r={3.4} {...STICKER} /></>;
   }
