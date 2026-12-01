@@ -8,6 +8,7 @@ import { wrapHook } from "../install/hook.command.form.ts";
 import { liveBinPath, probeVersion } from "../install/live.binary.ts";
 import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../update/update.local.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary } from "../update/update.service.ts";
+import { stderrProgress } from "../update/update.progress.ts";
 import type { Command } from "./command.types.ts";
 import { goLive } from "./install.command.ts";
 
@@ -66,6 +67,8 @@ Options:
       }
       return 0;
     }
+    const ui = stderrProgress();
+    if (!values.check) ui.step("Checking latest release…");
     const tag = await fetchLatestTag();
     const latest = tag.replace(/^v/, "");
     const ahead = liveAheadMessage(live, latest);
@@ -86,8 +89,9 @@ Options:
     wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
     // realpath so a symlinked install (e.g. ~/.local/bin -> elsewhere) replaces the real file, not the link.
     const target = realpathSync(process.execPath);
-    await installRelease(tag, target, assetName());
+    await installRelease(tag, target, assetName(), undefined, ui);
     // This process still runs the old code: the new binary promotes itself, recompiles the snapshot and restarts the host.
+    ui.step("Restarting host…");
     await finishIn(target, values["no-link"]);
     console.log(`updated ${current} -> ${latest}`);
     return 0;

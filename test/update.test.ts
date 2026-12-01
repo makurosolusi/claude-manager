@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
+import { createProgress } from "../src/update/update.progress.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, type ReleaseSource } from "../src/update/update.service.ts";
 
 const REPO = "test-owner/claude-manager"; // test-only
@@ -79,6 +80,17 @@ describe("release download", () => {
   test("fetchLatestTag reads tag_name", async () => {
     publish(NEW_TAG);
     expect(await fetchLatestTag(src)).toBe(NEW_TAG);
+  });
+
+  test("reports steps and a bar while downloading", async () => {
+    publish(NEW_TAG);
+    let out = "";
+    const ui = createProgress({ write: (s) => (out += s) }, true, false, () => 0);
+    await installRelease(NEW_TAG, target, ASSET, src, ui);
+    expect(out).toContain(`Downloading ${ASSET} (0.0 MB)\n`);
+    expect(out).toContain("\r[##########] 100%");
+    expect(out.indexOf("Verifying checksum…")).toBeLessThan(out.indexOf("Installing…"));
+    expect(readFileSync(target, "utf8")).toBe(NEW_BIN);
   });
 
   test("404 names the URL and status", async () => {

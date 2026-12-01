@@ -2,6 +2,7 @@ import { chmodSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { probeVersion } from "../install/live.binary.ts";
+import { mb, type UpdateProgress } from "./update.progress.ts";
 import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO, SUMS_ASSET } from "./update.config.ts";
 
 const BIN = "claude-manager";
@@ -45,6 +46,30 @@ export function isCompiledBinary(execPath: string = process.execPath): boolean {
   return !BUN_RUNTIMES.has(basename(execPath).toLowerCase());
 }
 
+/** Reads the body in chunks, reporting progress; total is null without a Content-Length. */
+async function download(res: Response, ui?: UpdateProgress): Promise<Uint8Array> {
+  const len = Number(res.headers.get("content-length"));
+  const total = Number.isFinite(len) && len > 0 ? len : null;
+  const chunks: Uint8Array[] = [];
+  let done = 0;
+  if (res.body) {
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      chunks.push(chunk);
+      done += chunk.byteLength;
+      ui?.download(done, total);
+    }
+  }
+  ui?.download(done, total);
+  ui?.endDownload();
+  const out = new Uint8Array(done);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
 async function get(url: string): Promise<Response> {
   const res = await fetch(url, { headers: { accept: "application/vnd.github+json" } });
   if (!res.ok) throw new CliError(`GET ${url} failed: HTTP ${res.status}`);
@@ -68,14 +93,19 @@ function expectedSha(sums: string, asset: string, url: string): string {
 }
 
 /** Downloads `asset` of release `tag`, verifies its sha256, checks `--version` prints `tag`, then atomically replaces `target`. */
-export async function installRelease(tag: string, target: string, asset: string, src: ReleaseSource = defaultSource()): Promise<void> {
+export async function installRelease(tag: string, target: string, asset: string, src: ReleaseSource = defaultSource(), ui?: UpdateProgress): Promise<void> {
   const base = `${src.download}/${src.repo}/releases/download/${tag}`;
   const sumsUrl = `${base}/${SUMS_ASSET}`;
   const want = expectedSha(await (await get(sumsUrl)).text(), asset, sumsUrl);
-  const bytes = await (await get(`${base}/${asset}`)).arrayBuffer();
+  const res = await get(`${base}/${asset}`);
+  const size = Number(res.headers.get("content-length"));
+  ui?.step(`Downloading ${asset}${size > 0 ? ` (${mb(size)} MB)` : ""}`);
+  const bytes = await download(res, ui);
+  ui?.step("Verifying checksum…");
   const got = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
   if (got !== want) throw new CliError(`checksum mismatch for ${asset} (${tag}): expected ${want}, got ${got}; nothing was changed`);
 
+  ui?.step("Installing…");
   // Same directory as the target so rename() stays on one filesystem and is atomic.
   const tmp = join(dirname(target), `.${basename(target)}.update-${process.pid}`);
   try {

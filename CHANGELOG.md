@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `claude-manager update` now shows its steps and a download progress bar (percent, MB, speed) on a terminal, so a long update no longer looks stuck.
+
 ### Changed
 
 - Managers now save brain notes with the `claude-manager brain` commands instead of ending a turn with a raw JSON block, so the terminal shows one readable line such as `Brain: added b97 (state) — 3.0.1 released`. `brain add` takes `--why "<why>"` and `brain done <id>` marks a task done. Old `BRAIN-UPDATE` blocks are still read.
