@@ -193,6 +193,18 @@ describe("the owner's own choice", () => {
     await undo();
     expect((await loadConfig()).policy).toMatchObject({ protect: "ask", overrides: { coder: { web: "deny" } } });
   });
+
+  // The owner's 3.0.1 report, step by step: each "by itself" change is one of these, not a stale writer.
+  test("protection set on a ready preset leaves no preset active; picking it again turns protection off and keeps a My settings copy", async () => {
+    await fresh();
+    await use("skip", { confirm: true });
+    await send("POST", BASE, { name: "My settings", mode: "plan", protect: "ask" });
+    await applyPolicy((c) => setProtect(c, "manager"));
+    expect((await view()).active).toBeNull(); // the Active marker goes: a ready preset means protection off
+    const r = await use("skip", { confirm: true });
+    expect([r.body.active, r.body.current.protect]).toEqual(["skip", "off"]); // protection flips to Off
+    expect(custom(r.body).map((p) => [p.name, p.protect])).toEqual([["My settings", "ask"], ["My settings 2", "manager"]]); // a deleted copy "reappears"
+  });
 });
 
 describe("what this machine allows", () => {

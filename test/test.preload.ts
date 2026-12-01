@@ -1,12 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
+import { appDir, assertNotRealHome, claudeDir } from "../src/app.paths.ts";
 
 /**
  * `bun test` preload (bunfig.toml). Two guards against a test process that outlives its run:
  * 1. A process-wide temp HOME / CLAUDE_CONFIG_DIR / CLAUDE_MANAGER_HOME, so work that leaks past `useTempHome`'s afterEach
  *    (it restores the env it saw at registration) lands in this temp dir, never in the real `~/.claude-manager` and its
- *    `config.lock`. Skipped when the caller already set CLAUDE_MANAGER_HOME on purpose.
+ *    `config.lock`. Kept only when the caller's CLAUDE_MANAGER_HOME is already a temp dir; the real home and the owner's dashboard port are refused.
  * 2. A watchdog that exits 124 when the parent died (we were reparented) or the run is absurdly long. A same-host lock
  *    with a live pid is never broken (file.lock.ts), so an orphaned test process must die for its lock to free up.
  */
@@ -24,13 +25,30 @@ export function watchdogVerdict(s: { startPpid: number; ppid: number; elapsedMs:
   return null;
 }
 
-if (!process.env.CLAUDE_MANAGER_HOME) {
+/** True when `path` lies under os.tmpdir() (symlinked or resolved: macOS /var is /private/var). */
+const inTmp = (path: string | undefined) => !!path && [tmpdir(), realpathSync(tmpdir())].some((r) => path.startsWith(r + sep));
+
+// A CLAUDE_MANAGER_HOME inherited from the shell (e.g. one pointing at the real ~/.claude-manager) is never trusted.
+if (!inTmp(process.env.CLAUDE_MANAGER_HOME)) {
   const home = mkdtempSync(join(tmpdir(), "cm-test-"));
   process.env.HOME = home;
   process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
   process.env.CLAUDE_MANAGER_HOME = join(home, ".claude-manager");
   process.on("exit", () => rmSync(home, { recursive: true, force: true }));
 }
+assertNotRealHome(appDir()); // fail the whole run at once rather than let one test reach the owner's live state
+assertNotRealHome(claudeDir());
+
+/** The owner's dashboard listens here (DEFAULT_DASHBOARD_PORT); not imported, so the preload stays free of app modules' load order. */
+const OWNER_DASHBOARD_PORT = "5757";
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+const realFetch = globalThis.fetch;
+/** A test never talks to a running dashboard on the default port: that is the owner's, acting on the real config. */
+globalThis.fetch = Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+  const url = new URL(input instanceof Request ? input.url : String(input));
+  if (LOOPBACK.has(url.hostname) && url.port === OWNER_DASHBOARD_PORT) return Promise.reject(new Error(`refusing ${url.origin} under test: that is the owner's dashboard`));
+  return realFetch(input, init);
+}, realFetch);
 
 const startPpid = process.ppid;
 // Monotonic: a test's `setSystemTime` freezes Date.now at any wall time, which read as hours elapsed and killed the run.
