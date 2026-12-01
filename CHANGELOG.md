@@ -4,7 +4,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.2.0] - 2026-12-02
+
+3.2 turns the agents into a team of bots: sharper prompts with a clear report, two new agents (tester and debugger), a face and a persona for each, and redesigned Agents pages.
 
 ### Added
 
