@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.0.1] - 2026-12-01
 
 ### Changed
 
@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The installer no longer prints "Downloading ... (0.0 MB)" for a version that does not exist: it checks the release first and fails with a not-found message and the releases link.
+- `agents list`, `managers list`, `statusline use` and the other group and `app` commands print short plain text instead of raw JSON; `--json` still prints the exact JSON.
 
 ## [3.0.0] - 2026-11-30
 

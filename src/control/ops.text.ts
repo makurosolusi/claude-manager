@@ -1,0 +1,59 @@
+import type { StatusLineView } from "../statusline/statusline.status.ts";
+
+// Plain-text answers of operations without --json; --json always prints the result as it is.
+
+type Row = Record<string, unknown>;
+const MODE_TEXT = { standard: "Standard", minimal: "Minimal", off: "Off" } as const;
+const isRow = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
+const isScalar = (v: unknown) => v === null || ["string", "number", "boolean"].includes(typeof v);
+const columns = (rows: string[][]) => rows.map((r) => r.map((c, i) => c.padEnd(Math.max(...rows.map((x) => x[i]!.length)))).join("  ").trimEnd()).join("\n");
+
+/** The status line as `statusline status` prints it; `use` answers with the same view. */
+export function statusLineText(result: unknown): string {
+  const v = result as StatusLineView;
+  return [
+    `Status line: ${MODE_TEXT[v.mode]}`,
+    ...(v.state === "yours" ? ["Your own status line is kept. Use ours instead: claude-manager statusline use standard"] : []),
+    ...v.notes,
+  ].join("\n");
+}
+
+/** One line per agent: name, kind, model and whether it is on. */
+export function agentsListText(result: unknown): string {
+  const { items, warnings } = result as { items?: Row[]; warnings?: unknown[] };
+  const rows = (items ?? []).map((a) => {
+    const tools = Array.isArray(a.tools) ? `${a.tools.length} tools` : "all tools";
+    return [String(a.name), String(a.kind), `${a.tier} (${a.alias ?? a.model_id ?? "default"})`, String(a.status), tools];
+  });
+  return [rows.length ? columns(rows) : "No agents.", ...(warnings ?? []).map((w) => `warning: ${typeof w === "string" ? w : JSON.stringify(w)}`)].join("\n");
+}
+
+/** One line per manager and per live session outside the host. */
+export function managersListText(result: unknown): string {
+  const r = result as { managers?: Row[]; others?: Row[]; max?: number; hostDown?: boolean; error?: string; hostStoppedByOwner?: boolean };
+  if (r.hostDown) return `${r.error ?? "The claude-manager host is not running."}\nStart it: claude-manager host start`;
+  const managers = r.managers ?? [];
+  const lines = managers.map((m) => [String(m.id).slice(0, 8), String(m.agent), String(m.status), String(m.mode), String(m.cwd)]);
+  const others = (r.others ?? []).length;
+  return [
+    managers.length ? columns(lines) : "No managers.",
+    ...(others ? [`${others} other live session(s) not owned by the host: claude-manager managers outside`] : []),
+    ...(r.hostStoppedByOwner ? ["The host was stopped by you; start it: claude-manager host start"] : []),
+  ].join("\n");
+}
+
+const value = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+const summary = (row: Row) => nonEmpty(row) || value(row);
+const nonEmpty = (row: Row) => Object.entries(row).filter(([, v]) => isScalar(v) && v !== null).slice(0, 6).map(([k, v]) => `${k}=${value(v)}`).join(" ");
+
+/** Any other result as short `key: value` lines (lists as one line per item); nothing is printed as JSON braces. */
+export function plainText(result: unknown): string {
+  if (result === null || result === undefined) return "Done.";
+  if (isScalar(result)) return String(result);
+  if (Array.isArray(result)) return result.length ? result.map((x) => (isRow(x) ? summary(x) : value(x))).join("\n") : "Nothing found.";
+  return Object.entries(result as Row).flatMap(([k, v]): string[] => {
+    if (isScalar(v)) return [`${k}: ${v}`];
+    if (Array.isArray(v)) return [`${k}: ${v.length}`, ...v.slice(0, 20).map((x) => `  ${isRow(x) ? summary(x) : value(x)}`)];
+    return [`${k}: ${summary(v as Row)}`];
+  }).join("\n");
+}

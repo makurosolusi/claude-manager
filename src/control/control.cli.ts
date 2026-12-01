@@ -8,6 +8,7 @@ import { type Ask, callerOf, terminalAsk, withOwnerYes } from "./control.caller.
 import { type Op, isRead, pathParams, type Values } from "./control.types.ts";
 import { checkValues, runOp, type RunResult } from "./control.run.ts";
 import { synopsis } from "./control.usage.ts";
+import { plainText } from "./ops.text.ts";
 
 /** Seams for tests. */
 export interface CliDeps { out?: (t: string) => void; env?: NodeJS.ProcessEnv; ensure?: typeof ensureHost; ask?: Ask }
@@ -52,7 +53,7 @@ const TEXT_MAX = 4000;
 const pretty = (v: unknown): string => (v === undefined ? "" : JSON.stringify(v, null, 2));
 const cut = (s: string) => (s.length > TEXT_MAX ? `${s.slice(0, TEXT_MAX)}\n... (${s.length - TEXT_MAX} more characters; --json prints all)` : s);
 
-export function printResult(r: RunResult, json: boolean, out: (t: string) => void, text: Op["text"] = pretty): void {
+export function printResult(r: RunResult, json: boolean, out: (t: string) => void, text: Op["text"] = plainText): void {
   if (json) return out(JSON.stringify(r));
   if (!r.dryRun) return out(cut(text(r.result ?? null)));
   out(`Would send: ${r.request!.method} ${r.request!.path}${r.request!.body === undefined ? "" : `\n${pretty(r.request!.body)}`}`);
