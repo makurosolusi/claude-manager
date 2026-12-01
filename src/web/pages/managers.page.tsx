@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AutopilotSetting } from "@/components/managers.autopilot.tsx";
 import { NewManagerDialog } from "@/components/managers.new.dialog.tsx";
 import { ManagersView } from "@/components/managers.view.tsx";
 import { ViewSwitch } from "@/components/managers.switch.tsx";
@@ -62,7 +63,10 @@ export function ManagersPage({ since, range }: PageProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <ViewSwitch active="managers" />
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <ViewSwitch active="managers" />
+        <AutopilotSetting readOnly={write.status !== "write"} />
+      </div>
       <ManagersView
         live={live}
         approvals={inbox.approvals}

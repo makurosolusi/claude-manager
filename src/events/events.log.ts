@@ -20,6 +20,8 @@ export const EVENT_TEMPLATES = {
   "cells.changed": "Worker cells changed: {detail}",
   "budget.level": "Budget level changed: {detail}",
   "grant.added": "Grant added: {detail}",
+  "autopilot.recovered": "Autopilot recovered: {detail}",
+  "autopilot.cleaned": "Autopilot cleaned up: {detail}",
 } as const;
 export type EventKind = keyof typeof EVENT_TEMPLATES;
 
