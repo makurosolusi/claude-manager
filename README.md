@@ -54,6 +54,10 @@ Each role has a tier: think (opus), work (sonnet) or basic (haiku). `tier set` c
 | writer | work | Writes docs and copy. | Read, Grep, Glob, Edit, Write |
 | steward | work | Edits CLAUDE.md files and memory on your order. | Read, Grep, Glob, Edit, Write, Bash |
 | releaser | work | Runs releases on your order. Never edits source. | Read, Grep, Glob, Bash |
+| tester | work | Runs the app like a user and pins each bug it finds as a failing test. | Read, Grep, Glob, Bash, Edit, Write |
+| debugger | work | Proves the root cause of a failure before anything is fixed. | Read, Grep, Glob, Bash, Edit, Write |
+
+Every agent report starts with `STATUS: DONE | PARTIAL | BLOCKED | FAILED`. You can set an effort level per agent next to its model on the Agents page. Hand-edited agent files are kept until you re-apply with `install --force` (a backup is made).
 
 The manager can pick a cheaper or stronger model for a single task. It does quick checks (versions, git status, test counts) itself with Bash.
 

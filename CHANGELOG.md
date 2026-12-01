@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Two new agents, 10 in total: **tester** (Tess) runs the app like a user and pins each bug as a failing test, and **debugger** (Doc) proves the root cause before anything is fixed.
+- Per-agent effort level, editable next to Model on the agent page.
+- Every agent has a persona (nickname, tagline, colour) and a large robot face drawn in the dashboard.
+- A "New default available" banner when you customised a prompt and the default improved, with Compare, Use new default and Keep mine.
+
+### Changed
+
+- All agent prompts are rewritten to a production standard: each worker has a clear method, quality bar and stop rules, and its report starts with `STATUS: DONE | PARTIAL | BLOCKED | FAILED`. Workers share the same working rules, and descriptions now say what the agent does, when to use it and who to use instead.
+- Redesigned Agents list (big faces, "Good for", team header) and agent page (hero, job panel, grouped tools, prompt word count, Effort).
+- Hand-edited agent files are kept until you re-apply with `--force`; a backup is made first.
+
 ## [3.1.1] - 2026-12-02
 
 ### Changed
