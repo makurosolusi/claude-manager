@@ -11,7 +11,7 @@ import { settleTaskStops } from "../policy/heartbeat.stop.ts";
 import { dropOrder, pruneOrders } from "../policy/policy.orders.ts";
 import { managerIdentity, workerIdentity } from "../policy/policy.identity.ts";
 import type { HookInput } from "../policy/policy.types.ts";
-import { housekeepDue, spawnHousekeep } from "../machine/housekeep.stamp.ts";
+import { housekeepDue, spawnHousekeep, touchHousekeepStamp } from "../machine/housekeep.stamp.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { appendAudit, auditLine } from "./hook.audit.ts";
 import { readStdin } from "./hook.command.ts";
@@ -145,10 +145,18 @@ function noteSecondWriter(input: LifecycleInput, env: Env, owned: OwnedMap): voi
 
 const isSubagent = (input: LifecycleInput) => input.agent_id !== undefined && input.agent_id !== null;
 
-/** SessionStart: starts autopilot housekeeping in the background when it has not run for 24 h (one stat; the work happens in the child). */
-export function maybeHousekeep(due: () => boolean = housekeepDue, spawn: () => void = spawnHousekeep): boolean {
+/** Config is read only on the rare stale path (once a day), and loaded lazily so every other hook call skips that module cost. */
+const autopilotEnabled = async (): Promise<boolean> => (await import("../policy/autopilot.record.ts")).autopilotOn();
+
+/**
+ * SessionStart: when housekeeping has not run for 24 h, stamps it first (sessions starting together spawn once) and
+ * starts it in the background, unless autopilot is off (then only stamped). One stat on the normal path; never fails the hook.
+ */
+export async function maybeHousekeep(due: () => boolean = housekeepDue, spawn: () => void = spawnHousekeep, on: () => Promise<boolean> = autopilotEnabled, stamp: () => void = touchHousekeepStamp): Promise<boolean> {
   try {
     if (!due()) return false;
+    stamp();
+    if (!(await on())) return false;
     spawn();
     return true;
   } catch (err) {
@@ -218,7 +226,7 @@ export async function runLifecycleHook(event: LifecycleEvent, args: string[]): P
     const parsed: unknown = JSON.parse(await readStdin());
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
     if (event === "stop") settle(parsed as LifecycleInput);
-    if (event === "session-start" && !isSubagent(parsed as LifecycleInput) && !process.env[BRAIN_RUN_ENV]) maybeHousekeep();
+    if (event === "session-start" && !isSubagent(parsed as LifecycleInput) && !process.env[BRAIN_RUN_ENV]) await maybeHousekeep();
     if (event === "session-start") await prepare(parsed as LifecycleInput, ownedOrEmpty(event), mainOf(args));
     out = handleLifecycle(event, parsed as LifecycleInput, process.env, ownedOrEmpty(event), mainOf(args));
   } catch (err) {

@@ -20,7 +20,7 @@ export function housekeepLines(r: HousekeepResult): string[] {
   if (r.skipped) return [`Housekeeping skipped: ${r.skipped}.`];
   const w = r.dryRun ? "Would" : "Did";
   return [
-    `Agent worktrees: ${w === "Would" ? "would remove" : "removed"} ${r.worktrees.removed}${r.dryRun ? "" : ` (${r.worktrees.branches} branches deleted)`}, kept ${r.worktrees.kept}`,
+    `Agent worktrees: ${w === "Would" ? "would remove" : "removed"} ${r.worktrees.removed}${r.dryRun ? "" : ` (${r.worktrees.branches} branches deleted)`}, kept ${r.worktrees.kept}${r.worktrees.keptIgnored ? ` (${r.worktrees.keptIgnored} with ignored files such as .env)` : ""}`,
     `Backups: ${w === "Would" ? "would move" : "moved"} ${r.backups.moved} to trash, kept ${r.backups.kept}`,
     `Leftovers: ${w === "Would" ? "would move" : "moved"} ${r.cleanup.moved} entries to trash`,
     `Event cursors: ${w === "Would" ? "would delete" : "deleted"} ${r.cursors.removed}`,

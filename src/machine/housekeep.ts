@@ -39,7 +39,7 @@ export interface HousekeepResult {
 export interface HousekeepOptions { dryRun?: boolean; force?: boolean; now?: number; projects?: () => ClaudeProject[] }
 
 const empty = (skipped: HousekeepResult["skipped"], dryRun: boolean): HousekeepResult => ({
-  skipped, dryRun, worktrees: { removed: 0, kept: 0, bytes: 0, branches: 0 }, backups: { moved: 0, kept: 0 }, cleanup: { moved: 0, bytes: 0 }, cursors: { removed: 0 }, summary: "",
+  skipped, dryRun, worktrees: { removed: 0, kept: 0, bytes: 0, branches: 0, keptIgnored: 0 }, backups: { moved: 0, kept: 0 }, cleanup: { moved: 0, bytes: 0 }, cursors: { removed: 0 }, summary: "",
 });
 
 /** Recent project cwds from the usage db, unmasked (the dashboard's privacy mode must not change which folders we look at). */
