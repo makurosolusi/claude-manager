@@ -9,6 +9,8 @@ export const DESCRIPTION_MAX = 1000;
 export const PROMPT_MAX = 20000;
 /** Fraction of PROMPT_MAX at which the counter turns to a warning tone. */
 export const PROMPT_WARN_RATIO = 0.9;
+/** Claude Code `effort` levels, lowest to highest (mirrors ROLE_EFFORTS in config.roles.ts, which the web bundle cannot import). */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 /** Max tools in "only these" mode. */
 export const TOOLS_MAX = 64;
 
@@ -31,16 +33,18 @@ export interface FormState {
   /** Blocked tools (disallowed_tools); applies in "all" mode. */
   blocked: string[];
   prompt: string;
+  /** One of EFFORTS, or "" = inherits the session level. */
+  effort: string;
   /** Presets only. */
   enabled: boolean;
 }
 export type FormErrors = Partial<Record<"name" | "description" | "model" | "tools" | "mcp" | "blocked" | "prompt", string>>;
 /** Form fields that can carry an owner override (the "edited" dot and per-field Reset). */
-export type ResettableField = "description" | "prompt" | "model" | "tools" | "blocked";
-const RESETTABLE: ResettableField[] = ["description", "prompt", "model", "tools", "blocked"];
+export type ResettableField = "description" | "prompt" | "model" | "tools" | "blocked" | "effort";
+const RESETTABLE: ResettableField[] = ["description", "prompt", "model", "tools", "blocked", "effort"];
 
 /** Blank create form: work tier, all tools. */
-export const emptyForm = (): FormState => ({ name: "", description: "", modelMode: "tier", modelValue: "work", toolsMode: "all", tools: [], mcp: [], blocked: [], prompt: "", enabled: true });
+export const emptyForm = (): FormState => ({ name: "", description: "", modelMode: "tier", modelValue: "work", toolsMode: "all", tools: [], mcp: [], blocked: [], prompt: "", effort: "", enabled: true });
 
 /** Form state for editing an existing agent. */
 export function fromDetail(d: AgentDetail): FormState {
@@ -50,7 +54,7 @@ export function fromDetail(d: AgentDetail): FormState {
     name: d.name, description: d.description ?? "", modelMode, modelValue: d.pin ?? d.tier ?? "",
     toolsMode: d.tools ? "only" : "all",
     tools: tools.filter((t) => !t.startsWith("mcp__")), mcp: tools.filter((t) => t.startsWith("mcp__")),
-    blocked: d.disallowed_tools ?? [],
+    blocked: d.disallowed_tools ?? [], effort: d.effort ?? "",
     // Presets edit their prompt in place (it starts as the default text); customs keep "empty = default prompt".
     prompt: d.kind === "preset" || d.prompt_source !== "default" ? d.prompt ?? "" : "", enabled: d.status === "enabled",
   };
@@ -73,6 +77,7 @@ export function isCustomized(field: ResettableField, cur: FormState, base: FormS
     case "model": return cur.modelMode === "pin" || (cur.modelMode === "tier" && cur.modelValue !== base.modelValue);
     case "tools": return sortedTools(cur) !== sortedTools(base);
     case "blocked": return !same(cur.blocked, base.blocked);
+    case "effort": return cur.effort !== base.effort;
   }
 }
 
@@ -87,6 +92,7 @@ export function resetFields(cur: FormState, base: FormState, fields: ResettableF
     if (f === "model") Object.assign(next, { modelMode: base.modelMode, modelValue: base.modelValue });
     if (f === "tools") Object.assign(next, { toolsMode: base.toolsMode, tools: base.tools, mcp: base.mcp });
     if (f === "blocked") next.blocked = base.blocked;
+    if (f === "effort") next.effort = base.effort;
   }
   return next;
 }
@@ -136,6 +142,10 @@ export function toPatch(a: FormState, b: FormState, kind: AgentKind): AgentPatch
   if (JSON.stringify(toolsOf(a)) !== JSON.stringify(toolsOf(b))) p.tools = toolsOf(b);
   if (!same(a.blocked, b.blocked)) p.disallowed_tools = b.blocked.length ? b.blocked : null;
   if (a.prompt !== b.prompt) p.prompt = b.prompt;
+  if (a.effort !== b.effort) {
+    if (b.effort) p.effort = b.effort;
+    else p.reset = ["effort"]; // "" = back to the default level; PATCH has no null for effort
+  }
   return p;
 }
 

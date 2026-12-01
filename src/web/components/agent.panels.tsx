@@ -5,6 +5,7 @@ import { FactList } from "@/components/agent.card.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, ownerLink, statusText } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, toolsLabel } from "@/lib/agents.table.ts";
+import { groupTools, toolsSentence } from "@/lib/agent.prompt.ts";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { ScopeChip } from "@/components/agent.cells.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
@@ -18,8 +19,6 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import type { Tiers } from "@/lib/model.tier.ts";
 
-/** Where the system prompt came from, in words. */
-const PROMPT_SOURCE = { default: "default prompt", config: "from config", file: "from file" } as const;
 const ALL_TOOLS = "All tools except Agent";
 
 /** Per-agent warnings in the warning tone; nothing when there are none. */
@@ -30,18 +29,6 @@ export function WarningsPanel({ warnings }: { warnings: string[] }) {
       <ul className="flex flex-col gap-2 text-[13px]">
         {warnings.map((w) => <li key={w} className="flex items-start gap-2"><TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{w}</li>)}
       </ul>
-    </Panel>
-  );
-}
-
-/** System prompt (plain text) with its source and a Copy button. */
-export function PromptPanel({ agent }: { agent: AgentDetail }) {
-  return (
-    <Panel
-      title="System prompt"
-      action={<span className="flex items-center gap-2 text-xs text-fg-subtle">{agent.prompt_source && PROMPT_SOURCE[agent.prompt_source]}{agent.prompt && <CopyButton text={agent.prompt} label="Copy system prompt" withLabel />}</span>}
-    >
-      {agent.prompt ? <pre className="max-h-[70vh] overflow-auto font-mono text-[12.5px] whitespace-pre-wrap break-words">{agent.prompt}</pre> : <p className="text-sm text-muted-foreground">{missing(agent, "No prompt available.")}</p>}
     </Panel>
   );
 }
@@ -66,7 +53,7 @@ export function ModelPanel({ agent, tiers }: { agent: AgentDetail; tiers?: Tiers
 /** Tools of an agent claude-manager doesn't manage: only what its file or Claude Code's docs say. */
 const externalTools = (a: AgentDetail) => (a.source !== "builtin" && !a.origin ? "Not known, its file was not found." : toolsLabel(a).replace(/^—$/, "Claude Code does not publish its tool list."));
 /** Why a file or prompt is missing, for an agent that is not ours. */
-const missing = (a: AgentDetail, ours: string) => (a.kind !== "external" ? ours : a.source === "builtin" ? "It is part of Claude Code, so there is nothing to show here." : "Its file was not found.");
+export const missing = (a: AgentDetail, ours: string) => (a.kind !== "external" ? ours : a.source === "builtin" ? "It is part of Claude Code, so there is nothing to show here." : "Its file was not found.");
 
 /** Tool chips with icons, or the inherit-all note. */
 export function ToolsPanel({ agent }: { agent: AgentDetail }) {
@@ -74,9 +61,17 @@ export function ToolsPanel({ agent }: { agent: AgentDetail }) {
   return (
     <Panel title="Tools" count={agent.tools?.length}>
       {!agent.tools ? <p className="text-sm text-muted-foreground">{note}</p> : (
-        <ul className="flex flex-wrap gap-1.5">
-          {agent.tools.map((t) => { const I = toolIcon(t); return <li key={t} className="inline-flex h-6 items-center gap-1 rounded-sm border px-1.5 font-mono text-xs"><I aria-hidden className="size-3.5 text-muted-foreground" />{t}</li>; })}
-        </ul>
+        <>
+          <p className="text-sm">{toolsSentence(agent.tools)}</p>
+          <dl className="flex flex-col gap-2">
+            {groupTools(agent.tools).map((g) => (
+              <div key={g.group} className="flex flex-wrap items-center gap-1.5">
+                <dt className="w-14 shrink-0 text-xs text-muted-foreground">{g.group}</dt>
+                {g.tools.map((t) => { const I = toolIcon(t); return <dd key={t} className="inline-flex h-6 items-center gap-1 rounded-sm border px-1.5 font-mono text-xs"><I aria-hidden className="size-3.5 text-muted-foreground" />{t}</dd>; })}
+              </div>
+            ))}
+          </dl>
+        </>
       )}
     </Panel>
   );

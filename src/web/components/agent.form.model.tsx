@@ -3,7 +3,7 @@ import type { Tier } from "../../config/config.store.ts";
 import { Input } from "@/components/ui/input.tsx";
 import { ModelChain } from "@/components/model.chain.tsx";
 import { FOCUS, Group } from "@/components/agent.form.fields.tsx";
-import { previewChain, type FormState, type ModelMode } from "@/lib/agent.form.ts";
+import { EFFORTS, previewChain, type FormState, type ModelMode } from "@/lib/agent.form.ts";
 import { cn } from "@/lib/cn.ts";
 import { TIER_ICON } from "@/lib/icon.map.ts";
 
@@ -59,6 +59,22 @@ export function ModelFields({ state, set, tiers, isPreset, error, onTouch, mark 
         <span>Runs on</span>
         {state.modelMode === "default" ? <span className="font-mono">preset default</span> : <ModelChain row={previewChain(state, tiers)} tiers={tiers} />}
       </div>
+    </Group>
+  );
+}
+
+interface EffortProps { state: FormState; set: (patch: Partial<FormState>) => void; mark?: ReactNode; /** True when the agent's default has an effort, so "" is not a choice. */ hasDefault: boolean }
+
+/** Effort fieldset: how hard the agent thinks (low to max), or the session level when the agent has no default. */
+export function EffortFields({ state, set, mark, hasDefault }: EffortProps) {
+  const id = useId();
+  return (
+    <Group id={id} legend="Effort" hint="How much thinking the agent does per step. Higher is slower and costs more." action={mark}>
+      <select id={`${id}-select`} aria-label="Effort" value={state.effort} onChange={(e) => set({ effort: e.target.value })}
+        className={cn("h-9 max-sm:min-h-11 w-full rounded-md border border-input bg-transparent px-3 text-sm dark:bg-input/30", FOCUS)}>
+        {!hasDefault && <option value="">Session default</option>}
+        {EFFORTS.map((e) => <option key={e} value={e}>{e}</option>)}
+      </select>
     </Group>
   );
 }

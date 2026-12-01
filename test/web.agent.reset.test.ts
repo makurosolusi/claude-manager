@@ -53,6 +53,14 @@ describe("AgentForm on a preset", () => {
     expect(page.match(/>edited</g)).toHaveLength(2);
   });
 
+  test("a changed effort is marked and resets to the default level", () => {
+    const d = detail({ effort: "max", defaults: { ...defaults, effort: "high" } });
+    const base = fromDefaults(d)!;
+    expect(customizedOf(fromDetail(d), base, "preset")).toEqual(["effort"]);
+    expect(resetFields(fromDetail(d), base, ["effort"]).effort).toBe("high");
+    expect(html(d)).toContain('aria-label="Reset effort to default"');
+  });
+
   test("blocked tools picker shows in all-tools mode", () => {
     const page = html(detail({ tools: null, disallowed_tools: ["Edit"] }));
     expect(page).toContain("Blocked tools");

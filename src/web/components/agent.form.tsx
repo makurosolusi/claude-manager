@@ -3,7 +3,7 @@ import { LoaderCircle, RotateCcw, Save, TriangleAlert } from "lucide-react";
 import type { Tier } from "../../config/config.store.ts";
 import type { AgentDetail, AgentWriteResult } from "../../server/agents.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { ModelFields } from "@/components/agent.form.model.tsx";
+import { EffortFields, ModelFields } from "@/components/agent.form.model.tsx";
 import { ResetMark } from "@/components/agent.form.reset.tsx";
 import { TextFields } from "@/components/agent.form.text.tsx";
 import { ToolFields } from "@/components/agent.form.tools.tsx";
@@ -101,6 +101,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload }
         <TextFields id={id} name={agent?.name} cur={cur} set={set} touch={touch} shown={shown} descriptionMark={mark("description", "description")} promptMark={mark("prompt", "system prompt")} />
         <div className="flex min-w-0 flex-col gap-4">
           <ModelFields state={cur} set={set} tiers={tiers} isPreset={isPreset} error={shown("model")} onTouch={() => touch("model")} mark={mark("model", "model")} />
+          {!isCreate && <EffortFields state={cur} set={set} hasDefault={!!base?.effort} mark={mark("effort", "effort")} />}
           <ToolFields state={cur} set={set} knownTools={knownTools} error={shown("tools") ?? shown("blocked")} mcpError={shown("mcp")} onTouch={() => { touch("tools"); touch("mcp"); touch("blocked"); }}
             showBlocked={!isCreate} toolsMark={mark("tools", "tools")} blockedMark={mark("blocked", "blocked tools")} />
           {isPreset && (
