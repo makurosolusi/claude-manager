@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Inbox } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { NeedsError } from "@/components/needs.host.down.tsx";
-import { NeedsHistory } from "@/components/needs.history.tsx";
 import { NeedsView } from "@/components/needs.view.tsx";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import { listManagers } from "@/lib/managers.client.ts";
 import { groupPending, pendingId, type Pending } from "@/lib/needs.group.ts";
 import type { PageProps } from "@/lib/page.props.ts";
@@ -24,7 +24,12 @@ function useTitles() {
   return titles;
 }
 
-/** `#/managers/needs-you`: every pending approval and policy request, grouped per manager, oldest first, plus History. */
+/** Answered requests are a log, so they live on the Logs page. */
+export function PastAnswersLink() {
+  return <p className="text-sm text-muted-foreground">Past answers: <a className="underline underline-offset-4" href={hashHref("/logs", { source: "answers" })}>View in Logs</a></p>;
+}
+
+/** `#/managers/needs-you`: every pending approval and policy request, grouped per manager, oldest first. */
 export function NeedsYouPage(_props: PageProps) {
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
@@ -45,7 +50,7 @@ export function NeedsYouPage(_props: PageProps) {
       {inbox.error && <NeedsError error={inbox.error} canStart={write === true} />}
       {!inbox.loaded && !inbox.error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {inbox.loaded && <NeedsView groups={groups} cwds={cwds} names={names} deviceNames={deviceNames} readOnly={write === false} />}
-      <NeedsHistory requests={inbox.requests} names={deviceNames} />
+      <PastAnswersLink />
     </>
   );
 }
