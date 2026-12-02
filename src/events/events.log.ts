@@ -22,6 +22,11 @@ export const EVENT_TEMPLATES = {
   "grant.added": "Grant added: {detail}",
   "autopilot.recovered": "Autopilot recovered: {detail}",
   "autopilot.cleaned": "Autopilot cleaned up: {detail}",
+  "job.finished": "Job {detail} finished",
+  "job.failed": "Job {detail} failed",
+  "job.paused": "Job {detail} paused",
+  "job.expired": "Job {detail} expired",
+  "job.done": "Job {detail} done",
 } as const;
 export type EventKind = keyof typeof EVENT_TEMPLATES;
 
