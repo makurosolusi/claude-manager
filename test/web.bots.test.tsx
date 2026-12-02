@@ -6,7 +6,7 @@ import {
   BOT_COLORS, BOT_DESIGN, BOT_IDS, BOT_LABEL, BotFace, BotGallery, BotGrid, BotPicker, botRef, galleryColor, parseBotRef,
 } from "../src/web/bots/index.ts";
 import { ICON_COLORS } from "../src/market/contract/contract.types.ts";
-import { BotsPage, editorHref } from "../src/web/pages/bots.page.tsx";
+import { FacesPage, editorHref } from "../src/web/pages/faces.page.tsx";
 
 const face = (id: string, size: number, color?: string) => renderToStaticMarkup(<BotFace id={id} size={size} color={color} />);
 const PRESETS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger"];
@@ -109,9 +109,9 @@ describe("picker and gallery", () => {
     expect(new Set([...own.matchAll(/fill="var\(--bot-(\w+)\)"/g)].map((m) => m[1])).size).toBe(12);
   });
 
-  test("Bots page: the gallery under a Bots heading; 'Use for an agent' opens the create form or that agent's editor with the face", () => {
-    const out = renderToStaticMarkup(<BotsPage dataVersion={0} />);
-    expect(out).toContain(">Bots</h1>");
+  test("Bot faces page: the gallery under a Bot faces heading; 'Use for an agent' opens the create form or that agent's editor with the face", () => {
+    const out = renderToStaticMarkup(<FacesPage dataVersion={0} />);
+    expect(out).toContain(">Bot faces</h1>");
     expect(out.match(/data-bot="/g)).toHaveLength(30);
     expect(editorHref("", "bot:imp:red")).toBe("#/agents?new=1&icon=bot%3Aimp%3Ared");
     expect(editorHref("my agent", "bot:imp:red")).toBe("#/agents/my%20agent?edit=1&icon=bot%3Aimp%3Ared");

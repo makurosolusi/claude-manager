@@ -27,7 +27,7 @@ const ROUTES: [string, string | undefined][] = [
   ["/policy", "/policy"], ["/policy/audit", "/policy"], ["/policy/activity", "/policy"], ["/policy/decisions", "/policy"], ["/reminders", "/reminders"], ["/jobs", "/jobs"], ["/jobs/j3", "/jobs"],
   ["/managers", "/managers"], ["/managers/needs-you", "/managers"], ["/managers/budget", "/managers"],
   ["/managers/brain/proj", "/managers"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
-  ["/claude", "/claude"], ["/machine", "/machine"], ["/nope", undefined],
+  ["/faces", "/faces"], ["/claude", "/claude"], ["/machine", "/machine"], ["/nope", undefined],
 ];
 
 test("every route highlights exactly its nav item; Agents no longer lights up on /policy", () => {
@@ -46,12 +46,17 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 
 test("nav groups are Work, Protection, Analytics, System; Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-    ["Work", ["Home", "Managers", "Agents", "Bots", "Divisions", "Market", "Logs", "Reminders", "Jobs", "Memory"]],
+    ["Work", ["Home", "Managers", "Agents", "Divisions", "Market", "Logs", "Reminders", "Jobs", "Memory"]],
     ["Protection", ["Protection"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
-    ["System", ["Claude", "Machine"]],
+    ["System", ["Claude", "Machine", "Bot faces"]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"], ["Reminders", "reminders"]]);
+});
+
+test("the old #/bots address redirects to the Bot faces gallery", () => {
+  const el = renderPage(parseHash("#/bots"), { since: "", range: "30d" as const, dataVersion: 0 }) as { type: { name: string } };
+  expect(el.type.name).toBe("FacesRedirect");
 });
 
 test("the old Protection tabs activity and decisions redirect to Logs, keeping the range", () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AgentsResponse } from "../../server/agents.types.ts";
 import { BotGallery } from "@/bots/index.ts";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -35,12 +35,18 @@ function UseFor({ face, dataVersion }: { face: string; dataVersion: number }) {
   );
 }
 
-/** `#/bots`: the 30 bot faces an agent can wear, in any palette colour, size and theme; pick one to copy its ref or use it. */
-export function BotsPage({ dataVersion }: { dataVersion: number }) {
+/** `#/bots` was the gallery's first address; it now lives at `#/faces`. */
+export function FacesRedirect() {
+  useEffect(() => { location.replace("#/faces"); }, []);
+  return null;
+}
+
+/** `#/faces`: the 30 bot faces an agent can wear, in any palette colour, size and theme; pick one to copy its ref or use it. */
+export function FacesPage({ dataVersion }: { dataVersion: number }) {
   const [face, setFace] = useState<string | null>(null);
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Bots" icon={NAV_ICON.bots} description="30 faces for your agents. Click one to copy its ref, then use it for an agent." />
+      <PageHeader title="Bot faces" icon={NAV_ICON.faces} description="30 faces for your agents. Click one to copy its ref, then use it for an agent. This is a gallery of icons, not a list of agents: see Agents for those." />
       {face && <UseFor face={face} dataVersion={dataVersion} />}
       <BotGallery onUse={setFace} />
     </div>

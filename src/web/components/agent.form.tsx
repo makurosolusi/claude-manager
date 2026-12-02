@@ -27,7 +27,7 @@ interface Props {
   etag: string;
   /** Refetch list/detail so the next write uses the new etag. */
   onReload: () => void;
-  /** Face to start with (`bot:<id>:<colour>`, from the Bots gallery); the form opens dirty with it. */
+  /** Face to start with (`bot:<id>:<colour>`, from the Bot faces gallery); the form opens dirty with it. */
   icon?: string;
 }
 
