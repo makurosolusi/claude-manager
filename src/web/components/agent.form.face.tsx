@@ -13,7 +13,7 @@ export function FaceField({ id, name, icon, set }: { id: string; name: string; i
         onChange={(v) => set({ icon: botRef(v.id, v.color) })}
         legend={<span className="inline-flex items-center gap-2">Face <AgentAvatar role={name} icon={icon} size={40} decorative /></span>}
       />
-      <a href="#/faces" className="self-start text-xs text-muted-foreground underline underline-offset-2">See all faces</a>
+      <a href="#/faces" className="self-start text-xs text-muted-foreground underline underline-offset-2">Browse all faces</a>
       {chosen && <Button type="button" size="xs" variant="ghost" className="self-start max-sm:min-h-11" onClick={() => set({ icon: "" })}>Use the role's own bot</Button>}
     </div>
   );

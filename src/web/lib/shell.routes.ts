@@ -30,9 +30,11 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: "system", label: "System", items: [
     { path: "/claude", label: "Claude", icon: NAV_ICON.claude },
     { path: "/machine", label: "Machine", icon: NAV_ICON.machine },
-    { path: "/faces", label: "Bot faces", icon: NAV_ICON.faces },
   ] },
 ];
+
+/** Routed pages kept out of the sidebar on purpose (reached from the agent form and the palette); they keep their title. */
+export const OFF_NAV_PAGES = [{ path: "/faces", label: "Bot faces" }];
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
 
@@ -74,6 +76,6 @@ export function crumbs(path: string): Crumb[] {
   if (job) return [{ label: "Jobs", path: "/jobs" }, { label: job }];
   const memory = sub("/memory");
   if (memory) return [{ label: "Memory", path: "/memory" }, { label: memory === "_global" ? "Global" : "Notes" }];
-  const item = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path === path);
+  const item = [...NAV_GROUPS.flatMap((g) => g.items), ...OFF_NAV_PAGES].find((i) => i.path === path);
   return [{ label: item?.label ?? "Not found" }];
 }
