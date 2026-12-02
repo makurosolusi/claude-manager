@@ -12,7 +12,7 @@ export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === i
 /** A write another command already does, with that command's own rules. */
 export interface Elsewhere { method: string; path: string; cli: string }
 export const ELSEWHERE: readonly Elsewhere[] = [
-  { method: "POST", path: "/api/agents/hire", cli: "hire" },
+  { method: "POST", path: "/api/agents/hire", cli: "hire ref" },
   { method: "PATCH", path: "/api/autopilot", cli: "config set" },
   { method: "PUT", path: "/api/policy", cli: "protect ask" },
   { method: "PATCH", path: "/api/policy/rows/:row", cli: "policy set" },

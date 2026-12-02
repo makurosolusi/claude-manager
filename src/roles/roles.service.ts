@@ -5,6 +5,7 @@ import {
   nextOverrides, OVERRIDE_FIELDS, type OverrideField, parseDescription, parseOverrideField, parsePrompt, parseToolList, type RoleOverride,
 } from "../config/config.roles.ts";
 import type { AgentInput, AgentPatch, ModelChoice, ResetField } from "../server/agents.types.ts";
+import { dropFromRosters } from "../divisions/divisions.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { ALIAS_VALUES, MODEL_ID_MAX, MODEL_ID_RE } from "./model.ids.ts";
 import { PRESET_ROLES } from "./roles.presets.ts";
@@ -135,7 +136,7 @@ export function replaceHiredRole(config: Config, name: string, input: HiredInput
   return setHired(config, name, input, origin);
 }
 
-/** Fires a hired or custom role: config entry, model pin and overrides go; the re-install removes its agent file. Presets answer 409. */
+/** Fires a hired or custom role: config entry, model pin, overrides and division roster entries go; the re-install removes its agent file. Presets answer 409. */
 export const fireRole = (config: Config, name: string, manifest: Manifest): Config => removeRole(config, name, manifest);
 
 /** Routes a role to a tier, pins a model, or removes the override ({default}). */
@@ -231,7 +232,7 @@ export function removeRole(config: Config, name: string, manifest: Manifest): Co
   assertRoleExists(config, name);
   assertNotMain(manifest, name);
   if (isPreset(config, name)) fail(`presets can't be deleted; disable it with PATCH {"enabled":false}`, "conflict");
-  const next = structuredClone(config);
+  const next = dropFromRosters(structuredClone(config), name); // a fired agent must not stay on any division roster
   delete next.customRoles[name];
   delete next.roleModels[name];
   const overrides = nextOverrides(next.roleOverrides, name, defaultRole(config, name)!, {}, OVERRIDE_FIELDS);

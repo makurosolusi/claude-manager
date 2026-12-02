@@ -7,7 +7,8 @@ import { pluginAgents } from "../src/agents/agents.origin.ts";
 import { hireBuild } from "../src/agents/agents.upstream.ts";
 import { run } from "../src/cli.ts";
 import { applyConfig } from "../src/config/config.apply.ts";
-import { loadConfig } from "../src/config/config.store.ts";
+import { loadConfig, saveConfig } from "../src/config/config.store.ts";
+import { addDivision } from "../src/divisions/divisions.service.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { loadManifest } from "../src/install/install.manifest.ts";
 import { sha256 } from "../src/storage/json.file.ts";
@@ -160,6 +161,14 @@ describe("fire through the API (DELETE)", () => {
     expect(existsSync(agentFile("p-a"))).toBe(false);
     expect((await loadConfig()).customRoles["p-a"]).toBeUndefined();
     expect((await del("coder")).status).toBe(409);
+  });
+  test("firing removes the agent from every division roster", async () => {
+    setupPlugin(ctx.claude, "p", { "a.md": "---\ndescription: d\n---\nx" });
+    expect((await post("/api/agents/hire", { ref: "p:a" })).status).toBe(201);
+    const created = addDivision(await loadConfig(), { id: "web", name: "Web", purpose: "Front end", roster: ["coder", "p-a"] });
+    await saveConfig(created.config);
+    expect((await del("p-a")).status).toBe(200);
+    expect((await loadConfig()).divisions!.list[0]!.roster).toEqual(["coder"]);
   });
 });
 
