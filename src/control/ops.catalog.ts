@@ -12,6 +12,7 @@ export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === i
 /** A write another command already does, with that command's own rules. */
 export interface Elsewhere { method: string; path: string; cli: string }
 export const ELSEWHERE: readonly Elsewhere[] = [
+  { method: "POST", path: "/api/agents/hire", cli: "hire ref" },
   { method: "PATCH", path: "/api/autopilot", cli: "config set" },
   { method: "PUT", path: "/api/policy", cli: "protect ask" },
   { method: "PATCH", path: "/api/policy/rows/:row", cli: "policy set" },
@@ -36,6 +37,7 @@ const CONSENT = "the owner's own consent: an agent answering it would approve it
 export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/approvals/:id", reason: CONSENT },
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },
+  { method: "POST", path: "/api/agents/:name/upstream", reason: "dashboard only in v1: keep mine / take upstream is a review of a diff the owner reads on the agent page" },
   { method: "POST", path: "/api/devices/pair", reason: "pairing: the phone sends its one-time code" },
   { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
 ];

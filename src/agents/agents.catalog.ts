@@ -17,6 +17,7 @@ import type {
 import { BUILTIN_AGENT_INFO } from "../roles/roles.builtins.ts";
 import { parseAgentFile } from "./agent.frontmatter.ts";
 import { deniedAgents, pluginAgents, repoOf } from "./agents.origin.ts";
+import { type UpstreamState, upstreamStates } from "./agents.upstream.ts";
 
 /** Cap on rows returned by the list; the table paginates client-side. */
 export const MAX_AGENTS = 500;
@@ -56,6 +57,16 @@ interface Extra {
 function customizedOf(config: Config, role: Role): ResetField[] {
   const fields = customizedFields(config.roleOverrides, role.name).map((f) => API_FIELD[f]);
   return role.source === "preset" && ownValue(config.roleModels, role.name) ? [...fields, "model"] : fields;
+}
+
+/** Row fields of a hired role: where it came from and whether that upstream moved. */
+function hiredFields(config: Config, name: string, state: UpstreamState | undefined): Partial<AgentRow> {
+  const o = ownValue(config.customRoles, name)?.origin;
+  if (!o) return {};
+  return {
+    hired_from: { source: o.source, ref: o.ref, ...(o.version ? { version: o.version } : {}), hired_at: o.hiredAt },
+    ...(state === "changed" ? { upstream_changed: true } : {}), ...(state === "gone" ? { upstream_gone: true } : {}),
+  };
 }
 
 const defaultsOf = (r: Role): AgentDefaults => ({
@@ -177,6 +188,8 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
   });
 
   const defaults = new Map(defaultRoles(config).map((r) => [r.name, r]));
+  const plugins = await pluginAgents(warnings);
+  const upstream = await upstreamStates(config, plugins);
   for (const role of allRoles(config)) {
     const base = defaults.get(role.name)!;
     const customized = customizedOf(config, role);
@@ -191,6 +204,7 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
       alias: role.model ?? TIER_ALIAS[role.tier],
       model_id: tierRouted ? config.tiers[role.tier] : pin && !PIN_ALIASES.includes(pin) ? pin : null,
       tools: role.tools ?? null, disallowed_tools: role.disallowedTools ?? null, scopes, customized, default_changed,
+      ...hiredFields(config, role.name, upstream.get(role.name)),
     }));
     const fromConfig = customized.includes("prompt") || (role.source === "custom" && Boolean(ownValue(config.customRoles, role.name)?.prompt));
     const w: string[] = [];
@@ -215,7 +229,7 @@ async function build(fallback: Config, usage: UsageRow[], opts: CatalogOptions):
     extras.set(name, { prompt: meta.body, prompt_source: "file", file_path: file.path, warnings: meta.warning ? [`${file.path}: ${meta.warning}`] : [], defaults: null });
   }
 
-  for (const { name, plugin, path, file } of await pluginAgents(warnings)) {
+  for (const { name, plugin, path, file } of plugins) {
     if (rows.some((r) => r.name === name)) continue;
     const m = file.meta;
     rows.push(row({

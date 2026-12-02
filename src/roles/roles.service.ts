@@ -1,10 +1,11 @@
 import { CliError, type ErrorReason } from "../cli.error.ts";
-import { type Config, isTier, type Tier, TIERS } from "../config/config.store.ts";
+import { type Config, isTier, type RoleExtra, type RoleOrigin, type Tier, TIERS } from "../config/config.store.ts";
 import type { Manifest } from "../install/install.manifest.ts";
 import {
   nextOverrides, OVERRIDE_FIELDS, type OverrideField, parseDescription, parseOverrideField, parsePrompt, parseToolList, type RoleOverride,
 } from "../config/config.roles.ts";
 import type { AgentInput, AgentPatch, ModelChoice, ResetField } from "../server/agents.types.ts";
+import { dropFromRosters } from "../divisions/divisions.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { ALIAS_VALUES, MODEL_ID_MAX, MODEL_ID_RE } from "./model.ids.ts";
 import { PRESET_ROLES } from "./roles.presets.ts";
@@ -75,14 +76,17 @@ function assertRoleExists(config: Config, name: string): void {
   if (!isPreset(config, name) && !isCustom(config, name)) fail(`role "${name}" not found. Run "claude-manager roles".`, "not_found");
 }
 
+/** Throws unless `name` is a valid role name no preset, custom role or Claude Code built-in uses. */
+export function assertNewRoleName(config: Config, name: unknown): asserts name is string {
+  assertRoleName(name);
+  if (isPreset(config, name) || isCustom(config, name)) fail(`role "${name}" already exists`, "conflict");
+  if (BUILTIN_AGENTS.some((b) => b.toLowerCase() === name.toLowerCase())) fail(`"${name}" is a Claude Code built-in agent name`, "conflict");
+}
+
 /** Creates a custom role; conflicts with presets, customs and Claude Code built-ins. */
 export function addRole(config: Config, input: AgentInput): Config {
   assertKnownKeys(input, INPUT_KEYS);
-  assertRoleName(input.name);
-  if (isPreset(config, input.name) || isCustom(config, input.name)) fail(`role "${input.name}" already exists`, "conflict");
-  if (BUILTIN_AGENTS.some((b) => b.toLowerCase() === input.name.toLowerCase())) {
-    fail(`"${input.name}" is a Claude Code built-in agent name`, "conflict");
-  }
+  assertNewRoleName(config, input.name);
   const choice = parseChoice(input.model);
   if ("default" in choice) fail("model must be one of {tier} or {pin}");
   const next = structuredClone(config);
@@ -95,6 +99,45 @@ export function addRole(config: Config, input: AgentInput): Config {
   if ("pin" in choice) next.roleModels[input.name] = choice.pin;
   return next;
 }
+
+/** An upstream agent file mapped to role fields (built by agents.hire.ts). */
+export interface HiredInput {
+  description: string;
+  tier: Tier;
+  tools?: string[];
+  prompt?: string;
+  extra?: RoleExtra;
+  /** Stored as owner overrides: these fields have no slot in `customRoles`. Absent = unset. */
+  edits: { color?: string; effort?: string; disallowedTools?: string[] };
+}
+
+function setHired(config: Config, name: string, input: HiredInput, origin: RoleOrigin): Config {
+  const next = structuredClone(config);
+  next.customRoles[name] = {
+    tier: input.tier, description: parseDescription(input.description), tools: input.tools,
+    prompt: input.prompt === undefined ? undefined : parsePrompt(input.prompt), origin, extra: input.extra,
+  };
+  const { color, effort, disallowedTools } = input.edits;
+  const overrides = nextOverrides(next.roleOverrides, name, defaultRole(next, name)!, { color, effort, disallowedTools });
+  if (overrides) next.roleOverrides = overrides;
+  else delete next.roleOverrides;
+  return next;
+}
+
+/** Creates a custom role from a hired upstream agent, with its provenance. */
+export function addHiredRole(config: Config, name: string, input: HiredInput, origin: RoleOrigin): Config {
+  assertNewRoleName(config, name);
+  return setHired(config, name, input, origin);
+}
+
+/** Replaces a hired role's mapped fields from its upstream ("take upstream"); a model pin the owner set stays. */
+export function replaceHiredRole(config: Config, name: string, input: HiredInput, origin: RoleOrigin): Config {
+  if (!ownValue(config.customRoles, name)?.origin) fail(`"${name}" was not hired`, "not_found");
+  return setHired(config, name, input, origin);
+}
+
+/** Fires a hired or custom role: config entry, model pin, overrides and division roster entries go; the re-install removes its agent file. Presets answer 409. */
+export const fireRole = (config: Config, name: string, manifest: Manifest): Config => removeRole(config, name, manifest);
 
 /** Routes a role to a tier, pins a model, or removes the override ({default}). */
 export function setRoleModel(config: Config, name: string, choice: ModelChoice): Config {
@@ -189,7 +232,7 @@ export function removeRole(config: Config, name: string, manifest: Manifest): Co
   assertRoleExists(config, name);
   assertNotMain(manifest, name);
   if (isPreset(config, name)) fail(`presets can't be deleted; disable it with PATCH {"enabled":false}`, "conflict");
-  const next = structuredClone(config);
+  const next = dropFromRosters(structuredClone(config), name); // a fired agent must not stay on any division roster
   delete next.customRoles[name];
   delete next.roleModels[name];
   const overrides = nextOverrides(next.roleOverrides, name, defaultRole(config, name)!, {}, OVERRIDE_FIELDS);

@@ -1,4 +1,4 @@
-import type { Tier } from "../config/config.store.ts";
+import type { RoleExtra, Tier } from "../config/config.store.ts";
 import { ARCHITECT_PROMPT } from "./prompts/architect.prompt.ts";
 import { CODER_PROMPT } from "./prompts/coder.prompt.ts";
 import { DEBUGGER_PROMPT } from "./prompts/debugger.prompt.ts";
@@ -30,6 +30,8 @@ export interface Role {
   /** Claude Code `effort` frontmatter (low|medium|high|xhigh|max); unset = the session's level. */
   effort?: string;
   source: "preset" | "custom";
+  /** Extra frontmatter of a hired role, rendered verbatim (only keys in ROLE_EXTRA_KEYS). */
+  extra?: RoleExtra;
 }
 
 export const KNOWN_TOOLS = [

@@ -22,6 +22,12 @@ export interface AgentRow {
   origin?: { plugin?: string; project?: string; path: string };
   /** True when the user's Claude Code settings block this agent (`permissions.deny: ["Agent(name)"]`). */
   denied?: boolean;
+  /** Provenance of a hired agent (a copy of a plugin, file or market agent); absent for presets, hand-made roles and externals. */
+  hired_from?: { source: "plugin" | "file" | "market"; ref: string; version?: string; hired_at: string };
+  /** Hired from a plugin or file whose upstream text changed since the hire (or the last "keep mine"). */
+  upstream_changed?: boolean;
+  /** Hired from a plugin or file that no longer exists; the copy keeps working. */
+  upstream_gone?: boolean;
   /** True when a prompt override was written against an older default prompt than the current one. */
   default_changed: boolean;
 }

@@ -41,6 +41,7 @@ export function defaultRoles(config: Config): Role[] {
     disallowedTools: r.tools ? undefined : [...CUSTOM_DEFAULT_DISALLOWED],
     prompt: r.prompt ?? `You are the ${name} specialist. ${r.description}`,
     source: "custom",
+    ...(r.extra ? { extra: r.extra } : {}),
   }));
   // A custom role stored under a preset's name (made before that preset shipped) wins: its row and settings stay as they were.
   return [...PRESET_ROLES.filter((p) => !Object.hasOwn(config.customRoles, p.name)), ...custom];
