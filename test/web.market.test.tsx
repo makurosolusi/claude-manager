@@ -44,7 +44,7 @@ describe("Browse", () => {
     expect(html).toContain("1.5K");
     expect(html).toContain("4.5");
     expect(html).toContain("&lt;b&gt;diffs&lt;/b&gt;");
-    expect(html).toContain("data-avatar=");
+    expect(html).toContain('data-icon="shield"');
     expect(html).toContain("#/market?market=Acme+Market&amp;agent=acme%2Fauditor");
     expect(html.match(/<a /g)).toHaveLength(1);
     expect(html).not.toContain("<button");
