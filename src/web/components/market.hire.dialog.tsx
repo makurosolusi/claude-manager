@@ -84,13 +84,15 @@ interface Props {
   /** Local name once hired. */
   installed: { name: string; update: boolean } | null;
   edited: boolean;
+  /** When set, Hire is disabled and this reason is shown (the market revoked what Hire would copy). */
+  blockedReason?: string | null;
   etag: string;
   onNotice: (n: Notice) => void;
   onReload: () => void;
 }
 
 /** Hire / Update / Fire for one market agent: preview first, then the owner confirms. Hidden in read-only mode by the caller. */
-export function MarketActions({ id, market, installed, edited, etag, onNotice, onReload }: Props) {
+export function MarketActions({ id, market, installed, edited, blockedReason, etag, onNotice, onReload }: Props) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const [action, setAction] = useState<UpdateAction | null>(null);
@@ -143,7 +145,8 @@ export function MarketActions({ id, market, installed, edited, etag, onNotice, o
   const title = dialog?.kind === "hire" ? `Hire ${dialog.preview.name}?` : dialog?.kind === "update" ? `Update ${installed?.name}?` : `Fire ${installed?.name}?`;
   return (
     <>
-      {!installed && <Button disabled={busy} onClick={() => void open("hire")}><UserPlus aria-hidden />{busy ? "Checking…" : "Hire"}</Button>}
+      {!installed && <Button disabled={busy || !!blockedReason} aria-describedby={blockedReason ? "hire-blocked" : undefined} onClick={() => void open("hire")}><UserPlus aria-hidden />{busy ? "Checking…" : "Hire"}</Button>}
+      {!installed && blockedReason && <p id="hire-blocked" className="basis-full text-sm text-tone-danger-fg">{blockedReason}</p>}
       {installed?.update && <Button disabled={busy} onClick={() => void open("update")}><ArrowUpCircle aria-hidden />Update</Button>}
       {installed && <Button variant="outline" disabled={busy} onClick={() => setDialog({ kind: "fire" })}><Flame aria-hidden />Fire</Button>}
       <ConfirmDialog

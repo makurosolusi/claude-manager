@@ -5,12 +5,12 @@ import type { UpdatePreview } from "../src/market/market.update.ts";
 import type { AgentCard, DetailResponse, InstalledView, MarketView } from "../src/server/market.types.ts";
 import { MarketCard } from "../src/web/components/market.card.tsx";
 import { MarketDetail } from "../src/web/components/market.detail.tsx";
-import { FireBody, MarketHireBody, MarketUpdateBody } from "../src/web/components/market.hire.dialog.tsx";
+import { FireBody, MarketActions, MarketHireBody, MarketUpdateBody } from "../src/web/components/market.hire.dialog.tsx";
 import { InstalledTab } from "../src/web/components/market.installed.tab.tsx";
 import { CandidateBody, MarketsTab } from "../src/web/components/market.markets.tab.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
 import { Catalogue } from "../src/web/pages/market.page.tsx";
-import { sparkPoints } from "../src/web/lib/market.view.ts";
+import { hireBlockedReason, sparkPoints } from "../src/web/lib/market.view.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 
 const card: AgentCard = {
@@ -167,5 +167,25 @@ describe("Route and nav", () => {
     const ctx = { since: "", range: "7d", dataVersion: 0, tiers: [], roles: [] } as unknown as Parameters<typeof renderPage>[1];
     const el = renderPage({ path: "/market", params: new URLSearchParams() }, ctx) as { type: { name: string } };
     expect(el.type.name).toBe("MarketPage");
+  });
+});
+
+describe("Hire on a revoked agent", () => {
+  const props = { id: "acme/auditor", market: "Acme Market", installed: null, edited: false, etag: "*", onNotice: () => {}, onReload: () => {} };
+  const revoked = [{ version: "1.2.0", reason: "leaks tokens" }];
+
+  test("hireBlockedReason covers the latest version and the whole agent, not an older version", () => {
+    expect(hireBlockedReason(revoked, "1.2.0")).toContain("version 1.2.0 was revoked");
+    expect(hireBlockedReason(revoked, "1.2.0")).toContain("leaks tokens");
+    expect(hireBlockedReason([{ version: null, reason: "" }], "1.2.0")).toContain("this agent was revoked");
+    expect(hireBlockedReason([{ version: "1.0.0", reason: "old" }], "1.2.0")).toBeNull();
+    expect(hireBlockedReason([], "1.2.0")).toBeNull();
+  });
+
+  test("the Hire button is disabled and the reason is shown", () => {
+    const html = renderToStaticMarkup(<MarketActions {...props} blockedReason={hireBlockedReason(revoked, "1.2.0")} />);
+    expect(html).toMatch(/<button[^>]* disabled=""[^>]*>.*Hire/);
+    expect(html).toContain("leaks tokens");
+    expect(renderToStaticMarkup(<MarketActions {...props} />)).not.toMatch(/<button[^>]* disabled=""/);
   });
 });

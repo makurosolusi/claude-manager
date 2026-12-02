@@ -101,7 +101,7 @@ export async function resumeJob(id: string, by: JobActor, now: Date = new Date()
     const x = find(d, id);
     if (x.status !== "paused") fail(`job ${id} is ${x.status}; only a paused job can be resumed`);
     if (Date.parse(x.expiresAt) <= now.getTime()) fail(`job ${id} has expired; extend it first`);
-    Object.assign(x, { status: "active", failStreak: 0, nextDueAt: dueFrom(x, now), updatedAt: now.toISOString() });
+    Object.assign(x, { status: "active", failStreak: 0, nextDueAt: dueFrom(x, now), updatedAt: now.toISOString(), approvedAt: x.approvedAt ?? now.toISOString() });
     delete x.pauseReason;
     return { result: { ...x } };
   });

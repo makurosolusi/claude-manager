@@ -33,6 +33,14 @@ describe("agent hero", () => {
     const out = html(<AgentHero agent={detail({ name: "my-bot", kind: "custom" })} />);
     expect(out).toMatch(/<h1[^>]*aria-label="my-bot"/);
     expect(out).not.toContain("Character:");
+    expect(out).not.toContain("Hired from");
+  });
+  test("a market-hired agent shows source, version and the short sha256", () => {
+    const sha = "0123456789abcdef".repeat(4); // test-only
+    const hired_from = { source: "market" as const, ref: "m.example/acme/auditor", version: "1.2.0", sha256: sha, hired_at: "2026-12-01T00:00:00Z" };
+    const out = html(<AgentHero agent={detail({ name: "auditor", kind: "custom", hired_from })} />);
+    expect(out).toContain("Hired from m.example/acme/auditor · v1.2.0 · sha256 0123456789ab");
+    expect(out).not.toContain(sha);
   });
 });
 

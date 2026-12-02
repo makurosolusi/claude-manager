@@ -88,7 +88,9 @@ function foreign(r: Owned): string {
   if (r.source === "file") return r.origin?.project ? `it belongs to the repository ${r.origin.project}` : "it is your own file, made outside claude-manager. Change the file directly";
   return "its file was not found";
 }
-const READ_ONLY = "the dashboard is read-only";
+/** Hex digits of a sha256 shown in the UI. */
+const SHORT_SHA = 12;
+const READ_ONLY ="the dashboard is read-only";
 
 /** "Edit: yes/no, because ...". */
 export function editAnswer(r: Owned, write: boolean): Answer {
@@ -117,6 +119,14 @@ export function hiredLabel(r: Pick<AgentRow, "hired_from">): string | null {
   if (!h) return null;
   const from = h.source === "plugin" ? h.ref.split(":")[0]! : h.source === "file" ? h.ref.split("/").at(-1)!.replace(/\.md$/, "") : h.ref;
   return `Hired from ${from}`;
+}
+
+/** "Hired from acme · v1.2.0 · sha256 1a2b3c4d5e6f" for the detail page: source, pinned version (market) and the short hash of what was copied; null when not hired. */
+export function hiredDetail(r: Pick<AgentRow, "hired_from">): string | null {
+  const label = hiredLabel(r);
+  if (!label) return null;
+  const { version, sha256 } = r.hired_from!;
+  return [label, version && `v${version}`, sha256 && `sha256 ${sha256.slice(0, SHORT_SHA)}`].filter(Boolean).join(" · ");
 }
 
 /** Original name → name of its hired copy, so the plugin or project row can say "Hired as <name>". */

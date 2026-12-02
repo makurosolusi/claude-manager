@@ -64,7 +64,7 @@ function hiredFields(config: Config, name: string, state: UpstreamState | undefi
   const o = ownValue(config.customRoles, name)?.origin;
   if (!o) return {};
   return {
-    hired_from: { source: o.source, ref: o.ref, ...(o.version ? { version: o.version } : {}), hired_at: o.hiredAt },
+    hired_from: { source: o.source, ref: o.ref, ...(o.version ? { version: o.version } : {}), sha256: o.upstreamSha256, hired_at: o.hiredAt },
     ...(state === "changed" ? { upstream_changed: true } : {}), ...(state === "gone" ? { upstream_gone: true } : {}),
   };
 }

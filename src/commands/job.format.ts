@@ -1,5 +1,5 @@
 import { CliError } from "../cli.error.ts";
-import type { Job, JobRun } from "../jobs/job.types.ts";
+import { isWaitingForOk, type Job, type JobRun } from "../jobs/job.types.ts";
 
 // Parsing and plain-text lines of `claude-manager jobs`.
 
@@ -50,7 +50,7 @@ export function whenLabel(j: Pick<Job, "schedule" | "loop">): string {
 
 /** "active", "paused (errors)", "waiting for your OK" for a manager's new job, "done", "expired". */
 export function statusLabel(j: Job): string {
-  if (j.status === "paused" && j.pauseReason === "owner" && j.createdBy.startsWith("manager:") && j.runs === 0) return "waiting for your OK";
+  if (isWaitingForOk(j)) return "waiting for your OK";
   return j.status === "paused" && j.pauseReason ? `paused (${j.pauseReason})` : j.status;
 }
 

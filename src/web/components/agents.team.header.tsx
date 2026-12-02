@@ -27,7 +27,7 @@ export function AgentsTeamHeader({ rows }: { rows: readonly AgentRow[] }) {
         <div className="flex min-w-0 flex-col gap-1.5">
           <p className="text-xs text-muted-foreground">Your manager</p>
           <p className="text-lg font-semibold">
-            {manager ? <a href={hashHref("/agents/manager")} className="rounded-sm hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{max.nickname}</a> : max.nickname}
+            {manager ? <a href={hashHref("/agents/manager")} className="rounded-sm hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">{max.nickname}</a> : max.nickname}
           </p>
           {manager ? <div><AgentStatus row={manager} /></div> : <div><ToneBadge tone="warning">Not installed</ToneBadge></div>}
         </div>
