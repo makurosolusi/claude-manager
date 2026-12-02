@@ -21,20 +21,20 @@ export interface WriteCtx { body: Body; ifMatch: string | null; caller: Caller |
 const CREATED = 201;
 const NO_ETAG = 428;
 
-const str = (v: unknown, field: string): string | undefined => {
+export const str = (v: unknown, field: string): string | undefined => {
   if (v !== undefined && typeof v !== "string") throw new CliError(`${field} must be a string`);
   return v;
 };
-const need = (v: unknown, field: string): string => {
+export const need = (v: unknown, field: string): string => {
   const s = str(v, field);
   if (!s) throw new CliError(`${field}: required`);
   return s;
 };
-const flag = (v: unknown, field: string): boolean => {
+export const flag = (v: unknown, field: string): boolean => {
   if (v !== undefined && typeof v !== "boolean") throw new CliError(`${field} must be true or false`);
   return v === true;
 };
-const noEtag = () => Response.json({ error: "If-Match header is required" }, { status: NO_ETAG });
+export const noEtag = () => Response.json({ error: "If-Match header is required" }, { status: NO_ETAG });
 
 export async function addMarket({ body, deps }: WriteCtx): Promise<Response> {
   const dry = flag(body.dryRun, "dryRun");
