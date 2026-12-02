@@ -11,6 +11,10 @@ claude-manager run --attach <id>             # reattach to a running manager
 
 Or open the **Managers** page in the dashboard, start a manager (one is pinned per project), and chat there. Ctrl-C interrupts the turn, and pressing it twice detaches while the manager keeps running. Approvals and questions appear in the terminal (y/N), in the session chat and in the **Needs you** inbox; the first answer from any device wins. Managers file policy changes with the `request_policy_change` MCP tool, and you approve or deny them in the inbox. Plain Claude sessions running outside the host are listed on the **Live** page. **Continue in dashboard** moves one to the host (close it in the terminal first); when it is still open in a terminal, **Copy to a new manager** starts a new manager with a copy of its conversation and leaves the terminal one running. Stalled workers of those sessions show as "N workers stalled". A private transcript backup restores a session before a resume if Claude Code removed its file, and the policy hook denies a terminal `claude --resume` into a session the host owns.
 
+## Managers in your own terminal
+
+A manager can also run in a plain Claude Code terminal. Start it with plain `claude` in a project that has a default division (`claude-manager divisions default <division>` writes `"agent": "<division>-manager"`, or `manager` for Default, to the project's `.claude/settings.local.json`). Avoid `claude --agent manager`: the `--agent` flag pins the agent, so the session can't switch division. To switch, ask the manager or run `claude-manager switch <division>`, then type `/restart` in the session; the conversation is kept and the new roster applies. A session started with `--agent` needs `/exit`, then `claude --continue`.
+
 ## The manager page
 
 Open a manager from the Managers page to chat with it. The header shows:

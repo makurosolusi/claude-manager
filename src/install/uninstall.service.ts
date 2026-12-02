@@ -2,6 +2,7 @@ import { dirname } from "node:path";
 import { rm } from "node:fs/promises";
 import { CliError } from "../cli.error.ts";
 import { configPath, loadConfig, saveConfig } from "../config/config.store.ts";
+import { revertProjectAgents } from "../divisions/divisions.agent.ts";
 import { planRemoveSkill } from "../guide/guide.skill.ts";
 import { clearSleep, migratePolicy } from "../policy/policy.service.ts";
 import { sha256 } from "../storage/json.file.ts";
@@ -108,8 +109,12 @@ export async function uninstall(target: Target, opts: { dryRun?: boolean } = {})
     }
   }
 
+  // The project defaults' `agent` settings go with the last install.
+  const last = Object.keys(manifest.installs).length === 1;
+  if (last) ops.push(...(await revertProjectAgents(manifest, { dryRun: true })));
   if (opts.dryRun) return ops;
   for (const write of writes) await write();
+  if (last) await revertProjectAgents(manifest);
   delete manifest.installs[target.settingsPath];
   await saveManifest(manifest);
   return ops;

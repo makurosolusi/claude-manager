@@ -100,8 +100,8 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
           <div className="flex flex-col gap-2">{h.mains.map((a) => <MainNode key={a.name} a={a} multiple={h.mains.length > 1} />)}</div>
         ) : (
           <div className="rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
-            <p>No main agent. Sessions start as plain Claude Code and delegate to agents by their description.</p>
-            <code className="font-mono text-xs">claude --agent manager</code>
+            <p>No main agent. Sessions start as plain Claude Code and delegate to agents by their description. To start a project's sessions as its manager, set a default division there, then run plain <code className="font-mono text-xs">claude</code>:</p>
+            <code className="font-mono text-xs">claude-manager divisions default default</code>
           </div>
         )}
       </div>

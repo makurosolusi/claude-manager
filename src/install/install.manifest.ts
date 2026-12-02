@@ -59,11 +59,19 @@ export interface PolicyRecord {
   appliedAt: string;
 }
 
+/** The `agent` a project default wrote into a project's settings.local.json; reverted when the default goes or on uninstall. */
+export interface ProjectAgentRecord extends KeyRecord {
+  /** Copy taken before the first write; absent = the file did not exist. */
+  backup?: string;
+}
+
 export interface Manifest {
   version: 1;
   installs: Record<string, InstallRecord>;
   /** Absent = no policy applied. Optional so v0.3.0 manifests stay valid. */
   policy?: PolicyRecord;
+  /** settings.local.json path -> the `agent` a project default wrote there; absent = none, so older manifests stay valid. */
+  projectAgents?: Record<string, ProjectAgentRecord>;
 }
 
 /** Preset names any install skipped in favour of the owner's own agent file. */

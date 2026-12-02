@@ -15,7 +15,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import type { OtherRow } from "@/lib/managers.attention.ts";
 import { terminalStatus, workersLine } from "@/lib/managers.status.ts";
 
-export const TERMINAL_NOTE = "Started with `claude --agent manager`. Watch them here; control them in their terminal.";
+export const TERMINAL_NOTE = "Started with `claude` in a project with a default division. Watch them here; control them in their terminal.";
 export const CONTINUE_HELP = "Moves this session to the host so you can chat from any device. Close it in the terminal first.";
 export const TERMINAL_TIP = "Started in your terminal; claude-manager can watch it but not stop or resume it";
 export const attachCommand = (agentId: string): string => `claude attach ${agentId}`;

@@ -22,14 +22,17 @@ const USAGE = `Usage: claude-manager divisions [subcommand]
   divisions rm <name>                         Delete a division and its manager file
   divisions assign <name> <agent>             Add a pool agent or built-in (Explore...) to the roster; several names are allowed
   divisions unassign <name> <agent>           Remove an agent from the roster; several names are allowed
-  divisions default <name> [--project <dir>]  Division used when a manager starts in that project (default: this directory)
+  divisions default <name> [--project <dir>] [--force]
+                                              Division used when a manager starts in that project (default: this directory);
+                                              also sets "agent" in <dir>/.claude/settings.local.json, so plain \`claude\` there
+                                              starts as its manager. --force replaces an "agent" you set yourself (backup kept)
 
 Roster limits: warning above ${ROSTER_WARN} agents, refused above ${ROSTER_MAX}. Start one with: claude-manager run --division <name>
 Templates: ${DIVISION_TEMPLATES.map((t) => t.id).join(", ")}`;
 
-async function save(build: ConfigBuild, message: string): Promise<number> {
+async function save(build: ConfigBuild, message: string, opts: { forceAgentSetting?: boolean } = {}): Promise<number> {
   const caller = callerOf();
-  const { applied } = await withOwnerYes(caller, undefined, () => applyConfig(build, { caller }));
+  const { applied } = await withOwnerYes(caller, undefined, () => applyConfig(build, { caller, ...opts }));
   console.log(`${message}; re-applied ${applied} install(s)`);
   return 0;
 }
@@ -103,9 +106,12 @@ export const divisionsCommand: Command = {
         return code;
       }
       case "default": {
-        const { values } = parseArgs({ args: rest, options: { project: { type: "string" } } });
+        const { values } = parseArgs({ args: rest, options: { project: { type: "string" }, force: { type: "boolean", default: false } } });
         const project = resolve(values.project ?? process.cwd());
-        return save((c) => setProjectDefault(c, id, project), `${id} is now the default division for ${project}`);
+        const code = await save((c) => setProjectDefault(c, id, project), `${id} is now the default division for ${project}`, { forceAgentSetting: values.force });
+        // A project default is not a switch: a running session keeps its manager until /restart.
+        console.log(`Sessions you start there from now on run as ${divisionAgentName(id)}. A session already running there switches when you type /restart in it (not if it was started with --agent).`);
+        return code;
       }
       default:
         throw usageError("divisions", `unknown subcommand "${sub}"`, USAGE);

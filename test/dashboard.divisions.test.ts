@@ -84,11 +84,12 @@ describe("writes", () => {
 
   test("set and remove a project default", async () => {
     await send("POST", "/api/divisions", { id: "docs", template: "docs" });
-    expect((await send("POST", "/api/divisions/docs/projects", { add: "/work/app" })).status).toBe(200);
-    expect((await get()).items.find((d) => d.id === "docs")!.projects).toEqual(["/work/app"]);
+    const app = join(ctx.home, "work", "app");
+    expect((await send("POST", "/api/divisions/docs/projects", { add: app })).status).toBe(200);
+    expect((await get()).items.find((d) => d.id === "docs")!.projects).toEqual([app]);
     expect((await send("POST", "/api/divisions/docs/projects", { add: "relative/dir" })).status).toBe(400);
-    expect((await send("POST", "/api/divisions/docs/projects", { remove: "/work/other" })).status).toBe(404);
-    expect((await send("POST", "/api/divisions/docs/projects", { remove: "/work/app" })).status).toBe(200);
+    expect((await send("POST", "/api/divisions/docs/projects", { remove: join(ctx.home, "work", "other") })).status).toBe(404);
+    expect((await send("POST", "/api/divisions/docs/projects", { remove: app })).status).toBe(200);
     expect((await get()).items.find((d) => d.id === "docs")!.projects).toEqual([]);
   });
 

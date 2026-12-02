@@ -28,6 +28,12 @@ claude-manager run --division web "fix the layout"
 
 Without `--division`, `run` uses the project's default division.
 
+`divisions default <id>` also writes `"agent": "<id>-manager"` (`manager` for Default) to `<project>/.claude/settings.local.json`, Claude Code's personal, untracked project settings, so plain `claude` in that project starts as the division's manager. It applies to new sessions; a running one keeps its manager until you type `/restart` in it. Your other keys stay, the first write keeps a backup, and removing the default (or the division, or `uninstall`) puts back what was there. An `agent` you set there yourself is never replaced unless you pass `--force`. The file is meant to stay out of git; `git check-ignore .claude/settings.local.json` tells you whether it is.
+
+## Switching a terminal manager
+
+Start terminal managers with plain `claude`, not `claude --agent manager`. To switch division, ask the manager ("use the frontend division") or run `claude-manager switch frontend`. In the host the manager restarts after its turn. In your terminal the command makes Frontend the project's default and prints the one step left: type `/restart` in that session, and the conversation continues as Frontend's manager with its roster. A session started with `--agent` keeps that agent on `/restart`; type `/exit`, then run `claude --continue`. `/resume` inside the session does not switch.
+
 ## Templates
 
 software-delivery, frontend, backend, docs, ops-release, rnd and security. If a template names an agent you have not hired, `divisions add` prints `hire to fill: ...`.

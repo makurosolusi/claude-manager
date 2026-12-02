@@ -15,7 +15,8 @@ import { maskPaths } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // GET|POST /api/divisions, PATCH|DELETE /api/divisions/:id, POST /api/divisions/:id/roster {assign, unassign},
-// POST /api/divisions/:id/projects {add?, remove?} (project folders that default to this division).
+// POST /api/divisions/:id/projects {add?, remove?, force?} (project folders that default to this division; each also gets
+// `agent` in its .claude/settings.local.json, `force` replaces one the owner set there).
 
 const BASE = "/api/divisions";
 const ITEM = /^\/api\/divisions\/([^/]+)(\/(?:roster|projects))?$/;
@@ -152,7 +153,8 @@ export const divisionsModule: ApiModule = {
     }
     try {
       const { build, out } = change(req.method, id, m?.[2], checked.body);
-      await applyConfig(build, { expectedEtag: ifMatch, skipUnchanged: true, caller: callerOfRequest(req) });
+      const forceAgentSetting = m?.[2] === "/projects" && isObject(checked.body) && checked.body.force === true;
+      await applyConfig(build, { expectedEtag: ifMatch, skipUnchanged: true, caller: callerOfRequest(req), forceAgentSetting });
       return Response.json(await snapshot(out), { status: req.method === "POST" && !m?.[2] ? STATUS.created : 200 });
     } catch (err) {
       return errorResponse(err, `${req.method} division${id ? ` "${id}"` : ""}`);
