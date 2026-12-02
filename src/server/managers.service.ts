@@ -6,11 +6,10 @@ import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import { clearStoppedByOwner } from "../host/host.ensure.ts";
 import { readForgotten } from "../host/host.forgotten.ts";
 import { readOwned } from "../host/host.owned.ts";
-import { runAgents } from "../host/manager.continue.ts";
-import { divisionManagerAgents } from "../config/config.divisions.ts";
+import { divisionAgentName, divisionManagerAgents } from "../config/config.divisions.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { loadManifest } from "../install/install.manifest.ts";
-import { DEFAULT_CLAUDE_BIN } from "../host/manager.spawn.ts";
+import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { outsideSessions, type AgentEntry, type OutsideSession } from "../managers/outside.sessions.ts";
 import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
 import { contextWindow } from "./context.window.ts";
@@ -26,10 +25,10 @@ import { maskTitle, privatePath } from "./privacy.state.ts";
 
 const HTTP = { badRequest: 400, internal: 500 } as const;
 /**
- * `claude agents --json` is cached this long: the Managers page polls every 5-10 s and each call spawns a claude process.
- * Sessions live in the db still show at once; what only `claude agents` reports can lag by up to this.
+ * The live-process scan (`ps` + Claude Code's pid registry, live.claudes.scan.ts) is cached this long: concurrent polls of
+ * the Managers page share one scan, and a session that ends drops off within this.
  */
-export const AGENTS_CACHE_MS = 60_000;
+export const AGENTS_CACHE_MS = 5_000;
 const MAX_TEXT = 100_000;
 const MINUTE_MS = 60_000;
 
@@ -85,25 +84,25 @@ export function str(body: Record<string, unknown>, key: string, allowEmpty = fal
 /** The promise, not the list, is cached: concurrent polls while one spawn is in flight share it. */
 let agents: { at: number; value: Promise<AgentEntry[] | null> } | null = null;
 let lastAgentsError = "";
-const spawnAgents = () => runAgents([process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN]);
-let agentsRunner = spawnAgents;
+const scanLive = (): Promise<AgentEntry[]> => scanLiveClaudes();
+let agentsRunner = scanLive;
 
-/** Clears the `claude agents` cache; tests may swap the runner (default: spawn the claude binary). */
-export const resetAgentsCache = (runner: () => Promise<AgentEntry[]> = spawnAgents) => {
+/** Clears the live-session cache; tests may swap the runner (default: the ps + registry scan). */
+export const resetAgentsCache = (runner: () => Promise<AgentEntry[]> = scanLive) => {
   agents = null;
   agentsRunner = runner;
 };
 
-/** `claude agents --json` (binary from CLAUDE_MANAGER_CLAUDE_BIN, else DEFAULT_CLAUDE_BIN), or null when it is missing, slow or fails. */
+/** The live sessions, or null when the scan fails (no `ps`): the list then falls back to quiet-time rules. */
 async function agentsOrNull(): Promise<AgentEntry[] | null> {
   try {
     const list = await agentsRunner();
     lastAgentsError = "";
     return list;
   } catch (err) {
-    // Older claude has no `agents`: the list falls back to quiet-time rules (outside.sessions.ts). Warn once per cause.
+    // Warn once per cause; outside.sessions.ts treats null as "nothing proves which sessions run".
     const msg = (err as Error).message;
-    if (msg !== lastAgentsError) console.warn(`dashboard: claude agents --json unavailable: ${msg}`);
+    if (msg !== lastAgentsError) console.warn(`dashboard: live session scan unavailable: ${msg}`);
     lastAgentsError = msg;
     return null;
   }
@@ -129,18 +128,19 @@ export function workerCounts(sessionId: string, now: number): { stalledWorkers: 
   }
 }
 
-/** Main agents set by `install --main-agent` and the `<id>-manager` of every division: sessions running as one are managers too. */
-async function installedMainAgents(): Promise<string[]> {
+/** Main agents set by `install --main-agent` and the `<id>-manager` of every division (sessions running as one are managers too), and division names by agent. */
+async function managerAgents(): Promise<{ mains: string[]; divisionOf: Map<string, string> }> {
   try {
+    const config = await loadConfig();
     const mains = Object.values((await loadManifest()).installs).flatMap((r) => (r.mainAgent ? [r.mainAgent] : []));
-    return [...mains, ...divisionManagerAgents(await loadConfig())];
+    return { mains: [...mains, ...divisionManagerAgents(config)], divisionOf: new Map((config.divisions?.list ?? []).map((d) => [divisionAgentName(d.id), d.name])) };
   } catch (err) {
-    console.warn(`dashboard: install manifest unreadable, only the "manager" agent marks managers: ${err instanceof Error ? err.message : String(err)}`);
-    return [];
+    console.warn(`dashboard: install manifest or config unreadable, only the "manager" agent marks managers: ${err instanceof Error ? err.message : String(err)}`);
+    return { mains: [], divisionOf: new Map() };
   }
 }
 
-/** Sessions the host doesn't own (live in the db or listed by `claude agents`), for "Other live sessions", with their kind and worker counts. */
+/** Sessions the host doesn't own (live in the db or running as a process), for "Other live sessions", with kind, division and worker counts. */
 export async function outsideNow(db: Database, now = Date.now()): Promise<(OutsideSession & { stalledWorkers: number })[]> {
   if (!agents || now - agents.at >= AGENTS_CACHE_MS) agents = { at: now, value: agentsOrNull() };
   const list = await agents.value;
@@ -151,6 +151,10 @@ export async function outsideNow(db: Database, now = Date.now()): Promise<(Outsi
   });
   const ids = [...new Set([...live.map((s) => s.id), ...(list ?? []).flatMap((a) => (typeof a?.sessionId === "string" && a.sessionId ? [a.sessionId] : []))])];
   const known = Object.fromEntries(knownSessions(db, ids, dayStart(new Date(now))).map((k) => [k.id, k]));
-  return outsideSessions(live, list, Object.keys(readOwned()), now, await installedMainAgents(), readForgotten(), known)
-    .map((o) => ({ ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(o.cwd), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now) }));
+  const { mains, divisionOf } = await managerAgents();
+  return outsideSessions(live, list, Object.keys(readOwned()), now, mains, readForgotten(), known)
+    .map((o) => {
+      const division = o.mainAgent ? divisionOf.get(o.mainAgent) : undefined;
+      return { ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(o.cwd), ...(division ? { division } : {}), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now) };
+    });
 }

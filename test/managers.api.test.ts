@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { Server } from "bun";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
@@ -77,15 +77,13 @@ const HANDLERS: HostHandlers = {
 beforeEach(() => {
   db = openDb();
   calls.length = 0;
-  resetAgentsCache();
-  process.env.CLAUDE_MANAGER_CLAUDE_BIN = join(home.home, "no-claude"); // test-only: `claude agents` unavailable
+  resetAgentsCache(async () => []); // test-only: no live sessions
   host = serveHost({ handlers: HANDLERS, log: () => {} });
 });
 afterEach(() => {
   host?.stop();
   host = null;
   db.close();
-  delete process.env.CLAUDE_MANAGER_CLAUDE_BIN;
 });
 
 const server = (ip: string) => ({ requestIP: () => ({ address: ip }) }) as unknown as Server<unknown>;
@@ -121,18 +119,16 @@ describe("managers REST, happy path", () => {
     expect((r.body.managers as { stalledWorkers: number }[])[0]?.stalledWorkers).toBe(1);
   });
 
-  test("GET /api/managers/outside: `claude agents --json` rows not owned by the host; cached for 60 s (AGENTS_CACHE_MS)", async () => {
-    const bin = join(home.home, "fake-claude.sh");
-    writeFileSync(bin, `#!/bin/sh\necho '[{"id":"ab12","sessionId":"${OTHER}","status":"busy","cwd":"/w"},{"sessionId":"${ID}"}]'\n`);
-    chmodSync(bin, 0o755);
-    process.env.CLAUDE_MANAGER_CLAUDE_BIN = bin;
+  test("GET /api/managers/outside: live sessions not owned by the host; the scan is cached for AGENTS_CACHE_MS", async () => {
+    let entries = [{ id: "ab12", sessionId: OTHER, status: "busy", cwd: "/w", pid: 4242 }, { sessionId: ID }];
+    resetAgentsCache(async () => entries); // test-only runner: a fake process scan
     writeOwned({ [ID]: process.pid });
     const r = await call(req("GET", "/api/managers/outside"));
     expect(r.status).toBe(200);
     const items = r.body.items as { sessionId: string; status: string; continueOptions: string[] }[];
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ sessionId: OTHER, status: "busy", agentId: "ab12", continueOptions: ["fork"] });
-    writeFileSync(bin, "#!/bin/sh\necho '[]'\n");
+    expect(items[0]).toMatchObject({ sessionId: OTHER, status: "busy", agentId: "ab12", pid: 4242, continueOptions: ["fork"] });
+    entries = [];
     expect(((await call(req("GET", "/api/managers/outside"))).body.items as unknown[]).length).toBe(1); // cached
   });
 
