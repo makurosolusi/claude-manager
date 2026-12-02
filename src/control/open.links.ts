@@ -36,6 +36,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },
   "/agents": { what: "Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
   "/divisions": { what: "Divisions: teams of agents, each with its own manager and roster", command: "divisions" },
+  "/divisions/:id": { page: "division", what: "One division: start its manager, its team, project defaults, settings", command: "divisions", needs: "division id" },
   "/market": { what: "Market: browse agents from markets you trust, hire, update and fire them", command: "market list", tabs: ["browse", "installed", "markets"] },
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
   "/policy": { page: "protection", what: "Permission presets (Auto, Manual, Plan, ...), protection on or off, what happened, cells set by hand, sleep mode", command: "protect", params: ["view=what-happened", "view=advanced", "sleep=report"] },
