@@ -70,6 +70,7 @@ export function makePackReads(deps: MarketDeps = {}) {
   };
 }
 
+// Pack purpose and rules are shown as-is: the market already scans them at publish, so the client runs no scan of its own.
 const planView = (p: PackHirePlan): PackHirePlanView => ({
   market: head(p.market),
   pack: { id: p.id, version: p.version, ...p.pack.division },

@@ -70,6 +70,13 @@ describe("division packs API", () => {
     expect(c.customRoles["test-writer"]).toBeUndefined();
   });
 
+  test("a taken division id is a 409 over HTTP, dry run included", async () => {
+    await post("/api/market/hire-division", { id: "acme/review-team" });
+    const res = await post("/api/market/hire-division", { id: "acme/review-team", divisionId: "review-team", dryRun: true }, null);
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain('try "review-team-2"');
+  });
+
   test("a market without /v1/packs answers a clear 404", async () => {
     for (const k of ["GET /v1/packs", "GET /v1/packs/acme/review-team", "GET /v1/packs/acme/review-team/versions/1.0.0"]) fake.override[k] = new Response("{}", { status: 404 });
     for (const res of [await get("/api/market/packs"), await get("/api/market/packs/acme/review-team"), await post("/api/market/hire-division", { id: "acme/review-team", dryRun: true }, null)]) {

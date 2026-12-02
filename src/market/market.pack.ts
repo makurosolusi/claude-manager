@@ -1,6 +1,6 @@
 import { type HiredMapping, mapUpstream, originOf } from "../agents/agents.hire.ts";
 import { CliError } from "../cli.error.ts";
-import { assertDivisionId } from "../config/config.divisions.ts";
+import { assertDivisionId, DEFAULT_DIVISION_ID } from "../config/config.divisions.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { addDivision } from "../divisions/divisions.service.ts";
@@ -43,7 +43,7 @@ export interface PackHirePlan {
 }
 
 /** True when a market answered HTTP 404 for a pack route. */
-export const is404 = (err: unknown) => err instanceof MarketError && err.code === "status" && /HTTP 404$/.test(err.message);
+export const is404 = (err: unknown) => err instanceof MarketError && err.code === "status" && err.status === 404;
 
 /** A 404 on a pack route: "no divisions yet" when the market has no `/v1/packs` at all, else the pack itself is unknown. */
 async function notFound(market: MarketEntry, what: string, deps: MarketDeps): Promise<CliError> {
@@ -69,13 +69,20 @@ export async function fetchVerifiedPack(market: MarketEntry, id: string, version
   }
 }
 
-/** Division id for a pack: the slug, then slug-2, slug-3 ... until free. */
+const DIVISION_ID_MAX = 31;
+
+/** Division id for a pack: the slug (cut to the id limit), then slug-2, slug-3 ... until free; a slug that can never be an id (digit first) is a clear error. */
 export function freeDivisionId(config: Config, packId: string): string {
   const slug = packId.split("/")[1]!;
   const taken = new Set((config.divisions?.list ?? []).map((d) => d.id));
+  taken.add(DEFAULT_DIVISION_ID);
   for (let n = 1; ; n++) {
-    const id = n === 1 ? slug : `${slug}-${n}`;
-    if (!taken.has(id)) return id;
+    const suffix = n === 1 ? "" : `-${n}`;
+    const id = `${slug.slice(0, DIVISION_ID_MAX - suffix.length).replace(/-+$/, "")}${suffix}`;
+    if (!taken.has(id)) {
+      assertDivisionId(id);
+      return id;
+    }
   }
 }
 
@@ -113,7 +120,8 @@ export async function planPackHire(market: MarketEntry, id: string, o: { version
       if (verified.manifest.sha256 !== m.sha256) throw new MarketError("sha256", `${m.id}@${m.version}: the market's file differs from the one the pack pins`);
       members.push({ id: m.id, pinned: m.version, version: m.version, action: "hire", name: "", note: null, verified, mapped: mapUpstream(verified.text) });
     } catch (err) {
-      throw asCliError(new MarketError(err instanceof MarketError ? err.code : "bad-response", `division ${pack.id}@${pack.version}: ${(err as Error).message}`, { cause: err }));
+      if (!(err instanceof MarketError)) throw err;
+      throw asCliError(new MarketError(err.code, `division ${pack.id}@${pack.version}: ${err.message}`, { cause: err }));
     }
   }
   const config = await loadConfig();
@@ -121,7 +129,9 @@ export async function planPackHire(market: MarketEntry, id: string, o: { version
   if (o.divisionId && (config.divisions?.list ?? []).some((d) => d.id === o.divisionId))
     throw new CliError(`division "${o.divisionId}" already exists; try "${free}"`, 1, "conflict");
   const plan: PackHirePlan = { market, id, version: pack.version, ref: marketRef(market, id), pack, divisionId: o.divisionId ?? free, members, now: deps.now?.() ?? new Date() };
-  return { ...plan, members: hireMembers(config, plan).members };
+  const planned = { ...plan, members: hireMembers(config, plan).members };
+  packHireBuild(planned).build(config, undefined as never); // dry apply: the errors of the real hire (manager, names, roster) surface now; the result is dropped
+  return planned;
 }
 
 /** Config transform of a pack hire: new members, then the division with `pack` provenance, all in one write (applyConfig rolls back on failure). */

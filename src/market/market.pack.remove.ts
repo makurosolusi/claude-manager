@@ -23,7 +23,13 @@ export function packRemoveBuild(divisionId: string, fireHired: boolean): { build
     done.fired = [];
     done.kept = [];
     for (const name of fireHired ? division.pack!.hired : []) {
-      if (!Object.hasOwn(next.customRoles, name)) continue; // already gone
+      const role = next.customRoles[name];
+      if (!role) continue; // already gone
+      // A hand-made agent that took a fired name later must survive: only an agent of the pack's own market is ours to fire.
+      if (role.origin?.source !== "market" || !role.origin.ref.startsWith(`${division.pack!.ref.split("/")[0]}/`)) {
+        done.kept.push({ name, why: "no longer a hire from this market" });
+        continue;
+      }
       const user = next.divisions?.list.find((d) => d.roster.includes(name));
       if (user) done.kept.push({ name, why: `still on the "${user.id}" division` });
       else if (await isEdited(next, name)) done.kept.push({ name, why: "edited after it was hired" });

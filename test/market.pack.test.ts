@@ -7,9 +7,9 @@ import { configPath, loadConfig, saveConfig } from "../src/config/config.store.t
 import { readText } from "../src/install/install.target.ts";
 import { addMarketEntry } from "../src/market/market.config.ts";
 import { marketHireBuild, planHire } from "../src/market/market.hire.ts";
-import { packHireBuild, planPackHire } from "../src/market/market.pack.ts";
+import { freeDivisionId, packHireBuild, planPackHire } from "../src/market/market.pack.ts";
 import { packRemoveBuild } from "../src/market/market.pack.remove.ts";
-import { fakeMarket, pinned } from "./market.fixture.ts";
+import { fakeMarket, json, pinned, readJsonFixture } from "./market.fixture.ts";
 import { servePack } from "./market.pack.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -96,6 +96,46 @@ describe("hire a division pack", () => {
   });
 });
 
+describe("hire refusals and rollback", () => {
+  test("a pack served under another id or version is refused", async () => {
+    fake.override["GET /v1/packs/acme/review-team/versions/1.0.0"] = json(readJsonFixture("api/v1/packs/evil/forged-pack/versions/1.0.0.json"));
+    await expect(planPackHire(pinned(), PACK, {}, deps())).rejects.toThrow(/the manifest is for evil\/forged-pack@1.0.0/);
+  });
+
+  test("a pack signed under a key the market never listed is refused", async () => {
+    await servePack(fake, (m) => { m.keyId = "ghost-2026"; }, { signAs: "test-2026-b" });
+    await expect(planPackHire(pinned(), PACK, {}, deps())).rejects.toThrow(/unknown signing key "ghost-2026"/);
+  });
+
+  test("a failure after the members were added leaves nothing behind", async () => {
+    const plan = await planPackHire(pinned(), PACK, {}, deps());
+    const c = await loadConfig();
+    c.divisions = { list: [{ id: "review-team", name: "Taken", purpose: "", manager: "manager", roster: [] }] }; // appears after the plan
+    await saveConfig(c);
+    const before = await etag();
+    await expect(applyConfig(packHireBuild(plan).build)).rejects.toThrow(/already exists/);
+    expect(await etag()).toBe(before);
+    expect((await loadConfig()).customRoles["test-writer"]).toBeUndefined();
+  });
+
+  test("the dry run reports what the real hire would refuse (no enabled manager, reserved id)", async () => {
+    await expect(planPackHire(pinned(), PACK, { divisionId: "default" }, deps())).rejects.toThrow(/reserved/);
+    const c = await loadConfig();
+    c.disabledRoles.push("manager");
+    await saveConfig(c);
+    await expect(planPackHire(pinned(), PACK, {}, deps())).rejects.toThrow(/manager "manager" is not an enabled role/);
+  });
+
+  test("the default division id fits the id rules", () => {
+    const c = {} as never;
+    expect(freeDivisionId(c, "a/" + "x".repeat(40))).toBe("x".repeat(31));
+    expect(freeDivisionId(c, "a/default")).toBe("default-2");
+    expect(() => freeDivisionId(c, "a/9lives")).toThrow(/invalid division id/);
+    const full = { divisions: { list: [{ id: "x".repeat(31) }] } } as never;
+    expect(freeDivisionId(full, "a/" + "x".repeat(40))).toBe("x".repeat(29) + "-2");
+  });
+});
+
 describe("remove a division", () => {
   test("without fireHired the agents stay", async () => {
     await hirePack();
@@ -123,6 +163,16 @@ describe("remove a division", () => {
     const second = await remove("again", true);
     expect(second.kept).toEqual([{ name: "test-writer", why: "edited after it was hired" }]);
     expect(second.fired).toEqual([]); // the reused code-reviewer was not hired by this pack
+  });
+
+  test("fireHired keeps a hand-made agent that took a fired name", async () => {
+    await hirePack();
+    const c = await loadConfig();
+    c.customRoles["test-writer"] = { description: "mine", tier: "work", prompt: "p", tools: ["Read"] } as never;
+    await saveConfig(c);
+    const done = await remove("review-team", true);
+    expect(done.kept).toEqual([{ name: "test-writer", why: "no longer a hire from this market" }]);
+    expect((await loadConfig()).customRoles["test-writer"]!.prompt).toBe("p");
   });
 
   test("fireHired on a division that did not come from a pack is refused", async () => {

@@ -88,7 +88,7 @@ export async function marketGet(base: string, path: string, kind: FetchKind, opt
     if (res.status === 304) return { status: 304, headers: res.headers, bytes: new Uint8Array() };
     if (!res.ok) {
       await res.body?.cancel();
-      throw new MarketError("status", `${where}: HTTP ${res.status}`);
+      throw new MarketError("status", `${where}: HTTP ${res.status}`, { status: res.status });
     }
     return { status: res.status, headers: res.headers, bytes: await readCapped(res, SIZE_CAPS[kind], where) };
   }
