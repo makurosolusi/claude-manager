@@ -133,7 +133,7 @@ export function childLaunch(
 const MAX_BUDGET_DIGITS = 4;
 
 /** A fresh `starting` record (unpinned, no child yet). */
-export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { forkedFrom?: string; model?: string }, now: Date): ManagerRecord {
+export function newRecord(o: Pick<ManagerRecord, "id" | "cwd" | "agent"> & { forkedFrom?: string; model?: string; unattended?: boolean }, now: Date): ManagerRecord {
   const key = projectKeyOf(o.cwd);
   return {
     ...o, projectKey: key, brainKey: key, mode: "chat", pinned: false, transcriptPath: null, createdAt: now.toISOString(),

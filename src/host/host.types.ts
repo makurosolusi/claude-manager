@@ -55,6 +55,8 @@ export interface ManagerRecord {
   model?: string;
   /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
   name?: string;
+  /** A job run's own session: its child carries CLAUDE_MANAGER_UNATTENDED=1 (no push/deploy asks) and it is never pinned. */
+  unattended?: boolean;
 }
 
 /** Longest owner-given manager name (`rename`). */

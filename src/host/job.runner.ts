@@ -1,0 +1,83 @@
+import { CliError } from "../cli.error.ts";
+import { finishRun, startRun } from "../jobs/job.store.ts";
+import type { Job, JobRun } from "../jobs/job.types.ts";
+import type { ManagerRegistry } from "./manager.registry.ts";
+
+// One job run: its own host-owned, unattended manager session gets the brief as an app turn, reports with job_report,
+// and is stopped afterwards. Never a wake turn into a manager the owner is attending, so the no-push rule always applies.
+
+/** A loop's checkCmd is killed after this long. */
+export const CHECK_TIMEOUT_MS = 120_000;
+/** Exit code recorded for a checkCmd that hit the timeout (same as timeout(1)). */
+export const CHECK_TIMEOUT_EXIT = 124;
+
+export interface JobRunnerDeps {
+  registry: Pick<ManagerRegistry, "list" | "start" | "send" | "forget" | "stopWhenQuiet">;
+  log: (line: string) => void;
+  /** test-only: replaces the real shell run of a loop's checkCmd. */
+  check?: (cmd: string, cwd: string) => Promise<{ exit: number; ms: number }>;
+}
+
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** The app turn a run starts with; the run id is what `job_report` needs. */
+export function jobWakeText(job: Job, run: JobRun, lastCheckExit?: number): string {
+  return [
+    `[claude-manager] Job ${job.id} run ${run.n}/${job.caps.maxRuns} (${job.type}). Unattended: never push, deploy or release.`,
+    `Delegate to ${job.agent}: ${job.brief}`,
+    job.lastResult ? `Last result: ${job.lastResult}` : "",
+    lastCheckExit !== undefined && lastCheckExit !== 0 ? `The check is still failing (exit ${lastCheckExit}).` : "",
+    `When the worker reports, call job_report with run ${run.id}, status ok or failed and a one-paragraph summary.`,
+  ].filter(Boolean).join(" ");
+}
+
+/**
+ * Starts the run's own unattended session and sends it the brief. Throws when no session could start (cap, bad
+ * project dir); a failure after the run was opened closes the run as failed and drops the session.
+ */
+export async function startJobRun(d: JobRunnerDeps, job: Job, lastCheckExit: number | undefined, now: Date): Promise<JobRun> {
+  const rec = await d.registry.start({ cwd: job.project, separate: true, unattended: true });
+  let run: JobRun;
+  try {
+    run = await startRun(job.id, rec.id, now);
+  } catch (err) {
+    await endSession(d, rec.id, true);
+    throw err;
+  }
+  try {
+    await d.registry.send(rec.id, jobWakeText(job, run, lastCheckExit), crypto.randomUUID(), "app");
+  } catch (err) {
+    await finishRun(run.id, { status: "failed", summary: `the brief could not be sent: ${msg(err)}` }, "system", now);
+    await endSession(d, rec.id, true);
+    throw new CliError(`job ${job.id}: run ${run.id} could not send its brief to session ${rec.id}: ${msg(err)}`, 1, "conflict");
+  }
+  return run;
+}
+
+/** Ends a run's session: once it is quiet (it may still be finishing its last message), or at once with `now`. Never throws. */
+export async function endSession(d: JobRunnerDeps, id: string, now: boolean): Promise<boolean> {
+  try {
+    const rec = d.registry.list().find((m) => m.id === id);
+    if (!rec) return true;
+    if (!now && rec.pid !== null && !(await d.registry.stopWhenQuiet(id, "owner"))) return false;
+    await d.registry.forget(id);
+    return true;
+  } catch (err) {
+    d.log(`job session ${id}: could not end it: ${msg(err)}`);
+    return false;
+  }
+}
+
+/** Runs a loop's checkCmd in the project (shell, 120 s limit); only the exit code and duration are kept. */
+export async function runCheck(cmd: string, cwd: string, timeoutMs = CHECK_TIMEOUT_MS): Promise<{ exit: number; ms: number }> {
+  const t0 = Date.now();
+  const proc = Bun.spawn(["sh", "-c", cmd], { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; proc.kill("SIGKILL"); }, timeoutMs);
+  try {
+    const code = await proc.exited;
+    return { exit: timedOut ? CHECK_TIMEOUT_EXIT : code, ms: Date.now() - t0 };
+  } finally {
+    clearTimeout(timer);
+  }
+}

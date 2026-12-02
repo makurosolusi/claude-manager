@@ -177,7 +177,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     const release = this.reserve();
     const rec = newRecord(o, this.now());
     try {
-      if (!pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);
+      if (!rec.unattended && !pinnedFor(this.state, rec.projectKey)) setPin(this.state, rec, true);
       this.state.managers.push(rec);
       this.syncOwned();
       await this.locks.withWriter(rec.id, async () => {
