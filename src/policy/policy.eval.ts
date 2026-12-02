@@ -5,6 +5,7 @@ import { orderedCaps } from "./policy.orders.ts";
 import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.overlays.ts";
 import { GUARDED_CAPS, isCapability, MAIN_ROW, RESERVED_ROWS, UNKNOWN_ROW } from "./policy.presets.ts";
 import { type Call, shellCalls } from "./policy.shell.ts";
+import { applyUnattended } from "./policy.unattended.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { changesProtection, deletesFolder, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
@@ -142,6 +143,7 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
     const notice = caps.find((c) => c === "push" || c === "delete" || c === "secrets");
     return notice ? { ...best, cap: notice, rule: `notice:${notice}`, notice: true } : best;
   }
+  if (guard) best = applyUnattended(best, env); // a scheduled job run has nobody to ask, not even a manager
   if (best.decision === "ask" && !main && snap.protect === "manager" && snap.delegate.caps.includes(best.cap!)) return toManager(row, best.cap!, best.rule);
   return guard ? applySleep(best, sleepView(input, snap, fs, env, now)) : best;
 }

@@ -140,6 +140,8 @@ export interface PolicyEnv {
   HOME?: string;
   /** Set by the host on its manager child to that child's session id; its own `mcp__cm__*` tools then never prompt. */
   CLAUDE_MANAGER_HOST_SESSION?: string;
+  /** "1" on a manager the host started for a scheduled job run: an Ask for push is then a deny (`applyUnattended`). */
+  CLAUDE_MANAGER_UNATTENDED?: string;
 }
 
 /** Told when the overlays or orders file can't be read; it then lifts nothing. */
