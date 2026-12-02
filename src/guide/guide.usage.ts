@@ -17,7 +17,7 @@ const FILL: Record<string, string> = {
   "model-id": "claude-opus-5-5", addr: "127.0.0.1", n: "50", "dashboard n": "5757", "agent|family|stop": "agent", lines: "50", "roles add name": "ui-ux", "roles rm name": "ui-ux", "divisions add name": "frontend", "divisions edit name": "frontend", "divisions rm name": "frontend",
   "divisions assign name": "frontend", "divisions unassign name": "frontend", "divisions default name": "frontend", "roles enable name": "writer",
   "roles set tier": "work", "roles add text": "Designs UI layouts", "grant revoke id": "11111111-2222-4333-8444-555555555555",
-  "policy apply strict": "balanced", "decisions add granted": "declined", date: "2026-11-01","topic": "grants", "command": "grant", "topic|command": "grants", preset: "balanced", manager: "11111111-2222-4333-8444-555555555555", task: "task-1", "globs": "none", level: "low", tier: "think", port: "5757",
+  "policy apply strict": "balanced", "decisions add granted": "declined", date: "2026-11-01","topic": "grants", "command": "grant", "topic|command": "grants", preset: "balanced", manager: "11111111-2222-4333-8444-555555555555", task: "task-1", "globs": "none", level: "low", tier: "think", port: "5757", division: "backend",
   session: "11111111-2222-4333-8444-555555555555", c: "blue", m:"fable", path: "./prompt.md",
   agent: "coder", op: "agents.list", "app change op": "claude.plugins-refresh", "dir,...": "./old-work", "id,...": "11111111-2222-4333-8444-555555555555", cursor: "100", time: "2026-11-01T10:00:00.000Z",
   key: "-work-shop", model: "claude-opus-5-5", color: "blue", code: "orphans-stopped", event: "Stop", "file id": "0123456789abcdef", "plugin@marketplace": "tool@market", NAME: "FOO",

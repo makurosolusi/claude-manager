@@ -195,6 +195,11 @@ export interface HostVerbs {
   "budget.state": { args: { state: BudgetState }; result: { accepted: true } };
   /** Sets the manager's model (applies from its next turn); `null` clears it back to the role default. 400 bad model, 404. */
   model: { args: ById & { model: string | null; by: string }; result: ManagerRecord };
+  /**
+   * Switches the manager to a division's manager agent on the same session, after the current turn (`switchAgent`).
+   * `division` takes "backend", "backend-manager" or the name; "default" = `manager`. 404 unknown division (lists the ids) or manager, 409 budget paused.
+   */
+  switch: { args: ById & { division: string; by?: string }; result: { manager: ManagerRecord; outcome: "switched" | "scheduled" | "unchanged"; division: string; label: string; note: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
   rename: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
   /** A manager adds overlays (one per cap) on a worker row for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off. */
@@ -224,7 +229,7 @@ export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "rename",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "rename", "switch",
   "grants.set", "grants.list", "grants.revoke",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
