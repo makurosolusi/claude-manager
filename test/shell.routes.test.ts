@@ -27,7 +27,7 @@ const ROUTES: [string, string | undefined][] = [
   ["/policy", "/policy"], ["/policy/audit", "/policy"], ["/policy/activity", "/policy"], ["/policy/decisions", "/policy"], ["/reminders", "/reminders"], ["/jobs", "/jobs"], ["/jobs/j3", "/jobs"],
   ["/managers", "/managers"], ["/managers/needs-you", "/managers"], ["/managers/budget", "/managers"],
   ["/managers/brain/proj", "/managers"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
-  ["/faces", "/faces"], ["/claude", "/claude"], ["/machine", "/machine"], ["/nope", undefined],
+  ["/claude", "/claude"], ["/machine", "/machine"], ["/nope", undefined],
 ];
 
 test("every route highlights exactly its nav item; Agents no longer lights up on /policy", () => {
@@ -49,9 +49,18 @@ test("nav groups are Work, Protection, Analytics, System; Managers counts what w
     ["Work", ["Home", "Managers", "Agents", "Divisions", "Market", "Logs", "Reminders", "Jobs", "Memory"]],
     ["Protection", ["Protection"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
-    ["System", ["Claude", "Machine", "Bot faces"]],
+    ["System", ["Claude", "Machine"]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items).filter((i) => i.badge).map((i) => [i.label, i.badge])).toEqual([["Managers", "needs"], ["Logs", "notices"], ["Reminders", "reminders"]]);
+});
+
+test("Bot faces is not in the sidebar but its route, title and palette entry still work", () => {
+  expect(NAV_GROUPS.flatMap((g) => g.items).some((i) => i.path === "/faces")).toBe(false);
+  expect(activeNav("/faces")).toBeUndefined();
+  expect(crumbs("/faces")).toEqual([{ label: "Bot faces" }]);
+  const el = renderPage(parseHash("#/faces"), { since: "", range: "30d" as const, dataVersion: 0 }) as { type: { name: string } };
+  expect(el.type.name).toBe("FacesPage");
+  expect(mergeItems("bot faces", [], []).map((i) => i.href)).toContain("#/faces");
 });
 
 test("the old #/bots address redirects to the Bot faces gallery", () => {

@@ -4,7 +4,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import { getJson } from "./api.client.ts";
 import { listManagers } from "./managers.client.ts";
 import { fuzzyScore } from "./palette.match.ts";
-import { NAV_GROUPS } from "./shell.routes.ts";
+import { NAV_GROUPS, OFF_NAV_PAGES } from "./shell.routes.ts";
 import { TABLE_SEARCH_MAX_CHARS } from "./table.query.ts";
 
 export const PALETTE_GROUPS = ["Pages", "Managers", "Sessions"] as const;
@@ -19,7 +19,7 @@ export const SESSION_DEBOUNCE_MS = 200;
 const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
 
 /** Pages with no sidebar row of their own; `hint` is the row they open under. */
-const HIDDEN_PAGES = [{ path: "/roles", label: "Roles", hint: "Agents" }];
+const HIDDEN_PAGES = [{ path: "/roles", label: "Roles", hint: "Agents" }, ...OFF_NAV_PAGES.map((p) => ({ ...p, hint: "Agents" }))];
 const pageItems = (): PaletteItem[] =>
   [...NAV_GROUPS.flatMap((g) => g.items.map((i) => ({ path: i.path, label: i.label, hint: g.label }))), ...HIDDEN_PAGES]
     .map((p) => ({ id: `p:${p.path}`, group: "Pages" as const, label: p.label, hint: p.hint, href: `#${p.path}` }));
