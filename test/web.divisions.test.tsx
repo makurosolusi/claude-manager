@@ -3,9 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DivisionView } from "../src/server/divisions.types.ts";
 import { hireRefOf, HirePreviewBody } from "../src/web/components/agent.hire.dialog.tsx";
 import { DivisionAssignPicker } from "../src/web/components/division.assign.picker.tsx";
-import { DivisionCard } from "../src/web/components/division.card.tsx";
+import { DivisionCard, divisionColumns, type DivisionRow } from "../src/web/components/division.card.tsx";
+import { DataTable } from "../src/web/components/data.table.tsx";
+import { copyBody, filterDivisions, lastActiveByAgent, sortDivisions } from "../src/web/lib/divisions.list.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
-import { freeId, idFromName, rosterHint, runningFor } from "../src/web/lib/divisions.view.ts";
+import { freeId, idFromName, managerRows, rosterHint, runningFor } from "../src/web/lib/divisions.view.ts";
 
 const LIMITS = { warn: 15, max: 30 };
 const base: DivisionView = {
@@ -17,14 +19,18 @@ const card = (d: DivisionView, running?: number) => renderToStaticMarkup(<Divisi
 describe("DivisionCard", () => {
   test("the whole card links to the division page and shows purpose, faces and the team size", () => {
     const html = card(base);
-    expect(html).toMatch(/^<a href="#\/divisions\/frontend"/);
+    expect(html).toMatch(/<a href="#\/divisions\/frontend" class="[^"]*after:absolute after:inset-0/);
     expect(html).toContain("Screens");
     expect(html).toContain("3 agents");
     expect(html.match(/data-avatar=/g)).toHaveLength(3);
   });
-  test("no Edit, Delete or Start buttons on a card", () => {
+  test("actions live in the ⋯ menu only: no buttons on the card face", () => {
     const html = card(base);
     for (const word of ["Edit", "Delete", "Start manager", "<button"]) expect(html).not.toContain(word);
+    const menu = renderToStaticMarkup(<DivisionCard division={base} limits={LIMITS} menu={[{ id: "open", label: "Open", href: "#/divisions/frontend" }]} />);
+    expect(menu).toContain('aria-label="More actions for Frontend"');
+    expect(menu).toContain('aria-haspopup="menu"');
+    expect(menu).toContain('role="menuitem"');
   });
   test("over the recommended size only past the warning limit; running managers and project defaults when known", () => {
     expect(card(base)).not.toContain("recommended");
@@ -37,7 +43,7 @@ describe("DivisionCard", () => {
 });
 
 describe("picker", () => {
-  const pool = [{ name: "coder", kind: "preset" as const, disabled: false, description: "x" }, { name: "mine", kind: "custom" as const, disabled: true, description: "My own helper" }];
+  const pool = [{ name: "coder", kind: "preset" as const, disabled: false, description: "x", tier: "work", model: null }, { name: "mine", kind: "custom" as const, disabled: true, description: "My own helper", tier: "work", model: null }];
   const pick = (count: number, selected = new Set<string>()) => renderToStaticMarkup(
     <DivisionAssignPicker pool={pool} selected={selected} hidden={new Set()} count={count} limits={LIMITS} labels={{}} onToggle={() => {}} />,
   );
@@ -101,5 +107,48 @@ describe("helpers and navigation", () => {
   test("running managers count only live ones of the division's agent", () => {
     const rows = [{ agent: "frontend-manager", status: "working" as const }, { agent: "frontend-manager", status: "exited" as const }, { agent: "manager", status: "waiting" as const }];
     expect(runningFor(rows, "frontend-manager")).toBe(1);
+  });
+  test("managers list: loading is undefined; a failure or a host-down answer (no managers) is null", () => {
+    expect(managerRows({})).toBeUndefined();
+    expect(managerRows({ error: new Error("x") })).toBeNull();
+    expect(managerRows({ data: {} })).toBeNull();
+    expect(managerRows({ data: { managers: [1] } })).toEqual([1]);
+  });
+});
+
+describe("list page", () => {
+  const def: DivisionView = { ...base, id: "default", name: "Default", implicit: true, agent: "manager", roster: ["a", "b", "c", "d"], purpose: "Every enabled agent" };
+  const docs: DivisionView = { ...base, id: "docs", name: "Docs", agent: "docs-manager", roster: ["writer"], purpose: "Guides and READMEs" };
+  const items = [base, docs, def];
+  test("search matches name or purpose, case-insensitive", () => {
+    expect(filterDivisions(items, "readme").map((d) => d.id)).toEqual(["docs"]);
+    expect(filterDivisions(items, "FRONT").map((d) => d.id)).toEqual(["frontend"]);
+    expect(filterDivisions(items, " ").length).toBe(3);
+  });
+  test("sort by name, most agents or recent activity; Default stays first", () => {
+    expect(sortDivisions(items, "name").map((d) => d.id)).toEqual(["default", "docs", "frontend"]);
+    expect(sortDivisions(items, "agents").map((d) => d.id)).toEqual(["default", "frontend", "docs"]);
+    const active = lastActiveByAgent([
+      { agent: "docs-manager", lastEventAt: "2026-12-02T10:00:00Z", createdAt: "2026-12-01T00:00:00Z" },
+      { agent: "frontend-manager", lastEventAt: null, createdAt: "2026-11-01T00:00:00Z" },
+      { agent: "docs-manager", lastEventAt: "2026-11-02T10:00:00Z", createdAt: "2026-11-01T00:00:00Z" },
+    ]);
+    expect(active.get("docs-manager")).toBe("2026-12-02T10:00:00Z");
+    expect(sortDivisions(items, "active", active).map((d) => d.id)).toEqual(["default", "docs", "frontend"]);
+  });
+  test("list view: a row per division linking to its page, with counts and the ⋯ menu", () => {
+    const rows: DivisionRow[] = items.map((d) => ({ d, running: 0, active: null, menu: [{ id: "open", label: "Open", href: "#" }] }));
+    const html = renderToStaticMarkup(<DataTable label="Divisions" columns={divisionColumns} rows={rows} rowKey={(r) => r.d.id} rowHref={(r) => `#/divisions/${r.d.id}`} />);
+    expect(html).toContain('href="#/divisions/docs"');
+    expect(html).toContain("Guides and READMEs");
+    expect(html.match(/More actions for/g)).toHaveLength(3);
+  });
+  test("duplicate: a free id and name, same team, look, rules and scope", () => {
+    const src = { ...base, icon: "code", color: "blue", rules: "Be brief", scope: "lab only" };
+    const body = copyBody(src, new Set(["frontend", "frontend-copy"]), new Set(["Frontend", "Frontend copy"]));
+    expect(body).toEqual({
+      id: "frontend-copy-2", name: "Frontend copy 2", purpose: "Screens", roster: ["architect", "coder", "tester"], manager: "manager",
+      template: "frontend", icon: "code", color: "blue", rules: "Be brief", scope: "lab only",
+    });
   });
 });

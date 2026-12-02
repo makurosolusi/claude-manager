@@ -45,8 +45,9 @@ function errorResponse(err: unknown, what: string): Response {
 function poolOf(config: Config): PoolAgent[] {
   const roles = allRoles(config).map((r): PoolAgent => ({
     name: r.name, kind: r.source === "custom" ? "custom" : "preset", disabled: r.disabled, description: r.description,
+    tier: r.tier, model: r.model ?? null,
   }));
-  const builtins = BUILTIN_AGENTS.map((name): PoolAgent => ({ name, kind: "builtin", disabled: false, description: BUILTIN_AGENT_INFO[name]!.description }));
+  const builtins = BUILTIN_AGENTS.map((name): PoolAgent => ({ name, kind: "builtin", disabled: false, description: BUILTIN_AGENT_INFO[name]!.description, tier: null, model: null }));
   return [...roles, ...builtins];
 }
 

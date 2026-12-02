@@ -33,6 +33,10 @@ export interface PoolAgent {
   kind: "preset" | "custom" | "builtin";
   disabled: boolean;
   description: string;
+  /** Tier the agent runs at (think/work/basic); null for Claude Code built-ins. */
+  tier: string | null;
+  /** Model the owner pinned (alias or id); null when the tier decides. */
+  model: string | null;
 }
 
 export interface TemplateView {
@@ -68,4 +72,7 @@ export interface DivisionCreateBody {
   scope?: string;
   icon?: string;
   color?: string;
+  /** Base manager role and extra rules; set when duplicating a division. */
+  manager?: string;
+  rules?: string;
 }

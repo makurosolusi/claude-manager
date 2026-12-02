@@ -18,15 +18,22 @@ interface Props {
 }
 
 /** "Start manager" for one division: a dialog asks for the project folder, then the manager starts as the division's agent and opens. */
-export function DivisionStart({ agent, divisionName, projects }: Props) {
+export function DivisionStart(p: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button onClick={() => setOpen(true)}><Play aria-hidden />Start manager</Button>
-      <Modal open={open} title={`Start a ${divisionName} manager`} onClose={() => setOpen(false)}>
-        <StartForm agent={agent} projects={projects} onClose={() => setOpen(false)} />
-      </Modal>
+      <StartManagerDialog {...p} open={open} onClose={() => setOpen(false)} />
     </>
+  );
+}
+
+/** The Start manager dialog on its own, for callers that open it from a menu. */
+export function StartManagerDialog({ agent, divisionName, projects, open, onClose }: Props & { open: boolean; onClose: () => void }) {
+  return (
+    <Modal open={open} title={`Start a ${divisionName} manager`} onClose={onClose}>
+      <StartForm agent={agent} projects={projects} onClose={onClose} />
+    </Modal>
   );
 }
 
