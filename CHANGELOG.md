@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.1] - 2026-12-02
+
+### Changed
+
+- Switching division now works in a session you opened in your own terminal: making a division the default for a project also sets it in that project's `.claude/settings.local.json`, so plain `claude` there opens as that division's manager. Ask a manager to switch (or run `claude-manager switch <division>`) and it tells you the one step left: type `/restart` and the same conversation continues with the new team. A session started with `--agent` needs `/exit` and `claude --continue` instead. Removing the default or uninstalling puts the file back as it was; an `agent` value you set yourself is never overwritten without `--force`.
+- Managers no longer say they switched division when they only set a project default.
+- The favicon and the brand mark in the sidebar use the manager bot instead of a blue square.
+
 ## [3.4.0] - 2026-12-02
 
 3.4 makes divisions easy to use and gives every bot a face: a clearer Divisions page, switching a manager to another division mid-conversation, the team in your status line, and 30 bot faces to choose from.
