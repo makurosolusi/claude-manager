@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
-import { liveSessions } from "../db/dashboard.repository.ts";
+import { dayStart } from "../budget/budget.eval.ts";
+import { knownSessions, liveSessions } from "../db/dashboard.repository.ts";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import { clearStoppedByOwner } from "../host/host.ensure.ts";
 import { readForgotten } from "../host/host.forgotten.ts";
@@ -145,6 +146,8 @@ export async function outsideNow(db: Database, now = Date.now()): Promise<(Outsi
     const window = contextWindow(s.model, max_context);
     return { ...s, context_window: window, context_left_pct: Math.max(0, Math.round((1 - s.context_used / window) * 100)) };
   });
-  return outsideSessions(live, list, Object.keys(readOwned()), now, await installedMainAgents(), readForgotten())
-    .map((o) => ({ ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(o.cwd), ...workerCounts(o.sessionId, now) }));
+  const ids = [...new Set([...live.map((s) => s.id), ...(list ?? []).flatMap((a) => (typeof a?.sessionId === "string" && a.sessionId ? [a.sessionId] : []))])];
+  const known = Object.fromEntries(knownSessions(db, ids, dayStart(new Date(now))).map((k) => [k.id, k]));
+  return outsideSessions(live, list, Object.keys(readOwned()), now, await installedMainAgents(), readForgotten(), known)
+    .map((o) => ({ ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(o.cwd), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now) }));
 }

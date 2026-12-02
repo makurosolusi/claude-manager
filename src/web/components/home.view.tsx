@@ -93,7 +93,7 @@ export function HomeView(p: HomeProps) {
               </ul>
             </section>
           )}
-          {rows.length === 0 && !canWrite && <p className="text-sm text-muted-foreground">No managers yet.</p>}
+          {rows.length === 0 && !canWrite && terminalManagers((live.data?.others ?? []) as OtherRow[], rows).length === 0 && <p className="text-sm text-muted-foreground">No managers yet.</p>}
           <TerminalManagers rows={terminalManagers((live.data?.others ?? []) as OtherRow[], rows)} canWrite={false} busyId={null} fail={null} onContinue={() => {}} />
         </>
       )}

@@ -15,10 +15,10 @@ export interface AttentionItem { key: string; text: string; href: string }
 export const NEEDS_HREF = hashHref("/managers/needs-you");
 const managerHref = (id: string) => hashHref(`/managers/${encodeURIComponent(id)}`);
 
-/** Terminal sessions that run a manager; plain sessions belong to Live sessions. */
+/** Live terminal sessions that run a manager (a dead one is not listed); plain sessions belong to Live sessions. */
 export const terminalManagers = (others: readonly OtherRow[], managers: readonly ManagerRow[]): OtherRow[] => {
   const owned = new Set(managers.map((m) => m.id));
-  return others.filter((o) => o.kind === "manager" && !owned.has(o.sessionId));
+  return others.filter((o) => o.kind === "manager" && o.alive && !owned.has(o.sessionId));
 };
 
 /** What needs the owner now, each with the link that gets to it; empty = "Nothing needs you". */
