@@ -55,6 +55,28 @@ describe("markets", () => {
     expect((await get("/api/market/markets")).body.markets).toEqual([]);
   });
 
+  test("the preview counts the market's agents and still works when the list fails", async () => {
+    const dry = await send("POST", "/api/market/markets", { url: MARKET_URL, dryRun: true });
+    expect(dry.body.candidate).toMatchObject({ agents: 4, agentsMore: true });
+    fake.override["GET /v1/agents"] = () => new Response("down", { status: 500 });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      expect((await send("POST", "/api/market/markets", { url: MARKET_URL, dryRun: true })).body.candidate).toMatchObject({ name: "Agent Market (fixture)", agents: null, agentsMore: false });
+    } finally { console.warn = warn; }
+  });
+
+  test("local detection offers a market on this machine, says when it is added, and is null when none answers", async () => {
+    const found = await get("/api/market/local");
+    expect(found.status).toBe(200);
+    expect(found.body).toMatchObject({ url: "http://localhost:3000", added: false, candidate: { name: "Agent Market (fixture)", url: "http://localhost:3000", agents: 4 } });
+    expect(fake.calls.some((c) => c.key === "GET /.well-known/agent-market.json")).toBe(true);
+    await send("POST", "/api/market/markets", { url: "http://localhost:3000", fingerprint: found.body.candidate.fingerprint });
+    expect((await get("/api/market/local")).body.added).toBe(true);
+    fake.override["GET /.well-known/agent-market.json"] = () => { throw new TypeError("connection refused"); };
+    expect((await get("/api/market/local")).body).toMatchObject({ candidate: null, added: true });
+  });
+
   test("writes are refused in read-only mode, with a foreign origin and without a token", async () => {
     expect((await send("POST", "/api/market/markets", { url: MARKET_URL, dryRun: true }, { readOnly: true })).status).toBe(403);
     const res = await handle.write(new Request("http://127.0.0.1:5757/api/market/hire", { method: "POST", headers: { origin: "http://evil.example", "content-type": "application/json" }, body: "{}" }), db, "/api/market/hire", { readOnly: false, token: TOKEN }, 5757);

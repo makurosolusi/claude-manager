@@ -6,6 +6,12 @@ An agent market is a signed catalogue of agents. You add its address, browse it,
 
 The **Market** page lets you add and remove markets, search and open agents, hire, update and fire them, and see which hired agents are revoked or have an update.
 
+- **First run:** with no market added, the page explains what a market is and offers **Add a market**. If an agent-market answers at `http://localhost:3000`, it also offers **Connect to local market**, which still shows the key fingerprint before you trust it.
+- **Browse:** search, category chips, sort (Popular, Recently updated, Top rated) and a card grid with **Hire** on each card.
+- **Agent page:** tabs Overview, Permissions (each tool and its risk), Versions and Reviews, plus a trust panel with the pinned key and the file's sha256.
+- **Hire:** the preview lists the tools, what is not copied, and the divisions you can add the agent to.
+- **Installed:** status of each hired agent (Up to date, Update available, Edited, Revoked, Disabled), when its market was last checked, an actions menu and **Check for updates**.
+
 ## CLI
 
 ```bash

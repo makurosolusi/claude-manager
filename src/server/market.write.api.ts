@@ -3,16 +3,13 @@ import { applyConfig } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
 import type { Caller } from "../control/control.caller.ts";
 import { marketRefreshTick } from "../host/market.refresh.tick.ts";
-import { inspectMarket } from "../market/market.client.ts";
 import { addMarketEntry, removeMarketEntry } from "../market/market.config.ts";
-import { asCliError } from "../market/market.error.ts";
 import { marketFireBuild } from "../market/market.fire.ts";
 import { marketHireBuild, planHire } from "../market/market.hire.ts";
 import type { MarketDeps } from "../market/market.types.ts";
 import { marketUpdateBuild, planUpdate, UPDATE_ACTIONS, type UpdateAction } from "../market/market.update.ts";
-import { fingerprint } from "../market/market.verify.ts";
+import { candidateOf } from "./market.candidate.api.ts";
 import { pickMarket } from "./market.read.api.ts";
-import type { MarketCandidateView } from "./market.types.ts";
 
 // The write handlers of /api/market/*. Hire, update and fire need `If-Match` (the config etag, as for the agents page): they
 // change the pool. Adding or removing a market only changes the list of markets and needs no etag.
@@ -40,9 +37,9 @@ const flag = (v: unknown, field: string): boolean => {
 const noEtag = () => Response.json({ error: "If-Match header is required" }, { status: NO_ETAG });
 
 export async function addMarket({ body, deps }: WriteCtx): Promise<Response> {
-  const c = await inspectMarket(need(body.url, "url"), deps).catch((err) => { throw asCliError(err); });
-  const candidate: MarketCandidateView = { name: c.entry.name, url: c.entry.url, keyId: c.entry.keyId, fingerprint: fingerprint(c.entry.publicKey), minClientVersion: c.wellKnown.minClientVersion };
-  if (flag(body.dryRun, "dryRun")) return Response.json({ candidate });
+  const dry = flag(body.dryRun, "dryRun");
+  const { inspected: c, view: candidate } = await candidateOf(need(body.url, "url"), deps, dry);
+  if (dry) return Response.json({ candidate });
   // Trust on first use: the owner confirms the key they were shown; a key that changed since then is refused.
   if (body.fingerprint !== candidate.fingerprint) throw new CliError("fingerprint: confirm the key fingerprint shown for this market", 1, "conflict");
   await addMarketEntry(c.entry);

@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The **Market** page works like an app store: a first-run welcome that can connect to an agent-market running on this machine, an add-market preview with the agent count and key fingerprint, search with category chips and sort, cards with a Hire button, an agent page with Overview, Permissions, Versions and Reviews tabs and a trust panel, division picking when you hire, and an Installed list with status, last check and an actions menu.
+
 - The **Bots** sidebar item is now **Bot faces** (`#/faces`) in the System group, since it is a gallery of icons, not a list of agents. The old `#/bots` link still works. The agent Face picker and the Agents page link to it.
 
 ## [3.4.1] - 2026-12-02

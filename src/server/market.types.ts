@@ -19,7 +19,15 @@ export interface MarketView {
 export interface MarketsResponse { markets: MarketView[]; etag: string }
 
 /** The market the owner is asked to trust; `fingerprint` is echoed back in the confirming POST. */
-export interface MarketCandidateView { name: string; url: string; keyId: string; fingerprint: string; minClientVersion: string }
+export interface MarketCandidateView {
+  name: string; url: string; keyId: string; fingerprint: string; minClientVersion: string;
+  /** Worker agents on the market's first list page; null when the list did not answer (the preview still works). */
+  agents: number | null;
+  /** The first page was full: there are more than `agents`. */
+  agentsMore: boolean;
+}
+/** GET /api/market/local: an agent-market on this machine, offered on first run; `candidate` is null when none answers. */
+export interface LocalMarketResponse { url: string; candidate: MarketCandidateView | null; added: boolean }
 
 /** An agent of the pool that came from a market. */
 export interface InstalledView {

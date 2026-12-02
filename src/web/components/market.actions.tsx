@@ -1,0 +1,120 @@
+import { useState, type ReactNode } from "react";
+import { ArrowUpCircle, Flame, UserPlus } from "lucide-react";
+import type { UpdateAction, UpdatePreview } from "../../market/market.update.ts";
+import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { FireBody, MarketUpdateBody } from "@/components/market.hire.dialog.tsx";
+import { HireDialog, type Hired, type HireTarget } from "@/components/market.hire.flow.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import type { Notice } from "@/lib/agent.write.ts";
+import { toFailure } from "@/lib/agent.write.ts";
+import { sendJson } from "@/lib/api.write.ts";
+import { MARKET_API } from "@/lib/market.view.ts";
+
+interface ChangeProps {
+  /** Local name and whether the market has a newer version. */
+  installed: { name: string; update: boolean };
+  edited: boolean;
+  etag: string;
+  onNotice: (n: Notice) => void;
+  onReload: () => void;
+}
+
+/** Update and Fire of one hired agent: `openUpdate` fetches the preview, `openFire` asks; `dialog` must be rendered by the caller. */
+export function useMarketChange({ installed, edited, etag, onNotice, onReload }: ChangeProps) {
+  const [dialog, setDialog] = useState<{ kind: "update"; preview: UpdatePreview } | { kind: "fire" } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [action, setAction] = useState<UpdateAction | null>(null);
+  const [accept, setAccept] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const close = () => { setDialog(null); setAction(null); setAccept(false); setError(null); };
+  const fail = (err: unknown) => { const f = toFailure(err); onNotice({ tone: "danger", text: f.text }); if (f.reload) onReload(); close(); };
+
+  async function openUpdate() {
+    setBusy(true);
+    try {
+      setDialog({ kind: "update", preview: (await sendJson<{ preview: UpdatePreview }>("POST", `${MARKET_API}/update`, { name: installed.name, dryRun: true }, etag)).preview });
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirm() {
+    if (!dialog) return;
+    if (dialog.kind === "update") {
+      if (dialog.preview.edited && !action) return setError("Choose Keep mine or Take update.");
+      if (dialog.preview.toolsAdded.length > 0 && !accept) return setError("Tick “I accept the new tools” to continue.");
+    }
+    setBusy(true);
+    try {
+      if (dialog.kind === "update") {
+        await sendJson("POST", `${MARKET_API}/update`, { name: installed.name, version: dialog.preview.to, ...(action ? { action } : {}), acceptNewTools: accept }, etag);
+        onNotice({ tone: "success", text: `Updated ${installed.name} to v${dialog.preview.to}.`, live: true });
+      } else {
+        await sendJson("POST", `${MARKET_API}/fire`, { name: installed.name, force: edited }, etag);
+        onNotice({ tone: "success", text: `Fired ${installed.name}.`, live: true });
+      }
+      close();
+      onReload();
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const element: ReactNode = (
+    <ConfirmDialog
+      open={!!dialog} busy={busy} destructive={dialog?.kind === "fire"}
+      title={dialog?.kind === "update" ? `Update ${installed.name}?` : `Fire ${installed.name}?`}
+      confirmLabel={dialog?.kind === "update" ? "Apply update" : edited ? "Fire and back up" : "Fire"}
+      onCancel={close} onConfirm={() => void confirm()}
+      body={dialog?.kind === "update" ? <MarketUpdateBody preview={dialog.preview} action={action} onAction={setAction} accept={accept} onAccept={setAccept} error={error} />
+        : dialog ? <FireBody edited={edited} /> : null}
+    />
+  );
+  return { busy, openUpdate: () => void openUpdate(), openFire: () => setDialog({ kind: "fire" }), dialog: element };
+}
+
+function ChangeButtons(p: ChangeProps) {
+  const c = useMarketChange(p);
+  return (
+    <>
+      {p.installed.update && <Button disabled={c.busy} onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? "Checking…" : "Update"}</Button>}
+      <Button variant="outline" disabled={c.busy} onClick={c.openFire}><Flame aria-hidden />Fire</Button>
+      {c.dialog}
+    </>
+  );
+}
+
+interface Props {
+  /** `author/slug` on the market. */
+  id: string;
+  market: string;
+  /** Local name once hired. */
+  installed: { name: string; update: boolean } | null;
+  edited: boolean;
+  /** When set, Hire is disabled and this reason is shown (the market revoked what Hire would copy). */
+  blockedReason?: string | null;
+  etag: string;
+  onNotice: (n: Notice) => void;
+  onReload: () => void;
+  onHired?: (h: Hired) => void;
+}
+
+/** Hire, or Update / Fire once hired: preview first, then the owner confirms. Hidden in read-only mode by the caller. */
+export function MarketActions({ id, market, installed, edited, blockedReason, etag, onNotice, onReload, onHired }: Props) {
+  const [target, setTarget] = useState<HireTarget | null>(null);
+  if (installed) return <ChangeButtons installed={installed} edited={edited} etag={etag} onNotice={onNotice} onReload={onReload} />;
+  return (
+    <>
+      <Button size="lg" disabled={!!target || !!blockedReason} aria-describedby={blockedReason ? "hire-blocked" : undefined} onClick={() => setTarget({ market, id })}>
+        <UserPlus aria-hidden />{target ? "Checking…" : "Hire"}
+      </Button>
+      {blockedReason && <p id="hire-blocked" className="basis-full text-sm text-tone-danger-fg">{blockedReason}</p>}
+      <HireDialog target={target} etag={etag} onClose={() => setTarget(null)} onHired={(h) => onHired?.(h)} onNotice={onNotice} onReload={onReload} />
+    </>
+  );
+}
