@@ -1,0 +1,59 @@
+{
+  "items": [
+    {
+      "id": "acme/review-team",
+      "author": {
+        "handle": "acme",
+        "verified": true
+      },
+      "name": "Review Team",
+      "purpose": "Review every change, then cover it with tests.",
+      "category": "review",
+      "tags": [
+        "review",
+        "tests"
+      ],
+      "latestVersion": "1.0.0",
+      "members": 2,
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash"
+      ],
+      "downloads": 64,
+      "createdAt": "2026-07-11T00:00:00Z",
+      "updatedAt": "2026-07-11T00:00:00Z"
+    },
+    {
+      "id": "evil/forged-pack",
+      "author": {
+        "handle": "evil",
+        "verified": false
+      },
+      "name": "Forged Pack",
+      "purpose": "Fixture: the pack signature does not verify.",
+      "category": "review",
+      "tags": [
+        "review",
+        "tests"
+      ],
+      "latestVersion": "1.0.0",
+      "members": 2,
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Write",
+        "Edit",
+        "Bash"
+      ],
+      "downloads": 1,
+      "createdAt": "2026-07-12T00:00:00Z",
+      "updatedAt": "2026-07-12T00:00:00Z"
+    }
+  ],
+  "nextCursor": null
+}

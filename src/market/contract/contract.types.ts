@@ -153,6 +153,8 @@ export interface AgentDetail extends AgentSummary {
   requires: AgentRequires;
   versions: VersionEntry[];
   versionsCursor: string | null;
+  /** Only in the owner's or an admin's view of an archived bot (everyone else gets 410 `archived`). */
+  archivedAt?: string;
 }
 
 /** `GET /v1/index?since=<etag>`: what changed since `since` (everything when omitted) plus every revocation. */
