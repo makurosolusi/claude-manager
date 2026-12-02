@@ -3,6 +3,7 @@ import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Approval } from "./approvals.ts";
 import { publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { ChatProcess, type Exit } from "./chat.process.ts";
+import { UNATTENDED_ENV } from "../policy/policy.unattended.ts";
 import { recordDelivered } from "../policy/policy.orders.delivered.ts";
 import { reapOrphans } from "./crash.recovery.ts";
 import { writeOwned } from "./host.owned.ts";
@@ -160,7 +161,7 @@ export abstract class RegistryCore {
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const { cmd, env } = childLaunch({
-      claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
+      claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: rec.unattended ? { ...(this.d.env ?? process.env), [UNATTENDED_ENV]: "1" } : this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
       permissionMode: this.d.permissionMode?.(rec), model: rec.model, mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });

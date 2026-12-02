@@ -29,15 +29,15 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  */
 export class ManagerRegistry extends RegistryWorkers {
   /** Starts a manager, or continues the project's pinned one unless `separate`. */
-  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string }): Promise<ManagerRecord> {
+  async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean }): Promise<ManagerRecord> {
     checkCwd(o.cwd);
     if (o.model) chatArgv({ id: crypto.randomUUID(), mode: "new", model: o.model }); // 400 on a bad model before anything is created
     const pinned = pinnedFor(this.state, projectKeyOf(o.cwd));
-    if (pinned && !o.separate) {
+    if (pinned && !o.separate && !o.unattended) {
       if (o.prompt) await this.send(pinned.id, o.prompt, crypto.randomUUID(), "owner");
       return { ...pinned };
     }
-    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}) }, "new", o.prompt)) };
+    return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.model ? { model: o.model } : {}), ...(o.unattended ? { unattended: true } : {}) }, "new", o.prompt)) };
   }
 
   /**

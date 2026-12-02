@@ -11,6 +11,8 @@ import type { UiEvent } from "./chat.events.ts";
 import { rebuildFromOwned } from "./crash.recovery.ts";
 import { AutopilotWake } from "./autopilot.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
+import { rebaseDue } from "../jobs/job.store.ts";
+import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, readClaudeVersion, type HostFacts } from "./health.context.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
@@ -188,6 +190,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const wake = new AutopilotWake({ registry: reg, resumer, log, paused });
   wake.start();
 
+  // No catch-up: jobs that came due while the host was down wait for their next slot.
+  void rebaseDue().catch((err: unknown) => log(`jobs: rebase after boot failed: ${msg(err)}`));
   const stall = stallTicker({
     managers: () => reg.list().filter((m) => m.pid !== null).map((m) => m.id),
     live: (id) => new Set(reg.workerControl(id).workers.list().filter((w) => w.agentId && ["running", "stopping"].includes(w.status)).map((w) => w.agentId!)),
@@ -200,6 +204,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`)), REMINDER_INTERVAL_MS),
+    setInterval(() => void jobTick({
+      registry: reg, log, budgetPaused: () => budget?.paused(null) ?? false,
+      sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
+      notify: (text) => void runNotify(settings.notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
+    }), JOB_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
       void refreshInstalls();

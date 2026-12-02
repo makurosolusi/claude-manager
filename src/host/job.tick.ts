@@ -1,0 +1,121 @@
+import { CliError } from "../cli.error.ts";
+import { DEFAULT_CONCURRENT_RUNS } from "../jobs/job.limits.ts";
+import { getRun, listRuns, runningRuns } from "../jobs/job.ledger.ts";
+import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun } from "../jobs/job.store.ts";
+import type { Job } from "../jobs/job.types.ts";
+import { endSession, runCheck, startJobRun, type JobRunnerDeps } from "./job.runner.ts";
+
+// The host's job tick (every minute): expire, close runs that ended or overran, run loop checks, then start due jobs
+// within the caps (D9): runs at once, overlap = skip, per-run time, per-job daily spend, global budget pause.
+
+export const JOB_INTERVAL_MS = 60_000;
+const MIN_MS = 60_000;
+const LIST_LIMIT = 200;
+
+export interface JobTickDeps extends JobRunnerDeps {
+  /** True while the global budget pauses managers: no job starts then. */
+  budgetPaused: () => boolean;
+  /** USD one session has spent today, null when unknown. */
+  sessionSpendUsd: (managerId: string) => number | null;
+  /** Tells the owner a job failed or paused (the notify command). */
+  notify: (text: string) => void;
+  now?: () => Date;
+  maxConcurrent?: number;
+}
+
+const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+let busy = false;
+
+/** One pass. Never throws; a pass that is still running makes the next one a no-op. */
+export async function jobTick(d: JobTickDeps): Promise<void> {
+  if (busy) return;
+  busy = true;
+  try {
+    const now = (d.now ?? (() => new Date()))();
+    for (const j of await expireJobs(now)) d.notify(`Job ${j.id} expired`);
+    await sweepRuns(d, now);
+    if (d.budgetPaused()) return;
+    await startDue(d, now);
+  } catch (err) {
+    d.log(`job tick failed: ${msg(err)}`);
+  } finally {
+    busy = false;
+  }
+}
+
+/** Closes running runs whose session is gone or past the time cap, and ends sessions of runs that are over. */
+async function sweepRuns(d: JobTickDeps, now: Date): Promise<void> {
+  const running = runningRuns();
+  const live = new Set(running.map((r) => r.managerId));
+  for (const r of running) {
+    try {
+      const job = (await listJobs({ limit: LIST_LIMIT })).items.find((j) => j.id === r.jobId);
+      const rec = d.registry.list().find((m) => m.id === r.managerId);
+      const over = job && now.getTime() - Date.parse(r.startedAt) >= job.caps.maxRuntimeMin * MIN_MS;
+      if (!over && rec && rec.pid !== null) continue;
+      const cost = d.sessionSpendUsd(r.managerId);
+      const res = await finishRun(r.id, {
+        status: over ? "timeout" : "failed",
+        summary: over ? `timed out after ${job!.caps.maxRuntimeMin} min without a report` : "the session ended without a report",
+        ...(cost === null ? {} : { costUsd: cost }),
+      }, "system", now);
+      d.notify(`Job ${r.jobId} run ${r.n} ${over ? "timed out" : "failed"}`);
+      if (res.job.status === "paused") d.notify(`Job ${r.jobId} paused (${res.job.pauseReason})`);
+      await endSession(d, r.managerId, true);
+    } catch (err) {
+      d.log(`job run ${r.id}: could not close it: ${msg(err)}`);
+    }
+  }
+  // Unattended sessions whose run is over (reported, or from a previous host) end once quiet.
+  for (const m of d.registry.list()) if (m.unattended && !live.has(m.id)) await endSession(d, m.id, false);
+}
+
+/** Today's spend of a job: its runs from midnight, each by its own session's spend. */
+function spentToday(d: JobTickDeps, job: Job, now: Date): number {
+  const day = now.toISOString().slice(0, 10);
+  return listRuns(job.id, 50).filter((r) => r.startedAt.slice(0, 10) === day).reduce((s, r) => s + (r.costUsd ?? d.sessionSpendUsd(r.managerId) ?? 0), 0);
+}
+
+async function startDue(d: JobTickDeps, now: Date): Promise<void> {
+  const max = d.maxConcurrent ?? DEFAULT_CONCURRENT_RUNS;
+  let count = runningRuns().length;
+  for (const job of (await listJobs({ status: "active", limit: LIST_LIMIT })).items) {
+    try {
+      let lastCheck: number | undefined;
+      const last = job.lastRunId ? getRun(job.lastRunId) : undefined;
+      if (job.type === "loop" && job.loop?.checkCmd && last?.status === "ok" && !last.check) {
+        const check = await (d.check ?? runCheck)(job.loop.checkCmd, job.project);
+        const after = await recordCheck(last.id, check, now);
+        if (after.status !== "active") continue;
+        lastCheck = check.exit;
+      } else lastCheck = last?.check?.exit;
+      if (!job.nextDueAt || Date.parse(job.nextDueAt) > now.getTime()) continue;
+      if (last?.status === "running") {
+        await skipRun(job.id, now);
+        continue;
+      }
+      if (spentToday(d, job, now) >= job.caps.usdPerDay) {
+        await pauseJob(job.id, "system", "budget", now);
+        d.notify(`Job ${job.id} paused (budget)`);
+        continue;
+      }
+      if (count >= max) continue;
+      count++;
+      await startJobRun(d, job, lastCheck, now);
+    } catch (err) {
+      await onStartFailure(d, job, err, now);
+    }
+  }
+}
+
+/** A session that can't start pauses the job (manager-missing) unless the host is only at its manager cap, which is retried. */
+async function onStartFailure(d: JobTickDeps, job: Job, err: unknown, now: Date): Promise<void> {
+  d.log(`job ${job.id}: could not run: ${msg(err)}`);
+  if (err instanceof CliError && err.reason === "conflict") return;
+  try {
+    await pauseJob(job.id, "system", "manager-missing", now);
+    d.notify(`Job ${job.id} paused (no manager could start)`);
+  } catch (e) {
+    d.log(`job ${job.id}: could not pause it after a failed start: ${msg(e)}`);
+  }
+}

@@ -200,6 +200,8 @@ export async function finishRun(runId: string, r: RunReport, by: JobActor, now: 
     const run = getRun(runId);
     if (!run) return fail(`run ${runId} not found`);
     if (run.status !== "running") return fail(`run ${runId} was already closed as ${run.status}; report each run once`);
+    // A run is closed by the session the host started it in (or by the host itself): never by another manager.
+    if (by.startsWith("manager:") && by !== `manager:${run.managerId}`) return fail(`run ${runId} belongs to another session; only the manager the host started it in can report it`);
     const j = find(d, run.jobId);
     const summary = r.summary === undefined ? undefined : maskText(r.summary.replace(/\s+/g, " ").trim(), { prose: true }).text.slice(0, RESULT_MAX);
     const closed: JobRun = { ...run, endedAt: now.toISOString(), status: r.status, ...(summary ? { summary } : {}), ...(r.costUsd === undefined ? {} : { costUsd: r.costUsd }), ...(r.check ? { check: r.check } : {}) };
@@ -224,4 +226,24 @@ export async function finishRun(runId: string, r: RunReport, by: JobActor, now: 
   });
   for (const [kind, extra] of events) await note(kind, out.job, now, extra);
   return out;
+}
+
+/** Stores a loop's check result on its finished run (once); exit 0 ends the job as done. Returns the job. */
+export async function recordCheck(runId: string, check: { exit: number; ms: number }, now: Date = new Date()): Promise<Job> {
+  const job = await mutate(async (d) => {
+    const run = getRun(runId);
+    if (!run || run.status !== "ok" || run.check) return fail(`run ${runId} is not a finished run waiting for its check`);
+    await appendRun({ ...run, check });
+    return { save: false, result: { ...find(d, run.jobId) } };
+  });
+  return check.exit === 0 && job.status === "active" ? completeJob(job.id, now) : job;
+}
+
+/** Host boot: a job that came due while the host was down waits for its next slot instead of firing at once (no catch-up). */
+export async function rebaseDue(now: Date = new Date()): Promise<number> {
+  return mutate((d) => {
+    const late = d.items.filter((j) => j.status === "active" && j.nextDueAt !== undefined && Date.parse(j.nextDueAt) <= now.getTime());
+    for (const j of late) j.nextDueAt = (j.schedule ? nextDue(j.schedule, now) : nextLoopDue(now, j.loop!.gapMin)).toISOString();
+    return { save: late.length > 0, result: late.length };
+  });
 }
