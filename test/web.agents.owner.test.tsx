@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AgentRow } from "../src/server/agents.types.ts";
 import { AgentCard } from "../src/web/components/agent.card.tsx";
+import { cardProps } from "./web.agents.fixture.ts";
 import { UpstreamBanner } from "../src/web/components/agent.default.banner.tsx";
 import { UsedBy } from "../src/web/components/agent.usedby.tsx";
 import { addPreferCoder, AgentsInsight } from "../src/web/components/agents.insight.tsx";
@@ -11,7 +12,7 @@ import { isTableLayout } from "../src/web/components/agents.list.tsx";
 import { AgentsTabs } from "../src/web/components/agents.tabs.tsx";
 import type { Notice } from "../src/web/lib/agent.write.ts";
 import { builtinInsight, INSIGHT_MIN_USD, PREFER_CODER_NOTE } from "../src/web/lib/agents.insight.ts";
-import { agentTab, deleteAnswer, divisionsOfAgent, editAnswer, hiredAsMap, hiredLabel, modelText, openTab, ownerLabel, ownerLink, parseCompare, purposeText, statusText, tabTotals, toggleCompare, usesByAgent } from "../src/web/lib/agents.owner.ts";
+import { agentTab, deleteAnswer, editAnswer, hiredAsMap, hiredLabel, modelText, openTab, ownerLabel, ownerLink, parseCompare, purposeText, statusText, tabTotals, toggleCompare, usesByAgent } from "../src/web/lib/agents.owner.ts";
 import { AGENTS_SPEC } from "../src/web/lib/agents.table.ts";
 import type { GlobalBrainApi } from "../src/web/lib/brain.global.client.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
@@ -36,8 +37,8 @@ const all = [preset, custom, builtin, plugin, pluginGone, project, own, ghost];
 describe("ownership", () => {
   test("every agent has one owner and one tab", () => {
     expect(all.map((r) => [ownerLabel(r), agentTab(r)])).toEqual([
-      ["claude-manager", "team"], ["Yours", "team"], ["Claude Code", "builtin"], ["Plugin: acme", "plugins"], ["Plugin: old", "plugins"],
-      ["Project: shop", "plugins"], ["Yours", "team"], ["Owner unknown", "plugins"],
+      ["claude-manager", "team"], ["Yours", "team"], ["Claude Code", "available"], ["Plugin: acme", "available"], ["Plugin: old", "available"],
+      ["Project: shop", "available"], ["Yours", "team"], ["Owner unknown", "available"],
     ]);
   });
   test("edit and delete answers give the reason", () => {
@@ -75,17 +76,16 @@ describe("ownership", () => {
 describe("tabs", () => {
   const open = (q: string) => { const p = new URLSearchParams(q); return openTab(p, all, parseTableQuery(p, AGENTS_SPEC)); };
   test("named tab wins, old filters open the first tab they match", () => {
-    expect([open(""), open("tab=plugins"), open("tab=usage&q=coder"), open("tab=nope")]).toEqual(["team", "plugins", "usage", "team"]);
-    expect([open("kind=preset"), open("tier=work"), open("q=general"), open("q=acme"), open("q=zzz"), open("kind=external&q=cart")]).toEqual(["team", "team", "builtin", "plugins", "team", "plugins"]);
+    expect([open(""), open("tab=plugins"), open("tab=usage&q=coder"), open("tab=nope")]).toEqual(["team", "available", "usage", "team"]);
+    expect([open("kind=preset"), open("tier=work"), open("q=general"), open("q=acme"), open("q=zzz"), open("kind=external&q=cart")]).toEqual(["team", "team", "available", "available", "team", "available"]);
   });
   test("totals stay apart", () => {
     const of = (id: string) => tabTotals(all.filter((r) => agentTab(r) === id));
     expect(of("team")).toEqual({ count: 3, requests: 4, cost: 5, unpriced: 0 });
-    expect(of("builtin")).toEqual({ count: 1, requests: 4, cost: 98, unpriced: 0 });
-    expect(of("plugins").count).toBe(4);
+    expect(of("available")).toEqual({ count: 5, requests: 4, cost: 98, unpriced: 0 });
   });
   test("links mark the open tab and keep only range and comparison", () => {
-    const html = renderToStaticMarkup(<AgentsTabs tab="builtin" params={new URLSearchParams("q=x&range=7d&compare=a")} counts={{ team: 3 }} />);
+    const html = renderToStaticMarkup(<AgentsTabs tab="available" params={new URLSearchParams("q=x&range=7d&compare=a")} counts={{ team: 3 }} />);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toContain("#/agents?tab=usage&amp;range=7d&amp;compare=a");
     expect(html).not.toContain("q=x");
@@ -113,16 +113,15 @@ describe("compare", () => {
 describe("hired agents in the pool", () => {
   const hired = mk({ name: "acme-lint", kind: "custom", tier: "work", scopes: installed, hired_from: { source: "plugin", ref: "acme:lint", hired_at: "2026-12-01T00:00:00Z" } });
   const hiredFile = mk({ name: "mine-copy", kind: "custom", tier: "work", scopes: installed, hired_from: { source: "file", ref: "/h/.claude/agents/mine.md", hired_at: "2026-12-01T00:00:00Z" } });
-  const card = (row: AgentRow, extra: { hiredAs?: string; divisions?: string[] } = {}) => renderToStaticMarkup(
-    <AgentCard row={row} etag="e" write compared={false} compareFull={false} onCompare={() => {}} onNotice={() => {}} onReload={() => {}} {...extra} />);
+  const card = (row: AgentRow, extra: { hiredAs?: string } = {}) => renderToStaticMarkup(<AgentCard {...cardProps(row)} {...extra} />);
 
   test("a hired copy stays in My team with a Hired from badge; labels follow the source", () => {
     expect(agentTab(hired)).toBe("team");
     expect(hiredLabel(hired)).toBe("Hired from acme");
     expect(hiredLabel(hiredFile)).toBe("Hired from mine");
     expect(hiredLabel(custom)).toBeNull();
-    expect(card(hired)).toContain("Hired from acme");
-    expect(card(custom)).not.toContain("Hired from");
+    expect(card(hired)).toContain("Plugin acme");
+    expect(card(custom)).not.toContain("Plugin acme");
   });
   test("the original shows Hired as, matched by plugin ref or file path", () => {
     const map = hiredAsMap([plugin, own, hired, hiredFile, { ...hired, name: "acme-x", hired_from: { source: "market", ref: "h/a/x", hired_at: "t" } }]);
@@ -145,24 +144,15 @@ describe("hired agents in the pool", () => {
     expect(banner({}, true)).toBe("");
     expect(banner({ upstream_changed: true, hired_from: undefined }, true)).toBe("");
   });
-  test("In divisions lists explicit divisions then Default, only for pool agents", () => {
-    const divs = [{ name: "Frontend", roster: ["coder", "acme-lint"] }, { name: "Docs", roster: ["writer"] }];
-    expect(divisionsOfAgent(hired, divs)).toEqual(["Frontend", "Default"]);
-    expect(divisionsOfAgent({ ...hired, status: "disabled" }, divs)).toEqual(["Frontend"]);
-    expect(divisionsOfAgent(plugin, divs)).toEqual([]);
-    expect(divisionsOfAgent(hired, [])).toEqual([]);
-    expect(card(hired, { divisions: ["Frontend", "Default"] })).toContain("In divisions: Frontend, Default");
-    expect(card(hired)).not.toContain("In divisions");
-  });
 });
 
 describe("card", () => {
   const card = (row: AgentRow, write = true, compareFull = false) => renderToStaticMarkup(
-    <AgentCard row={row} etag="e" write={write} compared={false} compareFull={compareFull} onCompare={() => {}} onNotice={() => {}} onReload={() => {}} />);
+    <AgentCard {...cardProps(row)} write={write} compare={{ on: false, full: compareFull, toggle: () => {} }} />);
   test("a built-in explains itself and offers no write action", () => {
     const html = card(builtin);
     for (const s of ["Claude Code", "Active", "Can&#x27;t edit: it is part of Claude Code.", "Same model as the session that starts it"]) expect(html).toContain(s);
-    for (const s of ["Disable", "Enable", "Delete agent", "?edit=1"]) expect(html).not.toContain(s);
+    for (const s of ["Disable", "Enable", "Remove…", "?edit=1"]) expect(html).not.toContain(s);
     expect(html).not.toContain("—");
   });
   test("a preset shows nickname, role, status, tagline and three facts", () => {
@@ -195,8 +185,8 @@ describe("card", () => {
   });
   test("actions only where they work", () => {
     expect(card(preset)).toContain("Disable");
-    expect(card(preset)).not.toContain("Delete agent");
-    expect(card(custom)).toContain("Delete agent");
+    expect(card(preset)).not.toContain("Remove…");
+    expect(card(custom)).toContain("Remove…");
     expect(card(plugin)).toContain("Open in plugin");
     expect(card(preset, false)).not.toContain("?edit=1");
   });

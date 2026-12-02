@@ -8,24 +8,25 @@ import { BUILTIN_AGENT_INFO } from "../../roles/roles.builtins.ts";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import type { Tier } from "../../config/config.store.ts";
 
-/** Tabs of the Agents page: one per owner of the agents, plus usage by role and model. */
+/** Tabs of the Agents page: your pool (presets, yours and hired), agents you could hire or add, and usage by role and model. */
 export const AGENT_TABS = [
-  { id: "team", label: "My team", noun: "agents on your team", about: "Agents from claude-manager and the ones you made." },
-  { id: "builtin", label: "Claude Code built-in", noun: "built-in agents", about: "These come inside Claude Code, made by Anthropic. They can't be edited or deleted." },
-  { id: "plugins", label: "Plugins & projects", noun: "agents from plugins and projects", about: "These belong to a plugin or a repository. Change them there." },
+  { id: "team", label: "My team", noun: "agents on your team", about: "Your pool: claude-manager presets, agents you made and agents you hired." },
+  { id: "available", label: "Available", noun: "agents you can hire or add", about: "Claude Code built-ins and agents from plugins and projects. Hire one to copy it into your team." },
   { id: "usage", label: "Usage", noun: "roles", about: "Spend and usage by agent role and model." },
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number]["id"];
+/** Tab ids of older links, now inside Available. */
+const OLD_TABS = new Set(["builtin", "plugins"]);
 
-/** A team agent with no file or an agent file no one claims still needs a home: only these three hold agents. */
+/** Pool agents (and your own loose files) are the team; built-ins, plugin and project agents are available. */
 export function agentTab(r: Pick<AgentRow, "kind" | "source" | "origin">): Exclude<AgentTab, "usage"> {
   if (r.kind !== "external") return "team";
-  if (r.source === "builtin") return "builtin";
-  return r.source === "file" && !r.origin?.project ? "team" : "plugins";
+  return r.source === "file" && !r.origin?.project ? "team" : "available";
 }
 
-/** The open tab: `?tab=`, else the first tab an old filter or search link matches, else My team. */
+/** The open tab: `?tab=` (old Built-in and Plugins links open Available), else the first tab an old filter or search link matches, else My team. */
 export function openTab(params: URLSearchParams, rows: AgentRow[], state: TableState): AgentTab {
+  if (OLD_TABS.has(params.get("tab") ?? "")) return "available";
   const named = AGENT_TABS.find((t) => t.id === params.get("tab"));
   if (named) return named.id;
   if (!state.q && !Object.values(state.filters).some((f) => f.length)) return "team";
@@ -139,12 +140,6 @@ export function hiredAsMap(rows: readonly AgentRow[]): Map<string, string> {
     if (original) out.set(original.name, copy.name);
   }
   return out;
-}
-
-/** Display names of the divisions an agent is in; Default (every enabled agent) comes last and only when explicit divisions exist. */
-export function divisionsOfAgent(row: Pick<AgentRow, "name" | "kind" | "status">, divisions: readonly { name: string; roster: readonly string[] }[]): string[] {
-  if (row.kind === "external" || divisions.length === 0) return [];
-  return [...divisions.filter((d) => d.roster.includes(row.name)).map((d) => d.name), ...(row.status === "enabled" ? ["Default"] : [])];
 }
 
 /** Agents that fit side by side. */

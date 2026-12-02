@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button.tsx";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -13,6 +13,8 @@ interface Props {
   cancelLabel?: string;
   destructive?: boolean;
   busy?: boolean;
+  /** When set, the owner must type this text before Confirm turns on (removing something hard to get back). */
+  typed?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -21,9 +23,12 @@ interface Props {
  * Modal confirm built on native `<dialog>`; `open` is the single source of truth.
  * Esc cancels; a backdrop click deliberately does nothing so a stray click never dismisses a destructive prompt.
  */
-export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "Cancel", destructive, busy, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "Cancel", destructive, busy, typed, onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const [text, setText] = useState("");
+  useEffect(() => { if (!open) setText(""); }, [open]);
+  const locked = typed !== undefined && text.trim() !== typed;
 
   useEffect(() => {
     const d = ref.current;
@@ -46,6 +51,13 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
     >
       <h2 id={`${id}-t`} className="text-base font-semibold">{title}</h2>
       <div id={`${id}-b`} className="mt-2 text-sm text-muted-foreground">{body}</div>
+      {typed !== undefined && (
+        <label className="mt-3 flex flex-col gap-1 text-sm">
+          <span>Type <code className="rounded-sm bg-muted px-1 font-mono text-foreground">{typed}</code> to confirm</span>
+          <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} aria-label={`Type ${typed} to confirm`}
+            className="h-11 rounded-md border border-input bg-transparent px-3 font-mono text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-9 dark:bg-input/30" />
+        </label>
+      )}
       <div className="mt-5 flex justify-end gap-2">
         <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className={`${FOCUS} max-sm:min-h-11`}>
           {cancelLabel}
@@ -53,7 +65,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
         <Button
           type="button"
           variant={destructive ? "outline" : "default"}
-          disabled={busy}
+          disabled={busy || locked}
           onClick={onConfirm}
           className={`${destructive ? DANGER : ""} ${FOCUS} max-sm:min-h-11`}
         >
