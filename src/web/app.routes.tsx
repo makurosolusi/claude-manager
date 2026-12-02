@@ -12,6 +12,7 @@ import { SessionsPage } from "@/pages/sessions.page.tsx";
 import { SessionDetailPage } from "@/pages/session-detail.page.tsx";
 import { AgentsPage } from "@/pages/agents.page.tsx";
 import { AgentDetailPage } from "@/pages/agent-detail.page.tsx";
+import { MarketPage } from "@/pages/market.page.tsx";
 import { DivisionsPage } from "@/pages/divisions.page.tsx";
 import { RolesPage } from "@/pages/roles.page.tsx";
 import { LivePage } from "@/pages/live.page.tsx";
@@ -53,6 +54,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (OLD_POLICY_LOGS.test(path)) page = <ActivityRedirect params={policyLogsParams(path, params)} />;
   else if (path === "/policy" || path.startsWith("/policy/")) page = <PolicyPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/divisions") page = <DivisionsPage dataVersion={dataVersion} />;
+  else if (path === "/market") page = <MarketPage dataVersion={dataVersion} params={params} />;
   else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers/needs-you") page = <NeedsYouPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
