@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentAvatar } from "../src/web/components/agent.avatar.tsx";
-import { AVATAR_FACE, avatarKind } from "../src/web/lib/agent.avatar.ts";
+import { avatarKind } from "../src/web/lib/agent.avatar.ts";
+import { BOT_DESIGN, DEFAULT_DESIGN } from "../src/web/bots/index.ts";
 
 const html = (props: Parameters<typeof AgentAvatar>[0]) => renderToStaticMarkup(createElement(AgentAvatar, props));
 const PRESETS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger"];
@@ -26,7 +27,7 @@ test("each kind renders a distinct data-avatar, data-accessory and eye shape", (
   const out = kinds.map((r) => html({ role: r }));
   expect(new Set(out.map((h) => /data-avatar="([^"]+)"/.exec(h)![1])).size).toBe(11);
   expect(new Set(out.map((h) => /data-accessory="([^"]+)"/.exec(h)![1])).size).toBe(11);
-  expect(new Set(Object.values(AVATAR_FACE).map((f) => f.eyes)).size).toBe(11);
+  expect(new Set([...PRESETS.map((p) => BOT_DESIGN[p as keyof typeof BOT_DESIGN].eyes), DEFAULT_DESIGN.eyes]).size).toBe(11);
   expect(out.every((h) => h.includes("data-eyes"))).toBe(true);
 });
 
@@ -68,4 +69,15 @@ test("head colour: preset token, hashed ext for custom, grey for main", () => {
   expect(html({ role: "coder" })).toContain("var(--bot-coder)");
   expect(html({ role: "Explore" })).toMatch(/var\(--ext-\d\)/);
   expect(html({ role: "main" })).toContain("var(--bot-default)");
+});
+
+test("a chosen face (icon) replaces the role's bot and colour; the label stays the agent's; a bad ref falls back", () => {
+  const out = html({ role: "ui-ux", icon: "bot:wizard:teal", size: 48 });
+  expect(out).toContain('data-bot="wizard"');
+  expect(out).toContain("var(--bot-teal)");
+  expect(out).toContain('aria-label="ui-ux agent"');
+  expect(out).not.toContain(">U</text>");
+  expect(html({ role: "coder", icon: "bot:king:amber" })).toContain('data-bot="king"');
+  expect(html({ role: "coder", icon: "nope" })).toContain('data-bot="coder"');
+  expect(html({ role: "ui-ux", icon: null })).toContain('data-bot="default"');
 });

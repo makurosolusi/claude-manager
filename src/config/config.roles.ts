@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { KNOWN_TOOLS, type Role } from "../roles/roles.presets.ts";
 import { sha256 } from "../storage/json.file.ts";
+import { parseBotRef } from "../web/bots/bots.catalog.ts";
 
 /**
  * Owner overrides of a role's defaults (preset or custom). An absent key keeps the default; `null` on a tool list
@@ -14,13 +15,15 @@ export interface RoleOverride {
   prompt?: string;
   /** Claude Code `effort` frontmatter value. */
   effort?: string;
+  /** Dashboard face, `bot:<id>:<colour>` (never rendered into the agent file). */
+  icon?: string;
   /** sha256 of the default prompt this `prompt` override was written against; a different hash means the default changed since. Not an editable field. */
   basedOn?: string;
 }
 export type RoleOverrides = Record<string, RoleOverride>;
 export type OverrideField = Exclude<keyof RoleOverride, "basedOn">;
 
-export const OVERRIDE_FIELDS: OverrideField[] = ["description", "tools", "disallowedTools", "color", "prompt", "effort"];
+export const OVERRIDE_FIELDS: OverrideField[] = ["description", "tools", "disallowedTools", "color", "prompt", "effort", "icon"];
 /** Colors Claude Code accepts in a subagent's `color` frontmatter. */
 export const ROLE_COLORS = ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"];
 /** Values Claude Code accepts in a subagent's `effort` frontmatter. */
@@ -80,6 +83,12 @@ export function parseEffort(value: unknown): string {
   return value;
 }
 
+/** Dashboard face ref: `bot:<id>:<colour>` with a known bot and palette colour. */
+export function parseIcon(value: unknown): string {
+  if (typeof value !== "string" || !value.startsWith("bot:") || !parseBotRef(value)) return fail(`icon must be "bot:<id>:<colour>" with a known bot id and colour`);
+  return value;
+}
+
 /** One validated override field value; `undefined` means "drop the field" (an empty prompt). */
 export function parseOverrideField(field: OverrideField, value: unknown): RoleOverride[OverrideField] {
   switch (field) {
@@ -89,6 +98,7 @@ export function parseOverrideField(field: OverrideField, value: unknown): RoleOv
     case "color": return parseColor(value);
     case "prompt": return parsePrompt(value);
     case "effort": return parseEffort(value);
+    case "icon": return parseIcon(value);
   }
 }
 
@@ -128,6 +138,7 @@ export function applyOverride(role: Role, override: RoleOverride | undefined): R
   if (override.color !== undefined) next.color = override.color;
   if (override.prompt !== undefined) next.prompt = override.prompt;
   if (override.effort !== undefined) next.effort = override.effort;
+  if (override.icon !== undefined) next.icon = override.icon;
   if (override.tools !== undefined) next.tools = override.tools ?? undefined;
   if (override.disallowedTools !== undefined) next.disallowedTools = override.disallowedTools ?? undefined;
   return next;

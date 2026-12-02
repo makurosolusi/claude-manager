@@ -4,21 +4,6 @@ import { roleColor } from "./color.tokens.ts";
 export const AVATAR_KINDS = ["manager", "architect", "coder", "reviewer", "researcher", "writer", "steward", "releaser", "tester", "debugger", "default"] as const;
 export type AvatarKind = (typeof AVATAR_KINDS)[number];
 
-/** Eye shape and accessory per kind: the two features that make each bot recognisable without its colour. */
-export const AVATAR_FACE: Record<AvatarKind, { eyes: string; accessory: string }> = {
-  manager: { eyes: "round", accessory: "headset" },
-  architect: { eyes: "square", accessory: "hardhat" },
-  researcher: { eyes: "lens", accessory: "dish" },
-  coder: { eyes: "chevrons", accessory: "headphones" },
-  reviewer: { eyes: "brow", accessory: "monocle" },
-  writer: { eyes: "happy", accessory: "quill" },
-  steward: { eyes: "sleepy", accessory: "key" },
-  releaser: { eyes: "tall", accessory: "helmet" },
-  tester: { eyes: "ring", accessory: "goggles" },
-  debugger: { eyes: "squint", accessory: "headlamp" },
-  default: { eyes: "pill", accessory: "ball" },
-};
-
 /** Avatar kind for a role or agent name (case-insensitive). `main` is a manager only when `manager` is set; anything else (custom, Explore, general-purpose) is default. */
 export function avatarKind(role: string, opts: { manager?: boolean } = {}): AvatarKind {
   const r = role.trim().toLowerCase();

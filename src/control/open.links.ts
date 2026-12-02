@@ -35,6 +35,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/managers/:id": { page: "manager", what: "One manager's chat, workers and health", command: "managers show", needs: "manager id or name", tabs: MANAGER_TABS },
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },
   "/agents": { what: "Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
+  "/bots": { what: "Bots: the 30 faces an agent can wear; copy a face ref or use one for an agent", command: "agents list" },
   "/divisions": { what: "Divisions: teams of agents, each with its own manager and roster", command: "divisions" },
   "/market": { what: "Market: browse agents from markets you trust, hire, update and fire them", command: "market list", tabs: ["browse", "installed", "markets"] },
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },

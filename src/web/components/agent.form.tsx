@@ -3,6 +3,7 @@ import { LoaderCircle, RotateCcw, Save, TriangleAlert } from "lucide-react";
 import type { Tier } from "../../config/config.store.ts";
 import type { AgentDetail, AgentWriteResult } from "../../server/agents.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { FaceField } from "@/components/agent.form.face.tsx";
 import { EffortFields, ModelFields } from "@/components/agent.form.model.tsx";
 import { ResetMark } from "@/components/agent.form.reset.tsx";
 import { TextFields } from "@/components/agent.form.text.tsx";
@@ -26,17 +27,19 @@ interface Props {
   etag: string;
   /** Refetch list/detail so the next write uses the new etag. */
   onReload: () => void;
+  /** Face to start with (`bot:<id>:<colour>`, from the Bots gallery); the form opens dirty with it. */
+  icon?: string;
 }
 
 /** Create/edit form (spec 5.4): validates with `agent.form.ts`, writes through `sendJson`, guards unsaved edits. */
-export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload }: Props) {
+export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, icon }: Props) {
   const [etag, thaw] = useFrozenEtag(liveEtag);
   const id = useId();
   const isCreate = !agent;
   const kind = agent?.kind ?? "custom";
   const isPreset = kind === "preset";
   const [initial] = useState<FormState>(() => (agent ? fromDetail(agent) : emptyForm()));
-  const [cur, setCur] = useState(initial);
+  const [cur, setCur] = useState(() => (icon ? { ...initial, icon } : initial));
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
@@ -100,6 +103,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload }
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <TextFields id={id} name={agent?.name} cur={cur} set={set} touch={touch} shown={shown} descriptionMark={mark("description", "description")} promptMark={mark("prompt", "system prompt")} />
         <div className="flex min-w-0 flex-col gap-4">
+          <FaceField id={id} name={agent?.name ?? cur.name} icon={cur.icon} set={set} />
           <ModelFields state={cur} set={set} tiers={tiers} isPreset={isPreset} error={shown("model")} onTouch={() => touch("model")} mark={mark("model", "model")} />
           {!isCreate && <EffortFields state={cur} set={set} hasDefault={!!base?.effort} mark={mark("effort", "effort")} />}
           <ToolFields state={cur} set={set} knownTools={knownTools} error={shown("tools") ?? shown("blocked")} mcpError={shown("mcp")} onTouch={() => { touch("tools"); touch("mcp"); touch("blocked"); }}

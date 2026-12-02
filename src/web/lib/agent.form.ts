@@ -1,6 +1,6 @@
 import { MODEL_ID_RE, TIER_ALIAS_MAP } from "../../roles/model.ids.ts";
 import type { Tier } from "../../config/config.store.ts";
-import type { AgentDetail, AgentInput, AgentPatch, AgentKind } from "../../server/agents.types.ts";
+import type { AgentDetail, AgentInput, AgentPatch, AgentKind, ResetField } from "../../server/agents.types.ts";
 import type { ChainInput } from "./agents.table.ts";
 
 /** Max description length (server rule, spec 3.1). */
@@ -37,6 +37,8 @@ export interface FormState {
   effort: string;
   /** Presets only. */
   enabled: boolean;
+  /** Chosen face `bot:<id>:<colour>`, or "" = the role's own bot. */
+  icon: string;
 }
 export type FormErrors = Partial<Record<"name" | "description" | "model" | "tools" | "mcp" | "blocked" | "prompt", string>>;
 /** Form fields that can carry an owner override (the "edited" dot and per-field Reset). */
@@ -44,7 +46,7 @@ export type ResettableField = "description" | "prompt" | "model" | "tools" | "bl
 const RESETTABLE: ResettableField[] = ["description", "prompt", "model", "tools", "blocked", "effort"];
 
 /** Blank create form: work tier, all tools. */
-export const emptyForm = (): FormState => ({ name: "", description: "", modelMode: "tier", modelValue: "work", toolsMode: "all", tools: [], mcp: [], blocked: [], prompt: "", effort: "", enabled: true });
+export const emptyForm = (): FormState => ({ name: "", description: "", modelMode: "tier", modelValue: "work", toolsMode: "all", tools: [], mcp: [], blocked: [], prompt: "", effort: "", enabled: true, icon: "" });
 
 /** Form state for editing an existing agent. */
 export function fromDetail(d: AgentDetail): FormState {
@@ -56,7 +58,7 @@ export function fromDetail(d: AgentDetail): FormState {
     tools: tools.filter((t) => !t.startsWith("mcp__")), mcp: tools.filter((t) => t.startsWith("mcp__")),
     blocked: d.disallowed_tools ?? [], effort: d.effort ?? "",
     // Presets edit their prompt in place (it starts as the default text); customs keep "empty = default prompt".
-    prompt: d.kind === "preset" || d.prompt_source !== "default" ? d.prompt ?? "" : "", enabled: d.status === "enabled",
+    prompt: d.kind === "preset" || d.prompt_source !== "default" ? d.prompt ?? "" : "", enabled: d.status === "enabled", icon: d.icon ?? "",
   };
 }
 
@@ -130,6 +132,7 @@ const toolsOf = (s: FormState): string[] | null => (s.toolsMode === "all" ? null
 export function toInput(s: FormState): AgentInput {
   const input: AgentInput = { name: s.name, description: s.description.trim(), model: modelOf(s), tools: toolsOf(s) };
   if (s.prompt) input.prompt = s.prompt;
+  if (s.icon) input.icon = s.icon;
   return input;
 }
 
@@ -142,10 +145,16 @@ export function toPatch(a: FormState, b: FormState, kind: AgentKind): AgentPatch
   if (JSON.stringify(toolsOf(a)) !== JSON.stringify(toolsOf(b))) p.tools = toolsOf(b);
   if (!same(a.blocked, b.blocked)) p.disallowed_tools = b.blocked.length ? b.blocked : null;
   if (a.prompt !== b.prompt) p.prompt = b.prompt;
+  const reset: ResetField[] = [];
   if (a.effort !== b.effort) {
     if (b.effort) p.effort = b.effort;
-    else p.reset = ["effort"]; // "" = back to the default level; PATCH has no null for effort
+    else reset.push("effort"); // "" = back to the default level; PATCH has no null for effort
   }
+  if (a.icon !== b.icon) {
+    if (b.icon) p.icon = b.icon;
+    else reset.push("icon"); // "" = back to the role's own bot
+  }
+  if (reset.length) p.reset = reset;
   return p;
 }
 

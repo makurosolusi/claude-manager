@@ -118,7 +118,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
         />
       )}
       {creating ? (data
-        ? <AgentForm tiers={data.tiers} knownTools={data.known_tools} etag={data.etag} onReload={reload} />
+        ? <AgentForm tiers={data.tiers} knownTools={data.known_tools} etag={data.etag} onReload={reload} icon={params.get("icon") ?? undefined} />
         : <p role="status" className="text-sm text-muted-foreground">Loading…</p>)
       : tab === "usage" ? <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} path={AGENTS_PATH} />
       : <>

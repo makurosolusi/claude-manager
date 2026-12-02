@@ -119,6 +119,22 @@ describe("updateRole overrides and reset", () => {
     c = updateRole(c, "ui-ux", { reset: true });
     expect(c.roleOverrides).toBeUndefined();
   });
+
+  test("the face (icon) is an override: set on create or edit, never rendered into the agent file, reset back to the role's bot", async () => {
+    const base = addRole(await loadConfig(), { name: "ui-ux", description: "UI", model: { tier: "work" }, tools: null, icon: "bot:wizard:violet" });
+    expect(base.roleOverrides).toEqual({ "ui-ux": { icon: "bot:wizard:violet" } });
+    const r = allRoles(base).find((x) => x.name === "ui-ux")!;
+    expect(r.icon).toBe("bot:wizard:violet");
+    expect(renderRole(r, [])).not.toContain("wizard");
+    let c = updateRole(base, "manager", { icon: "bot:king:amber" });
+    expect(c.roleOverrides?.manager).toEqual({ icon: "bot:king:amber" });
+    c = updateRole(c, "ui-ux", { reset: ["icon"] });
+    expect(c.roleOverrides?.["ui-ux"]).toBeUndefined();
+    for (const bad of ["king:amber", "bot:nope:red", "bot:king:magenta", 7]) {
+      expect(() => updateRole(base, "ui-ux", { icon: bad as string })).toThrow('icon must be "bot:<id>:<colour>"');
+      expect(() => addRole(base, { name: "x-bad", description: "d", model: { tier: "work" }, tools: null, icon: bad as string })).toThrow("icon must be");
+    }
+  });
 });
 
 describe("CLI and install path", () => {
@@ -190,6 +206,14 @@ describe("PATCH /api/agents/manager", () => {
     const reset = (await (await send({ reset: true })).json()) as AgentWriteResult;
     expect(reset.agent.customized).toEqual([]);
     expect(readFileSync(agentFile("manager"), "utf8")).toContain(EDIT_RULE);
+  });
+
+  test("PATCH icon saves the face on the row (customized: icon); a bad ref is 400", async () => {
+    await cli("install");
+    const { agent } = (await (await send({ icon: "bot:king:amber" })).json()) as AgentWriteResult;
+    expect(agent.icon).toBe("bot:king:amber");
+    expect(agent.customized).toEqual(["icon"]);
+    expect((await send({ icon: "bot:king" })).status).toBe(400);
   });
 
   test("a bad reset list is 400", async () => {

@@ -15,11 +15,11 @@ import { assertRoleName, BUILTIN_AGENTS, defaultRole, isPresetRole, ownValue } f
 
 /** Tier stored for a custom role created with a pinned model (the pin wins at render time). */
 const PINNED_CUSTOM_TIER: Tier = "work";
-const INPUT_KEYS = ["name", "description", "model", "tools", "prompt"];
-const PATCH_KEYS = ["description", "model", "tools", "disallowed_tools", "color", "prompt", "effort", "based_on", "enabled", "reset"];
+const INPUT_KEYS = ["name", "description", "model", "tools", "prompt", "icon"];
+const PATCH_KEYS = ["description", "model", "tools", "disallowed_tools", "color", "prompt", "effort", "icon", "based_on", "enabled", "reset"];
 /** API name of each override field. */
 export const API_FIELD: Record<OverrideField, ResetField> = {
-  description: "description", tools: "tools", disallowedTools: "disallowed_tools", color: "color", prompt: "prompt", effort: "effort",
+  description: "description", tools: "tools", disallowedTools: "disallowed_tools", color: "color", prompt: "prompt", effort: "effort", icon: "icon",
 };
 export const RESET_FIELDS: ResetField[] = [...OVERRIDE_FIELDS.map((f) => API_FIELD[f]), "model"];
 /** Fields a custom role stores in `customRoles` itself (edited in place, no default to reset to). */
@@ -97,6 +97,11 @@ export function addRole(config: Config, input: AgentInput): Config {
     prompt: input.prompt === undefined ? undefined : parsePrompt(input.prompt),
   };
   if ("pin" in choice) next.roleModels[input.name] = choice.pin;
+  if (input.icon !== undefined) {
+    // The face has no slot in customRoles: like a hired role's color, it is an owner override.
+    const overrides = nextOverrides(next.roleOverrides, input.name, defaultRole(next, input.name)!, { icon: parseOverrideField("icon", input.icon) as string });
+    if (overrides) next.roleOverrides = overrides;
+  }
   return next;
 }
 
@@ -175,7 +180,7 @@ function applyOverrides(config: Config, name: string, patch: AgentPatch): Config
   const reset = "reset" in patch ? parseReset(patch.reset) : [];
   const explicit = patch.reset !== true;
   if (custom && explicit && reset.some((f) => f === "model" || CUSTOM_OWN.some((o) => API_FIELD[o] === f))) {
-    fail("custom agents only reset disallowed_tools, color and effort; edit description, tools, prompt and model instead");
+    fail("custom agents only reset disallowed_tools, color, effort and icon; edit description, tools, prompt and model instead");
   }
   const next = structuredClone(config);
   if (!custom && reset.includes("model")) delete next.roleModels[name];
