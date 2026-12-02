@@ -15,8 +15,8 @@ import { agentHref, DEFAULT_MEMBER_SORT, filterMembers, membersOf, removeConfirm
 import { agentsText, DEFAULT_NOTE } from "@/lib/divisions.view.ts";
 import { useLayoutPref } from "@/lib/use.layout.pref.ts";
 
-/** Card grid of the Team tab: one column on phones, 220 px cards above. */
-export const MEMBER_GRID = "grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))]";
+/** Card grid of the Team tab: two columns on phones, 220 px cards above. */
+export const MEMBER_GRID = "grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(220px,1fr))]";
 
 interface Props {
   division: DivisionView;

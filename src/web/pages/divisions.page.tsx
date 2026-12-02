@@ -17,7 +17,7 @@ import { useNotice, useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { deleteDivision, divisionFailure, duplicateDivision } from "@/lib/divisions.client.ts";
 import { DIVISION_SORTS, filterDivisions, lastActiveByAgent, sortDivisions, type DivisionSortKey } from "@/lib/divisions.list.ts";
-import { runningFor } from "@/lib/divisions.view.ts";
+import { managerRows, runningFor } from "@/lib/divisions.view.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useLayoutPref } from "@/lib/use.layout.pref.ts";
@@ -43,7 +43,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
   const [starting, setStarting] = useState<DivisionView | null>(null);
   const [deleting, setDeleting] = useState<DivisionView | null>(null);
   const [busy, setBusy] = useState(false);
-  const rows = managers.error ? null : managers.data?.managers;
+  const rows = managerRows(managers);
   const active = lastActiveByAgent(rows ?? []);
   const newButton = <Button onClick={() => setCreating(true)}><Plus aria-hidden />New division</Button>;
 

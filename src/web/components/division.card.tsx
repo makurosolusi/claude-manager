@@ -71,7 +71,7 @@ export const divisionColumns: Column<DivisionRow>[] = [
       );
     },
   },
-  { id: "purpose", header: "Purpose", fill: true, hideBelow: "md", cell: ({ d }) => <span title={d.purpose} className="truncate text-muted-foreground">{d.purpose || "—"}</span> },
+  { id: "purpose", header: "Purpose", fill: true, hideBelow: "md", cell: ({ d }) => <span title={d.purpose} className="block truncate text-muted-foreground">{d.purpose || "—"}</span> },
   { id: "agents", header: "Agents", align: "right", width: "w-20", cell: ({ d }) => <span className="tabular-nums">{d.roster.length}</span> },
   { id: "running", header: "Running", align: "right", width: "w-20", hideBelow: "sm", cell: ({ running }) => <span className="tabular-nums">{running ?? "—"}</span> },
   { id: "projects", header: "Projects", align: "right", width: "w-20", hideBelow: "sm", cell: ({ d }) => <span className="tabular-nums">{d.projects.length}</span> },

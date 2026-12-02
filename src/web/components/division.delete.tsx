@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Modal } from "@/components/managers.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -27,13 +27,16 @@ export function DivisionDeleteDialog({ name, open, busy, onCancel, onConfirm }: 
 export function DeleteForm({ name, busy, onCancel, onConfirm }: Omit<Props, "open">) {
   const id = useId();
   const [typed, setTyped] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  // showModal() runs in the Modal's effect after this one and focuses the Close button; take focus back on the next frame.
+  useEffect(() => { const f = requestAnimationFrame(() => input.current?.focus()); return () => cancelAnimationFrame(f); }, []);
   const armed = deleteArmed(typed, name);
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (armed) onConfirm(); }}>
       <p className="text-sm text-muted-foreground">This removes the division and its manager. Projects that default to it go back to Default. Your agents stay in your pool. This can't be undone.</p>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={id} className="text-sm">Type <strong className="font-semibold select-all">{name}</strong> to confirm</label>
-        <Input id={id} autoFocus autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <Input ref={input} id={id} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
       </div>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={onCancel}>Cancel</Button>

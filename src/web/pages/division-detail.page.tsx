@@ -13,7 +13,7 @@ import { holdNotice, READ_ONLY_REASON, useNotice, useWriteMode } from "@/lib/age
 import { useApi } from "@/lib/api.client.ts";
 import { deleteDivision, divisionFailure, duplicateDivision, type DivisionWrite } from "@/lib/divisions.client.ts";
 import { tabOf, type DivisionTab } from "@/lib/divisions.list.ts";
-import { runningFor } from "@/lib/divisions.view.ts";
+import { managerRows, runningFor } from "@/lib/divisions.view.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import type { PageProps } from "@/lib/page.props.ts";
@@ -85,7 +85,7 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
   const tab = tabOf(parseHash(location.hash).params, d.implicit);
   const tabHref = (t: DivisionTab | string) => hashHref(path, { tab: t === "overview" ? undefined : t });
   const editable = write === true && !d.implicit;
-  const rows = managers.error ? null : managers.data?.managers;
+  const rows = managerRows(managers);
   const duplicate = async () => {
     setBusy(true);
     try {

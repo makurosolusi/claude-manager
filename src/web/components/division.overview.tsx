@@ -46,7 +46,7 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
         <KpiCard label="Agents" icon={NAV_ICON.roles} value={<a href={tabHref("team")} className={LINK}>{d.roster.length}</a>}
           hint={d.roster.length > limits.warn ? `Over the ${limits.warn} we recommend` : `Up to ${limits.max} per division`} />
         <KpiCard label="Managers running" icon={NAV_ICON.managers} value={managers === null ? "—" : managers === undefined ? "…" : running.length}
-          hint={managers === null ? "Could not read managers" : running.length ? undefined : "Start one with Start manager"} />
+          hint={managers === null ? "Managers can't be read: the host is down or failed" : running.length ? undefined : "Start one with Start manager"} />
         <KpiCard label="Projects using it" icon={UI_ICON.project} value={<a href={tabHref("projects")} className={LINK}>{d.projects.length}</a>}
           hint={d.projects.length ? "Plain claude there opens this manager" : "No project defaults to it yet"} />
       </div>
@@ -62,20 +62,21 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
           </ul>
         </Panel>
       )}
-      <Activity ids={mine.map((m) => m.id)} known={managers !== undefined && managers !== null} />
+      <Activity ids={managers ? mine.map((m) => m.id) : managers} />
       <p role="note" className="flex items-start gap-2 text-[13px] text-muted-foreground"><Info aria-hidden className="mt-0.5 size-4 shrink-0" />{TAKES_EFFECT_NOTE}</p>
     </div>
   );
 }
 
 /** Latest decisions taken by this division's managers (from the newest page of the log). */
-function Activity({ ids, known }: { ids: string[]; known: boolean }) {
-  const { data, error } = useApi<DecisionsResponse>(known && ids.length ? DECISIONS_PATH : null, { limit: ACTIVITY_SCAN });
-  const items = data ? divisionActivity(data.items, ids).slice(0, ACTIVITY_SHOWN) : [];
+function Activity({ ids }: { /** This division's manager ids; undefined while loading, null when unknown. */ ids: string[] | null | undefined }) {
+  const { data, error } = useApi<DecisionsResponse>(ids?.length ? DECISIONS_PATH : null, { limit: ACTIVITY_SCAN });
+  const items = data && ids ? divisionActivity(data.items, ids).slice(0, ACTIVITY_SHOWN) : [];
   return (
     <Panel title="Recent activity" action={<a href="#/logs?source=decisions" className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">All decisions</a>}>
       {error ? <p role="alert" className="text-sm text-tone-danger-fg">Could not load decisions: {error.message}</p>
-        : !known || (ids.length > 0 && !data) ? <div role="status" aria-label="Loading activity" className="h-16 rounded-md bg-muted motion-safe:animate-pulse" />
+        : ids === null ? <p className="text-sm text-muted-foreground">Shows once managers can be read again.</p>
+        : ids === undefined || (ids.length > 0 && !data) ? <div role="status" aria-label="Loading activity" className="h-16 rounded-md bg-muted motion-safe:animate-pulse" />
         : items.length === 0 ? <p className="text-sm text-muted-foreground">No decisions by this division's managers yet.</p>
         : (
           <ul className="flex flex-col">

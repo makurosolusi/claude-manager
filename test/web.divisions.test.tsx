@@ -7,7 +7,7 @@ import { DivisionCard, divisionColumns, type DivisionRow } from "../src/web/comp
 import { DataTable } from "../src/web/components/data.table.tsx";
 import { copyBody, filterDivisions, lastActiveByAgent, sortDivisions } from "../src/web/lib/divisions.list.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
-import { freeId, idFromName, rosterHint, runningFor } from "../src/web/lib/divisions.view.ts";
+import { freeId, idFromName, managerRows, rosterHint, runningFor } from "../src/web/lib/divisions.view.ts";
 
 const LIMITS = { warn: 15, max: 30 };
 const base: DivisionView = {
@@ -107,6 +107,12 @@ describe("helpers and navigation", () => {
   test("running managers count only live ones of the division's agent", () => {
     const rows = [{ agent: "frontend-manager", status: "working" as const }, { agent: "frontend-manager", status: "exited" as const }, { agent: "manager", status: "waiting" as const }];
     expect(runningFor(rows, "frontend-manager")).toBe(1);
+  });
+  test("managers list: loading is undefined; a failure or a host-down answer (no managers) is null", () => {
+    expect(managerRows({})).toBeUndefined();
+    expect(managerRows({ error: new Error("x") })).toBeNull();
+    expect(managerRows({ data: {} })).toBeNull();
+    expect(managerRows({ data: { managers: [1] } })).toEqual([1]);
   });
 });
 

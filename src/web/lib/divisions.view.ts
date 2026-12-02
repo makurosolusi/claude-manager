@@ -73,6 +73,10 @@ export const isSecurity = (d: Pick<DivisionView, "template" | "labels">): boolea
 /** A manager still running (an ended or suspended one is not). */
 export const isRunning = (m: Pick<ManagerRecord, "status">): boolean => m.status !== "exited" && m.status !== "suspended";
 
+/** The managers list: undefined while loading, null when it failed or the host is down (that answer has no `managers`). */
+export const managerRows = <T,>(s: { data?: { managers?: T[] }; error?: Error }): T[] | null | undefined =>
+  s.error ? null : s.data === undefined ? undefined : (s.data.managers ?? null);
+
 /** Managers still running as `agent`. */
 export const runningFor = (rows: readonly Pick<ManagerRecord, "agent" | "status">[], agent: string): number =>
   rows.filter((m) => m.agent === agent && isRunning(m)).length;

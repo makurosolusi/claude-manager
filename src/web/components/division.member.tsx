@@ -14,7 +14,7 @@ const CHECK = "size-4 shrink-0 cursor-pointer accent-foreground max-sm:size-5";
 export const MemberState = ({ on }: { on: boolean }) => (on ? <ToneBadge tone="success" icon={CircleCheck}>On</ToneBadge> : <ToneBadge icon={Ban}>Off</ToneBadge>);
 
 /** Model or tier chip. */
-export const ModelChip = ({ m }: { m: Member }) => <span className="inline-flex h-5 items-center rounded-sm border px-1.5 font-mono text-xs text-muted-foreground">{modelChip(m)}</span>;
+export const ModelChip = ({ m }: { m: Member }) => <span className="inline-flex h-5 items-center rounded-sm border px-1.5 font-mono text-xs whitespace-nowrap text-muted-foreground">{modelChip(m)}</span>;
 
 const TeamLabel = ({ label }: { label: string | null }) => (label ? <span className={cn("rounded-sm border px-1 text-xs", teamChip(label))}>{label} team</span> : null);
 
@@ -70,7 +70,7 @@ export function memberColumns(o: { selected?: ReadonlySet<string>; onSelect?: (n
         </span>
       ),
     },
-    { id: "job", header: "Job", fill: true, hideBelow: "md", cell: (m) => <span title={m.job} className="truncate text-muted-foreground">{m.job || "—"}</span> },
+    { id: "job", header: "Job", fill: true, hideBelow: "md", cell: (m) => <span title={m.job} className="block truncate text-muted-foreground">{m.job || "—"}</span> },
     { id: "model", header: "Model", sortKey: "model", width: "w-32", cell: (m) => <ModelChip m={m} /> },
     { id: "state", header: "State", sortKey: "state", width: "w-24", cell: (m) => <span className="flex flex-wrap gap-1"><MemberState on={m.on} /><TeamLabel label={m.label} /></span> },
     { id: "menu", header: <span className="sr-only">Actions</span>, width: "w-12", align: "right", hideable: false, cell: (m) => <DivisionMenu name={m.name} items={memberMenu(m, o.onRemove && (() => o.onRemove!(m.name)))} /> },
