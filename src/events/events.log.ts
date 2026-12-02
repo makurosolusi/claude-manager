@@ -27,6 +27,8 @@ export const EVENT_TEMPLATES = {
   "job.paused": "Job {detail} paused",
   "job.expired": "Job {detail} expired",
   "job.done": "Job {detail} done",
+  "market.update": "Market update: {detail}",
+  "market.revoked": "Market revoked: {detail}",
 } as const;
 export type EventKind = keyof typeof EVENT_TEMPLATES;
 

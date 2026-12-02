@@ -6,7 +6,7 @@ export const NOTIFY_TIMEOUT_MS = 5_000;
 export const NOTIFY_TITLE_MAX = 80;
 const FIELD_MAX = 120;
 
-export type NotifyKind = "approval" | "policy_request" | "crash" | "crash_loop" | "turn_end" | "reminder" | "job" | "test";
+export type NotifyKind = "approval" | "policy_request" | "crash" | "crash_loop" | "turn_end" | "reminder" | "job" | "market" | "test";
 export interface NotifyEvent {
   kind: NotifyKind;
   managerId: string;
