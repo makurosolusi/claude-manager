@@ -15,7 +15,7 @@ claude-manager market search reviewer                   # --market <name>, --lim
 claude-manager market show acme/code-reviewer
 claude-manager market hire acme/code-reviewer           # or acme/code-reviewer@1.2.0, --as <name>
 claude-manager market update my-reviewer                # edited copy: --keep or --take
-claude-manager market fire my-reviewer                  # --force removes an edited copy
+claude-manager market fire my-reviewer --yes            # --force removes an edited copy
 claude-manager market remove agents.example.com         # hired agents stay
 ```
 
