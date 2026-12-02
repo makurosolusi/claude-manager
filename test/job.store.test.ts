@@ -193,6 +193,9 @@ describe("ledger", () => {
     appendFileSync(ledgerPath(), "{not json\n");
     await appendRun(line("r2"));
     const warn = spyOn(console, "error").mockImplementation(() => {});
+    // spyOn on an already-spied console.error hands back the same spy with every call it recorded so far (Bun 1.4.2),
+    // so a call logged earlier in the process (CI saw 6) would count here; this test only counts what listRuns logs.
+    warn.mockClear();
     try {
       expect(listRuns("j1").map((r) => r.id)).toEqual(["r2", "r1"]);
       expect(warn).toHaveBeenCalledTimes(1);
