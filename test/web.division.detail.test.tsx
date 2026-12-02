@@ -7,7 +7,7 @@ import { DivisionLook } from "../src/web/components/division.look.tsx";
 import { DivisionProjects, projectsNote } from "../src/web/components/division.projects.tsx";
 import { DivisionSettings } from "../src/web/components/division.settings.tsx";
 import { DivisionTeam } from "../src/web/components/division.team.tsx";
-import { ApiWriteError } from "../src/web/lib/api.write.ts";
+import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import { addProject, divisionFailure, removeProject, type DivisionWrite } from "../src/web/lib/divisions.client.ts";
 import { deleteArmed, tabOf, type DivisionTab } from "../src/web/lib/divisions.list.ts";
 import { draftDirty, draftOf, nameError } from "../src/web/lib/divisions.view.ts";
@@ -42,7 +42,8 @@ function recordingWrite() {
   return { onWrite, bodies, notices };
 }
 const realFetch = globalThis.fetch;
-afterEach(() => { globalThis.fetch = realFetch; });
+// sendJson caches the stub's `/api/session`-less reply as the session (no `write` = read-only); drop it so later files in the same process start clean.
+afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
 
 describe("division detail: route and tabs", () => {
   test("crumbs lead back to Divisions and the nav item stays active", () => {
