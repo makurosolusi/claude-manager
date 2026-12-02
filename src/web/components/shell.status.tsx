@@ -53,7 +53,7 @@ export function StatusChips({ meta }: { meta: SyncMeta | undefined }) {
   return (
     <>
       {(host === "down" || host === "stopped") && (
-        <a href="#/managers" className={cn(CHIP, "relative max-sm:after:absolute max-sm:after:-inset-y-3 max-sm:after:inset-x-0 max-sm:after:content-[''] border-tone-warning-border bg-tone-warning-bg text-tone-warning-fg outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
+        <a href="#/managers" className={cn(CHIP, "max-sm:h-11 relative max-sm:after:absolute max-sm:after:-inset-y-3 max-sm:after:inset-x-0 max-sm:after:content-[''] border-tone-warning-border bg-tone-warning-bg text-tone-warning-fg outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
           <SHELL_ICON.hostDown aria-hidden className="size-3.5 shrink-0" />
           <span className="sm:hidden">{HOST_SHORT[host]}</span>
           <span className="max-sm:hidden">{HOST_TEXT[host]}</span>

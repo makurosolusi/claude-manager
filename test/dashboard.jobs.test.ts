@@ -70,6 +70,14 @@ describe("jobs API", () => {
     expect((await json(send("POST", "/api/jobs/j1/resume", {}))).job).toMatchObject({ status: "active", waitingForOk: false });
   });
 
+  test("an approved manager job that the owner pauses again is not waiting for the OK", async () => {
+    await createJob({ type: "schedule", agent: "researcher", project: "/tmp/proj", brief: "x", schedule: { every: 60, tz: "UTC" } }, MGR);
+    await send("POST", "/api/jobs/j1/resume", {});
+    const paused = (await json(send("POST", "/api/jobs/j1/pause", {}))).job;
+    expect(paused).toMatchObject({ status: "paused", pauseReason: "owner", waitingForOk: false });
+    expect(typeof paused.approvedAt).toBe("string");
+  });
+
   test("runs are paged newest first and spend today sums their cost", async () => {
     await send("POST", "/api/jobs", body({ caps: { maxRuns: 10 } }));
     for (let i = 0; i < 3; i++) {

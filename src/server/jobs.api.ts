@@ -1,7 +1,7 @@
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { listRuns } from "../jobs/job.ledger.ts";
 import { createJob, DEFAULT_LIMIT, extendJob, getJob, listJobs, MAX_LIMIT, pauseJob, removeJob, resumeJob } from "../jobs/job.store.ts";
-import { JOB_STATUSES, type Job, type JobRun, type JobStatus } from "../jobs/job.types.ts";
+import { isWaitingForOk, JOB_STATUSES, type Job, type JobRun, type JobStatus } from "../jobs/job.types.ts";
 import type { JobInput } from "../jobs/job.validate.ts";
 import type { ApiModule } from "./api.routes.ts";
 import type { JobListResponse, JobRunsResponse, JobView } from "./jobs.types.ts";
@@ -38,8 +38,7 @@ function spentToday(id: string, now = new Date()): number {
 }
 
 function view(j: Job): JobView {
-  const waitingForOk = j.status === "paused" && j.pauseReason === "owner" && j.createdBy.startsWith("manager:") && j.runs === 0;
-  return { ...j, project: isPrivacy() ? privatePath(j.project) : j.project, spentToday: spentToday(j.id), waitingForOk };
+  return { ...j, project: isPrivacy() ? privatePath(j.project) : j.project, spentToday: spentToday(j.id), waitingForOk: isWaitingForOk(j) };
 }
 
 function page(q: URLSearchParams): { limit: number; before?: number } | Response {

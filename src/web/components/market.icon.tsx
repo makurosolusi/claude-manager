@@ -1,4 +1,4 @@
-import { BookOpen, Bot, Bug, Code, Database, FileText, FlaskConical, GitBranch, Globe, Lock, Search, Shield, Terminal, Wrench, Zap, type LucideIcon } from "lucide-react";
+import { BookOpen, Bot, Bug, Code, Database, FileText, FlaskConical, GitBranch, Globe, Lock, Search, SearchCheck, Shield, Terminal, Wrench, Zap, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { AgentIcon, IconColor } from "../../market/contract/contract.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
@@ -7,7 +7,7 @@ import { MARKET_API } from "@/lib/market.view.ts";
 /** The curated lucide ids a market may name; anything else falls back to the robot avatar. */
 const CURATED: Record<string, LucideIcon> = {
   "book-open": BookOpen, bot: Bot, bug: Bug, code: Code, database: Database, "file-text": FileText, "flask-conical": FlaskConical,
-  "git-branch": GitBranch, globe: Globe, lock: Lock, search: Search, shield: Shield, terminal: Terminal, wrench: Wrench, zap: Zap,
+  "git-branch": GitBranch, globe: Globe, lock: Lock, search: Search, "search-check": SearchCheck, shield: Shield, terminal: Terminal, wrench: Wrench, zap: Zap,
 };
 /** Literal class names so Tailwind finds them. */
 const COLOR: Record<IconColor, string> = {

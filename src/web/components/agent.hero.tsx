@@ -4,7 +4,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { AgentStatus, OwnerBadge } from "@/components/agent.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { personaOf } from "../../roles/roles.persona.ts";
-import { purposeText } from "@/lib/agents.owner.ts";
+import { hiredDetail, purposeText } from "@/lib/agents.owner.ts";
 import { EXT_CLASSES, ROLE_CLASSES, roleColor, type RoleMeta } from "@/lib/color.tokens.ts";
 import { ROLE_ICON } from "@/lib/icon.map.ts";
 import { cn } from "@/lib/cn.ts";
@@ -25,6 +25,7 @@ function Face({ name, roles }: { name: string; roles?: readonly RoleMeta[] }) {
 export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles?: readonly RoleMeta[]; actions?: ReactNode }) {
   const p = personaOf(agent.name, agent.kind);
   const named = p.nickname !== agent.name;
+  const hired = hiredDetail(agent);
   const model = agent.pin ?? agent.model_id ?? agent.alias ?? agent.tier;
   return (
     <header className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -44,6 +45,7 @@ export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles
           {agent.effort && <ToneBadge>Effort: {agent.effort}</ToneBadge>}
           {agent.main_agent && <ToneBadge tone="info" icon={ROLE_ICON.main!}>Main agent</ToneBadge>}
         </div>
+        {hired && <p className="text-xs break-words text-muted-foreground">{hired}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2 max-sm:w-full sm:self-start">{actions}</div>}
     </header>

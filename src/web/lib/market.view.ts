@@ -14,6 +14,12 @@ export const toolRiskOf = (name: string): { name: string; risk: "high" | "normal
 export const agentApiPath = (id: string): string => `${MARKET_API}/agents/${id.split("/").map(encodeURIComponent).join("/")}`;
 export const catalogueUrl = (q: Record<string, string | undefined>) => withQuery(`${MARKET_API}/agents`, q);
 
+/** Why Hire is unavailable: the market revoked the whole agent or its latest version (the one Hire copies); null when it is hireable. */
+export function hireBlockedReason(revoked: readonly { version: string | null; reason: string }[], latestVersion: string): string | null {
+  const hit = revoked.find((r) => r.version === null || r.version === latestVersion);
+  return hit ? `Can't hire: ${hit.version ? `version ${hit.version}` : "this agent"} was revoked by the market${hit.reason ? ` (${hit.reason})` : ""}.` : null;
+}
+
 /** SVG polyline points (0..w by 0..h) of a daily series; empty when there is nothing to draw. */
 export function sparkPoints(values: readonly number[], w: number, h: number): string {
   if (values.length < 2) return "";

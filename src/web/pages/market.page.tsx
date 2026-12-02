@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { useWriteMode, type Notice } from "@/lib/agent.write.ts";
 import { getJson, useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
-import { MARKET_API, MARKET_PATH, MARKET_SORTS, MARKET_TABS, agentApiPath, isMarketTab } from "@/lib/market.view.ts";
+import { MARKET_API, MARKET_PATH, MARKET_SORTS, MARKET_TABS, agentApiPath, hireBlockedReason, isMarketTab } from "@/lib/market.view.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 
 const SELECT = "h-9 max-sm:min-h-11 rounded-md border border-input bg-transparent px-2 text-sm dark:bg-input/30";
@@ -104,7 +104,7 @@ function Detail({ market, id, write, etag, installed, dataVersion, onNotice, rel
       {loading && !data && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {error && !data && <Err what="this agent" error={error} />}
       {data && <MarketDetail detail={data} actions={write && (
-        <MarketActions id={id} market={market} installed={data.installed ? { name: data.installed.name, update: data.installed.update } : null} edited={row?.edited ?? false} etag={etag} onNotice={onNotice} onReload={reload} />
+        <MarketActions id={id} market={market} installed={data.installed ? { name: data.installed.name, update: data.installed.update } : null} edited={row?.edited ?? false} blockedReason={hireBlockedReason(data.revoked, data.agent.latestVersion)} etag={etag} onNotice={onNotice} onReload={reload} />
       )} />}
     </div>
   );

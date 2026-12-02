@@ -34,7 +34,7 @@ export function pickMarket(markets: MarketEntry[], wanted: string | null): Marke
     return markets[0]!;
   }
   const hit = findMarket(markets, wanted);
-  if (!hit) throw new CliError(`no market "${wanted.slice(0, 80)}"`, 1, "not_found");
+  if (!hit) throw new CliError(`no market named ${wanted.slice(0, 80)}; known: ${markets.map((m) => m.name).join(", ")}`, 1, "not_found");
   return hit;
 }
 

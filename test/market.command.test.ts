@@ -41,6 +41,14 @@ describe("market command", () => {
     expect((await cli(["market", "add", MARKET_URL, "--yes"])).err).toContain("already added");
   });
 
+  test("an unknown --market names the known markets, even when the name parses as a URL", async () => {
+    await cli(["market", "add", MARKET_URL, "--yes"]);
+    for (const wanted of ["nope", "nope:eu"]) {
+      const res = await cli(["market", "hire", "acme/code-reviewer", "--market", wanted, "--yes"]);
+      expect(res.err).toBe(`no market named ${wanted}; known: Agent Market (fixture)`);
+    }
+  });
+
   test("without --yes and without a terminal add refuses and stores nothing", async () => {
     const res = await cli(["market", "add", MARKET_URL]);
     expect(res.err).toContain("pass --yes");

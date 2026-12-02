@@ -11,7 +11,8 @@ export async function listMarkets(): Promise<MarketEntry[]> {
 
 /** Finds a market by URL (normalised) or by name (case-insensitive); undefined when none matches. */
 export function findMarket(markets: MarketEntry[], urlOrName: string): MarketEntry | undefined {
-  const url = URL.canParse(urlOrName) ? normalizeMarketUrl(urlOrName) : undefined;
+  // A name such as "acme:eu" parses as a URL with a foreign scheme; an unusable URL is just not a URL match.
+  const url = /^https?:\/\//i.test(urlOrName) && URL.canParse(urlOrName) ? normalizeMarketUrl(urlOrName) : undefined;
   return markets.find((m) => m.url === url || m.name.toLowerCase() === urlOrName.toLowerCase());
 }
 

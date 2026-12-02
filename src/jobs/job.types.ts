@@ -31,6 +31,8 @@ export interface Job {
   lastRunId?: string;
   lastResult?: string;
   createdBy: JobActor;
+  /** Set at the owner's first resume; a manager's job waits for the owner's OK only until then. */
+  approvedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -49,3 +51,7 @@ export interface JobRun {
 }
 
 export interface JobPage { items: Job[]; next?: number }
+
+/** A manager-created job still paused for the owner's first OK. */
+export const isWaitingForOk = (j: Job): boolean =>
+  j.status === "paused" && j.pauseReason === "owner" && j.createdBy.startsWith("manager:") && j.runs === 0 && !j.approvedAt;

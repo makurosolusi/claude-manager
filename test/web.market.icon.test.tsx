@@ -19,6 +19,12 @@ describe("MarketIcon", () => {
     expect(out).not.toContain("data-avatar");
   });
 
+  // test-only: the ids agent-market offers in its icon picker (src/icons/icon.curated.ts CURATED_ICONS)
+  test.each(["search-check", "flask-conical", "file-text", "bug", "shield", "code", "terminal", "wrench"])("market curated id %s renders its glyph", (name) => {
+    expect(iconKind({ kind: "curated", name, color: "blue" })).toBe("curated");
+    expect(html({ kind: "curated", name, color: "blue" })).toContain(`data-icon="${name}"`);
+  });
+
   test("an unknown curated name or a missing icon falls back to the avatar", () => {
     expect(html({ kind: "curated", name: "not-in-the-list", color: "blue" })).toContain("data-avatar");
     expect(html(undefined)).toContain("data-avatar");
