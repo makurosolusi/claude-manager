@@ -1,0 +1,62 @@
+{
+  "id": "acme/test-writer",
+  "author": {
+    "handle": "acme",
+    "verified": true
+  },
+  "title": "Test Writer",
+  "summary": "Writes focused unit tests for a changed module and runs them.",
+  "category": "testing",
+  "type": "worker",
+  "tags": [
+    "tests"
+  ],
+  "icon": {
+    "kind": "curated",
+    "name": "flask-conical",
+    "color": "green"
+  },
+  "license": "MIT",
+  "latestVersion": "1.2.0",
+  "tools": [
+    "Read",
+    "Write",
+    "Edit",
+    "Bash"
+  ],
+  "downloads": 310,
+  "rating": {
+    "average": 4,
+    "count": 5
+  },
+  "createdAt": "2026-07-02T00:00:00Z",
+  "updatedAt": "2026-07-02T00:00:00Z",
+  "requires": {
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Bash"
+    ],
+    "mcpServers": [],
+    "models": [],
+    "claudeCode": ">=2.1.0"
+  },
+  "versionsCursor": null,
+  "versions": [
+    {
+      "version": "1.2.0",
+      "sha256": "47d796b2b84056afe1358231aacfe489c80982d70407c116b4af993b5a3f94a8",
+      "size": 251,
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash"
+      ],
+      "changelog": "First release.",
+      "createdAt": "2026-07-02T00:00:00Z",
+      "yanked": null
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "id": "nova/docs-helper",
+  "author": {
+    "handle": "nova",
+    "verified": true
+  },
+  "title": "Docs Helper",
+  "summary": "Updates README and API docs to match a code change.",
+  "category": "docs",
+  "type": "worker",
+  "tags": [
+    "docs",
+    "writing"
+  ],
+  "icon": {
+    "kind": "png",
+    "sha256": "f7ad39969ec176f09a8a58c039b30a857d19f8b3c922a27e0560ea33e6506d30"
+  },
+  "license": "MIT",
+  "latestVersion": "0.3.1",
+  "tools": [
+    "Read",
+    "Write",
+    "WebFetch"
+  ],
+  "downloads": 95,
+  "rating": {
+    "average": null,
+    "count": 0
+  },
+  "createdAt": "2026-07-03T00:00:00Z",
+  "updatedAt": "2026-07-03T00:00:00Z",
+  "requires": {
+    "tools": [
+      "Read",
+      "Write",
+      "WebFetch"
+    ],
+    "mcpServers": [],
+    "models": [],
+    "claudeCode": ">=2.1.0"
+  },
+  "versionsCursor": null,
+  "versions": [
+    {
+      "version": "0.3.1",
+      "sha256": "d8e718761582cf7ddb4056047e52b7115e770c2a2dd72f31be301a93848dd11b",
+      "size": 236,
+      "tools": [
+        "Read",
+        "Write",
+        "WebFetch"
+      ],
+      "changelog": "First release.",
+      "createdAt": "2026-07-03T00:00:00Z",
+      "yanked": null
+    }
+  ]
+}

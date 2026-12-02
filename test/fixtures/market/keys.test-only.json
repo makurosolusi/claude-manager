@@ -1,0 +1,15 @@
+{
+  "warning": "TEST-ONLY keys derived from public seeds. Never trust them outside tests.",
+  "keys": [
+    {
+      "keyId": "test-2026-a",
+      "seedHex": "da9b6dea2678fdaca281fffffbab83040ac4a3792f4f8abf3c7e362d2b71ce98",
+      "publicKey": "/BUSrFecNL8ZZ/bBcpCgYRrh+isp8HFv5Yh2XdwgfHo="
+    },
+    {
+      "keyId": "test-2026-b",
+      "seedHex": "f0ef548c9ae24fc642bf106294a920e3baa46b92cc165d6c078f7cf2020760e7",
+      "publicKey": "FUzN6BCukVxNecpoG1inmvclq8DkU9iMklgxI1XWq7E="
+    }
+  ]
+}

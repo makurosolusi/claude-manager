@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "kind": "agent",
+  "type": "worker",
+  "id": "nova/docs-helper",
+  "version": "0.3.1",
+  "title": "Docs Helper",
+  "summary": "Updates README and API docs to match a code change.",
+  "author": {
+    "handle": "nova"
+  },
+  "license": "MIT",
+  "category": "docs",
+  "tags": [
+    "docs",
+    "writing"
+  ],
+  "icon": {
+    "kind": "png",
+    "sha256": "f7ad39969ec176f09a8a58c039b30a857d19f8b3c922a27e0560ea33e6506d30"
+  },
+  "requires": {
+    "tools": [
+      "Read",
+      "Write",
+      "WebFetch"
+    ],
+    "mcpServers": [],
+    "models": [],
+    "claudeCode": ">=2.1.0"
+  }
+}

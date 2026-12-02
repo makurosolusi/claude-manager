@@ -1,0 +1,14 @@
+{
+  "id": "acme/code-reviewer",
+  "version": "1.0.0",
+  "sha256": "0fac5b17cce8bfb5b22ef83edc34b753c08586f92c10ead6fd268607c90a0a1a",
+  "size": 233,
+  "tools": [
+    "Read",
+    "Grep",
+    "Glob"
+  ],
+  "createdAt": "2026-07-01T00:00:00Z",
+  "keyId": "test-2026-a",
+  "signature": "0tcFNvnstkyRyIzISDt6NREXgprlBDny8T9yBNalUpUllncoDVWIU9DrW+G5ZDsjKtkn6hWcRAIP6zjQ5+JeCQ=="
+}

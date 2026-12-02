@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kind": "agent",
+  "type": "worker",
+  "id": "acme/code-reviewer",
+  "version": "1.0.0",
+  "title": "Code Reviewer",
+  "summary": "Reviews a diff for correctness bugs and reports findings with file:line.",
+  "author": {
+    "handle": "acme"
+  },
+  "license": "MIT",
+  "category": "review",
+  "tags": [
+    "review",
+    "quality"
+  ],
+  "icon": {
+    "kind": "curated",
+    "name": "search-check",
+    "color": "blue"
+  },
+  "requires": {
+    "tools": [
+      "Read",
+      "Grep",
+      "Glob"
+    ],
+    "mcpServers": [],
+    "models": [],
+    "claudeCode": ">=2.1.0"
+  }
+}

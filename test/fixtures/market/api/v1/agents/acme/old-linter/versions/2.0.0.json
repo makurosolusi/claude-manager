@@ -1,0 +1,13 @@
+{
+  "id": "acme/old-linter",
+  "version": "2.0.0",
+  "sha256": "9cba83bd2d2bfea434468c0348aacdf9dea741a48d20e49775414c974007ba47",
+  "size": 160,
+  "tools": [
+    "Read",
+    "Grep"
+  ],
+  "createdAt": "2026-07-06T00:00:00Z",
+  "keyId": "test-2026-a",
+  "signature": "ricjHLGLzkNk9aab12wbrRdroy8E/ZF90XPnvPiQnnloCgG4ABRbI85oIHrfSFIgkLN8RKEbYdNhiuRF7OdTBQ=="
+}

@@ -1,0 +1,14 @@
+{
+  "id": "nova/docs-helper",
+  "version": "0.3.1",
+  "sha256": "d8e718761582cf7ddb4056047e52b7115e770c2a2dd72f31be301a93848dd11b",
+  "size": 236,
+  "tools": [
+    "Read",
+    "Write",
+    "WebFetch"
+  ],
+  "createdAt": "2026-07-03T00:00:00Z",
+  "keyId": "test-2026-b",
+  "signature": "uSg+b7E1UqTEdoywW5sWEnicV6F3NfvaFI3GEIZimJaoq3r05RGKiavDm3G2YCxg2DnnhG+SsP2qWkevwgzKAQ=="
+}

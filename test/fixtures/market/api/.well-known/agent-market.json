@@ -1,0 +1,23 @@
+{
+  "apiVersion": 1,
+  "name": "Agent Market (fixture)",
+  "url": "https://market.example.com",
+  "signingKeys": [
+    {
+      "keyId": "test-2026-a",
+      "alg": "Ed25519",
+      "publicKey": "/BUSrFecNL8ZZ/bBcpCgYRrh+isp8HFv5Yh2XdwgfHo=",
+      "validFrom": "2026-01-01T00:00:00Z"
+    },
+    {
+      "keyId": "test-2026-b",
+      "alg": "Ed25519",
+      "publicKey": "FUzN6BCukVxNecpoG1inmvclq8DkU9iMklgxI1XWq7E=",
+      "validFrom": "2026-06-01T00:00:00Z",
+      "rotatedFrom": "test-2026-a",
+      "rotationSig": "yPH2E7C5oh0s+3yiweTt9Uv1QzLuPcxr7URIV0PX9Tl5mVwlRHyGcDHjtfnyho8UT0r2UDXGcepQCD5htXgPAg=="
+    }
+  ],
+  "minClientVersion": "3.0.0",
+  "revokedUrl": "/v1/index"
+}
