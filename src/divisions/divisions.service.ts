@@ -15,7 +15,9 @@ export interface DivisionInput {
   roster?: string[];
   rules?: string;
   scope?: string;
-  /** Template id; its present agents seed the roster, the rest come back as `missing`. */
+  icon?: string;
+  color?: string;
+  /** Template id; its present agents seed the roster (unless `roster` is given, which replaces them), the rest come back as `missing`. */
   template?: string;
 }
 
@@ -70,11 +72,14 @@ export function addDivision(config: Config, input: DivisionInput): { config: Con
     name: input.name ?? t?.name ?? input.id,
     purpose: input.purpose ?? t?.purpose,
     manager: input.manager,
-    roster: [...seeded, ...(input.roster ?? [])],
+    // A given roster replaces the template's: the owner may have unticked template agents.
+    roster: input.roster ?? seeded,
     rules: input.rules ?? t?.rules,
     scope: input.scope,
     labels: t?.labels,
     template: t?.id,
+    icon: input.icon,
+    color: input.color,
   });
   assertManager(config, division);
   assertRoster(config, division.roster, division.manager);
@@ -129,6 +134,16 @@ export function setProjectDefault(config: Config, id: string, project: string): 
   if (id !== DEFAULT_DIVISION_ID) findDivision(config, id);
   const current = divisionsOf(config);
   return withDivisions(config, { ...current, projectDefaults: { ...current.projectDefaults, [normalizeHiddenPath(project)]: id } });
+}
+
+/** Stops `project` from defaulting to division `id` (managers started there fall back to a parent's default or Default). */
+export function clearProjectDefault(config: Config, id: string, project: string): Config {
+  const key = normalizeHiddenPath(project);
+  const current = divisionsOf(config);
+  if (current.projectDefaults?.[key] !== id) fail(`"${key}" is not a project default of division "${id}"`, "not_found");
+  const { [key]: _gone, ...rest } = current.projectDefaults!;
+  const { projectDefaults: _old, ...list } = current;
+  return withDivisions(config, Object.keys(rest).length ? { ...list, projectDefaults: rest } : list);
 }
 
 /** Drops `name` from every roster; T1's fire calls this when it removes a hired or custom agent. */

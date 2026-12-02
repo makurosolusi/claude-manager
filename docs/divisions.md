@@ -6,8 +6,12 @@ An agent may sit in several divisions. Hire agents into your team first (`claude
 
 ## Dashboard
 
-- **Divisions** page: create a division from a template or blank, edit its purpose, rules and scope, assign and unassign agents, delete it.
+- **Divisions** page (`#/divisions`): one card per division, Default first, with its team size, running managers and the projects that default to it. Click a card to open the division.
+- **New division** opens a three-step dialog: pick a template or Blank, set the name, purpose, icon and colour (and, for Security, an optional approved scope), then tick the team. Template agents you have not hired yet are listed under "Suggested to hire" with a link to the market.
+- **Division page** (`#/divisions/<id>`): **Start manager** in a project folder; the overview (agents, managers running, projects that default to it, set or remove a project default); the team (Remove applies at once with Undo, Add agents opens a picker); settings (name, purpose, icon, colour, approved scope) and Delete. Default is read-only here: it always holds every enabled agent, which you turn on or off on the Agents page.
 - Pick a division when you start a manager.
+
+When changes take effect: running Claude Code sessions pick up a changed team within a few seconds, so the next delegation uses it. Subagents already running keep the old one. Sessions started with `--add-dir` agent folders or `--disable-slash-commands` need a restart.
 
 ## CLI
 

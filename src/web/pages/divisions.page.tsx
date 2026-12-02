@@ -1,82 +1,58 @@
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
+import type { ManagersList } from "../../server/managers.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import { DivisionCard } from "@/components/division.card.tsx";
-import { DivisionDetail } from "@/components/division.detail.tsx";
-import { DivisionTemplates } from "@/components/division.templates.tsx";
+import { DivisionCreate } from "@/components/division.create.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { toFailure, useWriteMode, type Notice } from "@/lib/agent.write.ts";
+import { useNotice, useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { createDivision, deleteDivision } from "@/lib/divisions.client.ts";
+import { runningFor } from "@/lib/divisions.view.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 
-/** Divisions: named teams of agents, each with its own manager that may only use its roster. */
+export const DIVISIONS_PATH = "/divisions";
+const EMPTY = "No divisions yet. Split your team so each manager only uses the agents it needs.";
+
+/** Divisions: one card per team of agents (Default first), each linking to its page; "New division" opens the create dialog. */
 export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
   const [retry, setRetry] = useState(0);
   const reload = () => setRetry((n) => n + 1);
   const write = useWriteMode();
   const { data, error, loading } = useApi<DivisionsResponse>("/api/divisions", {}, dataVersion + retry);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function run(work: (etag: string) => Promise<DivisionsResponse>, done: (r: DivisionsResponse) => string) {
-    if (!data) return;
-    setBusy(true);
-    try {
-      const r = await work(data.etag);
-      setNotice({ tone: "success", text: [done(r), r.warning, r.missing?.length ? `Not in your pool yet, hire to fill: ${r.missing.join(", ")}.` : null].filter(Boolean).join(" "), live: true });
-      setEditing(null);
-    } catch (err) {
-      const f = toFailure(err);
-      setNotice({ tone: "danger", text: f.reload ? `${f.text} Reloaded the latest version; try again.` : f.text });
-    } finally {
-      setBusy(false);
-      reload();
-    }
-  }
+  const managers = useApi<ManagersList>("/api/managers", {}, dataVersion + retry);
+  const [notice, setNotice] = useNotice(DIVISIONS_PATH, DIVISIONS_PATH);
+  const [creating, setCreating] = useState(false);
+  const rows = managers.error ? null : managers.data?.managers;
+  const newButton = <Button onClick={() => setCreating(true)}><Plus aria-hidden />New division</Button>;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Divisions" icon={NAV_ICON.divisions}
-        description="A division is a team of agents with its own manager. The manager can only hand work to agents on its roster."
-        actions={write === false ? <ReadOnlyBadge /> : undefined}
+        description="Teams of agents. Each division has its own manager, who only hands work to its team."
+        actions={write === true ? newButton : write === false ? <ReadOnlyBadge /> : undefined}
       />
       <AgentNotice notice={notice} onClose={() => setNotice(null)} />
-      {loading && !data && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+      {loading && !data && <p role="status" className="text-sm text-muted-foreground">Loading divisions…</p>}
       {error && !data && (
         <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-tone-danger-fg">Could not load divisions: {error.message}<Button size="sm" variant="outline" onClick={reload}>Retry</Button></div>
       )}
       {data && (
         <>
           <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {data.items.map((d) => (
-              <li key={d.id} className={editing === d.id ? "md:col-span-2 xl:col-span-3" : undefined}>
-                {editing === d.id ? (
-                  <DivisionDetail
-                    division={d} data={data} onCancel={() => setEditing(null)}
-                    onSaved={() => { setNotice({ tone: "success", text: `Saved ${d.name}.`, live: true }); setEditing(null); reload(); }}
-                    onFailed={(text, stale) => { setNotice({ tone: "danger", text: stale ? `${text} Reloaded the latest version; try again.` : text }); if (stale) reload(); }}
-                  />
-                ) : (
-                  <DivisionCard
-                    division={d} limits={data.limits} write={write === true} editing={false} busy={busy} onEdit={() => setEditing(d.id)}
-                    onDelete={() => void run((etag) => deleteDivision(d.id, etag), () => `Deleted ${d.name}.`)}
-                  />
-                )}
-              </li>
-            ))}
+            {data.items.map((d) => <li key={d.id} className="min-w-0"><DivisionCard division={d} limits={data.limits} running={rows ? runningFor(rows, d.agent) : undefined} /></li>)}
           </ul>
-          {write === true && (
-            <DivisionTemplates
-              templates={data.templates} taken={new Set(data.items.map((d) => d.id))} busy={busy}
-              onCreate={(body) => void run((etag) => createDivision(body, etag), (r) => `Created ${r.items.find((d) => d.id === body.id)?.name ?? body.id}.`)}
-            />
+          {data.items.length === 1 && (
+            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+              <p>{EMPTY}</p>
+              {write === true && newButton}
+            </div>
           )}
+          {write === true && <DivisionCreate open={creating} data={data} onClose={() => setCreating(false)} onReload={reload} />}
         </>
       )}
     </div>

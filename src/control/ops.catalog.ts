@@ -17,6 +17,7 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "PATCH", path: "/api/divisions/:id", cli: "divisions edit" },
   { method: "DELETE", path: "/api/divisions/:id", cli: "divisions rm" },
   { method: "POST", path: "/api/divisions/:id/roster", cli: "divisions assign" },
+  { method: "POST", path: "/api/divisions/:id/projects", cli: "divisions default" },
   { method: "POST", path: "/api/market/markets", cli: "market add" },
   { method: "DELETE", path: "/api/market/markets/:name", cli: "market remove" },
   { method: "POST", path: "/api/market/hire", cli: "market hire" },

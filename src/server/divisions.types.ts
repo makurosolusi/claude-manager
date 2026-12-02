@@ -63,6 +63,9 @@ export interface DivisionCreateBody {
   template?: string;
   name?: string;
   purpose?: string;
+  /** Replaces the template's roster when given. */
   roster?: string[];
   scope?: string;
+  icon?: string;
+  color?: string;
 }

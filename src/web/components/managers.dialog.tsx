@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.tsx";
 export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /** Modal on native `<dialog>`; children mount only while open so each opening starts from a clean form. Esc and the X close it. */
-export function Modal({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ open, title, onClose, children, wide }: { open: boolean; title: string; onClose: () => void; children: ReactNode; /** 44rem instead of 32rem, for pickers. */ wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   useEffect(() => {
@@ -19,7 +19,7 @@ export function Modal({ open, title, onClose, children }: { open: boolean; title
       ref={ref}
       aria-labelledby={id}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
-      className={`m-auto max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg backdrop:bg-black/50 ${FOCUS}`}
+      className={`m-auto max-h-[calc(100dvh-2rem)] ${wide ? "w-[min(44rem,calc(100vw-2rem))]" : "w-[min(32rem,calc(100vw-2rem))]"} overflow-y-auto rounded-lg border border-border bg-card p-5 text-card-foreground shadow-lg backdrop:bg-black/50 ${FOCUS}`}
     >
       {open && (
         <>
