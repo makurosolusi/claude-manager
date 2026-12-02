@@ -17,7 +17,7 @@ export const changeRoster = (id: string, change: { assign?: string[]; unassign?:
 export const changeProjects = (id: string, change: { add?: string; remove?: string }, etag: string) => sendJson<DivisionsResponse>("POST", `${item(id)}/projects`, change, etag);
 
 /** Runs one write against the latest etag; `ok` builds the success notice. Resolves false when it failed (the page shows why and reloads). */
-export type DivisionWrite = (work: (etag: string) => Promise<DivisionsResponse>, ok: (r: DivisionsResponse) => Notice) => Promise<boolean>;
+export type DivisionWrite = <R extends { etag: string }>(work: (etag: string) => Promise<R>, ok: (r: R) => Notice) => Promise<boolean>;
 
 /** Makes `path` default to the division; resolves false when it failed. */
 export const addProject = (onWrite: DivisionWrite, d: Pick<DivisionView, "id" | "name">, path: string): Promise<boolean> =>

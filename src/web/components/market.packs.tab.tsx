@@ -1,0 +1,97 @@
+import { useState } from "react";
+import { Layers, SearchX, UserPlus, Users } from "lucide-react";
+import type { PackCard, PackListView } from "../../server/market.types.ts";
+import { Err, SearchBox } from "@/components/market.browse.tsx";
+import { CardSkeleton, RiskBadge } from "@/components/market.card.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
+import { hashHref, withParams } from "@/lib/hash.route.ts";
+import { MARKET_API, MARKET_PATH } from "@/lib/market.view.ts";
+
+const SKELETONS = 6;
+const NO_DIVISIONS = "This market doesn't offer divisions yet";
+
+/** One pack card: the title links to its detail; Hire sits above that link so no controls nest. */
+export function PackCardView({ card, market, onHire }: { card: PackCard; market: string; onHire?: (c: PackCard) => void }) {
+  return (
+    <article className="group relative flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground transition-shadow focus-within:ring-2 focus-within:ring-ring hover:shadow-md">
+      <div className="flex items-start gap-3">
+        <span aria-hidden className="flex size-13 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground"><Layers className="size-6" /></span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h3 className="truncate text-base font-semibold">
+            <a href={hashHref(MARKET_PATH, { tab: "divisions", market, pack: card.id })} className="outline-hidden after:absolute after:inset-0 after:rounded-xl after:content-[''] max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{card.name}</a>
+          </h3>
+          <p className="truncate text-xs text-muted-foreground">{card.author.handle}</p>
+        </div>
+      </div>
+      <p className="line-clamp-2 min-h-10 text-sm text-muted-foreground">{card.purpose}</p>
+      <div className="flex flex-wrap gap-1">
+        <ToneBadge icon={Users}>{card.members} agent{card.members === 1 ? "" : "s"}</ToneBadge>
+        <RiskBadge tools={card.tools} />
+        {card.installed && <ToneBadge tone="success">Hired v{card.installed.version}</ToneBadge>}
+      </div>
+      {onHire && (
+        <div className="mt-auto flex justify-end border-t pt-3">
+          <Button size="sm" aria-label={`Hire ${card.name}`} onClick={() => onHire(card)} className="relative z-10 max-sm:min-h-11"><UserPlus aria-hidden />Hire</Button>
+        </div>
+      )}
+    </article>
+  );
+}
+
+/** The grid of packs, or its empty states. */
+export function PackGrid({ items, q, market, onHire }: { items: PackCard[]; q: string; market: string; onHire?: (c: PackCard) => void }) {
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
+        <SearchX aria-hidden className="size-8 text-muted-foreground" />
+        <p className="font-medium">{q ? `No divisions match “${q}”` : "This market lists no divisions yet"}</p>
+        {q && <a className="inline-flex min-h-11 items-center text-sm underline" href={hashHref(MARKET_PATH, { tab: "divisions", market })}>Clear search</a>}
+      </div>
+    );
+  }
+  return <ul aria-label="Divisions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><PackCardView card={c} market={market} onHire={onHire} /></li>)}</ul>;
+}
+
+interface Props { market: string; params: URLSearchParams; dataVersion: number; onHire?: (c: PackCard) => void }
+
+/** Market's Divisions tab: search and a paged grid of packs; `q` lives in the URL like Browse. */
+export function PacksTab({ market, params, dataVersion, onHire }: Props) {
+  const q = params.get("q") ?? "";
+  const first = useApi<PackListView>(`${MARKET_API}/packs`, { market, q: q || undefined }, dataVersion);
+  const [more, setMore] = useState<{ key: string; items: PackCard[]; next: string | null } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [moreError, setMoreError] = useState<Error | null>(null);
+  const key = `${market}\n${q}`;
+  const extra = more?.key === key ? more : null;
+  const items = [...(first.data?.items ?? []), ...(extra?.items ?? [])];
+  const next = extra ? extra.next : (first.data?.nextCursor ?? null);
+
+  async function loadMore() {
+    setBusy(true);
+    setMoreError(null);
+    try {
+      const page = await getJson<PackListView>(`${MARKET_API}/packs`, { market, q: q || undefined, cursor: next ?? undefined });
+      setMore({ key, items: [...(extra?.items ?? []), ...page.items], next: page.nextCursor });
+    } catch (err) {
+      setMoreError(err instanceof Error ? err : new Error(String(err)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (first.error && !first.data && isNotFound(first.error)) {
+    return <p role="status" className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{NO_DIVISIONS}. Agents are still available under Browse.</p>;
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <SearchBox q={q} what="divisions" onSearch={(v) => { location.hash = withParams({ path: MARKET_PATH, params }, { q: v || undefined, pack: undefined }); }} />
+      {first.loading && !first.data && <div role="status" aria-label="Loading divisions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
+      {first.error && !first.data && <Err what="divisions" error={first.error} />}
+      {moreError && <Err what="more divisions" error={moreError} />}
+      {first.data && <PackGrid items={items} q={q} market={market} onHire={onHire} />}
+      {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={() => void loadMore()}>{busy ? "Loading…" : "Load more"}</Button>}
+    </div>
+  );
+}

@@ -9,10 +9,11 @@ import { DivisionProjects } from "@/components/division.projects.tsx";
 import { DivisionSettings } from "@/components/division.settings.tsx";
 import { DivisionTeam } from "@/components/division.team.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { holdNotice, READ_ONLY_REASON, useNotice, useWriteMode } from "@/lib/agent.write.ts";
+import { holdNotice, READ_ONLY_REASON, type Notice, useNotice, useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { deleteDivision, divisionFailure, duplicateDivision, type DivisionWrite } from "@/lib/divisions.client.ts";
 import { tabOf, type DivisionTab } from "@/lib/divisions.list.ts";
+import { removePackDivision, removeText } from "@/lib/market.packs.ts";
 import { managerRows, runningFor } from "@/lib/divisions.view.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
@@ -47,7 +48,7 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
   const etag = useRef("");
   etag.current = data?.etag ?? "";
 
-  const onWrite: DivisionWrite = async (work, ok) => {
+  const onWrite: DivisionWrite = async <R extends { etag: string }>(work: (etag: string) => Promise<R>, ok: (r: R) => Notice) => {
     setBusy(true);
     try {
       const r = await work(etag.current);
@@ -97,11 +98,14 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
       setBusy(false);
     }
   };
-  const remove = async () => {
-    const ok = await onWrite((tag) => deleteDivision(d.id, tag), () => ({ tone: "success", text: `${d.name} deleted.` }));
+  const remove = async (fireHired: boolean) => {
+    let text = `${d.name} deleted.`;
+    const ok = fireHired
+      ? await onWrite((tag) => removePackDivision(d.id, true, tag), (r) => ({ tone: "success", text: (text = removeText(d.name, r)) }))
+      : await onWrite((tag) => deleteDivision(d.id, tag), () => ({ tone: "success", text }));
     setDeleting(false);
     if (ok) {
-      holdNotice({ tone: "success", text: `${d.name} deleted.` }, "/divisions");
+      holdNotice({ tone: "success", text }, "/divisions");
       location.hash = BACK;
     }
   };
@@ -118,7 +122,7 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
       {tab === "settings" && (editable
         ? <DivisionSettings key={d.id} division={d} otherNames={data.items.filter((x) => x.id !== d.id).map((x) => x.name)} busy={busy} onWrite={onWrite} onDelete={() => setDeleting(true)} />
         : write === false && <p className="text-sm text-muted-foreground">{READ_ONLY_REASON}</p>)}
-      {editable && <DivisionDeleteDialog name={d.name} open={deleting} busy={busy} onCancel={() => setDeleting(false)} onConfirm={() => void remove()} />}
+      {editable && <DivisionDeleteDialog name={d.name} fromPack={!!d.pack} open={deleting} busy={busy} onCancel={() => setDeleting(false)} onConfirm={(fire) => void remove(fire)} />}
     </div>
   );
 }

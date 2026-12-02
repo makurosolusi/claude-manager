@@ -40,7 +40,7 @@ describe("menu keys", () => {
 
 describe("duplicate division name", () => {
   const data: DivisionsResponse = {
-    items: [{ id: "security", name: "Security", purpose: "", manager: "manager", agent: "security-manager", implicit: false, roster: [], rules: "", scope: "", labels: {}, template: null, icon: null, color: null, scope_missing: false, warning: null, projects: [] }],
+    items: [{ id: "security", name: "Security", purpose: "", manager: "manager", agent: "security-manager", implicit: false, roster: [], rules: "", scope: "", labels: {}, template: null, icon: null, color: null, scope_missing: false, warning: null, projects: [], pack: null }],
     pool: [], templates: [{ id: "security", name: "Security", purpose: "", roster: [], slots: [], labels: {} }] as unknown as DivisionsResponse["templates"],
     limits: { warn: 15, max: 30 }, etag: "e",
   };

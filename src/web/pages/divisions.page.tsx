@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { useNotice, useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { deleteDivision, divisionFailure, duplicateDivision } from "@/lib/divisions.client.ts";
+import { removePackDivision, removeText } from "@/lib/market.packs.ts";
 import { DIVISION_SORTS, filterDivisions, lastActiveByAgent, sortDivisions, type DivisionSortKey } from "@/lib/divisions.list.ts";
 import { managerRows, runningFor } from "@/lib/divisions.view.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
@@ -50,8 +51,9 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
   const act = async (work: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
     try {
-      await work();
-      if (ok) setNotice({ tone: "success", text: ok });
+      const r = await work();
+      // A work function may answer the sentence to show (the pack removal lists who was fired and kept).
+      if (ok) setNotice({ tone: "success", text: typeof r === "string" ? r : ok });
     } catch (err) {
       setNotice({ tone: "danger", text: divisionFailure(err).text });
     } finally {
@@ -59,9 +61,9 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
       reload();
     }
   };
-  const remove = async () => {
+  const remove = async (fireHired: boolean) => {
     const d = deleting!;
-    await act(() => deleteDivision(d.id, data!.etag), `${d.name} deleted.`);
+    await act(() => fireHired ? removePackDivision(d.id, true, data!.etag).then((r) => removeText(d.name, r)) : deleteDivision(d.id, data!.etag), `${d.name} deleted.`);
     setDeleting(null);
   };
   const menuOf = (d: DivisionView): MenuItem[] => [
@@ -130,7 +132,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
         </>
       )}
       {starting && <StartManagerDialog agent={starting.agent} divisionName={starting.name} projects={starting.projects} open onClose={() => setStarting(null)} />}
-      <DivisionDeleteDialog name={deleting?.name ?? ""} open={!!deleting} busy={busy} onCancel={() => setDeleting(null)} onConfirm={() => void remove()} />
+      <DivisionDeleteDialog name={deleting?.name ?? ""} fromPack={!!deleting?.pack} open={!!deleting} busy={busy} onCancel={() => setDeleting(null)} onConfirm={(fire) => void remove(fire)} />
     </div>
   );
 }

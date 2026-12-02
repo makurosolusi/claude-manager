@@ -17,7 +17,7 @@ const view = (over: Partial<InstalledView> = {}): InstalledView => ({
   name: "auditor", id: "acme/auditor", market: { name: "Acme Market", url: "https://m.example" }, version: "1.0.0", latest: "1.2.0", update: false, revoked: null, edited: false, disabled: false, ...over,
 });
 const division = (over: Partial<DivisionView>): DivisionView => ({
-  id: "x", name: "X", purpose: "", manager: "manager", agent: "x-manager", implicit: false, roster: [], rules: "", scope: "", labels: {}, template: null, icon: null, color: null, scope_missing: false, warning: null, projects: [], ...over,
+  id: "x", name: "X", purpose: "", manager: "manager", agent: "x-manager", implicit: false, roster: [], rules: "", scope: "", labels: {}, template: null, icon: null, color: null, scope_missing: false, warning: null, projects: [], pack: null, ...over,
 });
 
 describe("First run", () => {

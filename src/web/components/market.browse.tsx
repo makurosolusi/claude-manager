@@ -48,7 +48,7 @@ export function Catalogue({ items, market, stale, q, filtered, next, busy, onMor
 interface BrowseProps { market: string; params: URLSearchParams; dataVersion: number; onHire?: (c: AgentCard) => void; hiring?: string | null }
 
 /** Search field with a Search button; typing searches after `SEARCH_DEBOUNCE_MS`, Enter or the button searches at once. */
-export function SearchBox({ q, onSearch }: { q: string; onSearch: (q: string) => void }) {
+export function SearchBox({ q, onSearch, what = "agents" }: { q: string; onSearch: (q: string) => void; /** Plural noun in the placeholder and label. */ what?: string }) {
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
   useEffect(() => {
@@ -61,7 +61,7 @@ export function SearchBox({ q, onSearch }: { q: string; onSearch: (q: string) =>
     <form role="search" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onSearch(text.trim()); }}>
       <div className="relative min-w-0 flex-1">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
-        <input name="q" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search agents by name, skill or author" aria-label="Search agents"
+        <input name="q" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={`Search ${what} by name, skill or author`} aria-label={`Search ${what}`}
           className="h-12 w-full rounded-xl border border-input bg-card pr-4 pl-11 text-base shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30" />
       </div>
       <Button type="submit" className="h-12 rounded-xl px-5 max-sm:min-h-11">Search</Button>

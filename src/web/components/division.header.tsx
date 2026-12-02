@@ -7,6 +7,8 @@ import { cn } from "@/lib/cn.ts";
 import { DIVISION_TABS, type DivisionTab } from "@/lib/divisions.list.ts";
 import { agentsText, colorOf, iconOf } from "@/lib/divisions.view.ts";
 import { plural } from "@/lib/format.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { packIdOfRef } from "@/lib/market.packs.ts";
 
 interface Props {
   division: DivisionView;
@@ -43,6 +45,11 @@ export function DivisionHeader({ division: d, running, tab, tabHref, write, busy
               <ToneBadge>{agentsText(d.roster.length)}</ToneBadge>
               {!!running && <ToneBadge tone="success">{plural(running, "manager")} running</ToneBadge>}
               {d.scope_missing && <ToneBadge tone="warning">Scope missing</ToneBadge>}
+              {d.pack && (
+                <a href={hashHref("/market", { tab: "divisions", pack: packIdOfRef(d.pack.ref) })} className="rounded-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+                  <ToneBadge tone="info">From pack {packIdOfRef(d.pack.ref)} v{d.pack.version}</ToneBadge>
+                </a>
+              )}
               {write === false && <ReadOnlyBadge />}
             </div>
           </div>
