@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import type { OtherRow } from "../src/web/lib/managers.attention.ts";
+import { attentionItems, type OtherRow } from "../src/web/lib/managers.attention.ts";
 import { costToday, filterRows, NO_FILTERS, optionsOf, resumeCommand, unifiedRows } from "../src/web/lib/managers.unified.ts";
 
 const NOW = Date.parse("2026-12-02T17:00:00Z");
@@ -57,6 +57,11 @@ describe("unifiedRows: one list of what runs, and what is only saved", () => {
 test("a host manager waiting on workers or needing an answer groups right", () => {
   const { running } = unifiedRows({ managers: [rec("a", { status: "needs_you" }), rec("b", { workers: 2 })], others: [term("t", { status: "waiting" })], now: NOW, home: null });
   expect(running.map((r) => [r.key, r.group, r.status.label])).toEqual([["t", "attention", "Needs you"], ["a", "attention", "Needs you"], ["b", "idle", "Waiting for 2 workers"]]);
+});
+
+test("a terminal manager waiting for an answer counts as needing attention, linked to its session", () => {
+  const items = attentionItems([], [], [], [term("t", { status: "waiting" }), term("u")], NOW);
+  expect(items).toEqual([{ key: "terminal", text: "1 waiting in a terminal", href: "#/sessions/t" }]);
 });
 
 test("the resume command cds into the project first", () => {

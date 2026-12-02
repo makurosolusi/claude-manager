@@ -18,7 +18,7 @@ const HOST: Record<HostState, { label: string; tone: ToneKey; icon: LucideIcon }
 const LINK = "inline-flex min-h-11 items-center rounded-sm underline-offset-2 outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-0";
 
 const Cell = ({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: React.ReactNode }) => (
-  <div className="flex min-w-0 flex-col gap-1.5 p-3">
+  <div className="flex min-w-0 flex-col gap-1.5 bg-card p-3">
     <h2 className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Icon aria-hidden className="size-3.5" />{title}</h2>
     {children}
   </div>
@@ -67,7 +67,7 @@ function LiveNote({ host }: { host: HostState }) {
 export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd }: Props) {
   const h = HOST[host];
   return (
-    <section aria-label="Summary" className={cn("grid divide-y rounded-lg border bg-card text-card-foreground md:divide-x md:divide-y-0", running === undefined ? "md:grid-cols-3" : "md:grid-cols-2 lg:grid-cols-4")}>
+    <section aria-label="Summary" className={cn("grid gap-px overflow-hidden rounded-lg border bg-border text-card-foreground", running === undefined ? "md:grid-cols-3" : "grid-cols-2 lg:grid-cols-4")}>
       {running !== undefined && (
         <Cell title="Running now" icon={Bot}>
           <span className="text-2xl leading-none font-semibold tabular-nums">{running}</span>

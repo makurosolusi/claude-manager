@@ -37,7 +37,7 @@ export function RunningSection({ rows, ...p }: Base & { rows: readonly UnifiedRo
       ) : (
         <>
           <TableToolbar
-            search={{ value: f.q, onChange: (q) => setF((x) => ({ ...x, q })), placeholder: "Search project, division or agent", label: "Search running managers" }}
+            search={{ value: f.q, onChange: (q) => setF((x) => ({ ...x, q })), placeholder: "Search managers", label: "Search running managers" }}
             facets={facets(rows, f, setF)}
             onReset={() => setF(NO_FILTERS)}
             summary={isFiltered(f) ? `${shown.length} of ${plural(rows.length, "manager")}` : undefined}

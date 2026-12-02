@@ -82,7 +82,7 @@ export function TerminalMenu({ o, name, busy, onContinue, className }: TerminalM
         <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${name}`} className={cn("max-sm:size-11", className)} {...t}><Ellipsis aria-hidden /></Button>
       )}
     >
-      <div role="menu" className="flex w-72 flex-col py-1">
+      <div role="menu" className="flex w-72 flex-col py-1 whitespace-normal">
         <a role="menuitem" href={hashHref(`/sessions/${encodeURIComponent(o.sessionId)}`)} className={ITEM}>Open</a>
         <button type="button" role="menuitem" className={cn(ITEM, "flex-col items-start gap-0")} disabled={busy} onClick={(e) => closeMenu(e, () => onContinue(o))}>
           <span>{busy ? "Working…" : "Continue in dashboard"}</span>
