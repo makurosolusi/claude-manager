@@ -1,7 +1,9 @@
 import { CliError } from "../cli.error.ts";
+import type { Config } from "../config/config.store.ts";
 import { finishRun, startRun } from "../jobs/job.store.ts";
 import type { Job, JobRun } from "../jobs/job.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
+import { resolveStartAgent } from "./manager.spawn.ts";
 
 // One job run: its own host-owned, unattended manager session gets the brief as an app turn, reports with job_report,
 // and is stopped afterwards. Never a wake turn into a manager the owner is attending, so the no-push rule always applies.
@@ -14,6 +16,8 @@ export const CHECK_TIMEOUT_EXIT = 124;
 export interface JobRunnerDeps {
   registry: Pick<ManagerRegistry, "list" | "start" | "send" | "forget" | "stopWhenQuiet">;
   log: (line: string) => void;
+  /** Config for a job's `division` (resolves to the division's manager agent); without it a division job fails to start. */
+  loadConfig?: () => Config | Promise<Config>;
   /** test-only: replaces the real shell run of a loop's checkCmd. */
   check?: (cmd: string, cwd: string) => Promise<{ exit: number; ms: number }>;
 }
@@ -36,8 +40,13 @@ export function jobWakeText(job: Job, run: JobRun, lastCheckExit?: number): stri
  * project dir); a failure after the run was opened closes the run as failed and drops the session.
  */
 export async function startJobRun(d: JobRunnerDeps, job: Job, lastCheckExit: number | undefined, now: Date): Promise<JobRun> {
-  // The division rides along when the job has one; the spread keeps the call valid until the registry's start() names it.
-  const rec = await d.registry.start({ cwd: job.project, separate: true, unattended: true, ...(job.division ? { division: job.division } : {}) });
+  // registry.start() takes an agent, not a division: resolve it here the way host.dispatch does for `start { division }`.
+  let agent: string | undefined;
+  if (job.division) {
+    if (!d.loadConfig) throw new CliError(`job ${job.id}: this host cannot resolve divisions`, 1, "conflict");
+    agent = resolveStartAgent(await d.loadConfig(), { division: job.division, cwd: job.project });
+  }
+  const rec = await d.registry.start({ cwd: job.project, separate: true, unattended: true, ...(agent ? { agent } : {}) });
   let run: JobRun;
   try {
     run = await startRun(job.id, rec.id, now);

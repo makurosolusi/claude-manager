@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { loadConfig } from "../src/config/config.store.ts";
+import { addDivision } from "../src/divisions/divisions.service.ts";
 import { startJobRun } from "../src/host/job.runner.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { jobsModule as mod } from "../src/server/jobs.api.ts";
@@ -98,7 +100,7 @@ describe("jobs API", () => {
   });
 });
 
-describe("the runner passes the job's division", () => {
+describe("the runner resolves the job's division to its manager agent", () => {
   const registry = () => {
     const started: Array<Record<string, unknown>> = [];
     return { started, reg: {
@@ -106,14 +108,16 @@ describe("the runner passes the job's division", () => {
       send: async () => undefined, forget: async () => undefined, stopWhenQuiet: async () => true,
     } };
   };
-  test("with a division it is on the start call; without, the key is absent", async () => {
+  test("with a division the start call names its agent; without, no agent and no division key", async () => {
     const { started, reg } = registry();
-    const deps = { registry: reg, log: () => undefined };
+    const config = addDivision(await loadConfig(), { id: "growth", template: "frontend" }).config;
+    const deps = { registry: reg, log: () => undefined, loadConfig: async () => config };
     await createJob({ type: "schedule", agent: "a", project: "/tmp/proj", brief: "x", division: "growth", schedule: { every: 60, tz: "UTC" } }, "owner");
     await createJob({ type: "schedule", agent: "a", project: "/tmp/proj", brief: "x", schedule: { every: 60, tz: "UTC" } }, "owner");
     await startJobRun(deps, await getJob("j1"), undefined, new Date());
     await startJobRun(deps, await getJob("j2"), undefined, new Date());
-    expect(started[0]).toMatchObject({ separate: true, unattended: true, division: "growth" });
-    expect("division" in started[1]!).toBe(false);
+    expect(started[0]).toMatchObject({ separate: true, unattended: true, agent: "growth-manager" });
+    expect("division" in started[0]!).toBe(false);
+    expect("agent" in started[1]!).toBe(false);
   });
 });

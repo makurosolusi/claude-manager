@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { loadConfig } from "../src/config/config.store.ts";
+import { addDivision } from "../src/divisions/divisions.service.ts";
 import { eventsPath } from "../src/events/events.log.ts";
 import { getRun, listRuns } from "../src/jobs/job.ledger.ts";
 import { createJob, finishRun, getJob, rebaseDue } from "../src/jobs/job.store.ts";
@@ -48,6 +50,17 @@ function harness(o: { paused?: boolean; spend?: Record<string, number>; check?: 
 }
 
 describe("starting runs", () => {
+  test("a job's division starts that division's manager agent; a host without config fails the start", async () => {
+    const config = addDivision(await loadConfig(), { id: "frontend", template: "frontend" }).config;
+    await createJob({ ...sched(), division: "frontend" }, "owner", T0);
+    const h = harness();
+    await h.tick(15, { loadConfig: async () => config });
+    expect(h.started).toEqual([{ cwd: "/work/a", separate: true, unattended: true, agent: "frontend-manager" }]);
+    const bare = harness();
+    await bare.tick(15);
+    expect(bare.started).toHaveLength(0);
+  });
+
   test("a due job starts its own unattended session and sends exactly one app turn with the run id", async () => {
     const j = await createJob(sched(), "owner", T0);
     const h = harness();

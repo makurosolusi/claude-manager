@@ -206,7 +206,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     setInterval(() => void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
       .catch((err: unknown) => log(`reminder wake failed: ${msg(err)}`)), REMINDER_INTERVAL_MS),
     setInterval(() => void jobTick({
-      registry: reg, log, budgetPaused: () => budget?.paused(null) ?? false,
+      registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
       sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
       notify: (text) => void runNotify(settings.notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
     }), JOB_INTERVAL_MS),
