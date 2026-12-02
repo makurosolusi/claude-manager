@@ -13,6 +13,7 @@ import { AutopilotWake } from "./autopilot.wake.ts";
 import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
 import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
+import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, readClaudeVersion, type HostFacts } from "./health.context.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
@@ -209,6 +210,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
       notify: (text) => void runNotify(settings.notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
     }), JOB_INTERVAL_MS),
+    setInterval(() => void marketRefreshTick({
+      log, notify: (text) => void runNotify(settings.notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
+    }), MARKET_REFRESH_INTERVAL_MS),
     setInterval(() => {
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));
       void refreshInstalls();

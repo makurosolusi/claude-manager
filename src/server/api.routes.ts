@@ -14,6 +14,7 @@ import { decisionsModule } from "./decisions.api.ts";
 import { grantsModule } from "./grants.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
 import { machineModule } from "./machine.api.ts";
+import { marketModule } from "./market.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
@@ -61,6 +62,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   hireModule, // /api/agents/hire and /api/agents/:name/upstream; before the agents module, whose /api/agents/:name would match first
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
+  marketModule, // /api/market/* (no overlap)
   agentUseModule, // /api/agent-use (exact path, read-only)
   decisionsModule, ///api/decisions (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
