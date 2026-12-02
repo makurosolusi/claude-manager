@@ -22,8 +22,8 @@ const USAGE = `Usage: claude-manager market <add|list|remove|search|show|hire|up
   market remove <url|name>                  Forget a market (agents you hired stay)  (alias: rm)
   market search <query> [--market <name>] [--limit 20]
   market show <author/slug> [--market <name>]
-  market hire <author/slug>[@version] [--market <name>] [--as <name>] [--yes]
-                                            Verify and copy a market agent into your team; free worker agents only
+  market hire <author/slug> [--market <name>] [--as <name>] [--yes]
+                                            Verify and copy a market agent into your team (author/slug@version pins a version); free worker agents only
   market update <name> [--keep|--take] [--accept-new-tools] [--yes]
                                             Update a hired agent; an edited copy needs --keep (keep yours) or --take (yours is backed up)
   market fire <name> [--force] [--yes]      Remove an agent hired from a market; --force removes an edited one (backed up first)

@@ -71,6 +71,41 @@ The manager can pick a cheaper or stronger model for a single task. It does quic
 - **Own-work meter.** The Managers page flags a manager that does the work itself instead of delegating.
 - **Sleep mode.** `claude-manager sleep on --until 07:00 --yes` tells managers you are away. They finish what they can and leave a report. It does not stop your computer from sleeping.
 
+## Hire, divisions, jobs and market
+
+**Hire.** Copy an agent from a plugin, a project or your user folder into your team. The original is not touched. `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are not copied; the preview lists them. When the source changes, choose Take upstream or Keep mine. `fire` removes the agent.
+
+```bash
+claude-manager hire my-plugin:code-reviewer
+claude-manager fire my-plugin-code-reviewer --yes
+```
+
+**Divisions.** A division is a team with its own manager, and that manager can only see and use its roster. Without divisions you get the Default team. Templates: software-delivery, frontend, backend, docs, ops-release, rnd and security (red, blue, purple and white teams; red-team work needs an owner-approved scope).
+
+```bash
+claude-manager divisions add web --template frontend
+claude-manager divisions assign web my-plugin-code-reviewer
+claude-manager run --division web "fix the layout"
+```
+
+**Jobs.** Run an agent on a schedule or in a loop. Each run is an unattended manager session that never pushes or deploys. Defaults: 20 runs, 30 minutes per run, $1 a day, 7-day expiry, pause after 2 failures, 2 at once. A job a manager adds waits for you to run `jobs resume <id>`.
+
+```bash
+claude-manager jobs add tester --every 1h --brief "run the tests and report new failures"
+claude-manager jobs add coder --loop --check "bun test" --brief "make the tests pass"
+claude-manager jobs list
+```
+
+**Market.** Add an agent market, then browse and hire from it. You confirm the market's key fingerprint once. Every download is checked (size, sha256, signature, signed index, revocations). A revoked agent is disabled and you are told why. An edited copy is never overwritten silently.
+
+```bash
+claude-manager market add https://agents.example.com
+claude-manager market search reviewer
+claude-manager market hire acme/code-reviewer
+```
+
+The dashboard has a Divisions, a Jobs and a Market page. Run `claude-manager guide <command>` for the options. More: [Divisions](docs/divisions.md), [Jobs](docs/jobs.md), [Market](docs/market.md).
+
 ## Memory
 
 Each project has a brain at `~/.claude-manager/brain/<key>/brain.md`: goal, state, decisions, roadmap, tasks, conventions, don'ts and risks. A new or resumed manager starts with a summary of up to 6,000 characters.
@@ -106,9 +141,9 @@ Three things hold in every mode: a cell you set by hand (`policy set`), a worker
 
 | Group | Commands |
 |---|---|
-| Setup | `install`, `uninstall`, `roles`, `tier`, `statusline` |
+| Setup | `install`, `uninstall`, `roles`, `hire`, `fire`, `market`, `divisions`, `tier`, `statusline` |
 | Permissions | `preset`, `protect`, `policy`, `orders`, `sleep`, `decisions`, `grant` |
-| Managers | `run`, `attach`, `workers`, `host`, `budget`, `devices`, `brain` |
+| Managers | `run`, `attach`, `workers`, `host`, `budget`, `devices`, `brain`, `jobs` |
 | Analytics | `dashboard`, `service`, `stats`, `sync`, `sessions`, `projects` |
 | Control the app | `app`, `config`, `usage`, `open`, `agents`, `managers`, `claude`, `machine`, `privacy` |
 | Maintenance | `guide`, `doctor`, `update` |
@@ -117,7 +152,7 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 
 ## Dashboard
 
-`claude-manager dashboard` serves a local web app. The sidebar has four groups: Work (Home, Managers, Agents, Activity, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
+`claude-manager dashboard` serves a local web app. The sidebar has four groups: Work (Home, Managers, Agents, Divisions, Market, Logs, Reminders, Jobs, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
 
 ## Usage analytics
 
@@ -148,6 +183,9 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 - [Protection](docs/policy.md)
 - [Controlling the app from the command line](docs/control.md)
 - [Managers](docs/managers.md)
+- [Divisions](docs/divisions.md)
+- [Jobs](docs/jobs.md)
+- [Market](docs/market.md)
 - [Dashboard](docs/dashboard.md)
 - [Service mode](docs/service.md)
 - [Configuration](docs/configuration.md)

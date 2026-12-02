@@ -22,11 +22,11 @@ const FILL: Record<string, string> = {
   key: "-work-shop", model: "claude-opus-5-5", color: "blue", code: "orphans-stopped", event: "Stop", "file id": "0123456789abcdef", "plugin@marketplace": "tool@market", NAME: "FOO",
   "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "claude new name": "deploy",
   "preset show preset": "plan", "preset use preset": "plan", "preset create preset": "plan", "preset edit preset": "Review", "preset delete preset": "Review", "preset name": "Review", "permission mode": "plan", "agent.cap=decision,...|none": "coder.push=deny",
-  "hire ref": "my-plugin:code-reviewer", "fire name": "ghost", tab: "memory","open page": "claude", "name=value": "view=advanced",
+  "hire ref": "my-plugin:code-reviewer", "market url": "https://agents.example.com", "market query": "review", "market author/slug": "acme/code-reviewer", "market name": "ghost", "fire name": "ghost", tab: "memory","open page": "claude", "name=value": "view=advanced",
 };
 /** Optional flags an example needs to work as it is (off a terminal, or with something to change). */
 const ESSENTIAL: Record<string, string[]> = {
-  "budget set": ["--daily"], "roles edit": ["--tier"], "sleep on": ["--yes"], "policy apply": ["--yes"], "sessions forget": ["--yes"], hire: ["--yes"], fire: ["--yes"], "brain search": [],
+  "budget set": ["--daily"], "roles edit": ["--tier"], "sleep on": ["--yes"], "policy apply": ["--yes"], "sessions forget": ["--yes"], hire: ["--yes"], fire: ["--yes"], "market fire": ["--yes"], "brain search": [],
 };
 /** Yes/no flags where an example says no: copied as it is, it must not claim a riskier action than it is. */
 const CAREFUL_NO = ["--outside-project", "--secrets"];

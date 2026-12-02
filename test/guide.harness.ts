@@ -70,7 +70,7 @@ export async function check(line: string): Promise<string | null> {
     const e = err as { code?: string; message: string };
     if (e.code?.startsWith("ERR_PARSE_ARGS")) return e.message;
     if (!(err instanceof CliError)) return /Reached|reached a process|EPERM|ENOENT|unknown project|assertTest|not running/.test(e.message) ? null : `crashed: ${e.message}`;
-    if (err.reason !== "invalid" || /running from source|not installed in|: pin is owner-only$/.test(err.message)) return null;
+    if (err.reason !== "invalid" || /running from source|not installed in|: pin is owner-only$|^loop\.checkCmd is owner-only/.test(err.message)) return null;
     return err.message;
   } finally {
     process.chdir(tmpdir());
