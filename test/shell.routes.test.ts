@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
+import { Breadcrumb, withName } from "../src/web/components/shell.breadcrumb.tsx";
+import { divisionIdOf } from "../src/web/lib/use.division.name.ts";
 import { NavGroups } from "../src/web/components/shell.sidebar.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
 import { NAV_ICON } from "../src/web/lib/icon.map.ts";
@@ -122,4 +123,11 @@ test("breadcrumb links the parent with the range and marks the leaf as the curre
   expect(html).toContain('aria-label="Breadcrumb"');
   expect(html).toContain('href="#/sessions?range=7d"');
   expect(html).toMatch(/aria-current="page"[^>]*>abc</);
+});
+
+test("a division page's trail shows the division's name, not its slug", () => {
+  expect(divisionIdOf("/divisions/front%20end")).toBe("front end");
+  for (const other of ["/divisions", "/divisions/a/b", "/sessions/a"]) expect(divisionIdOf(other)).toBeNull();
+  expect(withName(crumbs("/divisions/frontend"), "Frontend")).toEqual([{ label: "Divisions", path: "/divisions" }, { label: "Frontend" }]);
+  expect(withName(crumbs("/divisions/frontend"), null).at(-1)).toEqual({ label: "frontend" }); // until the name is known
 });

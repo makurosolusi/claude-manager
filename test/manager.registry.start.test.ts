@@ -164,6 +164,13 @@ describe("stop and resume", () => {
     expect(await s.allExited()).toBe(true);
   });
 
+  test("starting when claude is not on PATH is a 409 with the binary's name, not a 500", async () => {
+    const s = setup({ childCmd: ["claude-not-installed-xyz"] });
+    const err = await s.reg.start({ cwd: project() }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(CliError);
+    expect(err).toMatchObject({ reason: "conflict", message: expect.stringContaining("claude-not-installed-xyz") });
+  });
+
   test("records from a previous run load as suspended, keeping their old status for recovery", () => {
     // saved before v0.6.1: no brainKey, which boot fills in from projectKey
     const rec = { id: "old-1", cwd: "/x", projectKey: "-x", agent: "manager", mode: "chat", pinned: true, transcriptPath: null,

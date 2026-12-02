@@ -9,6 +9,12 @@ import { HOST_VERBS, type HostArgs, type HostEvent, type HostResult, type HostVe
 /** sockaddr_un.sun_path is 104 bytes on macOS (108 on Linux), including the NUL. */
 const SOCK_PATH_MAX = 103;
 
+/** Why a unix socket cannot be bound at `path` (too long for sockaddr_un), or null. Checked before the host spawns or wires anything. */
+export function sockPathProblem(path: string): string | null {
+  const bytes = Buffer.byteLength(path);
+  return bytes > SOCK_PATH_MAX ? `host socket path is too long (${bytes} bytes, max ${SOCK_PATH_MAX}): ${path}; use a shorter CLAUDE_MANAGER_HOME` : null;
+}
+
 /** What a handler gets besides its args: push events to this connection, and run cleanup when it closes. */
 export interface HandlerContext {
   /** Identity of this connection, the same object for every request on it. */
@@ -43,9 +49,8 @@ export interface ServeOptions {
 export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
   const path = opts.path ?? hostSockPath();
   const log = opts.log ?? ((l: string) => console.error(l));
-  if (Buffer.byteLength(path) > SOCK_PATH_MAX) {
-    throw new Error(`host socket path is too long (${Buffer.byteLength(path)} bytes, max ${SOCK_PATH_MAX}): ${path}; use a shorter CLAUDE_MANAGER_HOME`);
-  }
+  const problem = sockPathProblem(path);
+  if (problem) throw new Error(problem);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   chmodSync(dirname(path), 0o700);
 

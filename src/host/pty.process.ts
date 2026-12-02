@@ -1,5 +1,5 @@
 import type { Subprocess, Terminal } from "bun";
-import { classifyExit, emit, signalGroup, within, type Exit } from "./chat.lines.ts";
+import { classifyExit, emit, signalGroup, spawnFailure, within, type Exit } from "./chat.lines.ts";
 
 export type { Exit } from "./chat.lines.ts";
 
@@ -44,8 +44,6 @@ export interface PtySpawnOptions {
 
 /** The text the exit markers are looked for in: the early output plus the last non-blank line of the tail. Pure. */
 export const markerText = (early: string, tail: string) => `${early}\n${tail.split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? ""}`;
-
-const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** Strips CSI, OSC, DCS and two-byte ESC sequences plus control characters (keeps newlines). Pure. */
 export const stripAnsi = (s: string) =>
@@ -129,7 +127,7 @@ export class PtyProcess {
         },
       });
     } catch (err) {
-      throw new Error(`pty: failed to start ${cmd[0]} in ${opts.cwd}: ${msg(err)}`);
+      throw spawnFailure("pty", cmd, opts.cwd, err);
     }
     const term = proc.terminal!;
     this.proc = proc;

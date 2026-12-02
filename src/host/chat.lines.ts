@@ -1,4 +1,5 @@
 import type { Subprocess } from "bun";
+import { CliError } from "../cli.error.ts";
 
 // Helpers of the chat child: spawning, subscriber fan-out, stdout line splitting, exit classification, group signals
 // and timeouts.
@@ -6,13 +7,22 @@ import type { Subprocess } from "bun";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
 
+/**
+ * The error for a child that would not start. A missing binary (not on PATH) or folder is the owner's setup, not a host
+ * fault, so it is a 409 with the same message instead of a 500.
+ */
+export function spawnFailure(what: "chat" | "pty", cmd: string[], cwd: string, err: unknown): Error {
+  const text = `${what}: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}`;
+  return errCode(err) === "ENOENT" ? new CliError(text, 1, "conflict") : new Error(text);
+}
+
 /** Starts the child with piped stdio in its own process group; a spawn failure throws with the binary and cwd. */
 export function spawnChild(cmd: string[], cwd: string, env: Record<string, string | undefined>): Subprocess<"pipe", "pipe", "pipe"> {
   try {
     // detached: its own process group, so a stop reaches the tools it started, and the host's terminal signals don't.
     return Bun.spawn(cmd, { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: true });
   } catch (err) {
-    throw new Error(`chat: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}`);
+    throw spawnFailure("chat", cmd, cwd, err);
   }
 }
 

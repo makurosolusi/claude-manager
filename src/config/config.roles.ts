@@ -1,7 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { KNOWN_TOOLS, type Role } from "../roles/roles.presets.ts";
 import { sha256 } from "../storage/json.file.ts";
-import { parseBotRef } from "../web/bots/bots.catalog.ts";
+import { parseBotRef } from "../bots/bot.ids.ts";
 
 /**
  * Owner overrides of a role's defaults (preset or custom). An absent key keeps the default; `null` on a tool list

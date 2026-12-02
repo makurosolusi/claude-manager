@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CliError } from "../src/cli.error.ts";
+import { PtyProcess } from "../src/host/pty.process.ts";
 import { chatArgv } from "../src/host/chat.argv.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import type { PermissionRequest } from "../src/host/chat.permission.ts";
@@ -246,5 +249,20 @@ describe("ChatProcess stop escalation", () => {
     const t = start("multi-turn");
     expect(() => t.cp.send("x".repeat(32 * 1024 + 1), "u-big")).toThrow("limit is 32768");
     await t.cp.stop();
+  });
+});
+
+describe("a child that cannot start", () => {
+  test("a binary that is not on PATH is a 409 CliError naming it, not a plain 500", () => {
+    const starts = [
+      () => ChatProcess.spawn(["claude-not-installed-xyz"], { cwd: tmpdir(), env: {} }),
+      () => PtyProcess.spawn(["claude-not-installed-xyz"], { cwd: tmpdir(), env: {}, cols: 80, rows: 24 }),
+    ];
+    for (const start of starts) {
+      const err = (() => { try { start(); } catch (e) { return e; } })();
+      expect(err).toBeInstanceOf(CliError);
+      expect((err as CliError).reason).toBe("conflict");
+      expect((err as CliError).message).toContain("claude-not-installed-xyz");
+    }
   });
 });

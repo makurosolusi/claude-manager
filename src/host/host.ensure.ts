@@ -6,6 +6,7 @@ import { canApplyHook, DEV_POLICY_ENV, hookCommand } from "../policy/policy.hook
 import { withFileLock } from "../storage/file.lock.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, HostDownError, pingHost } from "./host.client.ts";
+import { sockPathProblem } from "./host.socket.ts";
 import type { PingResult } from "./host.types.ts";
 import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath } from "./host.paths.ts";
 import { hostLog, loadState, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
@@ -244,6 +245,9 @@ export async function ensureHost({ allowStart, explicit = true }: { allowStart: 
     return { started: false, pid: live.pid };
   }
   if (allowStart && isStoppedByOwner()) return { started: false, pid: 0, stoppedByOwner: true };
+  // A host that can never bind would be respawned on every call (up to the restart cap), each one dying at once.
+  const unbindable = allowStart ? sockPathProblem(hostSockPath()) : null;
+  if (unbindable) throw new HostDownError(unbindable);
   ensureHostDir();
   return withFileLock(
     hostEnsureLockPath(),

@@ -1,19 +1,10 @@
 /**
- * Bot kit catalogue: the 30 bot faces, their names and the colour palette. Self-contained (no imports outside
- * src/web/bots) so the folder is copied verbatim into agent-market by scripts/bots.sync.ts; edit it here, never there.
+ * Bot kit catalogue: the 30 bot faces, their names and the colour palette. Self-contained apart from src/bots/bot.ids.ts
+ * (ids, colours, ref parser), so scripts/bots.sync.ts copies the folder into agent-market (and src/bots/bot.ids.ts beside it); edit it here, never there.
  */
+import { type BotColor, type BotId } from "../../bots/bot.ids.ts";
 
-/** Bot ids in gallery order: the 10 preset roles first (their look is the agent avatar's), then 20 more. */
-export const BOT_IDS = [
-  "manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger",
-  "sprout", "blaze", "nova", "bolt", "radio", "king", "angel", "imp", "rookie", "cozy",
-  "knight", "aviator", "chef", "wizard", "kitty", "bunny", "whirly", "cyclops", "punk", "bow",
-] as const;
-export type BotId = (typeof BOT_IDS)[number];
-
-/** Head colours; the same names as agent-market's contract ICON_COLORS. Tokens `--bot-<colour>` live in bots.css. */
-export const BOT_COLORS = ["slate", "red", "orange", "amber", "lime", "green", "teal", "cyan", "blue", "indigo", "violet", "pink"] as const;
-export type BotColor = (typeof BOT_COLORS)[number];
+export * from "../../bots/bot.ids.ts";
 
 /** Head outline: `box` is the classic rounded square, `square` sharper, `round` a capsule. */
 export type BotHead = "box" | "square" | "round";
@@ -67,18 +58,3 @@ export const BOT_LABEL: Record<BotId, string> = {
 
 /** Face of anything that is not one of the 30 (custom agents without a chosen face, unknown ids). */
 export const DEFAULT_DESIGN: BotDesign = d("box", "pill", "none", "ball", "slate");
-
-export const isBotId = (v: unknown): v is BotId => (BOT_IDS as readonly unknown[]).includes(v);
-export const isBotColor = (v: unknown): v is BotColor => (BOT_COLORS as readonly unknown[]).includes(v);
-
-/** `bot:<id>:<colour>`, the ref an agent stores as its icon. */
-export const botRef = (id: BotId, color: BotColor): string => `bot:${id}:${color}`;
-
-/** Parses `bot:<id>:<colour>` (or `<id>:<colour>`, the market's icon_ref); null unless both parts are known. */
-export function parseBotRef(ref: unknown): { id: BotId; color: BotColor } | null {
-  if (typeof ref !== "string") return null;
-  const parts = ref.split(":");
-  if (parts[0] === "bot") parts.shift();
-  const [id, color, ...rest] = parts;
-  return rest.length === 0 && isBotId(id) && isBotColor(color) ? { id, color } : null;
-}
