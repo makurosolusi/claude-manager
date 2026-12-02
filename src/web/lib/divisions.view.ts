@@ -70,9 +70,12 @@ export const jobOf = (p: Pick<PoolAgent, "name" | "description" | "kind">): stri
 /** Divisions whose team has security labels get the approved-scope field. */
 export const isSecurity = (d: Pick<DivisionView, "template" | "labels">): boolean => d.template === "security" || Object.values(d.labels).includes("red");
 
-/** Managers still running as `agent` (an ended or suspended one does not count). */
+/** A manager still running (an ended or suspended one is not). */
+export const isRunning = (m: Pick<ManagerRecord, "status">): boolean => m.status !== "exited" && m.status !== "suspended";
+
+/** Managers still running as `agent`. */
 export const runningFor = (rows: readonly Pick<ManagerRecord, "agent" | "status">[], agent: string): number =>
-  rows.filter((m) => m.agent === agent && m.status !== "exited" && m.status !== "suspended").length;
+  rows.filter((m) => m.agent === agent && isRunning(m)).length;
 
 /** Text of a 412 on the Divisions pages: the page reloads, the owner tries again. */
 export const STALE_TEXT = "Could not save. Divisions changed in another tab or the CLI. Reloaded the latest version; try again.";
@@ -82,3 +85,22 @@ export const SCOPE_WARNING = "Red-team agents get no work until you write an app
 
 /** Copy of the Default division, which follows the pool and cannot be edited here. */
 export const DEFAULT_NOTE = "Default always includes every enabled agent. Turn agents on or off on the Agents page.";
+
+/** Editable fields of a division's Settings tab. */
+export interface DivisionDraft { name: string; purpose: string; icon: string; color: string; scope: string }
+
+/** The saved values of `d` as a draft. */
+export const draftOf = (d: DivisionView): DivisionDraft => ({ name: d.name, purpose: d.purpose, icon: iconKeyOf(d), color: d.color ?? "slate", scope: d.scope });
+
+/** True when `v` differs from what is saved (surrounding spaces do not count: Save trims them). */
+export const draftDirty = (v: DivisionDraft, d: DivisionView): boolean => {
+  const saved = draftOf(d);
+  return (Object.keys(saved) as (keyof DivisionDraft)[]).some((k) => v[k].trim() !== saved[k].trim());
+};
+
+/** Inline error of the name field, or null: required, and not the name of another division (Default included). */
+export function nameError(name: string, others: readonly string[]): string | null {
+  const n = name.trim();
+  if (!n) return "Give the division a name.";
+  return others.some((o) => o.trim().toLowerCase() === n.toLowerCase()) ? `Another division is already called ${n}.` : null;
+}

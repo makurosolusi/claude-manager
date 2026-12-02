@@ -1,0 +1,78 @@
+import { Ban, CircleCheck } from "lucide-react";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import type { Column } from "@/components/data.table.tsx";
+import { DivisionMenu, type MenuItem } from "@/components/division.controls.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
+import { cn } from "@/lib/cn.ts";
+import { agentHref, modelChip, type Member } from "@/lib/divisions.team.ts";
+import { teamChip } from "@/lib/divisions.view.ts";
+
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const CHECK = "size-4 shrink-0 cursor-pointer accent-foreground max-sm:size-5";
+
+/** On/Off badge in words and an icon (colour is never the only cue). */
+export const MemberState = ({ on }: { on: boolean }) => (on ? <ToneBadge tone="success" icon={CircleCheck}>On</ToneBadge> : <ToneBadge icon={Ban}>Off</ToneBadge>);
+
+/** Model or tier chip. */
+export const ModelChip = ({ m }: { m: Member }) => <span className="inline-flex h-5 items-center rounded-sm border px-1.5 font-mono text-xs text-muted-foreground">{modelChip(m)}</span>;
+
+const TeamLabel = ({ label }: { label: string | null }) => (label ? <span className={cn("rounded-sm border px-1 text-xs", teamChip(label))}>{label} team</span> : null);
+
+/** Per-member actions: open the agent and, when editable, remove it (asks first). */
+export const memberMenu = (m: Member, onRemove?: () => void): MenuItem[] => [
+  { id: "open", label: "Open agent", href: agentHref(m.name) },
+  ...(onRemove ? [{ id: "remove", label: "Remove from division", onSelect: onRemove, destructive: true }] : []),
+];
+
+interface CardProps {
+  m: Member;
+  /** Present when editable: ticks the member for bulk actions. */
+  selected?: boolean;
+  onSelect?: () => void;
+  onRemove?: () => void;
+}
+
+/** One member as a card: big bot face, name and nickname, tagline, model chip and state; the whole card opens the agent's page. */
+export function MemberCard({ m, selected, onSelect, onRemove }: CardProps) {
+  return (
+    <article aria-label={m.name} data-off={m.on ? undefined : ""} className={cn("relative flex min-w-0 flex-col items-center gap-2 rounded-lg border bg-card p-4 pt-5 text-center hover:bg-surface-hover has-[:checked]:border-foreground", !m.on && "opacity-80")}>
+      {onSelect && (
+        <input type="checkbox" aria-label={`Select ${m.name}`} checked={!!selected} onChange={onSelect} className={cn(CHECK, "absolute top-3 left-3 z-10")} />
+      )}
+      <div className="absolute top-2 right-2 z-10"><DivisionMenu name={m.name} items={memberMenu(m, onRemove)} /></div>
+      <span className={cn("rounded-full bg-muted p-2", !m.on && "grayscale")}><AgentAvatar role={m.name} size={72} decorative /></span>
+      <h3 className="flex max-w-full flex-col items-center text-base font-semibold">
+        {/* The stretched link makes the whole card clickable; the checkbox and menu sit above it. */}
+        <a href={agentHref(m.name)} className={cn("truncate rounded-sm after:absolute after:inset-0 after:rounded-lg", FOCUS)}>{m.nickname}</a>
+        {m.nickname !== m.name && <code className="font-mono text-xs font-normal text-muted-foreground">{m.name}</code>}
+      </h3>
+      {m.job && <p title={m.job} className="line-clamp-2 text-[13px] text-muted-foreground">{m.job}</p>}
+      <div className="mt-auto flex flex-wrap justify-center gap-1.5 pt-1"><ModelChip m={m} /><MemberState on={m.on} /><TeamLabel label={m.label} /></div>
+    </article>
+  );
+}
+
+/** Columns of the list view: select (when editable), agent, job, model, state and the row menu. */
+export function memberColumns(o: { selected?: ReadonlySet<string>; onSelect?: (name: string) => void; allSelected?: boolean; onSelectAll?: () => void; onRemove?: (name: string) => void }): Column<Member>[] {
+  const select: Column<Member>[] = o.onSelect ? [{
+    id: "select", width: "w-10", hideable: false,
+    header: <input type="checkbox" aria-label="Select all" checked={!!o.allSelected} onChange={o.onSelectAll} className={CHECK} />,
+    cell: (m) => <input type="checkbox" aria-label={`Select ${m.name}`} checked={!!o.selected?.has(m.name)} onChange={() => o.onSelect!(m.name)} className={CHECK} />,
+  }] : [];
+  return [
+    ...select,
+    {
+      id: "name", header: "Agent", sortKey: "name", primary: true, width: "w-56",
+      cell: (m) => (
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 rounded-full bg-muted p-0.5"><AgentAvatar role={m.name} size={28} decorative /></span>
+          <span className="flex min-w-0 flex-col"><span className="truncate font-medium">{m.nickname}</span>{m.nickname !== m.name && <code className="truncate font-mono text-xs text-muted-foreground">{m.name}</code>}</span>
+        </span>
+      ),
+    },
+    { id: "job", header: "Job", fill: true, hideBelow: "md", cell: (m) => <span title={m.job} className="truncate text-muted-foreground">{m.job || "—"}</span> },
+    { id: "model", header: "Model", sortKey: "model", width: "w-32", cell: (m) => <ModelChip m={m} /> },
+    { id: "state", header: "State", sortKey: "state", width: "w-24", cell: (m) => <span className="flex flex-wrap gap-1"><MemberState on={m.on} /><TeamLabel label={m.label} /></span> },
+    { id: "menu", header: <span className="sr-only">Actions</span>, width: "w-12", align: "right", hideable: false, cell: (m) => <DivisionMenu name={m.name} items={memberMenu(m, o.onRemove && (() => o.onRemove!(m.name)))} /> },
+  ];
+}
