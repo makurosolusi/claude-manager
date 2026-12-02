@@ -38,7 +38,7 @@ export function App() {
       <Sidebar path={path} range={range} rail={sidebar.rail} canToggle={sidebar.canToggle} onToggle={sidebar.toggle} meta={shownMeta} onDevices={onDevices} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onDevices={onDevices} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar route={route} range={range} meta={shownMeta} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={() => dispatchPalette({ type: "open" })} />
+        <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={() => dispatchPalette({ type: "open" })} />
         <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6">
           {renderPage(route, { since, range, dataVersion, tiers, roles })}
         </main>

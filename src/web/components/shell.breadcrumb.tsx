@@ -3,6 +3,7 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
 import { type Crumb, crumbs } from "@/lib/shell.routes.ts";
+import { divisionIdOf, useDivisionName } from "@/lib/use.division.name.ts";
 import { useManagerName } from "@/lib/use.manager.name.ts";
 
 /** The manager a path is about; null for every other page. */
@@ -10,9 +11,11 @@ export const managerIdOf = (path: string): string | null => /^\/managers\/([0-9a
 /** The trail with the manager's name in place of its id (the id stays until the name is known). */
 export const withName = (items: Crumb[], name: string | null): Crumb[] => (name ? [...items.slice(0, -1), { ...items.at(-1)!, label: name }] : items);
 
-/** Breadcrumb for the current route: parent crumbs link (keeping the range), the last one is the page. Parents hide on phones, the leaf truncates. */
-export function Breadcrumb({ path, range }: { path: string; range: Range }) {
-  const items = withName(crumbs(path), useManagerName(managerIdOf(path)));
+/** Breadcrumb for the current route: parent crumbs link (keeping the range), the last one is the page. Parents hide on phones, the leaf truncates. `version` refetches a division's name after a rename. */
+export function Breadcrumb({ path, range, version }: { path: string; range: Range; version?: number }) {
+  const managerName = useManagerName(managerIdOf(path));
+  const divisionName = useDivisionName(divisionIdOf(path), version);
+  const items = withName(crumbs(path), managerName ?? divisionName);
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
       <ol className="flex min-w-0 items-center gap-1.5 text-[13px]">
