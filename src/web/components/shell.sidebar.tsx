@@ -44,7 +44,7 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   const id = useId();
   const active = activeNav(path);
   return (
-    <nav aria-label="Main" className="flex-1 py-2">
+    <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2">
       {NAV_GROUPS.map((g, i) => (
         <div key={g.id} className={cn(i > 0 && (rail ? "mt-2 border-t pt-2" : "mt-3"))}>
           <h2 id={`${id}-${g.id}`} className={rail ? "sr-only" : "px-3 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase"}>{g.label}</h2>
