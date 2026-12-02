@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { CliError } from "../src/cli.error.ts";
+import { loadConfig, saveConfig } from "../src/config/config.store.ts";
+import { addDivision, setProjectDefault } from "../src/divisions/divisions.service.ts";
 import { runManager } from "../src/commands/run.command.ts";
 import { summarize, type RunIO } from "../src/commands/run.session.ts";
 import { HostDownError } from "../src/host/host.client.ts";
@@ -81,6 +83,18 @@ describe("run: start", () => {
     expect(host.calls[0]).toEqual({ verb: "start", args: { cwd: "/work", prompt: "fix the bug", agent: "reviewer" } });
     expect(t.out()).toBe(`Hello\n${DETACHED}`); // no duplicate: the message text was already streamed
     expect(t.err()).toContain("\x1b[2m· Bash ls -la\x1b[0m");
+  });
+
+  test("--division resolves to <id>-manager; without a flag the project default applies; an unknown id lists the ids", async () => {
+    const { config } = addDivision(await loadConfig(), { id: "frontend", template: "frontend" });
+    await saveConfig(setProjectDefault(config, "frontend", "/work"));
+    const host = fakeHost();
+    const eof = () => fakeIO({ eof: true });
+    for (const [args, cwd, agent] of [[["--division", "frontend"], "/other", "frontend-manager"], [[], "/work/app", "frontend-manager"], [[], "/other", undefined]] as const) {
+      expect(await runManager([...args], { ensure: noEnsure, io: eof().io, cwd })).toBe(0); // the fake manager is idle, so run detaches by itself
+      expect(host.calls.filter((c) => c.verb === "start").at(-1)!.args).toEqual({ cwd, ...(agent ? { agent } : {}) });
+    }
+    await expect(runManager(["--division", "ghost"], { ensure: noEnsure, io: eof().io, cwd: "/work" })).rejects.toThrow("Divisions: default, frontend");
   });
 
   test("--separate is passed on; a typed line is a send with a uuid", async () => {

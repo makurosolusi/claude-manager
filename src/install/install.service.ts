@@ -10,6 +10,7 @@ import { compileSnapshot } from "../policy/policy.compile.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { backupPath, type InstallRecord, loadManifest, type Manifest, saveManifest } from "./install.manifest.ts";
 import { canApplyHook, SOURCE_HOOK_ERROR } from "../policy/policy.hook.ts";
+import { divisionFiles } from "./install.divisions.ts";
 import { lifecycleHooks } from "./lifecycle.hooks.ts";
 import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { planExtraHooks } from "./settings.hooks.ts";
@@ -71,9 +72,9 @@ export async function install(target: Target, config: Config, opts: InstallOptio
   if (skipped.length) record.skipped = skipped;
   const installable = roles.filter((r) => !skipped.includes(r.name));
 
-  for (const role of installable) {
-    const path = join(target.agentsDir, `${role.name}.md`);
-    const content = renderRole(role, installable);
+  const files = [...installable.map((role) => ({ name: role.name, content: renderRole(role, installable) })), ...divisionFiles(config, installable)];
+  for (const { name, content } of files) {
+    const path = join(target.agentsDir, `${name}.md`);
     const owned = prior?.files[path];
     const onDisk = await readText(path);
     record.files[path] = { sha256: sha256(content), backup: owned?.backup };

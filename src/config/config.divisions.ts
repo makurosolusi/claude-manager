@@ -1,0 +1,120 @@
+import { CliError } from "../cli.error.ts";
+
+/** Id of the implicit division: every enabled role, rendered into `manager.md` exactly as before divisions existed. */
+export const DEFAULT_DIVISION_ID = "default";
+/** Agent file suffix: division `frontend` runs as `--agent frontend-manager`. */
+export const DIVISION_MANAGER_SUFFIX = "-manager";
+/** Every roster line costs ~60-90 tokens per manager turn and picking degrades as descriptions overlap. */
+export const ROSTER_WARN = 15;
+export const ROSTER_MAX = 30;
+const MAX_NAME = 60;
+const MAX_PURPOSE = 200;
+const MAX_TEXT = 1000;
+/** `<id>-manager` must still be a valid role name (40 chars). */
+const DIVISION_ID = /^[a-z][a-z0-9-]{0,30}$/;
+
+export interface Division {
+  id: string;
+  name: string;
+  /** Rendered into the manager brief. */
+  purpose: string;
+  /** Pool role whose prompt is the base of this division's manager; default "manager". */
+  manager: string;
+  /** Pool agent names and built-in names (Explore...). The Agent tool allowlist of the division manager. */
+  roster: string[];
+  /** Division-specific brief (security colour rules live here). */
+  rules?: string;
+  /** Owner-approved written scope for red-team work. Without it a division with a red-labelled agent tells the manager to give that agent no work. */
+  scope?: string;
+  /** Roster name -> label chip (e.g. "red"); UI and rendering only. */
+  labels?: Record<string, string>;
+  /** Template id the division was created from; UI only. */
+  template?: string;
+  icon?: string;
+  color?: string;
+}
+
+export interface DivisionsConfig {
+  list: Division[];
+  /** Normalized project path -> division id used when a manager starts there without --division. */
+  projectDefaults?: Record<string, string>;
+}
+
+const bad = (message: string): never => {
+  throw new CliError(message, 1, "invalid");
+};
+
+function text(value: unknown, field: string, max: number, required = false): string | undefined {
+  if (value === undefined || value === null || value === "") return required ? bad(`${field} is required`) : undefined;
+  if (typeof value !== "string") return bad(`${field} must be a string`);
+  return value.length > max ? bad(`${field} is too long (max ${max} characters)`) : value;
+}
+
+/** Throws unless `id` is a valid explicit division id ("default" is reserved for the implicit one). */
+export function assertDivisionId(id: unknown): asserts id is string {
+  if (typeof id !== "string" || !DIVISION_ID.test(id)) bad(`invalid division id "${String(id)}": use lowercase letters, digits and dashes (max 31)`);
+  if (id === DEFAULT_DIVISION_ID) bad(`division id "${DEFAULT_DIVISION_ID}" is reserved for the implicit Default division`);
+}
+
+/** Roster names: unique non-empty strings, at most ROSTER_MAX. */
+export function parseRoster(value: unknown): string[] {
+  if (!Array.isArray(value) || value.some((n) => typeof n !== "string" || !n)) return bad("roster must be an array of agent names");
+  const names = [...new Set(value as string[])];
+  if (names.length > ROSTER_MAX) bad(`roster has ${names.length} agents; the limit is ${ROSTER_MAX}`);
+  return names;
+}
+
+/** Warning for a roster past ROSTER_WARN, else undefined. */
+export const rosterWarning = (d: Pick<Division, "id" | "roster">): string | undefined =>
+  d.roster.length > ROSTER_WARN ? `division "${d.id}" has ${d.roster.length} agents (over ${ROSTER_WARN}): each costs tokens every turn and similar descriptions hurt selection` : undefined;
+
+/** Validates one division (shape and limits only; whether the names exist in the pool is the service's check). */
+export function parseDivision(raw: unknown): Division {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return bad("division must be an object");
+  const o = raw as Record<string, unknown>;
+  assertDivisionId(o.id);
+  const where = `division "${o.id}"`;
+  const labels = o.labels === undefined ? undefined : o.labels;
+  if (labels !== undefined && (typeof labels !== "object" || labels === null || Object.values(labels).some((v) => typeof v !== "string"))) bad(`${where}: labels must map names to strings`);
+  const d: Division = {
+    id: o.id,
+    name: text(o.name, `${where}: name`, MAX_NAME, true)!,
+    purpose: text(o.purpose, `${where}: purpose`, MAX_PURPOSE) ?? "",
+    manager: text(o.manager, `${where}: manager`, MAX_NAME) ?? "manager",
+    roster: parseRoster(o.roster ?? []),
+  };
+  for (const key of ["rules", "scope"] as const) {
+    const v = text(o[key], `${where}: ${key}`, MAX_TEXT);
+    if (v) d[key] = v;
+  }
+  for (const key of ["template", "icon", "color"] as const) {
+    const v = text(o[key], `${where}: ${key}`, MAX_NAME);
+    if (v) d[key] = v;
+  }
+  if (labels && Object.keys(labels).length) d.labels = { ...(labels as Record<string, string>) };
+  return d;
+}
+
+/** Validates the `divisions` key of config.json; a broken value is the server's own state (HTTP 500). Absent/empty list = undefined (implicit Default only). */
+export function pickDivisions(raw: unknown): DivisionsConfig | undefined {
+  if (raw === undefined) return undefined;
+  try {
+    if (typeof raw !== "object" || raw === null || !Array.isArray((raw as DivisionsConfig).list)) bad("divisions.list must be an array");
+    const { list, projectDefaults } = raw as DivisionsConfig;
+    const parsed = list.map(parseDivision);
+    const ids = new Set<string>();
+    for (const d of parsed) if (ids.size === ids.add(d.id).size) bad(`duplicate division id "${d.id}"`);
+    const out: DivisionsConfig = { list: parsed };
+    for (const [path, id] of Object.entries(projectDefaults ?? {})) {
+      if (typeof id !== "string" || (id !== DEFAULT_DIVISION_ID && !ids.has(id))) bad(`projectDefaults["${path}"] names unknown division "${String(id)}"`);
+      (out.projectDefaults ??= {})[path] = id;
+    }
+    return parsed.length || out.projectDefaults ? out : undefined;
+  } catch (err) {
+    if (err instanceof CliError) throw new CliError(`config.json divisions: ${err.message}`, 1, "server");
+    throw err;
+  }
+}
+
+/** Agent file name of a division's manager: `manager` for the implicit Default, else `<id>-manager`. */
+export const divisionAgentName = (id: string): string => (id === DEFAULT_DIVISION_ID ? "manager" : `${id}${DIVISION_MANAGER_SUFFIX}`);
