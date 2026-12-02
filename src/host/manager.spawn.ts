@@ -1,6 +1,9 @@
 import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { DEFAULT_DIVISION_ID, divisionAgentName } from "../config/config.divisions.ts";
+import type { Config } from "../config/config.store.ts";
+import { divisionForStart } from "../divisions/divisions.service.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { hookCommand } from "../policy/policy.hook.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
@@ -15,6 +18,17 @@ import { projectKeyOf } from "./pins.ts";
 
 /** Main agent of a new manager. */
 export const DEFAULT_AGENT = "manager";
+/**
+ * Agent a new manager starts as: `agent` as given, else the `<id>-manager` of `division` (error listing the ids when unknown),
+ * else the division set as default for `cwd`. Undefined = the host's DEFAULT_AGENT.
+ */
+export function resolveStartAgent(config: Config, o: { agent?: string; division?: string; cwd: string }): string | undefined {
+  if (o.agent && o.division) throw new CliError("--agent and --division cannot be combined");
+  if (o.agent) return o.agent;
+  const id = divisionForStart(config, o);
+  return id && id !== DEFAULT_DIVISION_ID ? divisionAgentName(id) : undefined;
+}
+
 /** The `claude` binary when `CLAUDE_MANAGER_CLAUDE_BIN` is unset. */
 export const DEFAULT_CLAUDE_BIN = "claude";
 

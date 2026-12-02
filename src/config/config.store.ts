@@ -8,6 +8,7 @@ import type { PolicyConfig } from "../policy/policy.types.ts";
 import { writeJson } from "../storage/json.file.ts";
 import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
 import { pickRoleOverrides, type RoleOverrides } from "./config.roles.ts";
+import { type DivisionsConfig, pickDivisions } from "./config.divisions.ts";
 
 export { DEFAULT_TIER_MODELS, isTier, TIER_ALIAS, TIER_ENV, TIERS, type Tier } from "./config.tiers.ts";
 
@@ -26,6 +27,8 @@ export interface Config extends Partial<ManagersSettings> {
   /** Owner edits of role defaults (see config.roles.ts); omitted when empty. */
   roleOverrides?: RoleOverrides;
   disabledRoles: string[];
+  /** Divisions (PLAN/plan.hire-divisions.md §3); absent = only the implicit Default division. */
+  divisions?: DivisionsConfig;
   /** Keep user prompt text in the local DB (false = metadata only). */
   storePromptText: boolean;
   /** Port for `claude-manager dashboard` (overridden by --port). */
@@ -54,12 +57,14 @@ export const configPath = () => join(appDir(), "config.json");
 
 function withDefaults(saved: Partial<Config>): Config {
   const { hidden } = sanitizeHidden(saved.hiddenProjects); // hand-edited entries that are unusable are dropped (GET /api/projects/hidden reports them)
+  const divisions = pickDivisions(saved.divisions); // hand-edited values that are malformed throw a "server" CliError
   return {
     tiers: { ...DEFAULT_TIER_MODELS, ...saved.tiers },
     roleModels: saved.roleModels ?? {},
     customRoles: saved.customRoles ?? {},
     ...pickRoleOverrides(saved.roleOverrides),
     disabledRoles: saved.disabledRoles ?? [],
+    ...(divisions ? { divisions } : {}),
     storePromptText: saved.storePromptText ?? true,
     dashboardPort: saved.dashboardPort,
     ...(typeof saved.dashboardPrivacy === "boolean" ? { dashboardPrivacy: saved.dashboardPrivacy } : {}),
