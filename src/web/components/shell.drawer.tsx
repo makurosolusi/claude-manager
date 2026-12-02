@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { NavGroups, navTick } from "@/components/shell.sidebar.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
+import { BotFace } from "@/bots/index.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import type { Range } from "@/lib/range.ts";
 
@@ -51,7 +52,7 @@ export function Drawer({ open, onClose, path, range, meta, onDevices }: Props) {
         <div className="flex h-full flex-col overflow-y-auto">
           <div className="flex h-12 shrink-0 items-center justify-between border-b pr-1 pl-5">
             <span className="flex items-center gap-2">
-              <span aria-hidden className="size-2.5 rounded-[2px] bg-brand" />
+              <BotFace id="manager" size={20} title="claude-manager" />
               <span className="font-mono text-[13px] font-semibold">claude-manager</span>
             </span>
             <button type="button" aria-label="Close menu" onClick={onClose} className="inline-flex size-11 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">

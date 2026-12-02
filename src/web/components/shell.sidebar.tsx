@@ -5,6 +5,7 @@ import { NoticesBadge } from "@/components/notices.badge.tsx";
 import { SidebarFooter } from "@/components/shell.sidebar.footer.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
+import { BotFace } from "@/bots/index.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
@@ -66,7 +67,7 @@ export function Sidebar({ path, range, rail, canToggle, onToggle, meta, onDevice
   return (
     <aside className={cn("sticky top-0 z-30 hidden h-dvh shrink-0 flex-col border-r bg-background lg:flex", rail ? "w-14" : "w-60")}>
       <a href={hashHref("/", { range: rangeParam(range) })} className={cn("flex h-12 shrink-0 items-center gap-2 border-b px-5", rail && "justify-center px-0", FOCUS)}>
-        <span aria-hidden className="size-2.5 shrink-0 rounded-[2px] bg-brand" />
+        <BotFace id="manager" size={20} title="claude-manager" className="shrink-0" />
         <span className={cn("font-mono text-[13px] font-semibold", rail && "sr-only")}>claude-manager</span>
       </a>
       <NavGroups path={path} range={range} rail={rail} tick={navTick(meta)} />
