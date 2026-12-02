@@ -25,7 +25,8 @@ export const OVERRIDE_FIELDS: OverrideField[] = ["description", "tools", "disall
 export const ROLE_COLORS = ["red", "blue", "green", "yellow", "purple", "orange", "pink", "cyan"];
 /** Values Claude Code accepts in a subagent's `effort` frontmatter. */
 export const ROLE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
-const MAX_DESCRIPTION = 1000;
+/** Longest role description; a hire shortens a longer upstream one to this. */
+export const MAX_DESCRIPTION = 1000;
 const MAX_PROMPT = 20_000;
 const MAX_TOOLS = 64;
 

@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { Config, RoleExtra, RoleOrigin, Tier } from "../config/config.store.ts";
-import { ROLE_COLORS, ROLE_EFFORTS } from "../config/config.roles.ts";
+import { MAX_DESCRIPTION, ROLE_COLORS, ROLE_EFFORTS } from "../config/config.roles.ts";
 import { assertRoleName, BUILTIN_AGENTS } from "../roles/roles.registry.ts";
 import { KNOWN_TOOLS, PRESET_ROLES } from "../roles/roles.presets.ts";
 import { ROLE_EXTRA_KEYS } from "../roles/roles.render.ts";
@@ -101,8 +101,12 @@ export function mapUpstream(text: string): HiredMapping {
     else dropped.push("effort (unsupported value)");
   }
   const extra = mapExtra(raw, dropped);
+  // Upstream authors write long descriptions; the role limit must not turn a hire into an error.
+  const long = meta.description.length > MAX_DESCRIPTION;
+  if (long) dropped.push(`description (shortened to ${MAX_DESCRIPTION} characters)`);
+  const description = long ? `${meta.description.slice(0, MAX_DESCRIPTION - 1).trimEnd()}…` : meta.description;
   return {
-    description: meta.description, tier: tierOf(meta.model), tools, prompt: body || undefined, ...(extra ? { extra } : {}), edits,
+    description, tier: tierOf(meta.model), tools, prompt: body || undefined, ...(extra ? { extra } : {}), edits,
     dropped, droppedTools,
   };
 }

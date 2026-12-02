@@ -7,6 +7,7 @@ import { pluginAgents } from "../src/agents/agents.origin.ts";
 import { hireBuild } from "../src/agents/agents.upstream.ts";
 import { run } from "../src/cli.ts";
 import { applyConfig } from "../src/config/config.apply.ts";
+import { parseDescription } from "../src/config/config.roles.ts";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { addDivision } from "../src/divisions/divisions.service.ts";
 import { openDb } from "../src/db/db.schema.ts";
@@ -72,6 +73,14 @@ describe("mapUpstream", () => {
     const m = mapUpstream("---\ndescription: d\ncolor: mauve\nmaxTurns: lots\nmemory: user\n---\nx");
     expect(m.dropped).toEqual(["color (unsupported value)", "maxTurns (unsupported value)"]);
     expect(m.extra).toEqual({ memory: "user" });
+  });
+  test("a description over 1000 characters is shortened with an ellipsis, reported, and still valid for a role", () => {
+    const m = mapUpstream(`---\ndescription: ${"word ".repeat(300)}\n---\nbody`);
+    expect(m.description).toHaveLength(1000);
+    expect(m.description.endsWith("…")).toBe(true);
+    expect(m.dropped).toContain("description (shortened to 1000 characters)");
+    expect(parseDescription(m.description)).toBe(m.description);
+    expect(mapUpstream("---\ndescription: short\n---\nbody").description).toBe("short");
   });
 });
 

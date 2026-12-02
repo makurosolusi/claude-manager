@@ -10,6 +10,7 @@ import { claudeExtModule } from "./claude.ext.api.ts";
 import { claudeMemoryModule } from "./claude.memory.api.ts";
 import { claudePluginsModule } from "./claude.plugins.api.ts";
 import { claudeSettingsModule } from "./claude.settings.api.ts";
+import { divisionsModule } from "./divisions.api.ts";
 import { decisionsModule } from "./decisions.api.ts";
 import { grantsModule } from "./grants.api.ts";
 import { isDevicesPath, isDevicesWriteRoute, routeDevicesRead, routeDevicesWrite } from "./devices.api.ts";
@@ -61,6 +62,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   hireModule, // /api/agents/hire and /api/agents/:name/upstream; before the agents module, whose /api/agents/:name would match first
   { matches: isAgentsPath, isWrite: isAgentsWriteRoute, read: (db, url) => routeAgents(db, url.pathname), write: routeAgentsWrite },
   { matches: isTiersPath, isWrite: isTiersWriteRoute, read: (db, url) => routeTiersRead(db, url.pathname), write: (req, _db, p, s, port) => routeTiersWrite(req, p, s, port) },
+  divisionsModule, // /api/divisions and /api/divisions/:id[/roster] (own prefix, no overlap)
   agentUseModule, // /api/agent-use (exact path, read-only)
   decisionsModule, ///api/decisions (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
