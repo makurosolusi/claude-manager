@@ -120,7 +120,7 @@ Pick one preset for how Claude Code asks about permissions: Auto, Manual, Accept
 
 ## Status line
 
-The line under the Claude Code prompt shows the model, context, limits, sleep, workers and what needs you. Choose Standard, Minimal or Off on the Claude page or with `claude-manager statusline use minimal`. It is on by default; a status line of your own is kept and comes back with `claude-manager statusline use off`.
+The line under the Claude Code prompt shows the model, context, limits, sleep, workers and what needs you. In a manager session it also names the manager, its division and how many agents it has, with a `Team:` line listing them (Standard only). Choose Standard, Minimal or Off on the Claude page or with `claude-manager statusline use minimal`. It is on by default; a status line of your own is kept and comes back with `claude-manager statusline use off`.
 
 ## Protection (Advanced)
 

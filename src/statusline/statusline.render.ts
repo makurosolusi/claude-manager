@@ -16,6 +16,8 @@ export interface Facts {
   /** Base address of a running local dashboard. */
   dashboard?: string;
   brainSaved?: boolean;
+  /** The manager this session runs as: its division's name and its enabled agents, in roster order. */
+  team?: { division: string; agents: string[] };
 }
 export interface RenderOpts { style: StatusLineStyle; columns?: number; color?: boolean; links?: boolean }
 
@@ -66,7 +68,16 @@ function sleepPart(f: Facts, now: Date): Part[] {
   return until && until > now ? [{ text: `Sleep until ${pad(until.getHours())}:${pad(until.getMinutes())}`, keep: 8, level: "warn" }] : [];
 }
 
-function parts(input: Obj, f: Facts, style: StatusLineStyle, now: Date): [Part[], Part[]] {
+/** `Team: a, b, c +N`: as many names as fit in `max` columns, the rest counted. */
+function teamLine(agents: string[], max: number): Part[] {
+  if (!agents.length) return [];
+  const text = (n: number) => `Team: ${agents.slice(0, n).join(", ")}${n < agents.length ? ` +${agents.length - n}` : ""}`;
+  let n = agents.length;
+  while (n > 1 && Bun.stringWidth(text(n)) > max) n--;
+  return [{ text: text(n), keep: 0 }];
+}
+
+function parts(input: Obj, f: Facts, style: StatusLineStyle, now: Date, max: number): [Part[], Part[], Part[]] {
   const model = clean(obj(input.model).display_name) ?? clean(obj(input.model).id);
   const ctx = pct(obj(input.context_window).used_percentage);
   const level = contextLevel(ctx ?? 0);
@@ -74,9 +85,12 @@ function parts(input: Obj, f: Facts, style: StatusLineStyle, now: Date): [Part[]
   const need: Part[] = f.needYou ? [{ text: `${f.needYou} need${f.needYou === 1 ? "s" : ""} you`, keep: 9, level: "danger", ...(f.dashboard ? { href: f.dashboard + NEEDS_YOU_PATH } : {}) }] : [];
   const modelPart: Part[] = model ? [{ text: model, keep: 6 }] : [];
   const sleep = sleepPart(f, now);
-  if (style === "minimal") return [[...modelPart, ...context(false), ...sleep, ...need], []];
-
   const agent = clean(obj(input.agent).name);
+  const division = f.team ? clean(f.team.division) : undefined;
+  const n = f.team?.agents.length ?? 0;
+  const who = (size: string): Part[] => (agent && division ? [{ text: agent, keep: 3 }, { text: `${division} (${size})`, keep: 3 }] : []);
+  if (style === "minimal") return [[...who(String(n)), ...modelPart, ...context(false), ...sleep, ...need], [], []];
+
   const ws = obj(input.workspace);
   const project = f.privacy ? undefined : folder(ws.project_dir) ?? folder(ws.current_dir) ?? folder(input.cwd);
   const branch = f.privacy ? undefined : clean(obj(input.worktree).branch);
@@ -86,14 +100,14 @@ function parts(input: Obj, f: Facts, style: StatusLineStyle, now: Date): [Part[]
   };
   const usd = num(obj(input.cost).total_cost_usd);
   const one: Part[] = [
-    ...(agent ? [{ text: agent, keep: 3 }] : []), ...modelPart, ...(project ? [{ text: project, keep: 4 }] : []), ...(branch ? [{ text: branch, keep: 1 }] : []), ...sleep,
+    ...(division ? who(count(n, "agent", "agents")) : agent ? [{ text: agent, keep: 3 }] : []), ...modelPart, ...(project ? [{ text: project, keep: 4 }] : []), ...(branch ? [{ text: branch, keep: 1 }] : []), ...sleep,
   ];
   const two: Part[] = [
     ...context(true), ...limit("five_hour", "5h"), ...limit("seven_day", "7d"), ...(usd ? [{ text: `est. $${usd.toFixed(2)}`, keep: 2 }] : []),
     ...(f.workers ? [{ text: count(f.workers, "worker", "workers") + (f.stalled ? `, ${f.stalled} stalled` : ""), keep: 4, level: f.stalled ? "warn" as const : "ok" as const }] : []),
     ...need, ...(f.brainSaved ? [{ text: "Notes saved", keep: 0 }] : []),
   ];
-  return [one, two];
+  return [one, division ? teamLine((f.team?.agents ?? []).map((a) => clean(a) ?? a), max) : [], two];
 }
 
 const width = (line: Part[]) => Bun.stringWidth(line.map((p) => p.text).join(SEP));
@@ -125,15 +139,16 @@ function paint(p: Part, o: RenderOpts): string {
 export function renderStatusLine(input: unknown, facts: Facts, o: RenderOpts, now = new Date()): string[] {
   const columns = Number.isInteger(o.columns) && o.columns! > 0 ? o.columns! : DEFAULT_COLUMNS;
   const max = Math.max(1, columns - MARGIN);
-  const [one, two] = parts(obj(input), facts, o.style, now);
-  const lines = (max < ONE_LINE_UNDER ? [[...one, ...two]] : [one, two]).filter((l) => l.length).map((l) => fit(l, max).map((p) => paint(p, o)).join(SEP));
+  const [one, team, two] = parts(obj(input), facts, o.style, now, max);
+  const lines = (max < ONE_LINE_UNDER ? [[...one, ...two]] : [one, team, two]).filter((l) => l.length).map((l) => fit(l, max).map((p) => paint(p, o)).join(SEP));
   return lines.length ? lines : [cut(FALLBACK, max)];
 }
 
 const SAMPLE = {
-  model: { display_name: "Opus" }, workspace: { project_dir: "/work/shop" }, cost: { total_cost_usd: 1.25 },
+  agent: { name: "frontend-manager" }, model: { display_name: "Opus" }, workspace: { project_dir: "/work/shop" }, cost: { total_cost_usd: 1.25 },
   context_window: { used_percentage: 71 }, rate_limits: { five_hour: { used_percentage: 34 }, seven_day: { used_percentage: 52 } },
 };
+const SAMPLE_TEAM = { division: "Frontend", agents: ["architect", "coder", "tester", "reviewer", "writer", "Explore"] };
 const PREVIEW_COLUMNS = 120;
 /** The same renderer on made-up numbers: what a style looks like. */
-export const previewStatusLine = (style: StatusLineStyle, privacy = false): string[] => renderStatusLine(SAMPLE, { workers: 1, needYou: 2, privacy }, { style, columns: PREVIEW_COLUMNS });
+export const previewStatusLine = (style: StatusLineStyle, privacy = false): string[] => renderStatusLine(SAMPLE, { workers: 1, needYou: 2, privacy, team: SAMPLE_TEAM }, { style, columns: PREVIEW_COLUMNS });
