@@ -10,7 +10,7 @@ import { RegistryWorkers } from "./manager.workers.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
 
-export type { ChildExitHook, ExitInfo, ManagerStatusView, RegistryDeps } from "./manager.types.ts";
+export type { ChildExitHook, ExitInfo, ManagerStatusView, RegistryDeps, UnansweredTurn } from "./manager.types.ts";
 export { mcpConfigPath } from "./manager.spawn.ts";
 export { SHUTTING_DOWN_MESSAGE, STOPPED_MESSAGE } from "./manager.lifecycle.ts";
 export { NOTE_MAX_CHARS } from "./manager.delivery.ts";

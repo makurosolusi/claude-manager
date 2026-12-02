@@ -156,8 +156,16 @@ export interface LiveChild {
   stopReason: ExitReason | null;
   /** A user turn was written to this child (no `init` before the first one is normal). */
   sent: boolean;
+  /** The first turn written to this child (before brain injection); a start that dies on a missing transcript hands it to the fresh one. */
+  first?: UnansweredTurn;
   /** This child's workers, fed by every chat event; disposed when the child exits. */
   workers: WorkerRegistry;
+}
+
+/** A user turn as written to a child: `app` = not the owner's own words alone (see `deliver`). */
+export interface UnansweredTurn {
+  text: string;
+  app: boolean;
 }
 
 /** What the child looked like when it ended (crash recovery classifies from it). */
@@ -171,6 +179,8 @@ export interface ExitInfo {
   pendingApprovals: number;
   /** A user turn was written to the child. */
   sent: boolean;
+  /** The first turn written to the child, if any: it may never have been answered (a resume that found no conversation). */
+  first?: UnansweredTurn;
   /** Set for a terminal child: it has no init event, so a missing one says nothing about its startup. */
   initSeen?: boolean;
 }

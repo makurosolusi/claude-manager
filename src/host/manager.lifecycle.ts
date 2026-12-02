@@ -197,6 +197,7 @@ export abstract class RegistryCore {
 
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
   protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean): void {
+    if (!live.sent) live.first = { text, app };
     const body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
     if (app || body !== text) this.recordApp(rec, body);
     live.child.send(body, uuid);
@@ -283,6 +284,6 @@ export abstract class RegistryCore {
     const { status, record } = exitRecord(exit, live.stopReason, this.now());
     Object.assign(rec, { exit: record, pid: null });
     this.setStatus(rec, status, true);
-    this.runExitHooks(rec, exit, { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent });
+    this.runExitHooks(rec, exit, { openCalls: open, ring: live.child.ring, turnOpen: live.turnOpen, pendingApprovals: pending.length, sent: live.sent, first: live.first });
   }
 }

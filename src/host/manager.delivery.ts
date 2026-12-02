@@ -7,7 +7,7 @@ import { findTranscript } from "../managers/transcript.read.ts";
 import { dropOrder } from "../policy/policy.orders.ts";
 import { forgetDelivered, markApp } from "../policy/policy.orders.delivered.ts";
 import { bracketedPaste, sanitizePaste, TerminalChildren } from "./manager.terminal.ts";
-import type { LiveChild as Live, TermLive } from "./manager.types.ts";
+import type { LiveChild as Live, TermLive, UnansweredTurn } from "./manager.types.ts";
 import { pinnedFor, reconcilePins, setPin } from "./pins.ts";
 import { forgetVault } from "./vault.ts";
 import { saveCarried } from "./workers.carry.ts";
@@ -107,8 +107,10 @@ export abstract class RegistryDelivery extends TerminalChildren {
     try {
       restored = (await this.d.restore?.(rec.id)) === true || restored;
       const was = rec.exit?.reason;
-      const next = this.spawn(rec, "resume", await this.modFor(rec.id));
-      for (const ev of resumeNotes({ restored, was, crashes: rec.restarts.length, crashMax: this.d.settings.crashMaxResumes })) {
+      // Claude Code writes the session at the first turn: a manager that never had one has no conversation to resume.
+      const fresh = !this.hasTranscript(rec);
+      const next = this.spawn(rec, fresh ? "new" : "resume", await this.modFor(rec.id));
+      for (const ev of resumeNotes({ restored, was, crashes: rec.restarts.length, crashMax: this.d.settings.crashMaxResumes, fresh: fresh && was === "missing-transcript" })) {
         next.child.ring.push(ev); // late subscribers see it in the snapshot until the next turn starts
         this.d.onEvent({ type: "ev", managerId: rec.id, ev });
       }
@@ -116,6 +118,30 @@ export abstract class RegistryDelivery extends TerminalChildren {
     } finally {
       release();
     }
+  }
+
+  /**
+   * Autopilot's answer to a resume that found no conversation (`missing-transcript`): the same manager starts a new
+   * session under its id (the first turn carries the project brain) and gets `first`, the turn the dead child never
+   * answered. False, nothing changed, when it has a child, is a terminal, or Claude Code does have a transcript for it
+   * (a fresh `--session-id` would clash with it).
+   */
+  async startFresh(id: string, first?: UnansweredTurn): Promise<boolean> {
+    this.get(id);
+    return this.locks.withWriter(id, async () => {
+      const rec = this.get(id);
+      if (rec.mode === "terminal" || this.live.has(id) || this.terms.has(id)) return false;
+      const had = rec.transcriptPath;
+      rec.transcriptPath = null;
+      if (this.hasTranscript(rec)) {
+        rec.transcriptPath = had;
+        return false;
+      }
+      this.cancelResume(id);
+      const live = await this.ensureLive(rec);
+      if (first) this.sendLive(rec, live, first.text, crypto.randomUUID(), first.app);
+      return true;
+    });
   }
 
   /** Call under the writer lock: the live terminal child, or a new one (vault restore first) on the same session. */

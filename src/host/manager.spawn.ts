@@ -138,9 +138,10 @@ const CRASHES: readonly (ExitReason | undefined)[] = ["crash", "crash-unsafe", "
 const sys = (kind: SystemEvent["kind"], text: string): SystemEvent => ({ type: "system", kind, text });
 type SystemEvent = Extract<UiEvent, { type: "system" }>;
 
-/** Chat notes for a resume: vault restore, the crash it follows (N of `crashMax` in the window) or a host restart. Pure. */
-export function resumeNotes(o: { restored: boolean; was: ExitReason | undefined; crashes: number; crashMax: number }): SystemEvent[] {
+/** Chat notes for a resume: vault restore, a fresh session after a missing transcript, the crash it follows (N of `crashMax` in the window) or a host restart. Pure. */
+export function resumeNotes(o: { restored: boolean; was: ExitReason | undefined; crashes: number; crashMax: number; fresh?: boolean }): SystemEvent[] {
   const out: SystemEvent[] = [];
+  if (o.fresh) out.push(sys("restarted", "Claude Code had no conversation for this manager; started a fresh session with the project brain"));
   if (o.restored) out.push(sys("restored", "Restored from vault"));
   if (CRASHES.includes(o.was)) out.push(sys("restarted", `Restarted after crash · ${o.crashes}/${o.crashMax}`));
   if (o.was === "host-restart") out.push(sys("host-restart", "Host restarted"));
