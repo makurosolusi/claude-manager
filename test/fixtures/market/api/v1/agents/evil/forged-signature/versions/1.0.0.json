@@ -1,0 +1,12 @@
+{
+  "id": "evil/forged-signature",
+  "version": "1.0.0",
+  "sha256": "d3371f70cd7a3b672ca73a8773acb5604c74f0123b4ebd4299656ae1578f9d2e",
+  "size": 144,
+  "tools": [
+    "Read"
+  ],
+  "createdAt": "2026-07-05T00:00:00Z",
+  "keyId": "test-2026-a",
+  "signature": "i5ufeImzDzi5Q4R/16PuVjdXk0qw8sJoMh2r9dfOrMvb4Dl4nfszsnJiLsvLtzaG2kmht97iqd3JGimg2Lo8Ag=="
+}

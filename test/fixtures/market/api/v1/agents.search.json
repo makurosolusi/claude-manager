@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "id": "acme/code-reviewer",
+      "author": {
+        "handle": "acme",
+        "verified": true
+      },
+      "title": "Code Reviewer",
+      "summary": "Reviews a diff for correctness bugs and reports findings with file:line.",
+      "category": "review",
+      "type": "worker",
+      "tags": [
+        "review",
+        "quality"
+      ],
+      "icon": {
+        "kind": "curated",
+        "name": "search-check",
+        "color": "blue"
+      },
+      "license": "MIT",
+      "latestVersion": "1.0.0",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "downloads": 420,
+      "rating": {
+        "average": 4.5,
+        "count": 12
+      },
+      "createdAt": "2026-07-01T00:00:00Z",
+      "updatedAt": "2026-07-01T00:00:00Z"
+    }
+  ],
+  "nextCursor": null
+}

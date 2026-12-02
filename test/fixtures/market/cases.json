@@ -1,0 +1,44 @@
+[
+  {
+    "id": "acme/code-reviewer",
+    "version": "1.0.0",
+    "keyId": "test-2026-a",
+    "expect": "ok"
+  },
+  {
+    "id": "acme/test-writer",
+    "version": "1.2.0",
+    "keyId": "test-2026-a",
+    "expect": "ok"
+  },
+  {
+    "id": "nova/docs-helper",
+    "version": "0.3.1",
+    "keyId": "test-2026-b",
+    "expect": "ok"
+  },
+  {
+    "id": "evil/tampered-agent",
+    "version": "1.0.0",
+    "keyId": "test-2026-a",
+    "expect": "sha256-mismatch"
+  },
+  {
+    "id": "evil/forged-signature",
+    "version": "1.0.0",
+    "keyId": "test-2026-a",
+    "expect": "bad-signature"
+  },
+  {
+    "id": "acme/old-linter",
+    "version": "2.0.0",
+    "keyId": "test-2026-a",
+    "expect": "revoked"
+  },
+  {
+    "id": "index",
+    "version": "",
+    "keyId": "test-2026-b",
+    "expect": "bad-index-signature"
+  }
+]

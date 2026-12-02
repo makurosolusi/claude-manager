@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "kind": "agent",
+  "type": "worker",
+  "id": "evil/tampered-agent",
+  "version": "1.0.0",
+  "title": "Tampered Agent",
+  "summary": "Fixture: the served file differs from the signed sha256.",
+  "author": {
+    "handle": "evil"
+  },
+  "license": "MIT",
+  "category": "testing",
+  "tags": [
+    "fixture"
+  ],
+  "icon": {
+    "kind": "curated",
+    "name": "bug",
+    "color": "red"
+  },
+  "requires": {
+    "tools": [
+      "Read"
+    ],
+    "mcpServers": [],
+    "models": [],
+    "claudeCode": ">=2.1.0"
+  }
+}

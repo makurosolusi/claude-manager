@@ -1,0 +1,12 @@
+{
+  "id": "evil/tampered-agent",
+  "version": "1.0.0",
+  "sha256": "c2743bc64ecfa8a9d80468a4253ee55ef75781c46bdfaf4a8c1e9b43134643f1",
+  "size": 151,
+  "tools": [
+    "Read"
+  ],
+  "createdAt": "2026-07-04T00:00:00Z",
+  "keyId": "test-2026-a",
+  "signature": "u0KwShQIwiSQi3AMQ+PAwguYrOQt/7vYfT9d1qZBO7G8GasTIMG90Qq0aM2wHdsrAtVuUqnes2A26ES7UJ0LDg=="
+}

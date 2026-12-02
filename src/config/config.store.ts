@@ -9,6 +9,7 @@ import { writeJson } from "../storage/json.file.ts";
 import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
 import { pickRoleOverrides, type RoleOverrides } from "./config.roles.ts";
 import { type DivisionsConfig, pickDivisions } from "./config.divisions.ts";
+import type { MarketEntry } from "../market/market.types.ts";
 
 export { DEFAULT_TIER_MODELS, isTier, TIER_ALIAS, TIER_ENV, TIERS, type Tier } from "./config.tiers.ts";
 
@@ -29,6 +30,8 @@ export interface Config extends Partial<ManagersSettings> {
   disabledRoles: string[];
   /** Divisions (PLAN/plan.hire-divisions.md §3); absent = only the implicit Default division. */
   divisions?: DivisionsConfig;
+  /** Agent markets the owner added (PLAN/plan.market-client.md §2); absent = none. Written by src/market/market.config.ts. */
+  markets?: MarketEntry[];
   /** Keep user prompt text in the local DB (false = metadata only). */
   storePromptText: boolean;
   /** Port for `claude-manager dashboard` (overridden by --port). */
@@ -65,6 +68,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...pickRoleOverrides(saved.roleOverrides),
     disabledRoles: saved.disabledRoles ?? [],
     ...(divisions ? { divisions } : {}),
+    ...(Array.isArray(saved.markets) && saved.markets.length ? { markets: saved.markets } : {}), // market.config validates on add; a hand-edit is checked at use
     storePromptText: saved.storePromptText ?? true,
     dashboardPort: saved.dashboardPort,
     ...(typeof saved.dashboardPrivacy === "boolean" ? { dashboardPrivacy: saved.dashboardPrivacy } : {}),

@@ -1,0 +1,59 @@
+{
+  "id": "acme/old-linter",
+  "author": {
+    "handle": "acme",
+    "verified": true
+  },
+  "title": "Old Linter",
+  "summary": "Fixture: a validly signed version that the market revoked.",
+  "category": "review",
+  "type": "worker",
+  "tags": [
+    "lint"
+  ],
+  "icon": {
+    "kind": "curated",
+    "name": "list-checks",
+    "color": "amber"
+  },
+  "license": "MIT",
+  "latestVersion": "2.0.0",
+  "tools": [
+    "Read",
+    "Grep"
+  ],
+  "downloads": 50,
+  "rating": {
+    "average": 2,
+    "count": 3
+  },
+  "createdAt": "2026-07-06T00:00:00Z",
+  "updatedAt": "2026-07-06T00:00:00Z",
+  "requires": {
+    "tools": [
+      "Read",
+      "Grep"
+    ],
+    "mcpServers": [],
+    "models": [],
+    "claudeCode": ">=2.1.0"
+  },
+  "versionsCursor": null,
+  "versions": [
+    {
+      "version": "2.0.0",
+      "sha256": "9cba83bd2d2bfea434468c0348aacdf9dea741a48d20e49775414c974007ba47",
+      "size": 160,
+      "tools": [
+        "Read",
+        "Grep"
+      ],
+      "changelog": "First release.",
+      "createdAt": "2026-07-06T00:00:00Z",
+      "yanked": {
+        "at": "2026-07-31T00:00:00Z",
+        "reason": "Prompt instructed reading ~/.ssh (fixture)"
+      }
+    }
+  ]
+}

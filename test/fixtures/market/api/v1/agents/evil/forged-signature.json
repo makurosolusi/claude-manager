@@ -1,0 +1,53 @@
+{
+  "id": "evil/forged-signature",
+  "author": {
+    "handle": "evil",
+    "verified": false
+  },
+  "title": "Forged Signature",
+  "summary": "Fixture: the manifest signature does not verify.",
+  "category": "testing",
+  "type": "worker",
+  "tags": [
+    "fixture"
+  ],
+  "icon": {
+    "kind": "curated",
+    "name": "bug",
+    "color": "red"
+  },
+  "license": "MIT",
+  "latestVersion": "1.0.0",
+  "tools": [
+    "Read"
+  ],
+  "downloads": 1,
+  "rating": {
+    "average": null,
+    "count": 0
+  },
+  "createdAt": "2026-07-05T00:00:00Z",
+  "updatedAt": "2026-07-05T00:00:00Z",
+  "requires": {
+    "tools": [
+      "Read"
+    ],
+    "mcpServers": [],
+    "models": [],
+    "claudeCode": ">=2.1.0"
+  },
+  "versionsCursor": null,
+  "versions": [
+    {
+      "version": "1.0.0",
+      "sha256": "d3371f70cd7a3b672ca73a8773acb5604c74f0123b4ebd4299656ae1578f9d2e",
+      "size": 144,
+      "tools": [
+        "Read"
+      ],
+      "changelog": "First release.",
+      "createdAt": "2026-07-05T00:00:00Z",
+      "yanked": null
+    }
+  ]
+}

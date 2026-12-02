@@ -1,0 +1,67 @@
+{
+  "items": [
+    {
+      "id": "evil/forged-signature",
+      "author": {
+        "handle": "evil",
+        "verified": false
+      },
+      "title": "Forged Signature",
+      "summary": "Fixture: the manifest signature does not verify.",
+      "category": "testing",
+      "type": "worker",
+      "tags": [
+        "fixture"
+      ],
+      "icon": {
+        "kind": "curated",
+        "name": "bug",
+        "color": "red"
+      },
+      "license": "MIT",
+      "latestVersion": "1.0.0",
+      "tools": [
+        "Read"
+      ],
+      "downloads": 1,
+      "rating": {
+        "average": null,
+        "count": 0
+      },
+      "createdAt": "2026-07-05T00:00:00Z",
+      "updatedAt": "2026-07-05T00:00:00Z"
+    },
+    {
+      "id": "evil/tampered-agent",
+      "author": {
+        "handle": "evil",
+        "verified": false
+      },
+      "title": "Tampered Agent",
+      "summary": "Fixture: the served file differs from the signed sha256.",
+      "category": "testing",
+      "type": "worker",
+      "tags": [
+        "fixture"
+      ],
+      "icon": {
+        "kind": "curated",
+        "name": "bug",
+        "color": "red"
+      },
+      "license": "MIT",
+      "latestVersion": "1.0.0",
+      "tools": [
+        "Read"
+      ],
+      "downloads": 1,
+      "rating": {
+        "average": null,
+        "count": 0
+      },
+      "createdAt": "2026-07-04T00:00:00Z",
+      "updatedAt": "2026-07-04T00:00:00Z"
+    }
+  ],
+  "nextCursor": null
+}

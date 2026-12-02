@@ -1,0 +1,38 @@
+{
+  "etag": "\"fixture-index-1\"",
+  "changed": [
+    {
+      "id": "acme/code-reviewer",
+      "latestVersion": "1.0.0",
+      "updatedAt": "2026-07-01T00:00:00Z"
+    },
+    {
+      "id": "acme/test-writer",
+      "latestVersion": "1.2.0",
+      "updatedAt": "2026-07-02T00:00:00Z"
+    },
+    {
+      "id": "nova/docs-helper",
+      "latestVersion": "0.3.1",
+      "updatedAt": "2026-07-03T00:00:00Z"
+    },
+    {
+      "id": "evil/tampered-agent",
+      "latestVersion": "1.0.0",
+      "updatedAt": "2026-07-04T00:00:00Z"
+    },
+    {
+      "id": "evil/forged-signature",
+      "latestVersion": "1.0.0",
+      "updatedAt": "2026-07-05T00:00:00Z"
+    },
+    {
+      "id": "acme/old-linter",
+      "latestVersion": "2.0.0",
+      "updatedAt": "2026-07-06T00:00:00Z"
+    }
+  ],
+  "revoked": [],
+  "signature": "VXlKjJnnV/SIXGbuolAF39UXMBPd48Xsl7y5uM2YGyzjcE55kEbwXYu/VvCwNn8Oj1tjSl5bIRpNMX0JaYu5Dg==",
+  "keyId": "test-2026-b"
+}

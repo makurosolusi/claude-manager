@@ -1,0 +1,162 @@
+/**
+ * Wire contract between agent-market and its clients (claude-manager). Copied verbatim into claude-manager:
+ * keep this folder free of imports outside itself. Prose version: docs/contract.md.
+ */
+
+/** `/v1` and `.well-known` `apiVersion`. Bumped only for a breaking change, which also moves the path to `/v2`. */
+export const API_VERSION = 1;
+/** `market.json` `schema` value. */
+export const MARKET_JSON_SCHEMA = 1;
+/** Largest agent.md the market accepts and clients download. */
+export const MAX_AGENT_FILE_BYTES = 256 * 1024;
+/** `GET /v1/agents` page size: default and cap. */
+export const LIST_LIMIT_DEFAULT = 24;
+export const LIST_LIMIT_MAX = 50;
+/** Signature algorithm of every market signing key (Web Crypto name). */
+export const SIGNING_ALG = "Ed25519";
+/** Curated icon colours (paired with a lucide icon id). */
+export const ICON_COLORS = [
+  "slate", "red", "orange", "amber", "lime", "green", "teal", "cyan", "blue", "indigo", "violet", "pink",
+] as const;
+export type IconColor = (typeof ICON_COLORS)[number];
+
+export type AgentIcon = { kind: "curated"; name: string; color: IconColor } | { kind: "png"; sha256: string };
+
+/** What the agent needs to run. `tools` must equal the agent.md frontmatter `tools`. */
+export interface AgentRequires {
+  tools: string[];
+  mcpServers: string[];
+  models: string[];
+  /** Semver range of Claude Code, e.g. ">=2.1.0". */
+  claudeCode?: string;
+}
+
+/** `market.json`: the author's sidecar next to agent.md in a package. Never read by Claude Code. */
+export interface MarketJson {
+  schema: 1;
+  kind: "agent";
+  /** v1 lists worker agents only (D11). */
+  type: "worker";
+  /** "author/slug". */
+  id: string;
+  version: string;
+  title: string;
+  summary: string;
+  author: { handle: string; url?: string };
+  /** SPDX expression; "NONE"/"NOASSERTION" refused. */
+  license: string;
+  category: string;
+  tags: string[];
+  persona?: string;
+  icon: AgentIcon;
+  requires: AgentRequires;
+  changelog?: string;
+  homepage?: string;
+  repository?: string;
+  /** Hex sha256 of agent.md. Computed by the market; an author-supplied value is ignored. */
+  sha256?: string;
+}
+
+/** The signed part of a version. Canonical bytes: see `canonicalManifestBytes`. */
+export interface VersionManifest {
+  id: string;
+  version: string;
+  /** Hex sha256 of the agent.md bytes. */
+  sha256: string;
+  size: number;
+  /** Frontmatter `tools`, in frontmatter order. */
+  tools: string[];
+  createdAt: string;
+  keyId: string;
+}
+
+/** `GET /v1/agents/{author}/{slug}/versions/{v}`. */
+export interface SignedManifest extends VersionManifest {
+  /** Base64 Ed25519 signature over the canonical manifest bytes. */
+  signature: string;
+}
+
+export interface SigningKey {
+  keyId: string;
+  alg: typeof SIGNING_ALG;
+  /** Base64 of the raw 32-byte Ed25519 public key. */
+  publicKey: string;
+  validFrom: string;
+  /** Set on a rotated key: the previous key, which signed this one (`rotationSig`). */
+  rotatedFrom?: string;
+  /** Base64 signature by `rotatedFrom` over `canonicalRotationBytes(this key)`. */
+  rotationSig?: string;
+}
+
+/** `GET /.well-known/agent-market.json`. */
+export interface WellKnown {
+  apiVersion: typeof API_VERSION;
+  name: string;
+  url: string;
+  signingKeys: SigningKey[];
+  minClientVersion: string;
+  revokedUrl: string;
+}
+
+/** One card in `GET /v1/agents`. */
+export interface AgentSummary {
+  id: string;
+  author: { handle: string; verified: boolean };
+  title: string;
+  summary: string;
+  category: string;
+  type: "worker";
+  tags: string[];
+  icon: AgentIcon;
+  license: string;
+  latestVersion: string;
+  /** Tools of the latest version. */
+  tools: string[];
+  downloads: number;
+  rating: { average: number | null; count: number };
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `GET /v1/agents?q=&category=&type=&tag=&sort=&cursor=&limit=`. `nextCursor` null on the last page. */
+export interface AgentListResponse {
+  items: AgentSummary[];
+  nextCursor: string | null;
+}
+
+export interface VersionEntry {
+  version: string;
+  sha256: string;
+  size: number;
+  tools: string[];
+  changelog: string;
+  createdAt: string;
+  yanked: { at: string; reason: string } | null;
+}
+
+/** `GET /v1/agents/{author}/{slug}`: versions newest first, at most 20, `versionsCursor` for more. */
+export interface AgentDetail extends AgentSummary {
+  persona?: string;
+  homepage?: string;
+  repository?: string;
+  requires: AgentRequires;
+  versions: VersionEntry[];
+  versionsCursor: string | null;
+}
+
+/** `GET /v1/index?since=<etag>`: what changed since `since` (everything when omitted) plus every revocation. */
+export interface IndexResponse {
+  etag: string;
+  changed: { id: string; latestVersion: string; updatedAt: string }[];
+  /** `version` null = the whole agent is revoked. */
+  revoked: { id: string; version: string | null; reason: string; at: string }[];
+  /** Base64 Ed25519 signature over `canonicalIndexBytes` (every field except `signature` and `keyId`). Always served; optional only so older copies still parse. */
+  signature?: string;
+  /** Market key that made `signature`. Present with `signature`. */
+  keyId?: string;
+}
+
+/** Body of every 4xx/5xx JSON response. */
+export interface ErrorResponse {
+  error: { code: string; message: string; field?: string };
+}

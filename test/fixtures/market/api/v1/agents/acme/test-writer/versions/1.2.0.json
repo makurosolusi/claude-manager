@@ -1,0 +1,15 @@
+{
+  "id": "acme/test-writer",
+  "version": "1.2.0",
+  "sha256": "47d796b2b84056afe1358231aacfe489c80982d70407c116b4af993b5a3f94a8",
+  "size": 251,
+  "tools": [
+    "Read",
+    "Write",
+    "Edit",
+    "Bash"
+  ],
+  "createdAt": "2026-07-02T00:00:00Z",
+  "keyId": "test-2026-a",
+  "signature": "XJVSiBjrI3zEkhlXCewTTaNKfzkZ2GA4Kh4MpH9XdECbPmMWABwV0C6m+cyAaxoyN4AIbr4eGf0eAPEv6wCaCA=="
+}

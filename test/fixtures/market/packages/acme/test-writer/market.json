@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kind": "agent",
+  "type": "worker",
+  "id": "acme/test-writer",
+  "version": "1.2.0",
+  "title": "Test Writer",
+  "summary": "Writes focused unit tests for a changed module and runs them.",
+  "author": {
+    "handle": "acme"
+  },
+  "license": "MIT",
+  "category": "testing",
+  "tags": [
+    "tests"
+  ],
+  "icon": {
+    "kind": "curated",
+    "name": "flask-conical",
+    "color": "green"
+  },
+  "requires": {
+    "tools": [
+      "Read",
+      "Write",
+      "Edit",
+      "Bash"
+    ],
+    "mcpServers": [],
+    "models": [],
+    "claudeCode": ">=2.1.0"
+  }
+}

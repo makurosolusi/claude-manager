@@ -1,0 +1,100 @@
+import { checkAgentFile, verifyIndexSignature, verifyKeyRotation, verifyManifestSignature } from "./contract/contract.signature.ts";
+import type { IndexResponse, SignedManifest, SigningKey, WellKnown } from "./contract/contract.types.ts";
+import { frontmatterMap } from "../agents/agent.frontmatter.ts";
+import { compareVersions } from "../update/update.service.ts";
+import { MarketError, type MarketEntry } from "./market.types.ts";
+
+const MAX_ROTATION_CHAIN = 16;
+const FINGERPRINT_HEX = 32;
+
+/** Short, human-comparable fingerprint of a public key: first 128 bits of its sha256 in groups of four hex digits. */
+export function fingerprint(publicKeyB64: string): string {
+  const hex = new Bun.CryptoHasher("sha256").update(Buffer.from(publicKeyB64, "base64")).digest("hex");
+  return (hex.slice(0, FINGERPRINT_HEX).match(/.{4}/g) ?? []).join(" ");
+}
+
+/** The key to pin on add (trust on first use): the first key without a predecessor; later keys are verified through the chain. */
+export function keyToPin(wk: WellKnown): SigningKey {
+  return wk.signingKeys.find((k) => !k.rotatedFrom) ?? wk.signingKeys[0]!;
+}
+
+/** Refuses a market that needs a newer client than this one. */
+export function assertClientSupported(wk: WellKnown, clientVersion: string): void {
+  if (compareVersions(clientVersion, wk.minClientVersion) < 0)
+    throw new MarketError("unsupported", `${wk.name} needs claude-manager ${wk.minClientVersion} or newer (this is ${clientVersion})`);
+}
+
+const KEY_CHANGED = (host: string, keyId: string) =>
+  `${host}: unknown signing key "${keyId}": market key changed; re-add the market to trust the new key`;
+
+/**
+ * The public key (base64) to verify with for `keyId`: the pinned key itself, or a key the well-known lists whose
+ * `rotatedFrom` chain leads to the pinned key with every `rotationSig` valid. Anything else is refused.
+ */
+export async function resolveKey(market: MarketEntry, wk: WellKnown, keyId: string): Promise<string> {
+  if (keyId === market.keyId) return market.publicKey; // never the well-known's copy: the pin is what the owner confirmed
+  const byId = new Map(wk.signingKeys.map((k) => [k.keyId, k]));
+  const pinned: SigningKey = { keyId: market.keyId, alg: "Ed25519", publicKey: market.publicKey, validFrom: market.addedAt };
+  const target = byId.get(keyId);
+  let cur = target;
+  for (let hop = 0; cur && hop < MAX_ROTATION_CHAIN; hop++) {
+    const parent = cur.rotatedFrom === market.keyId ? pinned : cur.rotatedFrom ? byId.get(cur.rotatedFrom) : undefined;
+    if (!parent || !(await verifyKeyRotation(cur, parent))) break; // every link must be signed by the key before it
+    if (parent === pinned) return target!.publicKey;
+    cur = parent;
+  }
+  throw new MarketError("key-unknown", KEY_CHANGED(new URL(market.url).host, keyId));
+}
+
+/** Frontmatter `tools` of an agent.md as a list: comma separated, commas inside `( )` kept. Undefined when the field is missing. */
+export function frontmatterTools(text: string): string[] | undefined {
+  const raw = frontmatterMap(text).tools;
+  if (!raw) return undefined;
+  const out: string[] = [];
+  let depth = 0;
+  let item = "";
+  for (const ch of raw) {
+    if (ch === "(") depth++;
+    if (ch === ")") depth = Math.max(0, depth - 1);
+    if (ch === "," && depth === 0) { out.push(item.trim()); item = ""; } else item += ch;
+  }
+  out.push(item.trim());
+  return out.filter(Boolean);
+}
+
+/**
+ * Verifies a downloaded version: size, sha256, manifest signature, then that the file's frontmatter `tools` equals the
+ * manifest's (declared = enforced). Throws a MarketError and the caller writes nothing; resolves with the file text.
+ */
+export async function verifyVersion(market: MarketEntry, wk: WellKnown, manifest: SignedManifest, bytes: Uint8Array): Promise<string> {
+  const host = new URL(market.url).host;
+  const label = `${host}: ${manifest.id}@${manifest.version}`;
+  const file = checkAgentFile(manifest, bytes);
+  if (!file.ok) throw new MarketError(file.reason, `${label}: downloaded file ${file.reason === "size" ? "size" : "sha256"} does not match the manifest`);
+  const key = await resolveKey(market, wk, manifest.keyId);
+  if (!(await verifyManifestSignature(manifest, key))) throw new MarketError("bad-signature", `${label}: manifest signature is not valid`);
+  const text = new TextDecoder().decode(bytes);
+  const tools = frontmatterTools(text);
+  if (!tools || tools.join("\n") !== manifest.tools.join("\n"))
+    throw new MarketError("tools-mismatch", `${label}: the file's tools (${tools?.join(", ") ?? "none"}) differ from the manifest (${manifest.tools.join(", ")})`);
+  return text;
+}
+
+/** Verifies the index signature with the pinned key or a chained rotation; an unsigned index fails, so a mirror cannot hide a revocation. */
+export async function verifyIndex(market: MarketEntry, wk: WellKnown, ix: IndexResponse): Promise<void> {
+  const host = new URL(market.url).host;
+  if (!ix.signature || !ix.keyId) throw new MarketError("index-unsigned", `${host}: the index is not signed, so its revocations cannot be trusted`);
+  const key = await resolveKey(market, wk, ix.keyId);
+  if (!(await verifyIndexSignature(ix, key))) throw new MarketError("bad-index-signature", `${host}: the index signature is not valid`);
+}
+
+/** The revocation covering `id`@`version` (a whole-agent entry has `version: null`), if any. */
+export function revocationFor(revoked: IndexResponse["revoked"], id: string, version: string): IndexResponse["revoked"][number] | undefined {
+  return revoked.find((r) => r.id === id && (r.version === null || r.version === version));
+}
+
+/** Throws "revoked" when `id`@`version` is in the (verified) revoked list. */
+export function assertNotRevoked(revoked: IndexResponse["revoked"], id: string, version: string): void {
+  const hit = revocationFor(revoked, id, version);
+  if (hit) throw new MarketError("revoked", `${id}@${version} was revoked on ${hit.at}: ${hit.reason}`);
+}
