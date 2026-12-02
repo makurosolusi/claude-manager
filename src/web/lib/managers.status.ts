@@ -83,7 +83,7 @@ const TERMINAL: Record<OutsideSession["status"], TerminalStatus> = {
   busy: { label: "Working", tone: "info" }, waiting: { label: "Waiting for you", tone: "warning" },
   idle: { label: "Idle", tone: "success" }, unknown: { label: "Unknown", tone: "neutral" },
 };
-/** Status of a `claude --agent manager` session running in a terminal. */
+/** Status of a manager session running in a terminal (plain `claude` with a project default division, or `claude --agent manager`). */
 export const terminalStatus = (o: Pick<OutsideSession, "status">): TerminalStatus => TERMINAL[o.status];
 
 /** "3 running · 1 stalled", "None running", or "—" while unknown. */

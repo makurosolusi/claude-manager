@@ -63,7 +63,7 @@ claude-manager switch backend                 # this manager becomes the backend
 
 Hiding and archiving change only what the dashboard lists. `sessions forget` is permanent and needs `--yes` when not on a terminal. See [Privacy](privacy.md).
 
-`switch <division>` restarts a host manager after its current turn as `<division>-manager` on the same session (`--manager <id>` picks another one). A session in your own terminal can't be swapped in place: it prints `claude --resume <id> --agent <division>-manager` to run after you exit, or continue it in the dashboard.
+`switch <division>` restarts a host manager after its current turn as `<division>-manager` on the same session (`--manager <id>` picks another one). For a session in your own terminal it makes the division the project's default, which writes `"agent": "<division>-manager"` to `.claude/settings.local.json`, and prints: type `/restart` in that session to continue the conversation as that manager. A session started with `--agent` keeps its agent on `/restart`: type `/exit`, then run `claude --continue`. `--force` replaces an `agent` you set yourself (a backup is kept).
 
 ## Owner orders
 

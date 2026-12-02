@@ -87,9 +87,11 @@ describe("divisions command", () => {
 
   test("default <id> --project stores a normalized project default; edit --scope sets and clears text", async () => {
     await cm("divisions", "add", "docs", "--template", "docs");
-    await cm("divisions", "default", "docs", "--project", "/work/app/");
-    expect((await loadConfig()).divisions!.projectDefaults).toEqual({ "/work/app": "docs" });
-    expect(await cm("divisions", "list")).toContain("default for /work/app: docs");
+    const app = join(ctx.home, "work", "app");
+    const out = await cm("divisions", "default", "docs", "--project", `${app}/`);
+    expect(out).toContain("Sessions you start there from now on run as docs-manager");
+    expect((await loadConfig()).divisions!.projectDefaults).toEqual({ [app]: "docs" });
+    expect(await cm("divisions", "list")).toContain(`default for ${app}: docs`);
     await cm("divisions", "edit", "docs", "--scope", "staging only");
     expect((await loadConfig()).divisions!.list[0]!.scope).toBe("staging only");
     await cm("divisions", "edit", "docs", "--scope", "");

@@ -11,6 +11,7 @@ import { policySnapshotPath } from "../policy/policy.paths.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { appendEvent } from "../events/events.log.ts";
+import { assertNoForeignAgents, desiredProjectAgents, planProjectAgents, syncProjectAgents } from "../divisions/divisions.agent.ts";
 import { configEvents } from "./config.events.ts";
 import { type Config, configPath, loadConfig } from "./config.store.ts";
 
@@ -45,6 +46,8 @@ export interface ApplyOptions {
   caller?: Caller;
   /** Runs last, still under the lock, once config.json holds the result (also when nothing changed). It must not write config. If it throws, the save still stands: it is logged, never reported as a failed save (a retry would apply the change twice). */
   underLock?: () => Promise<void>;
+  /** Replace an `agent` the owner set in a project's settings.local.json when a project default changes it. */
+  forceAgentSetting?: boolean;
 }
 
 export interface ApplyResult { applied: number; config: Config; etag: string }
@@ -108,6 +111,7 @@ async function rollback(err: unknown, path: string, before: string | undefined, 
   try {
     await restore(path, before);
     await reapplyAll(previous).catch((e: unknown) => failures.push(`re-apply previous config: ${message(e)}`));
+    await syncProjectAgents(previous, await loadManifest()).catch((e: unknown) => failures.push(`revert project agent settings: ${message(e)}`));
   } catch (e) {
     failures.push(`restore ${path}: ${message(e)}`); // config.json may still hold the new config: don't re-render the old one over it
   }
@@ -149,6 +153,10 @@ export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promis
     if (opts.skipUnchanged && JSON.stringify(next) === JSON.stringify(config)) return { applied: 0, config, etag: configEtag(before) };
     await assertOwnerLoosens(config, next, opts.caller);
     await assertNoConflicts(next);
+    // Only a default this apply changes may refuse; one the owner overrode earlier is left alone by the sync.
+    const was = desiredProjectAgents(config);
+    const changed = (await planProjectAgents(next, await loadManifest())).filter((c) => was.get(c.path) !== c.agent);
+    if (!opts.forceAgentSetting) assertNoForeignAgents(changed);
     if (before !== undefined) {
       const backup = backupPath("config.json");
       await Bun.write(backup, before);
@@ -158,6 +166,7 @@ export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promis
     try {
       await writeJson(path, next);
       const applied = (await reapplyAll(next)).length;
+      await syncProjectAgents(next, await loadManifest(), { force: new Set(opts.forceAgentSetting ? changed.map((c) => c.path) : []) });
       await refreshPolicySnapshot(next);
       await announce(config, next);
       return { applied, config: next, etag: configEtag(await readText(path)) };

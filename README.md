@@ -86,7 +86,10 @@ claude-manager fire my-plugin-code-reviewer --yes
 claude-manager divisions add web --template frontend
 claude-manager divisions assign web my-plugin-code-reviewer
 claude-manager run --division web "fix the layout"
+claude-manager divisions default web                # plain `claude` in this project now starts as web-manager
 ```
+
+For a manager in your own terminal, set a default division and start plain `claude` (not `claude --agent manager`): then `claude-manager switch <division>` and one `/restart` move that conversation to another division's manager.
 
 **Jobs.** Run an agent on a schedule or in a loop. Each run is an unattended manager session that never pushes or deploys. Defaults: 20 runs, 30 minutes per run, $1 a day, 7-day expiry, pause after 2 failures, 2 at once. A job a manager adds waits for you to run `jobs resume <id>`.
 

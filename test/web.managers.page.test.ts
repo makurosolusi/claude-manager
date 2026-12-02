@@ -131,7 +131,7 @@ describe("managers page", () => {
     expect(html).not.toContain("PlainSession");
     expect(html.split("TermManager").length - 1).toBe(2); // once in the table (md+), once in the card list (phone)
     expect(html).toContain("Managers in a terminal");
-    expect(html).toContain("Started with `claude --agent manager`. Watch them here; control them in their terminal.");
+    expect(html).toContain("Started with `claude` in a project with a default division. Watch them here; control them in their terminal.");
     expect(html).toContain("Continue in dashboard");
     expect(html).toContain("Moves this session to the host so you can chat from any device. Close it in the terminal first.");
     expect(html).toContain("Copy attach command");
