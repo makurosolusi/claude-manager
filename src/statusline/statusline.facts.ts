@@ -4,6 +4,7 @@ import { appDir } from "../app.paths.ts";
 import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { type Beat, validBeatId, workerHealth } from "../policy/heartbeat.ts";
+import { readTeam } from "./statusline.team.ts";
 import type { Facts, StatusLineStyle } from "./statusline.render.ts";
 
 // What the status line reads besides stdin: small files other parts of claude-manager already wrote. Read only, and any
@@ -80,9 +81,10 @@ export async function readFacts(input: unknown, now = Date.now()): Promise<{ fac
   const config = (await json(join(appDir(), "config.json"))) ?? {};
   const style: StatusLineStyle = obj(config.statusLine).mode === "minimal" ? "minimal" : "standard";
   const until = obj(obj(config.policy).sleep).until;
-  const [w, d, need, saved] = await Promise.all([
+  const [w, d, need, saved, team] = await Promise.all([
     style === "standard" ? workers(i.session_id, now) : {}, dashboards(config.dashboardPort), needYou(),
     style === "standard" ? brainSaved(obj(i.workspace).project_dir ?? i.cwd, now) : false,
+    readTeam(obj(i.agent).name),
   ]);
-  return { style, facts: { ...w, ...d, privacy: d.privacy || config.dashboardPrivacy === true, ...(typeof until === "string" ? { sleepUntil: until } : {}), needYou: need, brainSaved: saved } };
+  return { style, facts: { ...w, ...d, privacy: d.privacy || config.dashboardPrivacy === true, ...(typeof until === "string" ? { sleepUntil: until } : {}), needYou: need, brainSaved: saved, ...(team ? { team } : {}) } };
 }

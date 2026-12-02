@@ -147,7 +147,7 @@ claude-manager statusline status          # what is on, and why it may not show 
 claude-manager statusline preview         # both styles with made-up numbers
 ```
 
-It is the line under the prompt in Claude Code: model, context, limits, sleep, workers, what needs you. A status line of your own is kept aside and comes back with `use off`. Only the user settings are written, with a backup; `uninstall` restores them. Without a subcommand the command prints the line from Claude Code's JSON on stdin; Claude Code runs that.
+It is the line under the prompt in Claude Code: model, context, limits, sleep, workers, what needs you. In a manager session (`manager` or `<id>-manager`) it adds the division and agent count, e.g. `frontend-manager · Frontend (6 agents)`, and a `Team:` line with the enabled agents in roster order, cut with `+N` to fit (Minimal shows `Frontend (6)` without the Team line). A status line of your own is kept aside and comes back with `use off`. Only the user settings are written, with a backup; `uninstall` restores them. Without a subcommand the command prints the line from Claude Code's JSON on stdin; Claude Code runs that.
 
 ## Maintenance
 
