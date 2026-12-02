@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button.tsx";
+import { focusInitial } from "@/lib/dialog.focus.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const DANGER = "border border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg hover:bg-tone-danger-bg/70";
@@ -25,6 +26,8 @@ interface Props {
  */
 export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "Cancel", destructive, busy, typed, onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
   const id = useId();
   const [text, setText] = useState("");
   useEffect(() => { if (!open) setText(""); }, [open]);
@@ -33,9 +36,12 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) d.close();
-  }, [open]);
+    if (open && !d.open) {
+      d.showModal();
+      // A destructive prompt starts on Cancel so a stray Enter never confirms it.
+      focusInitial(d, destructive ? cancelRef.current : confirmRef.current);
+    } else if (!open && d.open) d.close();
+  }, [open, destructive]);
 
   return (
     <dialog
@@ -59,10 +65,11 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel = "
         </label>
       )}
       <div className="mt-5 flex justify-end gap-2">
-        <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className={`${FOCUS} max-sm:min-h-11`}>
+        <Button ref={cancelRef} type="button" variant="outline" disabled={busy} onClick={onCancel} className={`${FOCUS} max-sm:min-h-11`}>
           {cancelLabel}
         </Button>
         <Button
+          ref={confirmRef}
           type="button"
           variant={destructive ? "outline" : "default"}
           disabled={busy || locked}

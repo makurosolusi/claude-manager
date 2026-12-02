@@ -46,7 +46,7 @@ export function RowMenu({ m, status, workers, ctl, ask, className }: Props) {
   const item = (id: ActionId) => {
     if (id === "model") return <ManagerModelPicker key={id} manager={m} busy={busy} itemClass={ITEM} onPick={(model, e) => closeMenu(e, () => ctl.model(m, model))} />;
     return (
-      <button key={id} type="button" className={cn(ITEM, id === "forget" && DANGER)} disabled={busy} onClick={(e) => closeMenu(e, run[id])}>
+      <button key={id} type="button" role="menuitem" className={cn(ITEM, id === "forget" && DANGER)} disabled={busy} onClick={(e) => closeMenu(e, run[id])}>
         {id === "mode" ? switchLabel(m.mode) : ACTION_LABEL[id]}
       </button>
     );

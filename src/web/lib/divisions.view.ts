@@ -106,5 +106,5 @@ export const draftDirty = (v: DivisionDraft, d: DivisionView): boolean => {
 export function nameError(name: string, others: readonly string[]): string | null {
   const n = name.trim();
   if (!n) return "Give the division a name.";
-  return others.some((o) => o.trim().toLowerCase() === n.toLowerCase()) ? `Another division is already called ${n}.` : null;
+  return others.some((o) => o.trim().toLowerCase() === n.toLowerCase()) ? `A division named ${n} already exists.` : null;
 }

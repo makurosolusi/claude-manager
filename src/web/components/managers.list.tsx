@@ -50,7 +50,7 @@ function Row({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
     <TableRow className="cursor-pointer" onClick={() => { location.hash = href; }}>
       <TableCell className="max-w-[18rem]"><a href={href} onClick={stop} className={`block min-w-0 ${LINK}`}><ProjectCell r={r} /></a></TableCell>
       <TableCell className="max-w-[10rem]"><DivisionCell r={r} /></TableCell>
-      <TableCell onClick={stop} className="cursor-default"><span className="flex flex-col items-start gap-0.5"><StatusDot r={r} /><Reason r={r} p={p} /></span></TableCell>
+      <TableCell onClick={stop} className="cursor-default"><span className="flex flex-col items-start gap-0.5"><StatusDot r={r} pending={r.m ? p.ctl.pending[r.m.id] : undefined} /><Reason r={r} p={p} /></span></TableCell>
       <TableCell className="tabular-nums whitespace-nowrap">{r.workersText}</TableCell>
       <TableCell className="tabular-nums whitespace-nowrap">{costText(r.costUsd)}</TableCell>
       <TableCell><RelativeTime iso={r.lastActivity} /></TableCell>
@@ -64,7 +64,7 @@ function Card({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
   return (
     <li className="flex items-start gap-1 rounded-lg border bg-card p-3 text-card-foreground">
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <a href={hashHref(r.href)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><ProjectCell r={r} /><span className="shrink-0 pt-0.5"><StatusDot r={r} /></span></a>
+        <a href={hashHref(r.href)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><ProjectCell r={r} /><span className="shrink-0 pt-0.5"><StatusDot r={r} pending={r.m ? p.ctl.pending[r.m.id] : undefined} /></span></a>
         <Reason r={r} p={p} />
         <span className="flex flex-wrap items-center gap-1.5"><SourceBadge source={r.source} />{r.division && <span className="inline-flex h-5 items-center rounded-full border bg-muted px-2 text-xs font-medium">{r.division}</span>}</span>
         <span className="text-xs text-muted-foreground tabular-nums">{r.workersText} · {costText(r.costUsd)} · <RelativeTime iso={r.lastActivity} /></span>

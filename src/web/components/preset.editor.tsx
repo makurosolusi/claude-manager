@@ -7,6 +7,7 @@ import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { PermissionMode, PolicyMatrix, PolicyRow } from "../../policy/policy.types.ts";
 import { MODE_TEXT, MODES, NAME_MAX, nameProblem, NOTES_MAX, previewLines, SKIP_RISK } from "../../policy/preset.builtin.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
+import { focusInitial } from "@/lib/dialog.focus.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 const FIELD = `w-full rounded-md border border-input bg-background px-2 text-sm ${FOCUS}`;
@@ -35,7 +36,7 @@ export function PresetEditor({ title, saveLabel, start, others, blocked, policy,
   const [d, setD] = useState(start);
   const [tried, setTried] = useState(false);
   const [sure, setSure] = useState(false);
-  useEffect(() => { if (!ref.current?.open) ref.current?.showModal(); }, []);
+  useEffect(() => { if (ref.current && !ref.current.open) { ref.current.showModal(); focusInitial(ref.current); } }, []);
   const problem = nameProblem(d.name, others);
   const risky = activates && d.mode === "bypassPermissions" && start.mode !== "bypassPermissions";
   const modeProblem = blocked[d.mode] ?? null;

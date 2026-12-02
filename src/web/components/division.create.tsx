@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { holdNotice } from "@/lib/agent.write.ts";
 import { createDivision, divisionFailure } from "@/lib/divisions.client.ts";
-import { agentsText, freeId, iconKeyOf, idFromName, SCOPE_WARNING } from "@/lib/divisions.view.ts";
+import { agentsText, freeId, iconKeyOf, idFromName, nameError, SCOPE_WARNING } from "@/lib/divisions.view.ts";
 
 const STEPS = ["Start from", "Details", "Team"] as const;
 const NAME_MAX = 60;
@@ -74,7 +74,8 @@ function Wizard({ data, onClose, onReload }: Omit<Props, "open">) {
     }
   }
 
-  const canNext = step !== 1 || v.name.trim() !== "";
+  const dupName = v.name.trim() ? nameError(v.name, data.items.map((d) => d.name)) : null;
+  const canNext = step !== 1 || (v.name.trim() !== "" && !dupName);
   return (
     <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (step < 2) { if (canNext) setStep(step + 1); } else void create(); }}>
       <ol aria-label="Progress" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -83,8 +84,8 @@ function Wizard({ data, onClose, onReload }: Omit<Props, "open">) {
       {step === 0 && <TemplateChoice templates={data.templates} value={template} onChange={pick} />}
       {step === 1 && (
         <>
-          <Field id="dv-name" label="Name" hint="Shown here and when you start a manager.">
-            <Input id="dv-name" required autoFocus maxLength={NAME_MAX} aria-describedby={describe("dv-name")} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />
+          <Field id="dv-name" label="Name" hint="Shown here and when you start a manager." {...(dupName ? { error: dupName } : {})}>
+            <Input id="dv-name" required autoFocus maxLength={NAME_MAX} aria-describedby={describe("dv-name", dupName ?? undefined)} aria-invalid={dupName ? true : undefined} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />
           </Field>
           <Field id="dv-purpose" label="Purpose" counter={v.purpose.length > PURPOSE_COUNT_FROM ? <Counter n={v.purpose.length} max={PURPOSE_MAX} /> : undefined}>
             <textarea id="dv-purpose" rows={2} maxLength={PURPOSE_MAX} className={CONTROL} value={v.purpose} onChange={(e) => setV({ ...v, purpose: e.target.value })} />

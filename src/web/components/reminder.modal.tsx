@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { focusInitial } from "@/lib/dialog.focus.ts";
 
 /** Native `<dialog>` shell of the reminder dialogs: `open` is the single source of truth, Esc asks `onClose`, a backdrop click does nothing. */
 export function ReminderModal({ open, title, onClose, children, wide }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -7,7 +8,7 @@ export function ReminderModal({ open, title, onClose, children, wide }: { open: 
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) { d.showModal(); focusInitial(d); }
     else if (!open && d.open) d.close();
   }, [open]);
   return (

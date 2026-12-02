@@ -41,6 +41,8 @@ const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.serverM
 
 export interface RowCtl {
   busyId: string | null;
+  /** Optimistic status label per manager id while stop / resume / forget runs ("Stopping…"). */
+  pending: Readonly<Record<string, string>>;
   notice: RowNotice | null;
   clear: () => void;
   stop: (m: ManagerRecord) => void;
@@ -58,15 +60,21 @@ export interface RowCtl {
 export function useRowActions(reload: () => void): RowCtl {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<RowNotice | null>(null);
+  const [pending, setPending] = useState<Record<string, string>>({});
 
-  const go = useCallback(async (id: string, what: string, fn: () => Promise<unknown>, ok: RowNotice | null) => {
+  const go = useCallback(async (id: string, what: string, fn: () => Promise<unknown>, ok: RowNotice | null, doing?: string) => {
     setBusyId(id);
+    if (doing) {
+      setPending((p) => ({ ...p, [id]: doing }));
+      setNotice({ tone: "success", text: doing });
+    }
     try {
       await fn();
       setNotice(ok);
     } catch (e) {
       setNotice({ tone: "danger", text: `Couldn't ${what}. ${whyOf(e)}.` });
     } finally {
+      setPending(({ [id]: _, ...rest }) => rest);
       reload();
       setBusyId(null);
     }
@@ -80,13 +88,13 @@ export function useRowActions(reload: () => void): RowCtl {
     void go(m.id, "resume the manager", async () => {
       const r = (await recover(m.id, how, how === "resume" && m.note ? true : undefined)) as ManagerRecord | null;
       if (r && r.id !== m.id) open(r.id);
-    }, null);
+    }, null, "Resuming…");
 
   return {
-    busyId, notice, clear: () => setNotice(null),
-    stop: (m) => void go(m.id, "stop the manager", () => stop(m.id), { tone: "success", text: "Stopped", action: { label: "Resume", run: () => resume(m) } }),
+    busyId, pending, notice, clear: () => setNotice(null),
+    stop: (m) => void go(m.id, "stop the manager", () => stop(m.id), { tone: "success", text: "Stopped", action: { label: "Resume", run: () => resume(m) } }, "Stopping…"),
     resume,
-    forget: (m) => void go(m.id, "forget the manager", () => forget(m.id), { tone: "success", text: "Manager forgotten" }),
+    forget: (m) => void go(m.id, "forget the manager", () => forget(m.id), { tone: "success", text: "Manager forgotten" }, "Forgetting…"),
     pin: (m, on) => undoable(m, pinChange(m, on)),
     rename: (m, name) => undoable(m, renameChange(m, name)),
     model: (m, model) => undoable(m, modelChange(m, model)),

@@ -147,8 +147,8 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
         </label>
       )}
       <div role="group" aria-label="Layout" className="flex rounded-md border p-0.5">
-        <Button size="sm" className="h-7 max-sm:min-h-10" variant={table ? "ghost" : "secondary"} aria-pressed={!table} onClick={() => layout("grid")}><LayoutGrid aria-hidden />Grid</Button>
-        <Button size="sm" className="h-7 max-sm:min-h-10" variant={table ? "secondary" : "ghost"} aria-pressed={table} onClick={() => layout("list")}><List aria-hidden />List</Button>
+        <Button size="sm" className="h-7 max-sm:min-h-11" variant={table ? "ghost" : "secondary"} aria-pressed={!table} onClick={() => layout("grid")}><LayoutGrid aria-hidden />Grid</Button>
+        <Button size="sm" className="h-7 max-sm:min-h-11" variant={table ? "secondary" : "ghost"} aria-pressed={table} onClick={() => layout("list")}><List aria-hidden />List</Button>
       </div>
     </div>
   );

@@ -38,10 +38,11 @@ export const DivisionCell = ({ r }: { r: UnifiedRow }) => (
 );
 
 /** A coloured dot (pulsing while working) and the label; the label carries the meaning, colour only repeats it. */
-export const StatusDot = ({ r }: { r: UnifiedRow }) => (
+/** Status dot and label; `pending` ("Stopping…") replaces the label while a row action runs. */
+export const StatusDot = ({ r, pending }: { r: UnifiedRow; pending?: string }) => (
   <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap">
     <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[r.status.tone].dot, r.status.key === "working" && "motion-safe:animate-pulse")} />
-    {r.status.label}
+    {pending ?? r.status.label}
   </span>
 );
 

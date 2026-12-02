@@ -42,11 +42,20 @@ export const tabTotals = (rows: readonly AgentRow[]) => ({
   unpriced: rows.reduce((n, r) => n + r.usage.unpriced, 0),
 });
 
-type Owned = Pick<AgentRow, "name" | "kind" | "source" | "origin">;
+type Owned = Pick<AgentRow, "name" | "kind" | "source" | "origin"> & Partial<Pick<AgentRow, "hired_from">>;
+/** Market and author of a market-hired copy (ref `<market>/<author>/<name>`); null for anything else. */
+const marketHire = (r: Owned): { market: string; author: string } | null => {
+  const h = r.hired_from;
+  if (h?.source !== "market") return null;
+  const parts = h.ref.split("/");
+  return { market: parts[0]!, author: parts.at(-2) ?? parts[0]! };
+};
 const pluginOf = (r: Owned) => r.origin?.plugin ?? r.name.split(":")[0]!;
 
 /** Who the agent belongs to, as its badge says it. */
 export function ownerLabel(r: Owned): string {
+  const hire = marketHire(r);
+  if (hire) return `Hired from ${hire.market} (${hire.author})`;
   if (r.kind === "preset") return "claude-manager";
   if (r.kind === "custom") return "Yours";
   if (r.source === "builtin") return "Claude Code";
@@ -97,6 +106,7 @@ const READ_ONLY ="the dashboard is read-only";
 export function editAnswer(r: Owned, write: boolean): Answer {
   if (r.kind === "external") return { yes: false, why: foreign(r) };
   if (!write) return { yes: false, why: READ_ONLY };
+  if (marketHire(r)) return { yes: true, why: "it is your hired copy. Edits mark it as edited, and an update from the market then asks Keep mine or Take update" };
   return { yes: true, why: r.kind === "custom" ? "you made it" : "it is a claude-manager preset and keeps your changes" };
 }
 
@@ -104,6 +114,7 @@ export function editAnswer(r: Owned, write: boolean): Answer {
 export function deleteAnswer(r: Owned, write: boolean): Answer {
   if (r.kind === "external") return { yes: false, why: foreign(r) };
   if (r.kind === "preset") return { yes: false, why: "it ships with claude-manager. Turn it off instead" };
+  if (marketHire(r)) return write ? { yes: true, why: "firing it removes your hired copy" } : { yes: false, why: READ_ONLY };
   return write ? { yes: true, why: "you made it" } : { yes: false, why: READ_ONLY };
 }
 
