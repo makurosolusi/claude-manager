@@ -24,7 +24,8 @@ import { buttonVariants } from "@/components/ui/button.tsx";
 import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/agent.write.ts";
 import { builtinInsight } from "@/lib/agents.insight.ts";
 import { useBudget } from "@/lib/smart.client.ts";
-import { AGENT_TABS, routedText, agentTab, MAX_COMPARE, openTab, parseCompare, tabTotals, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
+import type { DivisionChoices } from "../../server/managers.types.ts";
+import { AGENT_TABS, divisionsOfAgent, hiredAsMap, routedText, agentTab, MAX_COMPARE, openTab, parseCompare, tabTotals, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { plural } from "@/lib/format.ts";
@@ -66,6 +67,8 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const counts = data && Object.fromEntries(AGENT_TABS.filter((t) => t.id === "team" || (t.id !== "usage" && privacy === false)).map((t) => [t.id, data.items.filter((r) => agentTab(r) === t.id).length]));
   const uses = useMemo(() => use.data && usesByAgent(use.data.items), [use.data]);
   const usesOf = (name: string) => ({ rows: uses && (uses.get(name) ?? []), truncated: use.data?.truncated, error: use.error });
+  const divisionChoices = useApi<DivisionChoices>("/api/managers/divisions", {}, tick);
+  const hiredAs = useMemo(() => hiredAsMap(data?.items ?? []), [data]);
   const compare = parseCompare(params);
   const setCompare = (names: string[]) => { location.hash = withParams({ path: AGENTS_PATH, params }, { tab, compare: names.join(",") || undefined }); };
   const totals = tabTotals(rows ?? []);
@@ -75,7 +78,8 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const empty = hidden ? PRIVACY_HIDDEN : tab === "team" ? <TeamEmpty /> : "No agents from plugins or projects yet. Add one to a project's .claude/agents folder or install a plugin that has agents.";
   const card = (r: AgentRow) => (
     <AgentCard row={r} etag={data!.etag} write={write === true} compared={compare.includes(r.name)} compareFull={compare.length >= MAX_COMPARE}
-      onCompare={() => setCompare(toggleCompare(compare, r.name))} onNotice={setNotice} onReload={reload} routed={routedText(r, routing, data?.tiers)} />
+      onCompare={() => setCompare(toggleCompare(compare, r.name))} onNotice={setNotice} onReload={reload} routed={routedText(r, routing, data?.tiers)}
+      hiredAs={hiredAs.get(r.name)} divisions={divisionsOfAgent(r, divisionChoices.data?.divisions ?? [])} />
   );
 
   return (

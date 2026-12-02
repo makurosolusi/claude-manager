@@ -69,7 +69,7 @@ async function grantCmd(args: string[]): Promise<number> {
   if (reason.length < REASON_MIN) throw new CliError(`--reason is required: at least ${REASON_MIN} characters saying why. Nothing was granted.`);
   const sessionId = session();
   const config = await loadConfig();
-  const req = { managerId: sessionId, row, caps, ttlMin, reason, mainRows: await mainSessionRows(), ownRow: ownRow(), escalate: ESCALATE };
+  const req = { managerId: sessionId, row, caps, ttlMin, reason, mainRows: await mainSessionRows(config), ownRow: ownRow(), escalate: ESCALATE };
   const now = new Date();
   const added = grantOverlays(req, config, now);
   await updateOverlays(nodePolicyFs, (list) => [...list, ...added], now);

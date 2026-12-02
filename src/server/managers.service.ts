@@ -7,6 +7,8 @@ import { clearStoppedByOwner } from "../host/host.ensure.ts";
 import { readForgotten } from "../host/host.forgotten.ts";
 import { readOwned } from "../host/host.owned.ts";
 import { runAgents } from "../host/manager.continue.ts";
+import { divisionManagerAgents } from "../config/config.divisions.ts";
+import { loadConfig } from "../config/config.store.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { DEFAULT_CLAUDE_BIN } from "../host/manager.spawn.ts";
 import { outsideSessions, type AgentEntry, type OutsideSession } from "../managers/outside.sessions.ts";
@@ -127,10 +129,11 @@ export function workerCounts(sessionId: string, now: number): { stalledWorkers: 
   }
 }
 
-/** Main agents set by `install --main-agent`: sessions running as one are managers too. */
+/** Main agents set by `install --main-agent` and the `<id>-manager` of every division: sessions running as one are managers too. */
 async function installedMainAgents(): Promise<string[]> {
   try {
-    return Object.values((await loadManifest()).installs).flatMap((r) => (r.mainAgent ? [r.mainAgent] : []));
+    const mains = Object.values((await loadManifest()).installs).flatMap((r) => (r.mainAgent ? [r.mainAgent] : []));
+    return [...mains, ...divisionManagerAgents(await loadConfig())];
   } catch (err) {
     console.warn(`dashboard: install manifest unreadable, only the "manager" agent marks managers: ${err instanceof Error ? err.message : String(err)}`);
     return [];

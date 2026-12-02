@@ -2,6 +2,8 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { SquareTerminal } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
+import { DivisionSelect } from "@/components/division.select.tsx";
+import { useDivision } from "@/lib/division.choice.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -54,6 +56,13 @@ function FolderPicker({ draft: d, dispatch, folders }: Pick<Props, "draft" | "di
   );
 }
 
+/** Division of a first manager, with the last one used in this folder (or its project default) preselected. Hidden until a division exists. */
+function DivisionPicker({ draft: d, dispatch }: Pick<Props, "draft" | "dispatch">) {
+  const { choices, value, set } = useDivision(d.cwd);
+  useEffect(() => { if (value !== d.division) dispatch({ type: "division", division: value }); }, [value, d.division, dispatch]);
+  return <DivisionSelect choices={choices} value={value} disabled={d.busy || d.folderLocked} onChange={set} />;
+}
+
 /** An absolute path, or the name privacy mode gives one (`~/app`, `[path 1a2b3c4d]`). */
 const isFolder = (cwd: string): boolean => /^(\/|~|\[path)/.test(cwd);
 
@@ -78,6 +87,7 @@ export function HomeComposer({ draft: d, dispatch, targets, folders, blocked, on
       {d.error && <NoticeBar tone="danger" onClose={() => dispatch({ type: "dismiss" })}>{d.error}</NoticeBar>}
       {isNew && <p className="text-sm text-muted-foreground">No managers yet. Start one to plan work and hand it to workers.</p>}
       {isNew && <FolderPicker draft={d} dispatch={dispatch} folders={folders} />}
+      {isNew && <DivisionPicker draft={d} dispatch={dispatch} />}
       {!isNew && (
         <label className="flex flex-col gap-1"><span className={LABEL}>Manager</span>
           <select disabled={isLocked(d)} value={d.target ?? ""} onChange={(e) => dispatch({ type: "pick", id: e.target.value })} className={SELECT}>

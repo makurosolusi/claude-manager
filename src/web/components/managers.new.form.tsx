@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import type { ProjectRow } from "../../server/dashboard.types.ts";
 import { Field } from "@/components/managers.dialog.tsx";
 import { Input } from "@/components/ui/input.tsx";
 
 export const OTHER = "__other__";
+const DEFAULT_AGENT = "manager";
 const CONTROL = "w-full rounded-md border border-input bg-background px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring dark:bg-input/30";
 
 export interface NewValues { choice: string; other: string; agent: string; prompt: string }
@@ -11,7 +13,7 @@ export interface NewValues { choice: string; other: string; agent: string; promp
 export const cwdOf = (v: NewValues): string => (v.choice === OTHER ? v.other.trim() : v.choice);
 
 /** Project picker (recent projects + "Other folder"), agent and optional first prompt. */
-export function NewManagerFields({ values, projects, onChange }: { values: NewValues; projects: readonly ProjectRow[]; onChange: (patch: Partial<NewValues>) => void }) {
+export function NewManagerFields({ values, projects, onChange, division }: { values: NewValues; projects: readonly ProjectRow[]; onChange: (patch: Partial<NewValues>) => void; division?: ReactNode }) {
   return (
     <>
       <Field label="Project">
@@ -25,7 +27,8 @@ export function NewManagerFields({ values, projects, onChange }: { values: NewVa
           <Input value={values.other} onChange={(e) => onChange({ other: e.target.value })} placeholder="/absolute/path" autoCapitalize="none" spellCheck={false} className="h-11 font-mono sm:h-9" />
         </Field>
       )}
-      <Field label="Agent">
+      {division}
+      <Field label="Agent" hint={division ? `Leave as ${DEFAULT_AGENT} to use the division above.` : undefined}>
         <Input value={values.agent} onChange={(e) => onChange({ agent: e.target.value })} spellCheck={false} className="h-11 sm:h-9" />
       </Field>
       <Field label="First message (optional)">

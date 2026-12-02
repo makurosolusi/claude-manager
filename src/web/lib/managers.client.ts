@@ -4,7 +4,7 @@ import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { TranscriptPage } from "../../managers/transcript.read.ts";
 import type { PolicyRequest } from "../../policy/policy.types.ts";
 import type { DeviceView } from "../../server/devices.store.ts";
-import type { ManagerDetail, ManagersList } from "../../server/managers.types.ts";
+import type { DivisionChoices, ManagerDetail, ManagersList } from "../../server/managers.types.ts";
 import { withQuery } from "./api.client.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
@@ -69,7 +69,10 @@ export const listOutside = () => call<{ items: OutsideSession[] }>("GET", `${BAS
 /** "Continue here" (`resume`) or "Fork here" (`fork`) for a session outside the host; the new manager's record. */
 export const continueSession = (sessionId: string, mode: "resume" | "fork", cwd?: string) =>
   call<ManagerRecord>("POST", `${BASE}/continue`, { sessionId, mode, ...(cwd ? { cwd } : {}) });
-export const startManager = (input: { cwd?: string; agent?: string; prompt?: string; separate?: boolean } = {}) => call<ManagerRecord>("POST", BASE, input);
+/** `division` starts that division's manager (`default` = the plain manager); do not combine it with `agent`. */
+export const startManager = (input: { cwd?: string; agent?: string; division?: string; prompt?: string; separate?: boolean } = {}) => call<ManagerRecord>("POST", BASE, input);
+/** Divisions a manager can start for, and the one set as default for `cwd` (`default` = the implicit Default). */
+export const getDivisionChoices = (cwd?: string) => call<DivisionChoices>("GET", `${BASE}/divisions${cwd ? `?cwd=${enc(cwd)}` : ""}`);
 /** Sends a chat message with a fresh uuid (the host dedupes retries by it); resolves with the uuid used. */
 export async function sendMessage(id: string, text: string): Promise<{ accepted: true; uuid: string }> {
   const uuid = crypto.randomUUID();

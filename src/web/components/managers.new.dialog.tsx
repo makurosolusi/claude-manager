@@ -4,8 +4,10 @@ import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { failureOf, FailurePanel, type Failure } from "@/components/managers.failure.tsx";
 import { Modal } from "@/components/managers.dialog.tsx";
 import { cwdOf, NewManagerFields, type NewValues } from "@/components/managers.new.form.tsx";
+import { DivisionSelect } from "@/components/division.select.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { rememberDivision, startTarget, useDivision } from "@/lib/division.choice.ts";
 import { startManager, stop } from "@/lib/managers.client.ts";
 
 export const DEFAULT_AGENT = "manager";
@@ -40,13 +42,15 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
   const values = { ...v, choice: v.choice || projects[0]?.project || "__other__" };
   const cwd = cwdOf(values);
   const pinned = managers.find((m) => m.pinned && m.cwd === cwd);
+  const div = useDivision(cwd);
 
   const run = async (suspend: string | null) => {
     setBusy(true);
     setFail(null);
     try {
       if (suspend) await stop(suspend);
-      const m = await startManager({ cwd, agent: values.agent.trim() || DEFAULT_AGENT, ...(values.prompt.trim() ? { prompt: values.prompt.trim() } : {}), ...(separate ? { separate: true } : {}) });
+      const m = await startManager({ cwd, ...startTarget(values.agent, div.value), ...(values.prompt.trim() ? { prompt: values.prompt.trim() } : {}), ...(separate ? { separate: true } : {}) });
+      if (div.value !== undefined) rememberDivision(cwd, div.value);
       onStarted(m);
       onClose();
     } catch (err) {
@@ -59,7 +63,8 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void run(null); }} className="flex flex-col gap-4">
       {loading ? <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>
-        : <NewManagerFields values={values} projects={projects} onChange={(p) => setV((s) => ({ ...s, ...p }))} />}
+        : <NewManagerFields values={values} projects={projects} onChange={(p) => setV((s) => ({ ...s, ...p }))}
+          division={<DivisionSelect choices={div.choices} value={div.value} onChange={div.set} disabled={busy} />} />}
       {pinned && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} className="size-4" />

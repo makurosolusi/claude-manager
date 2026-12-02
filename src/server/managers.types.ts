@@ -12,7 +12,16 @@ export type ManagerRow = ManagerRecord & {
   stalledWorkers?: number;
   /** Workers of this manager that still run, by their heartbeats; absent on a bare record. */
   workers?: number;
+  /** Name of the division this manager runs for (its agent is `<id>-manager`); absent for Default and a plain agent. */
+  division?: string;
 };
+
+/** GET /api/managers/divisions: what the start forms and pool rows need to name divisions. Default is implicit and not listed. */
+export interface DivisionChoices {
+  divisions: { id: string; name: string; roster: string[] }[];
+  /** Division id set as default for the `cwd` asked about (`default` allowed); absent when none or no `cwd`. */
+  projectDefault?: string;
+}
 
 /** GET /api/managers. `max` is `hostMaxManagers`. */
 export interface ManagersList {
