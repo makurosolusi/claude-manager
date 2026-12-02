@@ -75,6 +75,14 @@ describe("startFresh after a resume found no conversation", () => {
     expect(s.evs().some((e) => e.type === "system" && e.text.includes("restarted it with the project brain"))).toBe(true);
   });
 
+  test("a failing transcript lookup leaves the saved path as it was", async () => {
+    const cwd = projectIn(home.home);
+    const rec = saved(cwd, join(home.home, "gone.jsonl")); // test-only
+    const s = setup({ state: stateOf(rec), find: () => { throw new Error("list projects: EACCES"); } });
+    await expect(s.reg.startFresh(rec.id)).rejects.toThrow("EACCES");
+    expect(one(s.reg, rec.id).transcriptPath).toBe(rec.transcriptPath);
+  });
+
   test("nothing changes while Claude Code does have a transcript for the id, or a child runs", async () => {
     const cwd = projectIn(home.home);
     const rec = saved(cwd, join(home.home, "elsewhere.jsonl")); // test-only
