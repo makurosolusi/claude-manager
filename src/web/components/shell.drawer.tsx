@@ -49,7 +49,7 @@ export function Drawer({ open, onClose, path, range, meta, onDevices }: Props) {
       className="m-0 mr-auto h-dvh max-h-none w-72 max-w-[calc(100vw-3rem)] overflow-hidden border-r bg-background p-0 text-foreground backdrop:bg-black/50 motion-safe:transition-transform motion-safe:duration-200 motion-safe:starting:open:-translate-x-full"
     >
       {open && (
-        <div className="flex h-full flex-col overflow-y-auto">
+        <div className="flex h-full flex-col overflow-hidden">
           <div className="flex h-12 shrink-0 items-center justify-between border-b pr-1 pl-5">
             <span className="flex items-center gap-2">
               <BotFace id="manager" size={20} title="claude-manager" />
