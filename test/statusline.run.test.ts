@@ -79,6 +79,15 @@ test("the installed command line runs through a shell, in a path with spaces and
   expect((await run(JSON.stringify(INPUT), {}, ["/bin/sh", "-c", `/usr/bin/env -u BUN_BE_BUN '${bin}' statusline`])).out).toContain("Opus");
 });
 
+test("a manager session shows its division and team in the compiled binary, as it does from source", async () => {
+  const add = await run("", {}, [bin, "divisions", "add", "frontend", "--template", "frontend"]);
+  expect(add.code).toBe(0);
+  const input = JSON.stringify({ agent: { name: "frontend-manager" }, model: { display_name: "Opus" }, workspace: { current_dir: e.project } });
+  const out = Bun.stripANSI((await run(input, { NO_COLOR: "1" })).out);
+  expect(out).toContain("Frontend (6 agents)");
+  expect(out).toContain("Team: architect, coder, tester, reviewer, writer, Explore");
+}, 60_000);
+
 test("the dashboard records its privacy switch where the status line reads it", async () => {
   const { registerDashboard, recordPrivacy, listDashboards, unregisterDashboard } = await import("../src/server/dashboard.registry.ts");
   const saved = process.env.CLAUDE_MANAGER_HOME;
