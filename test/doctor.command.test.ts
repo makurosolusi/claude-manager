@@ -30,6 +30,8 @@ test("claude --version is spawned once however many checks ask", async () => {
 
 test("doctor prints sections, ends every warn/FAIL with a Fix, and spawns claude once", () => {
   const { dir, calls } = stubClaude();
+  // doctor adds a "Leftover processes" section when the host runs a QA browser; an empty `ps` keeps this test off the machine's process list.
+  writeFileSync(join(dir, "ps"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const env = {
     ...process.env, HOME: ctx.home, CLAUDE_CONFIG_DIR: ctx.claude, CLAUDE_MANAGER_HOME: ctx.app,
     PATH: `${dir}:${dirname(process.execPath)}:/usr/bin:/bin`,
