@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowDownUp, SearchX, Search, WifiOff } from "lucide-react";
 import type { AgentCard, CatalogueResponse } from "../../server/market.types.ts";
 import { CardSkeleton, MarketCard } from "@/components/market.card.tsx";
@@ -8,6 +8,8 @@ import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { categoriesOf, MARKET_API, MARKET_PATH, MARKET_SORTS } from "@/lib/market.view.ts";
 
 const SKELETONS = 6;
+/** Pause after the last keystroke before the search runs. */
+export const SEARCH_DEBOUNCE_MS = 300;
 const CHIP = "inline-flex min-h-9 shrink-0 items-center rounded-full border px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
 
 /** Banner for a market that did not answer: the grid below is the last copy we have. */
@@ -45,6 +47,28 @@ export function Catalogue({ items, market, stale, q, filtered, next, busy, onMor
 
 interface BrowseProps { market: string; params: URLSearchParams; dataVersion: number; onHire?: (c: AgentCard) => void; hiring?: string | null }
 
+/** Search field with a Search button; typing searches after `SEARCH_DEBOUNCE_MS`, Enter or the button searches at once. */
+export function SearchBox({ q, onSearch }: { q: string; onSearch: (q: string) => void }) {
+  const [text, setText] = useState(q);
+  useEffect(() => setText(q), [q]);
+  useEffect(() => {
+    if (text.trim() === q) return;
+    const t = setTimeout(() => onSearch(text.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+    // Only the typed text restarts the timer: `q` and `onSearch` change when the search it fired lands (so they are left out of the deps).
+  }, [text]);
+  return (
+    <form role="search" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onSearch(text.trim()); }}>
+      <div className="relative min-w-0 flex-1">
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
+        <input name="q" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Search agents by name, skill or author" aria-label="Search agents"
+          className="h-12 w-full rounded-xl border border-input bg-card pr-4 pl-11 text-base shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30" />
+      </div>
+      <Button type="submit" className="h-12 rounded-xl px-5 max-sm:min-h-11">Search</Button>
+    </form>
+  );
+}
+
 /** Search, category chips, sort and the paged grid of one market. Filters live in the URL so Back and links keep them. */
 export function Browse({ market, params, dataVersion, onHire, hiring }: BrowseProps) {
   const q = params.get("q") ?? "", category = params.get("category") ?? "", sort = params.get("sort") ?? "downloads";
@@ -78,11 +102,7 @@ export function Browse({ market, params, dataVersion, onHire, hiring }: BrowsePr
   );
   return (
     <div className="flex flex-col gap-4">
-      <form role="search" className="relative" onSubmit={(e) => { e.preventDefault(); go({ q: String(new FormData(e.currentTarget).get("q") ?? "").trim() || undefined }); }}>
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
-        <input key={q} name="q" type="search" defaultValue={q} placeholder="Search agents by name, skill or author" aria-label="Search agents"
-          className="h-12 w-full rounded-xl border border-input bg-card pr-4 pl-11 text-base shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30" />
-      </form>
+      <SearchBox q={q} onSearch={(v) => go({ q: v || undefined })} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="group" aria-label="Category" className="-mx-4 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
           {chip("", "All")}

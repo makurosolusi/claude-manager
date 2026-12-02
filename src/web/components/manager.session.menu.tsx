@@ -47,20 +47,20 @@ export function SessionMenu({ manager: m, busy, onRename, onDefault, onForget, o
           </Button>
         )}
       >
-        <div className="flex w-60 flex-col py-1">
-          <button type="button" className={MENU_ITEM} onClick={(e) => closeMenu(e, onRename)}>Rename</button>
+        <div role="menu" className="flex w-60 flex-col py-1">
+          <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onRename)}>Rename</button>
           {!m.pinned && (
-            <button type="button" className={MENU_ITEM} disabled={busy === "pin"} onClick={(e) => closeMenu(e, onDefault)}>
+            <button type="button" role="menuitem" className={MENU_ITEM} disabled={busy === "pin"} onClick={(e) => closeMenu(e, onDefault)}>
               Make default
               <span className="text-xs text-muted-foreground">The one that opens for this project.</span>
             </button>
           )}
           {onModel && <ManagerModelPicker manager={m} busy={modelBusy} itemClass={MENU_ITEM} onPick={(model, e) => closeMenu(e, () => onModel(model))} />}
-          <button type="button" className={`${MENU_ITEM} border-t`} disabled={busy === "mode"} onClick={(e) => closeMenu(e, () => setConfirm("mode"))}>
+          <button type="button" role="menuitem" className={`${MENU_ITEM} border-t`} disabled={busy === "mode"} onClick={(e) => closeMenu(e, () => setConfirm("mode"))}>
             {switchLabel(m.mode)}
           </button>
           <div role="group" aria-label="Destructive" className="mt-1 border-t">
-            <button type="button" className={`${MENU_ITEM} text-tone-danger-fg`} disabled={busy === "forget"} onClick={(e) => closeMenu(e, () => setConfirm("forget"))}>Forget</button>
+            <button type="button" role="menuitem" className={`${MENU_ITEM} text-tone-danger-fg`} disabled={busy === "forget"} onClick={(e) => closeMenu(e, () => setConfirm("forget"))}>Forget</button>
           </div>
         </div>
       </Popover>

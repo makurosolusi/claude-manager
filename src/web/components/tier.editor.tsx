@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn.ts";
 import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
 import { TIER_NEW_SESSIONS_NOTE } from "../../roles/model.ids.ts";
 import { normalizeModelId, selectionChanged, validateModelId } from "@/lib/tier.models.ts";
+import { focusInitial } from "@/lib/dialog.focus.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -44,7 +45,7 @@ export function TierEditor({ open, tier, models, items, preselect, onSave, onClo
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) { setSel((preselect ?? tier.model).trim()); setBusy(false); d.showModal(); }
+    if (open && !d.open) { setSel((preselect ?? tier.model).trim()); setBusy(false); d.showModal(); focusInitial(d); }
     else if (!open && d.open) d.close();
   }, [open, preselect, tier.model]);
 

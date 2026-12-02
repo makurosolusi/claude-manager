@@ -5,6 +5,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { rosterPlan } from "@/lib/agents.facets.ts";
 import { plural } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
+import { focusInitial } from "@/lib/dialog.focus.ts";
 
 /** One roster change as `POST /api/divisions/:id/roster` takes it. */
 export type RosterChange = { id: string; assign: string[]; unassign: string[] };
@@ -61,7 +62,7 @@ export function AgentDivisionDialog({ names, onCancel, onSave }: Props) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     const d = ref.current;
-    if (open && d && !d.open) d.showModal();
+    if (open && d && !d.open) { d.showModal(); focusInitial(d); }
     if (!open) { d?.close(); setWant(new Map()); }
   }, [open]);
   const plan = data ? rosterPlan(names, data.items, want) : [];

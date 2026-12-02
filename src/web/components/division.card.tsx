@@ -32,7 +32,7 @@ export function DivisionCard({ division: d, limits, running, menu = [] }: Props)
         <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", colorOf(d))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold break-words">
-            <a href={divisionHref(d.id)} className={cn("rounded-sm after:absolute after:inset-0 after:rounded-lg", FOCUS)}>{d.name}</a>
+            <a href={divisionHref(d.id)} className={cn("rounded-sm after:absolute after:inset-0 after:rounded-lg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}>{d.name}</a>
             {d.implicit && <ToneBadge tone="info">Default</ToneBadge>}
           </h3>
           <p className="line-clamp-2 text-sm text-muted-foreground">{d.purpose || "No purpose written yet."}</p>

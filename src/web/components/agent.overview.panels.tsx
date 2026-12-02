@@ -38,9 +38,9 @@ export function AgentDivisionsPanel({ agent, divisions, error, write, ops }: Div
         : !mine.length ? <p className="text-sm text-muted-foreground">{agent.status === "enabled" ? "Only in Default, which holds every enabled agent." : "In no division."}</p>
         : <ul aria-label={`Divisions of ${agent.name}`} className="flex flex-wrap gap-2">
             {mine.map((d) => (
-              <li key={d.id} className="inline-flex h-8 items-center rounded-full border text-sm max-sm:h-11">
+              <li key={d.id} className="inline-flex h-8 items-center rounded-full border text-sm max-sm:h-[2.875rem]">
                 <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className="flex h-full items-center rounded-l-full px-3 hover:bg-surface-hover">{d.name}</a>
-                {write && <button type="button" aria-label={`Remove ${agent.name} from ${d.name}`} className="flex h-full items-center rounded-r-full px-2 text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:px-3"
+                {write && <button type="button" aria-label={`Remove ${agent.name} from ${d.name}`} className="flex h-full items-center rounded-r-full px-2 text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:min-w-11 max-sm:justify-center"
                   onClick={() => ops.applyRoster([{ id: d.id, assign: [], unassign: [agent.name] }], list)}><X aria-hidden className="size-3.5" /></button>}
               </li>
             ))}

@@ -47,7 +47,7 @@ export function HomeCard({ m, name, detail, activity, health, spentUsd, canWrite
         <AgentAvatar role={m.agent} size={32} manager decorative />
         <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</h3>
         {m.division && <ToneBadge className="min-w-0 truncate">{m.division}</ToneBadge>}
-        <StatusBadge s={status} />
+        <StatusBadge s={ctl.pending[m.id] ? { ...status, label: ctl.pending[m.id]! } : status} />
       </div>
       {doing && <p className="text-sm">{doing}</p>}
       <ReasonLine r={reasonOf(status, health)} canWrite={canWrite} busy={busy} onAction={(x) => ctl.health(m, x)} />

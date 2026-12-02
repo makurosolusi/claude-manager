@@ -61,14 +61,7 @@ export function AgentMenu({ row, write, ops, market, compare, here }: MenuProps)
     <Popover label={`Actions for ${row.name}`} align="end" trigger={(t) => (
       <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${row.name}`} className="relative z-10 max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>
     )}>
-      <div role="menu" aria-label={`Actions for ${row.name}`} className="flex w-60 flex-col py-1"
-        onKeyDown={(e) => {
-          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-          const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]:not([disabled])")];
-          const i = all.indexOf(document.activeElement as HTMLElement);
-          all[(i + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
-          e.preventDefault();
-        }}>
+      <div role="menu" aria-label={`Actions for ${row.name}`} className="flex w-60 flex-col py-1">
         {items.map((it, i) => <div key={i} className="contents">{it}</div>)}
       </div>
     </Popover>

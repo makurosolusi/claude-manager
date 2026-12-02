@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { focusInitial } from "@/lib/dialog.focus.ts";
 
 export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
@@ -11,8 +12,10 @@ export function Modal({ open, title, onClose, children, wide }: { open: boolean;
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    else if (!open && d.open) d.close();
+    if (open && !d.open) {
+      d.showModal();
+      focusInitial(d);
+    } else if (!open && d.open) d.close();
   }, [open]);
   return (
     <dialog

@@ -43,7 +43,7 @@ export function MarketCard({ card, market, onHire, hiring }: { card: AgentCard; 
         <MarketIcon id={card.id} icon={card.icon} market={market} size={52} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="truncate text-base font-semibold">
-            <a href={hashHref(MARKET_PATH, { market, agent: card.id })} className="outline-hidden after:absolute after:inset-0 after:rounded-xl after:content-['']">{card.title}</a>
+            <a href={hashHref(MARKET_PATH, { market, agent: card.id })} className="outline-hidden after:absolute after:inset-0 after:rounded-xl after:content-[''] max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{card.title}</a>
           </h3>
           <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <span className="truncate">{card.author.handle}</span>

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Ban, CircleCheck } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import type { Column } from "@/components/data.table.tsx";
@@ -8,6 +9,8 @@ import { agentHref, modelChip, type Member } from "@/lib/divisions.team.ts";
 import { teamChip } from "@/lib/divisions.view.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+/** Label around a select checkbox: a 44 px tap target on phones, the bare box on desktop. */
+const TapBox = ({ className, children }: { className?: string; children: ReactNode }) => <label className={cn("flex cursor-pointer items-center justify-center max-sm:size-11", className)}>{children}</label>;
 const CHECK = "size-4 shrink-0 cursor-pointer accent-foreground max-sm:size-5";
 
 /** On/Off badge in words and an icon (colour is never the only cue). */
@@ -37,13 +40,13 @@ export function MemberCard({ m, selected, onSelect, onRemove }: CardProps) {
   return (
     <article aria-label={m.name} data-off={m.on ? undefined : ""} className={cn("relative flex min-w-0 flex-col items-center gap-2 rounded-lg border bg-card p-4 pt-5 text-center hover:bg-surface-hover has-[:checked]:border-foreground", !m.on && "opacity-80")}>
       {onSelect && (
-        <input type="checkbox" aria-label={`Select ${m.name}`} checked={!!selected} onChange={onSelect} className={cn(CHECK, "absolute top-3 left-3 z-10")} />
+        <TapBox className="absolute top-3 left-3 z-10 max-sm:top-1 max-sm:left-1"><input type="checkbox" aria-label={`Select ${m.name}`} checked={!!selected} onChange={onSelect} className={CHECK} /></TapBox>
       )}
       <div className="absolute top-2 right-2 z-10"><DivisionMenu name={m.name} items={memberMenu(m, onRemove)} /></div>
       <span className={cn("rounded-full bg-muted p-2", !m.on && "grayscale")}><AgentAvatar role={m.name} size={72} decorative /></span>
       <h3 className="flex max-w-full flex-col items-center text-base font-semibold">
         {/* The stretched link makes the whole card clickable; the checkbox and menu sit above it. */}
-        <a href={agentHref(m.name)} className={cn("truncate rounded-sm after:absolute after:inset-0 after:rounded-lg", FOCUS)}>{m.nickname}</a>
+        <a href={agentHref(m.name)} className={cn("truncate rounded-sm after:absolute after:inset-0 after:rounded-lg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}>{m.nickname}</a>
         {m.nickname !== m.name && <code className="font-mono text-xs font-normal text-muted-foreground">{m.name}</code>}
       </h3>
       {m.job && <p title={m.job} className="line-clamp-2 text-[13px] text-muted-foreground">{m.job}</p>}
@@ -56,8 +59,8 @@ export function MemberCard({ m, selected, onSelect, onRemove }: CardProps) {
 export function memberColumns(o: { selected?: ReadonlySet<string>; onSelect?: (name: string) => void; allSelected?: boolean; onSelectAll?: () => void; onRemove?: (name: string) => void }): Column<Member>[] {
   const select: Column<Member>[] = o.onSelect ? [{
     id: "select", width: "w-10", hideable: false,
-    header: <input type="checkbox" aria-label="Select all" checked={!!o.allSelected} onChange={o.onSelectAll} className={CHECK} />,
-    cell: (m) => <input type="checkbox" aria-label={`Select ${m.name}`} checked={!!o.selected?.has(m.name)} onChange={() => o.onSelect!(m.name)} className={CHECK} />,
+    header: <TapBox><input type="checkbox" aria-label="Select all" checked={!!o.allSelected} onChange={o.onSelectAll} className={CHECK} /></TapBox>,
+    cell: (m) => <TapBox><input type="checkbox" aria-label={`Select ${m.name}`} checked={!!o.selected?.has(m.name)} onChange={() => o.onSelect!(m.name)} className={CHECK} /></TapBox>,
   }] : [];
   return [
     ...select,

@@ -149,7 +149,7 @@ describe("settings tab", () => {
   });
   test("name validation: required and unique (case-insensitive)", () => {
     expect(nameError("  ", [])).toBe("Give the division a name.");
-    expect(nameError("default", ["Default"])).toBe("Another division is already called default.");
+    expect(nameError("default", ["Default"])).toBe("A division named default already exists.");
     expect(nameError("Web", ["Default"])).toBeNull();
   });
   test("DivisionLook: compact named icon and colour swatches in labelled radio groups", () => {
