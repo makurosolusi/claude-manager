@@ -33,11 +33,11 @@ export const reportDetail = (role: Role): string =>
     ? "write long details to a file and give its path."
     : 'put longer details after the summary under a "Details" heading (at most ~60 lines); don\'t create report files.';
 
+/** The manager's `## Team` section; the heading carries the worker count so the manager reports it exactly. */
 function renderRoster(roles: Role[], self: Role): string {
-  return roles
-    .filter((r) => r.name !== self.name)
-    .map((r) => `- **${r.name}** (model: ${roleModel(r)}): ${r.description}`)
-    .join("\n");
+  const workers = roles.filter((r) => r.name !== self.name);
+  const list = workers.map((r) => `- **${r.name}** (model: ${roleModel(r)}): ${r.description}`).join("\n");
+  return `## Team (${workers.length} ${workers.length === 1 ? "worker" : "workers"})\nWhen you tell the owner about the team, list each worker on its own line.\n${list}`;
 }
 
 /** Renders a Claude Code subagent file (.claude/agents/<name>.md). */

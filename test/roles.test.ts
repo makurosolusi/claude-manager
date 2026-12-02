@@ -44,6 +44,24 @@ describe("role rendering", () => {
     expect(manager).not.toContain("{{ROSTER}}");
   });
 
+  test("manager Team heading states the exact worker count", async () => {
+    const roles = resolveRoles(await loadConfig());
+    const team = (rs: typeof roles) => {
+      const text = renderRole(rs.find((r) => r.name === "manager")!, rs);
+      const [head, ...rest] = text.split("## Team")[1]!.split("\n\n")[0]!.split("\n");
+      return { head, rest, listed: rest.filter((l) => l.startsWith("- **")).length };
+    };
+    const all = team(roles);
+    expect(all.listed).toBe(roles.length - 1);
+    expect(all.head).toBe(` (${all.listed} workers)`);
+    expect(all.rest[0]).toBe("When you tell the owner about the team, list each worker on its own line.");
+    const fewer = team(roles.filter((r) => r.name !== "tester"));
+    expect(fewer.listed).toBe(all.listed - 1);
+    expect(fewer.head).toBe(` (${fewer.listed} workers)`);
+    const one = team(roles.filter((r) => r.name === "manager" || r.name === "coder"));
+    expect(one.head).toBe(" (1 worker)");
+  });
+
   test("manager can stop and message its workers and carries the worker-control rules", async () => {
     const roles = resolveRoles(await loadConfig());
     const role = roles.find((r) => r.name === "manager")!;
