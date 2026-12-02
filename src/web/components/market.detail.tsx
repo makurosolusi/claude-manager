@@ -56,7 +56,7 @@ export function Permissions({ tools }: { tools: readonly string[] }) {
 export function TrustPanel({ detail, market }: { detail: DetailResponse; market: MarketView | undefined }) {
   const v = detail.agent.versions.find((x) => x.version === detail.agent.latestVersion) ?? detail.agent.versions[0];
   const row = (icon: ReactNode, label: string, value: ReactNode) => (
-    <div className="flex flex-col gap-0.5"><dt className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</dt><dd className="min-w-0 text-sm break-all">{value}</dd></div>
+    <div className="flex flex-col gap-0.5"><dt className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</dt><dd className="min-w-0 text-sm break-words">{value}</dd></div>
   );
   return (
     <aside aria-label="Trust" className="flex flex-col gap-3 rounded-xl border bg-card p-4">
@@ -65,7 +65,7 @@ export function TrustPanel({ detail, market }: { detail: DetailResponse; market:
       <dl className="flex flex-col gap-2.5">
         {row(<Store aria-hidden className="size-3.5" />, "Market", detail.market.name)}
         {market && row(<KeyRound aria-hidden className="size-3.5" />, "Pinned key", <code className="font-mono text-xs">{market.fingerprint}</code>)}
-        {v && row(<FileCheck2 aria-hidden className="size-3.5" />, `sha256 of v${v.version}`, <code className="font-mono text-xs">{v.sha256}</code>)}
+        {v && row(<FileCheck2 aria-hidden className="size-3.5" />, `sha256 of v${v.version}`, <code className="font-mono text-xs break-all">{v.sha256}</code>)}
         {row(<BadgeCheck aria-hidden className="size-3.5" />, "Author", `${detail.agent.author.handle}${detail.agent.author.verified ? " (verified by the market)" : " (not verified)"}`)}
         {row(<FileCheck2 aria-hidden className="size-3.5" />, "License", detail.agent.license)}
       </dl>
