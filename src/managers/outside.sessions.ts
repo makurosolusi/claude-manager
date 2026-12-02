@@ -19,6 +19,10 @@ export interface AgentEntry {
   state?: string;
   waitingFor?: unknown;
   startedAt?: number;
+  /** Ground-truth scan only (live.claudes.ts): the agent the process runs as (argv, registry or settings). */
+  agent?: string | null;
+  /** Ground-truth scan only: last real activity (transcript line or registry status change), ISO. */
+  lastActivity?: string;
 }
 
 export interface OutsideSession {
@@ -43,6 +47,10 @@ export interface OutsideSession {
   workers: number;
   /** Spend today in USD (workers included); filled by the service from the sessions table, absent when unknown. */
   todayUsd?: number;
+  /** The live process holding it, when the scan found one. */
+  pid?: number;
+  /** Name of the division its agent (`<id>-manager`) runs for; absent for Default and plain agents. Filled by the service. */
+  division?: string;
 }
 
 /** What the sessions table knows of a session the live window did not return (it was idle for a while). */
@@ -95,11 +103,12 @@ export function outsideSessions(
       alive,
       status: a ? statusOf(a) : "unknown",
       agentId: a?.id ?? null,
-      lastTs: s.last_ts ?? null,
+      lastTs: a?.lastActivity ?? s.last_ts ?? null,
       continueOptions: canResume ? ["resume", "fork"] : ["fork"],
-      mainAgent: s.main_agent ?? null,
-      kind: kindOf(s.main_agent ?? null),
+      mainAgent: a?.agent ?? s.main_agent ?? null,
+      kind: kindOf(a?.agent ?? s.main_agent ?? null),
       workers: 0,
+      ...(typeof a?.pid === "number" ? { pid: a.pid } : {}),
     });
   }
   for (const [id, a] of agents) {
@@ -108,17 +117,18 @@ export function outsideSessions(
     const k = known[id];
     rows.set(id, {
       sessionId: id,
-      title: a.name ?? k?.title ?? null,
+      title: k?.title ?? a.name ?? null,
       cwd: a.cwd ?? k?.project_cwd ?? null,
       source: "agents",
       alive: true,
       status: statusOf(a),
       agentId: a.id ?? null,
-      lastTs: typeof a.startedAt === "number" ? new Date(a.startedAt).toISOString() : k?.last_ts ?? null,
+      lastTs: a.lastActivity ?? (typeof a.startedAt === "number" ? new Date(a.startedAt).toISOString() : k?.last_ts ?? null),
       continueOptions: ["fork"],
-      mainAgent: k?.main_agent ?? null,
-      kind: kindOf(k?.main_agent ?? null),
+      mainAgent: a.agent ?? k?.main_agent ?? null,
+      kind: kindOf(a.agent ?? k?.main_agent ?? null),
       workers: 0,
+      ...(typeof a.pid === "number" ? { pid: a.pid } : {}),
     });
   }
   // Newest first, so a manager and a plain session interleave by activity; rows without a time go last.

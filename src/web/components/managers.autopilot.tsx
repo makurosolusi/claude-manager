@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { Settings2 } from "lucide-react";
+import { Button } from "@/components/ui/button.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { ApiWriteError, sendJson } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
@@ -44,4 +47,22 @@ export function AutopilotSetting({ readOnly }: { readOnly: boolean }) {
     }
   };
   return <AutopilotSwitch on={data.autopilot} busy={busy} readOnly={readOnly} error={error} onChange={(v) => void change(v)} />;
+}
+
+export const AUTOPILOT_DETAIL = "When on, managers a host restart interrupted resume on their own, one stuck in a crash loop is retried after a cool-down, and a due project reminder wakes its manager. A manager the budget paused stays paused.";
+
+/** Header settings button: the Autopilot switch and what it does, in a popover. */
+export function AutopilotPopover({ readOnly }: { readOnly: boolean }) {
+  return (
+    <Popover
+      label="Manager settings"
+      align="end"
+      trigger={(t) => <Button variant="outline" {...t} className="max-sm:min-h-11"><Settings2 aria-hidden />Autopilot</Button>}
+    >
+      <div className="flex w-80 max-w-full flex-col gap-2 p-3">
+        <AutopilotSetting readOnly={readOnly} />
+        <p className="text-xs text-muted-foreground">{AUTOPILOT_DETAIL}</p>
+      </div>
+    </Popover>
+  );
 }

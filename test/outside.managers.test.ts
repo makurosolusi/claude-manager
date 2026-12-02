@@ -6,7 +6,8 @@ import { outsideListText } from "../src/control/ops.text.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { outsideSessions, type AgentEntry } from "../src/managers/outside.sessions.ts";
 import { outsideNow, resetAgentsCache } from "../src/server/managers.service.ts";
-import { TERMINAL_TIP, TerminalManagers } from "../src/web/components/managers.terminal.list.tsx";
+import { ManagerList } from "../src/web/components/managers.list.tsx";
+import { unifiedRows } from "../src/web/lib/managers.unified.ts";
 import { terminalManagers, type OtherRow } from "../src/web/lib/managers.attention.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -64,25 +65,19 @@ describe("terminalManagers", () => {
   });
 });
 
-describe("TerminalManagers card", () => {
-  const html = (canWrite: boolean) => renderToStaticMarkup(createElement(TerminalManagers, { rows: [row("a"), row("b", { source: "both", status: "idle" })], canWrite, busyId: null, fail: null, onContinue: () => {} }));
-  test("shows the Terminal label, project, status, cost, workers and an Open link", () => {
+describe("terminal rows in the unified list", () => {
+  const rows = unifiedRows({ managers: [], others: [row("a"), row("b", { source: "both", status: "idle", workers: 0, mainAgent: "web-manager", division: "Web" })], now: NOW, home: "/Users/me" }).running;
+  const html = (canWrite: boolean) => renderToStaticMarkup(createElement(ManagerList, { rows, caption: "Running", canWrite, ctl: { busyId: null } as never, ask: () => {}, health: {}, selfWork: {}, busyId: null, onContinue: () => {} }));
+  test("project, division chip, status, cost, workers, source and the session link", () => {
     const h = html(false);
-    expect(h).toContain("Terminal");
-    expect(h).toContain("makuro-space");
-    expect(h).toContain("Idle");
-    expect(h).toContain("est. $0.42 today");
-    expect(h).toContain("2 running");
-    expect(h).toContain("#/sessions/a");
-    expect(h).toContain(">Open<");
-    expect(TERMINAL_TIP).toBe("Started in your terminal; claude-manager can watch it but not stop or resume it");
+    for (const s of ["makuro-space", "~/makuro-space", "Terminal", "Working", "Idle", "Web", "web-manager", "Default", "est. $0.42 today", "2 running", "#/sessions/a"]) expect(h).toContain(s);
+    expect(h).not.toContain(">t-a<"); // the session title is not the row name: the project is
+    expect(h).not.toContain("More actions");
   });
-  test("the section text no longer carries the Continue help; no Stop, Resume or Send", () => {
+  test("the menu offers Open, Continue in dashboard and the copy commands; no Stop or Resume", () => {
     const h = html(true);
-    expect(h).toContain("control them in their terminal.");
-    expect(h).not.toContain("Moves this session to the host so you can chat from any device. Close it in the terminal first.</p>");
+    for (const s of ["More actions for makuro-space", ">Open<", "Continue in dashboard", "Copy resume command", "Copy attach command"]) expect(h).toContain(s);
     expect(h).not.toMatch(/>(Stop|Resume|Send)</);
-    expect(h).toContain("Continue in dashboard");
   });
 });
 

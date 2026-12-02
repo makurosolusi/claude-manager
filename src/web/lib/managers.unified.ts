@@ -1,0 +1,125 @@
+import type { BudgetState } from "../../host/host.types.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import type { OtherRow } from "./managers.attention.ts";
+import { terminalManagers } from "./managers.attention.ts";
+import { projectLabel } from "./managers.list.ts";
+import type { RowSummary } from "./managers.live.ts";
+import { managerStatus, workersLine, type RowStatus } from "./managers.status.ts";
+
+// One list for every manager (managers v3): host-owned ones and those running in a terminal, split into "Running now"
+// and "Saved (not running)". Pure: `now` and the live data are passed in.
+
+export type Source = "dashboard" | "terminal";
+export const SOURCE_LABEL: Record<Source, string> = { dashboard: "Dashboard chat", terminal: "Terminal" };
+/** Status groups the filter offers. */
+export type StatusGroup = "working" | "attention" | "idle";
+export const GROUP_LABEL: Record<StatusGroup, string> = { working: "Working", attention: "Needs attention", idle: "Idle" };
+
+export interface UnifiedRow {
+  /** Manager id (dashboard) or session id (terminal). */
+  key: string;
+  source: Source;
+  name: string;
+  path: string;
+  cwd: string | null;
+  /** Division name; "Default" for the built-in `manager`; null for another agent. */
+  division: string | null;
+  agent: string;
+  status: RowStatus;
+  group: StatusGroup;
+  /** Running workers; undefined while unknown. */
+  workers: number | undefined;
+  workersText: string;
+  costUsd: number | undefined;
+  lastActivity: string | null;
+  running: boolean;
+  href: string;
+  m?: ManagerRow;
+  o?: OtherRow;
+}
+
+export interface UnifiedInput {
+  managers: readonly ManagerRow[];
+  others: readonly OtherRow[];
+  now: number;
+  home: string | null;
+  summaries?: Record<string, RowSummary>;
+  spent?: BudgetState["perManager"];
+}
+
+const DEFAULT_AGENT = "manager";
+const OFF: readonly ManagerRow["status"][] = ["suspended", "exited"];
+const ATTENTION: readonly RowStatus["key"][] = ["needs_you", "stuck", "crashed", "crash-loop", "folder-missing", "paused"];
+
+const groupOf = (s: RowStatus): StatusGroup => (s.key === "working" || s.key === "starting" ? "working" : ATTENTION.includes(s.key) ? "attention" : "idle");
+const divisionOf = (agent: string, name: string | undefined): string | null => name ?? (agent === DEFAULT_AGENT ? "Default" : null);
+
+/** Status of a terminal session, in the same vocabulary as a host row. */
+export function terminalRowStatus(o: Pick<OtherRow, "status" | "workers">): RowStatus {
+  if (o.status === "busy") return { key: "working", label: "Working", tone: "info", reason: "Activity in the last 2 minutes" };
+  if (o.status === "waiting") return { key: "needs_you", label: "Needs you", tone: "warning", reason: "Waiting for an answer in its terminal" };
+  return o.workers > 0
+    ? { key: "idle", label: `Waiting for ${o.workers} worker${o.workers === 1 ? "" : "s"}`, tone: "info" }
+    : { key: "idle", label: "Idle", tone: "success", reason: "No activity in the last 2 minutes" };
+}
+
+function hostRow(m: ManagerRow, x: UnifiedInput): UnifiedRow {
+  const running = !OFF.includes(m.status);
+  const s = x.summaries?.[m.id];
+  const workers = running ? Math.max(s?.workers ?? 0, m.workers ?? 0) : 0;
+  const status = managerStatus(m, x.now, workers);
+  const p = projectLabel(m.cwd, x.home);
+  const known = s !== undefined || m.workers !== undefined;
+  return {
+    key: m.id, source: "dashboard", name: m.name ?? p.name, path: p.path, cwd: m.cwd, division: divisionOf(m.agent, m.division), agent: m.agent,
+    status, group: groupOf(status), workers: known ? workers : undefined, workersText: workersLine(known ? workers : undefined, m.stalledWorkers),
+    costUsd: x.spent?.[m.id]?.spentTodayUsd, lastActivity: m.lastEventAt ?? m.createdAt, running, href: `/managers/${encodeURIComponent(m.id)}`, m,
+  };
+}
+
+function terminalRow(o: OtherRow, x: UnifiedInput): UnifiedRow {
+  const p = o.cwd ? projectLabel(o.cwd, x.home) : { name: o.title ?? o.sessionId.slice(0, 8), path: "" };
+  const agent = o.mainAgent ?? DEFAULT_AGENT;
+  const status = terminalRowStatus(o);
+  return {
+    key: o.sessionId, source: "terminal", name: p.name, path: p.path, cwd: o.cwd, division: divisionOf(agent, o.division), agent,
+    status, group: groupOf(status), workers: o.workers, workersText: workersLine(o.workers, o.stalledWorkers), costUsd: o.todayUsd,
+    lastActivity: o.lastTs, running: true, href: `/sessions/${encodeURIComponent(o.sessionId)}`, o,
+  };
+}
+
+const at = (r: UnifiedRow) => (r.lastActivity ? Date.parse(r.lastActivity) || 0 : 0);
+const RANK: Record<StatusGroup, number> = { attention: 0, working: 1, idle: 2 };
+
+/** Running managers (attention first, then working, then idle; newest activity first) and saved host managers that don't run. */
+export function unifiedRows(x: UnifiedInput): { running: UnifiedRow[]; saved: UnifiedRow[] } {
+  const host = x.managers.map((m) => hostRow(m, x));
+  const term = terminalManagers(x.others, x.managers).map((o) => terminalRow(o, x));
+  const running = [...host.filter((r) => r.running), ...term].sort((a, b) => RANK[a.group] - RANK[b.group] || at(b) - at(a));
+  return { running, saved: host.filter((r) => !r.running).sort((a, b) => at(b) - at(a)) };
+}
+
+export interface Filters { q: string; status: StatusGroup[]; source: Source[]; division: string[]; project: string[] }
+export const NO_FILTERS: Filters = { q: "", status: [], source: [], division: [], project: [] };
+export const isFiltered = (f: Filters) => f.q.trim() !== "" || f.status.length + f.source.length + f.division.length + f.project.length > 0;
+
+const inFacet = <T,>(picked: readonly T[], v: T) => picked.length === 0 || picked.includes(v);
+
+/** Rows matching every filter (an empty facet matches all); the search looks at project, path, division and agent. */
+export function filterRows(rows: readonly UnifiedRow[], f: Filters): UnifiedRow[] {
+  const q = f.q.trim().toLowerCase();
+  return rows.filter((r) =>
+    inFacet(f.status, r.group) && inFacet(f.source, r.source) && inFacet(f.division, r.division ?? "") && inFacet(f.project, r.name) &&
+    (!q || [r.name, r.path, r.division ?? "", r.agent].some((t) => t.toLowerCase().includes(q))));
+}
+
+/** Distinct values for a filter menu, sorted. */
+export const optionsOf = (rows: readonly UnifiedRow[], pick: (r: UnifiedRow) => string | null): string[] =>
+  [...new Set(rows.map(pick).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
+
+/** Today's spend of the running list (unknown costs count as 0). */
+export const costToday = (rows: readonly UnifiedRow[]): number => rows.reduce((n, r) => n + (r.costUsd ?? 0), 0);
+
+/** `cd <cwd> && claude --resume <id>`: continue a terminal session elsewhere once its terminal is closed. */
+export const resumeCommand = (sessionId: string, cwd: string | null): string =>
+  `${cwd ? `cd ${JSON.stringify(cwd)} && ` : ""}claude --resume ${sessionId}`;

@@ -23,7 +23,7 @@ afterEach(() => {
   db.close();
 });
 
-test("concurrent calls share one in-flight `claude agents` spawn", async () => {
+test("concurrent calls share one in-flight live-session scan", async () => {
   const now = Date.now();
   const calls = [outsideNow(db, now), outsideNow(db, now + 1), outsideNow(db, now + 2)];
   expect(spawns).toBe(1);
@@ -42,5 +42,5 @@ test("calls within the TTL spawn nothing; the first call after it spawns again",
   release();
   await later;
   expect(spawns).toBe(2);
-  expect(AGENTS_CACHE_MS).toBe(60_000);
+  expect(AGENTS_CACHE_MS).toBe(5_000);
 });

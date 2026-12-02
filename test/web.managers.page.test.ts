@@ -91,15 +91,15 @@ describe("managers page", () => {
     const html = view({ live: live(list([rec("alpha"), rec("beta", { pinned: true, status: "working" })]), { summaries: { beta: { costUsd: 0, workers: 2 } } }), spent: { beta: { level: "ok", spentTodayUsd: 0.42 } } });
     expect(html).toContain("2 running · est. $0.42 today ·");
     expect(html).toContain("Managers plan work and hand it to workers. Your main Claude session is one too.");
-    expect(html).toContain("Managers on this host");
-    expect(html.indexOf("beta")).toBeLessThan(html.indexOf("alpha"));
+    expect(html).toContain("Running now");
+    expect(html.indexOf('href="#/managers/beta"')).toBeLessThan(html.indexOf('href="#/managers/alpha"')); // working before idle
     expect(html).toContain("<table");
     expect(html).toContain("overflow-x-auto");
     expect(html).toContain("~/code/beta");
     expect(html).toContain("Default");
     expect(html).toContain("Working");
     expect(html).toContain("<time");
-    expect(html).toContain("Chat: talk in the dashboard. Terminal: the Claude Code screen, watched live.");
+    expect(html).toContain("Dashboard chat");
     expect(html).toContain("size-11");
     expect(html).toContain("New manager");
     expect(html).toContain("#/managers/beta");
@@ -127,16 +127,31 @@ describe("managers page", () => {
   });
 
   test("each session appears once, and plain sessions stay off the Managers tab", () => {
-    const html = view({}, list([rec("alpha")], [outside({ sessionId: "p1", title: "PlainSession" }), outside({ sessionId: "t1", kind: "manager", title: "TermManager", agentId: "ab12" })]));
-    expect(html).not.toContain("PlainSession");
-    expect(html.split("TermManager").length - 1).toBe(2); // once in the table (md+), once in the card list (phone)
-    expect(html).toContain("Managers in a terminal");
-    expect(html).toContain("Started with `claude` in a project with a default division. Watch them here; control them in their terminal.");
+    const html = view({}, list([rec("alpha")], [outside({ sessionId: "p1", cwd: "/Users/dev/code/plainproj" }), outside({ sessionId: "t1", kind: "manager", cwd: "/Users/dev/code/termproj", agentId: "ab12" })]));
+    expect(html).not.toContain("plainproj");
+    expect(html.split('title="/Users/dev/code/termproj"').length - 1).toBe(2); // once in the table (md+), once in the card list (phone)
+    expect(html).toContain("Terminal");
     expect(html).toContain("Continue in dashboard");
-    expect(html).toContain("Moves this session to the host so you can chat from any device. Close it in the terminal first.");
+    expect(html).toContain("so we start a new manager with a copy of its conversation"); // still open in a terminal: a copy, never two writers
     expect(html).toContain("Copy attach command");
     expect(html).toContain("#/sessions/t1");
-    expect(view({}, list([rec("alpha")], [outside()]))).not.toContain("Managers in a terminal");
+  });
+
+  test("a sleeping host manager sits in Saved managers (not running), never in Running now", () => {
+    const asleep = rec("zoomin", { status: "suspended", exit: { code: 0, signal: null, at: "2026-11-28T10:30:00.000Z", reason: "reaped" } });
+    const html = view({}, list([asleep, rec("alpha", { status: "working" })]));
+    expect(html).toContain("Saved managers (not running)");
+    expect(html).toContain("Not running — send a message or Resume to start.");
+    expect(html.indexOf('href="#/managers/zoomin"')).toBeGreaterThan(html.indexOf("Saved managers (not running)"));
+    expect(html.indexOf('href="#/managers/alpha"')).toBeLessThan(html.indexOf("Saved managers (not running)"));
+    expect(html).toMatch(/Running now<span[^>]*>1</);
+  });
+
+  test("nothing running: the Running now empty state, saved ones still listed", () => {
+    const asleep = rec("zoomin", { status: "suspended", exit: { code: 0, signal: null, at: "2026-11-28T10:30:00.000Z", reason: "reaped" } });
+    const html = view({}, list([asleep]));
+    expect(html).toContain("No managers are running.");
+    expect(html).toContain("Saved managers (not running)");
   });
 
   test("the row menu follows the state", () => {
@@ -208,7 +223,7 @@ describe("managers page", () => {
   test("read-only shows the CLI hint and no buttons", () => {
     const html = view({ canWrite: false, readOnly: true }, list([rec("alpha")], [outside({ kind: "manager", agentId: "ab12" })]));
     expect(html).toContain("claude-manager run");
-    expect(html).not.toContain("<button");
+    expect(html).not.toMatch(/<button[^>]*>(Stop|Resume|Open|Continue)/);
     expect(html).not.toContain("New manager");
     expect(html).not.toContain("More actions");
   });

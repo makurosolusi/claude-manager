@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AutopilotSetting } from "@/components/managers.autopilot.tsx";
+import { AutopilotPopover } from "@/components/managers.autopilot.tsx";
 import { NewManagerDialog } from "@/components/managers.new.dialog.tsx";
 import { ManagersView } from "@/components/managers.view.tsx";
 import { ViewSwitch } from "@/components/managers.switch.tsx";
@@ -63,10 +63,7 @@ export function ManagersPage({ since, range }: PageProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <ViewSwitch active="managers" />
-        <AutopilotSetting readOnly={write.status !== "write"} />
-      </div>
+      <ViewSwitch active="managers" />
       <ManagersView
         live={live}
         approvals={inbox.approvals}
@@ -86,6 +83,7 @@ export function ManagersPage({ since, range }: PageProps) {
         onDismiss={onDismiss}
         budget={budget}
         spent={spend.view?.state.perManager}
+        settings={<AutopilotPopover readOnly={write.status !== "write"} />}
       />
       <NewManagerDialog open={dialog === "new" && canWrite} onClose={() => setDialog(null)} managers={live.data?.managers ?? []} since={since} range={range} onStarted={(m) => open(m.id)} />
     </div>

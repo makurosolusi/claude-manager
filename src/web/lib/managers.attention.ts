@@ -29,10 +29,12 @@ export function attentionItems(approvals: readonly Approval[], requests: readonl
   const hostStalled = managers.filter((m) => (m.stalledWorkers ?? 0) > 0);
   const stalledTotal = stalled.reduce((n, o) => n + (o.stalledWorkers ?? 0), 0) + hostStalled.reduce((n, m) => n + (m.stalledWorkers ?? 0), 0);
   const crashed = managers.filter((m) => ["crashed", "crash-loop"].includes(managerStatus(m, now).key));
+  const asking = terminalManagers(others, managers).filter((o) => o.status === "waiting");
   const items: AttentionItem[] = [
     { key: "approvals", n: count("approval"), text: (n: number) => plural(n, "approval"), href: NEEDS_HREF },
     { key: "policy", n: count("policy"), text: (n: number) => plural(n, "policy request"), href: NEEDS_HREF },
     { key: "answers", n: count("manager"), text: (n: number) => `${n} waiting for an answer`, href: NEEDS_HREF },
+    { key: "terminal", n: asking.length, text: (n: number) => `${n} waiting in a terminal`, href: asking[0] ? hashHref(`/sessions/${encodeURIComponent(asking[0].sessionId)}`) : NEEDS_HREF },
     { key: "stalled", n: stalledTotal, text: (n: number) => plural(n, "stalled worker"), href: stalled[0] ? hashHref(`/sessions/${encodeURIComponent(stalled[0].sessionId)}`) : hostStalled[0] ? managerHref(hostStalled[0].id) : NEEDS_HREF },
     { key: "crashed", n: crashed.length, text: (n: number) => `${n} crashed`, href: crashed[0] ? managerHref(crashed[0].id) : NEEDS_HREF },
   ].filter((i) => i.n > 0).map((i) => ({ key: i.key, text: i.text(i.n), href: i.href }));
