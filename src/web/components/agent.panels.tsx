@@ -18,6 +18,7 @@ import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import type { Tiers } from "@/lib/model.tier.ts";
+import { toolRiskOf } from "@/lib/market.view.ts";
 
 const ALL_TOOLS = "All tools except Agent";
 
@@ -43,9 +44,10 @@ function modelNote(a: AgentDetail): ReactNode {
 /** Model chain plus the tier → model ID it resolves to. */
 export function ModelPanel({ agent, tiers }: { agent: AgentDetail; tiers?: Tiers }) {
   return (
-    <Panel title="Model">
+    <Panel title="Model & effort">
       {(agent.tier || agent.pin || agent.alias) && <ModelChain row={agent} tiers={tiers} className="flex-wrap whitespace-normal" />}
       <p className="text-xs text-muted-foreground">{modelNote(agent)}</p>
+      <p className="text-sm"><span className="text-muted-foreground">Effort: </span>{agent.effort ?? (agent.kind === "external" ? "set by its file, if at all" : "same as the session that starts it")}</p>
     </Panel>
   );
 }
@@ -67,10 +69,15 @@ export function ToolsPanel({ agent }: { agent: AgentDetail }) {
             {groupTools(agent.tools).map((g) => (
               <div key={g.group} className="flex flex-wrap items-center gap-1.5">
                 <dt className="w-14 shrink-0 text-xs text-muted-foreground">{g.group}</dt>
-                {g.tools.map((t) => { const I = toolIcon(t); return <dd key={t} className="inline-flex h-6 items-center gap-1 rounded-sm border px-1.5 font-mono text-xs"><I aria-hidden className="size-3.5 text-muted-foreground" />{t}</dd>; })}
+                {g.tools.map((t) => {
+                  const I = toolIcon(t);
+                  const high = toolRiskOf(t).risk === "high";
+                  return <dd key={t} className={cn("inline-flex h-6 items-center gap-1 rounded-sm border px-1.5 font-mono text-xs", high && TONE_CLASSES.danger.badge)}><I aria-hidden className="size-3.5 opacity-70" />{t}{high && <span className="sr-only"> (high risk)</span>}</dd>;
+                })}
               </div>
             ))}
           </dl>
+          {agent.tools.some((t) => toolRiskOf(t).risk === "high") && <p className="text-xs text-muted-foreground"><span className={cn("mr-1 inline-block size-2 rounded-full", TONE_CLASSES.danger.dot)} aria-hidden />Red tools can run commands, change files or reach the network.</p>}
         </>
       )}
     </Panel>

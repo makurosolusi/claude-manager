@@ -1,15 +1,14 @@
 import type { ReactNode } from "react";
-import { Ban, CircleCheck, CircleHelp, Ellipsis, GitCompareArrows } from "lucide-react";
+import { ArrowUpCircle, Ban, CircleCheck, CircleHelp, GitPullRequestArrow, Plus, ShieldAlert } from "lucide-react";
 import type { AgentRow } from "../../server/agents.types.ts";
-import { AgentActions } from "@/components/agent.actions.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { AgentMenu, inPool, type MenuProps } from "@/components/agent.menu.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { Button, buttonVariants } from "@/components/ui/button.tsx";
-import { Popover } from "@/components/ui/popover.tsx";
-import type { Notice } from "@/lib/agent.write.ts";
-import { answerText, deleteAnswer, editAnswer, hiredLabel, modelText, ownerLabel, ownerLink, purposeText, statusText } from "@/lib/agents.owner.ts";
+import { sourceBadge, sourceKey } from "@/lib/agents.facets.ts";
+import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, purposeText, statusText } from "@/lib/agents.owner.ts";
+import { chainSegments, TIER_PINNED } from "@/lib/agents.table.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -26,7 +25,7 @@ export function AgentStatus({ row }: { row: Parameters<typeof statusText>[0] }) 
   return <ToneBadge tone={STATUS[s.word].tone} icon={STATUS[s.word].icon}>{s.word}</ToneBadge>;
 }
 
-/** Name and value pairs of one agent, in plain words; shared by the card, the compare view and the agent page. */
+/** Name and value pairs of one agent, in plain words; shared by the compare view and the agent page. */
 export function agentFacts(row: AgentRow, write: boolean): [string, ReactNode][] {
   const why = statusText(row).why;
   return [
@@ -49,98 +48,105 @@ export function FactList({ facts }: { facts: [string, ReactNode][] }) {
   );
 }
 
+/** Badges for what changed: market update or revocation, your edits, upstream and default changes. */
+export function ChangeBadges({ row, market }: { row: AgentRow; market: MenuProps["market"] }) {
+  const m = market.get(row.name);
+  return (
+    <>
+      {m?.update && <ToneBadge tone="info" icon={ArrowUpCircle}>Update v{m.latest}</ToneBadge>}
+      {m?.revoked && <ToneBadge tone="danger" icon={ShieldAlert}>Revoked</ToneBadge>}
+      {(m?.edited || (row.kind === "preset" && row.customized.length > 0)) && <ToneBadge>Edited by you</ToneBadge>}
+      {row.default_changed && <ToneBadge tone="info">New default available</ToneBadge>}
+      {row.upstream_changed && !row.upstream_gone && <ToneBadge tone="warning" icon={GitPullRequestArrow}>Upstream changed</ToneBadge>}
+      {row.upstream_gone && <ToneBadge>Source removed</ToneBadge>}
+    </>
+  );
+}
 
-export interface AgentCardProps {
-  row: AgentRow;
-  etag: string;
-  write: boolean;
-  compared: boolean;
-  compareFull: boolean;
-  onCompare: () => void;
-  onNotice: (n: Notice) => void;
-  onReload: () => void;
+/** Short model text for a badge: "work · sonnet", "pinned opus" or "inherit". */
+export const modelBadge = (r: Parameters<typeof chainSegments>[0]): string => {
+  const s = chainSegments({ ...r, name: undefined });
+  return s[0] === TIER_PINNED ? `pinned ${s[1]}` : s.slice(0, 2).join(" · ");
+};
+
+export interface AgentCardProps extends Omit<MenuProps, "here"> {
+  /** Explicit divisions this agent is in, shown as chips that open the division. */
+  divisions: readonly { id: string; name: string }[];
+  /** Bulk selection; omitted where rows can't be selected. */
+  selected?: boolean;
+  onSelect?: (on: boolean) => void;
   /** The line from `routedText`, when routing changes this agent's model. */
   routed?: string | null;
   /** Name of the pool copy hired from this (external) agent, for the "Hired as" badge. */
   hiredAs?: string;
-  /** Display names of the divisions this pool agent is in. */
-  divisions?: readonly string[];
+  /** Extra action in the footer (Hire on Available). */
+  action?: ReactNode;
 }
 
-const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
-const FOCUS = "rounded-sm outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const CHIP = "relative z-10 inline-flex h-7 items-center gap-1 rounded-full border bg-card px-2.5 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11";
 
-/** The three facts a card shows: model, last use and 30-day cost; the rest lives on the agent page. */
-function CardFacts({ row }: { row: AgentRow }) {
-  const u = row.usage;
-  return (
-    <FactList facts={[
-      ["Model", modelText(row)],
-      ["Last used", u.last_ts ? <RelativeTime iso={u.last_ts} /> : "Not in the last 30 days"],
-      ["30 days", u.requests ? <>{plural(u.requests, "request")}, est. <CostCell usd={u.cost_usd} unpriced={u.unpriced} /></> : "Not used"],
-    ]} />
-  );
-}
-
-/** One agent as a bot: face, nickname, role, state, ownership, three facts and its actions. On phones it is a row with a 64 px face. */
-export function AgentCard({ row, etag, write, compared, compareFull, onCompare, onNotice, onReload, routed, hiredAs, divisions }: AgentCardProps) {
-  const link = ownerLink(row);
-  const hired = hiredLabel(row);
-  const blocked = compareFull && !compared;
+/**
+ * One agent as a bot: big face, nickname and role, tagline, state, source, model, change badges and division chips.
+ * The name's link covers the whole card; the checkbox, chips, "⋯" and the footer action sit above it, so no control is nested in a link.
+ */
+export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, routed, hiredAs, action }: AgentCardProps) {
   const persona = personaOf(row.name, row.kind);
   const off = statusText(row).word === "Off";
   const edit = editAnswer(row, write);
   const goodFor = persona.goodFor[0];
   const href = hashHref(`/agents/${encodeURIComponent(row.name)}`);
+  const u = row.usage;
+  const hired = sourceKey(row) === "market" || sourceKey(row) === "plugin";
   const face = (size: number, cls: string) => <span className={cn("shrink-0 items-center justify-center rounded-full bg-muted p-1.5", cls, off && "opacity-70 grayscale")}><AgentAvatar role={row.name} icon={row.icon} size={size} decorative /></span>;
   return (
-    <article aria-label={persona.nickname} data-off={off ? "" : undefined} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
+    <article aria-label={persona.nickname} data-off={off ? "" : undefined} data-selected={selected ? "" : undefined}
+      className={cn("relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-ring/50 focus-within:border-ring/60", selected && "border-ring ring-2 ring-ring/30")}>
       <header className="flex items-start gap-3">
         {face(96, "hidden sm:flex")}{face(64, "flex sm:hidden")}
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg font-semibold break-words">
-            <a href={href} className={cn(FOCUS, "max-sm:inline-flex max-sm:min-h-11 max-sm:items-center")}>{persona.nickname}</a>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-snug font-semibold break-words">
+            <a href={href} className="rounded-sm outline-hidden after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:underline focus-visible:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{persona.nickname}</a>
             {persona.nickname !== row.name && <code className="font-mono text-xs font-normal text-muted-foreground">{row.name}</code>}
           </h3>
-          <div className="flex min-w-0 flex-wrap gap-1.5">
-            <AgentStatus row={row} />
-            {row.main_agent && row.kind !== "external" && <ToneBadge tone="info">Main agent</ToneBadge>}
-          </div>
-          <p className="text-sm break-words text-muted-foreground">{row.kind === "preset" ? persona.tagline : purposeText(row)}</p>
+          {row.kind === "preset" && persona.title && <p className="text-xs text-muted-foreground">{persona.title}</p>}
+          <p className="line-clamp-2 text-sm break-words text-muted-foreground">{row.kind === "preset" ? persona.tagline : purposeText(row)}</p>
+        </div>
+        <div className="-mt-1 -mr-1 flex shrink-0 items-center gap-0.5">
+          {onSelect && (
+            <label className="relative z-10 flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11">
+              <input type="checkbox" className="size-4" checked={!!selected} onChange={(e) => onSelect(e.target.checked)} aria-label={`Select ${row.name}`} />
+            </label>
+          )}
+          <AgentMenu row={row} write={write} ops={ops} market={market} compare={compare} />
         </div>
       </header>
-      {goodFor && <p className="text-[13px]"><span className="text-muted-foreground">Good for: </span>{goodFor}</p>}
-      <CardFacts row={row} />
       <div className="flex min-w-0 flex-wrap gap-1.5">
-        <OwnerBadge row={row} />
-        {row.kind === "preset" && row.customized.length > 0 && <ToneBadge>Edited by you</ToneBadge>}
-        {row.default_changed && <ToneBadge tone="info">New default available</ToneBadge>}
-        {hired && <ToneBadge tone="info">{hired}</ToneBadge>}
-        {row.upstream_changed && <ToneBadge tone="warning">Upstream changed</ToneBadge>}
-        {row.upstream_gone && <ToneBadge>Source removed</ToneBadge>}
+        <AgentStatus row={row} />
+        <ToneBadge tone={hired ? "info" : "neutral"}>{sourceBadge(row)}</ToneBadge>
+        <ToneBadge><span className="font-mono">{modelBadge(row)}</span></ToneBadge>
+        {row.main_agent && row.kind !== "external" && <ToneBadge tone="info">Main agent</ToneBadge>}
+        <ChangeBadges row={row} market={market} />
         {hiredAs && <ToneBadge tone="info">Hired as {hiredAs}</ToneBadge>}
       </div>
-      {divisions && divisions.length > 0 && <p className="text-xs text-muted-foreground">In divisions: {divisions.join(", ")}</p>}
-      {!edit.yes && <p className="text-xs text-muted-foreground">Can't edit: {edit.why}.</p>}
+      {goodFor && <p className="text-[13px]"><span className="text-muted-foreground">Good for: </span>{goodFor}</p>}
+      {inPool(row) && (divisions.length > 0 || write) && (
+        <ul aria-label={`Divisions of ${row.name}`} className="flex min-w-0 flex-wrap gap-1.5">
+          {divisions.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}>{d.name}</a></li>)}
+          {write && (
+            <li><button type="button" className={cn(CHIP, "border-dashed text-muted-foreground")} onClick={() => ops.askDivisions([row.name])}>
+              <Plus aria-hidden className="size-3" />{divisions.length ? "Division" : "Add to division"}<span className="sr-only"> for {row.name}</span>
+            </button></li>
+          )}
+        </ul>
+      )}
+      {!edit.yes && row.kind === "external" && <p className="text-xs text-muted-foreground">Can't edit: {edit.why}.</p>}
       {routed && <p className="text-xs text-muted-foreground">{routed}</p>}
-      <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-        <a href={href} className={cn(buttonVariants({ size: "sm" }), "max-sm:min-h-11")}>Open<span className="sr-only"> {row.name}</span></a>
-        {write && row.kind !== "external" && <AgentActions agent={{ ...row, etag }} onNotice={onNotice} onReload={onReload} />}
-        <div className="ml-auto">
-          <Popover label={`Actions for ${row.name}`} align="end" trigger={(t) => (
-            <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${row.name}`} className="max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>
-          )}>
-            <div role="menu" className="flex w-60 flex-col py-1">
-              {link && <a role="menuitem" href={link.href} className={MENU_ITEM}>{link.label}</a>}
-              <button type="button" role="menuitem" className={MENU_ITEM} aria-pressed={compared} disabled={blocked} title={blocked ? "Three agents are already being compared" : undefined}
-                onClick={(e) => { (e.currentTarget.closest("[popover]") as HTMLElement | null)?.hidePopover?.(); onCompare(); }}>
-                <GitCompareArrows aria-hidden className="size-4" />{compared ? "Remove from compare" : "Compare"}<span className="sr-only"> {row.name}</span>
-              </button>
-            </div>
-          </Popover>
-        </div>
-        {blocked && <span className="sr-only">Three agents are already being compared.</span>}
-      </div>
+      <footer className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+        <span>Model: <span className="text-foreground">{modelText(row)}</span></span>
+        <span>Last used: {u.last_ts ? <RelativeTime iso={u.last_ts} /> : "not in the last 30 days"}</span>
+        <span>30 days: {u.requests ? <>{plural(u.requests, "request")}, est. <CostCell usd={u.cost_usd} unpriced={u.unpriced} /></> : "not used"}</span>
+        {action && <span className="relative z-10 ml-auto">{action}</span>}
+      </footer>
     </article>
   );
 }

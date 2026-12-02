@@ -15,6 +15,8 @@ const KINDS = ["preset", "custom", "external"] as const;
 const TIERS = ["think", "work", "basic", TIER_PINNED, TIER_NONE] as const;
 const SCOPES = ["user", "project", "both", "none"] as const;
 const STATUSES = ["enabled", "disabled"] as const;
+/** Source facet values (labels and the row mapping live in agents.facets.ts). */
+export const AGENT_SOURCES = ["preset", "yours", "market", "plugin", "builtin", "external"] as const;
 
 /** URL spec of the Agents table: name order, grouped by level (main agent, then tiers) by default. */
 export const AGENTS_SPEC: TableSpec = {
@@ -22,7 +24,7 @@ export const AGENTS_SPEC: TableSpec = {
   defaultSort: "name",
   defaultDir: "asc",
   groups: ["kind", "tier", "scope", NO_GROUP],
-  facets: { kind: KINDS, tier: TIERS, scope: SCOPES, status: STATUSES },
+  facets: { kind: KINDS, tier: TIERS, scope: SCOPES, status: STATUSES, source: AGENT_SOURCES, division: "free", update: ["yes", "no"] },
 };
 
 /** Default group of the Agents table. */
@@ -120,8 +122,8 @@ export function toolsLabel(r: ToolsInput): string {
 export const toolsTitle = (r: ToolsInput): string => (r.tools ? r.tools.join(", ") || "None" : toolsLabel(r));
 
 /** Card view order: the managed main agent (the manager) first, everyone else keeps their sort. */
-export function runCards(rows: AgentRow[], s: ClientTableState): ClientTableResult<AgentRow> {
-  const all = runClientTable(rows, { ...s, page: 1, size: Number.MAX_SAFE_INTEGER }, agentTableOptions);
+export function runCards(rows: AgentRow[], s: ClientTableState, opts: ClientTableOptions<AgentRow> = agentTableOptions): ClientTableResult<AgentRow> {
+  const all = runClientTable(rows, { ...s, page: 1, size: Number.MAX_SAFE_INTEGER }, opts);
   const main = (r: AgentRow) => r.main_agent && r.kind !== "external";
   const filtered = [...all.filtered.filter(main), ...all.filtered.filter((r) => !main(r))];
   const start = (Math.max(1, s.page) - 1) * s.size;
