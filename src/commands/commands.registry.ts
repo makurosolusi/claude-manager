@@ -29,6 +29,7 @@ import { runCommand } from "./run.command.ts";
 import { serviceCommand } from "./service.command.ts";
 import { sessionsCommand } from "./sessions.command.ts";
 import { sleepCommand } from "./sleep.command.ts";
+import { switchCommand } from "./switch.command.ts";
 import { statsCommand } from "./stats.command.ts";
 import { statuslineCommand } from "./statusline.command.ts";
 import { syncCommand } from "./sync.command.ts";
@@ -41,7 +42,7 @@ import { workersCommand } from "./workers.command.ts";
 export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Setup", commands: [installCommand, uninstallCommand, rolesCommand, hireCommand, fireCommand, marketCommand, divisionsCommand, tierCommand, statuslineCommand] },
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand] },
-  { title: "Managers", commands: [runCommand, attachCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, remindCommand, jobsCommand] },
+  { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, remindCommand, jobsCommand] },
   { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
   { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, housekeepCommand] },
 ];

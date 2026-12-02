@@ -3,6 +3,7 @@ import { ChevronLeft, MessageSquare, Pencil, Play, Radio, Square, SquareTerminal
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { StopButton } from "@/components/manager.session.stop.tsx";
+import { DivisionSwitch } from "@/components/manager.session.division.tsx";
 import { SessionMenu } from "@/components/manager.session.menu.tsx";
 import { RenamedNotice, RenameDialog } from "@/components/manager.session.rename.tsx";
 import { costText } from "@/components/managers.cells.tsx";
@@ -108,7 +109,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
     {/* Own row: in the title column at 390px the chips truncated to "Ro…". */}
     <div className="flex flex-wrap items-center gap-1.5 border-b bg-background/95 px-3 py-1.5 sm:px-4">
       <UsageChips manager={m} chat={chat} />
-      <span className="text-xs text-muted-foreground">Role: {m.agent}{m.agent === "manager" ? " (preset)" : ""} · <a href={hashHref("/agents")} className={cn(LINK, "max-sm:min-h-11")}>Agents</a></span>
+      <span className="text-xs text-muted-foreground">Role: {m.agent}{m.agent === "manager" ? " (preset)" : ""} · <a href={hashHref("/agents")} className={cn(LINK, "max-sm:min-h-11")}>Agents</a></span>{!readOnly && <DivisionSwitch manager={m} />}
       {smart?.modelError && <span role="alert" className="min-w-0 text-xs break-words text-tone-danger-fg">Model not changed: {smart.modelError}</span>}
     </div>
     {renamed && <RenamedNotice was={renamed.was} now={renamed.now} onUndo={() => { onRename(renamed.was ?? null); setRenamed(null); }} onClose={() => setRenamed(null)} />}

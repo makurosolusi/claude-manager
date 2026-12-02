@@ -6,7 +6,7 @@ import { appendNote, type TurnFrom } from "./manager.delivery.ts";
 import { cleanManagerName } from "./manager.name.ts";
 import { checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
-import { RegistryWorkers } from "./manager.workers.ts";
+import { RegistrySwitch } from "./manager.switch.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
 import { publicEvent } from "./chat.events.ts";
 
@@ -27,7 +27,7 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
  * Owns every manager child of the host (PLAN/10 §4, §5): start, send/resume, stop, pins, approvals, reaping. Every
  * spawn, send, stop and drop of one manager runs under its writer lock, so a record never loses a live child.
  */
-export class ManagerRegistry extends RegistryWorkers {
+export class ManagerRegistry extends RegistrySwitch {
   /** Starts a manager, or continues the project's pinned one unless `separate`. */
   async start(o: { cwd: string; agent?: string; prompt?: string; separate?: boolean; model?: string; unattended?: boolean }): Promise<ManagerRecord> {
     checkCwd(o.cwd);

@@ -18,6 +18,7 @@ import { recordHostOrder } from "./host.orders.ts";
 import { hostLog } from "./host.state.ts";
 import type { Config } from "../config/config.store.ts";
 import { resolveStartAgent } from "./manager.spawn.ts";
+import { switchNote, switchTarget } from "./manager.switch.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -171,6 +172,17 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const name = (args as Record<string, unknown>).name;
       if (name !== null && typeof name !== "string") throw new CliError("name must be a string or null");
       return reg.rename(str(args, "managerId"), name, optStr(args as Record<string, unknown>, "by") ?? "loopback");
+    },
+    switch: async (args) => {
+      const a = args as Record<string, unknown>;
+      const id = str(a, "managerId");
+      reg.status(id); // 404 first
+      if (!d.loadConfig) throw new CliError("this host cannot resolve divisions", 1, "conflict");
+      const t = switchTarget(await d.loadConfig(), str(a, "division"));
+      gate(id, "start"); // the restart is a new child: refused while the budget is paused
+      const note = switchNote(t);
+      const res = await reg.switchAgent(id, t.agent, note, optStr(a, "by") ?? "loopback");
+      return { ...res, division: t.division, label: t.label, note };
     },
     pin: (args) => reg.pin(str(args, "managerId"), args.pinned !== false),
     status: (args) => {

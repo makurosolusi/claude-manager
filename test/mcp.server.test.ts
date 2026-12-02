@@ -9,7 +9,7 @@ import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
 const config = withCells(baseConfig());
-const BRAIN_TOOLS = ["brain_list", "brain_search", "brain_add", "brain_edit", "brain_remove", "remind_add", "remind_list", "remind_done", "remind_remove", "remind_edit", "remind_snooze", "remind_history", "job_report", "job_list", "app_read", "app_change", "usage", "open_link"];
+const BRAIN_TOOLS = ["brain_list", "brain_search", "brain_add", "brain_edit", "brain_remove", "remind_add", "remind_list", "remind_done", "remind_remove", "remind_edit", "remind_snooze", "remind_history", "job_report", "job_list", "app_read", "app_change", "usage", "open_link", "manager_switch_division"];
 const GOOD = { changes: [{ row: "coder", capability: "shell", decision: "allow" }], reason: "tests need bun" };
 
 function tools(call: (r: HostCall) => Promise<unknown>, approve?: boolean): McpTool[] {

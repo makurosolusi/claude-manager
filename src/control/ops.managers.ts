@@ -34,6 +34,7 @@ export const MANAGER_OPS: readonly Op[] = [
   { id: "managers.rename", method: "POST", path: `${M}/:id/rename`, summary: "Name a manager (none clears it)", fields: [text("name", { required: true, nullable: true, hint: "text|none" })] },
   { id: "managers.default", method: "POST", path: `${M}/:id/pin`, summary: "Make a manager its project's default, or not", fields: [{ name: "on", type: "bool", required: true }] },
   { id: "managers.mode", method: "POST", path: `${M}/:id/mode`, summary: "Switch between chat and terminal", before: one, fields: [text("mode", { required: true, values: ["chat", "terminal"] }), { name: "force", type: "bool" }] },
+  { id: "managers.division", method: "POST", path: `${M}/:id/division`, summary: "Switch a manager to another division's manager after its current turn", fields: [text("division", { required: true, hint: "division" })] },
   { id: "managers.model", method: "POST", path: `${M}/:id/model`, summary: "Set a manager's model (none = the role's default)", fields: [text("model", { required: true, nullable: true, hint: "model|none" })] },
   { id: "managers.checkpoint", method: "POST", path: `${M}/:id/checkpoint`, summary: "Save a brain checkpoint now", body: () => ({}) },
   { id: "managers.host-start", method: "POST", path: `${M}/host`, summary: "Start the manager host", body: () => ({}) },

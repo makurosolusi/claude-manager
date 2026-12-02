@@ -18,6 +18,7 @@ import { machineModule } from "./machine.api.ts";
 import { marketModule } from "./market.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
+import { switchModule } from "./managers.switch.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { presetsModule } from "./presets.api.ts";
 import { privacyModule } from "./privacy.api.ts";
@@ -92,6 +93,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   globalBrainModule, // before the brain module, whose /api/brain/ prefix would swallow /api/brain/_global
   brainModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/checkpoint
   modeModule, // same: /api/managers/:id/mode
+  switchModule, // same: /api/managers/:id/division
   { matches: isManagersPath, isWrite: isManagersWriteRoute, read: routeManagersRead, write: routeManagersWrite },
   { matches: isApprovalsPath, isWrite: isApprovalsWriteRoute, read: routeApprovalsRead, write: routeApprovalsWrite },
 ] satisfies ApiModule[]).map(hostDownOk);

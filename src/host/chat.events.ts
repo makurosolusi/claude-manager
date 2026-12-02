@@ -55,10 +55,10 @@ export type UiEvent =
   | { type: "denied"; tool: string }
   /**
    * Chat notes. `restored`/`restarted`/`host-restart`/`brain` are made by the host (a vault restore, a crash, a host
-   * restart, a checkpoint that changed the brain: "Brain updated · N changes"); `compact` maps `system/compact_boundary`
+   * restart, a checkpoint that changed the brain: "Brain updated · N changes", `switched` a division switch); `compact` maps `system/compact_boundary`
    * and the synthetic summary line after it, which also carries a capped `summary` preview.
    */
-  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compact"; text: string; summary?: string }
+  | { type: "system"; kind: "restored" | "restarted" | "host-restart" | "brain" | "compact" | "switched"; text: string; summary?: string }
   | {
       type: "turn_end";
       subtype: string;

@@ -58,9 +58,12 @@ claude-manager sessions list --archived       # archived sessions; drop --archiv
 claude-manager sessions archive <id...>       # hide sessions from the dashboard (reversible)
 claude-manager sessions unarchive <id...>
 claude-manager sessions forget <id...> --yes  # delete archived sessions from the database; transcripts are kept
+claude-manager switch backend                 # this manager becomes the backend division's manager (same conversation)
 ```
 
 Hiding and archiving change only what the dashboard lists. `sessions forget` is permanent and needs `--yes` when not on a terminal. See [Privacy](privacy.md).
+
+`switch <division>` restarts a host manager after its current turn as `<division>-manager` on the same session (`--manager <id>` picks another one). A session in your own terminal can't be swapped in place: it prints `claude --resume <id> --agent <division>-manager` to run after you exit, or continue it in the dashboard.
 
 ## Owner orders
 
