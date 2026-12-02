@@ -4,7 +4,9 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.5.0] - 2026-12-03
+
+3.5 rebuilds the Agents, Divisions, Market and Managers pages to production standard, shows only the managers that are really running, and adds a macOS app.
 
 ### Added
 
@@ -14,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The **Market** page works like an app store: a first-run welcome that can connect to an agent-market running on this machine, an add-market preview with the agent count and key fingerprint, search with category chips and sort, cards with a Hire button, an agent page with Overview, Permissions, Versions and Reviews tabs and a trust panel, division picking when you hire, and an Installed list with status, last check and an actions menu.
 
+- **Agents**: My team and Available tabs, filters by source, division, model, status and updates, grid or list (remembered), whole-card click, a ⋯ menu (Add to division, Duplicate, Disable, Update, Remove or Fire), bulk actions, and an agent page with Overview, Prompt, Tools & permissions, Model & effort, Source, Usage and Danger zone tabs. Removing a hired agent asks you to type its name.
+- **Divisions**: search, sort, grid or list and a ⋯ menu on the list; a division page with Overview, Team (grid by default, open an agent, remove with confirm and Undo, bulk remove), Projects and Settings (unsaved-changes bar) tabs; deleting needs the division's name typed; duplicate names are refused.
+- **Managers**: one "Running now" list built from the processes that are really running (including `claude` started through a wrapper, with `--continue`, or with the agent from project settings), with real Working/Idle status, source (Dashboard chat or Terminal), division, workers and cost; managers that are not running sit in a collapsed "Saved managers" section; filters, search and a ⋯ menu per row; Autopilot moved into a header popover.
+- Menus open and move with the keyboard, dialogs focus their first field, and small controls are full-size tap targets on phones.
 - The **Bots** sidebar item is now **Bot faces** (`#/faces`) in the System group, since it is a gallery of icons, not a list of agents. The old `#/bots` link still works. The agent Face picker and the Agents page link to it.
 
 ## [3.4.1] - 2026-12-02
