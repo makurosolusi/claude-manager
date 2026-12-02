@@ -31,7 +31,7 @@ export const STOP_ICON: Record<string, LucideIcon> = {
 };
 
 /** Navigation icons. */
-export const NAV_ICON = { home: House, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, market: Store, bots: Smile };
+export const NAV_ICON = { home: House, reminders: BellRing, jobs: Timer, logs: ScrollText, memory: Brain, overview: LayoutDashboard, projects: FolderGit2, sessions: MessagesSquare, agents: UserCog, divisions: Network, policy: Shield, roles: Users, live: Radio, managers: Bot, claude: Sparkles, machine: HardDrive, market: Store, faces: Smile };
 /** Icons for the app shell (sidebar, drawer, top bar). */
 export const SHELL_ICON = { menu: Menu, close: X, collapse: PanelLeftClose, expand: PanelLeftOpen, host: Server, hostDown: ServerOff, devices: Smartphone };
 /** Icon per Claude Code config source (settings scopes, plugins, ancestor CLAUDE.md, claude-manager's own entries). */

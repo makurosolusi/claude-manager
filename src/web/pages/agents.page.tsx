@@ -99,6 +99,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
         ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel="Agents" title="New agent" />
         : <PageHeader title="Agents" icon={NAV_ICON.agents} description={about.about}
             actions={<>
+              <a href="#/faces" className={buttonVariants({ variant: "outline" })}><NAV_ICON.faces aria-hidden />Bot faces</a>
               <a href="#/policy" className={buttonVariants({ variant: "outline" })}><ShieldCheck aria-hidden />Protection</a>
               {write === false ? <ReadOnlyBadge /> : write ? <a href="#/agents?new=1" className={buttonVariants()}><Plus aria-hidden />New agent</a> : undefined}
             </>} />}

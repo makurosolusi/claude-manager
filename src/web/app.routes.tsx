@@ -15,7 +15,7 @@ import { SessionDetailPage } from "@/pages/session-detail.page.tsx";
 import { AgentsPage } from "@/pages/agents.page.tsx";
 import { AgentDetailPage } from "@/pages/agent-detail.page.tsx";
 import { MarketPage } from "@/pages/market.page.tsx";
-import { BotsPage } from "@/pages/bots.page.tsx";
+import { FacesPage, FacesRedirect } from "@/pages/faces.page.tsx";
 import { DivisionsPage } from "@/pages/divisions.page.tsx";
 import { DivisionDetailPage } from "@/pages/division-detail.page.tsx";
 import { RolesPage } from "@/pages/roles.page.tsx";
@@ -33,6 +33,8 @@ import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 export type PageCtx = Omit<PageProps, "params">;
 
 /** `#/policy/activity` and `#/policy/decisions` were Protection tabs; they live in Logs now. */
+/** `#/bots` was the Bot faces gallery before it moved to `#/faces`. */
+const OLD_BOTS_PATH = /^\/bots$/;
 const OLD_POLICY_LOGS = /^\/policy\/(activity|decisions)$/;
 const policyLogsParams = (path: string, params: URLSearchParams) => {
   const p = new URLSearchParams(params);
@@ -61,7 +63,8 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/policy" || path.startsWith("/policy/")) page = <PolicyPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (divisionId) page = <DivisionDetailPage id={decodeURIComponent(divisionId)} dataVersion={dataVersion} />;
   else if (path === "/divisions") page = <DivisionsPage dataVersion={dataVersion} />;
-  else if (path === "/bots") page = <BotsPage dataVersion={dataVersion} />;
+  else if (path === "/faces") page = <FacesPage dataVersion={dataVersion} />;
+  else if (OLD_BOTS_PATH.test(path)) page = <FacesRedirect />;
   else if (path === "/market") page = <MarketPage dataVersion={dataVersion} params={params} />;
   else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
