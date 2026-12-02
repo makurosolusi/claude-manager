@@ -4,7 +4,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [3.5.0] - 2026-12-03
+## [3.5.1] - 2026-12-03
+
+Ships everything listed under 3.5.0: that tag was never released because a test failed in the release build.
+
+### Fixed
+
+- A manager page no longer fails when the host reports a manager without its approvals list.
+- Tests no longer depend on the order they run in, so the release build is reliable.
+
+## [3.5.0] - 2026-12-03 (not released)
 
 3.5 rebuilds the Agents, Divisions, Market and Managers pages to production standard, shows only the managers that are really running, and adds a macOS app.
 
