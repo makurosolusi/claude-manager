@@ -111,6 +111,15 @@ export const TOPICS: Record<string, Topic> = {
     commands: ["remind add", "remind list", "remind done", "remind snooze", "remind edit", "remind rm", "remind history"],
     aliases: ["reminder", "reminders", "pengingat", "ingatkan"],
   },
+  jobs: {
+    summary: "Agents that run on a schedule or in a loop",
+    text: [
+      "A job runs an agent again and again: on a schedule (`--every 2h`, or `--at 08:00 --days mon-fri`) or in a loop until a check passes. Every run is its own unattended session: it never pushes or deploys.",
+      "A job you add starts paused until the owner resumes it. Each run ends with job_report; caps (runs, minutes, dollars a day, failures in a row, expiry) are enforced by the host.",
+    ],
+    commands: ["jobs add", "jobs list", "jobs show", "jobs runs", "jobs pause", "jobs resume", "jobs extend", "jobs rm"],
+    aliases: ["job", "schedule", "cron", "loop", "jadwal"],
+  },
   host: {
     summary: "Managers that run in the background",
     text: ["The host owns manager sessions so the terminal, the dashboard and a phone share them. Sessions you start with `claude` don't need it."],

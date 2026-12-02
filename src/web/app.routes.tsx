@@ -6,6 +6,8 @@ import { ActivityRedirect, LogsPage } from "@/pages/logs.page.tsx";
 import { AnalyticsPage } from "@/pages/analytics.page.tsx";
 import { HomePage } from "@/pages/home.page.tsx";
 import { GLOBAL_KEY, MemoryGlobalPage, MemoryPage } from "@/pages/memory.page.tsx";
+import { JobDetailPage } from "@/pages/job-detail.page.tsx";
+import { JobsPage } from "@/pages/jobs.page.tsx";
 import { RemindersPage } from "@/pages/reminders.page.tsx";
 import { ProjectsPage } from "@/pages/projects.page.tsx";
 import { SessionsPage } from "@/pages/sessions.page.tsx";
@@ -42,6 +44,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   const sessionId = path.match(/^\/sessions\/(.+)$/)?.[1];
   const agentName = path.match(/^\/agents\/(.+)$/)?.[1];
   const brainKey = path.match(/^\/managers\/brain\/(.+)$/)?.[1];
+  const jobId = path.match(/^\/jobs\/(.+)$/)?.[1];
   const memoryKey = path.match(/^\/memory\/(.+)$/)?.[1];
   const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
 
@@ -67,6 +70,8 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path.startsWith("/activity")) page = <ActivityRedirect params={params} />;
   else if (path === "/logs") page = <LogsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/reminders") page = <RemindersPage dataVersion={dataVersion} params={params} />;
+  else if (jobId) page = <JobDetailPage id={decodeURIComponent(jobId)} dataVersion={dataVersion} />;
+  else if (path === "/jobs") page = <JobsPage dataVersion={dataVersion} />;
   else if (path === "/memory") page = <MemoryPage dataVersion={dataVersion} />;
   else if (memoryKey === GLOBAL_KEY) page = <MemoryGlobalPage />;
   else if (memoryKey) page = <BrainPage key={memoryKey} brainKey={decodeURIComponent(memoryKey)} params={params} />;

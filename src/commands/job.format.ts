@@ -1,0 +1,82 @@
+import { CliError } from "../cli.error.ts";
+import type { Job, JobRun } from "../jobs/job.types.ts";
+
+// Parsing and plain-text lines of `claude-manager jobs`.
+
+const DAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const UNIT_MIN = { m: 1, h: 60, d: 1440 } as const;
+const MIN_MS = 60_000;
+const SHOW_CHARS = 100;
+
+/** "90m", "2h" or "7d" as minutes. */
+export function parseDuration(text: string, flag: string): number {
+  const m = /^(\d{1,5})([mhd])$/.exec(text.trim().toLowerCase());
+  if (!m || Number(m[1]) < 1) throw new CliError(`${flag} expects a duration such as 30m, 2h or 7d; got ${JSON.stringify(text)}`);
+  return Number(m[1]) * UNIT_MIN[m[2] as keyof typeof UNIT_MIN];
+}
+
+/** "mon-fri", "sat,sun" or "mon-wed,fri" as weekday numbers (0 = Sunday); a range may wrap ("fri-mon"). */
+export function parseDays(text: string): number[] {
+  const out = new Set<number>();
+  for (const part of text.toLowerCase().split(",")) {
+    const ends = part.trim().split("-").map((n) => DAY_NAMES.indexOf(n.trim().slice(0, 3)));
+    const a = ends[0] ?? -1, b = ends[1] ?? a;
+    if (a < 0 || b < 0 || ends.length > 2) throw new CliError(`--days expects weekday names such as mon-fri or sat,sun; got ${JSON.stringify(text)}`);
+    for (let d = a; ; d = (d + 1) % 7) {
+      out.add(d);
+      if (d === b) break;
+    }
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+/** Weekday numbers as "Mon-Fri", "Sat, Sun", or "" for every day. */
+export function daysLabel(days: readonly number[] | undefined): string {
+  if (!days?.length || days.length === 7) return "";
+  const names = days.map((d) => DAY_NAMES[d]!.replace(/^./, (c) => c.toUpperCase()));
+  const run = days.every((d, i) => i === 0 || d === days[i - 1]! + 1);
+  return run && days.length > 2 ? `${names[0]}-${names.at(-1)}` : names.join(", ");
+}
+
+const every = (min: number) => (min % 60 === 0 ? `${min / 60}h` : `${min}m`);
+
+/** What the job does and when: "every 2h", "daily 08:00", "Mon-Fri 08:00", "loop until `cmd` passes, gap 5m". */
+export function whenLabel(j: Pick<Job, "schedule" | "loop">): string {
+  if (j.schedule?.every) return `every ${every(j.schedule.every)}`;
+  if (j.schedule?.at) return `${daysLabel(j.schedule.days) || "daily"} ${j.schedule.at}`;
+  const l = j.loop;
+  return l ? `loop${l.checkCmd ? ` until \`${l.checkCmd}\` passes` : ""}, gap ${every(l.gapMin)}` : "";
+}
+
+/** "active", "paused (errors)", "waiting for your OK" for a manager's new job, "done", "expired". */
+export function statusLabel(j: Job): string {
+  if (j.status === "paused" && j.pauseReason === "owner" && j.createdBy.startsWith("manager:") && j.runs === 0) return "waiting for your OK";
+  return j.status === "paused" && j.pauseReason ? `paused (${j.pauseReason})` : j.status;
+}
+
+export const clip = (t: string, n = SHOW_CHARS) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+const when = (iso?: string) => (iso ? iso.slice(0, 16).replace("T", " ") : "-");
+
+export const jobLine = (j: Job) => `${j.id.padEnd(5)} ${statusLabel(j).padEnd(20)} ${j.agent.padEnd(14)} ${whenLabel(j).padEnd(24)} ${`${j.runs}/${j.caps.maxRuns}`.padEnd(7)} next ${when(j.nextDueAt)}`;
+
+export function jobDetail(j: Job): string {
+  return [
+    `${j.id}  ${j.type}  ${statusLabel(j)}`,
+    `agent     ${j.agent}${j.division ? `  (division ${j.division})` : ""}`,
+    `project   ${j.project}`,
+    `when      ${whenLabel(j)}${j.schedule ? `  (${j.schedule.tz})` : ""}`,
+    `brief     ${j.brief}`,
+    `runs      ${j.runs}/${j.caps.maxRuns}, ${j.failStreak} failed in a row (pause at ${j.caps.failPause})`,
+    `caps      ${j.caps.maxRuntimeMin} min per run, $${j.caps.usdPerDay} per day`,
+    `next run  ${when(j.nextDueAt)}`,
+    `expires   ${when(j.expiresAt)}`,
+    `by        ${j.createdBy}, ${when(j.createdAt)}`,
+    ...(j.lastResult ? [`last      ${clip(j.lastResult, 300)}`] : []),
+  ].join("\n");
+}
+
+export function runLine(r: JobRun): string {
+  const ms = r.endedAt ? Date.parse(r.endedAt) - Date.parse(r.startedAt) : undefined;
+  const took = ms === undefined ? "running" : `${Math.max(1, Math.round(ms / MIN_MS))}m`;
+  return `${r.id.padEnd(6)} #${String(r.n).padEnd(3)} ${r.status.padEnd(8)} ${when(r.startedAt)}  ${took.padEnd(8)} ${r.costUsd === undefined ? "-" : `$${r.costUsd.toFixed(2)}`}  ${r.summary ? clip(r.summary) : ""}`.trimEnd();
+}

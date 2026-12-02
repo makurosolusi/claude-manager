@@ -23,7 +23,7 @@ const ROUTES: [string, string | undefined][] = [
   ["/", "/"], ["/analytics", "/analytics"], ["/logs", "/logs"], ["/memory", "/memory"], ["/memory/proj", "/memory"], ["/memory/_global", "/memory"],
   ["/projects", "/projects"], ["/sessions", "/sessions"], ["/sessions/abc-123", "/sessions"],
   ["/roles", "/agents"], ["/agents", "/agents"], ["/agents/reviewer", "/agents"],
-  ["/policy", "/policy"], ["/policy/audit", "/policy"], ["/policy/activity", "/policy"], ["/policy/decisions", "/policy"], ["/reminders", "/reminders"],
+  ["/policy", "/policy"], ["/policy/audit", "/policy"], ["/policy/activity", "/policy"], ["/policy/decisions", "/policy"], ["/reminders", "/reminders"], ["/jobs", "/jobs"], ["/jobs/j3", "/jobs"],
   ["/managers", "/managers"], ["/managers/needs-you", "/managers"], ["/managers/budget", "/managers"],
   ["/managers/brain/proj", "/managers"], ["/managers/m-1", "/managers"], ["/live", "/managers"],
   ["/claude", "/claude"], ["/machine", "/machine"], ["/nope", undefined],
@@ -45,7 +45,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 
 test("nav groups are Work, Protection, Analytics, System; Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-    ["Work", ["Home", "Managers", "Agents", "Divisions", "Market", "Logs", "Reminders", "Memory"]],
+    ["Work", ["Home", "Managers", "Agents", "Divisions", "Market", "Logs", "Reminders", "Jobs", "Memory"]],
     ["Protection", ["Protection"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
     ["System", ["Claude", "Machine"]],

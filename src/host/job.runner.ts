@@ -36,7 +36,8 @@ export function jobWakeText(job: Job, run: JobRun, lastCheckExit?: number): stri
  * project dir); a failure after the run was opened closes the run as failed and drops the session.
  */
 export async function startJobRun(d: JobRunnerDeps, job: Job, lastCheckExit: number | undefined, now: Date): Promise<JobRun> {
-  const rec = await d.registry.start({ cwd: job.project, separate: true, unattended: true });
+  // The division rides along when the job has one; the spread keeps the call valid until the registry's start() names it.
+  const rec = await d.registry.start({ cwd: job.project, separate: true, unattended: true, ...(job.division ? { division: job.division } : {}) });
   let run: JobRun;
   try {
     run = await startRun(job.id, rec.id, now);

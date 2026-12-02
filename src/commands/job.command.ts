@@ -1,0 +1,132 @@
+import { parseArgs } from "node:util";
+import { actorOfBy } from "../brain/brain.memory.ts";
+import { CliError } from "../cli.error.ts";
+import { callerOf } from "../control/control.caller.ts";
+import { listRuns } from "../jobs/job.ledger.ts";
+import { DAY_MS } from "../jobs/job.limits.ts";
+import { createJob, extendJob, getJob, listJobs, pauseJob, removeJob, resumeJob } from "../jobs/job.store.ts";
+import type { JobCaps } from "../jobs/job.types.ts";
+import type { JobInput } from "../jobs/job.validate.ts";
+import type { Command } from "./command.types.ts";
+import { jobDetail, jobLine, parseDays, parseDuration, runLine, statusLabel } from "./job.format.ts";
+
+const USAGE = `Usage: claude-manager jobs <subcommand>
+
+  jobs add <agent> --every 60m --brief "<text>"                    Run an agent every hour (15m or more: 30m, 2h, 1d)
+  jobs add <agent> --at 08:00 [--days mon-fri] --brief "<text>"    Run it daily at a time, on chosen weekdays
+  jobs add <agent> --loop [--gap 5m] --brief "<text>"              Run it again and again (--check <cmd> stops it when it passes)
+  jobs list [--all] [--json]          Jobs of this project (--all: every project)
+  jobs show <id> [--json]             One job and its last result
+  jobs runs <id> [--limit 20] [--json]  Run history: status, time, cost, summary
+  jobs pause <id>                     Stop firing (anyone may)
+  jobs resume <id>                    Start again; only the owner (a manager's new job waits for this)
+  jobs extend <id> [--days 7]         Push the expiry later; only the owner
+  jobs rm <id>                        Delete the job; its history stays
+
+  --project <dir>   the project (default: this directory)     --division <id>  the division that runs it
+  --tz <zone>       schedule time zone (default: this machine's)
+  --max-runs <n> (20)  --max-runtime <min> (30)  --usd-per-day <n> (1)  --fail-pause <n> (2)  --expires <7d>
+  --check <cmd>     owner only: exit 0 ends the loop
+
+A job a manager adds starts paused ("waiting for your OK") until the owner resumes it. Runs are unattended: they never push or deploy.`;
+
+const OPTIONS = {
+  every: { type: "string" }, at: { type: "string" }, days: { type: "string" }, tz: { type: "string" }, loop: { type: "boolean", default: false },
+  check: { type: "string" }, gap: { type: "string" }, brief: { type: "string" }, project: { type: "string" }, division: { type: "string" },
+  "max-runs": { type: "string" }, "max-runtime": { type: "string" }, "usd-per-day": { type: "string" }, "fail-pause": { type: "string" },
+  expires: { type: "string" }, limit: { type: "string" }, json: { type: "boolean", default: false }, all: { type: "boolean", default: false },
+} as const;
+const parse = (args: string[]) => parseArgs({ args, options: OPTIONS, allowPositionals: true });
+type Flags = ReturnType<typeof parse>["values"];
+
+const MIN_MS = 60_000;
+const DEFAULT_EXTEND_DAYS = 7;
+const DEFAULT_RUNS_SHOWN = 20;
+const said = (what: string) => console.log(`Jobs: ${what}`);
+function num(flag: string, v: string | undefined): number | undefined {
+  if (v === undefined) return undefined;
+  if (!/^\d+(\.\d+)?$/.test(v)) throw new CliError(`${flag} expects a number; got ${JSON.stringify(v)}`);
+  return Number(v);
+}
+
+function idOf(id: string | undefined): string {
+  if (!id || !/^j\d+$/.test(id)) throw new CliError(`expected a job id like j3\n${USAGE}`);
+  return id;
+}
+
+function capsOf(v: Flags): Partial<JobCaps> {
+  const c = { maxRuns: num("--max-runs", v["max-runs"]), maxRuntimeMin: num("--max-runtime", v["max-runtime"]), usdPerDay: num("--usd-per-day", v["usd-per-day"]), failPause: num("--fail-pause", v["fail-pause"]) };
+  return Object.fromEntries(Object.entries(c).filter(([, x]) => x !== undefined));
+}
+
+/** The job a `jobs add` line describes; the store validates every field. */
+export function inputOf(agent: string | undefined, v: Flags, brief: string, now: Date = new Date()): JobInput {
+  if (!agent) throw new CliError(`jobs add needs an agent name\n${USAGE}`);
+  const base = { agent, project: v.project ?? process.cwd(), ...(v.division ? { division: v.division } : {}), brief, caps: capsOf(v), ...(v.expires ? { expiresAt: new Date(now.getTime() + parseDuration(v.expires, "--expires") * MIN_MS).toISOString() } : {}) };
+  if (v.loop) {
+    if (v.every || v.at) throw new CliError("use either --loop or a schedule (--every / --at), not both");
+    return { ...base, type: "loop", loop: { ...(v.check === undefined ? {} : { checkCmd: v.check }), ...(v.gap ? { gapMin: parseDuration(v.gap, "--gap") } : {}) } };
+  }
+  if ((v.every === undefined) === (v.at === undefined)) throw new CliError("pick one: --every <30m|2h> or --at <HH:MM> (or --loop)");
+  if (v.days && !v.at) throw new CliError("--days goes with --at");
+  return { ...base, type: "schedule", schedule: { ...(v.every ? { every: parseDuration(v.every, "--every") } : { at: v.at!, ...(v.days ? { days: parseDays(v.days) } : {}) }), ...(v.tz ? { tz: v.tz } : {}) } };
+}
+
+async function run(args: string[]): Promise<number> {
+  const [sub, ...rest] = args;
+  const { values: v, positionals: pos } = parse(rest);
+  const by = actorOfBy(callerOf().by);
+  switch (sub) {
+    case "add": {
+      const brief = v.brief ?? pos.slice(1).join(" ");
+      const j = await createJob(inputOf(pos[0], v, brief), by);
+      said(`added ${j.id} (${statusLabel(j)})${j.status === "paused" ? `; the owner turns it on with: claude-manager jobs resume ${j.id}` : ""}`);
+      return 0;
+    }
+    case "list": {
+      const items = (await listJobs({ ...(v.all ? {} : { project: v.project ?? process.cwd() }), limit: 200 })).items;
+      if (v.json) console.log(JSON.stringify(items, null, 2));
+      else if (!items.length) console.log("No jobs here. See how to add one: claude-manager guide jobs");
+      else for (const j of items) console.log(jobLine(j));
+      return 0;
+    }
+    case "show": {
+      const j = await getJob(idOf(pos[0]));
+      console.log(v.json ? JSON.stringify(j, null, 2) : jobDetail(j));
+      return 0;
+    }
+    case "runs": {
+      const id = idOf(pos[0]);
+      await getJob(id);
+      const runs = listRuns(id, num("--limit", v.limit) ?? DEFAULT_RUNS_SHOWN);
+      if (v.json) console.log(JSON.stringify(runs, null, 2));
+      else if (!runs.length) console.log("No runs yet.");
+      else for (const r of runs) console.log(runLine(r));
+      return 0;
+    }
+    case "pause": said(`paused ${(await pauseJob(idOf(pos[0]), by)).id}`); return 0;
+    case "resume": said(`resumed ${(await resumeJob(idOf(pos[0]), by)).id}`); return 0;
+    case "rm": said(`removed ${(await removeJob(idOf(pos[0]), by)).id}`); return 0;
+    case "extend": {
+      const j = await extendJob(idOf(pos[0]), num("--days", v.days) ?? DEFAULT_EXTEND_DAYS, by);
+      said(`${j.id} now expires ${j.expiresAt.slice(0, 10)} (${Math.round((Date.parse(j.expiresAt) - Date.now()) / DAY_MS)} days)${j.status === "paused" ? "; it is paused: resume it to run again" : ""}`);
+      return 0;
+    }
+    default:
+      throw new CliError(sub ? `unknown jobs subcommand "${sub}"\n${USAGE}` : USAGE);
+  }
+}
+
+/** The store reports an unknown job and a refused actor as plain errors; those are state problems, not bad input. */
+async function runChecked(args: string[]): Promise<number> {
+  try {
+    return await run(args);
+  } catch (err) {
+    if (err instanceof CliError && err.reason === "invalid" && (/^job j\d+ not found$/.test(err.message) || /^\S+ cannot \w+ job j\d+:/.test(err.message))) {
+      throw new CliError(err.message, err.exitCode, / not found$/.test(err.message) ? "not_found" : "conflict");
+    }
+    throw err;
+  }
+}
+
+export const jobsCommand: Command = { name: "jobs", summary: "Agents on a schedule or in a loop: add, list, pause, resume", usage: USAGE, run: runChecked };
