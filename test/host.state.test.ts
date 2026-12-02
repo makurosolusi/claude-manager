@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { FATAL_EXCEPTIONS, FATAL_WINDOW_MS, guardProcess } from "../src/commands/host.command.ts";
@@ -9,8 +9,10 @@ import type { ManagerRecord } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
-const errSpy = spyOn(console, "error");
-afterEach(() => errSpy.mockReset());
+// Scoped per test: a file-level spy stayed on console.error for the rest of the run, swallowing and keeping other files' calls.
+let errSpy: ReturnType<typeof spyOn<Console, "error">>;
+beforeEach(() => { errSpy = spyOn(console, "error"); });
+afterEach(() => errSpy.mockRestore());
 
 describe("hostLog", () => {
   test("an unwritable log never throws: the line goes to stderr and is dropped", () => {

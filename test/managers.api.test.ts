@@ -169,6 +169,14 @@ describe("managers REST, happy path", () => {
     expect((await call(req("GET", "/api/managers/not-an-id"))).status).toBe(404);
   });
 
+  test("GET /api/managers/:id: a host view without approvals reads as an empty list, not a 500", async () => {
+    const status = HANDLERS.status;
+    HANDLERS.status = rec("status", { manager: record(), events: [], openCalls: [] } as never);
+    const r = await call(req("GET", `/api/managers/${ID}`)).finally(() => { HANDLERS.status = status; });
+    expect(r.status).toBe(200);
+    expect(r.body.approvals).toEqual([]);
+  });
+
   test("actions: messages 202, interrupt 202, stop 200, pin 200, recover 201, checkpoint 200 (brain module), DELETE 200", async () => {
     const base = `/api/managers/${ID}`;
     expect((await call(req("POST", `${base}/messages`, { text: "hello", uuid: UUID }))).status).toBe(202);

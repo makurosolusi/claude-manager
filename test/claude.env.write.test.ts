@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_ENV_VALUE_BYTES, REDIRECT_WARNING, SHARED_SECRET_MESSAGE } from "../src/claude/env.write.ts";
@@ -19,7 +19,7 @@ const json = (path: string) => JSON.parse(readFileSync(path, "utf8")) as Record<
 const PLANTED = "PLANTEDenvValue-7f3a9c";
 const PLANTED_KEY = "sk-ant-api03-PLANTEDenvSecret00001";
 
-/** Every response body this file sees, so the last test can scan them all. */
+/** Every response body this file sees, so the afterAll hook can scan them all. */
 const bodies: string[] = [];
 async function patch(body: unknown, ifMatch: string | null, cwd: string | null = null, db = makeProject(ctx.home).db) {
   const res = await write(mod(), db, "PATCH", `/api/claude/settings/env${projectQuery(cwd)}`, body, { headers: ifMatch === null ? {} : { "if-match": ifMatch } });
@@ -150,7 +150,11 @@ describe("PATCH /api/claude/settings/env", () => {
     const view = JSON.parse(text) as SettingsView;
     expect(view.effective.find((k) => k.key === "env.MY_VAR")!.editable).toEqual({ type: "env" });
     expect(view.effective.find((k) => k.key === "env.PATH")!.editable).toBeNull();
-    for (const body of bodies) for (const s of [PLANTED, PLANTED_KEY]) expect({ s, found: body.includes(s) }).toEqual({ s, found: false });
-    expect(bodies.length).toBeGreaterThan(20);
   });
+});
+
+// Scan after the last test so it holds whatever the order was; a per-test reset would leave the scan only one test's bodies.
+afterAll(() => {
+  for (const body of bodies) for (const s of [PLANTED, PLANTED_KEY]) expect({ s, found: body.includes(s) }).toEqual({ s, found: false });
+  expect(bodies.length).toBeGreaterThan(20);
 });
