@@ -76,6 +76,22 @@ describe("writes", () => {
     expect(existsSync(join(ctx.claude, "agents", "frontend-manager.md"))).toBe(false);
   });
 
+  test("create round-trips a picked roster, icon and colour", async () => {
+    const res = await send("POST", "/api/divisions", { id: "frontend", template: "frontend", name: "UI", roster: ["coder", "Explore"], icon: "palette", color: "green" });
+    expect(res.status).toBe(201);
+    expect((await get()).items.find((d) => d.id === "frontend")).toMatchObject({ name: "UI", roster: ["coder", "Explore"], icon: "palette", color: "green" });
+  });
+
+  test("set and remove a project default", async () => {
+    await send("POST", "/api/divisions", { id: "docs", template: "docs" });
+    expect((await send("POST", "/api/divisions/docs/projects", { add: "/work/app" })).status).toBe(200);
+    expect((await get()).items.find((d) => d.id === "docs")!.projects).toEqual(["/work/app"]);
+    expect((await send("POST", "/api/divisions/docs/projects", { add: "relative/dir" })).status).toBe(400);
+    expect((await send("POST", "/api/divisions/docs/projects", { remove: "/work/other" })).status).toBe(404);
+    expect((await send("POST", "/api/divisions/docs/projects", { remove: "/work/app" })).status).toBe(200);
+    expect((await get()).items.find((d) => d.id === "docs")!.projects).toEqual([]);
+  });
+
   test("security template reports missing slots and a missing scope until one is set", async () => {
     const r = (await (await send("POST", "/api/divisions", { id: "sec", template: "security" })).json()) as DivisionsResponse;
     expect(r.missing).toContain("pentester");

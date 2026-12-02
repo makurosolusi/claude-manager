@@ -3,7 +3,7 @@ import { CliError } from "../src/cli.error.ts";
 import { parseDivision, pickDivisions, ROSTER_MAX, ROSTER_WARN } from "../src/config/config.divisions.ts";
 import { loadConfig, parseConfig, saveConfig, type Config } from "../src/config/config.store.ts";
 import {
-  addDivision, assignAgents, divisionForStart, dropFromRosters, removeDivision, setProjectDefault, unassignAgents, updateDivision,
+  addDivision, assignAgents, clearProjectDefault, divisionForStart, dropFromRosters, removeDivision, setProjectDefault, unassignAgents, updateDivision,
 } from "../src/divisions/divisions.service.ts";
 import { DIVISION_TEMPLATES, RED_SCOPE_GUARD } from "../src/divisions/divisions.templates.ts";
 import { resolveStartAgent } from "../src/host/manager.spawn.ts";
@@ -119,6 +119,20 @@ describe("service", () => {
     expect(err(() => removeDivision(c, "default")).reason).toBe("conflict");
     expect(err(() => removeDivision(c, "ghost")).message).toContain("Divisions: default, docs");
     expect(removeDivision(c, "docs").divisions).toBeUndefined();
+  });
+
+  test("a given roster replaces the template's, and icon and colour are saved", async () => {
+    const d = addDivision(await loadConfig(), { id: "frontend", template: "frontend", roster: ["coder", "tester"], icon: "palette", color: "blue" }).config.divisions!.list[0]!;
+    expect(d.roster).toEqual(["coder", "tester"]);
+    expect(d).toMatchObject({ icon: "palette", color: "blue", template: "frontend" });
+  });
+
+  test("clearProjectDefault removes only that division's default for the folder", async () => {
+    let c = addDivision(await loadConfig(), { id: "docs", template: "docs" }).config;
+    c = setProjectDefault(setProjectDefault(c, "docs", "/work/a"), "docs", "/work/b");
+    expect(clearProjectDefault(c, "docs", "/work/a/").divisions!.projectDefaults).toEqual({ "/work/b": "docs" });
+    expect(clearProjectDefault(clearProjectDefault(c, "docs", "/work/a"), "docs", "/work/b").divisions!.projectDefaults).toBeUndefined();
+    expect(err(() => clearProjectDefault(c, "docs", "/elsewhere")).reason).toBe("not_found");
   });
 
   test("dropFromRosters removes a fired agent everywhere", async () => {

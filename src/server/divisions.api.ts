@@ -3,7 +3,7 @@ import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { applyConfig, configEtag, StaleConfigError } from "../config/config.apply.ts";
 import { DEFAULT_DIVISION_ID, divisionAgentName, ROSTER_MAX, ROSTER_WARN, rosterWarning } from "../config/config.divisions.ts";
 import { type Config, configPath, loadConfig } from "../config/config.store.ts";
-import { addDivision, assignAgents, removeDivision, unassignAgents, updateDivision } from "../divisions/divisions.service.ts";
+import { addDivision, assignAgents, clearProjectDefault, removeDivision, setProjectDefault, unassignAgents, updateDivision } from "../divisions/divisions.service.ts";
 import { DIVISION_TEMPLATES } from "../divisions/divisions.templates.ts";
 import { readText } from "../install/install.target.ts";
 import { BUILTIN_AGENT_INFO } from "../roles/roles.builtins.ts";
@@ -14,10 +14,11 @@ import type { DivisionCreateBody, DivisionsResponse, DivisionView, PoolAgent } f
 import { maskPaths } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
-// GET|POST /api/divisions, PATCH|DELETE /api/divisions/:id, POST /api/divisions/:id/roster {assign, unassign}.
+// GET|POST /api/divisions, PATCH|DELETE /api/divisions/:id, POST /api/divisions/:id/roster {assign, unassign},
+// POST /api/divisions/:id/projects {add?, remove?} (project folders that default to this division).
 
 const BASE = "/api/divisions";
-const ITEM = /^\/api\/divisions\/([^/]+)(\/roster)?$/;
+const ITEM = /^\/api\/divisions\/([^/]+)(\/(?:roster|projects))?$/;
 const STATUS = { created: 201, badRequest: 400, notFound: 404, stale: 412, noEtag: 428, internal: 500 } as const;
 const EDITABLE = ["name", "purpose", "manager", "rules", "scope", "icon", "color"] as const;
 const trim = (p: string) => p.replace(/\/+$/, "");
@@ -27,7 +28,7 @@ const fail = (status: number, error: string) => Response.json({ error: maskPaths
 /** True for the paths of this module (any method). */
 export const isDivisionsPath = (p: string): boolean => trim(p) === BASE || ITEM.test(trim(p));
 
-/** True when method + path is POST /api/divisions, PATCH|DELETE /api/divisions/:id or POST /api/divisions/:id/roster. */
+/** True when method + path is POST /api/divisions, PATCH|DELETE /api/divisions/:id or POST /api/divisions/:id/roster|projects. */
 export function isDivisionsWriteRoute(method: string, pathname: string): boolean {
   if (trim(pathname) === BASE) return method === "POST";
   const m = ITEM.exec(trim(pathname));
@@ -87,12 +88,23 @@ const names = (v: unknown, field: string): string[] => {
 };
 
 /** The config change a request asks for, plus the `missing`/`warning` it reports. */
-function change(method: string, id: string | undefined, roster: boolean, body: unknown) {
+function change(method: string, id: string | undefined, sub: string | undefined, body: unknown) {
   const out: Pick<DivisionsResponse, "missing" | "warning"> = {};
   const build = (config: Config): Config => {
     if (method === "DELETE") return removeDivision(config, id!);
     if (!isObject(body)) throw new CliError("body must be a JSON object");
-    if (roster) {
+    if (sub === "/projects") {
+      const folder = (k: "add" | "remove") => {
+        const v = body[k];
+        if (v !== undefined && (typeof v !== "string" || !v.startsWith("/"))) throw new CliError(`${k} must be an absolute project folder`);
+        return v as string | undefined;
+      };
+      const add = folder("add"), remove = folder("remove");
+      if (!add && !remove) throw new CliError("give add or remove: a project folder");
+      const next = remove ? clearProjectDefault(config, id!, remove) : config;
+      return add ? setProjectDefault(next, id!, add) : next;
+    }
+    if (sub) {
       const assign = names(body.assign, "assign"), unassign = names(body.unassign, "unassign");
       let next = unassign.length ? unassignAgents(config, id!, unassign) : config;
       if (assign.length) {
@@ -139,7 +151,7 @@ export const divisionsModule: ApiModule = {
       return fail(STATUS.badRequest, "invalid division id encoding");
     }
     try {
-      const { build, out } = change(req.method, id, !!m?.[2], checked.body);
+      const { build, out } = change(req.method, id, m?.[2], checked.body);
       await applyConfig(build, { expectedEtag: ifMatch, skipUnchanged: true, caller: callerOfRequest(req) });
       return Response.json(await snapshot(out), { status: req.method === "POST" && !m?.[2] ? STATUS.created : 200 });
     } catch (err) {
