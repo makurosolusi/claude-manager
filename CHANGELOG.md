@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Hire.** Copy an agent from a plugin, a project or your user folder into your team with `claude-manager hire <plugin:agent | path>`, or with the Hire button on Agents › Plugins & projects. The original is untouched, the copy records where it came from, and `hooks`, `mcpServers`, `permissionMode` and `initialPrompt` are not copied (the preview lists them). When the source changes you choose Take upstream or Keep mine. `claude-manager fire <name>` removes the agent and drops it from division rosters.
+- **Divisions.** Split the team into company-like divisions. Each has its own manager that can only see and use its roster. Default is today's team. Start from a template (software-delivery, frontend, backend, docs, ops-release, rnd, security) with `claude-manager divisions add`, manage them on the new Divisions page, and pick one when you start a manager or with `claude-manager run --division <id>`. The security template uses red, blue, purple and white teams, and red-team work needs an owner-approved scope.
+- **Jobs.** Run an agent as a task, on a schedule (`--every`, `--at`) or in a loop until a check passes (`--loop --check`). Each run is its own unattended manager session and never pushes or deploys. Caps: 20 runs, 30 minutes per run, $1 a day, 7-day expiry, pause after 2 failures, 2 running at once. A job a manager creates waits for your OK. Use the Jobs page or `claude-manager jobs`. Managers hear about job events.
+- **Market.** Add an agent-market address (you confirm its key fingerprint once), then browse, hire, update and fire its agents on the Market page or with `claude-manager market`. Every download is checked (size, sha256, Ed25519 signature, signed index, revocations). A revoked agent is disabled and you are told why. An edited copy is never overwritten silently.
+- `claude-manager managers outside` lists the live Claude Code sessions the host does not own, in readable text.
+
+### Changed
+
+- The Managers page and `managers` show every manager, including those started in a terminal, which carry a Terminal label.
+
 ## [3.2.1] - 2026-12-02
 
 ### Fixed
