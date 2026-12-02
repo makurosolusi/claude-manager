@@ -1,15 +1,10 @@
 import { Download, Star } from "lucide-react";
 import type { AgentCard } from "../../server/market.types.ts";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { MarketIcon } from "@/components/market.icon.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { fmtTokens } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { MARKET_PATH, toolRiskOf } from "@/lib/market.view.ts";
-
-/** The agent's face: the market's icon id is only a hint, so every agent gets the robot avatar keyed by its slug. */
-export function MarketIcon({ id, size }: { id: string; size: number }) {
-  return <AgentAvatar role={id.split("/")[1] ?? id} size={size} decorative />;
-}
 
 /** Installed / Update chips of a card or detail; text, not colour alone. */
 export function InstallChips({ installed }: { installed: AgentCard["installed"] }) {
@@ -36,7 +31,7 @@ export function MarketCard({ card, market }: { card: AgentCard; market: string }
       className="flex h-full min-h-11 flex-col gap-3 rounded-lg border bg-card p-4 text-card-foreground outline-hidden hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
     >
       <span className="flex items-start gap-3">
-        <MarketIcon id={card.id} size={56} />
+        <MarketIcon id={card.id} icon={card.icon} market={market} size={56} />
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="truncate text-base font-semibold">{card.title}</span>
           <span className="truncate text-xs text-muted-foreground">by {card.author.handle}{card.author.verified ? " (verified)" : ""}</span>

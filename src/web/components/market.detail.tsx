@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import type { DetailResponse } from "../../server/market.types.ts";
-import { InstallChips, MarketIcon, Rating } from "@/components/market.card.tsx";
+import { InstallChips, Rating } from "@/components/market.card.tsx";
+import { MarketIcon } from "@/components/market.icon.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { sparkPoints, toolRiskOf } from "@/lib/market.view.ts";
@@ -46,7 +47,7 @@ export function MarketDetail({ detail, actions }: { detail: DetailResponse; acti
   return (
     <article className="flex flex-col gap-5">
       <header className="flex flex-wrap items-start gap-4">
-        <MarketIcon id={a.id} size={96} />
+        <MarketIcon id={a.id} icon={a.icon} market={detail.market.name} size={96} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 className="text-xl font-semibold">{a.title}</h1>
           <p className="text-sm text-muted-foreground">by {a.author.handle}{a.author.verified ? " (verified author)" : ""} · {detail.market.name} · v{a.latestVersion} · {a.license}</p>

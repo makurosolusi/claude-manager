@@ -2,6 +2,7 @@ import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { MarketError, type MarketDeps } from "../market/market.types.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
+import { marketIcon } from "./market.icon.api.ts";
 import { makeMarketReads } from "./market.read.api.ts";
 import { addMarket, fire, hire, refresh, removeMarket, update, type Body, type WriteCtx } from "./market.write.api.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
@@ -11,6 +12,7 @@ import { checkWrite } from "./write.guard.ts";
 //   GET    /api/market/markets                      added markets (+ config etag)
 //   GET    /api/market/installed                    agents hired from a market: version, update, revoked, edited (cached, no network)
 //   GET    /api/market/agents?market&q&category&tag&sort&cursor&limit   catalogue page (proxied, cached 5 min, `stale` when offline)
+//   GET    /api/market/icon/:sha?market             a PNG icon from that market, verified and cached on disk
 //   GET    /api/market/agents/:author/:slug?market  detail + versions + reviews + download counts
 //   POST   /api/market/markets   {url, dryRun?} | {url, fingerprint}   inspect, then add after the owner confirmed the key
 //   DELETE /api/market/markets/:name                remove a market (hired agents stay)
@@ -27,6 +29,7 @@ const UPDATE = "/api/market/update";
 const FIRE = "/api/market/fire";
 const REFRESH = "/api/market/refresh";
 const MARKET_ITEM = /^\/api\/market\/markets\/([^/]+)$/;
+const ICON_ITEM = /^\/api\/market\/icon\/([^/]+)$/;
 const AGENT_ITEM = /^\/api\/market\/agents\/([^/]+\/[^/]+)$/;
 const BAD_GATEWAY = 502;
 /** Market failures that are the market's own (down, too big, nonsense), as opposed to a refusal after verification. */
@@ -57,6 +60,8 @@ export function makeMarketModule(deps: MarketDeps = {}): ApiModule {
         if (path === MARKETS) return Response.json(await reads.markets());
         if (path === INSTALLED) return Response.json(await reads.installed());
         if (path === AGENTS) return Response.json(await reads.agents(url));
+        const icon = ICON_ITEM.exec(path);
+        if (icon) return await marketIcon(url, icon[1]!, deps);
         const agent = AGENT_ITEM.exec(path);
         if (agent) return Response.json(await reads.detail(url, decodeURIComponent(agent[1]!)));
         return fail(REASON_STATUS.not_found, `unknown endpoint ${path}`);

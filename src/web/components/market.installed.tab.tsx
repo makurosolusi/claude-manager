@@ -1,7 +1,7 @@
 import type { InstalledView } from "../../server/market.types.ts";
 import { RevokedBanner } from "@/components/market.detail.tsx";
 import { MarketActions } from "@/components/market.hire.dialog.tsx";
-import { MarketIcon } from "@/components/market.card.tsx";
+import { MarketIcon } from "@/components/market.icon.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
 import { hashHref } from "@/lib/hash.route.ts";
