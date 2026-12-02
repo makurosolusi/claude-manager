@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `bun run build:native` builds a macOS app, `claude-manager.app`: the dashboard in its own window with native menus (copy and paste, Settings, Reload), a menu-bar item with the approvals waiting, and the manager bot as its icon. It starts the dashboard or reuses a running one. The build also makes a zip and a dmg; the app is signed ad hoc, not notarized. See docs/native.md.
+
 ### Changed
 
 - The **Bots** sidebar item is now **Bot faces** (`#/faces`) in the System group, since it is a gallery of icons, not a list of agents. The old `#/bots` link still works. The agent Face picker and the Agents page link to it.

@@ -157,6 +157,10 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 
 `claude-manager dashboard` serves a local web app. The sidebar has four groups: Work (Home, Managers, Agents, Divisions, Market, Logs, Reminders, Jobs, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
 
+### macOS app
+
+`bun run build:native` builds `dist/native/claude-manager.app` (plus a zip and a dmg): the dashboard in its own window, with a menu-bar item and the CLI bundled inside. It needs macOS with the Xcode command line tools. The app is signed ad hoc, not notarized, so on another Mac right-click it and choose Open the first time. See [docs/native.md](docs/native.md).
+
 ## Usage analytics
 
 `sync` imports Claude Code transcripts into a local SQLite database. `stats` prints tokens and estimated cost by model, role, project or day. The Usage page shows the same data with cost per day, top projects, top sessions and cost by tier. Costs are estimates at public list prices, not your bill.
@@ -190,6 +194,7 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 - [Jobs](docs/jobs.md)
 - [Market](docs/market.md)
 - [Dashboard](docs/dashboard.md)
+- [macOS app](docs/native.md)
 - [Service mode](docs/service.md)
 - [Configuration](docs/configuration.md)
 - [Usage analytics and privacy](docs/privacy.md)
