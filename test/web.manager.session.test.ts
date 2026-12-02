@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { HealthItem } from "../src/server/managers.types.ts";
+import { MESSAGE } from "../src/web/components/manager.session.health.tsx";
 import { runStep, type SessionActions } from "../src/web/components/manager.session.actions.tsx";
 import { emptyView, mergeSnapshot, olderThanLive, reduceView, resolveApproval, systemRows } from "../src/web/components/manager.session.model.tsx";
 import { ManagerSessionView, type SessionViewProps } from "../src/web/components/manager.session.view.tsx";
@@ -120,6 +121,14 @@ describe("session view render", () => {
     expect(html).toContain(">Resume</button>");
     expect(html).toContain('href="#/policy"');
     expect(html).toContain("claude update");
+  });
+
+  test("a health message keeps a readable basis and wraps long tokens (no one-character column)", () => {
+    const html = render({ health: [{ ...HEALTH[0]!, message: "Crashed: ClaudeCode".repeat(20) }] });
+    expect(html).toContain(`class="${MESSAGE}"`);
+    expect(MESSAGE).toContain("flex-[1_1_12rem]");
+    expect(MESSAGE).toContain("[overflow-wrap:anywhere]");
+    expect(MESSAGE).not.toMatch(/(^| )flex-1( |$)/);
   });
 
   test("a checkpoint warning's button is live, with no leftover release note", () => {

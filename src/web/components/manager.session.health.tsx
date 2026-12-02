@@ -11,6 +11,9 @@ const SEVERITY = {
   error: { tone: "danger", icon: CircleAlert },
 } as const;
 
+/** The text keeps a readable basis: with `flex-1` (basis 0) it never wrapped below the action and shrank to one character a line. */
+export const MESSAGE = "min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]";
+
 /** Verbs `runHealthAction` runs; any other warning without a link shows its message only. */
 const HOST_VERBS = ["recover", "continue", "checkpoint"];
 
@@ -48,7 +51,7 @@ export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
         return (
           <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge)}>
             <s.icon aria-hidden className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 break-words">{h.message}</span>
+            <span className={MESSAGE}>{h.message}</span>
             <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} />
           </li>
         );
