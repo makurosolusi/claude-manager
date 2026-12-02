@@ -20,6 +20,8 @@ export interface DivisionView {
   template: string | null;
   icon: string | null;
   color: string | null;
+  /** Market pack the division came from; null when hand-made (optional so existing view fixtures still type-check). */
+  pack?: { ref: string; version: string } | null;
   /** Roster has a red-labelled agent but no scope: the manager gives that agent no work. */
   scope_missing: boolean;
   /** Roster past the warning limit. */
