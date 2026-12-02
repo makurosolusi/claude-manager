@@ -3,6 +3,9 @@ import {
   EDIT_RULE_PLACEHOLDER, EVIDENCE_LINE, EVIDENCE_LINE_NO_BASH, REPORT_DETAIL_PLACEHOLDER, RM_RULE, ROSTER_PLACEHOLDER, SCRIPT_RULE, WORKER_RULES, WORKER_RULES_PLACEHOLDER, type Role,
 } from "./roles.presets.ts";
 
+/** Extra frontmatter keys a hired role may carry; anything else in `extra` (hand-edited config) is not rendered. */
+export const ROLE_EXTRA_KEYS = ["maxTurns", "skills", "memory", "isolation"];
+
 export const roleModel = (role: Role) => role.model ?? TIER_ALIAS[role.tier];
 
 const EDIT_TOOLS = ["Edit", "Write"];
@@ -53,6 +56,9 @@ export function renderRole(role: Role, roster: Role[]): string {
   if (role.disallowedTools) lines.push(`disallowedTools: ${role.disallowedTools.join(", ")}`);
   if (role.color) lines.push(`color: ${role.color}`);
   if (role.effort) lines.push(`effort: ${role.effort}`);
+  for (const [key, value] of Object.entries(role.extra ?? {})) {
+    if (ROLE_EXTRA_KEYS.includes(key)) lines.push(`${key}: ${String(Array.isArray(value) ? value.join(", ") : value).replace(/[\r\n]+/g, " ")}`);
+  }
   lines.push("---", "");
   const prompt = role.prompt
     .replace(WORKER_RULES_PLACEHOLDER, () => workerRules(role))

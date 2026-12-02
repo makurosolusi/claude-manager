@@ -12,11 +12,29 @@ import { type DivisionsConfig, pickDivisions } from "./config.divisions.ts";
 
 export { DEFAULT_TIER_MODELS, isTier, TIER_ALIAS, TIER_ENV, TIERS, type Tier } from "./config.tiers.ts";
 
+/** Where a hired agent came from; also the market lockfile (one source of truth, written atomically with the config). */
+export interface RoleOrigin {
+  source: "plugin" | "file" | "market";
+  /** "plugin-name:agent", an absolute file path, or "market-host/author/slug". */
+  ref: string;
+  /** Market only. */
+  version?: string;
+  /** sha256 of the whole upstream file at hire or at the last "keep mine". */
+  upstreamSha256: string;
+  /** ISO timestamp. */
+  hiredAt: string;
+}
+
+/** Frontmatter keys carried over verbatim into a hired role's agent file (allowlist: ROLE_EXTRA_KEYS in roles.render.ts). */
+export type RoleExtra = Record<string, string | number | string[]>;
+
 export interface CustomRole {
   tier: Tier;
   description: string;
   tools?: string[];
   prompt?: string;
+  origin?: RoleOrigin;
+  extra?: RoleExtra;
 }
 
 export interface Config extends Partial<ManagersSettings> {
