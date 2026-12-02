@@ -4,11 +4,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.2.1] - 2026-12-02
 
 ### Fixed
 
 - The manager prompt now states the exact worker count in its `## Team` heading and tells the manager to list each worker on its own line, so it no longer miscounts the team.
+- A chat manager that never saved a conversation no longer crashes on your next message: it starts a new conversation with the project brain and answers it. With Autopilot on, a manager whose saved conversation disappeared is restarted under the same id and gets the message it missed (at most 3 times a day).
+- The error box on a crashed manager's page wraps its text normally instead of one letter per line.
 
 ## [3.2.0] - 2026-12-02
 
