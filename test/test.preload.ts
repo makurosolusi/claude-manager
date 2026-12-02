@@ -1,7 +1,9 @@
+import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
 
 /**
  * `bun test` preload (bunfig.toml). Two guards against a test process that outlives its run:
@@ -51,6 +53,11 @@ globalThis.fetch = Object.assign((input: Parameters<typeof fetch>[0], init?: Par
   if (LOOPBACK.has(url.hostname) && url.port === OWNER_DASHBOARD_PORT) return Promise.reject(new Error(`refusing ${url.origin} under test: that is the owner's dashboard`));
   return realFetch(input, init);
 }, realFetch);
+
+// The web client caches the write session (and its token) in module state. A test that stubs /api/session without calling
+// resetSession() leaked its token into whichever file ran next (CI file order differs from local), so every test starts clean.
+beforeEach(resetSession);
+afterEach(resetSession);
 
 const startPpid = process.ppid;
 // Monotonic: a test's `setSystemTime` freezes Date.now at any wall time, which read as hours elapsed and killed the run.
