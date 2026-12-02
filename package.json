@@ -9,6 +9,7 @@
     "dev": "bun src/cli.ts",
     "build": "bun scripts/build.ts",
     "build:all": "bun scripts/build.ts all",
+    "build:native": "bun scripts/build.native.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
