@@ -72,7 +72,7 @@ describe("startFresh after a resume found no conversation", () => {
     expect(s.cmds[1]).not.toContain("--resume");
     const now = one(s.reg, rec.id);
     expect(now).toMatchObject({ exit: null, transcriptPath: null, pinned: true, id: rec.id });
-    expect(s.evs().some((e) => e.type === "system" && e.text.includes("started a fresh session with the project brain"))).toBe(true);
+    expect(s.evs().some((e) => e.type === "system" && e.text.includes("restarted it with the project brain"))).toBe(true);
   });
 
   test("nothing changes while Claude Code does have a transcript for the id, or a child runs", async () => {

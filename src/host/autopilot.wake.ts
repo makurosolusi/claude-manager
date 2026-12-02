@@ -105,8 +105,8 @@ export class AutopilotWake {
     } catch (err) {
       return this.d.log(`manager ${id}: autopilot fresh start failed: ${msg(err)}`);
     }
-    this.d.log(`manager ${id}: autopilot started a fresh session, Claude Code had no conversation for it`);
-    await this.record("recovered", projectRootOf(m.cwd), `started a fresh session for manager ${id}: Claude Code had no conversation for it${first ? "; its pending message was delivered" : ""}`);
+    this.d.log(`manager ${id}: autopilot restarted it on the project brain, Claude Code had no conversation for it`);
+    await this.record("recovered", projectRootOf(m.cwd), `restarted manager ${id} on the project brain: Claude Code had no conversation for it${first ? "; its pending message was delivered" : ""}`);
   }
 
   /** Wakes the suspended pinned chat manager of each due project reminder with an app turn; global ones wake nobody. */
