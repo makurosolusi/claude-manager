@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `bun run build:native` builds a macOS app, `claude-manager.app`: the dashboard in its own window with native menus (copy and paste, Settings, Reload), a menu-bar item with the approvals waiting, and the manager bot as its icon. It starts the dashboard or reuses a running one. The build also makes a zip and a dmg; the app is signed ad hoc, not notarized. See docs/native.md.
+
 ### Changed
 
 - The **Market** page works like an app store: a first-run welcome that can connect to an agent-market running on this machine, an add-market preview with the agent count and key fingerprint, search with category chips and sort, cards with a Hire button, an agent page with Overview, Permissions, Versions and Reviews tabs and a trust panel, division picking when you hire, and an Installed list with status, last check and an actions menu.
