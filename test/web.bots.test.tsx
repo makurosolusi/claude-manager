@@ -31,10 +31,10 @@ describe("bot kit catalogue", () => {
     for (const bad of ["bot:nope:red", "bot:imp:magenta", "bot:imp:red:x", "", undefined, 3]) expect(parseBotRef(bad)).toBeNull();
   });
 
-  test("the kit imports nothing outside its folder (it is copied verbatim into agent-market)", () => {
+  test("the kit imports nothing outside its folder but src/bots/bot.ids.ts (scripts/bots.sync.ts copies both into agent-market)", () => {
     for (const f of readdirSync(KIT).filter((n) => /\.tsx?$/.test(n))) {
       const imports = [...readFileSync(join(KIT, f), "utf8").matchAll(/from "([^"]+)"/g)].map((m) => m[1]!);
-      expect(imports.filter((i) => i !== "react" && !i.startsWith("./"))).toEqual([]);
+      expect(imports.filter((i) => i !== "react" && i !== "../../bots/bot.ids.ts" && !i.startsWith("./"))).toEqual([]);
     }
   });
 

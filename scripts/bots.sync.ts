@@ -1,5 +1,5 @@
 /**
- * Copies the bot kit (src/web/bots/*) into agent-market's src/web/bots/, replacing what is there, plus a SOURCE file
+ * Copies the bot kit (src/web/bots/*, plus src/bots/bot.ids.ts it imports) into agent-market's src/web/bots/, replacing what is there, plus a SOURCE file
  * naming this repo's commit. The kit is edited here only; re-run this after every change.
  * Usage: bun scripts/bots.sync.ts [path-to-agent-market]   (default ../agent-market)
  */
@@ -18,5 +18,8 @@ const sha = git.stdout.toString().trim();
 await rm(to, { recursive: true, force: true });
 await mkdir(to, { recursive: true });
 await cp(from, to, { recursive: true });
+// The kit's one import from outside its folder (also used by config validation); it travels with the kit.
+await mkdir(join(target, "src", "bots"), { recursive: true });
+await cp(join(root, "src", "bots", "bot.ids.ts"), join(target, "src", "bots", "bot.ids.ts"));
 await Bun.write(join(to, "SOURCE"), `claude-manager ${sha}\nsynced by scripts/bots.sync.ts; do not edit, change claude-manager's src/web/bots and re-run the script\n`);
 console.log(`synced bot kit to ${to} @ ${sha}`);
