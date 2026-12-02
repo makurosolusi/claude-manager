@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.4.0] - 2026-12-02
+
+3.4 makes divisions easy to use and gives every bot a face: a clearer Divisions page, switching a manager to another division mid-conversation, the team in your status line, and 30 bot faces to choose from.
+
+### Added
+
+- Switch division on the fly: tell a manager "switch to backend" (or use the Division select on its page, or `claude-manager switch <division>`). A dashboard manager restarts on the same conversation with the new team after its current reply; for a session in your own terminal you get the one command to continue it as the new manager.
+- The status line shows which manager you are using, its division, how many agents it has and which ones, e.g. `frontend-manager · Frontend (6 agents)` and `Team: architect, coder, …`.
+- 30 bot faces in one kit, a **Bots** gallery page (colours, sizes, "Use for an agent…"), and a Face picker when you create or edit an agent. Market agents with bot icons show the same faces.
+- Divisions: set or remove "default for a project" from the division's page.
+
+### Changed
+
+- Divisions redesigned: a list of division cards with one **New division** button, a three-step create dialog (start point, name and look, team) and a page per division with Overview, Team (remove with Undo, add agents), Settings and Danger zone. Messages are one short line.
+
+### Fixed
+
+- Creating a division from a template now keeps exactly the agents you picked (unticked template agents were added anyway), and saves the chosen icon and colour.
+- Hooks and the status line no longer load dashboard code.
+- Starting a manager when `claude` can't be found gives a clear error instead of a server error.
+- The host no longer leaves idle processes behind when its socket path is too long.
+- The dialog Close button is a full-size tap target on phones, and a division's page shows its name in the top bar.
+
 ## [3.3.0] - 2026-12-02
 
 3.3 lets you run agents like a company: hire agents from anywhere, group them into divisions with their own manager, run them on a schedule or in a loop, and get new agents from an agent market.
