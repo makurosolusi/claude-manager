@@ -59,6 +59,8 @@ export function crumbs(path: string): Crumb[] {
   const session = sub("/sessions"), agent = sub("/agents");
   if (session) return [{ label: "Sessions", path: "/sessions" }, { label: session }];
   if (agent) return [{ label: "Agents", path: "/agents" }, { label: agent }];
+  const division = sub("/divisions");
+  if (division) return [{ label: "Divisions", path: "/divisions" }, { label: division }];
   if (sub("/policy")) return crumbs("/policy");
   if (path === "/managers/needs-you") return [MANAGERS, { label: "Needs you" }];
   if (path === "/managers/budget") return [MANAGERS, { label: "Budget" }];

@@ -2,42 +2,58 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DivisionView } from "../src/server/divisions.types.ts";
 import { hireRefOf, HirePreviewBody } from "../src/web/components/agent.hire.dialog.tsx";
+import { DivisionAssignPicker } from "../src/web/components/division.assign.picker.tsx";
 import { DivisionCard } from "../src/web/components/division.card.tsx";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
-import { idFromName, rosterText } from "../src/web/lib/divisions.view.ts";
+import { freeId, idFromName, rosterHint, runningFor } from "../src/web/lib/divisions.view.ts";
 
 const LIMITS = { warn: 15, max: 30 };
 const base: DivisionView = {
   id: "frontend", name: "Frontend", purpose: "Screens", manager: "manager", agent: "frontend-manager", implicit: false,
   roster: ["architect", "coder", "tester"], rules: "", scope: "", labels: {}, template: "frontend", icon: null, color: null, scope_missing: false, warning: null, projects: [],
 };
-const card = (d: DivisionView, write = true) =>
-  renderToStaticMarkup(<DivisionCard division={d} limits={LIMITS} write={write} editing={false} onEdit={() => {}} onDelete={() => {}} />);
+const card = (d: DivisionView, running?: number) => renderToStaticMarkup(<DivisionCard division={d} limits={LIMITS} running={running} />);
 
 describe("DivisionCard", () => {
-  test("shows purpose, roster faces, the count against the limit and Start manager", () => {
+  test("the whole card links to the division page and shows purpose, faces and the team size", () => {
     const html = card(base);
+    expect(html).toMatch(/^<a href="#\/divisions\/frontend"/);
     expect(html).toContain("Screens");
-    expect(html).toContain("3 agents (limit 30)");
+    expect(html).toContain("3 agents");
     expect(html.match(/data-avatar=/g)).toHaveLength(3);
-    expect(html).toContain("Start manager");
   });
-  test("Default has no Edit and no Delete; a normal division has both", () => {
-    const def = card({ ...base, id: "default", name: "Default", implicit: true, agent: "manager" });
-    expect(def).toContain("Start manager");
-    expect(def).not.toContain("Delete");
-    expect(def).not.toContain("Edit");
-    const own = card(base);
-    expect(own).toContain("Delete");
-    expect(own).toContain("Edit");
-    expect(card(base, false)).not.toContain("Delete");
+  test("no Edit, Delete or Start buttons on a card", () => {
+    const html = card(base);
+    for (const word of ["Edit", "Delete", "Start manager", "<button"]) expect(html).not.toContain(word);
   });
-  test("a security division shows team colours and the missing-scope warning", () => {
-    const html = card({ ...base, id: "sec", name: "Security", template: "security", roster: ["pentester", "reviewer"], labels: { pentester: "red", reviewer: "white" }, scope_missing: true });
-    expect(html).toContain("red team");
-    expect(html).toContain("white team");
-    expect(html).toContain("red-team agents get no work");
-    expect(card(base)).not.toContain("get no work");
+  test("over the recommended size only past the warning limit; running managers and project defaults when known", () => {
+    expect(card(base)).not.toContain("recommended");
+    expect(card({ ...base, roster: Array.from({ length: 16 }, (_, i) => `a${i}`) })).toContain("over 15 recommended");
+    expect(card(base, 2)).toContain("2 managers running");
+    expect(card(base)).not.toContain("running");
+    expect(card({ ...base, projects: ["/a", "/b"] })).toContain("Default for 2 projects");
+    expect(card({ ...base, id: "default", name: "Default", implicit: true })).toContain("Default</span>");
+  });
+});
+
+describe("picker", () => {
+  const pool = [{ name: "coder", kind: "preset" as const, disabled: false, description: "x" }, { name: "mine", kind: "custom" as const, disabled: true, description: "My own helper" }];
+  const pick = (count: number, selected = new Set<string>()) => renderToStaticMarkup(
+    <DivisionAssignPicker pool={pool} selected={selected} hidden={new Set()} count={count} limits={LIMITS} labels={{}} onToggle={() => {}} />,
+  );
+  test("rows carry each agent's one-line job: preset tagline, else the description", () => {
+    const html = pick(1);
+    expect(html).toContain("Ships the smallest change that works, with tests.");
+    expect(html).toContain("My own helper");
+    expect(html).toContain("Turned off");
+  });
+  test("the token hint shows from 16 agents and unticked rows lock at 30", () => {
+    expect(pick(15)).not.toContain("We recommend");
+    expect(pick(16)).toContain("16 agents. We recommend 15 or fewer: each costs tokens every turn.");
+    const full = pick(30, new Set(["coder"]));
+    expect(full).toContain("Divisions can have up to 30 agents.");
+    expect(full.match(/disabled=""/g)).toHaveLength(1);
+    expect(full).toContain('aria-label="Unselect coder"');
   });
 });
 
@@ -73,10 +89,17 @@ describe("helpers and navigation", () => {
     expect(activeNav("/divisions")).toBe("/divisions");
     expect(crumbs("/divisions")).toEqual([{ label: "Divisions" }]);
   });
-  test("ids and roster text", () => {
+  test("ids, free ids and roster hints", () => {
     expect(idFromName("Data Team!")).toBe("data-team");
     expect(idFromName("123")).toBe("");
-    expect(rosterText(1, LIMITS)).toBe("1 agent (limit 30)");
-    expect(rosterText(16, LIMITS)).toContain("over the 15 we recommend");
+    expect(freeId("", new Set())).toBe("team");
+    expect(freeId("team", new Set(["team"]))).toBe("team-2");
+    expect(freeId("frontend", new Set(["frontend", "frontend-2"]))).toBe("frontend-3");
+    expect(rosterHint(15, LIMITS)).toBeNull();
+    expect(rosterHint(30, LIMITS)).toBe("Divisions can have up to 30 agents.");
+  });
+  test("running managers count only live ones of the division's agent", () => {
+    const rows = [{ agent: "frontend-manager", status: "working" as const }, { agent: "frontend-manager", status: "exited" as const }, { agent: "manager", status: "waiting" as const }];
+    expect(runningFor(rows, "frontend-manager")).toBe(1);
   });
 });

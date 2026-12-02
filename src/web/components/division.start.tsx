@@ -1,19 +1,40 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Play } from "lucide-react";
+import type { ProjectsResponse } from "../../server/dashboard.types.ts";
+import { Field, Modal } from "@/components/managers.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { useApi } from "@/lib/api.client.ts";
 import { startManager, whyOf } from "@/lib/managers.client.ts";
+
+const PROJECT_CHOICES = 30;
 
 interface Props {
   /** Agent file the division's manager runs as (`manager` or `<id>-manager`). */
   agent: string;
   divisionName: string;
+  /** Project folders that default to this division; the first one prefills the folder. */
+  projects: readonly string[];
 }
 
-/** "Start manager" for one division: asks for the project folder, starts the manager with the division's agent, opens it. */
-export function DivisionStart({ agent, divisionName }: Props) {
+/** "Start manager" for one division: a dialog asks for the project folder, then the manager starts as the division's agent and opens. */
+export function DivisionStart({ agent, divisionName, projects }: Props) {
   const [open, setOpen] = useState(false);
-  const [cwd, setCwd] = useState("");
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}><Play aria-hidden />Start manager</Button>
+      <Modal open={open} title={`Start a ${divisionName} manager`} onClose={() => setOpen(false)}>
+        <StartForm agent={agent} projects={projects} onClose={() => setOpen(false)} />
+      </Modal>
+    </>
+  );
+}
+
+function StartForm({ agent, projects, onClose }: { agent: string; projects: readonly string[]; onClose: () => void }) {
+  const list = useId();
+  const recent = useApi<ProjectsResponse>("/api/projects", { page: 1, pageSize: PROJECT_CHOICES });
+  const others = (recent.data?.items ?? []).filter((p) => p.kind !== "temp" && !projects.includes(p.project)).map((p) => p.project);
+  const [cwd, setCwd] = useState(projects[0] ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -25,24 +46,20 @@ export function DivisionStart({ agent, divisionName }: Props) {
       location.hash = `#/managers/${encodeURIComponent(m.id)}`;
     } catch (err) {
       setError(whyOf(err));
-    } finally {
       setBusy(false);
     }
   }
 
-  if (!open) {
-    return <Button size="sm" variant="outline" onClick={() => setOpen(true)}><Play aria-hidden />Start manager<span className="sr-only"> for {divisionName}</span></Button>;
-  }
   return (
-    <form className="flex w-full flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void start(); }}>
-      <label className="flex flex-col gap-1 text-[13px]">
-        <span className="text-muted-foreground">Project folder for the {divisionName} manager</span>
-        <Input value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="/path/to/project" autoFocus spellCheck={false} />
-      </label>
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-      <div className="flex gap-2">
-        <Button type="submit" size="sm" disabled={busy || !cwd.trim()}>{busy ? "Starting…" : "Start"}</Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+    <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void start(); }}>
+      <Field label="Project folder" hint="The manager works in this folder.">
+        <Input value={cwd} list={list} required autoFocus spellCheck={false} placeholder="/path/to/project" onChange={(e) => setCwd(e.target.value)} />
+      </Field>
+      <datalist id={list}>{[...projects, ...others].map((p) => <option key={p} value={p} />)}</datalist>
+      {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+        <Button type="submit" disabled={busy || !cwd.trim()}>{busy ? "Starting…" : "Start"}</Button>
       </div>
     </form>
   );

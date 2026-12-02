@@ -1,48 +1,72 @@
 import { useState } from "react";
+import { X } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
-import { TEAM_CHIP, TEAM_CHIP_FALLBACK } from "@/lib/divisions.view.ts";
+import { jobOf, rosterHint, teamChip } from "@/lib/divisions.view.ts";
 
 interface Props {
   pool: readonly PoolAgent[];
   selected: ReadonlySet<string>;
-  /** The division's manager: it cannot be on its own roster. */
-  manager: string;
+  /** Names not offered at all: the division's manager, and agents already on the team when adding. */
+  hidden: ReadonlySet<string>;
+  /** Team size the limits are checked against (the team plus what is ticked). */
+  count: number;
+  limits: { warn: number; max: number };
   labels: Record<string, string>;
   onToggle: (name: string) => void;
 }
 
-/** Checkbox list over the pool (your team plus Claude Code's built-ins) with a search box; each row is a 44 px tap target. */
-export function DivisionAssignPicker({ pool, selected, manager, labels, onToggle }: Props) {
+/** Agent picker: ticked agents as chips above a search box, then 44 px rows with each agent's one-line job. Unticked rows lock at the limit. */
+export function DivisionAssignPicker({ pool, selected, hidden, count, limits, labels, onToggle }: Props) {
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
-  const shown = pool.filter((p) => p.name !== manager && (!needle || `${p.name} ${p.description}`.toLowerCase().includes(needle)));
+  const offered = pool.filter((p) => !hidden.has(p.name));
+  const shown = offered.filter((p) => !needle || `${p.name} ${p.description}`.toLowerCase().includes(needle));
+  const full = count >= limits.max;
+  const hint = rosterHint(count, limits);
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="text-sm font-medium">Roster <span className="font-normal text-muted-foreground">({selected.size} selected)</span></legend>
+      <legend className="sr-only">Agents</legend>
+      {selected.size > 0 && (
+        <ul aria-label="Selected agents" className="flex flex-wrap gap-1.5">
+          {[...selected].map((n) => (
+            <li key={n}>
+              <button type="button" aria-label={`Unselect ${n}`} onClick={() => onToggle(n)}
+                className="inline-flex min-h-8 items-center gap-1 rounded-full border bg-muted py-0.5 pr-2 pl-0.5 text-xs outline-hidden hover:bg-surface-hover focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:min-h-11">
+                <AgentAvatar role={n} size={22} decorative />{n}<X aria-hidden className="size-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <Input type="search" aria-label="Search agents" placeholder="Search agents" value={q} onChange={(e) => setQ(e.target.value)} />
-      <ul className="flex max-h-72 flex-col overflow-y-auto rounded-md border">
-        {shown.map((p) => (
-          <li key={p.name} className="border-b last:border-b-0">
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-1.5 hover:bg-surface-hover">
-              <input type="checkbox" className="size-4 shrink-0" checked={selected.has(p.name)} onChange={() => onToggle(p.name)} />
-              <span className="shrink-0 rounded-full bg-muted p-0.5"><AgentAvatar role={p.name} size={24} decorative /></span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="flex flex-wrap items-center gap-1.5 text-sm">
-                  {p.name}
-                  {p.kind === "builtin" && <span className="text-xs text-muted-foreground">Claude Code</span>}
-                  {p.disabled && <span className="text-xs text-muted-foreground">off</span>}
-                  {labels[p.name] && <span className={cn("rounded-sm border px-1 text-xs", TEAM_CHIP[labels[p.name]!] ?? TEAM_CHIP_FALLBACK)}>{labels[p.name]}</span>}
+      <ul className="flex max-h-80 flex-col overflow-y-auto rounded-md border">
+        {shown.map((p) => {
+          const on = selected.has(p.name);
+          const job = jobOf(p);
+          return (
+            <li key={p.name} className="border-b last:border-b-0">
+              <label className={cn("flex min-h-11 items-center gap-3 px-3 py-1.5", full && !on ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-surface-hover")}>
+                <input type="checkbox" className="size-4 shrink-0" checked={on} disabled={full && !on} onChange={() => onToggle(p.name)} />
+                <span className="shrink-0 rounded-full bg-muted p-0.5"><AgentAvatar role={p.name} size={24} decorative /></span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="flex flex-wrap items-center gap-1.5 text-sm">
+                    {p.name}
+                    {p.kind === "builtin" && <span className="text-xs text-muted-foreground">Claude Code</span>}
+                    {p.disabled && <span className="text-xs text-muted-foreground">Turned off</span>}
+                    {labels[p.name] && <span className={cn("rounded-sm border px-1 text-xs", teamChip(labels[p.name]!))}>{labels[p.name]} team</span>}
+                  </span>
+                  {job && <span title={job} className="truncate text-xs text-muted-foreground">{job}</span>}
                 </span>
-                <span className="truncate text-xs text-muted-foreground">{p.description}</span>
-              </span>
-            </label>
-          </li>
-        ))}
-        {shown.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">No agent matches "{q}".</li>}
+              </label>
+            </li>
+          );
+        })}
+        {shown.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">{offered.length ? `No agent matches "${q}".` : "Every agent in your team is already here."}</li>}
       </ul>
+      {hint && <p role="status" className="text-xs text-tone-warning-fg">{hint}</p>}
     </fieldset>
   );
 }
