@@ -42,6 +42,16 @@ export function managersListText(result: unknown): string {
   ].join("\n");
 }
 
+/** One line per outside session: short id, status, project, folder and "title". */
+export function outsideListText(result: unknown): string {
+  const items = (result as { items?: Row[] }).items ?? [];
+  const lines = items.map((o) => {
+    const cwd = typeof o.cwd === "string" ? o.cwd : "";
+    return [String(o.sessionId).slice(0, 8), String(o.status), cwd.split("/").filter(Boolean).at(-1) ?? "-", cwd || "-", typeof o.title === "string" ? `"${o.title}"` : ""];
+  });
+  return lines.length ? columns(lines) : "No live sessions outside the host.";
+}
+
 const value = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 const summary = (row: Row) => nonEmpty(row) || value(row);
 const nonEmpty = (row: Row) => Object.entries(row).filter(([, v]) => isScalar(v) && v !== null).slice(0, 6).map(([k, v]) => `${k}=${value(v)}`).join(" ");

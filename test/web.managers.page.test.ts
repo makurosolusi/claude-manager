@@ -129,7 +129,7 @@ describe("managers page", () => {
   test("each session appears once, and plain sessions stay off the Managers tab", () => {
     const html = view({}, list([rec("alpha")], [outside({ sessionId: "p1", title: "PlainSession" }), outside({ sessionId: "t1", kind: "manager", title: "TermManager", agentId: "ab12" })]));
     expect(html).not.toContain("PlainSession");
-    expect(html.split("TermManager").length - 1).toBe(1);
+    expect(html.split("TermManager").length - 1).toBe(2); // once in the table (md+), once in the card list (phone)
     expect(html).toContain("Managers in a terminal");
     expect(html).toContain("Started with `claude --agent manager`. Watch them here; control them in their terminal.");
     expect(html).toContain("Continue in dashboard");

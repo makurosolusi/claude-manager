@@ -147,3 +147,18 @@ export function liveSessions(db: Database, cutoff: string, limit: number): LiveD
     )
     .all({ cutoff, limit });
 }
+
+/** What the sessions table knows about one outside session, however old; `today_usd` is its spend since `since` (workers included). */
+export type KnownSession = { id: string; title: string | null; project_cwd: string | null; main_agent: string | null; last_ts: string | null; today_usd: number };
+
+/** One row per known id of `ids`; unknown ids are left out. Covers outside sessions the live window misses (idle for a while). */
+export function knownSessions(db: Database, ids: readonly string[], since: string): KnownSession[] {
+  if (ids.length === 0) return [];
+  return db
+    .query<KnownSession, { ids: string; since: string }>(
+      `SELECT s.id, s.title, s.project_cwd, s.main_agent, s.last_ts,
+        COALESCE((SELECT SUM(r.cost_usd) FROM requests r WHERE r.session_id = s.id AND r.ts >= $since), 0) AS today_usd
+      FROM sessions s WHERE s.id IN (SELECT value FROM json_each($ids))`,
+    )
+    .all({ ids: JSON.stringify(ids), since });
+}

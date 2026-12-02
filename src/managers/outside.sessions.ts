@@ -41,7 +41,12 @@ export interface OutsideSession {
   kind: "manager" | "session";
   /** Background workers still running (heartbeats: working, waiting-shell, stalled); 0 here, the service counts them. */
   workers: number;
+  /** Spend today in USD (workers included); filled by the service from the sessions table, absent when unknown. */
+  todayUsd?: number;
 }
+
+/** What the sessions table knows of a session the live window did not return (it was idle for a while). */
+export type KnownAgent = { title: string | null; project_cwd: string | null; main_agent: string | null; last_ts: string | null };
 
 function statusOf(a: AgentEntry): OutsideStatus {
   if (a.status === "busy") return "busy";
@@ -65,6 +70,7 @@ export function outsideSessions(
   now: number = Date.now(),
   mainAgents: readonly string[] = [],
   forgotten: Readonly<Record<string, string>> = {},
+  known: Readonly<Record<string, KnownAgent>> = {},
 ): OutsideSession[] {
   const kindOf = (agent: string | null): OutsideSession["kind"] =>
     isManagerAgent(agent) || (agent !== null && mainAgents.includes(agent)) ? "manager" : "session";
@@ -98,18 +104,20 @@ export function outsideSessions(
   }
   for (const [id, a] of agents) {
     if (skip.has(id) || rows.has(id)) continue;
+    // Held by a process but idle past the live window: the transcript's agent-setting still says whether it is a manager.
+    const k = known[id];
     rows.set(id, {
       sessionId: id,
-      title: a.name ?? null,
-      cwd: a.cwd ?? null,
+      title: a.name ?? k?.title ?? null,
+      cwd: a.cwd ?? k?.project_cwd ?? null,
       source: "agents",
       alive: true,
       status: statusOf(a),
       agentId: a.id ?? null,
-      lastTs: typeof a.startedAt === "number" ? new Date(a.startedAt).toISOString() : null,
+      lastTs: typeof a.startedAt === "number" ? new Date(a.startedAt).toISOString() : k?.last_ts ?? null,
       continueOptions: ["fork"],
-      mainAgent: null,
-      kind: "session",
+      mainAgent: k?.main_agent ?? null,
+      kind: kindOf(k?.main_agent ?? null),
       workers: 0,
     });
   }
