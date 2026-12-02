@@ -18,7 +18,7 @@ function rec(id: string, o: Partial<ManagerRecord> = {}): ManagerRecord {
 }
 const exitOf = (reason: NonNullable<ManagerRecord["exit"]>["reason"], at = T0) => ({ code: null, signal: null, at: new Date(at).toISOString(), reason });
 
-function setup(managers: ManagerRecord[], o: { on?: boolean; paused?: (id: string) => boolean; wakeOk?: boolean; freshOk?: boolean } = {}) {
+function setup(managers: ManagerRecord[], o: { on?: boolean; paused?: (id: string) => boolean; wakeOk?: boolean; freshOk?: boolean; onFresh?: () => void } = {}) {
   const timers: Timer[] = [];
   const woke: { id: string; count: boolean }[] = [];
   const sent: { id: string; text: string; from: string }[] = [];
@@ -32,7 +32,7 @@ function setup(managers: ManagerRecord[], o: { on?: boolean; paused?: (id: strin
     list: () => managers.map((m) => ({ ...m })),
     send: async (id: string, text: string, _uuid: string, from: string) => void sent.push({ id, text, from }),
     onChildExit: (cb: ChildExitHook) => (hooks.exit.push((m, first) => cb(m, {} as never, { first } as never)), () => undefined),
-    startFresh: async (id: string, first?: UnansweredTurn) => (fresh.push({ id, first }), o.freshOk ?? true),
+    startFresh: async (id: string, first?: UnansweredTurn) => (fresh.push({ id, first }), o.onFresh?.(), o.freshOk ?? true),
     onResumeCancel: (cb: (id: string) => void) => (hooks.cancel.push(cb), () => undefined),
   } as unknown as ManagerRegistry;
   const wake = new AutopilotWake({
@@ -165,6 +165,34 @@ describe("missing transcript", () => {
     refused.hooks.exit.forEach((h) => h(down()));
     await Bun.sleep(5);
     expect(refused.records).toEqual([]);
+  });
+
+  test("a refused or failed start gives its daily slot back, and a refusal that drops a pending turn is logged with the id", async () => {
+    const s = setup([down()], { freshOk: false });
+    for (let i = 0; i < 5; i++) {
+      s.hooks.exit.forEach((h) => h(down(), first));
+      await Bun.sleep(2);
+    }
+    expect(s.fresh).toHaveLength(5); // five refusals, none used up the 3 a day
+    expect(s.logs.filter((l) => l.includes("manager a: autopilot fresh start refused; its pending message was not redelivered"))).toHaveLength(5);
+    expect(s.logs.some((l) => l.includes("used up today"))).toBe(false);
+    const ok = setup([down()]);
+    for (let i = 0; i < 3; i++) ok.hooks.exit.forEach((h) => h(down(), first));
+    await Bun.sleep(5);
+    expect(ok.fresh).toHaveLength(3);
+    expect(ok.records).toHaveLength(3);
+  });
+
+  test("a refusal because the owner's own send already started a child says so; no pending turn, no log", async () => {
+    const m = down();
+    const s = setup([m], { freshOk: false, onFresh: () => void (m.pid = 9) });
+    s.hooks.exit.forEach((h) => h(down(), first));
+    await Bun.sleep(5);
+    expect(s.logs.some((l) => l.includes("manager a:") && l.includes("a child is already running, probably started by the owner's own send"))).toBe(true);
+    const quiet = setup([down()], { freshOk: false });
+    quiet.hooks.exit.forEach((h) => h(down()));
+    await Bun.sleep(5);
+    expect(quiet.logs).toEqual([]);
   });
 
   test("a manager already left on it at boot gets a fresh session when the boot wake runs", async () => {

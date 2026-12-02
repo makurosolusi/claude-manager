@@ -132,11 +132,14 @@ export abstract class RegistryDelivery extends TerminalChildren {
       const rec = this.get(id);
       if (rec.mode === "terminal" || this.live.has(id) || this.terms.has(id)) return false;
       const had = rec.transcriptPath;
+      let resumable = true; // stays true when the lookup throws, so the old path is restored
       rec.transcriptPath = null;
-      if (this.hasTranscript(rec)) {
-        rec.transcriptPath = had;
-        return false;
+      try {
+        resumable = this.hasTranscript(rec);
+      } finally {
+        if (resumable) rec.transcriptPath = had;
       }
+      if (resumable) return false;
       this.cancelResume(id);
       const live = await this.ensureLive(rec);
       if (first) this.sendLive(rec, live, first.text, crypto.randomUUID(), first.app);

@@ -99,11 +99,21 @@ export class AutopilotWake {
     const used = this.fresh.get(id);
     const n = used?.day === day ? used.n : 0;
     if (n >= COOLDOWN_MAX_PER_DAY) return this.d.log(`manager ${id}: autopilot fresh starts used up today (${n}/${COOLDOWN_MAX_PER_DAY})`);
+    // The slot is held while it runs (two exits at once can't both pass the cap) and given back unless it started.
     this.fresh.set(id, { day, n: n + 1 });
+    const giveBack = () => this.fresh.set(id, { day, n });
     try {
-      if (!(await this.d.registry.startFresh(id, first))) return;
+      if (!(await this.d.registry.startFresh(id, first))) {
+        giveBack();
+        if (first) {
+          const took = this.d.registry.list().find((x) => x.id === id)?.pid != null;
+          this.d.log(`manager ${id}: autopilot fresh start refused; its pending message was not redelivered${took ? " (a child is already running, probably started by the owner's own send)" : " (Claude Code has a transcript for it, or it is a terminal)"}`);
+        }
+        return;
+      }
     } catch (err) {
-      return this.d.log(`manager ${id}: autopilot fresh start failed: ${msg(err)}`);
+      giveBack();
+      return this.d.log(`manager ${id}: autopilot fresh start failed${first ? ", its pending message was not redelivered" : ""}: ${msg(err)}`);
     }
     this.d.log(`manager ${id}: autopilot restarted it on the project brain, Claude Code had no conversation for it`);
     await this.record("recovered", projectRootOf(m.cwd), `restarted manager ${id} on the project brain: Claude Code had no conversation for it${first ? "; its pending message was delivered" : ""}`);
