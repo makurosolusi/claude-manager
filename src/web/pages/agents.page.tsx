@@ -5,6 +5,8 @@ import type { AgentRow, AgentsResponse, AgentUseResponse } from "../../server/ag
 import type { TiersResponse } from "../../server/tiers.types.ts";
 import { AgentBanner } from "@/components/agent.banner.tsx";
 import { AgentCard } from "@/components/agent.card.tsx";
+import { HireButton, hireRefOf } from "@/components/agent.hire.dialog.tsx";
+import { UpstreamActions } from "@/components/agent.upstream.actions.tsx";
 import { AgentForm } from "@/components/agent.form.tsx";
 import { AgentFormHeader } from "@/components/agent.form.header.tsx";
 import { AgentNotice } from "@/components/agent.notice.tsx";
@@ -76,11 +78,20 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const about = AGENT_TABS.find((t) => t.id === tab)!;
   const summary = data && !hidden && <>{plural(totals.count, "agent")} · {plural(totals.requests, "request")} · est. <CostCell usd={totals.cost} unpriced={totals.unpriced} /> in this tab, last 30 days{data.truncated ? " · list truncated" : ""}</>;
   const empty = hidden ? PRIVACY_HIDDEN : tab === "team" ? <TeamEmpty /> : "No agents from plugins or projects yet. Add one to a project's .claude/agents folder or install a plugin that has agents.";
-  const card = (r: AgentRow) => (
-    <AgentCard row={r} etag={data!.etag} write={write === true} compared={compare.includes(r.name)} compareFull={compare.length >= MAX_COMPARE}
-      onCompare={() => setCompare(toggleCompare(compare, r.name))} onNotice={setNotice} onReload={reload} routed={routedText(r, routing, data?.tiers)}
-      hiredAs={hiredAs.get(r.name)} divisions={divisionsOfAgent(r, divisionChoices.data?.divisions ?? [])} />
-  );
+  const hiredRefs = new Set(data?.items.flatMap((r) => (r.hired_from ? [r.hired_from.ref] : [])));
+  const card = (r: AgentRow) => {
+    const ref = hireRefOf(r);
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        <AgentCard row={r} etag={data!.etag} write={write === true} compared={compare.includes(r.name)} compareFull={compare.length >= MAX_COMPARE}
+          onCompare={() => setCompare(toggleCompare(compare, r.name))} onNotice={setNotice} onReload={reload} routed={routedText(r, routing, data?.tiers)}
+          hiredAs={hiredAs.get(r.name)} divisions={divisionsOfAgent(r, divisionChoices.data?.divisions ?? [])} />
+        {write === true && ref && !hiredRefs.has(ref) && <div><HireButton row={r} ref_={ref} etag={data!.etag} onNotice={setNotice} onReload={reload} /></div>}
+        {write === true && <UpstreamActions row={r} etag={data!.etag} onNotice={setNotice} onReload={reload} />}
+        {r.source === "builtin" && write === true && <a href="#/divisions" className="text-xs text-muted-foreground underline">Add to a division</a>}
+      </div>
+    );
+  };
 
   return (
     <div className="flex min-w-0 flex-col gap-4">

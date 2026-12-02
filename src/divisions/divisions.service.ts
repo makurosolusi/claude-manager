@@ -139,7 +139,7 @@ export function dropFromRosters(config: Config, name: string): Config {
 }
 
 /** Edits a division's text fields and manager; an empty string clears `rules`/`scope`/`purpose`. The roster changes only through assign/unassign. */
-export function updateDivision(config: Config, id: string, patch: Partial<Pick<Division, "name" | "purpose" | "manager" | "rules" | "scope">>): Config {
+export function updateDivision(config: Config, id: string, patch: Partial<Pick<Division, "name" | "purpose" | "manager" | "rules" | "scope" | "icon" | "color">>): Config {
   const d = findDivision(config, id);
   const { rules, scope, ...kept } = { ...d, ...patch };
   const next = parseDivision({ ...kept, ...(rules ? { rules } : {}), ...(scope ? { scope } : {}) });

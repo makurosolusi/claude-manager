@@ -33,6 +33,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/managers/:id": { page: "manager", what: "One manager's chat, workers and health", command: "managers show", needs: "manager id or name", tabs: MANAGER_TABS },
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },
   "/agents": { what: "Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
+  "/divisions": { what: "Divisions: teams of agents, each with its own manager and roster", command: "divisions" },
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
   "/policy": { page: "protection", what: "Permission presets (Auto, Manual, Plan, ...), protection on or off, what happened, cells set by hand, sleep mode", command: "protect", params: ["view=what-happened", "view=advanced", "sleep=report"] },
   "/claude": { what: "Claude Code settings, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },

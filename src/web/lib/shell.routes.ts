@@ -12,6 +12,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/", label: "Home", icon: NAV_ICON.home },
     { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },
     { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
+    { path: "/divisions", label: "Divisions", icon: NAV_ICON.divisions },
     { path: "/logs", label: "Logs", icon: NAV_ICON.logs, badge: "notices" },
     { path: "/reminders", label: "Reminders", icon: NAV_ICON.reminders, badge: "reminders" },
     { path: "/memory", label: "Memory", icon: NAV_ICON.memory },
