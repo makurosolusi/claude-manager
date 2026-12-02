@@ -3,7 +3,8 @@ import type { ExitReason, ManagerStatus } from "../src/host/host.types.ts";
 import { actionsFor, stopNeedsConfirm } from "../src/web/lib/managers.actions.ts";
 import { attentionItems, terminalManagers } from "../src/web/lib/managers.attention.ts";
 import { reasonOf } from "../src/web/lib/managers.reason.ts";
-import { managerStatus, terminalStatus, workersLine } from "../src/web/lib/managers.status.ts";
+import { managerStatus, workersLine } from "../src/web/lib/managers.status.ts";
+import { terminalRowStatus } from "../src/web/lib/managers.unified.ts";
 
 // test-only fixtures: a fixed clock and minimal records.
 const NOW = Date.parse("2026-11-30T12:00:00.000Z");
@@ -122,7 +123,8 @@ describe("workers, terminal and attention", () => {
     expect(workersLine(0, 2)).toBe("2 stalled");
   });
   test("terminal status vocabulary", () => {
-    expect(["busy", "waiting", "idle", "unknown"].map((s) => terminalStatus({ status: s as never }).label)).toEqual(["Working", "Waiting for you", "Idle", "Unknown"]);
+    expect(["busy", "waiting", "idle", "unknown"].map((s) => terminalRowStatus({ status: s as never, workers: 0 }).label)).toEqual(["Working", "Needs you", "Idle", "Idle"]);
+    expect(terminalRowStatus({ status: "idle", workers: 2 }).label).toBe("Waiting for 2 workers");
   });
 
   const other = (id: string, kind: "manager" | "session", stalledWorkers = 0) => ({ sessionId: id, title: null, cwd: "/x/p", source: "live", alive: true, status: "busy", agentId: null, lastTs: null, continueOptions: ["fork"], mainAgent: null, kind, workers: 0, stalledWorkers }) as never;

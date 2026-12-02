@@ -1,5 +1,4 @@
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
-import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration, plural } from "./format.ts";
 
@@ -77,14 +76,6 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
     case "exited": return exited(m, now);
   }
 }
-
-export type TerminalStatus = { label: "Working" | "Waiting for you" | "Idle" | "Unknown"; tone: ToneKey };
-const TERMINAL: Record<OutsideSession["status"], TerminalStatus> = {
-  busy: { label: "Working", tone: "info" }, waiting: { label: "Waiting for you", tone: "warning" },
-  idle: { label: "Idle", tone: "success" }, unknown: { label: "Unknown", tone: "neutral" },
-};
-/** Status of a manager session running in a terminal (plain `claude` with a project default division, or `claude --agent manager`). */
-export const terminalStatus = (o: Pick<OutsideSession, "status">): TerminalStatus => TERMINAL[o.status];
 
 /** "3 running · 1 stalled", "None running", or "—" while unknown. */
 export function workersLine(running: number | undefined, stalled = 0): string {
