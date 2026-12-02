@@ -53,7 +53,7 @@ function transcript(id: string, url: URL): Response {
 /** The host's `status` view (with its health warnings) plus health links. */
 async function detail(id: string): Promise<ManagerDetail> {
   const view = await call<Omit<ManagerDetail, "health"> & { health?: Warning[] }>({ verb: "status", args: { managerId: id } });
-  return { ...view, manager: privateRecord(view.manager), approvals: view.approvals.map(privateApproval), health: withHealthLinks(view.health ?? []) };
+  return { ...view, manager: privateRecord(view.manager), approvals: (view.approvals ?? []).map(privateApproval), health: withHealthLinks(view.health ?? []) };
 }
 
 /** GET /:id, /:id/transcript (alias /:id/messages); undefined when the path is not one of them. */
