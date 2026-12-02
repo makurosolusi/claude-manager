@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { AutopilotWake, BOOT_WAKE_MS, COOLDOWN_MS, reminderWakeText } from "../src/host/autopilot.wake.ts";
 import { HOST_RESTART_NOTE } from "../src/host/crash.recovery.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
-import type { ManagerRegistry } from "../src/host/manager.registry.ts";
+import type { ChildExitHook, ManagerRegistry, UnansweredTurn } from "../src/host/manager.registry.ts";
 import type { Reminder } from "../src/reminders/reminder.types.ts";
 
 // Autopilot recovery decisions (boot wake, cool-down, reminder wake) over a fake registry and resumer, timers fired by hand.
@@ -18,19 +18,21 @@ function rec(id: string, o: Partial<ManagerRecord> = {}): ManagerRecord {
 }
 const exitOf = (reason: NonNullable<ManagerRecord["exit"]>["reason"], at = T0) => ({ code: null, signal: null, at: new Date(at).toISOString(), reason });
 
-function setup(managers: ManagerRecord[], o: { on?: boolean; paused?: (id: string) => boolean; wakeOk?: boolean } = {}) {
+function setup(managers: ManagerRecord[], o: { on?: boolean; paused?: (id: string) => boolean; wakeOk?: boolean; freshOk?: boolean } = {}) {
   const timers: Timer[] = [];
   const woke: { id: string; count: boolean }[] = [];
   const sent: { id: string; text: string; from: string }[] = [];
   const records: { kind: string; project: string | null; detail: string }[] = [];
   const logs: string[] = [];
-  const hooks = { exit: [] as ((m: ManagerRecord) => void)[], cancel: [] as ((id: string) => void)[] };
+  const hooks = { exit: [] as ((m: ManagerRecord, first?: UnansweredTurn) => void)[], cancel: [] as ((id: string) => void)[] };
+  const fresh: { id: string; first?: UnansweredTurn }[] = [];
   const clock = { now: T0 };
   const state = { on: o.on ?? true };
   const registry = {
     list: () => managers.map((m) => ({ ...m })),
     send: async (id: string, text: string, _uuid: string, from: string) => void sent.push({ id, text, from }),
-    onChildExit: (cb: (m: ManagerRecord) => void) => (hooks.exit.push(cb), () => undefined),
+    onChildExit: (cb: ChildExitHook) => (hooks.exit.push((m, first) => cb(m, {} as never, { first } as never)), () => undefined),
+    startFresh: async (id: string, first?: UnansweredTurn) => (fresh.push({ id, first }), o.freshOk ?? true),
     onResumeCancel: (cb: (id: string) => void) => (hooks.cancel.push(cb), () => undefined),
   } as unknown as ManagerRegistry;
   const wake = new AutopilotWake({
@@ -49,7 +51,7 @@ function setup(managers: ManagerRecord[], o: { on?: boolean; paused?: (id: strin
     t!.fn();
     await Bun.sleep(5);
   };
-  return { wake, timers, live, fire, woke, sent, records, logs, hooks, clock, state };
+  return { wake, timers, live, fire, woke, sent, fresh, records, logs, hooks, clock, state };
 }
 
 const restarted = (id: string, o: Partial<ManagerRecord> = {}) => rec(id, { exit: exitOf("host-restart"), note: HOST_RESTART_NOTE, ...o });
@@ -128,6 +130,48 @@ describe("crash-loop cool-down", () => {
     await s.fire(COOLDOWN_MS + 1000);
     expect(s.woke).toEqual([]);
     expect(s.records).toEqual([]);
+  });
+});
+
+describe("missing transcript", () => {
+  const down = (o: Partial<ManagerRecord> = {}) => rec("a", { status: "exited", exit: exitOf("missing-transcript"), ...o });
+  const first = { text: "owner words", app: false };
+
+  test("a resume that found no conversation starts a fresh session with the dead child's turn, and is recorded", async () => {
+    const s = setup([down()]);
+    s.hooks.exit.forEach((h) => h(down(), first));
+    await Bun.sleep(5);
+    expect(s.fresh).toEqual([{ id: "a", first }]);
+    expect(s.records).toEqual([{ kind: "recovered", project: "/tmp/proj-a", detail: expect.stringContaining("its pending message was delivered") }]);
+  });
+
+  test("autopilot off, a terminal, a budget pause, a running child or another exit reason change nothing", async () => {
+    const s = setup([down({ id: "t", mode: "terminal" }), down({ id: "p" }), down({ id: "r", pid: 7 }), rec("c", { exit: exitOf("crash") })], { paused: (id) => id === "p" });
+    for (const id of ["t", "p", "r", "c"]) s.hooks.exit.forEach((h) => h(rec(id), first));
+    s.state.on = false;
+    s.hooks.exit.forEach((h) => h(down(), first));
+    await Bun.sleep(5);
+    expect(s.fresh).toEqual([]);
+    expect(s.records).toEqual([]);
+  });
+
+  test("at most 3 fresh starts a day per manager; a refused one (it has a transcript after all) is not recorded", async () => {
+    const s = setup([down()]);
+    for (let i = 0; i < 4; i++) s.hooks.exit.forEach((h) => h(down(), first));
+    await Bun.sleep(5);
+    expect(s.fresh).toHaveLength(3);
+    expect(s.logs.some((l) => l.includes("fresh starts used up today (3/3)"))).toBe(true);
+    const refused = setup([down()], { freshOk: false });
+    refused.hooks.exit.forEach((h) => h(down()));
+    await Bun.sleep(5);
+    expect(refused.records).toEqual([]);
+  });
+
+  test("a manager already left on it at boot gets a fresh session when the boot wake runs", async () => {
+    const s = setup([down(), down({ id: "u", pinned: false })]);
+    s.wake.start();
+    await s.fire(BOOT_WAKE_MS);
+    expect(s.fresh).toEqual([{ id: "a", first: undefined }]);
   });
 });
 

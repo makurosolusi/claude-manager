@@ -3,7 +3,7 @@ import type { Reminder } from "../reminders/reminder.types.ts";
 import { HOST_RESTART_NOTE } from "./crash.recovery.ts";
 import type { CrashResumer, ResumeTimers } from "./crash.resume.ts";
 import type { ManagerRecord } from "./host.types.ts";
-import type { ManagerRegistry } from "./manager.registry.ts";
+import type { ManagerRegistry, UnansweredTurn } from "./manager.registry.ts";
 import { projectRootOf } from "./pins.ts";
 
 // Autopilot recovery inside the host: managers come back by themselves instead of waiting for the owner's Resume.
@@ -44,6 +44,7 @@ export class AutopilotWake {
   private readonly cooldowns = new Map<string, unknown>();
   // ponytail: in memory, so the per-day count resets on a host restart; persist it if restarts start dodging the cap.
   private readonly retries = new Map<string, { day: string; n: number }>();
+  private readonly fresh = new Map<string, { day: string; n: number }>();
   private boot: unknown;
   private disposed = false;
 
@@ -53,7 +54,10 @@ export class AutopilotWake {
     this.on = d.autopilot ?? autopilotOn;
     this.record = d.record ?? recordAutopilot;
     // After the resumer's own exit hook (registered first), so the record already carries the classified reason.
-    d.registry.onChildExit((m) => this.scheduleCooldown(d.registry.list().find((x) => x.id === m.id) ?? m));
+    d.registry.onChildExit((m, _exit, info) => {
+      this.scheduleCooldown(d.registry.list().find((x) => x.id === m.id) ?? m);
+      void this.freshStart(m.id, info.first).catch((err: unknown) => d.log(`manager ${m.id}: autopilot fresh start failed: ${msg(err)}`));
+    });
     d.registry.onResumeCancel((id) => this.clearCooldown(id));
   }
 
@@ -79,6 +83,30 @@ export class AutopilotWake {
         await this.record("recovered", projectRootOf(m.cwd), `resumed manager ${m.id} after a host restart`);
       }
     }
+    // Managers that were left on a missing transcript (no turn to hand over: the dead child's turn went with the old host).
+    for (const m of this.d.registry.list()) if (m.pinned) await this.freshStart(m.id);
+  }
+
+  /**
+   * A chat manager whose resume found no conversation (`missing-transcript`) starts a new session with the project
+   * brain and gets the turn the dead child never answered, so the owner has nothing to do. Autopilot only; at most
+   * COOLDOWN_MAX_PER_DAY a day per manager, so a child that keeps dying on it can't loop.
+   */
+  private async freshStart(id: string, first?: UnansweredTurn): Promise<void> {
+    const m = this.d.registry.list().find((x) => x.id === id);
+    if (this.disposed || !m || m.exit?.reason !== "missing-transcript" || m.mode === "terminal" || m.pid !== null || this.d.paused?.(id) || !this.on()) return;
+    const day = new Date(this.now()).toISOString().slice(0, 10);
+    const used = this.fresh.get(id);
+    const n = used?.day === day ? used.n : 0;
+    if (n >= COOLDOWN_MAX_PER_DAY) return this.d.log(`manager ${id}: autopilot fresh starts used up today (${n}/${COOLDOWN_MAX_PER_DAY})`);
+    this.fresh.set(id, { day, n: n + 1 });
+    try {
+      if (!(await this.d.registry.startFresh(id, first))) return;
+    } catch (err) {
+      return this.d.log(`manager ${id}: autopilot fresh start failed: ${msg(err)}`);
+    }
+    this.d.log(`manager ${id}: autopilot restarted it on the project brain, Claude Code had no conversation for it`);
+    await this.record("recovered", projectRootOf(m.cwd), `restarted manager ${id} on the project brain: Claude Code had no conversation for it${first ? "; its pending message was delivered" : ""}`);
   }
 
   /** Wakes the suspended pinned chat manager of each due project reminder with an app turn; global ones wake nobody. */

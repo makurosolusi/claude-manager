@@ -85,7 +85,7 @@ describe("start and send", () => {
 
 describe("stop and resume", () => {
   test("stop suspends; the next send restores first, then resumes", async () => {
-    const s = setup();
+    const s = setup({ find: () => join(home.home, "session.jsonl") }); // test-only: Claude Code wrote the session
     const m = await s.reg.start({ cwd: project(), prompt: "hi" });
     await s.turnEnd();
     const stopped = await s.reg.stop(m.id);
