@@ -1,10 +1,11 @@
 import { BookOpen, Bot, Bug, Code, Database, FileText, FlaskConical, GitBranch, Globe, Lock, Search, SearchCheck, Shield, Terminal, Wrench, Zap, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import type { AgentIcon, IconColor } from "../../market/contract/contract.types.ts";
+import { BotFace } from "@/bots/index.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { MARKET_API } from "@/lib/market.view.ts";
 
-/** The curated lucide ids a market may name; anything else falls back to the robot avatar. */
+/** The legacy curated lucide ids a market may name; anything else falls back to the robot avatar. */
 const CURATED: Record<string, LucideIcon> = {
   "book-open": BookOpen, bot: Bot, bug: Bug, code: Code, database: Database, "file-text": FileText, "flask-conical": FlaskConical,
   "git-branch": GitBranch, globe: Globe, lock: Lock, search: Search, "search-check": SearchCheck, shield: Shield, terminal: Terminal, wrench: Wrench, zap: Zap,
@@ -17,9 +18,10 @@ const COLOR: Record<IconColor, string> = {
   indigo: "text-indigo-600 dark:text-indigo-400", violet: "text-violet-600 dark:text-violet-400", pink: "text-pink-600 dark:text-pink-400",
 };
 
-/** Which face an icon gets: the market's PNG (through our verifying route), a curated lucide glyph, or the robot avatar. */
-export function iconKind(icon: AgentIcon | undefined): "png" | "curated" | "avatar" {
+/** Which face an icon gets: the market's PNG (through our verifying route), a bot face, a curated lucide glyph, or the robot avatar. */
+export function iconKind(icon: AgentIcon | undefined): "png" | "bot" | "curated" | "avatar" {
   if (icon?.kind === "png") return "png";
+  if (icon?.kind === "bot") return "bot";
   return icon?.kind === "curated" && Object.hasOwn(CURATED, icon.name) ? "curated" : "avatar";
 }
 
@@ -29,6 +31,7 @@ export function MarketIcon({ id, icon, market, size }: { id: string; icon?: Agen
   const kind = broken ? "avatar" : iconKind(icon);
   if (icon?.kind === "png" && kind === "png")
     return <img src={`${MARKET_API}/icon/${icon.sha256}?market=${encodeURIComponent(market ?? "")}`} alt="" width={size} height={size} onError={() => setBroken(true)} className="shrink-0 rounded-md" />;
+  if (icon?.kind === "bot" && kind === "bot") return <BotFace id={icon.name} color={icon.color} size={size} decorative className="shrink-0" />;
   if (icon?.kind === "curated" && kind === "curated") {
     const Glyph = CURATED[icon.name]!;
     return <Glyph aria-hidden data-icon={icon.name} width={size} height={size} strokeWidth={1.5} className={`shrink-0 ${COLOR[icon.color]}`} />;

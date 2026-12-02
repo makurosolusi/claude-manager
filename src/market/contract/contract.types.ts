@@ -20,7 +20,18 @@ export const ICON_COLORS = [
 ] as const;
 export type IconColor = (typeof ICON_COLORS)[number];
 
-export type AgentIcon = { kind: "curated"; name: string; color: IconColor } | { kind: "png"; sha256: string };
+/** Bot faces a `bot` icon may name: the bot kit's BOT_IDS (src/web/bots, synced from the dashboard repo). Additive in /v1. */
+export const BOT_ICON_IDS = [
+  "manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger",
+  "sprout", "blaze", "nova", "bolt", "radio", "king", "angel", "imp", "rookie", "cozy",
+  "knight", "aviator", "chef", "wizard", "kitty", "bunny", "whirly", "cyclops", "punk", "bow",
+] as const;
+export type BotIconId = (typeof BOT_ICON_IDS)[number];
+
+export type AgentIcon =
+  | { kind: "curated"; name: string; color: IconColor }
+  | { kind: "png"; sha256: string }
+  | { kind: "bot"; name: BotIconId; color: IconColor };
 
 /** What the agent needs to run. `tools` must equal the agent.md frontmatter `tools`. */
 export interface AgentRequires {

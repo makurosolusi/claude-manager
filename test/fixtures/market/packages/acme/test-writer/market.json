@@ -15,9 +15,9 @@
     "tests"
   ],
   "icon": {
-    "kind": "curated",
-    "name": "flask-conical",
-    "color": "green"
+    "kind": "bot",
+    "name": "tester",
+    "color": "teal"
   },
   "requires": {
     "tools": [
