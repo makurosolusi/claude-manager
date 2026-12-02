@@ -92,6 +92,17 @@ describe("form <-> api shapes", () => {
     expect(toPatch({ ...a, blocked: ["Agent"] }, { ...a, blocked: [] }, "custom")).toEqual({ disallowed_tools: null });
     expect("enabled" in toPatch(a, { ...a, enabled: false }, "custom")).toBe(false);
   });
+  test("face: create sends the chosen icon, edit patches it, clearing it resets to the role's own bot", () => {
+    expect(toInput(valid({ icon: "bot:imp:red" })).icon).toBe("bot:imp:red");
+    expect("icon" in toInput(valid())).toBe(false);
+    const a = fromDetail(detail({ icon: "bot:imp:red" }));
+    expect(a.icon).toBe("bot:imp:red");
+    expect(fromDetail(detail()).icon).toBe("");
+    expect(toPatch(a, { ...a, icon: "bot:chef:teal" }, "custom")).toEqual({ icon: "bot:chef:teal" });
+    expect(toPatch(a, { ...a, icon: "", effort: "" }, "custom")).toEqual({ reset: ["icon"] });
+    expect(toPatch({ ...a, effort: "high" }, { ...a, icon: "", effort: "" }, "custom")).toEqual({ reset: ["effort", "icon"] });
+    expect(isDirty(a, { ...a, icon: "bot:chef:teal" })).toBe(true);
+  });
   test("isDirty", () => {
     const a = fromDetail(detail());
     expect(isDirty(a, { ...a })).toBe(false);

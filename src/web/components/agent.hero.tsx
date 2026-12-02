@@ -10,13 +10,13 @@ import { ROLE_ICON } from "@/lib/icon.map.ts";
 import { cn } from "@/lib/cn.ts";
 
 /** Big recognisable face (160 px, 96 on phones) on a tinted disc. */
-function Face({ name, roles }: { name: string; roles?: readonly RoleMeta[] }) {
+function Face({ name, icon, roles }: { name: string; icon?: string; roles?: readonly RoleMeta[] }) {
   const { slot, ext } = roleColor(name, roles);
   const hue = ext ? EXT_CLASSES[ext - 1] : slot ? ROLE_CLASSES[slot - 1] : undefined;
   return (
     <span aria-hidden className={cn("inline-flex shrink-0 items-center justify-center rounded-full border p-2", hue?.badge ?? "bg-muted")}>
-      <span className="sm:hidden"><AgentAvatar role={name} size={96} decorative /></span>
-      <span className="max-sm:hidden"><AgentAvatar role={name} size={160} decorative /></span>
+      <span className="sm:hidden"><AgentAvatar role={name} icon={icon} size={96} decorative /></span>
+      <span className="max-sm:hidden"><AgentAvatar role={name} icon={icon} size={160} decorative /></span>
     </span>
   );
 }
@@ -29,7 +29,7 @@ export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles
   const model = agent.pin ?? agent.model_id ?? agent.alias ?? agent.tier;
   return (
     <header className="flex flex-col gap-4 sm:flex-row sm:items-center">
-      <Face name={agent.name} roles={roles} />
+      <Face name={agent.name} icon={agent.icon} roles={roles} />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <h1 aria-label={named ? `${p.nickname}, ${agent.name}` : agent.name} className="flex flex-wrap items-baseline gap-x-2 text-2xl font-semibold break-words">
           {named && <><span>{p.nickname}</span><span aria-hidden className="text-muted-foreground">·</span></>}

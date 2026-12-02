@@ -116,7 +116,7 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
     location.replace(`#${path}`);
   }, [editParam, write, path]);
   const form = editing && frozen ? (list.data
-    ? <AgentForm key={formKey} agent={frozen} tiers={list.data.tiers} knownTools={list.data.known_tools} etag={frozen.etag} onReload={restart} />
+    ? <AgentForm key={formKey} agent={frozen} tiers={list.data.tiers} knownTools={list.data.known_tools} etag={frozen.etag} onReload={restart} icon={params.get("icon") ?? undefined} />
     : <Skeleton />) : undefined;
   return (
     <div className="flex flex-col gap-4">

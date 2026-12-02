@@ -1,0 +1,52 @@
+import type { ReactNode } from "react";
+import { BOT_COLORS, BOT_DESIGN, BOT_IDS, BOT_LABEL, type BotColor, type BotId } from "./bots.catalog.ts";
+import { BotFace } from "./bot.face.tsx";
+
+/** One native radio with a custom face: arrow keys, focus ring and checked state come from the browser. */
+export function Choice({ name, checked, label, onSelect, children, className = "" }: {
+  name: string; checked: boolean; label: string; onSelect: () => void; children: ReactNode; className?: string;
+}) {
+  return (
+    <label title={label} className={`relative inline-flex cursor-pointer items-center justify-center ${className}`}>
+      <input type="radio" name={name} checked={checked} onChange={onSelect} aria-label={label} className="peer sr-only" />
+      <span className="inline-flex size-full items-center justify-center rounded-md border peer-checked:border-ring peer-checked:ring-2 peer-checked:ring-ring peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring">
+        {children}
+      </span>
+    </label>
+  );
+}
+
+/** Colour swatches as a radio group; `own` adds a first "each bot's own colour" choice. */
+export function BotSwatches({ name, value, onChange, own }: { name: string; value: BotColor | "own"; onChange: (c: BotColor | "own") => void; own?: boolean }) {
+  return (
+    <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-2">
+      {own && <Choice name={name} checked={value === "own"} label="Each bot's own colour" onSelect={() => onChange("own")} className="h-11 px-0">
+        <span className="px-3 text-sm">Own</span>
+      </Choice>}
+      {BOT_COLORS.map((c) => (
+        <Choice key={c} name={name} checked={value === c} label={c} onSelect={() => onChange(c)} className="size-11">
+          <span aria-hidden className="size-7 rounded-full" style={{ background: `var(--bot-${c})` }} />
+        </Choice>
+      ))}
+    </div>
+  );
+}
+
+/** Face chooser: a grid of the 30 bots plus colour swatches, both radio groups (arrow keys move, Space picks). */
+export function BotPicker({ name, value, onChange, legend = "Face" }: {
+  name: string; value: { id: BotId; color: BotColor } | null; onChange: (v: { id: BotId; color: BotColor }) => void; legend?: ReactNode;
+}) {
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-3">
+      <legend className="mb-1 text-sm font-medium">{legend}</legend>
+      <div role="radiogroup" aria-label="Bot" className="grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-2">
+        {BOT_IDS.map((id) => (
+          <Choice key={id} name={`${name}-bot`} checked={value?.id === id} label={BOT_LABEL[id]} onSelect={() => onChange({ id, color: value?.color ?? BOT_DESIGN[id].color })} className="size-11">
+            <BotFace id={id} color={value?.color} size={36} decorative />
+          </Choice>
+        ))}
+      </div>
+      <BotSwatches name={`${name}-color`} value={value?.color ?? "own"} onChange={(c) => c !== "own" && onChange({ id: value?.id ?? "manager", color: c })} />
+    </fieldset>
+  );
+}

@@ -92,7 +92,7 @@ export function AgentCard({ row, etag, write, compared, compareFull, onCompare, 
   const edit = editAnswer(row, write);
   const goodFor = persona.goodFor[0];
   const href = hashHref(`/agents/${encodeURIComponent(row.name)}`);
-  const face = (size: number, cls: string) => <span className={cn("shrink-0 items-center justify-center rounded-full bg-muted p-1.5", cls, off && "opacity-70 grayscale")}><AgentAvatar role={row.name} size={size} decorative /></span>;
+  const face = (size: number, cls: string) => <span className={cn("shrink-0 items-center justify-center rounded-full bg-muted p-1.5", cls, off && "opacity-70 grayscale")}><AgentAvatar role={row.name} icon={row.icon} size={size} decorative /></span>;
   return (
     <article aria-label={persona.nickname} data-off={off ? "" : undefined} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
       <header className="flex items-start gap-3">

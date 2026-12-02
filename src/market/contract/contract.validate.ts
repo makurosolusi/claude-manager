@@ -7,7 +7,7 @@ import {
   oneOf, optStr, semver, sha256, str, tool, type Obj,
 } from "./contract.check.ts";
 import {
-  API_VERSION, ICON_COLORS, MARKET_JSON_SCHEMA, MAX_AGENT_FILE_BYTES, SIGNING_ALG, type AgentDetail, type AgentIcon,
+  API_VERSION, BOT_ICON_IDS, ICON_COLORS, MARKET_JSON_SCHEMA, MAX_AGENT_FILE_BYTES, SIGNING_ALG, type AgentDetail, type AgentIcon,
   type AgentListResponse, type AgentRequires, type AgentSummary, type ErrorResponse, type IndexResponse,
   type MarketJson, type SignedManifest, type SigningKey, type VersionEntry, type VersionManifest, type WellKnown,
 } from "./contract.types.ts";
@@ -21,8 +21,9 @@ const tools = (v: unknown, p: string) => arr(v, p, tool, 1, 64);
 
 export function parseIcon(v: unknown, p: string): AgentIcon {
   const o = obj(v, p);
-  const kind = oneOf(o.kind, `${p}.kind`, ["curated", "png"] as const);
+  const kind = oneOf(o.kind, `${p}.kind`, ["curated", "png", "bot"] as const);
   if (kind === "png") return { kind, sha256: sha256(o.sha256, `${p}.sha256`) };
+  if (kind === "bot") return { kind, name: oneOf(o.name, `${p}.name`, BOT_ICON_IDS), color: oneOf(o.color, `${p}.color`, ICON_COLORS) };
   return {
     kind,
     name: str(o.name, `${p}.name`, { max: 64, pattern: KEBAB }),

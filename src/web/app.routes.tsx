@@ -15,6 +15,7 @@ import { SessionDetailPage } from "@/pages/session-detail.page.tsx";
 import { AgentsPage } from "@/pages/agents.page.tsx";
 import { AgentDetailPage } from "@/pages/agent-detail.page.tsx";
 import { MarketPage } from "@/pages/market.page.tsx";
+import { BotsPage } from "@/pages/bots.page.tsx";
 import { DivisionsPage } from "@/pages/divisions.page.tsx";
 import { DivisionDetailPage } from "@/pages/division-detail.page.tsx";
 import { RolesPage } from "@/pages/roles.page.tsx";
@@ -60,6 +61,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/policy" || path.startsWith("/policy/")) page = <PolicyPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (divisionId) page = <DivisionDetailPage id={decodeURIComponent(divisionId)} dataVersion={dataVersion} />;
   else if (path === "/divisions") page = <DivisionsPage dataVersion={dataVersion} />;
+  else if (path === "/bots") page = <BotsPage dataVersion={dataVersion} />;
   else if (path === "/market") page = <MarketPage dataVersion={dataVersion} params={params} />;
   else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;

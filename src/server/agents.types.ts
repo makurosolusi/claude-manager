@@ -9,6 +9,8 @@ export interface AgentRow {
   description: string | null; color: string | null;
   /** Claude Code `effort` frontmatter value; null = inherits the session level (and for externals). */
   effort?: string | null;
+  /** Chosen dashboard face, `bot:<id>:<colour>`; absent = the role's own bot. */
+  icon?: string;
   tier: Tier | null;            // null for externals
   pin: string | null;           // config.roleModels value when it's a model, else null
   alias: string | null;         // opus|sonnet|haiku, or the pin, or the external file's model
@@ -40,11 +42,11 @@ export interface AgentDefaults { description: string; tools: string[] | null; di
 export interface AgentsResponse { items: AgentRow[]; truncated: boolean; etag: string; tiers: Record<Tier, string>; known_tools: string[]; warnings: string[]; installed: boolean }
 export interface AgentDetail extends AgentRow { prompt: string | null; prompt_source: "config" | "file" | "default" | null; file_path: string | null; warnings: string[]; etag: string; defaults: AgentDefaults | null }
 export type ModelChoice = { tier: Tier } | { pin: string } | { default: true }; // default: presets only
-export interface AgentInput { name: string; description: string; model: { tier: Tier } | { pin: string }; tools: string[] | null; prompt?: string }
+export interface AgentInput { name: string; description: string; model: { tier: Tier } | { pin: string }; tools: string[] | null; prompt?: string; icon?: string }
 /** Field names a PATCH `reset` list (and `customized`) uses. */
-export type ResetField = "description" | "tools" | "disallowed_tools" | "color" | "prompt" | "effort" | "model";
+export type ResetField = "description" | "tools" | "disallowed_tools" | "color" | "prompt" | "effort" | "icon" | "model";
 export type AgentPatch = Partial<Omit<AgentInput, "name" | "model">> & {
-  model?: ModelChoice; enabled?: boolean; disallowed_tools?: string[] | null; color?: string; effort?: string;
+  model?: ModelChoice; enabled?: boolean; disallowed_tools?: string[] | null; color?: string; effort?: string; icon?: string;
   /** `true` = keep the prompt override as it is against the current default ("Keep mine"); clears `default_changed`. */
   based_on?: true;
   /** Back to the default first: true = every field, or a list. */

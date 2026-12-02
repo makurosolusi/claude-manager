@@ -29,6 +29,8 @@ export interface Role {
   model?: string;
   /** Claude Code `effort` frontmatter (low|medium|high|xhigh|max); unset = the session's level. */
   effort?: string;
+  /** Dashboard face (`bot:<id>:<colour>`), from the owner override only; not part of the agent file. */
+  icon?: string;
   source: "preset" | "custom";
   /** Extra frontmatter of a hired role, rendered verbatim (only keys in ROLE_EXTRA_KEYS). */
   extra?: RoleExtra;

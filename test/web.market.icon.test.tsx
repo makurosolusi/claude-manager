@@ -25,6 +25,14 @@ describe("MarketIcon", () => {
     expect(html({ kind: "curated", name, color: "blue" })).toContain(`data-icon="${name}"`);
   });
 
+  test("a bot icon renders that bot face in its palette colour", () => {
+    expect(iconKind({ kind: "bot", name: "wizard", color: "teal" })).toBe("bot");
+    const out = html({ kind: "bot", name: "wizard", color: "teal" });
+    expect(out).toContain('data-bot="wizard"');
+    expect(out).toContain("var(--bot-teal)");
+    expect(out).not.toContain("data-avatar");
+  });
+
   test("an unknown curated name or a missing icon falls back to the avatar", () => {
     expect(html({ kind: "curated", name: "not-in-the-list", color: "blue" })).toContain("data-avatar");
     expect(html(undefined)).toContain("data-avatar");

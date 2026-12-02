@@ -1,0 +1,66 @@
+/* Bot kit palette: --bot-<colour> head colours (the contract's ICON_COLORS names) and the idle blink. Part of the
+   self-contained bot kit (copied verbatim into agent-market by scripts/bots.sync.ts; edit it in claude-manager).
+   Same three theme places as the app tokens: :root (light), OS dark unless the user chose light, and an explicit
+   [data-theme="dark"]. [data-bot-theme] forces one theme inside a subtree (the gallery's light/dark preview).
+   Values match the preset avatar tokens (violet = manager, amber = writer, ...), so a preset's face is unchanged. */
+:root,
+[data-bot-theme="light"] {
+  --bot-slate: #64748b;
+  --bot-red: #dc2626;
+  --bot-orange: #ea580c;
+  --bot-amber: #b87a00;
+  --bot-lime: #4d7c0f;
+  --bot-green: #16a34a;
+  --bot-teal: #0d9488;
+  --bot-cyan: #0891b2;
+  --bot-blue: #2563eb;
+  --bot-indigo: #4f46e5;
+  --bot-violet: #7544cd;
+  --bot-pink: #db2777;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bot-slate: #94a3b8;
+    --bot-red: #f87171;
+    --bot-orange: #fb923c;
+    --bot-amber: #facc15;
+    --bot-lime: #a3e635;
+    --bot-green: #4ade80;
+    --bot-teal: #2dd4bf;
+    --bot-cyan: #22d3ee;
+    --bot-blue: #60a5fa;
+    --bot-indigo: #818cf8;
+    --bot-violet: #a78bfa;
+    --bot-pink: #f472b6;
+  }
+}
+
+:root[data-theme="dark"],
+[data-bot-theme="dark"] {
+  --bot-slate: #94a3b8;
+  --bot-red: #f87171;
+  --bot-orange: #fb923c;
+  --bot-amber: #facc15;
+  --bot-lime: #a3e635;
+  --bot-green: #4ade80;
+  --bot-teal: #2dd4bf;
+  --bot-cyan: #22d3ee;
+  --bot-blue: #60a5fa;
+  --bot-indigo: #818cf8;
+  --bot-violet: #a78bfa;
+  --bot-pink: #f472b6;
+}
+
+/* Idle blink: big faces only (data-blink), off for reduced motion. */
+@keyframes bot-blink {
+  0%, 94%, 100% { transform: scaleY(1); }
+  97% { transform: scaleY(0.1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-blink] [data-eyes] {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: bot-blink 6s infinite;
+  }
+}

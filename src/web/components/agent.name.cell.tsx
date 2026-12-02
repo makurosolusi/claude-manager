@@ -26,7 +26,7 @@ export function AgentNameCell({ row, showMain }: Props) {
   return (
     <span className="block min-w-0">
       <span className="flex min-w-0 items-center gap-2">
-        <AgentAvatar role={row.name} size={24} decorative />
+        <AgentAvatar role={row.name} icon={row.icon} size={24} decorative />
         <span className="min-w-0 truncate text-sm font-medium">{nick}</span>
         {nick !== row.name && <code className="truncate font-mono text-xs text-muted-foreground">{row.name}</code>}
         {showMain && row.main_agent && row.kind !== "external" && <ToneBadge icon={UI_ICON.crown}>Main</ToneBadge>}
