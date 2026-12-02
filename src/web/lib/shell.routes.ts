@@ -14,6 +14,7 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/agents", label: "Agents", icon: NAV_ICON.agents },
     { path: "/logs", label: "Logs", icon: NAV_ICON.logs, badge: "notices" },
     { path: "/reminders", label: "Reminders", icon: NAV_ICON.reminders, badge: "reminders" },
+    { path: "/jobs", label: "Jobs", icon: NAV_ICON.jobs },
     { path: "/memory", label: "Memory", icon: NAV_ICON.memory },
   ] },
   { id: "protection", label: "Protection", items: [
@@ -64,6 +65,8 @@ export function crumbs(path: string): Crumb[] {
   if (manager) return [MANAGERS, { label: manager }];
   if (path === "/live") return [MANAGERS, { label: "Live" }];
   if (path === "/roles") return [{ label: "Agents", path: "/agents" }, { label: "Roles" }];
+  const job = sub("/jobs");
+  if (job) return [{ label: "Jobs", path: "/jobs" }, { label: job }];
   const memory = sub("/memory");
   if (memory) return [{ label: "Memory", path: "/memory" }, { label: memory === "_global" ? "Global" : "Notes" }];
   const item = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path === path);
