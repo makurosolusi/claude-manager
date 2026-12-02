@@ -4,7 +4,9 @@ import type { Server } from "bun";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
+import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
+import { addDivision, setProjectDefault } from "../src/divisions/divisions.service.ts";
 import { clearStoppedByOwner, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
 import { writeOwned } from "../src/host/host.owned.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
@@ -140,6 +142,24 @@ describe("managers REST, happy path", () => {
     expect(lastCall()).toEqual({ verb: "start", args: { cwd: join(import.meta.dir, ".."), agent: "manager", prompt: "hi" } });
     await call(req("POST", "/api/managers", { cwd: "/tmp/x", separate: true }));
     expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true });
+  });
+
+  test("divisions: choices endpoint, division passes to the host start, a division manager row names its division", async () => {
+    await saveConfig(addDivision(await loadConfig(), { id: "frontend", template: "frontend" }).config);
+    const c = (await call(req("GET", "/api/managers/divisions"))).body as { divisions: { id: string; name: string; roster: string[] }[]; projectDefault?: string };
+    expect(c.divisions.map((d) => [d.id, d.roster.includes("coder")])).toEqual([["frontend", true]]);
+    expect(c.projectDefault).toBeUndefined();
+    await saveConfig(setProjectDefault(await loadConfig(), "frontend", "/tmp/app"));
+    expect(((await call(req("GET", "/api/managers/divisions?cwd=/tmp/app/src"))).body).projectDefault).toBe("frontend");
+    expect((await call(req("POST", "/api/managers", { cwd: "/tmp/app", division: "frontend" }))).status).toBe(201);
+    expect(lastCall().args).toEqual({ cwd: "/tmp/app", division: "frontend" });
+    expect((await call(req("POST", "/api/managers", { cwd: "/tmp/app", division: "../x" }))).status).toBe(400);
+    const listed = HANDLERS.list;
+    HANDLERS.list = rec("list", { managers: [record({ agent: "frontend-manager" }), record({ id: OTHER, agent: "coder" })] });
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const list = (await call(req("GET", "/api/managers")).finally(() => { HANDLERS.list = listed; })).body.managers as { id: string; division?: string }[];
+    warn.mockRestore();
+    expect(list.map((m) => m.division)).toEqual(["Frontend", undefined]);
   });
 
   test("GET /api/managers/:id → status view with health; unknown id keeps the host's 404", async () => {

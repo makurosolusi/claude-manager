@@ -9,6 +9,7 @@ import { MAIN_ROW } from "../policy/policy.presets.ts";
 import { appendApprovalAudit, type ApprovalAuditLine } from "./approvals.audit.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { HostEvent } from "./host.types.ts";
+import { divisionManagerAgents } from "../config/config.divisions.ts";
 import { DEFAULT_AGENT } from "./manager.spawn.ts";
 
 // Overlay verbs on the host (v2.0.0): `grants.set/list/revoke` read and write `host/overlays.json` (policy.overlays.ts),
@@ -32,13 +33,13 @@ export interface HostGrantsDeps {
   audit?: (line: ApprovalAuditLine) => string | null;
   now?: () => Date;
   /** Rows a main session reads, which no manager may grant; defaults to `mainSessionRows`. */
-  mainRows?: () => Promise<string[]>;
+  mainRows?: (config: Config) => Promise<string[]>;
 }
 
 /** main, the host managers' agent row and every installed main agent (`install --main-agent`): rows main sessions read. */
-export async function mainSessionRows(): Promise<string[]> {
+export async function mainSessionRows(config?: Config): Promise<string[]> {
   const installs = Object.values((await loadManifest()).installs);
-  return [MAIN_ROW, DEFAULT_AGENT, ...installs.flatMap((r) => (r.mainAgent ? [r.mainAgent] : []))];
+  return [MAIN_ROW, DEFAULT_AGENT, ...divisionManagerAgents(config), ...installs.flatMap((r) => (r.mainAgent ? [r.mainAgent] : []))];
 }
 
 /** Who revokes: the manager itself (no `by`, or "mcp"), else the owner as `owner` or `owner:<device>`. */
@@ -69,8 +70,8 @@ export class HostGrants {
   async set(args: unknown): Promise<{ overlays: Overlay[] }> {
     const a = isRecord(args) ? args : {};
     const managerId = this.known(a.managerId);
-    const mainRows = await (this.d.mainRows ?? mainSessionRows)();
     const config = await this.d.loadConfig();
+    const mainRows = await (this.d.mainRows ?? mainSessionRows)(config);
     const req = {
       managerId, row: a.row ?? a.agentType, caps: a.caps, ttlMin: a.ttlMin, reason: a.reason, mainRows,
       ownRow: this.d.agentOf?.(managerId), escalate: "ask the owner with request_policy_change",

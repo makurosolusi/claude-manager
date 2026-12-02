@@ -4,6 +4,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ReasonLine, StatusBadge } from "@/components/managers.cells.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { managerHash } from "@/lib/continue.session.ts";
 import { fmtUsd } from "@/lib/format.ts";
@@ -45,6 +46,7 @@ export function HomeCard({ m, name, detail, activity, health, spentUsd, canWrite
       <div className="flex min-w-0 items-center gap-2">
         <AgentAvatar role={m.agent} size={32} manager decorative />
         <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</h3>
+        {m.division && <ToneBadge className="min-w-0 truncate">{m.division}</ToneBadge>}
         <StatusBadge s={status} />
       </div>
       {doing && <p className="text-sm">{doing}</p>}

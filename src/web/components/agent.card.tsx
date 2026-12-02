@@ -9,7 +9,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
-import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, ownerLink, purposeText, statusText } from "@/lib/agents.owner.ts";
+import { answerText, deleteAnswer, editAnswer, hiredLabel, modelText, ownerLabel, ownerLink, purposeText, statusText } from "@/lib/agents.owner.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -61,6 +61,10 @@ export interface AgentCardProps {
   onReload: () => void;
   /** The line from `routedText`, when routing changes this agent's model. */
   routed?: string | null;
+  /** Name of the pool copy hired from this (external) agent, for the "Hired as" badge. */
+  hiredAs?: string;
+  /** Display names of the divisions this pool agent is in. */
+  divisions?: readonly string[];
 }
 
 const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
@@ -79,8 +83,9 @@ function CardFacts({ row }: { row: AgentRow }) {
 }
 
 /** One agent as a bot: face, nickname, role, state, ownership, three facts and its actions. On phones it is a row with a 64 px face. */
-export function AgentCard({ row, etag, write, compared, compareFull, onCompare, onNotice, onReload, routed }: AgentCardProps) {
+export function AgentCard({ row, etag, write, compared, compareFull, onCompare, onNotice, onReload, routed, hiredAs, divisions }: AgentCardProps) {
   const link = ownerLink(row);
+  const hired = hiredLabel(row);
   const blocked = compareFull && !compared;
   const persona = personaOf(row.name, row.kind);
   const off = statusText(row).word === "Off";
@@ -110,7 +115,12 @@ export function AgentCard({ row, etag, write, compared, compareFull, onCompare, 
         <OwnerBadge row={row} />
         {row.kind === "preset" && row.customized.length > 0 && <ToneBadge>Edited by you</ToneBadge>}
         {row.default_changed && <ToneBadge tone="info">New default available</ToneBadge>}
+        {hired && <ToneBadge tone="info">{hired}</ToneBadge>}
+        {row.upstream_changed && <ToneBadge tone="warning">Upstream changed</ToneBadge>}
+        {row.upstream_gone && <ToneBadge>Source removed</ToneBadge>}
+        {hiredAs && <ToneBadge tone="info">Hired as {hiredAs}</ToneBadge>}
       </div>
+      {divisions && divisions.length > 0 && <p className="text-xs text-muted-foreground">In divisions: {divisions.join(", ")}</p>}
       {!edit.yes && <p className="text-xs text-muted-foreground">Can't edit: {edit.why}.</p>}
       {routed && <p className="text-xs text-muted-foreground">{routed}</p>}
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">

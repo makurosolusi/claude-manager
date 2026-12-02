@@ -1,4 +1,5 @@
 import type { ManagerRow, ManagersList } from "../../server/managers.types.ts";
+import { rememberDivision } from "./division.choice.ts";
 import { call, listManagers, ManagersApiError, startManager } from "./managers.client.ts";
 import { projectLabel } from "./managers.list.ts";
 
@@ -15,6 +16,8 @@ export interface Draft {
   target: string | null;
   /** Folder a new manager starts in. */
   cwd: string;
+  /** Division a new manager starts for; undefined while no explicit division exists (the plain manager starts). */
+  division?: string;
   /** Sent with the text; kept across retries of the same text, so the host drops a repeat. */
   uuid: string;
   busy: boolean;
@@ -30,6 +33,7 @@ export type DraftAction =
   | { type: "targets"; ids: readonly string[] }
   | { type: "pick"; id: string }
   | { type: "cwd"; cwd: string }
+  | { type: "division"; division: string | undefined }
   | { type: "type"; text: string }
   | { type: "sending" }
   | { type: "started"; manager: ManagerRow }
@@ -80,6 +84,7 @@ export function reduceDraft(d: Draft, a: DraftAction): Draft {
     case "targets": return targets(d, a.ids);
     case "pick": return isLocked(d) ? d : { ...d, target: a.id, folderLocked: false, error: null };
     case "cwd": return d.busy || d.folderLocked ? d : { ...d, cwd: a.cwd };
+    case "division": return d.busy || d.folderLocked || a.division === d.division ? d : { ...d, division: a.division };
     case "type": return d.busy || a.text === d.text ? d : { ...d, text: a.text, uuid: newUuid(), error: null, folderLocked: a.text !== "" && (d.folderLocked || d.text === "") };
     case "sending": return { ...d, busy: true, error: null, sent: null };
     case "started": return { ...d, target: a.manager.id, started: a.manager };
@@ -128,7 +133,8 @@ export async function deliver(d: Draft, nameOf: (id: string) => string, dispatch
     if (id === NEW) {
       // Starting in a project continues its manager when it has one: the text must not land there unasked.
       if ((await deps.list()).managers.length > 0) throw new Error("There is a manager already. Choose who gets this");
-      const m = await deps.start({ cwd: d.cwd });
+      const m = await deps.start({ cwd: d.cwd, ...(d.division ? { division: d.division } : {}) });
+      if (d.division) rememberDivision(d.cwd, d.division);
       id = m.id;
       name = m.name ?? projectLabel(m.cwd, null).name;
       dispatch({ type: "started", manager: m });

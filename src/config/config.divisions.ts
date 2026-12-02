@@ -118,3 +118,6 @@ export function pickDivisions(raw: unknown): DivisionsConfig | undefined {
 
 /** Agent file name of a division's manager: `manager` for the implicit Default, else `<id>-manager`. */
 export const divisionAgentName = (id: string): string => (id === DEFAULT_DIVISION_ID ? "manager" : `${id}${DIVISION_MANAGER_SUFFIX}`);
+
+/** Agent names of the explicit divisions' managers (`frontend-manager`...): main-session rows like `manager`. */
+export const divisionManagerAgents = (config?: { divisions?: DivisionsConfig }): string[] => (config?.divisions?.list ?? []).map((d) => divisionAgentName(d.id));

@@ -16,6 +16,8 @@ import type { HostGrants } from "./host.grants.ts";
 import { detectOrder } from "../policy/policy.orders.detect.ts";
 import { recordHostOrder } from "./host.orders.ts";
 import { hostLog } from "./host.state.ts";
+import type { Config } from "../config/config.store.ts";
+import { resolveStartAgent } from "./manager.spawn.ts";
 
 // Socket verbs → the manager registry (PLAN/10 §12). Args are validated here; errors are CliErrors (400/404/409).
 
@@ -68,6 +70,8 @@ export interface DispatchDeps extends ContinueDeps {
   grants?: Pick<HostGrants, "handlers" | "forget">;
   /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
   stopping?: () => boolean;
+  /** Config for `start { division }` (resolves to the division's manager agent); without it a division is refused. */
+  loadConfig?: () => Config | Promise<Config>;
   /** Host log for owner-order write failures; defaults to `hostLog`. */
   log?: (m: string) => void;
 }
@@ -133,6 +137,11 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     start: async (args) => {
       const a = args as Record<string, unknown>;
       const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model") };
+      const division = optStr(a, "division");
+      if (division) {
+        if (!d.loadConfig) throw new CliError("this host cannot resolve divisions", 1, "conflict");
+        o.agent = resolveStartAgent(await d.loadConfig(), { agent: o.agent, division, cwd: o.cwd });
+      }
       gate(null, "start");
       const rec = await reg.start(o);
       // A pinned manager may hold an order, and the hook skips a prompt that a note or the brain summary rides ahead of.

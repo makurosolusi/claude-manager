@@ -8,7 +8,7 @@ import { AgentFormHeader } from "@/components/agent.form.header.tsx";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { PermissionError, ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import { AgentHero } from "@/components/agent.hero.tsx";
-import { DefaultBanner } from "@/components/agent.default.banner.tsx";
+import { DefaultBanner, UpstreamBanner } from "@/components/agent.default.banner.tsx";
 import { JobPanel } from "@/components/agent.job.panel.tsx";
 import { PromptPanel } from "@/components/agent.prompt.panel.tsx";
 import { UsedByPanel } from "@/components/agent.usedby.tsx";
@@ -71,6 +71,7 @@ function Body({ tick, agent, tiers, roles, write, onRetryWrite, onNotice, onRelo
   return (
     <>
       {!form && <AgentHero agent={agent} roles={roles} actions={agent.kind !== "external" ? (write === "write" ? actions : write === "read-only" ? <ReadOnlyBadge /> : write === "error" ? <PermissionError onRetry={onRetryWrite} /> : null) : null} />}
+      {!form && <UpstreamBanner agent={agent} write={write === "write"} onNotice={onNotice} onReload={onReload} />}
       {!form && <DefaultBanner agent={agent} write={write === "write"} onNotice={onNotice} onReload={onReload} />}
       {form ?? <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-4 max-lg:contents lg:[&>*]:min-w-0">

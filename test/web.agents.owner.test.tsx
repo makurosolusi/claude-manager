@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AgentRow } from "../src/server/agents.types.ts";
 import { AgentCard } from "../src/web/components/agent.card.tsx";
+import { UpstreamBanner } from "../src/web/components/agent.default.banner.tsx";
 import { UsedBy } from "../src/web/components/agent.usedby.tsx";
 import { addPreferCoder, AgentsInsight } from "../src/web/components/agents.insight.tsx";
 import { AgentsTeamHeader, TeamEmpty } from "../src/web/components/agents.team.header.tsx";
@@ -10,7 +11,7 @@ import { isTableLayout } from "../src/web/components/agents.list.tsx";
 import { AgentsTabs } from "../src/web/components/agents.tabs.tsx";
 import type { Notice } from "../src/web/lib/agent.write.ts";
 import { builtinInsight, INSIGHT_MIN_USD, PREFER_CODER_NOTE } from "../src/web/lib/agents.insight.ts";
-import { agentTab, deleteAnswer, editAnswer, modelText, openTab, ownerLabel, ownerLink, parseCompare, purposeText, statusText, tabTotals, toggleCompare, usesByAgent } from "../src/web/lib/agents.owner.ts";
+import { agentTab, deleteAnswer, divisionsOfAgent, editAnswer, hiredAsMap, hiredLabel, modelText, openTab, ownerLabel, ownerLink, parseCompare, purposeText, statusText, tabTotals, toggleCompare, usesByAgent } from "../src/web/lib/agents.owner.ts";
 import { AGENTS_SPEC } from "../src/web/lib/agents.table.ts";
 import type { GlobalBrainApi } from "../src/web/lib/brain.global.client.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
@@ -106,6 +107,52 @@ describe("compare", () => {
     const html = renderToStaticMarkup(<AgentsCompare names={["coder", "nobody"]} items={all} write usesOf={() => ({ rows: [] })} onRemove={() => {}} onClear={() => {}} />);
     expect(html).toContain("No agent with this name.");
     expect(html).toContain("claude-manager");
+  });
+});
+
+describe("hired agents in the pool", () => {
+  const hired = mk({ name: "acme-lint", kind: "custom", tier: "work", scopes: installed, hired_from: { source: "plugin", ref: "acme:lint", hired_at: "2026-12-01T00:00:00Z" } });
+  const hiredFile = mk({ name: "mine-copy", kind: "custom", tier: "work", scopes: installed, hired_from: { source: "file", ref: "/h/.claude/agents/mine.md", hired_at: "2026-12-01T00:00:00Z" } });
+  const card = (row: AgentRow, extra: { hiredAs?: string; divisions?: string[] } = {}) => renderToStaticMarkup(
+    <AgentCard row={row} etag="e" write compared={false} compareFull={false} onCompare={() => {}} onNotice={() => {}} onReload={() => {}} {...extra} />);
+
+  test("a hired copy stays in My team with a Hired from badge; labels follow the source", () => {
+    expect(agentTab(hired)).toBe("team");
+    expect(hiredLabel(hired)).toBe("Hired from acme");
+    expect(hiredLabel(hiredFile)).toBe("Hired from mine");
+    expect(hiredLabel(custom)).toBeNull();
+    expect(card(hired)).toContain("Hired from acme");
+    expect(card(custom)).not.toContain("Hired from");
+  });
+  test("the original shows Hired as, matched by plugin ref or file path", () => {
+    const map = hiredAsMap([plugin, own, hired, hiredFile, { ...hired, name: "acme-x", hired_from: { source: "market", ref: "h/a/x", hired_at: "t" } }]);
+    expect([...map]).toEqual([["acme:lint", "acme-lint"], ["mine", "mine-copy"]]);
+    expect(card(plugin, { hiredAs: "acme-lint" })).toContain("Hired as acme-lint");
+  });
+  test("upstream changed and source removed get their own badge", () => {
+    expect(card({ ...hired, upstream_changed: true })).toContain("Upstream changed");
+    const gone = card({ ...hired, upstream_gone: true });
+    expect(gone).toContain("Source removed");
+    expect(gone).not.toContain("Upstream changed");
+    expect(card(hired)).not.toContain("Upstream changed");
+  });
+  test("the detail banner offers Take upstream and Keep mine, only when writable", () => {
+    const banner = (a: Partial<AgentRow>, write: boolean) => renderToStaticMarkup(<UpstreamBanner agent={{ ...hired, etag: "e", ...a }} write={write} onNotice={() => {}} onReload={() => {}} />);
+    const changed = banner({ upstream_changed: true }, true);
+    for (const s of ["Take upstream", "Keep mine", "acme"]) expect(changed).toContain(s);
+    expect(banner({ upstream_changed: true }, false)).not.toContain("Keep mine");
+    expect(banner({ upstream_gone: true }, true)).toContain("Your copy keeps working");
+    expect(banner({}, true)).toBe("");
+    expect(banner({ upstream_changed: true, hired_from: undefined }, true)).toBe("");
+  });
+  test("In divisions lists explicit divisions then Default, only for pool agents", () => {
+    const divs = [{ name: "Frontend", roster: ["coder", "acme-lint"] }, { name: "Docs", roster: ["writer"] }];
+    expect(divisionsOfAgent(hired, divs)).toEqual(["Frontend", "Default"]);
+    expect(divisionsOfAgent({ ...hired, status: "disabled" }, divs)).toEqual(["Frontend"]);
+    expect(divisionsOfAgent(plugin, divs)).toEqual([]);
+    expect(divisionsOfAgent(hired, [])).toEqual([]);
+    expect(card(hired, { divisions: ["Frontend", "Default"] })).toContain("In divisions: Frontend, Default");
+    expect(card(hired)).not.toContain("In divisions");
   });
 });
 

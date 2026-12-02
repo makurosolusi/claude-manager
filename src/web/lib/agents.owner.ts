@@ -111,6 +111,32 @@ export function ownerLink(r: Owned): { label: string; href: string } | null {
   return r.source === "file" && r.origin?.project ? { label: "Open in project", href: hashHref("/projects", { q: r.origin.project }) } : null;
 }
 
+/** "Hired from acme" for a hired agent: the plugin of a `plugin:agent` ref, the file name of a file ref, the market ref; null when it was not hired. */
+export function hiredLabel(r: Pick<AgentRow, "hired_from">): string | null {
+  const h = r.hired_from;
+  if (!h) return null;
+  const from = h.source === "plugin" ? h.ref.split(":")[0]! : h.source === "file" ? h.ref.split("/").at(-1)!.replace(/\.md$/, "") : h.ref;
+  return `Hired from ${from}`;
+}
+
+/** Original name → name of its hired copy, so the plugin or project row can say "Hired as <name>". */
+export function hiredAsMap(rows: readonly AgentRow[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const copy of rows) {
+    const h = copy.hired_from;
+    if (!h || h.source === "market") continue;
+    const original = rows.find((r) => r.kind === "external" && (h.source === "plugin" ? r.name === h.ref : r.origin?.path === h.ref));
+    if (original) out.set(original.name, copy.name);
+  }
+  return out;
+}
+
+/** Display names of the divisions an agent is in; Default (every enabled agent) comes last and only when explicit divisions exist. */
+export function divisionsOfAgent(row: Pick<AgentRow, "name" | "kind" | "status">, divisions: readonly { name: string; roster: readonly string[] }[]): string[] {
+  if (row.kind === "external" || divisions.length === 0) return [];
+  return [...divisions.filter((d) => d.roster.includes(row.name)).map((d) => d.name), ...(row.status === "enabled" ? ["Default"] : [])];
+}
+
 /** Agents that fit side by side. */
 export const MAX_COMPARE = 3;
 /** Names in `?compare=a,b,c`: distinct, at most MAX_COMPARE. */

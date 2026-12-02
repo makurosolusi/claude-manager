@@ -47,6 +47,7 @@ export function NameCell({ m, home }: { m: ManagerRow; home: string | null }) {
         <AgentAvatar role={m.agent} size={20} manager decorative />
         <span className="truncate">{m.name ?? p.name}</span>
         {m.pinned && <ToneBadge tone="info" icon={Pin}>Default</ToneBadge>}
+        {m.division && <ToneBadge className="min-w-0 truncate">{m.division}</ToneBadge>}
       </span>
       <span className="truncate font-mono text-xs text-muted-foreground" title={m.cwd}>{p.path}</span>
     </span>

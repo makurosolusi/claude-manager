@@ -2,14 +2,16 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { gitRoot } from "../commands/policy.command.apply.ts";
+import { divisionAgentName } from "../config/config.divisions.ts";
 import { managersSettings } from "../config/config.managers.ts";
+import { divisionForStart } from "../divisions/divisions.service.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { dismissHostWarning, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
-import type { ManagerRow, ManagersList } from "./managers.types.ts";
+import type { DivisionChoices, ManagerRow, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
@@ -25,6 +27,8 @@ const OUTSIDE_PATH = `${BASE}/outside`;
 const CONTINUE_PATH = `${BASE}/continue`;
 /** Same shape as the hook's agent_type check; the host validates again before it reaches argv. */
 const AGENT_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const DIVISIONS_PATH = `${BASE}/divisions`;
+const DIVISION_RE = /^[a-z][a-z0-9-]{0,30}$/;
 
 export const isManagersPath = (p: string) => trim(p) === BASE || trim(p).startsWith(`${BASE}/`);
 
@@ -42,9 +46,11 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
     if (path === BASE) {
       const [{ managers }, others, config, hostHealth] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostHealthNow()]);
       const now = Date.now();
-      const rows = managers.map((m) => ({ ...privateRecord(m), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now) }));
+      const divisionOf = new Map((config.divisions?.list ?? []).map((d) => [divisionAgentName(d.id), d.name]));
+      const rows = managers.map((m) => ({ ...privateRecord(m), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now), ...(divisionOf.has(m.agent) ? { division: divisionOf.get(m.agent) } : {}) }));
       return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth, ...stoppedFlag() } satisfies ManagersList);
     }
+    if (path === DIVISIONS_PATH) return Response.json(await divisionChoices(url.searchParams.get("cwd")));
     const idRes = await routeIdRead(path, url);
     if (idRes) return idRes;
     return fail(HTTP.notFound, `unknown endpoint ${path}`);
@@ -53,15 +59,26 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
   }
 }
 
+/** GET /api/managers/divisions[?cwd=]: divisions to start a manager for, and the one set as default for `cwd`. Read-only; the Divisions page has its own API. */
+async function divisionChoices(cwd: string | null): Promise<DivisionChoices> {
+  const config = await loadConfig();
+  return {
+    divisions: (config.divisions?.list ?? []).map((d) => ({ id: d.id, name: d.name, roster: d.roster })),
+    ...(cwd ? { projectDefault: divisionForStart(config, { cwd: pathOfId(cwd) }) } : {}),
+  };
+}
+
 /** POST /api/managers body → `start` args; `cwd` defaults to the dashboard's git root. */
 function startArgs(body: Record<string, unknown>) {
   const cwd = body.cwd === undefined ? gitRoot() : pathOfId(str(body, "cwd"));
   if (!cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
   const agent = body.agent === undefined ? undefined : str(body, "agent");
   if (agent !== undefined && !AGENT_RE.test(agent)) throw new CliError("agent: use 1-64 letters, digits, _ . : or -");
+  const division = body.division === undefined ? undefined : str(body, "division");
+  if (division !== undefined && !DIVISION_RE.test(division)) throw new CliError("division: use a division id (lowercase letters, digits, dashes)");
   const prompt = body.prompt === undefined ? undefined : str(body, "prompt", true);
   if (body.separate !== undefined && typeof body.separate !== "boolean") throw new CliError("separate: expected true or false");
-  return { cwd, agent, prompt, separate: body.separate as boolean | undefined };
+  return { cwd, agent, ...(division ? { division } : {}), prompt, separate: body.separate as boolean | undefined };
 }
 
 /** POST /api/managers/continue body → `continue` args; the host resolves a missing cwd from the transcript. */
