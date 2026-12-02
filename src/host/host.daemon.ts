@@ -7,7 +7,7 @@ import { within } from "./chat.lines.ts";
 import { pingHost } from "./host.client.ts";
 import { guardHandlers } from "./host.dispatch.ts";
 import { ensureHostDir, hostPidPath, hostServeLockPath, hostSockPath } from "./host.paths.ts";
-import { serveHost, type HostHandlers } from "./host.socket.ts";
+import { serveHost, sockPathProblem, type HostHandlers } from "./host.socket.ts";
 import { emptyState, flushState, hostLog, loadState, removePidIf, writePid } from "./host.state.ts";
 import type { ManagerRecord, PingResult } from "./host.types.ts";
 import { wireManagerHost, type ManagerHostOptions } from "./host.wiring.ts";
@@ -54,6 +54,9 @@ export interface DaemonHandle {
  * only once it resolved, so no request lands before the host is ready.
  */
 export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Promise<DaemonOptions>) = {}): Promise<DaemonHandle> {
+  // Before the wiring starts timers: a host that fails to bind afterwards would stay alive, idle, with nothing listening.
+  const unbindable = sockPathProblem(hostSockPath());
+  if (unbindable) throw new CliError(unbindable);
   ensureHostDir();
   const startedAt = new Date();
   let boot = emptyState();
