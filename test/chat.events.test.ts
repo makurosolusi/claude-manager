@@ -219,7 +219,7 @@ describe("permission adapter", () => {
   const raw = { type: "control_request", request_id: "p1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "ls" }, tool_use_id: "toolu_1", agent_id: "a1" } };
 
   test("parses can_use_tool only", () => {
-    expect(parsePermissionRequest(raw)).toEqual({ requestId: "p1", toolName: "Bash", input: { command: "ls" }, toolUseId: "toolu_1", agentId: "a1" });
+    expect(parsePermissionRequest(raw)).toEqual({ requestId: "p1", toolName: "Bash", input: { command: "ls" }, toolUseId: "toolu_1", agentId: "a1", suggestions: [] });
     expect(parsePermissionRequest({ type: "control_request", request_id: "i", request: { subtype: "interrupt" } })).toBeNull();
     expect(parsePermissionRequest({ type: "assistant" })).toBeNull();
   });
@@ -231,5 +231,68 @@ describe("permission adapter", () => {
     });
     expect(permissionResponse(req, { behavior: "allow", updatedInput: { command: "pwd" } }).response.response.updatedInput).toEqual({ command: "pwd" });
     expect(permissionResponse(req, { behavior: "deny", message: "no" }).response.response).toEqual({ behavior: "deny", message: "no" });
+  });
+});
+
+/** Lines of a real capture (test/fixtures/stream-json/real), sent by claude (`out`) or by the host (`in`). */
+async function realLines(name: string, dir: "in" | "out"): Promise<any[]> {
+  const text = await Bun.file(join(FIXTURES, "real", `${name}.jsonl`)).text();
+  return text.trim().split("\n").map((l) => JSON.parse(l)).filter((m) => m.dir === dir);
+}
+
+describe("real captures (claude 2.1.335)", () => {
+  test("init maps slash commands, skills and the permission mode", async () => {
+    const init = (await realLines("approval-setmode", "out")).find((m) => m.subtype === "init");
+    const ev = mapLine(init) as Extract<UiEvent, { type: "meta" }>;
+    expect(ev.type).toBe("meta");
+    expect(ev.slashCommands).toEqual(init.slash_commands);
+    expect(ev.slashCommands?.length).toBeGreaterThan(0);
+    expect(ev.skills).toEqual(init.skills);
+    expect(ev.permissionMode).toBe("default");
+  });
+
+  test("a Write approval carries its setMode suggestion; allow with updatedPermissions goes back verbatim", async () => {
+    const req = parsePermissionRequest((await realLines("approval-setmode", "out")).find((m) => m.request?.subtype === "can_use_tool"))!;
+    expect(req.suggestions).toEqual([{ type: "setMode", mode: "acceptEdits", destination: "session" }]);
+    const res = permissionResponse(req, { behavior: "allow", updatedPermissions: req.suggestions });
+    expect(res.response.response.updatedPermissions).toEqual(req.suggestions);
+    const sent = (await realLines("approval-setmode", "in")).find((m) => m.type === "control_response");
+    expect(sent.response.response.updatedPermissions).toEqual(req.suggestions); // what the real CLI accepted
+    expect(permissionResponse(req, { behavior: "allow" }).response.response).not.toHaveProperty("updatedPermissions");
+  });
+
+  test("a Bash approval carries addRules and addDirectories suggestions", async () => {
+    const req = parsePermissionRequest((await realLines("approval-bash-rules", "out"))[0])!;
+    expect(req.suggestions.map((s) => s.type)).toEqual(["addRules", "addDirectories"]);
+    expect(req.suggestions[0]).toMatchObject({ behavior: "allow", destination: "localSettings", rules: [{ toolName: "Bash" }] });
+  });
+
+  test("/clear: conversation_reset is silent and the next init carries a new session id", async () => {
+    const lines = await realLines("clear", "out");
+    const st = newMapState();
+    const events = lines.map((l) => mapLine(l, st));
+    const metas = events.filter((e): e is Extract<UiEvent, { type: "meta" }> => e?.type === "meta");
+    expect(metas.length).toBeGreaterThanOrEqual(1);
+    expect(metas[0]!.sessionId).not.toBe(lines.find((l) => l.type === "command_lifecycle")!.session_id);
+    expect(st.unknown).toBe(0);
+    expect(mapLine(lines.find((l) => l.type === "conversation_reset"), st)).toBeNull();
+    expect(st.unknown).toBe(0);
+  });
+
+  test("the set_permission_mode ack is {mode}", async () => {
+    const lines = [...(await realLines("approval-setmode", "in")), ...(await realLines("approval-setmode", "out"))];
+    expect(lines.find((m) => m.request?.subtype === "set_permission_mode").request.mode).toBe("acceptEdits");
+    expect(lines.find((m) => m.response?.request_id === "cm-mode-1").response).toEqual({ subtype: "success", request_id: "cm-mode-1", response: { mode: "acceptEdits" } });
+  });
+});
+
+describe("mode events", () => {
+  test("a status line with permissionMode maps to a mode event (real capture); one without stays silent", async () => {
+    const lines = await realLines("approval-setmode", "out");
+    const withMode = lines.find((m) => m.subtype === "status" && m.permissionMode);
+    expect(mapLine(withMode)).toEqual({ type: "mode", permissionMode: "acceptEdits" });
+    const st = newMapState();
+    expect(mapLine(lines.find((m) => m.subtype === "status" && !m.permissionMode), st)).toBeNull();
+    expect(st.unknown).toBe(0);
   });
 });

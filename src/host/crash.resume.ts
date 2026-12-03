@@ -72,7 +72,8 @@ export class CrashResumer {
     // A budget stop is never resumed, and keeps its reason (classify would read the clean stop as `owner`).
     if (base.reason === "budget") return this.d.pushHealth(m);
     const facts = { turnRunning: info.turnOpen, openCalls: info.openCalls, pendingApprovals: info.pendingApprovals, sent: info.sent };
-    let reason = classify(exit, { ...facts, ...ringFacts(info.ring.snapshot()), ...(info.initSeen ? { initSeen: true } : {}) });
+    const ring = ringFacts(info.ring.snapshot());
+    let reason = classify(exit, { ...facts, ...ring, ...(info.initSeen ? { initSeen: true } : {}) });
     if (reason === "owner") return void reg.recordExit(m.id, { exit: { ...base, reason }, status: "suspended" });
     if (reason === "bg-session") return this.d.pushHealth(m);
     const now = this.now();
@@ -89,7 +90,8 @@ export class CrashResumer {
     }
     const idle = reason === "crash" && !info.turnOpen;
     const resumeAt = delayMs === null ? undefined : new Date(now + delayMs).toISOString();
-    const rec = reg.recordExit(m.id, { exit: { ...base, reason }, restarts, status: idle ? "suspended" : "exited", note, resumeAt });
+    const signedOut = reason === "startup-failed" && ring.authFailure;
+    const rec = reg.recordExit(m.id, { exit: { ...base, reason, ...(signedOut ? { problem: "signed-out" as const } : {}) }, restarts, status: idle ? "suspended" : "exited", note, resumeAt });
     if (delayMs !== null) this.schedule(m.id, base.at, delayMs);
     this.d.pushHealth(rec);
     this.d.notify(reason === "crash-loop" ? "crash_loop" : "crash", m.id);

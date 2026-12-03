@@ -1,3 +1,4 @@
+import type { ImageBlock } from "./chat.attachments.ts";
 import { CliError } from "../cli.error.ts";
 import type { ManagersSettings } from "../config/config.managers.ts";
 import type { Approval } from "./approvals.ts";
@@ -12,7 +13,7 @@ import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host
 import { WriterLocks } from "./host.writer.ts";
 import { bridgePermission } from "./manager.permission.ts";
 import { sleepSpawnSettings } from "./host.sleep.ts";
-import { applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
+import { adoptTranscript, applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
 import type { ChildExitHook, ExitInfo, LiveChild as Live, ModLaunch, RegistryDeps, TermLive } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { loadCarried, saveCarried } from "./workers.carry.ts";
@@ -162,7 +163,7 @@ export abstract class RegistryCore {
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const { cmd, env } = childLaunch({
       claudeBin: this.d.claudeBin, id: rec.id, agent: rec.agent, mode, mcpConfig, env: rec.unattended ? { ...(this.d.env ?? process.env), [UNATTENDED_ENV]: "1" } : this.d.env ?? process.env, addDirs: this.d.addDirs?.(rec),
-      permissionMode: this.d.permissionMode?.(rec), model: rec.model, mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
+      permissionMode: rec.permissionMode ?? this.d.permissionMode?.(rec), sessionId: rec.sessionId, model: rec.model, mod, maxBudgetUsd: this.d.budget?.remainingUsd(rec.id), ...(sleep ? { settingsJson: JSON.stringify(sleep) } : {}),
     });
     const child = (this.d.spawn ?? ChatProcess.spawn)(cmd, { cwd: rec.cwd, env, timeouts: this.d.timeouts });
     const workers = this.newWorkers(rec.id);
@@ -171,6 +172,8 @@ export abstract class RegistryCore {
     const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false, workers };
     this.live.set(rec.id, live);
     this.lastWorkers.set(rec.id, workers);
+    // A resumed session already has its transcript; the CLI prints `init` only after the first turn, and until then clients would show an empty chat.
+    if (mode === "resume") adoptTranscript(rec, this.d.findTranscript);
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));
@@ -197,11 +200,11 @@ export abstract class RegistryCore {
   }
 
   /** Writes one user turn (`app` = not the owner's own words alone); the first one to a new child goes through `firstTurn` (brain injection). */
-  protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean): void {
+  protected sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[]): void {
     if (!live.sent) live.first = { text, app };
     const body = !live.sent && this.d.firstTurn ? this.d.firstTurn(rec, text) : text;
     if (app || body !== text) this.recordApp(rec, body);
-    live.child.send(body, uuid);
+    live.child.send(body, uuid, images);
     Object.assign(live, { turnOpen: true, sent: true, activeAt: this.now().getTime() });
     this.refresh(rec, live);
   }

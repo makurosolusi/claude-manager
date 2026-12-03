@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
+import { chatArgv } from "../src/host/chat.argv.ts";
 import { ptyArgv } from "../src/host/pty.argv.ts";
 import { markerText, PTY_SCROLLBACK_BYTES, PtyProcess, stripAnsi, type PtyStopTimeouts } from "../src/host/pty.process.ts";
 
@@ -155,5 +156,14 @@ describe("ptyArgv", () => {
     expect(ptyArgv({ id: SID, mode: "new", agent: "mgr" })).not.toContain("--plugin-dir");
     expect(ptyArgv({ id: SID, mode: "resume", agent: "mgr", pluginDir: "/m/claude-manager" }).slice(-2)).toEqual(["--plugin-dir", "/m/claude-manager"]);
     expect(() => ptyArgv({ id: SID, mode: "new", agent: "mgr", pluginDir: "-x" })).toThrow(/invalid plugin dir/);
+  });
+});
+
+describe("plain Claude agent", () => {
+  test("the 'claude' agent starts the CLI with no --agent, in chat and in terminal argv", () => {
+    const id = "11111111-2222-4333-8444-555555555555"; // test-only
+    expect(chatArgv({ id, mode: "new", agent: "claude" })).not.toContain("--agent");
+    expect(ptyArgv({ id, mode: "new", agent: "claude" })).not.toContain("--agent");
+    expect(chatArgv({ id, mode: "new", agent: "manager" })).toContain("--agent");
   });
 });

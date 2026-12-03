@@ -1,0 +1,45 @@
+// The honest label of the "Always" button: what the CLI's permission suggestions would really remember, in words.
+
+type Suggestion = Record<string, unknown>;
+
+const MAX_ITEMS = 3;
+const asStrings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x !== "") : []);
+
+/** Where an update lasts: `session` is this chat only; the settings files are this project, or every project for the user file. */
+function whereOf(destination: unknown): { scope: string; once: boolean } | null {
+  if (destination === "session") return { scope: "for this chat", once: true };
+  if (destination === "localSettings" || destination === "projectSettings") return { scope: "in this project", once: false };
+  if (destination === "userSettings") return { scope: "in all projects", once: false };
+  return null;
+}
+
+const shorten = (items: string[]) => (items.length > MAX_ITEMS ? `${items.slice(0, MAX_ITEMS).join(", ")} and ${items.length - MAX_ITEMS} more` : items.join(", "));
+
+/** One suggestion in words (`what` plus where), or null for a shape this page cannot describe. */
+function phrase(s: Suggestion): { what: string; scope: string; once: boolean } | null {
+  const where = whereOf(s.destination);
+  if (!where) return null;
+  if (s.type === "setMode" && s.mode === "acceptEdits") return { what: "all edits", ...where };
+  if (s.type === "addDirectories") {
+    const dirs = asStrings(s.directories);
+    return dirs.length ? { what: `access to ${shorten(dirs)}`, ...where } : null;
+  }
+  if (s.type === "addRules" && s.behavior === "allow" && Array.isArray(s.rules) && s.rules.length) {
+    const rules = (s.rules as { toolName?: unknown; ruleContent?: unknown }[]).map((r) => (typeof r?.toolName !== "string" ? "" : typeof r.ruleContent === "string" && r.ruleContent ? `${r.toolName}(${r.ruleContent})` : r.toolName));
+    return rules.every(Boolean) ? { what: shorten(rules), ...where } : null;
+  }
+  return null;
+}
+
+/**
+ * The button label for an "Always" answer, which sends every suggestion back: it names all of them, e.g. "Allow all edits
+ * for this chat" or "Always allow Bash(ls *) in this project". Null when any suggestion cannot be described, so no button
+ * is shown rather than one that promises less than it does.
+ */
+export function alwaysLabel(suggestions: readonly Suggestion[]): string | null {
+  if (suggestions.length === 0) return null;
+  const parts = suggestions.map(phrase);
+  if (parts.some((p) => p === null)) return null;
+  const items = parts as { what: string; scope: string; once: boolean }[];
+  return items.map((p, i) => `${i === 0 ? (p.once ? "Allow" : "Always allow") : p.once ? "allow" : "always allow"} ${p.what} ${p.scope}`).join(" and ");
+}

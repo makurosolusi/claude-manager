@@ -46,7 +46,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 
 test("nav groups are Work, Protection, Analytics, System; Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-    ["Work", ["Home", "Managers", "Agents", "Divisions", "Market", "Logs", "Reminders", "Jobs", "Memory"]],
+    ["Work", ["Workspace", "Home", "Managers", "Agents", "Divisions", "Market", "Logs", "Reminders", "Jobs", "Memory"]],
     ["Protection", ["Protection"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
     ["System", ["Claude", "Machine"]],

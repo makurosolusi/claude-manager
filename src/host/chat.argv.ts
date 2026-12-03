@@ -2,6 +2,9 @@ import { CliError } from "../cli.error.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import { PERMISSION_ARGV } from "./chat.permission.ts";
 
+/** The agent name of a plain Claude chat: the CLI starts with no `--agent`, so no manager prompt. */
+export const PLAIN_AGENT = "claude";
+
 /** Flags every chat child gets (verified against claude 2.1.332, spike F2). */
 export const CHAT_BASE_ARGV = [
   "-p",
@@ -57,7 +60,7 @@ export function chatArgv(o: ChatArgvOptions): string[] {
   if (o.mode === "new") out.push("--session-id", o.id);
   else out.push("--resume", o.id);
   if (o.mode === "fork") out.push("--fork-session", ...(o.forkId ? ["--session-id", o.forkId] : []));
-  if (o.agent) out.push("--agent", o.agent);
+  if (o.agent && o.agent !== PLAIN_AGENT) out.push("--agent", o.agent);
   if (o.model) out.push("--model", o.model);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
   out.push(...PERMISSION_ARGV, ...(o.permissionMode ? ["--permission-mode", o.permissionMode] : []));

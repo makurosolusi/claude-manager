@@ -46,9 +46,9 @@ export function hostCallAs<T>(req: HostCall): Promise<T> {
 /** Host down → 503 with `action: "start-host"` (and `hostStoppedByOwner` after `host stop`); a host error reply keeps its status; bad input → 400; anything else 500. */
 export function hostErrorResponse(err: unknown, what: string): Response {
   if (err instanceof HostDownError) return hostDownResponse(err.message);
-  if (err instanceof HostCallError) return Response.json({ error: err.message }, { status: err.status });
+  if (err instanceof HostCallError) return Response.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, { status: err.status });
   if (err instanceof HttpError) return Response.json({ error: err.message }, { status: err.status });
-  if (err instanceof CliError) return Response.json({ error: err.message }, { status: REASON_STATUS[err.reason] });
+  if (err instanceof CliError) return Response.json({ error: err.message, ...(err.code ? { code: err.code } : {}) }, { status: REASON_STATUS[err.reason] });
   console.error(`dashboard: ${what} failed: ${(err as Error)?.message ?? String(err)}`);
   return Response.json({ error: `${what}: ${(err as Error)?.message ?? String(err)}` }, { status: HTTP.internal });
 }

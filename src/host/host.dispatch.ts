@@ -11,7 +11,7 @@ import type { ApprovalAuditLine } from "./approvals.audit.ts";
 import { termHandlers } from "./host.term.verbs.ts";
 import { workersHandlers } from "./workers.control.ts";
 import type { HostBudget } from "./host.budget.ts";
-import { modelHandlers } from "./host.model.verbs.ts";
+import { modelHandlers, permissionModeHandlers } from "./host.model.verbs.ts";
 import type { HostGrants } from "./host.grants.ts";
 import { detectOrder } from "../policy/policy.orders.detect.ts";
 import { recordHostOrder } from "./host.orders.ts";
@@ -97,6 +97,7 @@ function str(args: unknown, key: string): string {
   if (typeof v !== "string" || !v) throw new CliError(`${key} must be a non-empty string`);
   return v;
 }
+const bad = (message: string): never => { throw new CliError(message); };
 const optStr = (args: Record<string, unknown>, key: string): string | undefined => (args[key] === undefined ? undefined : str(args, key));
 const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", new: "new", brain: "brain" };
 
@@ -133,6 +134,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     ...d.budget?.handlers(),
     ...modelHandlers(reg),
+    ...permissionModeHandlers(reg),
     ...d.grants?.handlers(),
     list: () => ({ managers: reg.list() }),
     start: async (args) => {
@@ -146,17 +148,20 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       gate(null, "start");
       const rec = await reg.start(o);
       // A pinned manager may hold an order, and the hook skips a prompt that a note or the brain summary rides ahead of.
-      if (o.prompt && !detectOrder(o.prompt).length) recordHostOrder(rec.id, o.prompt, "loopback", d.log ?? hostLog);
+      if (o.prompt && !detectOrder(o.prompt).length) recordHostOrder(rec.sessionId ?? rec.id, o.prompt, "loopback", d.log ?? hostLog);
       return rec;
     },
     send: async (args) => {
       const [id, text, uuid] = [str(args, "managerId"), str(args, "text"), str(args, "uuid")];
       const by = optStr(args as Record<string, unknown>, "by") ?? "loopback";
       gate(id, "send");
-      reg.status(id); // 404 before any order is written for an unknown id
-      // Written before the turn is delivered, so the manager's first tool call already sees it.
-      recordHostOrder(id, text, by, d.log ?? hostLog);
-      await reg.send(id, text, uuid, "owner");
+      const { manager } = reg.status(id); // 404 before any order is written for an unknown id
+      // Written before the turn is delivered, so the manager's first tool call already sees it. Keyed by the live Claude session
+      // (after /clear it is `sessionId`): the policy hook looks orders up by the session id it is given.
+      recordHostOrder(manager.sessionId ?? id, text, by, d.log ?? hostLog);
+      const a = args as Record<string, unknown>;
+      const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
+      await reg.send(id, text, uuid, "owner", imageIds);
       return { accepted: true };
     },
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
@@ -219,14 +224,14 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (mode !== "resume" && mode !== "fork") throw new CliError('mode must be "resume" or "fork"');
       gate(sessionId, "start");
       const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d);
-      return reg.adopt({ sessionId, mode, cwd });
+      return reg.adopt({ sessionId, mode, cwd, ...(optStr(a, "agent") ? { agent: optStr(a, "agent")! } : {}) });
     },
     "approval.answer": (args) => {
       if (args.decision !== "allow" && args.decision !== "deny") throw new CliError('decision must be "allow" or "deny"');
       const a = args as Record<string, unknown>;
       const answers = isRecord(a.answers) ? (a.answers as Record<string, string>) : undefined;
       const message = optStr(a, "message") ?? optStr(a, "response");
-      return d.approvals.answer(str(a, "approvalId"), str(a, "by"), args.decision, { ...(message ? { message } : {}), ...(answers ? { answers } : {}) });
+      return d.approvals.answer(str(a, "approvalId"), str(a, "by"), args.decision, { ...(message ? { message } : {}), ...(answers ? { answers } : {}), ...(a.always === true ? { always: true } : {}) });
     },
   };
 }

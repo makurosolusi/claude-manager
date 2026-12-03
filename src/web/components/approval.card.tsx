@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
-import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, PlanLink, settledText, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
+import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, PlanLink, settledText, suggestionsOf, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { alwaysLabel } from "@/lib/approval.always.ts";
 import { alreadyAnswered, PLAN_IN_CHAT, planOf, questionsOf, summarizeInput, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
@@ -38,8 +39,9 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
   if (shown) return <AnsweredLine {...shown} />;
   if (approval.kind === "terminal") return <TerminalWaitCard approval={approval} compact={compact} />;
 
+  const always = alwaysLabel(suggestionsOf(approval) as Record<string, unknown>[]);
   const answer = (body: Body) => send(() => answerApproval(approval.id, body), (a) => {
-    setDone({ text: `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, deviceNames)}`, at: a.answeredAt });
+    setDone({ text: `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, deviceNames)}${body.always ? ` · ${always ?? "remembered"}` : ""}`, at: a.answeredAt });
     onAnswered?.(a);
   });
   const summary = summarizeInput(approval.input);
@@ -60,6 +62,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       {approval.kind !== "question" && !ro && (
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy} className={BTN} onClick={() => answer({ decision: "allow" })}>{plan ? "Approve plan" : "Allow"}</Button>
+          {always && <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer({ decision: "allow", always: true })}>{always}</Button>}
           <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{plan ? "Keep planning" : "Deny"}</Button>
         </div>
       )}

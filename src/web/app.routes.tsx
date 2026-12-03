@@ -28,6 +28,7 @@ import { ClaudePage } from "@/pages/claude.page.tsx";
 import { MachinePage } from "@/pages/machine.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
+import { WorkspacePage } from "@/pages/workspace.page.tsx";
 
 /** Everything a page gets from the shell except the URL params, which come from the route. */
 export type PageCtx = Omit<PageProps, "params">;
@@ -55,6 +56,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
 
   let page;
   if (sessionId) page = <SessionDetailPage id={decodeURIComponent(sessionId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (path === "/workspace") page = <WorkspacePage params={params} />;
   else if (path === "/projects") page = <ProjectsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/sessions") page = <SessionsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (agentName) page = <AgentDetailPage name={decodeURIComponent(agentName)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;

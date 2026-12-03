@@ -32,7 +32,7 @@ export function healthContext(rec: ManagerRecord, facts: HostFacts, now = Date.n
   return {
     now,
     transcriptExists: rec.transcriptPath === null || existsSync(rec.transcriptPath),
-    vaultCopy: hasVaultCopy(rec.id),
+    vaultCopy: hasVaultCopy(rec.sessionId ?? rec.id),
     // ponytail: the effective cleanup age, transcript mtime and resume state are still defaults.
     cleanupPeriodDays: DEFAULT_CLEANUP_DAYS, transcriptMtimeMs: null, resumeBroken: false, ...brain,
     claudeVersion: facts.claudeVersion, minClaudeVersion: MIN_CLAUDE, managedBlocking: [],

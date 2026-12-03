@@ -1,6 +1,7 @@
 import type { BrainHistoryLine, BrainView } from "../brain/brain.types.ts";
 import type { Overlay } from "../policy/policy.overlays.ts";
 import type { Capability, PolicyRequest } from "../policy/policy.types.ts";
+import type { PermissionMode } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
 import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
@@ -40,7 +41,7 @@ export interface ManagerRecord {
   createdAt: string;
   lastEventAt: string | null;
   pid: number | null;
-  exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string } | null;
+  exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string; /** Set when the child could not start because Claude is not signed in. */ problem?: "signed-out" } | null;
   /** ISO times of crashes, pruned to the crash window; each earlier one was followed by a resume (automatic or the owner's). */
   restarts: string[];
   /** When the pending automatic crash resume fires (§7.3), for the UI countdown; unset when none is pending. */
@@ -55,6 +56,10 @@ export interface ManagerRecord {
   model?: string;
   /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
   name?: string;
+  /** Owner-picked permission mode (`permissionMode` verb); wins over the policy preset at the next spawn. */
+  permissionMode?: PermissionMode;
+  /** The live Claude session when `/clear` replaced it (the record `id` stays); resume and transcript lookup use it. */
+  sessionId?: string;
   /** A job run's own session: its child carries CLAUDE_MANAGER_UNATTENDED=1 (no push/deploy asks) and it is never pinned. */
   unattended?: boolean;
 }
@@ -113,7 +118,7 @@ export interface HostVerbs {
    * Restores and resumes a manager without a child first. 404, 409 cap. `by` = who typed it ("loopback" or a device
    * id, default "loopback"); an explicit order in `text` becomes the session's owner order.
    */
-  send: { args: ById & { text: string; uuid: string; by?: string }; result: { accepted: true } };
+  send: { args: ById & { text: string; uuid: string; by?: string; imageIds?: string[] }; result: { accepted: true } };
   interrupt: { args: ById; result: { accepted: true } };
   stop: { args: ById; result: ManagerRecord };
   /** Stops the child and drops the record, its pin and its MCP config. */
@@ -137,7 +142,7 @@ export interface HostVerbs {
   };
   /** First answer wins: 409 "already answered by <by>", 404 unknown. */
   "approval.answer": {
-    args: { approvalId: string; decision: "allow" | "deny"; message?: string; answers?: Record<string, string>; response?: string; by: string };
+    args: { approvalId: string; decision: "allow" | "deny"; message?: string; answers?: Record<string, string>; response?: string; by: string; always?: boolean };
     result: Approval;
   };
   /** 400 with the tool error (also "no policy is active": the owner has to set one up). */
@@ -200,6 +205,11 @@ export interface HostVerbs {
    * `division` takes "backend", "backend-manager" or the name; "default" = `manager`. 404 unknown division (lists the ids) or manager, 409 budget paused.
    */
   switch: { args: ById & { division: string; by?: string }; result: { manager: ManagerRecord; outcome: "switched" | "scheduled" | "unchanged"; division: string; label: string; note: string } };
+  /**
+   * Switches the permission mode (default, acceptEdits, plan, auto, dontAsk; 400 otherwise, 404 unknown). A live chat child switches now
+   * (`applied: "live"`, 5 s ack); with no child or no ack the mode is kept for the next start (`"next-start"`, `reason` says why).
+   */
+  permissionMode: { args: ById & { mode: PermissionMode; by: string }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
   rename: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
   /** A manager adds overlays (one per cap) on a worker row for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off. */
@@ -229,7 +239,7 @@ export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
-  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "rename", "switch",
+  "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
   "grants.set", "grants.list", "grants.revoke",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
@@ -246,7 +256,7 @@ export type HostRequest = { [V in HostVerb]: { id: string; verb: V; args: HostAr
 /** One reply line; `status` is HTTP-like (400, 404, 409, 413, 500, 501). */
 export type HostResponse<V extends HostVerb = HostVerb> =
   | { type: "reply"; id: string; ok: true; result: HostResult<V> }
-  | { type: "reply"; id: string | null; ok: false; status: number; error: string };
+  | { type: "reply"; id: string | null; ok: false; status: number; error: string; code?: string };
 
 /** Pushed to subscribers (mirrors the WebSocket frames of PLAN/10 §12). `ev` payloads come from `chat.events.ts`. */
 export type HostEvent =

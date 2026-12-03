@@ -55,7 +55,7 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
   chmodSync(dirname(path), 0o700);
 
   const reply = (c: Conn, msg: HostWireMessage) => c.writer.send(msg);
-  const fail = (c: Conn, id: string | null, status: number, error: string) => reply(c, { type: "reply", id, ok: false, status, error });
+  const fail = (c: Conn, id: string | null, status: number, error: string, code?: string) => reply(c, { type: "reply", id, ok: false, status, error, ...(code ? { code } : {}) });
 
   async function handle(s: Socket<Conn>, line: string) {
     const c = s.data;
@@ -90,7 +90,7 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
       // host-owned); every other CliError maps by reason.
       const status = err instanceof CliError ? (err.exitCode === 412 || err.exitCode === 429 || err.exitCode === 501 ? err.exitCode : REASON_STATUS[err.reason]) : 500;
       if (status === 500) log(`host socket: ${verb} failed: ${(err as Error).message}`);
-      fail(c, id, status, (err as Error)?.message ?? String(err));
+      fail(c, id, status, (err as Error)?.message ?? String(err), err instanceof CliError ? err.code : undefined);
     }
   }
 

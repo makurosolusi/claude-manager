@@ -29,7 +29,7 @@ export function hooksCover(installs: InstallRecord[], cwd: string): boolean {
 
 /** Last messages of a session (vault copy first, else its transcript), newest kept, at most `maxBytes`. */
 export function lastMessages(rec: ManagerRecord, maxBytes = TAKEOVER_MESSAGES_MAX_BYTES): string {
-  const vault = join(vaultDir(), `${rec.id}.jsonl`);
+  const vault = join(vaultDir(), `${rec.sessionId ?? rec.id}.jsonl`);
   const path = existsSync(vault) ? vault : rec.transcriptPath && existsSync(rec.transcriptPath) ? rec.transcriptPath : null;
   if (!path) return "";
   const rows = readPage(path, { limit: TAKEOVER_MESSAGES }).items.map((m) => {

@@ -104,7 +104,8 @@ describe("ChatProcess with fake-claude", () => {
     const t = start("permission-allow");
     t.cp.send("run git status", "u-1");
     const req = await t.until(() => t.perms[0], "permission request");
-    expect(req).toEqual({ requestId: "p1", toolName: "Bash", input: { command: "git status", description: "Show status" }, toolUseId: "toolu_1", agentId: null });
+    expect(req).toEqual({ requestId: "p1", toolName: "Bash", input: { command: "git status", description: "Show status" }, toolUseId: "toolu_1", agentId: null, suggestions: expect.any(Array) });
+    expect(req.suggestions.length).toBeGreaterThan(0); // the fixture carries the CLI's suggestions
     expect(t.cp.pendingPermissions()).toEqual([req]);
     expect(t.cp.answerPermission("p1", { behavior: "allow" })).toBe(true);
     expect(t.cp.answerPermission("p1", { behavior: "allow" })).toBe(false); // first answer wins
@@ -264,5 +265,65 @@ describe("a child that cannot start", () => {
       expect((err as CliError).reason).toBe("conflict");
       expect((err as CliError).message).toContain("claude-not-installed-xyz");
     }
+  });
+});
+
+/** A child that answers `set_permission_mode` like the real CLI (ack `{mode}`), or never (`silent`), and echoes each user line as an assistant text. */
+function modeChild(behavior: "ack" | "silent", extra: Partial<ChatTimeouts> = {}) {
+  const script = `
+    const silent = ${behavior === "silent"};
+    for await (const line of console) {
+      const m = JSON.parse(line);
+      if (m.request?.subtype === "set_permission_mode" && !silent) console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mode: m.request.mode } } }));
+      if (m.type === "user") console.log(JSON.stringify({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: line }] } }));
+    }`;
+  const cp = ChatProcess.spawn(["bun", "-e", script], { cwd: import.meta.dir, env: { PATH: process.env.PATH ?? "" }, timeouts: extra });
+  const events: UiEvent[] = [];
+  cp.onEvent((e) => events.push(e));
+  return { cp, events };
+}
+
+describe("ChatProcess permission mode and images", () => {
+  test("setPermissionMode resolves with the acked mode", async () => {
+    const { cp } = modeChild("ack");
+    expect(await cp.setPermissionMode("plan")).toEqual({ applied: true, mode: "plan" });
+    await cp.stop();
+  });
+
+  test("setPermissionMode falls back (applied false, with the cause) when no ack comes in time", async () => {
+    const { cp } = modeChild("silent", { setPermissionModeAckMs: 100 });
+    const r = await cp.setPermissionMode("plan");
+    expect(r).toMatchObject({ applied: false });
+    expect((r as { reason: string }).reason).toContain("no ack within 100 ms");
+    await cp.stop();
+  });
+
+  test("setPermissionMode on a stopped child is a fallback, not a throw", async () => {
+    const { cp } = modeChild("ack");
+    await cp.stop();
+    expect(await cp.setPermissionMode("plan")).toMatchObject({ applied: false });
+  });
+
+  test("send puts image blocks before the text; no images keeps the plain string", async () => {
+    const { cp, events } = modeChild("ack");
+    const img = { type: "image" as const, source: { type: "base64" as const, media_type: "image/png", data: "AAAA" } };
+    cp.send("what is this?", "u-1", [img]);
+    cp.send("plain", "u-2");
+    const sent = async (n: number) => {
+      for (let i = 0; i < 200 && events.filter((e) => e.type === "message").length <= n; i++) await Bun.sleep(10);
+      return JSON.parse((events.filter((e) => e.type === "message")[n] as Extract<UiEvent, { type: "message" }>).text);
+    };
+    expect((await sent(0)).message.content).toEqual([img, { type: "text", text: "what is this?" }]);
+    expect((await sent(1)).message.content).toBe("plain");
+    await cp.stop();
+  });
+});
+
+describe("spawn failure codes", () => {
+  const spawn = (cwd: string) => () => ChatProcess.spawn(["/no/such/claude-binary"], { cwd, env: {} });
+
+  test("a binary that is not there is a conflict coded claude-missing; a missing folder is not that", () => {
+    expect(spawn(tmpdir())).toThrow(expect.objectContaining({ reason: "conflict", code: "claude-missing" }));
+    expect(spawn(join(tmpdir(), "no-such-folder-for-claude"))).toThrow(expect.objectContaining({ reason: "conflict", code: undefined }));
   });
 });

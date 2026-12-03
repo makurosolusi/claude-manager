@@ -5,7 +5,7 @@ import { continueSession, stop } from "@/lib/managers.client.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 
 export type ContinueOutcome = { ok: true; id: string } | { ok: false; fail: Failure };
-type Target = Pick<OutsideSession, "sessionId" | "cwd" | "continueOptions">;
+type Target = Pick<OutsideSession, "sessionId" | "cwd" | "continueOptions"> & { agent?: string };
 export interface ContinueOpts { forceFork?: boolean; suspend?: string | null }
 interface Deps { continueSession: typeof continueSession; stop: typeof stop }
 
@@ -17,7 +17,7 @@ export async function runContinue(o: Target, opts: ContinueOpts = {}, deps: Deps
   const how = opts.forceFork ? "fork" : continueOf(o).how;
   try {
     if (opts.suspend) await deps.stop(opts.suspend);
-    const m = await deps.continueSession(o.sessionId, how, o.cwd ?? undefined);
+    const m = await deps.continueSession(o.sessionId, how, o.cwd ?? undefined, o.agent);
     return { ok: true, id: m.id };
   } catch (err) {
     return { ok: false, fail: failureOf(err) };

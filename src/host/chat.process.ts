@@ -1,37 +1,14 @@
 import type { Subprocess } from "bun";
+import type { ImageBlock } from "./chat.attachments.ts";
 import { ControlChannel } from "./chat.control.ts";
 import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from "./chat.events.ts";
 import { classifyExit, createLineSplitter, emit, signalGroup, spawnChild, within, type Exit } from "./chat.lines.ts";
 import { parsePermissionRequest, permissionResponse, type PermissionRequest, type PermissionResult } from "./chat.permission.ts";
 import { OpenCalls, Ring } from "./chat.ring.ts";
+import { DRAIN_AFTER_EXIT_MS, INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
 
 export type { Exit } from "./chat.lines.ts";
-
-/** Stop sequence (spec §5.3): close stdin, then SIGINT, SIGTERM and SIGKILL to the child's group, each after its wait. */
-export const STOP_SIGINT_AFTER_MS = 10_000;
-export const STOP_SIGTERM_AFTER_MS = 5_000;
-export const STOP_SIGKILL_AFTER_MS = 3_000;
-/** How long the exit report waits for stdout/stderr to drain once the child is gone (a stray grandchild may hold them). */
-export const DRAIN_AFTER_EXIT_MS = 2_000;
-/** How long `interrupt()` waits for the control_response ack before falling back to SIGINT. */
-export const INTERRUPT_ACK_MS = 3_000;
-/** How long `stopTask()` waits for the control_response ack before it throws. */
-export const STOP_TASK_ACK_MS = 5_000;
-/** How long `setModel()` waits for the control_response ack before it throws. */
-export const SET_MODEL_ACK_MS = 5_000;
-/** Characters of stderr kept for the exit report. */
-export const STDERR_TAIL_MAX = 8192;
-/** Max user message (spec §5.3). */
-export const USER_MESSAGE_MAX_BYTES = 32 * 1024;
-
-export interface ChatTimeouts {
-  sigintAfterMs: number;
-  sigtermAfterMs: number;
-  sigkillAfterMs: number;
-  interruptAckMs: number;
-  stopTaskAckMs: number;
-  setModelAckMs: number;
-}
+export * from "./chat.timeouts.ts";
 
 export interface ChatSpawnOptions {
   cwd: string;
@@ -58,6 +35,7 @@ export class ChatProcess {
   private readonly control = new ControlChannel((m) => this.write(m), (p, ms) => this.race(p, ms));
   private capabilities: string[] | null = null;
   private sessionId = "";
+  private permissionMode = "";
   private stdinOpen = true;
   private stopping = false;
   private interruptSignalled = false;
@@ -72,7 +50,8 @@ export class ChatProcess {
   private constructor(cmd: string[], opts: ChatSpawnOptions) {
     this.t = {
       sigintAfterMs: STOP_SIGINT_AFTER_MS, sigtermAfterMs: STOP_SIGTERM_AFTER_MS, sigkillAfterMs: STOP_SIGKILL_AFTER_MS,
-      interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, setModelAckMs: SET_MODEL_ACK_MS, ...opts.timeouts,
+      interruptAckMs: INTERRUPT_ACK_MS, stopTaskAckMs: STOP_TASK_ACK_MS, setModelAckMs: SET_MODEL_ACK_MS,
+      setPermissionModeAckMs: SET_PERMISSION_MODE_ACK_MS, ...opts.timeouts,
     };
     const proc = (this.proc = spawnChild(cmd, opts.cwd, opts.env));
     const drained = Promise.all([this.readStdout(), this.readStderr()]);
@@ -126,11 +105,12 @@ export class ChatProcess {
     return [...this.pending.values()];
   }
 
-  /** Sends one user turn. Never waits for `init` (the CLI emits it only after this line, spike F2). */
-  send(text: string, uuid: string): void {
+  /** Sends one user turn, with `images` as content blocks before the text. Never waits for `init` (the CLI emits it only after this line, spike F2). */
+  send(text: string, uuid: string, images: readonly ImageBlock[] = []): void {
     const bytes = Buffer.byteLength(text);
     if (bytes > USER_MESSAGE_MAX_BYTES) throw new Error(`chat: message ${uuid} is ${bytes} bytes; the limit is ${USER_MESSAGE_MAX_BYTES}`);
-    this.write({ type: "user", message: { role: "user", content: text }, parent_tool_use_id: null, uuid });
+    const content = images.length ? [...images, { type: "text", text }] : text;
+    this.write({ type: "user", message: { role: "user", content }, parent_tool_use_id: null, uuid });
   }
 
   /** Answers a pending approval. False when it is not pending (already answered, or the child exited). */
@@ -191,6 +171,24 @@ export class ChatProcess {
     return resolved;
   }
 
+  /** Switches the live child's permission mode (acked with `{mode}`). Never throws: a gone child, error ack or no ack in time is `applied: false` with the cause (kept for the next start). */
+  async setPermissionMode(mode: string): Promise<{ applied: true; mode: string } | { applied: false; reason: string }> {
+    const no = (cause: string) => ({ applied: false as const, reason: `set_permission_mode ${mode} for session ${this.sessionId || "?"} (pid ${this.pid}): ${cause}` });
+    if (this.result || !this.stdinOpen) return no("the child exited");
+    let got: Awaited<ReturnType<ControlChannel["request"]>>;
+    try {
+      got = await this.control.request("set-permission-mode", { subtype: "set_permission_mode", mode }, this.t.setPermissionModeAckMs);
+    } catch (err) {
+      return no(`write failed: ${msg(err)}`);
+    }
+    if (got === "exited") return no("the child exited");
+    if (got === "timeout") return no(`no ack within ${this.t.setPermissionModeAckMs} ms`);
+    if (got.subtype === "error") return no(String(got.error ?? "error ack"));
+    const acked = typeof got.response?.mode === "string" ? got.response.mode : mode;
+    this.publish({ type: "mode", permissionMode: acked }); // clients learn it now; the CLI's own status line follows only for some changes
+    return { applied: true, mode: acked };
+  }
+
   /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait. Idempotent; always settles. */
   stop(): Promise<Exit> {
     this.stopPromise ??= (async () => {
@@ -240,10 +238,19 @@ export class ChatProcess {
     }
     if (this.control.handle(m, this.stdinOpen)) return;
     const ev = mapLine(m, this.mapState);
-    if (!ev) return;
+    if (ev) this.publish(ev);
+  }
+
+  /** Records one event: ring (replay), open tool calls and subscribers. A `mode` event that repeats the current mode is dropped. */
+  private publish(ev: UiEvent): void {
     if (ev.type === "meta") {
       this.capabilities = ev.capabilities;
       this.sessionId = ev.sessionId;
+      this.permissionMode = ev.permissionMode ?? this.permissionMode;
+    }
+    if (ev.type === "mode") {
+      if (ev.permissionMode === this.permissionMode) return;
+      this.permissionMode = ev.permissionMode;
     }
     this.ring.push(publicEvent(ev)); // the ring replays to clients; subscribers get the full event (host-only inputs)
     this.calls.track(ev);

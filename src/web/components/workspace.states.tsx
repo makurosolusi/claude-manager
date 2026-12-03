@@ -1,0 +1,130 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CircleAlert, KeyRound, LoaderCircle, TriangleAlert, WifiOff } from "lucide-react";
+import { Button } from "@/components/ui/button.tsx";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { cn } from "@/lib/cn.ts";
+import { listManagers, startHost, stop } from "@/lib/managers.client.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import type { Problem } from "@/lib/workspace.model.ts";
+
+/** Placeholder shaped like a chat while it connects. */
+export function ConnectingSkeleton() {
+  return (
+    <div role="status" aria-busy aria-label="Connecting to your chat" className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-6">
+      <div className="ml-auto h-10 w-2/3 animate-pulse rounded-2xl bg-muted" />
+      <div className="flex flex-col gap-2"><div className="h-4 w-full animate-pulse rounded bg-muted" /><div className="h-4 w-11/12 animate-pulse rounded bg-muted" /><div className="h-4 w-2/3 animate-pulse rounded bg-muted" /></div>
+      <span className="sr-only">Connecting…</span>
+    </div>
+  );
+}
+
+/** A full-width strip above the composer: tone, icon, text and one optional action. */
+export function Strip({ tone, icon: Icon, children, action, role = "status" }: { tone: "warning" | "danger" | "info"; icon: typeof TriangleAlert; children: ReactNode; action?: ReactNode; role?: "status" | "alert" }) {
+  return (
+    <div role={role} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2 text-sm", TONE_CLASSES[tone].badge)}>
+      <Icon aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]">{children}</span>
+      {action}
+    </div>
+  );
+}
+
+/** The connection dropped; the socket reconnects by itself. */
+export const ReconnectingStrip = () => (
+  <Strip tone="warning" icon={LoaderCircle}>Reconnecting… your chat is safe and will catch up.</Strip>
+);
+
+/** Account usage is close to (or at) its limit. */
+export const UsageStrip = ({ text }: { text: string }) => <Strip tone="warning" icon={TriangleAlert}>{text}</Strip>;
+
+/** The host that runs Claude is not running; Start host brings it up and retries. */
+export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { cause: string; stoppedByOwner?: boolean; canStart: boolean; onStarted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const start = async () => {
+    setBusy(true);
+    setFailure(null);
+    try { await startHost(); onStarted(); } catch (e) { setFailure((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+      <WifiOff aria-hidden className="size-8 text-muted-foreground" />
+      <h2 className="text-lg font-medium">Claude is not running</h2>
+      <p className="text-sm text-muted-foreground">{stoppedByOwner ? "You stopped it, so it stays off until you start it." : `The background service is not running (${cause}).`}</p>
+      {canStart ? <Button disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start Claude"}</Button> : <p className="text-xs text-muted-foreground">Start it from a terminal with <code className="font-mono">claude-manager run</code>.</p>}
+      {failure && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}
+    </div>
+  );
+}
+
+const COPY: Record<Problem, { icon: typeof KeyRound; title: string; body: string }> = {
+  "signed-out": { icon: KeyRound, title: "Claude is not signed in", body: "Sign in once in a terminal with “claude auth login”, then try again." },
+  missing: { icon: CircleAlert, title: "Claude Code is not installed", body: "Install Claude Code on this computer, then try again." },
+  other: { icon: TriangleAlert, title: "Something went wrong", body: "" },
+};
+
+/** Why a chat could not start or send, in plain words, with Try again. */
+export function ProblemCard({ problem, detail, onRetry }: { problem: Problem; detail: string; onRetry: () => void }) {
+  const c = COPY[problem];
+  return (
+    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 rounded-2xl border bg-card p-6 text-center">
+      <c.icon aria-hidden className="size-6 text-muted-foreground" />
+      <h2 className="text-base font-medium">{c.title}</h2>
+      <p className="text-sm break-words text-muted-foreground">{c.body || detail}</p>
+      <Button variant="outline" onClick={onRetry}>Try again</Button>
+    </div>
+  );
+}
+
+/** The process stopped unexpectedly; Resume continues the same conversation. */
+export function CrashedStrip({ onResume, busy, readOnly }: { onResume: () => void; busy: boolean; readOnly: boolean }) {
+  return (
+    <Strip tone="danger" icon={CircleAlert} role="alert" action={readOnly ? undefined : <Button size="sm" variant="outline" disabled={busy} onClick={onResume}>Resume chat</Button>}>
+      Claude stopped unexpectedly. Your conversation is saved.
+    </Strip>
+  );
+}
+
+/** Screen-reader announcements, one per reply: "Claude is responding" when it starts, "Claude finished" when it ends. */
+export function LiveAnnouncer({ working }: { working: boolean }) {
+  const before = useRef(working);
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (working && !before.current) setText("Claude is responding");
+    else if (!working && before.current) setText("Claude finished");
+    before.current = working;
+  }, [working]);
+  return <p role="status" aria-live="polite" className="sr-only">{text}</p>;
+}
+
+/** The manager cap is reached: say so in plain words and let the owner stop a running chat, then try again. */
+export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) {
+  const [running, setRunning] = useState<ManagerRow[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    listManagers().then((r) => { if (alive) setRunning(r.managers.filter((m) => m.pid !== null)); }, (e: unknown) => { if (alive) setFailure((e as Error).message); });
+    return () => { alive = false; };
+  }, []);
+  const stopOne = async (m: ManagerRow) => {
+    setBusy(m.id);
+    setFailure(null);
+    try { await stop(m.id); setRunning((l) => l?.filter((x) => x.id !== m.id) ?? null); onRetry(); } catch (e) { setFailure((e as Error).message); } finally { setBusy(null); }
+  };
+  return (
+    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-2xl border bg-card p-6">
+      <h2 className="text-base font-medium">You have {max} chats running</h2>
+      <p className="text-sm text-muted-foreground">Stop one to start another. A stopped chat keeps its conversation and can be reopened from Recents.</p>
+      <ul className="flex flex-col gap-1.5">
+        {running?.map((m) => (
+          <li key={m.id} className="flex items-center gap-2 text-sm">
+            <span className="min-w-0 flex-1 truncate">{m.name ?? "Chat"}</span>
+            <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void stopOne(m)} aria-label={`Stop ${m.name ?? "chat"}`}>{busy === m.id ? "Stopping…" : "Stop"}</Button>
+          </li>
+        ))}
+      </ul>
+      {failure && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}
+    </div>
+  );
+}

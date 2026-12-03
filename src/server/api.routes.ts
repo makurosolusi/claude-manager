@@ -36,6 +36,7 @@ import { autopilotModule } from "./autopilot.api.ts";
 import { smartModule } from "./smart.api.ts";
 import { statusLineModule } from "./statusline.api.ts";
 import { workersModule } from "./workers.api.ts";
+import { workspaceModule } from "./workspace.api.ts";
 import type { WriteSession } from "./write.guard.ts";
 
 /** An async /api module: GET goes to `read`, a write method to `write` (after the Host guard in dashboard.api.ts). */
@@ -89,6 +90,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   statusLineModule, // /api/statusline (exact path)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   autopilotModule, // /api/autopilot (exact path)
+  workspaceModule, // /api/workspace/{roots,upload} (exact paths, no overlap)
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   selfWorkModule, // before the managers module: exact path /api/managers/self-work
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers

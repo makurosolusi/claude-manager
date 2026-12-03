@@ -20,7 +20,7 @@ export function bridgePermission(o: {
   const { rec, req, now, d } = o;
   const a = d.approvals.createApproval({
     managerId: rec.id, requestId: req.requestId, tool: req.toolName, input: req.input, kind: kindOf(req.toolName),
-    ...(req.agentId ? { agentId: req.agentId } : {}),
+    ...(req.agentId ? { agentId: req.agentId } : {}), suggestions: req.suggestions,
   }, now);
   const away = awayDecision(a, d.loadSnapshot(), rec.cwd, now);
   if (away) d.approvals.resolve(a.id, away, now);

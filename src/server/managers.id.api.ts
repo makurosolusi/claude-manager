@@ -1,16 +1,19 @@
 import { CliError } from "../cli.error.ts";
 import type { Warning } from "../host/health.ts";
 import { cleanManagerName } from "../host/manager.name.ts";
+import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } from "../host/host.types.ts";
+import type { PermissionMode } from "../policy/policy.types.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
+import { stagedImageIds } from "./workspace.upload.ts";
 import { privateApproval, privateRecord } from "./privacy.state.ts";
 
 // The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
 
-const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z]+))?$/;
-const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename"] as const;
+const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z-]+))?$/;
+const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename", "permission-mode"] as const;
 const READ_SUBS = ["transcript", "messages"];
 const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
 export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, notFound: 404 } as const;
@@ -37,8 +40,28 @@ export const call = <T>(req: HostCall) => hostCallAs<T>(req);
 /** `call` for a verb that answers with a manager record. */
 export const callRecord = async (req: HostCall) => privateRecord(await call<ManagerRecord>(req));
 
-function transcript(id: string, url: URL): Response {
-  const path = findTranscript(id);
+/** Session ids seen on a record (every `detail` and `liveSession` call), so a page of transcript reads asks the host at most once per TTL. */
+const SESSION_TTL_MS = 5000;
+const sessions = new Map<string, { sessionId: string; at: number }>();
+/** Test hook: forgets the session ids seen. */
+export const resetSessionCache = (): void => sessions.clear();
+
+/** The Claude session behind a manager id: after `/clear` it is the record's `sessionId`. Any other id (a session outside the host, a host that is down) is used as it is. */
+async function liveSession(id: string, now = Date.now()): Promise<string> {
+  const known = sessions.get(id);
+  if (known && now - known.at < SESSION_TTL_MS) return known.sessionId;
+  try {
+    const sessionId = (await call<{ manager: ManagerRecord }>({ verb: "status", args: { managerId: id } })).manager.sessionId ?? id;
+    sessions.set(id, { sessionId, at: now });
+    return sessionId;
+  } catch (err) {
+    if (err instanceof HostDownError || (err instanceof HostCallError && err.status === HTTP.notFound)) return id;
+    throw err;
+  }
+}
+
+async function transcript(id: string, url: URL): Promise<Response> {
+  const path = findTranscript(await liveSession(id));
   if (!path) return fail(HTTP.notFound, `no transcript for session ${id}`);
   const raw = { before: url.searchParams.get("before"), limit: url.searchParams.get("limit") };
   const before = raw.before === null ? undefined : Number(raw.before);
@@ -53,6 +76,7 @@ function transcript(id: string, url: URL): Response {
 /** The host's `status` view (with its health warnings) plus health links. */
 async function detail(id: string): Promise<ManagerDetail> {
   const view = await call<Omit<ManagerDetail, "health"> & { health?: Warning[] }>({ verb: "status", args: { managerId: id } });
+  sessions.set(id, { sessionId: view.manager.sessionId ?? id, at: Date.now() });
   return { ...view, manager: privateRecord(view.manager), approvals: (view.approvals ?? []).map(privateApproval), health: withHealthLinks(view.health ?? []) };
 }
 
@@ -60,16 +84,29 @@ async function detail(id: string): Promise<ManagerDetail> {
 export async function routeIdRead(path: string, url: URL): Promise<Response | undefined> {
   const m = idPath(path);
   if (m && m.sub === undefined) return Response.json(await detail(m.id));
-  if (m && READ_SUBS.includes(m.sub!)) return transcript(m.id, url);
+  if (m && READ_SUBS.includes(m.sub!)) return await transcript(m.id, url);
   return undefined;
 }
+
+/** Modes the chat chip may set; the host refuses bypassPermissions too. */
+const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto", "dontAsk"] as const satisfies readonly PermissionMode[];
+
+// Host-verb adapter for the workspace verbs (docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
+const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[]) =>
+  call({ verb: "send", args: { managerId, text, uuid, by, ...(imageIds.length ? { imageIds } : {}) } });
+const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string) => call({ verb: "permissionMode", args: { managerId, mode, by } });
 
 async function action(id: string, sub: Action, body: Record<string, unknown>, by: string): Promise<Response> {
   const managerId = id;
   if (sub === "messages") {
     const uuid = str(body, "uuid");
     if (!isSafeSessionId(uuid)) throw new CliError("uuid: must be a UUID");
-    return Response.json(await call({ verb: "send", args: { managerId, text: str(body, "text"), uuid, by } }), { status: HTTP.accepted });
+    const imageIds = body.attachments === undefined ? [] : stagedImageIds(body.attachments);
+    return Response.json(await hostSend(managerId, str(body, "text"), uuid, by, imageIds), { status: HTTP.accepted });
+  }
+  if (sub === "permission-mode") {
+    if (typeof body.mode !== "string" || !(PERMISSION_MODES as readonly string[]).includes(body.mode)) throw new CliError(`mode: use one of ${PERMISSION_MODES.join(", ")}`);
+    return Response.json(await hostPermissionMode(managerId, body.mode as PermissionMode, by));
   }
   if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
   if (sub === "stop") return Response.json(await callRecord({ verb: "stop", args: { managerId } }));

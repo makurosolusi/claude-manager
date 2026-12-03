@@ -16,6 +16,8 @@ import { allowlists } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { resetAgentsCache } from "../src/server/managers.service.ts";
+import { resetSessionCache } from "../src/server/managers.id.api.ts";
+import { stageImage } from "../src/server/workspace.upload.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
@@ -29,6 +31,9 @@ const ID = "4b0cf840-1111-4222-8333-444455556666";
 const OTHER = "5c1df951-2222-4333-8444-555566667777";
 const UUID = "6d2e0a62-3333-4444-8555-666677778888";
 const LOOP: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, "127.0.0.1", PORT) };
+const NO_CLAUDE = "/no/claude";
+const CLEARED = "7e3f1b73-4444-4555-8666-777788889999";
+let cleared: string | undefined; // the live session the fake host reports for ID (set after a /clear)
 const LAN = "192.168.1.20";
 const LAN_SESSION: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, LAN, PORT) };
 
@@ -47,10 +52,13 @@ const rec = <R>(verb: string, result: R | ((args: Record<string, unknown>) => R)
 const HANDLERS: HostHandlers = {
   ping: () => ({ pid: process.pid, startedAt: "", uptimeMs: 1, managers: 1, version: "test" }),
   list: rec("list", { managers: [record()] }),
-  start: rec("start", (a) => record({ cwd: a.cwd as string })),
+  start: rec("start", (a) => {
+    if (a.cwd === NO_CLAUDE) throw new CliError("chat: failed to start claude", 1, "conflict", "claude-missing");
+    return record({ cwd: a.cwd as string });
+  }),
   status: rec("status", (a) => {
     if (a.managerId !== ID) throw new CliError(`unknown manager ${a.managerId}`, 1, "not_found");
-    return { manager: record(), events: [], openCalls: [], approvals: [] } as never;
+    return { manager: record({ sessionId: cleared }), events: [], openCalls: [], approvals: [] } as never;
   }),
   send: rec("send", { accepted: true as const }),
   interrupt: rec("interrupt", { accepted: true as const }),
@@ -75,6 +83,7 @@ const HANDLERS: HostHandlers = {
 };
 
 beforeEach(() => {
+  resetSessionCache();
   db = openDb();
   calls.length = 0;
   resetAgentsCache(async () => []); // test-only: no live sessions
@@ -199,6 +208,37 @@ describe("managers REST, happy path", () => {
     expect(lastCall()).toEqual({ verb: "forget", args: { managerId: ID } });
   });
 
+  test("approvals: `always: true` with an allow reaches the host; the old decision \"always\" and a false flag are 400", async () => {
+    expect((await call(req("POST", "/api/approvals/ap1", { decision: "allow", always: true }))).status).toBe(200);
+    expect(lastCall().args).toEqual({ approvalId: "ap1", decision: "allow", always: true, by: "loopback" });
+    calls.length = 0;
+    for (const body of [{ decision: "always" }, { decision: "allow", always: false }]) expect((await call(req("POST", "/api/approvals/ap1", body))).status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+
+  test("a start that failed with a code (Claude missing) answers with that code, not only the text", async () => {
+    const r = await call(req("POST", "/api/managers", { cwd: NO_CLAUDE }));
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({ code: "claude-missing" });
+  });
+
+  test("after /clear the transcript is the new session's, not the record id's", async () => {
+    const dir = join(home.claude, "projects", "-tmp-p");
+    mkdirSync(dir, { recursive: true });
+    const line = (text: string) => `${JSON.stringify({ type: "user", uuid: text, timestamp: "2026-11-28T10:00:00Z", message: { role: "user", content: text } })}\n`;
+    writeFileSync(join(dir, `${ID}.jsonl`), line("old"));
+    writeFileSync(join(dir, `${CLEARED}.jsonl`), line("new"));
+    cleared = CLEARED;
+    resetSessionCache();
+    try {
+      const r = await call(req("GET", `/api/managers/${ID}/transcript`));
+      expect((r.body.items as { text: string }[]).map((i) => i.text)).toEqual(["new"]);
+    } finally {
+      cleared = undefined;
+      resetSessionCache();
+    }
+  });
+
   test("GET /:id/transcript pages the transcript without the host; 404 when there is none", async () => {
     host?.stop();
     host = null;
@@ -285,11 +325,22 @@ describe("managers REST, errors", () => {
     expect(r).toEqual({ status: 409, body: { error: "already answered by loopback" } });
   });
 
+  test("messages with staged attachments pass their ids to the host; unknown ids never reach it", async () => {
+    const id = stageImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
+    const r = await call(req("POST", `/api/managers/${ID}/messages`, { text: "look", uuid: UUID, attachments: [id] }));
+    expect(r.status).toBe(202);
+    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "look", uuid: UUID, by: "loopback", imageIds: [id] } });
+  });
+
   test("bad input → 400 and the host is not called", async () => {
     const base = `/api/managers/${ID}`;
     const bad: [string, unknown][] = [
       [`${base}/messages`, { text: "", uuid: UUID }],
       [`${base}/messages`, { text: "x", uuid: "nope" }],
+      [`${base}/messages`, { text: "x", uuid: UUID, attachments: ["6d2e0a62-3333-4444-8555-000000000000"] }],
+      [`${base}/messages`, { text: "x", uuid: UUID, attachments: "nope" }],
+      [`${base}/permission-mode`, { mode: "yolo" }],
+      [`${base}/permission-mode`, {}],
       [`${base}/pin`, {}],
       [`${base}/recover`, { how: "magic" }],
       ["/api/managers", { cwd: "relative/dir" }],

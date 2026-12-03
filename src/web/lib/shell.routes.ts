@@ -9,6 +9,7 @@ export interface Crumb { label: string; path?: string }
 /** Sidebar and drawer destinations, grouped by what the owner does there. */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "work", label: "Work", items: [
+    { path: "/workspace", label: "Workspace", icon: NAV_ICON.workspace },
     { path: "/", label: "Home", icon: NAV_ICON.home },
     { path: "/managers", label: "Managers", icon: NAV_ICON.managers, badge: "needs" },
     { path: "/agents", label: "Agents", icon: NAV_ICON.agents },

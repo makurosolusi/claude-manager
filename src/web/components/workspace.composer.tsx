@@ -1,0 +1,195 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowUp, Paperclip, Square } from "lucide-react";
+import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
+import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
+import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
+import { textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
+import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "@/lib/workspace.model.ts";
+import type { ChatMeta } from "@/lib/workspace.meta.ts";
+
+/** DOM id of the message box: focus returns here after an answer, a pick or a Stop. */
+export const COMPOSER_ID = "workspace-composer";
+export const focusComposer = (): void => document.getElementById(COMPOSER_ID)?.focus();
+
+/** Why Send is off while an attachment failed: sending without it would silently drop the file. */
+const FAILED_UPLOAD_NOTICE = "A file did not upload. Remove it to send your message without it.";
+/** Tallest the box grows before it scrolls, in px. */
+const MAX_HEIGHT_PX = 200;
+const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+
+/** Page-wide drag and drop of files: `over` is true while files are dragged anywhere over the window. */
+function useDropFiles(onFiles: (files: File[]) => void): boolean {
+  const [over, setOver] = useState(false);
+  const cb = useRef(onFiles);
+  cb.current = onFiles;
+  useEffect(() => {
+    let depth = 0;
+    const enter = (e: DragEvent) => { if (hasFiles(e)) { depth++; setOver(true); } };
+    const leave = (e: DragEvent) => { if (hasFiles(e) && --depth <= 0) { depth = 0; setOver(false); } };
+    const dragover = (e: DragEvent) => { if (hasFiles(e)) e.preventDefault(); };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setOver(false);
+      cb.current([...(e.dataTransfer?.files ?? [])]);
+    };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("dragover", dragover);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("dragover", dragover);
+      window.removeEventListener("drop", drop);
+    };
+  }, []);
+  return over;
+}
+
+interface Props {
+  /** Sends the text (files already named in it) with the staged image ids. */
+  onSend: (text: string, images: { id: string }[]) => void;
+  /** A turn is running: Send becomes Stop, and Esc stops. */
+  working: boolean;
+  onStop: () => void;
+  /** `/clear`. */
+  onNewChat: () => void;
+  meta: ChatMeta;
+  attach: ReturnType<typeof useAttachments>;
+  /** A starter picked elsewhere: replaces the text; `n` changes on every pick. */
+  fill?: { text: string; n: number };
+  /** Chips row (agent, model, mode). */
+  chips?: ReactNode;
+  placeholder: string;
+  /** Why sending is off (host down, read-only…); the box stays editable. */
+  blockedReason?: string;
+  /** A first message is on its way (the chat is starting): Send waits, without an alert. */
+  starting?: boolean;
+}
+
+/** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
+export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, chips, placeholder, blockedReason, starting = false }: Props) {
+  const [text, setText] = useState("");
+  const [dismissed, setDismissed] = useState(false);
+  const [active, setActive] = useState(0);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const over = useDropFiles((files) => void attach.add(files));
+
+  const query = dismissed ? null : slashQuery(text);
+  const matches = query === null ? [] : filterSlash(slashItems(meta), query);
+  const menu = query !== null;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
+  }, [text]);
+  useEffect(() => {
+    if (!fill) return;
+    setText(fill.text);
+    ref.current?.focus();
+  }, [fill?.n]);
+  // Esc stops a running turn from anywhere on the page, unless it is closing a menu or popover.
+  useEffect(() => {
+    if (!working) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || (e.target as HTMLElement | null)?.closest?.("[popover],[role=listbox],dialog")) return;
+      onStop();
+      focusComposer();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [working, onStop]);
+
+  const tooLong = text.length > MESSAGE_MAX;
+  const canSend = !working && !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (text.trim() !== "" || attach.items.some((a) => a.status === "done"));
+  const submit = () => {
+    if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
+    if (!canSend) return;
+    const done = attach.items.filter((a) => a.status === "done");
+    onSend(textWithFiles(text, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id! })));
+    setText("");
+    attach.clear();
+  };
+  const pick = (it: SlashItem) => {
+    if (it.name === "clear") { setText(""); onNewChat(); return; }
+    setText(`/${it.name} `);
+    setActive(0);
+    ref.current?.focus();
+  };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
+    if (menu && matches.length > 0) {
+      const step = slashStep(e.key, active, matches.length);
+      if (step !== null) { e.preventDefault(); setActive(step); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(matches[Math.min(active, matches.length - 1)]!); return; }
+    }
+    if (menu && e.key === "Escape") { e.preventDefault(); setDismissed(true); return; }
+    if (e.key !== "Enter" || e.shiftKey || isTouch()) return;
+    e.preventDefault();
+    submit();
+  };
+  const onPaste = (e: React.ClipboardEvent) => {
+    const files = [...e.clipboardData.files];
+    if (files.length === 0) return;
+    e.preventDefault();
+    void attach.add(files);
+  };
+
+  return (
+    <div className="relative">
+      {over && (
+        <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
+          <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">Drop files to add to chat</p>
+        </div>
+      )}
+      {menu && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
+      <div className="flex flex-col rounded-2xl border bg-card shadow-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30">
+        <AttachmentChips items={attach.items} onRemove={attach.remove} />
+        <textarea
+          id={COMPOSER_ID}
+          ref={ref}
+          rows={1}
+          value={text}
+          role="combobox"
+          aria-label="Message Claude"
+          aria-autocomplete="list"
+          aria-expanded={menu}
+          aria-controls={menu ? listId : undefined}
+          aria-activedescendant={menu && matches.length > 0 ? slashOptionId(listId, Math.min(active, matches.length - 1)) : undefined}
+          placeholder={placeholder}
+          enterKeyHint="enter"
+          onChange={(e) => { setText(e.target.value); setDismissed(false); setActive(0); }}
+          onKeyDown={onKey}
+          onPaste={onPaste}
+          className="max-h-[200px] min-h-12 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-[15px]"
+        />
+        <div className="flex flex-wrap items-center gap-1.5 p-2">
+          <input ref={file} type="file" multiple hidden onChange={(e) => { void attach.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+          <button type="button" aria-label="Add files" onClick={() => file.current?.click()} className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
+            <Paperclip aria-hidden className="size-4" />
+          </button>
+          {chips}
+          {working ? (
+            <button type="button" aria-label="Stop" title="Stop (Esc)" onClick={() => { onStop(); focusComposer(); }} className="ml-auto inline-flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground outline-hidden hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11">
+              <Square aria-hidden className="size-3.5 fill-current" />
+            </button>
+          ) : (
+            <button type="button" aria-label="Send message" disabled={!canSend} onClick={submit} className="ml-auto inline-flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground outline-hidden hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 max-sm:size-11">
+              <ArrowUp aria-hidden className="size-4" />
+            </button>
+          )}
+        </div>
+      </div>
+      {(attach.notice || tooLong || blockedReason || attach.failed) && (
+        <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? blockedReason ?? FAILED_UPLOAD_NOTICE}</p>
+      )}
+    </div>
+  );
+}

@@ -33,6 +33,8 @@ import { managerMode } from "../policy/preset.facts.ts";
 import { BEAT_SWEEP_MS, beatSessions } from "../policy/heartbeat.ts";
 import { stallTicker, STALL_INTERVAL_MS } from "./workers.stall.ts";
 import { notifyDueReminders, runNotify, type NotifyKind } from "./notify.ts";
+import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
+import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 
 // `host serve` wiring: the registry, subscribers, brain, crash resumer, timers and verbs behind the daemon's socket.
@@ -114,9 +116,14 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     void runNotify(settings.notifyCommand, { kind, managerId, title: rec ? basename(rec.cwd) : "claude-manager" })
       .then((r) => !r.ok && log(`notify ${kind} for ${managerId}: ${r.error}`));
   };
+  /** The Claude session a manager runs now: after `/clear` it is `sessionId`, not the record's `id`. */
+  const sessionOf = (id: string) => {
+    const rec = registry?.list().find((m) => m.id === id);
+    return rec?.sessionId ?? id;
+  };
   const vaultCopy = (id: string) => {
     try {
-      copyIncremental(id);
+      copyIncremental(sessionOf(id));
     } catch (err) {
       log(`vault copy of ${id} failed: ${msg(err)}`);
     }
@@ -138,7 +145,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec)];
 
   const restore = (id: string) => {
-    const r = vaultRestore(id);
+    const r = vaultRestore(sessionOf(id));
     if (r.startsWith("restored")) log(`vault: ${r} ${id}`);
     return r;
   };
@@ -178,7 +185,12 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   budget.writeMod();
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
-  const agents = o.agents ?? (() => runAgents(claudeBin).catch((err: unknown) => (log(`claude agents unavailable: ${msg(err)}`), null)));
+  // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is
+  // resumable even where `claude agents` is missing. Only when both fail does the 10-minute quiet rule stand in.
+  const agents = o.agents ?? (() => runAgents(claudeBin).catch((err: unknown) => {
+    log(`claude agents unavailable (${msg(err)}); scanning the process table`);
+    return scanLiveClaudes().catch((scanErr: unknown) => (log(`process scan unavailable: ${msg(scanErr)}`), null));
+  }));
 
   // A manager that was working when the previous host died: suspended, resumed with the note on the next message (or by autopilot).
   markHostRestarts(reg);
@@ -200,7 +212,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     sweep: (now) => void beatSessions(BEAT_SWEEP_MS, now, true),
     log,
   });
+  sweepUploads(log);
   const timers = [
+    setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
     setInterval(() => void stall().catch((err: unknown) => log(`stall tick failed: ${msg(err)}`)), STALL_INTERVAL_MS),
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))

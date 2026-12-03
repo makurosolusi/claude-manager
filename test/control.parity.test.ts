@@ -29,7 +29,7 @@ function expand(source: string, words: string[]): string[] {
     }
     const optional = text[j + 1] === "?";
     const inner = text.slice(i + 1, j).replace(/^\?:/, "");
-    const alternatives = /^[a-z|-]+$/.test(inner) ? inner.split("|") : inner.startsWith("/") ? expand(inner, words) : /^\[a-z\]\+$/.test(inner) ? words : IDS;
+    const alternatives = /^[a-z|-]+$/.test(inner) ? inner.split("|") : inner.startsWith("/") ? expand(inner, words) : /^\[a-z-?\]\+$/.test(inner) ? words : IDS;
     outs = outs.flatMap((o) => [...(optional ? [o] : []), ...alternatives.map((a) => o + a)]);
     i = j + (optional ? 2 : 1);
   }

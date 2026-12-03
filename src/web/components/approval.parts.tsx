@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Lock, SquareTerminal } from "lucide-react";
+import { Check, Lock, ShieldBan, SquareTerminal } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -35,6 +35,12 @@ const BY_TERMINAL = "terminal";
 export const settledText = (a: Pick<Approval, "status" | "by">, names: Record<string, string>): string =>
   a.by === BY_TERMINAL ? "Answered in the terminal" : `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, names)}`;
 
+/** Rule suggestions the CLI attached to a tool prompt ("Always allow in this project"); none for questions, plans and prompts without any. */
+export const suggestionsOf = (a: Approval): unknown[] => {
+  const s = (a as { suggestions?: unknown }).suggestions;
+  return a.kind === "tool" && Array.isArray(s) ? s : [];
+};
+
 /** DOM id of a chat message row (manager.chat.list.tsx), the target of the plan link. */
 export const messageAnchor = (id: string): string => `msg-${id}`;
 
@@ -65,6 +71,16 @@ export function TerminalWaitCard({ approval, compact }: { approval: Approval; co
         Open terminal
       </a>
     </article>
+  );
+}
+
+/** "Blocked by Protection": the matrix denied this on its own; links to the rule's page. */
+export function BlockedRow({ tool }: { tool: string }) {
+  return (
+    <p role="status" className="flex items-center gap-2 rounded-lg border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
+      <ShieldBan aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0 break-words">Blocked by Protection: {tool} is not allowed here. <a href="#/policy" className="underline underline-offset-2">Review rules</a></span>
+    </p>
   );
 }
 
