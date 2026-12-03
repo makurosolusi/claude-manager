@@ -155,7 +155,18 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 
 ## Dashboard
 
-`claude-manager dashboard` serves a local web app. The sidebar has four groups: Work (Home, Managers, Agents, Divisions, Market, Logs, Reminders, Jobs, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
+`claude-manager dashboard` serves a local web app. The sidebar has four groups: Work (Workspace, Home, Managers, Agents, Divisions, Market, Logs, Reminders, Jobs, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
+
+### Workspace
+
+Workspace is a chat page for Claude Code in the style of claude.ai. It runs your installed Claude Code with your own login; nothing else is sent anywhere.
+
+- Chat with plain Claude, a manager or a division in a project. Replies stream; Stop (or Esc) interrupts.
+- Approvals appear as cards with Allow, Deny and, when Claude Code offers it, an "Always" option that says exactly what will be remembered. A Protection deny always wins.
+- The mode chip shows the mode Claude is really running in (including your own Claude Code setting) and switches it live. The model chip remembers your last pick per project.
+- Attach images, drop files (saved in the project's `uploads/` folder), and use the `/` menu for Claude Code's commands and skills.
+- Recents lists every past chat of the project; open one to continue it.
+- The Files, Editor and Changes panel: browse and edit files with a built-in editor that works offline, see what each reply changed ("3 files changed +12 −4") with a diff, and Undo a file, a whole reply or your own edit. Undo keeps its own hidden history under `~/.claude-manager/workspace/`, never touches your project's `.git`, and needs git (on macOS, Apple's Command Line Tools). The `.git` folder is never shown or written.
 
 ### macOS app
 
