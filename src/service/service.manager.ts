@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { appDir } from "../app.paths.ts";
@@ -19,6 +20,7 @@ export interface ServiceStatus {
   logPath: string;
   unitPath?: string;
   tccBlocked?: boolean;
+  tccPending?: boolean;
   message?: string;
 }
 
@@ -98,24 +100,61 @@ export function rotateServiceLog(path = serviceLogPath(), max = SERVICE_LOG_MAX_
   }
 }
 
-export function recordTccProbe(dir = join(process.env.HOME || homedir(), "Documents")): boolean {
-  let blocked = false;
+/** How long a Documents probe may stay unanswered before it is recorded as "pending" (a macOS prompt nobody clicked). */
+export const TCC_PROBE_TIMEOUT_MS = 5000;
+export type TccState = "ok" | "blocked" | "pending";
+
+export const tccPendingMessage = () =>
+  "macOS is asking for access to your Documents folder; click Allow or grant access in System Settings > Privacy & Security.";
+/** Printed after a self-update on macOS: the new ad-hoc-signed binary loses its earlier privacy grants. */
+export const tccUpdateNote = (platform: string = process.platform) =>
+  platform === "darwin" ? `note: ${tccPendingMessage().replace("is asking for", "may ask again for")}` : null;
+
+function writeTcc(state: TccState, dir: string): void {
   try {
-    readdirSync(dir);
+    mkdirSync(dirname(tccPath()), { recursive: true, mode: 0o700 });
+    writeFileSync(tccPath(), `${JSON.stringify({ state, blocked: state === "blocked", dir, at: new Date().toISOString() })}\n`);
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    blocked = code === "EPERM" || code === "EACCES";
-    if (blocked) console.error(`service: ${tccMessage()}`);
+    console.error(`service: could not write ${tccPath()}: ${(err as Error).message}`);
   }
-  mkdirSync(dirname(tccPath()), { recursive: true, mode: 0o700 });
-  writeFileSync(tccPath(), `${JSON.stringify({ blocked, dir, at: new Date().toISOString() })}\n`);
-  return blocked;
 }
 
-function readTcc(): boolean {
-  if (!existsSync(tccPath())) return false;
+/**
+ * Lists ~/Documents off the main thread and records ok / blocked / pending in service.tcc.json. Never rejects and never
+ * blocks the caller past `timeoutMs`: a prompt nobody answered is recorded as "pending", and the file is rewritten if
+ * the probe settles later. Call it after the server is listening: a synchronous probe froze startup behind the prompt.
+ */
+export async function recordTccProbe(
+  opts: { dir?: string; timeoutMs?: number; probe?: (dir: string) => Promise<unknown> } = {},
+): Promise<TccState> {
+  const { dir = join(process.env.HOME || homedir(), "Documents"), timeoutMs = TCC_PROBE_TIMEOUT_MS, probe = readdir } = opts;
+  const settled = probe(dir).then(
+    (): TccState => "ok",
+    (err): TccState => {
+      const code = (err as NodeJS.ErrnoException).code;
+      return code === "EPERM" || code === "EACCES" ? "blocked" : "ok";
+    },
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<TccState>((resolve) => (timer = setTimeout(() => resolve("pending"), timeoutMs)));
+  const first = await Promise.race([settled, timeout]);
+  clearTimeout(timer);
+  const record = (state: TccState) => {
+    writeTcc(state, dir);
+    if (state === "blocked") console.error(`service: ${tccMessage()}`);
+    if (state === "pending") console.error(`service: ${tccPendingMessage()}`);
+  };
+  record(first);
+  if (first === "pending") void settled.then((state) => writeTcc(state, dir));
+  return first;
+}
+
+/** The last recorded probe state; null when none was recorded. */
+export function readTcc(): TccState | null {
+  if (!existsSync(tccPath())) return null;
   try {
-    return (JSON.parse(readFileSync(tccPath(), "utf8")) as { blocked?: boolean }).blocked === true;
+    const f = JSON.parse(readFileSync(tccPath(), "utf8")) as { state?: TccState; blocked?: boolean };
+    return f.state ?? (f.blocked ? "blocked" : "ok");
   } catch (err) {
     throw new Error(`read ${tccPath()}: ${(err as Error).message}`, { cause: err });
   }
@@ -128,7 +167,9 @@ export async function serviceStatus(d = defaultDeps()): Promise<ServiceStatus> {
   const installed = existsSync(p.unitPath());
   const { running, pid } = p.parseStatus(await d.run(p.statusStep().argv));
   const out: ServiceStatus = { supported: true, platform: d.platform, installed, running, ...(pid ? { pid } : {}), logPath, unitPath: p.unitPath() };
-  if (p.name === "darwin" && installed && readTcc()) return { ...out, tccBlocked: true, message: tccMessage() };
+  const tcc = p.name === "darwin" && installed ? readTcc() : null;
+  if (tcc === "blocked") return { ...out, tccBlocked: true, message: tccMessage() };
+  if (tcc === "pending") return { ...out, tccPending: true, message: tccPendingMessage() };
   if (p.name === "linux" && installed && !d.lingerEnabled(d.user)) return { ...out, message: lingerMessage(d.user) };
   return out;
 }
