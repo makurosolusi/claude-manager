@@ -32,6 +32,24 @@ export interface Division {
   template?: string;
   icon?: string;
   color?: string;
+  /** Market pack the division was created from: `ref` is host/author/slug, `hired` the agents that pack added to the pool. */
+  pack?: DivisionPack;
+}
+
+export interface DivisionPack {
+  ref: string;
+  version: string;
+  hiredAt: string;
+  hired: string[];
+}
+
+/** A well-formed pack, else undefined (a malformed one is dropped, not an error: it is metadata only). */
+function parsePack(raw: unknown): DivisionPack | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const { ref, version, hiredAt, hired } = raw as Record<string, unknown>;
+  const str = (v: unknown): v is string => typeof v === "string" && v !== "";
+  if (!str(ref) || !str(version) || !str(hiredAt) || !Array.isArray(hired) || !hired.every(str)) return undefined;
+  return { ref, version, hiredAt, hired: [...hired] };
 }
 
 export interface DivisionsConfig {
@@ -92,6 +110,8 @@ export function parseDivision(raw: unknown): Division {
     if (v) d[key] = v;
   }
   if (labels && Object.keys(labels).length) d.labels = { ...(labels as Record<string, string>) };
+  const pack = parsePack(o.pack);
+  if (pack) d.pack = pack;
   return d;
 }
 

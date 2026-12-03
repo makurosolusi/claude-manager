@@ -36,6 +36,20 @@
     "expect": "revoked"
   },
   {
+    "kind": "pack",
+    "id": "acme/review-team",
+    "version": "1.0.0",
+    "keyId": "test-2026-b",
+    "expect": "ok"
+  },
+  {
+    "kind": "pack",
+    "id": "evil/forged-pack",
+    "version": "1.0.0",
+    "keyId": "test-2026-b",
+    "expect": "bad-signature"
+  },
+  {
     "id": "index",
     "version": "",
     "keyId": "test-2026-b",

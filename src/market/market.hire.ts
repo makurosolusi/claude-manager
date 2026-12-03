@@ -31,7 +31,7 @@ export async function latestVersion(market: MarketEntry, id: string, deps: Marke
 }
 
 /** `slug`, then `slug-author` when that is taken, then -2, -3 (hireName). An explicit `asName` is checked by previewHire. */
-function localName(config: Config, ref: string, id: string, asName?: string): string {
+export function localName(config: Config, ref: string, id: string, asName?: string): string {
   if (asName !== undefined) return asName;
   const [author, slug] = id.split("/") as [string, string];
   const plain = hireName(config, ref, slug);

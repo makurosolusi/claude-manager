@@ -4,6 +4,7 @@ import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { localMarket } from "./market.candidate.api.ts";
 import { marketIcon } from "./market.icon.api.ts";
+import { hireDivision, makePackReads, removeDivision } from "./market.packs.api.ts";
 import { makeMarketReads } from "./market.read.api.ts";
 import { addMarket, fire, hire, refresh, removeMarket, update, type Body, type WriteCtx } from "./market.write.api.ts";
 import { errorResponse, fail, trim } from "./policy.api.ts";
@@ -21,6 +22,9 @@ import { checkWrite } from "./write.guard.ts";
 //   POST   /api/market/hire      {market?, id, version?, name?, dryRun?}   If-Match unless dryRun
 //   POST   /api/market/update    {name, version?, action?: keep|take, acceptNewTools?, dryRun?}
 //   POST   /api/market/fire      {name, force?}
+//   GET    /api/market/packs[/:author/:slug]        division packs (proxied; 404 from an old market = "no divisions yet")
+//   POST   /api/market/hire-division   {market?, id, version?, divisionId?, dryRun?}   If-Match unless dryRun
+//   POST   /api/market/remove-division {divisionId, fireHired?}   If-Match
 //   POST   /api/market/refresh   {market?}          refresh catalogues, disable revoked agents, announce updates
 
 const MARKETS = "/api/market/markets";
@@ -31,6 +35,8 @@ const HIRE = "/api/market/hire";
 const UPDATE = "/api/market/update";
 const FIRE = "/api/market/fire";
 const REFRESH = "/api/market/refresh";
+const PACKS = "/api/market/packs";
+const PACK_ITEM = /^\/api\/market\/packs\/([^/]+\/[^/]+)$/;
 const MARKET_ITEM = /^\/api\/market\/markets\/([^/]+)$/;
 const ICON_ITEM = /^\/api\/market\/icon\/([^/]+)$/;
 const AGENT_ITEM = /^\/api\/market\/agents\/([^/]+\/[^/]+)$/;
@@ -40,6 +46,7 @@ const UPSTREAM_CODES = new Set(["network", "status", "too-large", "redirect", "b
 
 const WRITES: Record<string, (c: WriteCtx) => Promise<Response>> = {
   [`POST ${MARKETS}`]: addMarket, [`POST ${HIRE}`]: hire, [`POST ${UPDATE}`]: update, [`POST ${FIRE}`]: fire, [`POST ${REFRESH}`]: refresh,
+  "POST /api/market/hire-division": hireDivision, "POST /api/market/remove-division": removeDivision,
 };
 const writeKey = (method: string, path: string) => (MARKET_ITEM.test(trim(path)) && method === "DELETE" ? "DELETE item" : `${method} ${trim(path)}`);
 const isMarketWrite = (method: string, pathname: string) => Object.hasOwn(WRITES, writeKey(method, pathname)) || writeKey(method, pathname) === "DELETE item";
@@ -54,6 +61,7 @@ function failure(err: unknown, what: string): Response {
 /** The module; `deps` (fetch, clock) are injectable so tests run with a fake market. */
 export function makeMarketModule(deps: MarketDeps = {}): ApiModule {
   const reads = makeMarketReads(deps);
+  const packs = makePackReads(deps);
   return {
     matches: isMarketPath,
     isWrite: isMarketWrite,
@@ -64,6 +72,9 @@ export function makeMarketModule(deps: MarketDeps = {}): ApiModule {
         if (path === INSTALLED) return Response.json(await reads.installed());
         if (path === LOCAL) return Response.json(await localMarket(deps));
         if (path === AGENTS) return Response.json(await reads.agents(url));
+        if (path === PACKS) return Response.json(await packs.list(url));
+        const pack = PACK_ITEM.exec(path);
+        if (pack) return Response.json(await packs.detail(url, decodeURIComponent(pack[1]!)));
         const icon = ICON_ITEM.exec(path);
         if (icon) return await marketIcon(url, icon[1]!, deps);
         const agent = AGENT_ITEM.exec(path);

@@ -177,6 +177,7 @@ export function parseAgentDetail(v: unknown, p = "agent"): AgentDetail {
     requires: parseRequires(o.requires, `${p}.requires`),
     versions: arr(o.versions, `${p}.versions`, parseVersionEntry, 0, 20),
     versionsCursor: cursor(o.versionsCursor, `${p}.versionsCursor`),
+    archivedAt: o.archivedAt === undefined ? undefined : isoDate(o.archivedAt, `${p}.archivedAt`),
   };
 }
 

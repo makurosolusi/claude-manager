@@ -1,6 +1,6 @@
 export const MARKET_PATH = "/market";
 export const MARKET_API = "/api/market";
-export const MARKET_TABS = [{ id: "browse", label: "Browse" }, { id: "installed", label: "Installed" }, { id: "markets", label: "Markets" }] as const;
+export const MARKET_TABS = [{ id: "browse", label: "Browse" }, { id: "divisions", label: "Divisions" }, { id: "installed", label: "Installed" }, { id: "markets", label: "Markets" }] as const;
 export type MarketTab = (typeof MARKET_TABS)[number]["id"];
 export const MARKET_SORTS = [{ id: "downloads", label: "Popular" }, { id: "updated", label: "Recently updated" }, { id: "rating", label: "Top rated" }] as const;
 export const DETAIL_TABS = [{ id: "overview", label: "Overview" }, { id: "permissions", label: "Permissions" }, { id: "versions", label: "Versions" }, { id: "reviews", label: "Reviews" }] as const;
@@ -80,3 +80,7 @@ export function sparkPoints(values: readonly number[], w: number, h: number): st
   const max = Math.max(...values, 1);
   return values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - (v / max) * (h - 2) - 1).toFixed(1)}`).join(" ");
 }
+
+/** The market a route names: `market` (name) first, then `host` (from a pack ref), else the first one. */
+export const pickMarketView = <M extends { name: string; host: string }>(list: readonly M[], name: string | null, host: string | null): M | undefined =>
+  list.find((m) => m.name === name) ?? (host ? list.find((m) => m.host === host) : undefined) ?? list[0];

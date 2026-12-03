@@ -19,12 +19,14 @@ export type MarketErrorCode =
   | "index-unsigned" | "bad-index-signature" | "revoked";
 
 export class MarketError extends Error {
+  readonly status: number | undefined;
   constructor(
     readonly code: MarketErrorCode,
     message: string,
-    options?: { cause?: unknown },
+    options?: { cause?: unknown; /** HTTP status of a `status` failure. */ status?: number },
   ) {
     super(message, options);
+    this.status = options?.status;
     this.name = "MarketError";
   }
 }

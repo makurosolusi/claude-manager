@@ -19,6 +19,8 @@ export interface DivisionInput {
   color?: string;
   /** Template id; its present agents seed the roster (unless `roster` is given, which replaces them), the rest come back as `missing`. */
   template?: string;
+  /** Market pack this division comes from (see Division.pack); malformed values are dropped. */
+  pack?: Division["pack"];
 }
 
 const fail = (message: string, reason: CliError["reason"] = "invalid"): never => {
@@ -80,6 +82,7 @@ export function addDivision(config: Config, input: DivisionInput): { config: Con
     template: t?.id,
     icon: input.icon,
     color: input.color,
+    pack: input.pack,
   });
   assertManager(config, division);
   assertRoster(config, division.roster, division.manager);

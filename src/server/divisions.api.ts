@@ -57,12 +57,12 @@ function viewOf(config: Config): DivisionView[] {
   const implicit: DivisionView = {
     id: DEFAULT_DIVISION_ID, name: "Default", purpose: "Every enabled agent in your pool: the team a manager has always had.",
     manager: "manager", agent: divisionAgentName(DEFAULT_DIVISION_ID), implicit: true, roster: resolveRoles(config).map((r) => r.name),
-    rules: "", scope: "", labels: {}, template: null, icon: null, color: null, scope_missing: false, warning: null,
+    rules: "", scope: "", labels: {}, template: null, icon: null, color: null, pack: null, scope_missing: false, warning: null,
     projects: projectsOf(DEFAULT_DIVISION_ID),
   };
   const explicit = (config.divisions?.list ?? []).map((d): DivisionView => ({
     id: d.id, name: d.name, purpose: d.purpose, manager: d.manager, agent: divisionAgentName(d.id), implicit: false, roster: d.roster,
-    rules: d.rules ?? "", scope: d.scope ?? "", labels: d.labels ?? {}, template: d.template ?? null, icon: d.icon ?? null, color: d.color ?? null,
+    rules: d.rules ?? "", scope: d.scope ?? "", labels: d.labels ?? {}, template: d.template ?? null, icon: d.icon ?? null, color: d.color ?? null, pack: d.pack ? { ref: d.pack.ref, version: d.pack.version } : null,
     scope_missing: !d.scope && d.roster.some((n) => d.labels?.[n] === "red"), warning: rosterWarning(d) ?? null, projects: projectsOf(d.id),
   }));
   return [implicit, ...explicit];

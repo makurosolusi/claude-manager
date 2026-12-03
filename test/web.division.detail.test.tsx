@@ -17,7 +17,7 @@ import { activeNav, crumbs } from "../src/web/lib/shell.routes.ts";
 // test-only fixtures
 const base: DivisionView = {
   id: "frontend", name: "Frontend", purpose: "Screens", manager: "manager", agent: "frontend-manager", implicit: false,
-  roster: ["coder", "tester"], rules: "", scope: "", labels: {}, template: "frontend", icon: null, color: null, scope_missing: false, warning: null, projects: [],
+  roster: ["coder", "tester"], rules: "", scope: "", labels: {}, template: "frontend", icon: null, color: null, scope_missing: false, warning: null, projects: [], pack: null,
 };
 const data: DivisionsResponse = {
   items: [base], templates: [], limits: { warn: 15, max: 30 }, etag: "e",
