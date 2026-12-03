@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.0] - 2026-12-03
+
+### Added
+
+- **Open folder…** in Workspace, in the browser as well as the macOS app: a folder browser with Home, Desktop, Documents and recent folders, a breadcrumb, a path box you can type or paste into, git badges and "Show hidden folders". Also on ⌘O.
+- **New project…**: give it a name, pick a location (default `~/Documents`), optionally initialize git, and Workspace switches to the new project and starts a chat.
+- Both refuse system and credential folders (such as `/etc`, `~/Library` and `~/.ssh`), never overwrite an existing folder, work only from this computer, and are turned off while privacy mode is on.
+
 ## [3.8.0] - 2026-12-03
 
 Workspace redesigned to look and work like a real app, plus sign-in, Open Folder and idle pause.
