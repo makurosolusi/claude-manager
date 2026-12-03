@@ -285,3 +285,14 @@ describe("real captures (claude 2.1.335)", () => {
     expect(lines.find((m) => m.response?.request_id === "cm-mode-1").response).toEqual({ subtype: "success", request_id: "cm-mode-1", response: { mode: "acceptEdits" } });
   });
 });
+
+describe("mode events", () => {
+  test("a status line with permissionMode maps to a mode event (real capture); one without stays silent", async () => {
+    const lines = await realLines("approval-setmode", "out");
+    const withMode = lines.find((m) => m.subtype === "status" && m.permissionMode);
+    expect(mapLine(withMode)).toEqual({ type: "mode", permissionMode: "acceptEdits" });
+    const st = newMapState();
+    expect(mapLine(lines.find((m) => m.subtype === "status" && !m.permissionMode), st)).toBeNull();
+    expect(st.unknown).toBe(0);
+  });
+});

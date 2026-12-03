@@ -39,6 +39,8 @@ export type UiEvent =
    * `/clear` ends in a new init, so a new `sessionId` here is the cleared conversation.
    */
   | { type: "meta"; sessionId: string; model: string; toolsCount: number; capabilities: string[]; cwd: string; unknown: number; memoryDir?: string; slashCommands?: string[]; skills?: string[]; permissionMode?: string }
+  /** The permission mode changed (`system/status` with `permissionMode`, e.g. after an "always" with a `setMode` suggestion, or the host's own switch). */
+  | { type: "mode"; permissionMode: string }
   | { type: "lifecycle"; commandUuid: string; state: string }
   | { type: "delta"; msgId: string; kind: "text" | "thinking"; text: string }
   | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string }
@@ -151,6 +153,7 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
     return null;
   }
   const j = m as Json;
+  if (j.type === "system" && j.subtype === "status" && typeof j.permissionMode === "string" && j.permissionMode) return { type: "mode", permissionMode: j.permissionMode };
   const phase = j.type === "system" ? TASK_PHASES[str(j.subtype)] : undefined;
   if (phase) {
     const e = mapTask(j, phase);

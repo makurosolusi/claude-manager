@@ -62,6 +62,7 @@ export class ChatProcess {
   private readonly control = new ControlChannel((m) => this.write(m), (p, ms) => this.race(p, ms));
   private capabilities: string[] | null = null;
   private sessionId = "";
+  private permissionMode = "";
   private stdinOpen = true;
   private stopping = false;
   private interruptSignalled = false;
@@ -197,11 +198,7 @@ export class ChatProcess {
     return resolved;
   }
 
-  /**
-   * Switches the live child's permission mode (`set_permission_mode {mode}`, acked with `{mode}`, verified on 2.1.335). Never
-   * throws: a gone child, an error ack or no ack within `setPermissionModeAckMs` is `applied: false` with the cause, and the
-   * caller keeps the mode for the next start (`--permission-mode`).
-   */
+  /** Switches the live child's permission mode (acked with `{mode}`). Never throws: a gone child, error ack or no ack in time is `applied: false` with the cause (kept for the next start). */
   async setPermissionMode(mode: string): Promise<{ applied: true; mode: string } | { applied: false; reason: string }> {
     const no = (cause: string) => ({ applied: false as const, reason: `set_permission_mode ${mode} for session ${this.sessionId || "?"} (pid ${this.pid}): ${cause}` });
     if (this.result || !this.stdinOpen) return no("the child exited");
@@ -214,7 +211,9 @@ export class ChatProcess {
     if (got === "exited") return no("the child exited");
     if (got === "timeout") return no(`no ack within ${this.t.setPermissionModeAckMs} ms`);
     if (got.subtype === "error") return no(String(got.error ?? "error ack"));
-    return { applied: true, mode: typeof got.response?.mode === "string" ? got.response.mode : mode };
+    const acked = typeof got.response?.mode === "string" ? got.response.mode : mode;
+    this.publish({ type: "mode", permissionMode: acked }); // clients learn it now; the CLI's own status line follows only for some changes
+    return { applied: true, mode: acked };
   }
 
   /** Closes stdin, then signals the group SIGINT, SIGTERM, SIGKILL, each after its wait. Idempotent; always settles. */
@@ -266,10 +265,19 @@ export class ChatProcess {
     }
     if (this.control.handle(m, this.stdinOpen)) return;
     const ev = mapLine(m, this.mapState);
-    if (!ev) return;
+    if (ev) this.publish(ev);
+  }
+
+  /** Records one event: ring (replay), open tool calls and subscribers. A `mode` event that repeats the current mode is dropped. */
+  private publish(ev: UiEvent): void {
     if (ev.type === "meta") {
       this.capabilities = ev.capabilities;
       this.sessionId = ev.sessionId;
+      this.permissionMode = ev.permissionMode ?? this.permissionMode;
+    }
+    if (ev.type === "mode") {
+      if (ev.permissionMode === this.permissionMode) return;
+      this.permissionMode = ev.permissionMode;
     }
     this.ring.push(publicEvent(ev)); // the ring replays to clients; subscribers get the full event (host-only inputs)
     this.calls.track(ev);

@@ -71,20 +71,21 @@ export interface PermissionModeRegistry extends Pick<ManagerRegistry, "status"> 
   setPermissionMode(id: string, mode: PermissionMode, by: string): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }>;
 }
 
-/**
- * Body of the `permissionMode { managerId, mode, by }` verb: 400 on a mode outside `SETTABLE_MODES`, 404 unknown manager.
- * Not yet in `HOST_VERBS` (host.types.ts): the dispatcher registers it as `permissionMode: (args) => permissionModeVerb(reg, args)`.
- */
-export async function permissionModeVerb(reg: PermissionModeRegistry, args: unknown) {
-  const id = str(args, "managerId");
-  const by = str(args, "by");
-  const mode = str(args, "mode");
-  if (!(SETTABLE_MODES as readonly string[]).includes(mode)) throw new CliError(`mode must be one of ${SETTABLE_MODES.join(", ")}`, 1, "invalid");
-  reg.status(id); // 404 unknown
-  try {
-    return await reg.setPermissionMode(id, mode as PermissionMode, by);
-  } catch (err) {
-    if (err instanceof CliError) throw err;
-    throw new CliError(`switching manager ${id} to permission mode ${mode} failed: ${msg(err)}`, 1, "conflict");
-  }
+/** `permissionMode { managerId, mode, by }`: 400 on a mode outside `SETTABLE_MODES`, 404 unknown manager. */
+export function permissionModeHandlers(reg: PermissionModeRegistry): HostHandlers {
+  return {
+    permissionMode: async (args) => {
+      const id = str(args, "managerId");
+      const by = str(args, "by");
+      const mode = str(args, "mode");
+      if (!(SETTABLE_MODES as readonly string[]).includes(mode)) throw new CliError(`mode must be one of ${SETTABLE_MODES.join(", ")}`, 1, "invalid");
+      reg.status(id); // 404 unknown
+      try {
+        return await reg.setPermissionMode(id, mode as PermissionMode, by);
+      } catch (err) {
+        if (err instanceof CliError) throw err;
+        throw new CliError(`switching manager ${id} to permission mode ${mode} failed: ${msg(err)}`, 1, "conflict");
+      }
+    },
+  };
 }
