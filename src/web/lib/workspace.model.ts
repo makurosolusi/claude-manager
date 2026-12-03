@@ -11,8 +11,8 @@ export const greeting = (hour: number): string => (hour < 5 ? "Working late" : h
 /** The three starter chips of an empty chat: a click fills the composer, it never sends. */
 export const STARTERS = [
   { label: "Explain this project", prompt: "Explain what this project does and how it is organised, in plain language." },
-  { label: "Find and fix a problem", prompt: "Look for problems in this project, tell me what you find, and fix the most important one." },
-  { label: "Write something new", prompt: "Help me add a new feature. Ask me what it should do first." },
+  { label: "Find and fix a bug", prompt: "Look for bugs in this project, tell me what you find, and fix the most important one." },
+  { label: "Write tests", prompt: "Find the most important code without tests and write tests for it with the project's test runner." },
 ] as const;
 
 /** Mode chip choices. `value` is what the permission-mode route takes. */
@@ -30,6 +30,40 @@ const OTHER_MODE_LABELS: Record<string, string> = {
 /** What the Mode chip says. Always the real mode: no mode yet reads as the Claude Code setting, an unknown one as its raw name. */
 export const modeLabel = (mode: string | null | undefined): string =>
   !mode ? "Your Claude Code setting" : MODES.find((m) => m.value === mode)?.label ?? OTHER_MODE_LABELS[mode] ?? mode;
+
+/** Short chip label of a mode ("Ask", "Auto-edit"…); the menu keeps the long `modeLabel`. */
+const MODE_SHORT: Record<string, string> = { default: "Ask", acceptEdits: "Auto-edit", plan: "Plan", bypassPermissions: "Ask nothing", dontAsk: "Don't ask", auto: "Auto" };
+export const modeShort = (mode: string | null | undefined): string => (!mode ? "Default mode" : MODE_SHORT[mode] ?? mode);
+/** Modes where Claude acts without asking: the chip shows them in the warning colour. */
+export const riskyMode = (mode: string | null | undefined): boolean => mode === "bypassPermissions" || mode === "dontAsk";
+
+/** Short model name for a chip: "claude-sonnet-4-6" → "Sonnet 4.6", an alias → its family; unset → "Default model". */
+export function modelShort(model: string | undefined): string {
+  if (!model) return "Default model";
+  const m = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d{1,2}))?(?:-(\d{1,2}))?(?:-|$|\[)/i.exec(model);
+  if (!m) return model.replace(/^claude-/, "");
+  const name = m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1).toLowerCase();
+  return m[2] ? `${name} ${m[2]}${m[3] ? `.${m[3]}` : ""}` : name;
+}
+
+/** Recents date groups, newest first. */
+export const RECENT_GROUPS = ["Today", "Yesterday", "Previous 7 days", "Older"] as const;
+export type RecentGroup = (typeof RECENT_GROUPS)[number];
+const DAY_MS = 86_400_000;
+const WEEK_DAYS = 7;
+/** Which Recents group a time falls in, by local calendar day; no time reads as Older. */
+export function recentGroup(iso: string | null | undefined, now: Date): RecentGroup {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return "Older";
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (t >= today) return "Today";
+  if (t >= today - DAY_MS) return "Yesterday";
+  return t >= today - WEEK_DAYS * DAY_MS ? "Previous 7 days" : "Older";
+}
+/** Items split into the Recents groups (empty groups left out), order kept within each. */
+export function groupRecents<T>(items: readonly T[], timeOf: (item: T) => string | null | undefined, now: Date): { group: RecentGroup; items: T[] }[] {
+  return RECENT_GROUPS.map((group) => ({ group, items: items.filter((i) => recentGroup(timeOf(i), now) === group) })).filter((g) => g.items.length > 0);
+}
 
 /** Key of the model last picked in a project (localStorage), so a new chat there starts on it. */
 export const lastModelKey = (rootId: string): string => `cm-workspace-model:${rootId}`;

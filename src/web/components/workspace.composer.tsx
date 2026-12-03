@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, Paperclip, Square } from "lucide-react";
+import { ArrowUp, AtSign, Paperclip, Plus, Square } from "lucide-react";
+import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
@@ -13,6 +16,8 @@ export const focusComposer = (): void => document.getElementById(COMPOSER_ID)?.f
 
 /** Why Send is off while an attachment failed: sending without it would silently drop the file. */
 const FAILED_UPLOAD_NOTICE = "A file did not upload. Remove it to send your message without it.";
+const ICON = "inline-flex size-8 items-center justify-center text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
+const SEND = "inline-flex size-8 items-center justify-center rounded-lg outline-hidden transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 motion-reduce:transition-none max-sm:size-11";
 /** Tallest the box grows before it scrolls, in px. */
 const MAX_HEIGHT_PX = 200;
 const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -70,10 +75,12 @@ interface Props {
   blockedReason?: string;
   /** A first message is on its way (the chat is starting): Send waits, without an alert. */
   starting?: boolean;
+  /** Opens the project's files to mention one (the + menu offers it when set). */
+  onBrowse?: () => void;
 }
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false }: Props) {
+export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false, onBrowse }: Props) {
   const [text, setText] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
@@ -160,14 +167,14 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
   };
 
   return (
-    <div className="relative">
+    <div className="group/wrap relative">
       {over && (
         <div role="presentation" className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm">
           <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">Drop files to add to chat</p>
         </div>
       )}
       {menu && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
-      <div className="flex flex-col rounded-2xl border bg-card shadow-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30">
+      <div className="group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none">
         <AttachmentChips items={attach.items} onRemove={attach.remove} />
         <textarea
           id={COMPOSER_ID}
@@ -185,25 +192,37 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
           onChange={(e) => { setText(e.target.value); setDismissed(false); setActive(0); }}
           onKeyDown={onKey}
           onPaste={onPaste}
-          className="max-h-[200px] min-h-12 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-[15px]"
+          className="max-h-[200px] min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm"
         />
-        <div className="flex flex-wrap items-center gap-1.5 p-2">
+        <div className="flex flex-wrap items-center gap-1 px-2 pt-1 pb-2">
           <input ref={file} type="file" multiple hidden onChange={(e) => { void attach.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
-          <button type="button" aria-label="Add files" onClick={() => file.current?.click()} className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
-            <Paperclip aria-hidden className="size-4" />
-          </button>
+          <Popover label="Add to message" trigger={(p) => (
+            <Tooltip side="top" content="Add files">
+              <button type="button" aria-haspopup="menu" aria-label="Add files" {...p} className={`${ICON} rounded-md aria-expanded:bg-accent`}><Plus aria-hidden className="size-4" /></button>
+            </Tooltip>
+          )}>
+            <div role="menu" aria-label="Add to message" className="py-1">
+              <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => file.current?.click())}><Paperclip aria-hidden className="size-4 text-muted-foreground" />Upload files or images</button>
+              {onBrowse && <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, onBrowse)}><AtSign aria-hidden className="size-4 text-muted-foreground" />Mention a project file</button>}
+            </div>
+          </Popover>
           {chips}
           {working ? (
-            <button type="button" aria-label="Stop" title="Stop (Esc)" onClick={() => { onStop(); focusComposer(); }} className="ml-auto inline-flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground outline-hidden hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11">
-              <Square aria-hidden className="size-3.5 fill-current" />
-            </button>
+            <Tooltip side="top" content="Stop (Esc)" className="ml-auto">
+              <button type="button" aria-label="Stop" onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>
+                <Square aria-hidden className="size-3 fill-current" />
+              </button>
+            </Tooltip>
           ) : (
-            <button type="button" aria-label="Send message" disabled={!canSend} onClick={submit} className="ml-auto inline-flex size-9 items-center justify-center rounded-lg bg-primary text-primary-foreground outline-hidden hover:bg-primary/90 focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 max-sm:size-11">
+            <button type="button" aria-label="Send message" disabled={!canSend} onClick={submit} className={`${SEND} ml-auto bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:hover:bg-muted`}>
               <ArrowUp aria-hidden className="size-4" />
             </button>
           )}
         </div>
       </div>
+      {!(attach.notice || tooLong || blockedReason || attach.failed) && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
+        <kbd className="font-sans">Enter</kbd> to send · <kbd className="font-sans">Shift Enter</kbd> for a new line
+      </p>}
       {(attach.notice || tooLong || blockedReason || attach.failed) && (
         <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? blockedReason ?? FAILED_UPLOAD_NOTICE}</p>
       )}

@@ -3,7 +3,7 @@ import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
 import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
-import { CopyReply, Prose, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
+import { CopyReply, Prose, RetryReply, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
 
@@ -45,6 +45,8 @@ interface Props {
   running: boolean;
   /** Shown under the last Claude message of each reply; `userUuid` is the owner message that started it. */
   footer?: (userUuid: string) => ReactNode;
+  /** Sends a question again; offered under the last reply while nothing runs. */
+  onRetry?: (text: string) => void;
 }
 
 /** For each reply's last Claude message, the id of the owner message that started it. */
@@ -59,12 +61,14 @@ function replyOwners(messages: ChatState["messages"]): Map<string, string> {
 }
 
 /** The conversation, claude.ai style: owner bubbles on the right, Claude's replies full width with Copy, thoughts and tool calls collapsed. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer, onRetry }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
   const streaming = Object.entries(chat.streaming);
-  const owners = footer ? replyOwners(chat.messages) : null;
+  const owners = replyOwners(chat.messages);
+  const last = chat.messages.at(-1);
+  const retryText = onRetry && !running && streaming.length === 0 && last?.role === "assistant" ? chat.messages.find((x) => x.id === owners.get(last.id))?.text : undefined;
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   return (
     <ol className="flex flex-col gap-6" aria-label="Conversation">
@@ -93,8 +97,13 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
               <ToolSummary tools={m.toolIds.flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []))} />
               {m.text && <Prose text={m.text} />}
               {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
-              {m.text && <div className="-ml-2"><CopyReply text={m.text} /></div>}
-              {owners?.has(m.id) && footer!(owners.get(m.id)!)}
+              {(m.text || (m === last && retryText)) && (
+                <div className="-ml-2 flex items-center">
+                  {m.text && <CopyReply text={m.text} />}
+                  {m === last && retryText && <RetryReply onRetry={() => onRetry!(retryText)} />}
+                </div>
+              )}
+              {footer && owners.has(m.id) && footer(owners.get(m.id)!)}
             </>
           )}
         </li>
