@@ -83,7 +83,8 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention }: Props) {
   };
 
   const count = changes.entries.length;
-  const shell = wide ? "relative w-[26rem] max-w-[45%] flex-none border-l" : "fixed inset-0 z-40 bg-background";
+  // From 1024 px the panel fills the box PanelSplit sizes (width, border, drag handle); below, it is its own full-screen sheet.
+  const shell = wide ? "relative min-w-0 flex-1" : "fixed inset-0 z-40 bg-background";
   return (
     <aside id={PANEL_ID} aria-label="Files and changes" hidden={!open} className={`flex min-h-0 flex-col bg-background pt-[env(safe-area-inset-top)] ${shell}`}>
       <div className="flex h-11 flex-none items-center gap-2 border-b px-2 max-sm:h-14">

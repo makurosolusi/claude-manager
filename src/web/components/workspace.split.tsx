@@ -22,7 +22,7 @@ function saveWidth(w: number): void {
 
 /**
  * Hosts the right panel beside the chat with a drag handle on its left edge (pointer or arrow keys; double-click resets).
- * The width is remembered. The panel's own width classes are overridden here, so the panel just fills the container.
+ * The width is remembered. The split owns the width and the left border; the panel only fills the box (`flex-1`).
  * Below 1024 px it steps out of the way (`display: contents`) and the panel is its own sheet; the panel is never remounted.
  */
 export function PanelSplit({ wide, open, children }: { wide: boolean; open: boolean; children: ReactNode }) {
@@ -58,7 +58,7 @@ export function PanelSplit({ wide, open, children }: { wide: boolean; open: bool
   };
   // One element tree for both sizes: the slot of `children` never moves, so crossing 1024 px keeps the panel (and its edits) mounted.
   return (
-    <div ref={box} hidden={wide && !open} style={wide ? { width } : undefined} className={wide ? "relative flex min-h-0 max-w-[calc(100%-25rem)] min-w-80 flex-none border-l [&[hidden]]:hidden [&>aside]:w-full [&>aside]:max-w-none [&>aside]:flex-1 [&>aside]:border-l-0" : "contents"}>
+    <div ref={box} hidden={wide && !open} style={wide ? { width } : undefined} className={wide ? "relative flex min-h-0 max-w-[calc(100%-25rem)] min-w-80 flex-none border-l [&[hidden]]:hidden" : "contents"}>
       {wide && <div
         role="separator"
         aria-orientation="vertical"
