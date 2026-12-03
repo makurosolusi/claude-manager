@@ -4,16 +4,25 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.6.0] - 2026-12-03
+
+Hire a whole division from a market in one step, set everything up from the macOS app alone, and point dashboard chats at your own Anthropic-compatible endpoint.
 
 ### Added
 
+- **Division packs**: the Market has a Divisions tab. A division from agent-market (its purpose, rules and up to 15 agents pinned to versions) is hired in one step: a preview first shows which agents are new or already hired, their tools and risk, and the full rules; then everything is created together or nothing is. The division shows a "From pack" chip. Deleting it can also fire the agents it hired, keeping any used by another division or edited by you. Every pack and agent is checked against the market's signature before anything is written.
+- **Connection** on the Claude page: keep your Claude login (default) or use a custom endpoint (`ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`) with a Test connection button. It applies only to chats, terminals and helpers that claude-manager starts; Claude in your own terminal is unchanged. The token is stored only on this machine and is never shown again.
 - The macOS app sets everything up on first launch: the `claude-manager` command in Terminal, the Claude Code setup, and a check that Claude Code is installed. Also `claude-manager setup status|apply|repair|remove-cli`.
 - `bun run build:native` can sign with a Developer ID and notarize when the `CM_SIGN_IDENTITY` and notary variables are set. Every release now attaches the macOS app (arm64 zip and dmg, checksum in `SHA256SUMS`), with the same CLI and version as the release. It is signed and notarized when the signing secrets exist (the job fails rather than falling back to ad hoc, and checks the result with `spctl` and `stapler`), and signed ad hoc otherwise.
 
 ### Changed
 
 - `claude-manager update` run from the app's own program tells you to update the app (`update --check` still works).
+- Bot faces moved out of the sidebar; open them from an agent's face picker or the command palette.
+
+### Fixed
+
+- The sidebar scrolls on short windows, so the bottom items and the host status are never cut off (dashboard and macOS app).
 
 ## [3.5.1] - 2026-12-03
 
