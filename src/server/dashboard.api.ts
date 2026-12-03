@@ -7,6 +7,7 @@ import { filter, HTTP, HttpError, pageQuery } from "./dashboard.params.ts";
 import type { ApiError, DashboardMeta, LiveSession, Overview } from "./dashboard.types.ts";
 import { sessionGroupsResponse, sessionsResponse } from "./sessions.api.ts";
 import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
+import { MONACO_PREFIX, serveMonaco } from "./monaco.assets.ts";
 import { XTERM_PATH, xtermResponse } from "./assets.xterm.ts";
 import { API_MODULES, isWriteRoute } from "./api.routes.ts";
 import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
@@ -123,9 +124,10 @@ export function handleRequest(req: Request, db: Database, port = DEFAULT_DASHBOA
   if (url.pathname.replace(/\/+$/, "") === "/api/session") {
     return guard(req, url, port, hosts) ?? Response.json({ write: !session.readOnly, token: session.token }, { headers: { "Cache-Control": "no-store" } });
   }
+  if (url.pathname.startsWith(MONACO_PREFIX)) return guard(req, url, port, hosts) ?? serveMonaco(req); // library files: Host check only, like xterm
   const mod = API_MODULES.find((m) => m.matches(url.pathname));
   if (!mod) return handleApi(req, db, port, meta, hosts);
   const denied = guard(req, url, port, hosts);
   if (denied) return denied;
-  return req.method === "GET" ? mod.read(db, url) : mod.write(req, db, url.pathname, session, port);
+  return req.method === "GET" ? mod.read(db, url, req, session, port) : mod.write(req, db, url.pathname, session, port);
 }

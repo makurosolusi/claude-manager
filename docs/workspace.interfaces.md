@@ -75,3 +75,11 @@ marks are best-effort (decision 1).
 7. `GET /changes?limit&before` -> `ChangesList` (host down: 200 `{hostDown:true}`). `GET /changes/diff?entry&path` -> `ChangeDiff`.
 8. `POST /changes/undo` `{entryId,path?,force?}` -> `UndoResult`; 409 `{error:"changed since",code:"changed-since",conflicts}`; other host statuses pass through.
 9. `GET /assets/monaco/<name>` (Host check only): `^[\w-]+(\.[\w-]+)*$` else 404; hashed files cached a year, entries `no-cache`. Dependency `monaco-editor ^0.58.0` (MIT).
+
+### Server notes (track F, as built)
+- Modules: `workspace.files.api.ts` (routes 1-5), `workspace.changes.api.ts` (7-8), `monaco.assets.ts` (9); `workspace.api.ts` wraps the non-chat upload in marks. The host caller is injectable (`makeFilesModule`, `makeChangesModule`, `makeWorkspaceModule`).
+- `tracked` is `true` only when both the `before` and `after` marks were tracked; a down, refusing or erroring host gives `false` and never blocks the write.
+- Errors: `{error, code?}`; extra fields: 409 `changed-since` has `etag`, 409 `confirm` has `count`, 409 undo conflicts has `conflicts`. A delete always needs `confirm: true`, files included.
+- `tree` cursor is the offset of the next page (an opaque string). A symlink that leaves the root, or a dangling one, is `blocked`.
+- GETs of files and changes answer 403 to a caller without the token, with a cross-site `sec-fetch-site`, and in read-only mode. `read()` of an `ApiModule` now also receives `(req, session, port)`.
+- Monaco: bundle built from `src/web/components/workspace.monaco.ts` (+ `editor.worker.js`, `LICENSE.txt`, `ThirdPartyNotices.txt`) on first request in dev; `scripts/build.ts` writes it to `dist/.build/monaco` and embeds it (`compile.assets`), so the binary and the .app serve it offline from `import.meta.dir/monaco`.

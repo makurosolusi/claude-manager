@@ -32,6 +32,8 @@ function deny(status: number, error: string): WriteCheck {
   return { ok: false, res: Response.json({ error }, { status }) };
 }
 
+const forbid = (error: string) => Response.json({ error }, { status: STATUS.forbidden });
+
 function tokenMatches(given: string | null, token: string): boolean {
   if (given === null) return false;
   const a = Buffer.from(given);
@@ -50,6 +52,19 @@ export async function readCapped(req: Request, cap = MAX_BODY_BYTES): Promise<Ui
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+/**
+ * The read counterpart for GETs that expose project files: token plus same-origin (or no Fetch Metadata). A read-only
+ * dashboard has no token, so it gets 403 (PLAN/workspace.phase2 decision 2). Undefined when allowed.
+ */
+export function checkRead(req: Request | undefined, opts: WriteSession | undefined): Response | undefined {
+  if (!req || !opts) return forbid("missing request context");
+  if (opts.readOnly || opts.token === null) return forbid("dashboard is read-only (started with --read-only)");
+  const site = req.headers.get(FETCH_SITE_HEADER);
+  if (site !== null && site !== SAME_ORIGIN) return forbid("forbidden origin");
+  if (!tokenMatches(req.headers.get(TOKEN_HEADER), opts.token)) return forbid("missing or invalid token");
+  return undefined;
 }
 
 /**

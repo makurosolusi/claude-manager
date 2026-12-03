@@ -1,0 +1,101 @@
+import type { Database } from "bun:sqlite";
+import type { ApiModule } from "./api.routes.ts";
+import { applyOp, listDir, rawFile, readText, writeText, type FileOp } from "./workspace.files.ts";
+import { defaultCaller, errorResponse, fail, withMarks, type HostCaller } from "./workspace.http.ts";
+import { rootParam } from "./workspace.api.ts";
+import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
+
+// /api/workspace/files/{tree,text,raw,ops} (PLAN/workspace.phase2 routes 1-5). GETs need the token (checkRead), writes the full
+// write gate; every write is bracketed by best-effort Undo marks (a host that is down never blocks a save).
+
+const ROUTE = /^\/api\/workspace\/files\/(tree|text|raw|ops)$/;
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
+const HTTP = { ok: 200, created: 201, badRequest: 400, forbidden: 403 } as const;
+const RAW_HEADERS = { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox; default-src 'none'", "Cache-Control": "no-store" };
+
+const clean = (p: string) => p.replace(/\/+$/, "") || "/";
+const kindOf = (p: string) => ROUTE.exec(clean(p))?.[1];
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (url: URL, key: string) => url.searchParams.get(key) ?? "";
+/** RFC 5987 file name: encodeURIComponent plus the characters it leaves that the grammar does not allow. */
+const encodeName = (n: string) => encodeURIComponent(n).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
+function raw(root: string, path: string): Response {
+  const { file, name, image } = rawFile(root, path);
+  if (image) return new Response(file, { headers: { ...RAW_HEADERS, "Content-Type": image.mediaType } });
+  return new Response(file, { headers: { ...RAW_HEADERS, "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename*=UTF-8''${encodeName(name)}` } });
+}
+
+function parseOp(body: unknown): FileOp {
+  if (!isObject(body)) throw new TypeError("expected a JSON object");
+  const need = (k: string) => {
+    if (typeof body[k] !== "string") throw new TypeError(`${k}: expected a string`);
+    return body[k] as string;
+  };
+  switch (body.op) {
+    case "mkdir": return { op: "mkdir", path: need("path") };
+    case "create": return { op: "create", path: need("path"), ...(body.text === undefined ? {} : { text: need("text") }) };
+    case "rename": return { op: "rename", from: need("from"), to: need("to") };
+    case "delete": return { op: "delete", path: need("path"), confirm: body.confirm === true };
+    default: throw new TypeError("op: use mkdir, create, rename or delete");
+  }
+}
+
+async function write(req: Request, db: Database, pathname: string, session: WriteSession, port: number, call: HostCaller): Promise<Response> {
+  const checked = await checkWrite(req, { ...session, port, isWriteRoute: true, maxBytes: MAX_BODY_BYTES });
+  if (!checked.ok) return checked.res;
+  const url = new URL(req.url);
+  try {
+    const root = rootParam(db, url);
+    if (kindOf(pathname) === "text") {
+      const path = str(url, "path");
+      const match = req.headers.get("if-match")?.replace(/^W\//, "").replace(/^"|"$/g, "");
+      if (!match) return fail(HTTP.badRequest, "If-Match: send the etag you read, or * to overwrite");
+      const text = isObject(checked.body) ? checked.body.text : undefined;
+      const { value, tracked } = await withMarks(call, root, `Edit ${path}`, () => writeText(root, path, text, match));
+      return Response.json({ ...value, tracked }, { headers: { ETag: `"${value.etag}"` } });
+    }
+    let op: FileOp;
+    try {
+      op = parseOp(checked.body);
+    } catch (err) {
+      return fail(HTTP.badRequest, `files/ops: ${(err as Error).message}`);
+    }
+    const { value, tracked } = await withMarks(call, root, `${op.op} ${"path" in op ? op.path : op.from}`, () => applyOp(root, op));
+    return Response.json({ path: value.path, tracked }, { status: value.created ? HTTP.created : HTTP.ok });
+  } catch (err) {
+    return errorResponse(err, `${req.method} ${pathname}`);
+  }
+}
+
+/** The module, with the host caller (used for the Undo marks) injectable for tests. */
+export function makeFilesModule(call: HostCaller): ApiModule {
+  return {
+    matches: (p) => ROUTE.test(clean(p)),
+    isWrite: (method, p) => (method === "PUT" && kindOf(p) === "text") || (method === "POST" && kindOf(p) === "ops"),
+    read(db, url, req, session) {
+      const denied = checkRead(req, session);
+      if (denied) return denied;
+      try {
+        const root = rootParam(db, url);
+        const path = str(url, "path");
+        switch (kindOf(url.pathname)) {
+          case "tree": {
+            const limit = url.searchParams.get("limit");
+            return Response.json(listDir(root, str(url, "dir"), url.searchParams.get("cursor"), limit === null ? null : Number(limit)));
+          }
+          case "text": {
+            const out = readText(root, path);
+            return Response.json(out, { headers: { ETag: `"${out.etag}"`, "Cache-Control": "no-store" } });
+          }
+          default: return raw(root, path);
+        }
+      } catch (err) {
+        return errorResponse(err, `GET ${url.pathname}`);
+      }
+    },
+    write: (req, db, p, session, port) => write(req, db, p, session, port, call),
+  };
+}
+
+export const filesModule: ApiModule = makeFilesModule(defaultCaller);
