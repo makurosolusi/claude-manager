@@ -114,8 +114,9 @@ describe("GET /api/workspace/history", () => {
     add("old", "2025-01-01T00:00:00Z", null, "  fix   the\nlogin bug  ");
     add("mid", "2025-06-01T00:00:00Z", "Named by Claude", "ignored");
     add("new", "2026-01-01T00:00:00Z", null);
+    db.run("UPDATE sessions SET main_agent = 'manager' WHERE id = 'mid'");
     db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('other', '/elsewhere', '2026-02-01T00:00:00Z')");
-    const page = async (extra: string) => (await (await workspaceModule.read(db, new URL(`${BASE}/api/workspace/history?root=${encodeURIComponent(cwd)}${extra}`)))!.json()) as { items: { sessionId: string; title: string }[]; next: string | null };
+    const page = async (extra: string) => (await (await workspaceModule.read(db, new URL(`${BASE}/api/workspace/history?root=${encodeURIComponent(cwd)}${extra}`)))!.json()) as { items: { sessionId: string; title: string; agent: string }[]; next: string | null };
     const first = await page("&limit=2");
     expect(first.items.map((i) => i.sessionId)).toContain("new");
     expect(first.items.map((i) => i.sessionId)).not.toContain("other");
@@ -125,6 +126,8 @@ describe("GET /api/workspace/history", () => {
     expect(all.find((i) => i.sessionId === "old")!.title).toBe("fix the login bug");
     expect(all.find((i) => i.sessionId === "mid")!.title).toBe("Named by Claude");
     expect(all.find((i) => i.sessionId === "new")!.title).toBe("Untitled chat");
+    expect(all.find((i) => i.sessionId === "mid")).toMatchObject({ agent: "manager" }); // resumed with the agent it ran as
+    expect(all.find((i) => i.sessionId === "old")).toMatchObject({ agent: "claude" }); // no agent recorded: a plain chat
     expect(rest.next).toBeNull();
     expect((await workspaceModule.read(db, new URL(`${BASE}/api/workspace/history?root=/nope`)))!.status).toBe(404);
   });

@@ -18,7 +18,7 @@ export async function listRoots(): Promise<WorkspaceRoot[]> {
   return (await call<{ roots: WorkspaceRoot[] }>("GET", "/api/workspace/roots")).roots;
 }
 
-export interface HistoryItem { sessionId: string; title: string; lastTs: string | null }
+export interface HistoryItem { sessionId: string; title: string; lastTs: string | null; agent: string }
 
 /** One page of a project's past chats, newest first; `before` is the previous page's `next`. */
 export async function listHistory(root: string, before?: string): Promise<{ items: HistoryItem[]; next: string | null }> {

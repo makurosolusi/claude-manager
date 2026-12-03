@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { Menu, X } from "lucide-react";
+import { focusComposer } from "@/components/workspace.composer.tsx";
 import { useWide } from "@/lib/workspace.use.ts";
 
 /** Same frame as a manager chat: full screen below 1024 px, a panel inside the shell above. */
@@ -32,6 +33,7 @@ export function WorkspaceFrame({ rail, title, details, open, setOpen, children }
   const close = () => setOpen(false);
   return (
     <div className={FRAME}>
+      <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>Skip to chat</button>
       {wide && <aside className="w-72 flex-none border-r">{rail(close)}</aside>}
       {shown && (
         <div className="fixed inset-0 z-40">

@@ -74,9 +74,9 @@ export function ActiveChat({ id, root, divisions }: { id: string; root: Workspac
   const m = s.manager!;
   const { chat } = s.view;
   const sending = out.pending.some((x) => !x.error && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
-  const working = chat.turn === "running" || sending;
   const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
+  const working = !crashed && (chat.turn === "running" || sending); // a dead child answers nothing: no stuck Working/Stop
   const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.problem) : null;
   const usage = usageNote(chat.rateLimit);
   const cards = { approvals: s.approvals, requests, deviceNames, readOnly };
@@ -86,7 +86,7 @@ export function ActiveChat({ id, root, divisions }: { id: string; root: Workspac
   };
   const after = (
     <>
-      {systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
+      {!startup && systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
       <AnsweredCards {...cards} />
     </>
   );
@@ -96,9 +96,9 @@ export function ActiveChat({ id, root, divisions }: { id: string; root: Workspac
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>
-          {startup && empty ? <ProblemCard problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} />
-            : empty ? <div className="flex flex-col gap-6 pt-[8vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>
+          {empty ? (!startup && <div className="flex flex-col gap-6 pt-[8vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
             : <ChatThread view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} />}
+          {startup && <ProblemCard problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} />}
         </div>
       </div>
       <div className="pb-[env(safe-area-inset-bottom)]">

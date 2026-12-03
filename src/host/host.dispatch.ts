@@ -224,7 +224,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (mode !== "resume" && mode !== "fork") throw new CliError('mode must be "resume" or "fork"');
       gate(sessionId, "start");
       const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d);
-      return reg.adopt({ sessionId, mode, cwd });
+      return reg.adopt({ sessionId, mode, cwd, ...(optStr(a, "agent") ? { agent: optStr(a, "agent")! } : {}) });
     },
     "approval.answer": (args) => {
       if (args.decision !== "allow" && args.decision !== "deny") throw new CliError('decision must be "allow" or "deny"');

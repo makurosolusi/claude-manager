@@ -88,7 +88,8 @@ function continueArgs(body: Record<string, unknown>) {
   if (body.mode !== "resume" && body.mode !== "fork") throw new CliError("mode: use one of resume, fork");
   const cwd = body.cwd === undefined ? undefined : pathOfId(str(body, "cwd"));
   if (cwd !== undefined && !cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
-  return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}) };
+  const agent = body.agent === undefined ? undefined : str(body, "agent");
+  return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}) };
 }
 
 /** POST /api/managers, /host, /:id/<action>; DELETE /:id. Host guard and device gate ran before; checkWrite runs here. */

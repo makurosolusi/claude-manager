@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { knownProjects } from "../claude/claude.projects.ts";
+import { PLAIN_AGENT } from "../host/chat.argv.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { pathOfId } from "./privacy.state.ts";
@@ -38,7 +39,7 @@ function rootParam(db: Database, url: URL): string {
 }
 
 /** One past chat of the project: the id to resume, a title and when it last moved. */
-export interface HistoryItem { sessionId: string; title: string; lastTs: string | null }
+export interface HistoryItem { sessionId: string; title: string; lastTs: string | null; agent: string }
 
 /**
  * GET /api/workspace/history?root=&before=&limit=: every recorded session of the project, newest first. `before` is the last
@@ -50,13 +51,13 @@ function history(db: Database, url: URL): Response {
   const before = url.searchParams.get("before") ?? "9999";
   const asked = Number(url.searchParams.get("limit"));
   const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, HISTORY_PAGE_MAX) : HISTORY_PAGE;
-  const rows = db.query<{ id: string; title: string | null; first: string | null; last_ts: string | null }, [string, string, string, number]>(
-    `SELECT s.id, s.title, s.last_ts,
+  const rows = db.query<{ id: string; title: string | null; main_agent: string | null; first: string | null; last_ts: string | null }, [string, string, string, number]>(
+    `SELECT s.id, s.title, s.main_agent, s.last_ts,
        (SELECT p.text FROM prompts p WHERE p.session_id = s.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY p.ts LIMIT 1) AS first
      FROM sessions s WHERE s.project_cwd IN (?, ?) AND COALESCE(s.last_ts, '') < ? ORDER BY s.last_ts DESC LIMIT ?`,
   ).all(root, raw, before, limit + 1);
   const items: HistoryItem[] = rows.slice(0, limit).map((r) => ({
-    sessionId: r.id, title: r.title?.trim() || r.first?.trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || "Untitled chat", lastTs: r.last_ts,
+    sessionId: r.id, title: r.title?.trim() || r.first?.trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || "Untitled chat", lastTs: r.last_ts, agent: r.main_agent || PLAIN_AGENT, // a session recorded without an agent was a plain Claude chat
   }));
   return Response.json({ items, next: rows.length > limit ? (items.at(-1)?.lastTs ?? null) : null });
 }

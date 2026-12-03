@@ -26,10 +26,10 @@ export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error |
 const within = (cwd: string | null | undefined, root: string | undefined) => !root || (!!cwd && (cwd === root || cwd.startsWith(`${root}/`)));
 
 /** A past chat in Recents: enough for `runContinue`; there is no process behind it, so a plain resume is always the option. */
-export type PastChat = Pick<OutsideSession, "sessionId" | "title" | "cwd" | "lastTs" | "continueOptions">;
+export type PastChat = Pick<OutsideSession, "sessionId" | "title" | "cwd" | "lastTs" | "continueOptions"> & { agent: string };
 export interface Recents { live: ManagerRow[]; past: PastChat[]; loaded: boolean; more: boolean; loadMore: () => void }
 
-const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, continueOptions: ["resume", "fork"] });
+const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, agent: h.agent, continueOptions: ["resume", "fork"] });
 
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
 export function useRecents(root: string | undefined): Recents & { reload: () => void } {

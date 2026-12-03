@@ -3,7 +3,8 @@ import { CircleAlert, KeyRound, LoaderCircle, TriangleAlert, WifiOff } from "luc
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { startHost } from "@/lib/managers.client.ts";
+import { listManagers, startHost, stop } from "@/lib/managers.client.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
 import type { Problem } from "@/lib/workspace.model.ts";
 
 /** Placeholder shaped like a chat while it connects. */
@@ -94,4 +95,36 @@ export function LiveAnnouncer({ working }: { working: boolean }) {
     before.current = working;
   }, [working]);
   return <p role="status" aria-live="polite" className="sr-only">{text}</p>;
+}
+
+/** The manager cap is reached: say so in plain words and let the owner stop a running chat, then try again. */
+export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) {
+  const [running, setRunning] = useState<ManagerRow[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    listManagers().then((r) => { if (alive) setRunning(r.managers.filter((m) => m.pid !== null)); }, (e: unknown) => { if (alive) setFailure((e as Error).message); });
+    return () => { alive = false; };
+  }, []);
+  const stopOne = async (m: ManagerRow) => {
+    setBusy(m.id);
+    setFailure(null);
+    try { await stop(m.id); setRunning((l) => l?.filter((x) => x.id !== m.id) ?? null); onRetry(); } catch (e) { setFailure((e as Error).message); } finally { setBusy(null); }
+  };
+  return (
+    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-2xl border bg-card p-6">
+      <h2 className="text-base font-medium">You have {max} chats running</h2>
+      <p className="text-sm text-muted-foreground">Stop one to start another. A stopped chat keeps its conversation and can be reopened from Recents.</p>
+      <ul className="flex flex-col gap-1.5">
+        {running?.map((m) => (
+          <li key={m.id} className="flex items-center gap-2 text-sm">
+            <span className="min-w-0 flex-1 truncate">{m.name ?? "Chat"}</span>
+            <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => void stopOne(m)} aria-label={`Stop ${m.name ?? "chat"}`}>{busy === m.id ? "Stopping…" : "Stop"}</Button>
+          </li>
+        ))}
+      </ul>
+      {failure && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}
+    </div>
+  );
 }

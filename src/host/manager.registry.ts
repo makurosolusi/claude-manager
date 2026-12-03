@@ -47,11 +47,11 @@ export class ManagerRegistry extends RegistrySwitch {
    * The caller checked the transcript and `claude agents`. 409 when the host already runs the session, at the cap, or
    * when the resume is refused because the session runs in the background (spike F13).
    */
-  async adopt(o: { sessionId: string; cwd: string; mode: "resume" | "fork" }): Promise<ManagerRecord> {
+  async adopt(o: { sessionId: string; cwd: string; mode: "resume" | "fork"; agent?: string }): Promise<ManagerRecord> {
     checkCwd(o.cwd);
-    if (o.mode === "fork") return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: DEFAULT_AGENT, forkedFrom: o.sessionId }, { fork: o.sessionId })) };
+    if (o.mode === "fork") return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, forkedFrom: o.sessionId }, { fork: o.sessionId })) };
     if (this.state.managers.some((m) => m.id === o.sessionId)) throw new CliError(`session ${o.sessionId} is already a host manager`, 1, "conflict");
-    const rec = await this.launch({ id: o.sessionId, cwd: o.cwd, agent: DEFAULT_AGENT }, "resume");
+    const rec = await this.launch({ id: o.sessionId, cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT }, "resume");
     const child = this.live.get(rec.id)?.child;
     // ponytail: fixed probe window; a refusal after it still ends as exit reason bg-session, which offers Fork.
     if (child) await Promise.race([child.exited, Bun.sleep(this.d.continueProbeMs ?? CONTINUE_PROBE_MS)]);

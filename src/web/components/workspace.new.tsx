@@ -1,15 +1,27 @@
 import { useState } from "react";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
-import { WorkspaceComposer } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
+import { COMPOSER_ID, focusComposer, WorkspaceComposer } from "@/components/workspace.composer.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
-import { ProblemCard } from "@/components/workspace.states.tsx";
-import { ManagersApiError, whyOf } from "@/lib/managers.client.ts";
+import { CapCard, HostDownCard, ProblemCard } from "@/components/workspace.states.tsx";
+import { ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
+import { parseCap } from "@/lib/managers.list.ts";
 import { setManagerModel } from "@/lib/smart.client.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import { sendWorkspaceMessage, setPermissionMode, startChat, type PermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { classifyProblem, type AgentKey } from "@/lib/workspace.model.ts";
 import { EMPTY_META } from "@/lib/workspace.meta.ts";
+
+/** The composer this page had is replaced by the opened chat's: focus the new one as soon as it exists (a chat loads in well under 3 s). */
+function handFocusOver(): void {
+  const until = Date.now() + HANDOVER_MS;
+  const tick = () => { focusComposer(); if (document.activeElement?.id !== COMPOSER_ID && Date.now() < until) setTimeout(tick, HANDOVER_STEP_MS); };
+  setTimeout(tick, HANDOVER_STEP_MS);
+}
+/** Longest chat title taken from the first message (the host accepts 60). */
+const TITLE_MAX = 60;
+const HANDOVER_MS = 3000;
+const HANDOVER_STEP_MS = 50;
 
 interface Props { root: WorkspaceRoot; agent: AgentKey; readOnly: boolean; onAgent: (key: AgentKey) => void; onChat: () => void }
 
@@ -20,7 +32,9 @@ export function NewChat({ root, agent, readOnly, onAgent, onChat }: Props) {
   const [model, setModel] = useState<string | undefined>();
   const [mode, setMode] = useState<PermissionMode>("default");
   const [starting, setStarting] = useState(false);
-  const [failed, setFailed] = useState<{ detail: string; code?: string; retry: () => void } | null>(null);
+  const [failed, setFailed] = useState<{ detail: string; code?: string; down?: { stoppedByOwner: boolean }; retry: () => void } | null>(null);
+
+  const cap = failed ? parseCap(failed.detail) : null;
 
   const start = async (text: string, images: { id: string }[]) => {
     setStarting(true);
@@ -30,10 +44,15 @@ export function NewChat({ root, agent, readOnly, onAgent, onChat }: Props) {
       if (model) await setManagerModel(m.id, model);
       if (mode !== "default") await setPermissionMode(m.id, mode);
       await sendWorkspaceMessage(m.id, text, images);
+      const title = text.trim().replace(/\s+/g, " ").slice(0, TITLE_MAX);
+      // The rail names a chat by its first message; a failed rename only leaves "New chat" there.
+      if (title) await rename(m.id, title).catch((e: unknown) => console.warn(`chat title not set: ${whyOf(e)}`));
       onChat();
       location.hash = workspaceHref(root.id, m.id);
+      handFocusOver();
     } catch (e) {
-      setFailed({ detail: whyOf(e), code: e instanceof ManagersApiError ? e.code : undefined, retry: () => void start(text, images) });
+      const down = e instanceof ManagersApiError && e.startHost ? { stoppedByOwner: e.stoppedByOwner } : undefined;
+      setFailed({ detail: whyOf(e), code: e instanceof ManagersApiError ? e.code : undefined, down, retry: () => void start(text, images) });
     } finally {
       setStarting(false);
     }
@@ -42,7 +61,9 @@ export function NewChat({ root, agent, readOnly, onAgent, onChat }: Props) {
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-4 py-8">
       <div className="flex w-full max-w-[760px] flex-col gap-6">
         <Greeting />
-        {failed && <ProblemCard problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} />}
+        {failed?.down ? <HostDownCard cause={failed.detail} stoppedByOwner={failed.down.stoppedByOwner} canStart={!readOnly} onStarted={failed.retry} />
+          : failed && cap ? <CapCard max={cap.max} onRetry={failed.retry} />
+          : failed && <ProblemCard problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} />}
         <WorkspaceComposer
           onSend={(t, i) => void start(t, i)}
           working={false}
