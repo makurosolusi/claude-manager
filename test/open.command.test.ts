@@ -33,7 +33,7 @@ async function cli(args: string[], up: boolean, opened: string[] = [], start?: (
   }
 }
 
-test("the map has every page app.routes.tsx renders, each with a place in the sidebar and a real command", async () => {
+test("the map has every page app.routes.tsx renders, each with a place (sidebar, or the palette for off-nav pages) and a real command", async () => {
   const src = await Bun.file(join(import.meta.dir, "..", "src", "web", "app.routes.tsx")).text();
   const rendered = [...src.matchAll(/path === "([^"]+)"/g)].map((m) => m[1]!);
   const params = [...src.matchAll(/path\.match\(\/\^([^(]+)\(/g)].map((m) => m[1]!.replaceAll("\\/", "/"));
@@ -45,6 +45,7 @@ test("the map has every page app.routes.tsx renders, each with a place in the si
     const [, cmd, sub] = r.command.split(" ");
     expect([r.path, !!r.what, r.sidebar.includes(" > "), new RegExp(`\\b${sub ?? cmd}\\b`).test(commands.find((c) => c.name === cmd)?.usage ?? "")]).toEqual([r.path, true, true, true]);
   }
+  expect(rows.find((r) => r.path === "/faces")!.sidebar).toBe("Palette > Bot faces");
   expect(Object.keys(PAGE_INFO).filter((p) => !p.includes(":") && !rendered.includes(p))).toEqual([]);
 });
 
