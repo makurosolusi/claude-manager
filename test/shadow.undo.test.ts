@@ -31,11 +31,11 @@ describe("undo", () => {
     expect(existsSync(join(root, "added.txt"))).toBe(true);
 
     const all = await call("changes.undo", { cwd: root, entryId: "e1", by: "t" });
-    expect(all.undone.sort()).toEqual(["a.txt", "added.txt", "b.txt"]);
+    expect(all.undone.sort()).toEqual(["added.txt", "b.txt"]); // a.txt was already back: not counted, so "Undid N files" matches the entry
     expect(existsSync(join(root, "added.txt"))).toBe(false);
     expect(read(root, "b.txt")).toBe("b\n");
     expect(read(root, "keep.txt")).toBe("k\n");
-    expect(all.entry).toMatchObject({ kind: "undo", undoOf: "e1", state: "done" });
+    expect(all.entry).toMatchObject({ kind: "undo", undoOf: "e1", state: "done", label: "Undo" }); // no internal caller name in the label
   });
 
   test("a file changed since is a conflict: nothing is written without force, force overwrites", async () => {
