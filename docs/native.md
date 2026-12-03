@@ -56,7 +56,7 @@ Signed and notarized builds open with a normal double-click. See "Signing and no
 | `CM_APPLE_ID`, `CM_TEAM_ID`, `CM_APP_PASSWORD` | Apple ID, team and app-specific password (all three) |
 | `CM_NOTARY_KEY_PATH`, `CM_NOTARY_KEY_ID`, `CM_NOTARY_ISSUER` | App Store Connect API key (`CM_NOTARY_ISSUER` optional) |
 
-Set one notary method only. No `CM_SIGN_IDENTITY`: ad hoc, as before. Notary variables without an identity, or a half-set group, stop the build with a message naming the missing variable. With an identity and credentials the build signs the CLI, the app program and the bundle (hardened runtime, secure timestamp), submits the zip with `notarytool submit --wait`, staples the ticket to the app, then builds the zip and dmg from the stapled app. The release workflow's `native-app` job (Apple silicon runner, so arm64 only) runs on every release tag and attaches `claude-manager-macos-arm64.app.zip` and `.dmg`, adding the zip's sha256 to `SHA256SUMS`. The CLI inside is the release's own `claude-manager-darwin-arm64` (checked against `SHA256SUMS`; `bun run build:native --cli <file>` bundles a prebuilt binary), and the app's version comes from `package.json` like the CLI's; the job fails if app, CLI and tag disagree. With the repository secret `CM_SIGN_CERT_P12` (base64) it signs and notarizes, and never falls back to ad hoc: a missing `CM_SIGN_CERT_PASSWORD`, `CM_SIGN_IDENTITY` or notary method fails the job, and it checks the result with `spctl -a -vv` and `xcrun stapler validate`. Without the P12 the app is signed ad hoc and the job summary says so. Real notarization has not been exercised yet: it needs an Apple Developer account.
+Set one notary method only. No `CM_SIGN_IDENTITY`: ad hoc, as before. Notary variables without an identity, or a half-set group, stop the build with a message naming the missing variable. With an identity and credentials the build signs the CLI, the app program and the bundle (hardened runtime, secure timestamp), submits the zip with `notarytool submit --wait`, staples the ticket to the app, then builds the zip and dmg from the stapled app. The release workflow's `native-app` job (self-hosted Apple silicon runner, so arm64 only) runs on every release tag and attaches `claude-manager-macos-arm64.app.zip` and `.dmg`, adding the zip's sha256 to `SHA256SUMS`. The CLI inside is the release's own `claude-manager-darwin-arm64` (checked against `SHA256SUMS`; `bun run build:native --cli <file>` bundles a prebuilt binary), and the app's version comes from `package.json` like the CLI's; the job fails if app, CLI and tag disagree. With the repository secret `CM_SIGN_CERT_P12` (base64) it signs and notarizes, and never falls back to ad hoc: a missing `CM_SIGN_CERT_PASSWORD`, `CM_SIGN_IDENTITY` or notary method fails the job, and it checks the result with `spctl -a -vv` and `xcrun stapler validate`. Without the P12 the app is signed ad hoc and the job summary says so. Real notarization has not been exercised yet: it needs an Apple Developer account.
 
 ## First-run setup
 
@@ -73,6 +73,18 @@ At every launch, before the dashboard starts, `claude-manager setup repair` (che
 Claude Code is found through the login shell, then at `~/.local/bin/claude` and `~/.claude/local/claude`, because a login shell does not read `~/.zshrc`.
 
 `bun run build:native --debug-snapshot` compiles a QA hook into the app (`CM_SETUP_SNAPSHOT=<png>` shows the sheet, saves a picture and quits); release builds never include it.
+
+## Release runner
+
+GitHub-hosted arm64 macOS runners were cancelled for capacity, so `native-app` runs on a self-hosted runner on the maintainer's Mac: repository-level, labels `self-hosted, macOS, ARM64, cm-native`, installed in `~/actions-runners/claude-manager` as a launchd user service. The job only runs for `v*` tag pushes in `makurosolusi/claude-manager` (`if:` guard); a manual `workflow_dispatch` backfill builds the CLI release but skips the app. Fork pull requests need approval from all outside contributors, and no workflow with that label may be triggered by `pull_request`, `issue_comment` or `workflow_run`. Keep the Mac awake and online on release day; the job needs `swiftc` (Xcode Command Line Tools) and installs Bun itself.
+
+Stop or remove it from `~/actions-runners/claude-manager`:
+
+```sh
+./svc.sh stop            # pause (releases then wait for a runner)
+./svc.sh uninstall       # remove the launchd service
+./config.sh remove --token "$(gh api -X POST repos/makurosolusi/claude-manager/actions/runners/remove-token -q .token)"
+```
 
 ## Tests
 

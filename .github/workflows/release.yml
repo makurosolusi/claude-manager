@@ -92,11 +92,19 @@ jobs:
   # See docs/native.md.
   native-app:
     needs: release
-    runs-on: macos-latest
+    # Self-hosted runner on the owner's Mac — never use the cm-native label in any workflow reachable from pull requests.
+    # Self-hosted Mac, tag pushes of this repository only: GitHub-hosted arm64 runners were cancelled for capacity.
+    # Never add pull_request, issue_comment or workflow_run triggers to this workflow: a fork could run code on that Mac.
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'makurosolusi/claude-manager'
+    runs-on: [self-hosted, macOS, ARM64, cm-native]
+    timeout-minutes: 30
     steps:
+      - name: Start from a clean work area
+        run: rm -rf "$RUNNER_TEMP/rel" dist
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
+          clean: true
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
@@ -111,7 +119,7 @@ jobs:
           cd "$RUNNER_TEMP/rel"
           grep ' claude-manager-darwin-arm64$' SHA256SUMS | shasum -a 256 -c -
           chmod +x claude-manager-darwin-arm64
-          [ "$(./claude-manager-darwin-arm64 --version)" = "${TAG#v}" ] || { echo "::error::the release's darwin-arm64 binary does not report ${TAG#v}"; exit 1; }
+          [ "$(HOME="$RUNNER_TEMP/home" ./claude-manager-darwin-arm64 --version)" = "${TAG#v}" ] || { echo "::error::the release's darwin-arm64 binary does not report ${TAG#v}"; exit 1; }
       - name: Build the app (signed and notarized when the signing secrets exist)
         env:
           CM_SIGN_CERT_P12: ${{ secrets.CM_SIGN_CERT_P12 }}
@@ -150,7 +158,9 @@ jobs:
             echo "$CM_SIGN_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
             security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CM_SIGN_CERT_PASSWORD" -T /usr/bin/codesign
             security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
-            security list-keychains -d user -s "$kc" login.keychain-db
+            # Remember the owner's search list; the always() step below restores it and deletes $kc.
+            security list-keychains -d user | tr -d '"' | sed 's/^ *//' > "$RUNNER_TEMP/keychains.orig"
+            security list-keychains -d user -s "$kc" $(cat "$RUNNER_TEMP/keychains.orig")
             rm -f "$RUNNER_TEMP/cert.p12"
             if [ -n "$CM_NOTARY_KEY_BASE64" ]; then
               echo "$CM_NOTARY_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
@@ -166,8 +176,16 @@ jobs:
           fi
           # App, CLI and tag agree.
           app=dist/native/claude-manager.app
-          [ "$("$app/Contents/MacOS/claude-manager" --version)" = "${TAG#v}" ] || { echo "::error::the app's CLI does not report ${TAG#v}"; exit 1; }
+          [ "$(HOME="$RUNNER_TEMP/home" "$app/Contents/MacOS/claude-manager" --version)" = "${TAG#v}" ] || { echo "::error::the app's CLI does not report ${TAG#v}"; exit 1; }
           [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${TAG#v}" ] || { echo "::error::the app's version is not ${TAG#v}"; exit 1; }
+      - name: Restore the keychain search list and delete the temporary keychain
+        if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/keychains.orig" ]; then
+            security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains.orig")
+          fi
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true # absent on the ad hoc path
+          rm -f "$RUNNER_TEMP/keychains.orig" "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/AuthKey.p8"
       - name: Attach the app and add its checksum to SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
