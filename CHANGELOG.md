@@ -4,6 +4,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.8.0] - 2026-12-03
+
+Workspace redesigned to look and work like a real app, plus sign-in, Open Folder and idle pause.
+
+### Added
+
+- **Sign in from Workspace.** When Claude Code is not signed in, a "Sign in to Claude" card opens the browser sign-in; nothing is typed into claude-manager and no token or email is read. When Claude Code is missing, the card shows how to install it. The rail shows whether you are signed in.
+- **Open Folder** in the macOS app: File › Open Folder… (⌘O) or "Open Folder…" in the project picker adds any folder as a Workspace project. The page never sends a path; the folder comes from the macOS panel. From the command line: `claude-manager projects add <dir>`.
+- File pickers (attach, upload) now work inside the macOS app.
+- **Idle pause.** A Workspace chat that sits quiet for 10 minutes (`workspaceIdleStopMin`) is paused to free up room and marked "paused" in Recents; your next message picks up where it left off. A chat that is working or waiting for your approval is never paused.
+- Files panel: icon toolbar, file filter, file-type icons, and a right-click / ⋮ menu (Open, Mention in chat, Copy path, Download, Rename, Delete). Ignored folders such as `node_modules`, `dist` and those in `.gitignore` are dimmed and listed last.
+- Editor tabs with an unsaved dot, a breadcrumb, Markdown Edit/Preview, and Save that lights up only when there is something to save (⌘S).
+- Changes: counts on the tab, inline or side-by-side diff, and Undo that asks in plain words first.
+- Rail: chat search, Recents grouped by Today, Yesterday, Previous 7 days and Older, and rename or close per chat. Chats are titled from their first message.
+- Shortcuts: ⌘B toggles the panel, ⌘⇧O starts a new chat. Small confirmations appear for saved, uploaded, undone and copied.
+
+### Changed
+
+- Workspace now uses the whole window: the dashboard menu shrinks to icons, and the page title bar and cost footer are hidden there. The panel can be resized by dragging and remembers its width.
+- Shorter composer chips (agent, model, mode), compact starters, and Copy and Retry on replies; tool steps fold into a timeline.
+- Approval cards show Allow, Always allow and Deny in one row, with what "Always" remembers listed below them (also on the Managers page).
+
+### Fixed
+
+- ⌘S with two files open saved the wrong file.
+- Code in the editor could open scrolled sideways after switching tabs.
+- Building the macOS disk image no longer fails with "No space left" on some Macs.
+
 ## [3.7.0] - 2026-12-03
 
 Workspace: a claude.ai-style page for Claude Code, with files, an editor and Undo.
