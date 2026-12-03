@@ -94,7 +94,8 @@ export function ModeChip({ mode, onPick }: { mode: string | null; onPick: (mode:
   return (
     <Popover label="Choose how much Claude asks" trigger={(p) => <ChipTrigger props={p} icon={mode === "plan" ? Sparkles : ShieldCheck} label={`Mode: ${modeLabel(mode)}`}>{modeLabel(mode)}</ChipTrigger>}>
       <div role="menu" aria-label="Mode">
-        {MODES.map((m) => <Option key={m.value} on={(mode ?? "default") === m.value} label={m.label} hint={m.hint} onPick={(e) => close(e, () => onPick(m.value))} />)}
+        {mode && !MODES.some((m) => m.value === mode) && <Option on label={modeLabel(mode)} hint="Switch to one of these to have Claude ask again" onPick={() => {}} disabled />}
+        {MODES.map((m) => <Option key={m.value} on={mode === m.value} label={m.label} hint={m.hint} onPick={(e) => close(e, () => onPick(m.value))} />)}
       </div>
     </Popover>
   );

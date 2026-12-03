@@ -21,7 +21,26 @@ export const MODES: readonly { value: PermissionMode; label: string; hint: strin
   { value: "acceptEdits", label: "Edit automatically", hint: "Changes files without asking; still asks before commands" },
   { value: "plan", label: "Plan only", hint: "Makes a plan and changes nothing until you approve" },
 ];
-export const modeLabel = (mode: string | null | undefined): string => MODES.find((m) => m.value === mode)?.label ?? MODES[0]!.label;
+/** Modes the chat can be in but the GUI never offers: Claude Code's own settings (or the CLI) put it there. */
+const OTHER_MODE_LABELS: Record<string, string> = {
+  bypassPermissions: "Ask nothing (from your Claude Code settings)",
+  dontAsk: "Never ask, skip what needs approval",
+  auto: "Automatic",
+};
+/** What the Mode chip says. Always the real mode: no mode yet reads as the Claude Code setting, an unknown one as its raw name. */
+export const modeLabel = (mode: string | null | undefined): string =>
+  !mode ? "Your Claude Code setting" : MODES.find((m) => m.value === mode)?.label ?? OTHER_MODE_LABELS[mode] ?? mode;
+
+/** Key of the model last picked in a project (localStorage), so a new chat there starts on it. */
+export const lastModelKey = (rootId: string): string => `cm-workspace-model:${rootId}`;
+/** The remembered model of a project; undefined when none or storage is unavailable. */
+export function readLastModel(rootId: string, store: Pick<Storage, "getItem"> = localStorage): string | undefined {
+  try { return store.getItem(lastModelKey(rootId)) || undefined; } catch { return undefined; }
+}
+/** Remembers (or with null forgets) the model picked in a project; storage failures only lose the memory. */
+export function rememberModel(rootId: string, model: string | null, store: Pick<Storage, "setItem" | "removeItem"> = localStorage): void {
+  try { if (model) store.setItem(lastModelKey(rootId), model); else store.removeItem(lastModelKey(rootId)); } catch { /* private mode or quota: the pick just is not remembered */ }
+}
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
