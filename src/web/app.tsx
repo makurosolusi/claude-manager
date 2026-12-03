@@ -31,23 +31,25 @@ export function App() {
   const canWrite = useWriteMode() === true;
   const shownMeta = withPollError(meta, error);
   const onDevices = canWrite ? () => setDevices(true) : undefined;
+  // The Workspace is an app of its own: icon-only sidebar, no top bar or footer, and it owns the whole height.
+  const full = path === "/workspace";
 
   return (
     <div className="flex min-h-dvh">
       <a href="#main" className="sr-only z-40 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring">Skip to content</a>
-      <Sidebar path={path} range={range} rail={sidebar.rail} canToggle={sidebar.canToggle} onToggle={sidebar.toggle} meta={shownMeta} onDevices={onDevices} />
+      <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={sidebar.canToggle && !full} onToggle={sidebar.toggle} meta={shownMeta} onDevices={onDevices} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onDevices={onDevices} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={() => dispatchPalette({ type: "open" })} />
-        <main id="main" tabIndex={-1} className="mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6">
+      <div className={full ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"}>
+        {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={() => dispatchPalette({ type: "open" })} />}
+        <main id="main" tabIndex={-1} className={full ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
           {renderPage(route, { since, range, dataVersion, tiers, roles })}
         </main>
-        <footer className="mt-auto border-t">
+        {!full && <footer className="mt-auto border-t">
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
             <span>Costs · {COST_NOTE}</span>
             <span>{bindNote(location.hostname, location.port)}</span>
           </div>
-        </footer>
+        </footer>}
       </div>
       <CommandPalette state={palette} dispatch={dispatchPalette} />
       <DevicesDialog open={devices} onClose={() => setDevices(false)} canWrite={canWrite} />

@@ -6,12 +6,13 @@ import { NewChat } from "@/components/workspace.new.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, HostDownCard, ProblemCard } from "@/components/workspace.states.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { getDivisionChoices, ManagersApiError } from "@/lib/managers.client.ts";
+import { forget, getDivisionChoices, ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
 import { mentionText, usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem, type AgentKey } from "@/lib/workspace.model.ts";
-import { useRecents, useRoots } from "@/lib/workspace.use.ts";
+import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
 
 const isAgent = (v: string | null): v is AgentKey => v === "claude" || v === "manager" || (v?.startsWith("division:") ?? false);
 
@@ -39,12 +40,20 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     return () => { alive = false; };
   }, [root?.id]);
 
+  const live = chat ? recents.live.find((m) => m.id === chat) : undefined;
+  const writable = !!live && !readOnly;
+  // Header rename/delete: a failure is logged and the title simply stays; the rail shows its own failures.
+  const renameChat = (name: string) => void rename(chat!, name).then(recents.reload, (e: unknown) => console.warn(`rename chat ${chat}: ${whyOf(e)}`));
+  const deleteChat = () => void forget(chat!).then(() => { recents.reload(); location.hash = workspaceHref(root?.id); }, (e: unknown) => console.warn(`delete chat ${chat}: ${whyOf(e)}`));
+
+  const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
+
   let body;
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} />;
   else if (!roots) body = <ConnectingSkeleton />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} insert={mention} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} insert={mention} onBrowse={browse} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">No projects yet</h2>
@@ -52,16 +61,20 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       <a href="#/managers" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground max-sm:min-h-11">Go to Managers</a>
     </div>
   );
-  else body = <NewChat key={root.id} root={root} agent={agent} readOnly={readOnly} insert={mention} onAgent={setAgent} onChat={recents.reload} />;
+  else body = <NewChat key={root.id} root={root} agent={agent} readOnly={readOnly} insert={mention} onAgent={setAgent} onChat={recents.reload} onBrowse={browse} />;
 
   return (
     <WorkspaceFrame
       open={open}
       setOpen={setOpen}
-      title={chat ? (recents.live.find((m) => m.id === chat)?.name ?? root?.name ?? "Chat") : "New chat"}
+      title={live ? chatTitle(live, recents.titles) : chat ? "Chat" : "New chat"}
+      project={root?.name}
+      onRename={writable ? renameChat : undefined}
+      onDelete={writable ? deleteChat : undefined}
+      newChatHref={workspaceHref(root?.id)}
       details={chat ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => setMention((m) => ({ text: mentionText(path), n: (m?.n ?? 0) + 1 }))} /> } : undefined}
-      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} />}
+      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} />}
     >
       {body}
     </WorkspaceFrame>

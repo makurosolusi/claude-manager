@@ -1,18 +1,39 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { Menu, PanelRight, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight, Menu, PanelLeft, PanelRight, X } from "lucide-react";
 import { focusComposer } from "@/components/workspace.composer.tsx";
+import { ChatMenu, EditableTitle, FOCUS, IconButton } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
+import { PanelSplit } from "@/components/workspace.split.tsx";
 import { useWide } from "@/lib/workspace.use.ts";
 
-/** Same frame as a manager chat: full screen below 1024 px, a panel inside the shell above. */
-const FRAME = "fixed inset-0 z-30 flex h-dvh flex-col bg-background lg:static lg:z-auto lg:h-[calc(100dvh-9.5rem)] lg:min-h-96 lg:overflow-hidden lg:rounded-lg lg:border lg:flex-row";
-const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+/** Full screen below 1024 px; from there the whole canvas beside the dashboard's icon sidebar. */
+const FRAME = "fixed inset-0 z-30 flex h-dvh flex-col bg-background lg:static lg:z-auto lg:h-full lg:min-h-0 lg:flex-1 lg:flex-row lg:overflow-hidden";
+/** localStorage key of the rail's shown/hidden choice. */
+export const RAIL_KEY = "cm-workspace-rail";
+const isMod = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey;
+
+function useRailPref(): [boolean, () => void] {
+  const [shown, setShown] = useState(() => { try { return localStorage.getItem(RAIL_KEY) !== "hidden"; } catch { return true; } });
+  const toggle = () => setShown((s) => {
+    try { localStorage.setItem(RAIL_KEY, s ? "hidden" : "shown"); } catch { /* storage blocked: the choice holds for this page view */ }
+    return !s;
+  });
+  return [shown, toggle];
+}
 
 interface Props {
   rail: (close: () => void) => ReactNode;
   title: string;
+  /** Project name shown as the crumb before the title. */
+  project?: string;
+  /** Set for a live chat: the title becomes click-to-rename. */
+  onRename?: (name: string) => void;
+  /** Set for a live chat: the More menu offers Delete. */
+  onDelete?: () => void;
   /** Link to the manager page of this chat (the technical view). */
   details?: string;
+  /** Where ⌘⇧O goes. */
+  newChatHref: string;
   open: boolean;
   setOpen: (open: boolean) => void;
   children: ReactNode;
@@ -20,9 +41,11 @@ interface Props {
   panel?: { node: ReactNode; open: boolean; toggle: () => void };
 }
 
-/** Rail beside the chat from 1024 px; below, the rail is a drawer behind a Chats button (Esc closes it, focus returns to the button). */
-export function WorkspaceFrame({ rail, title, details, open, setOpen, children, panel }: Props) {
+/** Rail (collapsible) | chat | resizable panel from 1024 px; below, rail and panel are sheets. ⌘B toggles the panel, ⌘⇧O starts a new chat. */
+export function WorkspaceFrame({ rail, title, project, onRename, onDelete, details, newChatHref, open, setOpen, children, panel }: Props) {
   const wide = useWide();
+  const [railShown, toggleRail] = useRailPref();
+  const [editing, setEditing] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const shown = !wide && open;
@@ -33,35 +56,52 @@ export function WorkspaceFrame({ rail, title, details, open, setOpen, children, 
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [shown, setOpen]);
+  const toggle = panel?.toggle;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isMod(e)) return;
+      const k = e.key.toLowerCase();
+      if (k === "b" && !e.shiftKey && toggle) { e.preventDefault(); toggle(); }
+      else if (k === "o" && e.shiftKey) { e.preventDefault(); location.hash = newChatHref; focusComposer(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [toggle, newChatHref]);
   const close = () => setOpen(false);
   return (
     <div className={FRAME}>
       <button type="button" onClick={focusComposer} className={`sr-only focus:not-sr-only focus:absolute focus:top-1 focus:left-1 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-md ${FOCUS}`}>Skip to chat</button>
-      {/* With the panel open the chat needs the room: below 1536 px the rail steps aside until the panel closes. */}
-      {wide && <aside className={`w-72 flex-none border-r ${panel?.open ? "max-[1535px]:hidden" : ""}`}>{rail(close)}</aside>}
+      {/* With the panel open below 1280 px the chat needs the room: the rail steps aside until the panel closes. */}
+      {wide && railShown && <aside className={`w-[260px] flex-none border-r bg-card/40 ${panel?.open ? "max-[1279px]:hidden" : ""}`}>{rail(close)}</aside>}
       {shown && (
         <div className="fixed inset-0 z-40">
           <button type="button" aria-label="Close chats" tabIndex={-1} onClick={() => { close(); button.current?.focus(); }} className="absolute inset-0 bg-foreground/40" />
-          <aside ref={drawer} role="dialog" aria-modal="true" aria-label="Chats" className="relative h-full w-80 max-w-[85vw] border-r shadow-lg">
+          <aside ref={drawer} role="dialog" aria-modal="true" aria-label="Chats" className="relative h-full w-80 max-w-[85vw] border-r bg-background shadow-lg">
             {rail(close)}
-            <button type="button" aria-label="Close chats" onClick={() => { close(); button.current?.focus(); }} className={`absolute top-3 right-3 inline-flex size-9 items-center justify-center rounded-lg hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-4" /></button>
+            <button type="button" aria-label="Close chats" onClick={() => { close(); button.current?.focus(); }} className={`absolute top-2 right-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><X aria-hidden className="size-4" /></button>
           </aside>
         </div>
       )}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-12 flex-none items-center gap-2 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
-          {!wide && <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`inline-flex size-9 items-center justify-center rounded-lg hover:bg-accent max-sm:size-11 ${FOCUS}`}><Menu aria-hidden className="size-5" /></button>}
-          <h1 className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{title}</h1>
+        <header className="flex h-12 flex-none items-center gap-1 border-b px-2 pt-[env(safe-area-inset-top)] sm:px-3">
+          {wide
+            ? <IconButton label={railShown ? "Hide chats" : "Show chats"} onClick={toggleRail}><PanelLeft aria-hidden className="size-4" /></IconButton>
+            : <button ref={button} type="button" aria-label="Chats" aria-expanded={open} onClick={() => setOpen(true)} className={`inline-flex size-11 flex-none items-center justify-center rounded-md hover:bg-accent ${FOCUS}`}><Menu aria-hidden className="size-5" /></button>}
+          <div className="flex min-w-0 flex-1 items-center gap-1 px-1">
+            {project && <span className="hidden max-w-48 truncate text-sm text-muted-foreground sm:inline">{project}</span>}
+            {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle sm:inline" />}
+            <EditableTitle title={title} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0 flex-1 sm:flex-none" />
+          </div>
           {panel && (
-            <button id={PANEL_TOGGLE_ID} type="button" aria-label="Files and changes" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle} className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm hover:bg-accent max-sm:min-h-11 ${panel.open ? "bg-accent" : ""} ${FOCUS}`}>
-              <PanelRight aria-hidden className="size-4" /><span className="max-sm:sr-only">Files</span>
-            </button>
+            <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
+              <PanelRight aria-hidden className="size-4" />
+            </IconButton>
           )}
-          {details && <a href={details} className={`inline-flex min-h-8 items-center rounded-md px-2 text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11 ${FOCUS}`}>Details</a>}
+          {(details || onRename || onDelete) && <ChatMenu details={details} onRename={onRename && (() => setEditing(true))} onDelete={onDelete} />}
         </header>
         {children}
       </div>
-      {panel?.node}
+      {panel && <PanelSplit wide={wide} open={panel.open}>{panel.node}</PanelSplit>}
     </div>
   );
 }
