@@ -32,6 +32,7 @@
 | `smart.budgetOverride` | `{ date: "", extraUsd: 0 }` | The "+$5 today" stack: local date and extra USD. Set by the button or `budget add`; resets at midnight. |
 | `hostMaxManagers` | `4` | Managers the host runs at once (1-16). |
 | `hostIdleSuspendMin` | `30` | Minutes idle before a manager is suspended. |
+| `workspaceIdleStopMin` | `10` | Minutes a quiet Workspace chat runs before it pauses (1-1440). The next message resumes it. |
 | `approvalTimeoutMin` | `60` | Minutes an approval waits before it is denied. `0` waits forever. |
 | `crashMaxResumes` | `3` | Automatic resumes after crashes within `crashWindowMin`. |
 | `crashWindowMin` | `10` | Window for counting crashes, in minutes. |

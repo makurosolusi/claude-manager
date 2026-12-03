@@ -83,3 +83,63 @@ marks are best-effort (decision 1).
 - `tree` cursor is the offset of the next page (an opaque string). A symlink that leaves the root, or a dangling one, is `blocked`.
 - GETs of files and changes answer 403 to a caller without the token, with a cross-site `sec-fetch-site`, and in read-only mode. `read()` of an `ApiModule` now also receives `(req, session, port)`.
 - Monaco: bundle built from `src/web/components/workspace.monaco.ts` (+ `editor.worker.js`, `LICENSE.txt`, `ThirdPartyNotices.txt`) on first request in dev; `scripts/build.ts` writes it to `dist/.build/monaco` and embeds it (`compile.assets`), so the binary and the .app serve it offline from `import.meta.dir/monaco`.
+
+# Phase 3 (sign-in, Open Folder, idle pause)
+
+Errors are `{error, code?}`; writes go through `checkWrite`. Types live in `src/claude/claude.auth.types.ts`.
+
+## Decisions
+1. `workspaceIdleStopMin` defaults to 10 (range 1-1440); the prompt cache lapses after about 5 minutes, so resuming costs nothing extra.
+2. No pasted login codes. If the browser shows a code, the UI says "Finish in Terminal: claude auth login". We never touch credentials.
+3. Sign-in only from the computer running claude-manager; a paired phone gets "Sign in on the computer that runs claude-manager".
+4. No automatic slot freeing on a new chat; the CapCard stays.
+5. Out of scope (task): `POST /api/managers` accepts any absolute cwd, which then becomes a known project.
+
+## Verified `claude auth` behaviour (Claude Code 2.1.335)
+- `claude auth status` prints JSON with `authMethod` (e.g. `"claude.ai"`), `loggedIn`, `loginExpiresAt` and `email`. Never surface or log the email. Exit 0 signed in, 1 signed out.
+- `claude auth login` works without a TTY. It prints "Opening browser to sign in…", "If the browser didn't open, visit:", then the URL wrapped in an OSC-8 hyperlink (`ESC]8;;<url>ESC\`), then "Paste code here if prompted >". The host is `https://claude.ai`; `--console` is expected to use `console.anthropic.com`.
+- Parse the URL out of the escape; `SIGN_IN_URL_HOSTS = ["claude.ai", "console.anthropic.com"]`, any other host is dropped.
+
+## Shapes
+```ts
+type AuthState = "signed-in" | "signed-out" | "connection" | "missing" | "unknown";
+type LoginState = "idle" | "waiting" | "done" | "failed" | "cancelled";
+interface AuthView { state: AuthState; method: string | null; checkedAt: string;
+  login: { state: LoginState; url: string | null; reason?: "timeout" | "exited" } }
+```
+`ManagerRecord.workspace?: true` marks a Workspace chat. Host verbs `start` and `continue` take `workspace?: boolean`.
+`WorkspaceRoot.openedAt?: string` is set for folders added with Open Folder.
+
+## HTTP routes
+| Route | Result | Notes |
+|---|---|---|
+| `GET /api/claude/auth` | 200 `AuthView` | Custom connection -> `connection` with no spawn; ENOENT -> `missing`; exit 0 `signed-in` (`method` from `authMethod`), exit 1 `signed-out`, else `unknown`. Cached 30 s, timeout 10 s, env `withConnection(process.env)`, binary `CLAUDE_MANAGER_CLAUDE_BIN \|\| DEFAULT_CLAUDE_BIN`. |
+| `POST /api/claude/auth/login` `{}` | 202 `AuthView` | A second call while waiting joins it. 403 `local-only` unless Origin is loopback (`LOCAL_HOSTS`); 409 `connection` in custom mode; 409 `claude-missing`. Child spawned detached, stdin piped and never written, killed after `LOGIN_TIMEOUT_MS = 600_000`. Child stdout is never logged or returned. Exit 0 -> refresh status -> `done`. |
+| `POST /api/claude/auth/login/cancel` | 200 `AuthView` | Kills the process group; idempotent. |
+| `GET /api/workspace/roots` | items gain `openedAt?` | |
+| `POST /api/managers`, `POST /api/managers/continue` | body gains `workspace?: boolean` | 400 if not a boolean. |
+
+## Host
+No new verbs. `start` and `continue` pass `workspace` into `newRecord`. `reapTick` uses `(rec.workspace ? workspaceIdleStopMin : hostIdleSuspendMin) * MINUTE_MS`.
+`isQuiet` is unchanged: a pending approval, a running turn or a busy worker is never stopped. Exit reason stays `reaped`, status `suspended`.
+
+## CLI
+The `projects` command gains a subcommand `add` (path, optional `--json`): real path, must be a directory, not `/`, not HOME (`rootProblem()` in `workspace.path.ts`, shared with `resolveRoot`).
+Upserts `appDir()/workspace/folders.json` `{version:1, folders:[{path, openedAt}]}` (newest first, max 50); prints `{"ok":true,"path":…,"openedAt":…}`.
+
+## Native bridge (app only; the web build hides the item)
+- Handler `cmWorkspace` (`WKScriptMessageHandlerWithReply`, content world `.page`).
+- Page sends `{type:"openFolder"}`. Reply `{ok:true, openedAt}` or `{ok:false, reason:"cancelled"|"refused"|"failed", message?}`.
+- Any other message or field is ignored. Accepted only from the main frame with an origin on `localHosts` and the dashboard's port. One panel at a time.
+- File > Open Folder… (⌘O) runs the same flow, then loads `#/workspace?opened=<openedAt>`.
+
+## Web client functions
+- `lib/claude.auth.ts`: `getAuth()`, `startLogin()`, `cancelLogin()`, `useAuth()` (polls every `LOGIN_POLL_MS = 2000` while waiting), pure `signInStep(view, err?)`.
+- `lib/native.bridge.ts`: `hasNativeBridge()`, `openFolder(): Promise<OpenFolderReply>` (never throws), `rootForOpened(roots, openedAt)`.
+- `continueSession(…, workspace?)` and `startChat` send `workspace: true`.
+
+## Sign-in copy
+Card "Sign in to Claude": "Claude needs your Claude account before it can answer. You sign in in your browser; nothing is typed here." [Sign in] [Try again].
+Waiting: "Finish signing in in your browser. This updates by itself." + "Browser didn't open? Open the sign-in page." + Cancel. Done: close and run `onRetry`.
+Failed: "Sign-in didn't finish" (timeout: "took too long") + Try again + the Terminal fallback. Local-only: "Sign in on the computer that runs claude-manager."
+Custom connection: "Your custom connection was refused. Check it on the Claude page" (link `#/claude`).

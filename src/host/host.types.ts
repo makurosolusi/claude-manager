@@ -55,6 +55,8 @@ export interface ManagerRecord {
   ownerNote?: string;
   /** Owner-picked model: a tier alias ("haiku" | "sonnet" | "opus") or a full model id; unset = the role default (Opus for "manager"). */
   model?: string;
+  /** A Workspace chat: the idle reaper pauses it after `workspaceIdleStopMin` instead of `hostIdleSuspendMin`. */
+  workspace?: true;
   /** Owner-given display name (1-60 chars, trimmed); unset = the UI shows the project folder. */
   name?: string;
   /** Owner-picked permission mode (`permissionMode` verb); wins over the policy preset at the next spawn. */
@@ -114,7 +116,7 @@ export interface HostVerbs extends ChangesVerbs {
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Continues the project's pinned manager unless `separate`; `model` is stored on a new record only. 400 bad cwd or model, 409 cap. */
   /** `division` (not with `agent`) starts that division's manager; "default" is the plain manager. */
-  start: { args: { cwd: string; prompt?: string; agent?: string; division?: string; separate?: boolean; model?: string }; result: ManagerRecord };
+  start: { args: { cwd: string; prompt?: string; agent?: string; division?: string; separate?: boolean; model?: string; workspace?: boolean }; result: ManagerRecord };
   /**
    * Restores and resumes a manager without a child first. 404, 409 cap. `by` = who typed it ("loopback" or a device
    * id, default "loopback"); an explicit order in `text` becomes the session's owner order.
@@ -171,7 +173,7 @@ export interface HostVerbs extends ChangesVerbs {
    * (`forkedFrom` = `sessionId`). `cwd` defaults to the transcript's. 404 unknown session; 409 alive in `claude agents`,
    * already a host manager, cap, or a resume refused as a background session ("use Fork"); 400 bad or missing cwd.
    */
-  continue: { args: { sessionId: string; mode: "resume" | "fork"; cwd?: string }; result: ManagerRecord };
+  continue: { args: { sessionId: string; mode: "resume" | "fork"; cwd?: string; workspace?: boolean }; result: ManagerRecord };
   /** Drops one host-level warning from `ping`; `dismissed: false` when none had that code. */
   "health.dismiss": { args: { code: string }; result: { dismissed: boolean } };
   /** The manager's background workers (Agent/Task calls), newest last. 404 unknown manager. */
