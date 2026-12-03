@@ -8,8 +8,8 @@ import { readJson, writeJson } from "../storage/json.file.ts";
 /** What the app set up, so a later launch can repair it and `update` knows the app owns this install. */
 export interface SetupState { app: string; cli: boolean; claudeSetup: boolean; version: string; at: string }
 
-/** Where Claude Code's official installer is documented, and the one-line command it publishes. */
-export const CLAUDE_INSTALL_PAGE = "https://docs.claude.com/en/docs/claude-code/setup";
+/** Claude Code's official macOS/Linux install command and the page that documents it (https://code.claude.com/docs/en/setup, checked 2026-12-03). */
+export const CLAUDE_INSTALL_PAGE = "https://code.claude.com/docs/en/setup";
 export const CLAUDE_INSTALL_COMMAND = "curl -fsSL https://claude.ai/install.sh | bash";
 
 const FIND_TIMEOUT_MS = 10_000;

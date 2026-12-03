@@ -68,7 +68,8 @@ final class SetupSheet: NSObject {
         installClaude.target = self
         installClaude.action = #selector(installClaudeCode)
         installClaude.bezelStyle = .rounded
-        detailsToggle.bezelStyle = .inline
+        detailsToggle.isBordered = false
+        detailsToggle.contentTintColor = .linkColor
         detailsToggle.target = self
         detailsToggle.action = #selector(toggleDetails)
         detailsToggle.setAccessibilityLabel("Show technical details")
@@ -100,6 +101,7 @@ final class SetupSheet: NSObject {
         stack.setCustomSpacing(18, after: repairBox)
         buttons.widthAnchor.constraint(equalToConstant: 472).isActive = true
         detailsScroll.widthAnchor.constraint(equalToConstant: 472).isActive = true
+        stack.widthAnchor.constraint(equalToConstant: 520).isActive = true
         sheet.contentView = stack
         sheet.setContentSize(stack.fittingSize)
         sheet.defaultButtonCell = primary.cell as? NSButtonCell
@@ -269,6 +271,23 @@ final class SetupSheet: NSObject {
         detailsScroll.isHidden.toggle()
         detailsToggle.title = detailsScroll.isHidden ? "Show details" : "Hide details"
         relayout()
+    }
+
+    /// Saves a picture of the sheet (QA only, see AppDelegate.snapshotSetup).
+    func snapshot(to path: String) {
+        sheet.appearance = NSAppearance(named: .aqua) // a snapshot has no window behind it, so draw it in light colours
+        sheet.backgroundColor = .windowBackgroundColor
+        guard let view = sheet.contentView, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        // cacheDisplay leaves the background transparent: put the picture on the window colour.
+        let flat = NSImage(size: view.bounds.size)
+        flat.lockFocus()
+        NSColor.windowBackgroundColor.setFill()
+        NSRect(origin: .zero, size: view.bounds.size).fill()
+        rep.draw(in: view.bounds)
+        flat.unlockFocus()
+        guard let tiff = flat.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        do { try png.write(to: URL(fileURLWithPath: path)) } catch { NSLog("claude-manager: could not save the snapshot: \(error.localizedDescription)") }
     }
 
     private func close() {

@@ -36,6 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSApp.mainMenu = mainMenu()
         makeWindow()
         makeStatusItem()
+        // QA only: CM_SETUP_SNAPSHOT=<png> shows the setup sheet, saves a picture of it and quits, without starting a dashboard.
+        if let png = ProcessInfo.processInfo.environment["CM_SETUP_SNAPSHOT"] { return snapshotSetup(to: png) }
         connect(route: "")
         launchSetup()
         timer = Timer.scheduledTimer(withTimeInterval: pollSeconds, repeats: true) { [weak self] _ in self?.refreshCount() }
@@ -87,6 +89,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let status = (try? CLI.run(["setup", "status", "--json"])).flatMap { CLI.decode(SetupStatus.self, from: $0) }
             if let status, !status.needsSetup { return UserDefaults.standard.set(true, forKey: SetupSheet.seenKey) }
             DispatchQueue.main.async { self.showSetup(nil) }
+        }
+    }
+
+    private func snapshotSetup(to path: String) {
+        showSetup(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+            self.setup?.snapshot(to: path)
+            NSApp.terminate(nil)
         }
     }
 
