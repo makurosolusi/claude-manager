@@ -61,6 +61,8 @@ interface Props {
   attach: ReturnType<typeof useAttachments>;
   /** A starter picked elsewhere: replaces the text; `n` changes on every pick. */
   fill?: { text: string; n: number };
+  /** Text to put at the cursor (an `@path` mention from the Files panel); `n` changes on every insert. */
+  insert?: { text: string; n: number };
   /** Chips row (agent, model, mode). */
   chips?: ReactNode;
   placeholder: string;
@@ -71,7 +73,7 @@ interface Props {
 }
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, chips row, Send / Stop. */
-export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, chips, placeholder, blockedReason, starting = false }: Props) {
+export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, attach, fill, insert, chips, placeholder, blockedReason, starting = false }: Props) {
   const [text, setText] = useState("");
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
@@ -95,6 +97,21 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
     setText(fill.text);
     ref.current?.focus();
   }, [fill?.n]);
+  // A mention made before this composer existed (another chat's) is not inserted again.
+  const inserted = useRef(insert?.n);
+  useEffect(() => {
+    const el = ref.current;
+    if (!insert || !el || insert.n === inserted.current) return;
+    inserted.current = insert.n;
+    const at = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? at;
+    // A space before the mention unless the cursor is at the start or already after whitespace.
+    const lead = at > 0 && !/\s/.test(el.value[at - 1]!) ? " " : "";
+    const next = `${el.value.slice(0, at)}${lead}${insert.text}${el.value.slice(end)}`;
+    const caret = at + lead.length + insert.text.length;
+    setText(next);
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caret, caret); });
+  }, [insert?.n]);
   // Esc stops a running turn from anywhere on the page, unless it is closing a menu or popover.
   useEffect(() => {
     if (!working) return;
