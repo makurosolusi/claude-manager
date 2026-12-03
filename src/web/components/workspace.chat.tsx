@@ -41,14 +41,30 @@ interface Props {
   onDismissPending: (key: string) => void;
   /** Answered approval cards and restart rows, after the messages. */
   after?: ReactNode;
+  /** A turn is in flight (the page decides: a chat whose child died is not running, whatever its last event said). */
+  running: boolean;
+  /** Shown under the last Claude message of each reply; `userUuid` is the owner message that started it. */
+  footer?: (userUuid: string) => ReactNode;
+}
+
+/** For each reply's last Claude message, the id of the owner message that started it. */
+function replyOwners(messages: ChatState["messages"]): Map<string, string> {
+  const owners = new Map<string, string>();
+  let user: string | undefined;
+  messages.forEach((m, i) => {
+    if (m.role === "user" && !isHostNote(m.text)) user = m.id;
+    else if (m.role === "assistant" && user && (messages[i + 1] === undefined || messages[i + 1]!.role === "user")) owners.set(m.id, user);
+  });
+  return owners;
 }
 
 /** The conversation, claude.ai style: owner bubbles on the right, Claude's replies full width with Copy, thoughts and tool calls collapsed. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after, running, footer }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   const older = olderThanLive(earlier.items, chat);
   const streaming = Object.entries(chat.streaming);
+  const owners = footer ? replyOwners(chat.messages) : null;
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   return (
     <ol className="flex flex-col gap-6" aria-label="Conversation">
@@ -78,6 +94,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
               {m.text && <Prose text={m.text} />}
               {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
               {m.text && <div className="-ml-2"><CopyReply text={m.text} /></div>}
+              {owners?.has(m.id) && footer!(owners.get(m.id)!)}
             </>
           )}
         </li>
@@ -87,7 +104,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           {s.text ? <Prose text={s.text} caret /> : <p className="text-sm text-muted-foreground">{s.thinking ? "Thinking…" : "Working…"}</p>}
         </li>
       ))}
-      {chat.turn === "running" && streaming.length === 0 && <li><p className="text-sm text-muted-foreground">Working…</p></li>}
+      {running && streaming.length === 0 && <li><p className="text-sm text-muted-foreground">Working…</p></li>}
       {chat.retry && <li><SystemRow text={`Something went wrong on Claude's side. Trying again (${chat.retry.attempt} of ${chat.retry.max}).`} /></li>}
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (
