@@ -24,7 +24,7 @@ Output in `dist/native/`:
 What the build does (`scripts/build.native.ts`):
 
 1. Compiles the CLI as `bun run build` does, into `Contents/MacOS/claude-manager`.
-2. Compiles `native/macos/*.swift` (AppKit + WKWebView; `main.swift`, `AppDelegate.swift`, `SetupCLI.swift`, `SetupSheet.swift`) with `xcrun swiftc` for macOS 13 or later.
+2. Compiles `native/macos/*.swift` (AppKit + WKWebView; `main.swift`, `AppDelegate.swift`, `SetupCLI.swift`, `SetupSheet.swift`, `WorkspaceBridge.swift`) with `xcrun swiftc` for macOS 13 or later.
 3. Draws the manager bot as the app icon (`native/macos/icon.render.swift`, then `iconutil`).
 4. Writes `Info.plist`: bundle id `dev.makurosolusi.claude-manager`, version from `package.json`, plain HTTP allowed only to `127.0.0.1` and `localhost`.
 5. Signs (ad hoc, or Developer ID with hardened runtime when `CM_SIGN_IDENTITY` is set), notarizes and staples when notary credentials are set, then makes the zip and the dmg. Logic: `scripts/native.signing.ts`; entitlements for the bundled Bun runtime: `native/macos/entitlements.plist`.
@@ -34,6 +34,9 @@ What the build does (`scripts/build.native.ts`):
 - On launch it runs the bundled `claude-manager open --start --print --json` through your login shell, so a dashboard it starts gets your `PATH`. A dashboard that is already running is reused. With the background service installed, the service is started. The port is the one from your config (`dashboardPort`, default 5757).
 - **Menus:** About, Settings (⌘,) opens the Claude page, Edit (copy and paste work in the page), View > Reload (⌘R) checks the dashboard again and reloads, Window, Quit.
 - **Menu-bar item:** Open Dashboard, the number of approvals waiting (from `GET /api/approvals`; policy requests are not counted), Quit.
+- **File > Open Folder… (⌘O)** picks a folder, adds it with `claude-manager projects add <dir> --json` (refused: `/`, your home folder, files) and opens `#/workspace?opened=<time>`, where the Workspace selects it. The Workspace's own Open Folder button uses the same flow through a page-to-app bridge (`cmWorkspace`): it accepts only `{type:"openFolder"}` from the dashboard's own page (loopback host and port), runs one panel at a time, and never takes or returns a path.
+- `<input type=file>` (the paperclip) opens the native file panel, with multiple files and folders only where the page allows them.
+- A file dragged from Finder and dropped outside a drop zone does nothing; the window only loads web pages.
 - Links to other sites open in your default browser.
 - The window remembers its size and position. Light and dark follow the system setting.
 - Quitting the app leaves the dashboard running, as `claude-manager open --start` does. Stop it with Ctrl+C where it runs, or `claude-manager service stop` when it is the service.
