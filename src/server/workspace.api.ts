@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { knownProjects } from "../claude/claude.projects.ts";
+import { openedFolders } from "../claude/projects.opened.ts";
 import { PLAIN_AGENT } from "../host/chat.argv.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import type { ApiModule } from "./api.routes.ts";
@@ -24,9 +25,10 @@ const HTTP_SERVER_ERROR = 500;
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
-/** The folders the page may browse: the known projects, ids as /api/claude/projects shows them. */
+/** The folders the page may browse: the known projects (`openedAt` on those added with Open Folder), ids as /api/claude/projects shows them. */
 function roots(db: Database): Response {
-  return Response.json({ roots: knownProjects(db).map(({ cwd, name, path_display, manager }) => ({ id: cwd, name, path_display, manager })) });
+  const opened = new Map(openedFolders().map((f) => [f.path, f.openedAt]));
+  return Response.json({ roots: knownProjects(db).map(({ cwd, name, path_display, manager }) => ({ id: cwd, name, path_display, manager, openedAt: opened.get(pathOfId(cwd)) })) });
 }
 
 /** `?root=<project id>` to the real folder; the id must be one of the known projects. */
