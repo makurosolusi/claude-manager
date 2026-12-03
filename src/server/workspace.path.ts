@@ -8,7 +8,7 @@ import { CliError } from "../cli.error.ts";
 
 const GIT_DIR = ".git";
 /** System folders that cannot be a project themselves (their subfolders can: /tmp/x, /var/folders/...). */
-const SYSTEM_ROOTS = ["/etc", "/usr", "/bin", "/sbin", "/var", "/private", "/System", "/Library", "/opt", "/tmp"];
+export const SYSTEM_ROOTS = ["/etc", "/usr", "/bin", "/sbin", "/var", "/private", "/System", "/Library", "/opt", "/tmp"];
 /** First segment under HOME that holds credentials or tool config: never a project, nor anything inside. */
 export const SENSITIVE_HOME_DIRS = [".ssh", ".aws", ".gnupg", ".config", ".claude", ".claude-manager", ".kube", ".docker"];
 
@@ -32,7 +32,8 @@ const present = (p: string): boolean => {
     throw new CliError(`cannot stat ${p}: ${(err as Error).message}`);
   }
 };
-const inside = (root: string, p: string) => {
+/** True when `p` is `root` or below it. */
+export const inside = (root: string, p: string) => {
   const rel = relative(root, p);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)); // "..foo" is a name, not a parent
 };

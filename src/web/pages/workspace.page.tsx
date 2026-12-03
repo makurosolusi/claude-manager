@@ -14,6 +14,7 @@ import { useAuth } from "@/lib/claude.auth.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { forget, getDivisionChoices, ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
+import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
 import { mentionText, usePanelController } from "@/lib/workspace.panel.ts";
@@ -60,7 +61,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   useEffect(() => {
     if (readOnly || hasNativeBridge()) return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "o") { e.preventDefault(); setFolder("open"); }
+      if (isOpenFolderKey(e, e.target as HTMLElement | null, !!document.querySelector("dialog[open]"))) { e.preventDefault(); setFolder("open"); }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

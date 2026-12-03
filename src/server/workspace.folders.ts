@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { addOpenedFolder, openedFolders } from "../claude/projects.opened.ts";
 import { bunRunner, findGit, type GitProbe, type Runner } from "../host/shadow.git.ts";
 import { FileError } from "./workspace.files.ts";
 import { nameProblem } from "./workspace.name.ts";
-import { rootProblem } from "./workspace.path.ts";
+import { inside, rootProblem, SENSITIVE_HOME_DIRS, SYSTEM_ROOTS } from "./workspace.path.ts";
 
 // The folder picker behind Open folder… and New project… in a plain browser: list sub-folders, open one as a project,
 // create one. Only paths the owner typed or clicked are touched; nothing is created outside the picked parent.
@@ -23,7 +23,11 @@ export interface FolderListing { path: string; parent: string | null; home: stri
 export type GitOutcome = "initialized" | "skipped" | "missing" | "failed";
 export interface Created { path: string; openedAt: string; git: GitOutcome; note?: string }
 
+/** Temp folders inside the system roots where projects (and tests) may still live. */
+const TEMP_AREAS = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
+
 const homeDir = () => process.env.HOME || homedir();
+const realOr = (p: string) => { try { return realpathSync(p); } catch { return p; } }; // a missing root still compares by its own name
 const errno = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
 /** `~` and `~/x` to the home folder; anything else must already be absolute. */
@@ -43,6 +47,7 @@ function realFolder(p: string): string {
   } catch (err) {
     if (errno(err) === "ENOENT" || errno(err) === "ENOTDIR") throw new FileError(`${p}: folder not found`, HTTP.notFound, "not-found");
     if (errno(err) === "EACCES" || errno(err) === "EPERM") throw new FileError(`${p}: permission denied`, HTTP.forbidden, "denied");
+    if (errno(err) === "ENAMETOOLONG") throw new FileError("path: too long", HTTP.badRequest, "bad-path");
     throw new Error(`resolve ${p}: ${(err as Error).message}`, { cause: err });
   }
   if (!statSync(real).isDirectory()) throw new FileError(`${p}: not a folder`, HTTP.badRequest, "not-a-folder");
@@ -59,12 +64,21 @@ function folderOf(path: string): string | null {
   }
 }
 
+/** Why the contents of a real folder are off limits (inside a system root but not a temp area, or a credential dot-dir of home), or null. */
+function offLimits(real: string, home: string): string | null {
+  if (SYSTEM_ROOTS.some((r) => inside(r, real) || inside(realOr(r), real)) && !TEMP_AREAS.some((t) => inside(t, real))) return "system folders can't be opened or browsed";
+  if (inside(home, real) && real !== home && SENSITIVE_HOME_DIRS.includes(relative(home, real).split(sep)[0]!)) return "folders that hold credentials or settings can't be opened or browsed";
+  return null;
+}
+
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 
 /** Sub-folders of `input` (default HOME), sorted and capped; `hidden` includes dot-folders. Files are never listed. */
 export function listFolders(input: string | null, hidden: boolean): FolderListing {
   const home = realFolder(homeDir());
   const path = realFolder(input ? expandPath(input) : home);
+  const blocked = offLimits(path, home);
+  if (blocked) throw new FileError(`${path}: ${blocked}`, HTTP.forbidden, "blocked");
   let names: Dirent[];
   try {
     names = readdirSync(path, { withFileTypes: true });
@@ -76,14 +90,16 @@ export function listFolders(input: string | null, hidden: boolean): FolderListin
     .filter((d) => (d.isDirectory() || d.isSymbolicLink()) && (hidden || !d.name.startsWith(".")))
     .sort(byName);
   const entries: FolderEntry[] = [];
+  let truncated = false;
   for (const d of dirs) {
-    if (entries.length === MAX_FOLDER_ENTRIES) break;
     const real = d.isSymbolicLink() ? folderOf(join(path, d.name)) : join(path, d.name);
-    if (real) entries.push({ name: d.name, path: real, hidden: d.name.startsWith("."), git: existsSync(join(real, ".git")) });
+    if (!real) continue; // dangling links and links to files are not folders, so they never count as capped
+    if (entries.length === MAX_FOLDER_ENTRIES) { truncated = true; break; }
+    entries.push({ name: d.name, path: real, hidden: d.name.startsWith("."), git: existsSync(join(real, ".git")) });
   }
   const places = [{ name: "Home", path: home }, ...PLACES.map((n) => ({ name: n, path: join(home, n) })).filter((p) => folderOf(p.path) !== null)];
   const recent = openedFolders().filter((f) => existsSync(f.path)).slice(0, RECENT_PLACES).map((f) => ({ name: basename(f.path), path: f.path }));
-  return { path, parent: path === sep ? null : dirname(path), home, entries, truncated: dirs.length > entries.length, places, recent };
+  return { path, parent: path === sep ? null : dirname(path), home, entries, truncated, places, recent };
 }
 
 /** Saves a folder the owner picked as a project; refuses what `rootProblem` refuses. */
@@ -115,13 +131,15 @@ export async function createProject(parentInput: string, name: string, git: bool
   const why = nameProblem(name);
   if (why) throw new FileError(`name: ${why}`, HTTP.badRequest, "bad-name");
   const parent = realFolder(expandPath(parentInput));
-  const problem = parent === realFolder(homeDir()) ? null : rootProblem(parent);
+  const home = realFolder(homeDir());
+  const problem = offLimits(parent, home) ?? (inside(join(home, "Library"), parent) ? "the Library folder is not a place for projects" : null) ?? (parent === home ? null : rootProblem(parent));
   if (problem) throw new FileError(`${parent}: ${problem}`, HTTP.badRequest, "refused");
   const path = join(parent, name);
   try {
     mkdirSync(path);
   } catch (err) {
     if (errno(err) === "EEXIST") throw new FileError(`${path} already exists`, HTTP.conflict, "exists");
+    if (errno(err) === "ENAMETOOLONG") throw new FileError("name: too long for this disk", HTTP.badRequest, "bad-name");
     if (errno(err) === "EACCES" || errno(err) === "EPERM" || errno(err) === "EROFS") throw new FileError(`create ${path}: permission denied`, HTTP.forbidden, "denied");
     throw new Error(`create ${path}: ${(err as Error).message}`, { cause: err });
   }

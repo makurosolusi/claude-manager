@@ -36,6 +36,14 @@ export function crumbs(path: string, home: string): { name: string; path: string
   return out;
 }
 
+type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
+type TargetLike = { tagName?: string; isContentEditable?: boolean } | null;
+/** True when ⌘O / Ctrl+O should open the Open folder dialog: not while a dialog is open, and not inside a text field (its own shortcut wins). */
+export function isOpenFolderKey(e: KeyLike, target: TargetLike, dialogOpen: boolean): boolean {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "o" || dialogOpen) return false;
+  return !(target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? ""));
+}
+
 const PAGE_STEP = 10;
 /** The listbox index after a key (Arrow, Home, End, Page keys); null for any other key. Stays in [0, n-1]. */
 export function moveIndex(i: number, key: string, n: number): number | null {

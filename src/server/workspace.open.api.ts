@@ -1,5 +1,6 @@
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
+import { isPrivacy } from "./privacy.state.ts";
 import { createProject, listFolders, openFolder, type GitDeps } from "./workspace.folders.ts";
 import { errorResponse, fail } from "./workspace.http.ts";
 import { checkRead, checkWrite, type WriteSession } from "./write.guard.ts";
@@ -13,15 +14,20 @@ const OPEN = "/api/workspace/open";
 const CREATE = "/api/workspace/create";
 const HTTP = { created: 201, badRequest: 400, forbidden: 403 } as const;
 const LOCAL_ONLY = "Open and create folders on the computer that runs claude-manager";
+/** Also the page's copy for code `privacy`. */
+export const PRIVACY_ON = "Turn off privacy mode to open or create folders";
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const localOnly = () => fail(HTTP.forbidden, LOCAL_ONLY, { code: "local-only" });
+/** Privacy mode hides machine details; every answer here would carry real paths (home, account name, recent folders). */
+const privacy = () => fail(HTTP.forbidden, PRIVACY_ON, { code: "privacy" });
 
 function browse(url: URL, req: Request | undefined, session: WriteSession | undefined, port: number | undefined): Response {
   const denied = checkRead(req, session);
   if (denied) return denied;
   if (!isLocal(req!.headers.get("origin"), url, port)) return localOnly();
+  if (isPrivacy()) return privacy();
   try {
     return Response.json(listFolders(url.searchParams.get("path"), url.searchParams.get("hidden") === "1"));
   } catch (err) {
@@ -34,6 +40,7 @@ async function write(req: Request, pathname: string, session: WriteSession, port
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: path === OPEN || path === CREATE });
   if (!checked.ok) return checked.res;
   if (!isLocal(req.headers.get("origin"), new URL(req.url), port)) return localOnly();
+  if (isPrivacy()) return privacy();
   const body = checked.body;
   if (!isObject(body)) return fail(HTTP.badRequest, "expected a JSON object");
   try {

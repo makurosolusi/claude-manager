@@ -12,7 +12,7 @@ export type FolderDialogKind = "open" | "new";
 
 const FIELD = "h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-sm outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 dark:bg-input/30";
 
-/** A modal sheet (native `<dialog>`): title, close button, body and a footer. */
+/** A modal sheet (native `<dialog>`): title, close button, body and a footer. Give each view its own `key`, so a switch remounts it and the initial focus runs again. */
 function Sheet({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -104,12 +104,12 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     setPicking(false);
   };
   if (done) return (
-    <Sheet title="Project created" onClose={() => { onClose(); select(done.openedAt); }} footer={<Button onClick={() => { onClose(); select(done.openedAt); }}>Continue</Button>}>
+    <Sheet key="done" title="Project created" onClose={() => { onClose(); select(done.openedAt); }} footer={<Button onClick={() => { onClose(); select(done.openedAt); }}>Continue</Button>}>
       <p role="status" className="text-sm text-muted-foreground">{done.note}</p>
     </Sheet>
   );
   if (picking) return (
-    <Sheet title="Choose a location" wide onClose={onClose} footer={<>
+    <Sheet key="pick" title="Choose a location" wide onClose={onClose} footer={<>
       <Button variant="outline" onClick={() => setPicking(false)}>Back</Button>
       <Button disabled={!state} onClick={pick}>{state?.selected ? `Use “${state.selected.name}”` : "Use this folder"}</Button>
     </>}>
@@ -117,7 +117,7 @@ export function NewProjectDialog({ onClose }: { onClose: () => void }) {
     </Sheet>
   );
   return (
-    <Sheet title="New project" onClose={onClose} footer={<>
+    <Sheet key="form" title="New project" onClose={onClose} footer={<>
       {error && <p role="alert" className="mr-auto min-w-0 text-xs text-tone-danger-fg">{error}</p>}
       <Button variant="outline" onClick={onClose}>Cancel</Button>
       <Button type="submit" form={`${id}-f`} disabled={busy}>{busy ? "Creating…" : "Create"}</Button>

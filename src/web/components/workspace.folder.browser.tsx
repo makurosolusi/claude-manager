@@ -108,6 +108,7 @@ export function FolderBrowser({ start, onState, label }: Props) {
                 <ChevronRight aria-hidden className="size-4 flex-none text-muted-foreground" />
               </div>
             ))}
+            {!listing && error && <p className="px-2 py-3 text-sm text-muted-foreground">{error}</p>}
             {listing && entries.length === 0 && !error && <p className="flex items-center gap-2 px-2 py-3 text-sm text-muted-foreground"><FolderOpen aria-hidden className="size-4" />No folders here</p>}
             {listing?.truncated && <p className="px-2 py-2 text-xs text-muted-foreground">Showing the first {entries.length} folders. Type a path to go further.</p>}
           </div>
@@ -116,7 +117,7 @@ export function FolderBrowser({ start, onState, label }: Props) {
               <input type="checkbox" checked={hidden} onChange={(e) => { setHidden(e.target.checked); if (listing) load(listing.path, e.target.checked); }} className="size-4 accent-primary" />
               Show hidden folders
             </label>
-            {error && <p role="alert" className="min-w-0 truncate text-xs text-tone-danger-fg" title={error}>{error}</p>}
+            {error && <p role="alert" className="min-w-0 text-right text-xs text-tone-danger-fg">{error}</p>}
           </div>
         </div>
       </div>

@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { browseFolders, createProject, crumbs, DEFAULT_PARENT, moveIndex, nameProblem, openPath, readLastParent, rememberParent, tildePath } from "../src/web/lib/workspace.folders.ts";
+import { whyFailed } from "../src/web/lib/workspace.files.ts";
+import { browseFolders, createProject, crumbs, DEFAULT_PARENT, isOpenFolderKey, moveIndex, nameProblem, openPath, readLastParent, rememberParent, tildePath } from "../src/web/lib/workspace.folders.ts";
 
 const HOME = "/Users/me"; // test-only
 const noop = () => {};
@@ -82,6 +83,16 @@ describe("folder calls", () => {
     ]);
     expect(calls.every((c) => c.token === TOKEN)).toBe(true);
   });
+
+  test("privacy mode: the dialog shows the server's plain message", async () => {
+    resetSession();
+    globalThis.fetch = (async (url: string) => url === "/api/session"
+      ? Response.json({ write: true, token: TOKEN })
+      : Response.json({ error: "Turn off privacy mode to open or create folders", code: "privacy" }, { status: 403 })) as typeof fetch;
+    const err = await browseFolders("", false).catch((e: unknown) => e);
+    expect(whyFailed(err)).toBe("Turn off privacy mode to open or create folders");
+    expect((err as { code?: string }).code).toBe("privacy");
+  });
 });
 
 describe("rail entry points", () => {
@@ -92,5 +103,18 @@ describe("rail entry points", () => {
     expect(rail(noop)).toContain("Open folder…");
     expect(rail(noop)).toContain("New project…");
     expect(rail()).not.toContain("New project…");
+  });
+});
+
+describe("Cmd+O", () => {
+  const k = (o: Partial<KeyboardEvent> = {}) => ({ key: "o", metaKey: true, ctrlKey: false, altKey: false, shiftKey: false, ...o });
+  test("opens the dialog only outside text fields and while no dialog is open", () => {
+    expect(isOpenFolderKey(k(), { tagName: "DIV" }, false)).toBe(true);
+    expect(isOpenFolderKey(k({ metaKey: false, ctrlKey: true }), null, false)).toBe(true);
+    expect(isOpenFolderKey(k(), { tagName: "DIV" }, true)).toBe(false);
+    for (const tagName of ["INPUT", "TEXTAREA", "SELECT"]) expect(isOpenFolderKey(k(), { tagName }, false)).toBe(false);
+    expect(isOpenFolderKey(k(), { tagName: "DIV", isContentEditable: true }, false)).toBe(false);
+    expect(isOpenFolderKey(k({ shiftKey: true }), null, false)).toBe(false); // ⌘⇧O is New chat
+    expect(isOpenFolderKey(k({ metaKey: false }), null, false)).toBe(false);
   });
 });

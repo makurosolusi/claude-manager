@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openedFolders } from "../src/claude/projects.opened.ts";
 import { findGit } from "../src/host/shadow.git.ts";
 import { MAX_FOLDER_ENTRIES } from "../src/server/workspace.folders.ts";
 import { nameProblem } from "../src/server/workspace.name.ts";
-import { makeOpenModule } from "../src/server/workspace.open.api.ts";
+import { makeOpenModule, PRIVACY_ON } from "../src/server/workspace.open.api.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { BASE, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -151,5 +153,71 @@ describe("POST /api/workspace/create", () => {
     const r = await post("/api/workspace/create", { parent: "~", name: "repo", git: true });
     expect(r.body.git).toBe("initialized");
     expect(existsSync(join(ctx.home, "repo", ".git", "HEAD"))).toBe(true);
+  });
+});
+
+describe("review fixes", () => {
+  test("privacy mode: all three routes answer 403 privacy and carry no path", async () => {
+    mkdir("p");
+    setPrivacy(true);
+    try {
+      for (const r of [await browse(), await post("/api/workspace/open", { path: "~/p" }), await post("/api/workspace/create", { parent: "~", name: "n" })]) {
+        expect(r.status).toBe(403);
+        expect(r.body).toEqual({ error: PRIVACY_ON, code: "privacy" });
+      }
+    } finally {
+      setPrivacy(false);
+    }
+    expect(existsSync(join(ctx.home, "n"))).toBe(false);
+    expect(openedFolders()).toEqual([]);
+  });
+
+  test("truncated only when a real folder was capped, not for dangling links or links to files", async () => {
+    for (let i = 0; i < MAX_FOLDER_ENTRIES; i++) mkdirSync(join(ctx.home, "cap", `d${String(i).padStart(4, "0")}`), { recursive: true });
+    writeFileSync(join(ctx.home, "f"), "x");
+    symlinkSync(join(ctx.home, "f"), join(ctx.home, "cap", "zz-file-link"));
+    symlinkSync(join(ctx.home, "gone"), join(ctx.home, "cap", "zz-dangling"));
+    const { body } = await browse(`?path=${encodeURIComponent(join(ctx.home, "cap"))}`);
+    expect(body.entries.length).toBe(MAX_FOLDER_ENTRIES);
+    expect(body.truncated).toBe(false);
+    mkdirSync(join(ctx.home, "cap", "zz-real"));
+    expect((await browse(`?path=${encodeURIComponent(join(ctx.home, "cap"))}`)).body.truncated).toBe(true);
+  });
+
+  test("create refuses parents inside system roots and ~/Library, but a temp folder works", async () => {
+    for (const parent of ["/usr/share", "/usr/bin", "/etc", "/Library"]) {
+      const r = await post("/api/workspace/create", { parent, name: "x" });
+      expect([parent, r.status, r.body.code]).toEqual([parent, 400, "refused"]);
+    }
+    mkdir("Library", "Caches");
+    expect((await post("/api/workspace/create", { parent: "~/Library/Caches", name: "x" })).body.code).toBe("refused");
+    const tmp = mkdtempSync(join(tmpdir(), "cm-parent-"));
+    try {
+      expect((await post("/api/workspace/create", { parent: tmp, name: "ok" })).status).toBe(201);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("name: at most 255 bytes, no format characters; a too long path is a 400", async () => {
+    expect(nameProblem("\u6f22".repeat(86))).toContain("255 bytes"); // 86 chars, 258 bytes
+    expect(nameProblem("\u6f22".repeat(85))).toBeNull();
+    for (const cf of ["a\u202eb", "a\u200bb", "a\ufeff"]) expect(nameProblem(cf)).toContain("invisible");
+    let deep = realpathSync(ctx.home);
+    while (deep.length < 1000) deep = join(deep, "d".repeat(Math.min(200, 1000 - deep.length - 1)));
+    mkdirSync(deep, { recursive: true });
+    const r = await post("/api/workspace/create", { parent: deep, name: "n".repeat(60) });
+    expect(r.status).toBe(400);
+  });
+
+  test("browse shows credential dot-dirs and system roots but refuses to enter them", async () => {
+    mkdir(".ssh", "keys");
+    expect((await browse("?hidden=1")).body.entries.map((e: { name: string }) => e.name)).toContain(".ssh");
+    const ssh = await browse(`?hidden=1&path=${encodeURIComponent("~/.ssh")}`);
+    expect([ssh.status, ssh.body.code]).toEqual([403, "blocked"]);
+    expect(JSON.stringify(ssh.body)).not.toContain("keys");
+    expect((await browse("?path=/")).body.entries.map((e: { name: string }) => e.name)).toContain("usr");
+    expect((await browse("?path=/usr")).body.code).toBe("blocked");
+    expect((await browse(`?path=${encodeURIComponent(tmpdir())}`)).status).toBe(200);
   });
 });
