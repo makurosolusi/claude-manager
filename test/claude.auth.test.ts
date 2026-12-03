@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { authStatus, resetAuthCache, STATUS_TTL_MS, type StatusRun } from "../src/claude/claude.auth.ts";
 import { cancelLogin, loginView, LoginRefused, resetLogin, signInUrl, startLogin, type LoginChild } from "../src/claude/claude.auth.login.ts";
 import { saveConnection } from "../src/claude/connection.store.ts";
@@ -158,5 +161,33 @@ describe("login lifecycle", () => {
     expect(() => startLogin({ spawn: () => (spawned = true, fakeChild().child) })).toThrow(/custom connection/);
     expect(spawned).toBe(false);
     expect(loginView().state).toBe("idle");
+  });
+});
+
+describe("real login child", () => {
+  test("cancel ends the child and clears the pending SIGKILL timer", async () => {
+    const bin = join(mkdtempSync(join(tmpdir(), "cm-login-")), "claude");
+    writeFileSync(bin, "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+    const graceTimers: unknown[] = [];
+    const cleared: unknown[] = [];
+    const realSet = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
+    const set = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      const t = realSet(fn, ms);
+      if (ms === 2000) graceTimers.push(t); // KILL_GRACE_MS
+      return t;
+    }) as never);
+    const clear = spyOn(globalThis, "clearTimeout").mockImplementation(((t: never) => (cleared.push(t), realClear(t))) as never);
+    try {
+      startLogin({ bin, env: {} });
+      cancelLogin();
+      for (let i = 0; i < 50 && !cleared.some((t) => graceTimers.includes(t)); i++) await Bun.sleep(50);
+      expect(graceTimers).toHaveLength(1);
+      expect(cleared).toContain(graceTimers[0]);
+    } finally {
+      set.mockRestore();
+      clear.mockRestore();
+      rmSync(dirname(bin), { recursive: true, force: true });
+    }
   });
 });

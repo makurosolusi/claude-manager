@@ -11,6 +11,7 @@ import type { SyncMeta } from "../server/dashboard.types.ts";
 import { createSessionToken, type WriteSession } from "../server/write.guard.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { allowlists, type Access } from "../server/access.guard.ts";
+import { cancelLogin } from "../claude/claude.auth.login.ts";
 import { gatedFetch, serveDashboard, startupLines } from "../server/dashboard.serve.ts";
 import { MANAGERS_WS_PATH } from "../server/managers.api.ts";
 import { UNDO_PATH } from "../server/workspace.changes.api.ts";
@@ -109,6 +110,7 @@ Options:
         if (purger) clearInterval(purger);
         unregisterDashboard();
         hub.stop();
+        cancelLogin(); // the detached `claude auth login` child would outlive the dashboard
         server.stop(true);
         db.close();
         resolve();

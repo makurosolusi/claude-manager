@@ -33,11 +33,15 @@ const spawnChild: LoginSpawn = (cmd, env) => {
       // already gone
     }
   };
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  // Once the child is gone its group id may be reused, so the pending SIGKILL must not fire at it.
+  void proc.exited.then(() => clearTimeout(grace), () => clearTimeout(grace));
   return {
     stdout: proc.stdout, exited: proc.exited,
     kill() {
       signal("SIGTERM");
-      setTimeout(() => signal("SIGKILL"), KILL_GRACE_MS).unref();
+      grace = setTimeout(() => signal("SIGKILL"), KILL_GRACE_MS);
+      grace.unref();
     },
   };
 };
