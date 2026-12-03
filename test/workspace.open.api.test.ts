@@ -203,11 +203,22 @@ describe("review fixes", () => {
     expect(nameProblem("\u6f22".repeat(86))).toContain("255 bytes"); // 86 chars, 258 bytes
     expect(nameProblem("\u6f22".repeat(85))).toBeNull();
     for (const cf of ["a\u202eb", "a\u200bb", "a\ufeff"]) expect(nameProblem(cf)).toContain("invisible");
+    // Grow a real chain until the OS limit or 3900 bytes (Linux PATH_MAX 4096, macOS 1024); a 255 byte name then overflows either.
     let deep = realpathSync(ctx.home);
-    while (deep.length < 1000) deep = join(deep, "d".repeat(Math.min(200, 1000 - deep.length - 1)));
-    mkdirSync(deep, { recursive: true });
-    const r = await post("/api/workspace/create", { parent: deep, name: "n".repeat(60) });
-    expect(r.status).toBe(400);
+    while (deep.length < 3900) {
+      const next = join(deep, "d".repeat(200));
+      try {
+        mkdirSync(next);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENAMETOOLONG") break;
+        throw err;
+      }
+      deep = next;
+    }
+    const r = await post("/api/workspace/create", { parent: deep, name: "n".repeat(255) });
+    expect([r.status, r.body.code]).toEqual([400, "bad-name"]);
+    const huge = await post("/api/workspace/create", { parent: `/${"a".repeat(300)}`, name: "x" }); // one segment over NAME_MAX
+    expect([huge.status, huge.body.code]).toEqual([400, "bad-path"]);
   });
 
   test("browse shows credential dot-dirs and system roots but refuses to enter them", async () => {
