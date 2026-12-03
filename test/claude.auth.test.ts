@@ -39,6 +39,12 @@ describe("authStatus", () => {
     expect(await authStatus({ run: ran(Object.assign(new Error("spawn"), { code: "ENOENT" })).run })).toMatchObject({ state: "missing" });
   });
 
+  test("a real child that exits on its own is read by its exit code, not taken for a timeout", async () => {
+    expect(await authStatus({ bin: "true" })).toMatchObject({ state: "signed-in" }); // `true auth status` exits 0
+    resetAuthCache();
+    expect(await authStatus({ bin: "false" })).toMatchObject({ state: "signed-out" }); // exits 1
+  });
+
   test("asks `auth status` with the given binary and caches for 30 s", async () => {
     const r = ran({ code: 1 });
     await authStatus({ run: r.run, now: () => NOW, bin: "/x/claude" });

@@ -19,10 +19,12 @@ export const claudeBin = (): string => process.env.CLAUDE_MANAGER_CLAUDE_BIN || 
 
 const runChild: StatusRun = async (cmd, env, timeoutMs) => {
   const proc = Bun.spawn(cmd, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
-  const timer = setTimeout(() => proc.kill(), timeoutMs);
+  // Our own flag: Bun's `proc.killed` is also true after a normal exit, which would make every status a timeout.
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; proc.kill(); }, timeoutMs);
   try {
     const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
-    if (proc.killed) throw new Error(`timed out after ${timeoutMs} ms`);
+    if (timedOut) throw new Error(`timed out after ${timeoutMs} ms`);
     return { code, stdout };
   } finally {
     clearTimeout(timer);
