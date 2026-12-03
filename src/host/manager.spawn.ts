@@ -60,7 +60,7 @@ export function writeMcpConfig(id: string, server: (id: string) => { command: st
 /** Records where Claude Code wrote the session once it exists; true when `rec` changed (the caller persists). */
 export function adoptTranscript(rec: ManagerRecord, find: (sessionId: string) => string | null = findTranscript): boolean {
   if (rec.transcriptPath !== null) return false;
-  rec.transcriptPath = find(rec.id);
+  rec.transcriptPath = find(rec.sessionId ?? rec.id);
   return rec.transcriptPath !== null;
 }
 
@@ -77,8 +77,14 @@ export function applyEvent(
   if (e.type === "tool_result") live.agents.delete(e.toolUseId);
   if (e.type === "lifecycle" && e.state === "started") live.turnOpen = true;
   if (e.type === "turn_end") live.turnOpen = false;
-  if (e.type === "meta" && e.sessionId && e.sessionId !== rec.id) o.log(`manager ${rec.id}: claude runs session ${e.sessionId} instead`);
-  return (e.type === "meta" || e.type === "turn_end") && adoptTranscript(rec, o.find);
+  let moved = false;
+  if (e.type === "meta" && e.sessionId && e.sessionId !== (rec.sessionId ?? rec.id)) {
+    // `/clear` (or a resume under another id) starts a new Claude session: resume and the transcript follow it, the record id stays.
+    o.log(`manager ${rec.id}: claude runs session ${e.sessionId} instead`);
+    Object.assign(rec, { sessionId: e.sessionId, transcriptPath: null });
+    moved = true;
+  }
+  return ((e.type === "meta" || e.type === "turn_end") && adoptTranscript(rec, o.find)) || moved;
 }
 
 /** 400 over the chat child's message limit, checked before anything is spawned. */
@@ -116,7 +122,7 @@ export type LaunchMode = "new" | "resume" | { fork: string };
  */
 export function childLaunch(
   o: {
-    claudeBin: string[]; id: string; agent: string; mode: LaunchMode; mcpConfig: string; env: Record<string, string | undefined>; addDirs?: string[];
+    claudeBin: string[]; id: string; /** The live Claude session when it is not `id` (after `/clear`). */ sessionId?: string; agent: string; mode: LaunchMode; mcpConfig: string; env: Record<string, string | undefined>; addDirs?: string[];
     model?: string; mod?: ModLaunch | null; maxBudgetUsd?: number | null;
     /** `--settings` JSON for this spawn (sleep scope "managers": `sleepSpawnSettings`). */
     settingsJson?: string;
@@ -126,7 +132,7 @@ export function childLaunch(
 ): { cmd: string[]; env: Record<string, string | undefined> } {
   if (o.maxBudgetUsd != null && o.maxBudgetUsd <= 0) throw new CliError(`manager ${o.id} has no budget left today`, 1, "conflict");
   const base = { permissionMode: o.permissionMode, agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir, settingsJson: o.settingsJson };
-  const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.id, mode: o.mode });
+  const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.sessionId ?? o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
   return { cmd: [...o.claudeBin, ...argv], env: { ...withConnection(o.env), ...o.mod?.env, [HOST_SESSION_ENV]: o.id } };
 }

@@ -33,8 +33,14 @@ export type TaskStatus = "completed" | "failed" | "stopped";
 
 /** One event the host fans out to clients (through `publicEvent`). */
 export type UiEvent =
-  /** `memoryDir` = init's `memory_paths.auto`, the project's auto memory dir, when Claude Code reports it. */
-  | { type: "meta"; sessionId: string; model: string; toolsCount: number; capabilities: string[]; cwd: string; unknown: number; memoryDir?: string }
+  /**
+   * `memoryDir` = init's `memory_paths.auto`, the project's auto memory dir, when Claude Code reports it. `slashCommands`,
+   * `skills` and `permissionMode` are init's `slash_commands`, `skills` and `permissionMode` (real, claude 2.1.335).
+   * `/clear` ends in a new init, so a new `sessionId` here is the cleared conversation.
+   */
+  | { type: "meta"; sessionId: string; model: string; toolsCount: number; capabilities: string[]; cwd: string; unknown: number; memoryDir?: string; slashCommands?: string[]; skills?: string[]; permissionMode?: string }
+  /** The permission mode changed (`system/status` with `permissionMode`, e.g. after an "always" with a `setMode` suggestion, or the host's own switch). */
+  | { type: "mode"; permissionMode: string }
   | { type: "lifecycle"; commandUuid: string; state: string }
   | { type: "delta"; msgId: string; kind: "text" | "thinking"; text: string }
   | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string }
@@ -94,9 +100,11 @@ export function publicEvent(ev: UiEvent): UiEvent {
   return { ...ev, toolUses: ev.toolUses.map(({ id, name }) => ({ id, name })) };
 }
 
-/** Known lines that carry nothing for the UI (control traffic is handled by the process, not here). */
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((c): c is string => typeof c === "string") : []);
+
+/** Known lines that carry nothing for the UI (control traffic is handled by the process; `conversation_reset` is followed by the new init). */
 function isKnownSilent(m: Json): boolean {
-  return m.type === "control_request" || m.type === "control_response" || (m.type === "system" && m.subtype === "status");
+  return m.type === "control_request" || m.type === "conversation_reset" || m.type === "control_response" || (m.type === "system" && m.subtype === "status");
 }
 
 function mapSystem(m: Json, st: MapState): UiEvent | null {
@@ -109,9 +117,12 @@ function mapSystem(m: Json, st: MapState): UiEvent | null {
         sessionId: str(m.session_id),
         model: str(m.model),
         toolsCount: Array.isArray(m.tools) ? m.tools.length : 0,
-        capabilities: Array.isArray(m.capabilities) ? m.capabilities.filter((c: unknown) => typeof c === "string") : [],
+        capabilities: strings(m.capabilities),
         cwd: str(m.cwd),
         unknown: st.unknown,
+        slashCommands: strings(m.slash_commands),
+        skills: strings(m.skills),
+        ...(typeof m.permissionMode === "string" && m.permissionMode ? { permissionMode: m.permissionMode } : {}),
         ...(typeof memoryDir === "string" && memoryDir ? { memoryDir } : {}),
       };
     }
@@ -142,6 +153,7 @@ export function mapLine(m: unknown, st: MapState = newMapState()): UiEvent | nul
     return null;
   }
   const j = m as Json;
+  if (j.type === "system" && j.subtype === "status" && typeof j.permissionMode === "string" && j.permissionMode) return { type: "mode", permissionMode: j.permissionMode };
   const phase = j.type === "system" ? TASK_PHASES[str(j.subtype)] : undefined;
   if (phase) {
     const e = mapTask(j, phase);

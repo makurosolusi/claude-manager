@@ -1,3 +1,4 @@
+import type { ImageBlock } from "./chat.attachments.ts";
 import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { markForgotten } from "./host.forgotten.ts";
@@ -43,7 +44,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
    * manager gets it as a bracketed paste plus Enter (`deliverTerminal`). Unless it is the owner's own words alone, the
    * turn is marked and recorded as the app's (`turnOf`), so the prompt hook never reads an order or revoke from it.
    */
-  protected async deliver(id: string, uuid: string, text: string | null, from: TurnFrom = "app"): Promise<void> {
+  protected async deliver(id: string, uuid: string, text: string | null, from: TurnFrom = "app", images?: ImageBlock[]): Promise<void> {
     this.cancelResume(id);
     await this.locks.withWriter(id, async () => {
       const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
@@ -53,7 +54,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       const live = await this.ensureLive(rec);
       delete rec.note;
       delete rec.ownerNote;
-      this.sendLive(rec, live, turn.body, uuid, turn.app); // persists through the status change
+      this.sendLive(rec, live, turn.body, uuid, turn.app, images); // persists through the status change
     });
   }
 
@@ -168,7 +169,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
 
   /** Claude Code has written the session: a new child resumes it (`--resume`) instead of starting it (`--session-id`). */
   protected hasTranscript(rec: ManagerRecord): boolean {
-    return rec.transcriptPath !== null || (this.d.findTranscript ?? findTranscript)(rec.id) !== null;
+    return rec.transcriptPath !== null || (this.d.findTranscript ?? findTranscript)(rec.sessionId ?? rec.id) !== null;
   }
 
   /** Adds a record (pinned when its project has no pin) and spawns it; on failure the record is dropped and any child stopped. */

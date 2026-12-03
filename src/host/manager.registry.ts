@@ -1,4 +1,6 @@
+import type { PermissionMode } from "../policy/policy.types.ts";
 import { CliError } from "../cli.error.ts";
+import { imageBlocks } from "./chat.attachments.ts";
 import { chatArgv } from "./chat.argv.ts";
 import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
@@ -61,10 +63,11 @@ export class ManagerRegistry extends RegistrySwitch {
   }
 
   /** Sends one user turn, the app's unless `from` is "owner"; a manager with no child is restored (vault) and resumed first. Never waits for `init`. */
-  async send(id: string, text: string, uuid: string, from: TurnFrom = "app"): Promise<void> {
-    this.get(id);
+  async send(id: string, text: string, uuid: string, from: TurnFrom = "app", imageIds: readonly string[] = []): Promise<void> {
+    const rec = this.get(id);
     checkMessage(text, `message ${uuid}`);
-    await this.deliver(id, uuid, text, from);
+    if (imageIds.length && rec.mode === "terminal") throw new CliError(`manager ${id} runs in a terminal; images need a chat manager`, 1, "invalid");
+    await this.deliver(id, uuid, text, from, imageIds.length ? await imageBlocks(imageIds) : undefined); // 400/404 before anything is spawned
   }
 
   /** Sends the pending note alone as a turn (the automatic crash resume); no-op when none is pending. */
@@ -142,6 +145,22 @@ export class ManagerRegistry extends RegistrySwitch {
       this.setStatus(r, r.status, true); // persists and pushes the record
       this.log(`manager ${id}: model ${model ?? "default"} (by ${by})`);
       return { ...r };
+    });
+  }
+
+  /**
+   * Sets the owner's permission mode under the lock. A live chat child switches now (`set_permission_mode`, 5 s ack); with no
+   * child, or none that acked, the mode is only kept and the next spawn passes it (`--permission-mode`). Persisted either way.
+   */
+  async setPermissionMode(id: string, mode: PermissionMode, by: string): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }> {
+    this.get(id);
+    return this.locks.withWriter(id, async () => {
+      const r = this.get(id);
+      const out = await this.live.get(id)?.child.setPermissionMode(mode);
+      r.permissionMode = mode;
+      this.setStatus(r, r.status, true); // persists and pushes the record
+      this.log(`manager ${id}: permission mode ${mode} (by ${by}${out?.applied === false ? `; next start only: ${out.reason}` : ""})`);
+      return { manager: { ...r }, applied: out?.applied ? "live" : "next-start", ...(out?.applied === false ? { reason: out.reason } : {}) };
     });
   }
 

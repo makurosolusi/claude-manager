@@ -11,7 +11,7 @@ import type { ApprovalAuditLine } from "./approvals.audit.ts";
 import { termHandlers } from "./host.term.verbs.ts";
 import { workersHandlers } from "./workers.control.ts";
 import type { HostBudget } from "./host.budget.ts";
-import { modelHandlers } from "./host.model.verbs.ts";
+import { modelHandlers, permissionModeHandlers } from "./host.model.verbs.ts";
 import type { HostGrants } from "./host.grants.ts";
 import { detectOrder } from "../policy/policy.orders.detect.ts";
 import { recordHostOrder } from "./host.orders.ts";
@@ -97,6 +97,7 @@ function str(args: unknown, key: string): string {
   if (typeof v !== "string" || !v) throw new CliError(`${key} must be a non-empty string`);
   return v;
 }
+const bad = (message: string): never => { throw new CliError(message); };
 const optStr = (args: Record<string, unknown>, key: string): string | undefined => (args[key] === undefined ? undefined : str(args, key));
 const HOW: Record<RecoverHow, RecoverHow> = { vault: "vault", resume: "resume", new: "new", brain: "brain" };
 
@@ -133,6 +134,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...workersHandlers({ live: (id) => reg.workerControl(id), list: (id) => reg.workerList(id), audit: d.workerAudit }),
     ...d.budget?.handlers(),
     ...modelHandlers(reg),
+    ...permissionModeHandlers(reg),
     ...d.grants?.handlers(),
     list: () => ({ managers: reg.list() }),
     start: async (args) => {
@@ -156,7 +158,9 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       reg.status(id); // 404 before any order is written for an unknown id
       // Written before the turn is delivered, so the manager's first tool call already sees it.
       recordHostOrder(id, text, by, d.log ?? hostLog);
-      await reg.send(id, text, uuid, "owner");
+      const a = args as Record<string, unknown>;
+      const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
+      await reg.send(id, text, uuid, "owner", imageIds);
       return { accepted: true };
     },
     interrupt: async (args) => (await reg.interrupt(str(args, "managerId")), { accepted: true }),
@@ -226,7 +230,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       const a = args as Record<string, unknown>;
       const answers = isRecord(a.answers) ? (a.answers as Record<string, string>) : undefined;
       const message = optStr(a, "message") ?? optStr(a, "response");
-      return d.approvals.answer(str(a, "approvalId"), str(a, "by"), args.decision, { ...(message ? { message } : {}), ...(answers ? { answers } : {}) });
+      return d.approvals.answer(str(a, "approvalId"), str(a, "by"), args.decision, { ...(message ? { message } : {}), ...(answers ? { answers } : {}), ...(a.always === true ? { always: true } : {}) });
     },
   };
 }
