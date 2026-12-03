@@ -6,6 +6,7 @@ import { isAgentsWriteRoute, routeAgentsWrite } from "./agents.write.api.ts";
 import { isApprovalsPath, isApprovalsWriteRoute, routeApprovalsRead, routeApprovalsWrite } from "./approvals.api.ts";
 import { brainModule } from "./brain.api.ts";
 import { globalBrainModule } from "./brain.global.api.ts";
+import { claudeConnectionModule } from "./claude.connection.api.ts";
 import { claudeExtModule } from "./claude.ext.api.ts";
 import { claudeMemoryModule } from "./claude.memory.api.ts";
 import { claudePluginsModule } from "./claude.plugins.api.ts";
@@ -74,6 +75,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   serviceModule, // /api/service and /api/service/{install,uninstall,restart} (exact paths)
   grantsModule, // /api/authority (no overlap with the prefixes below)
   claudeSettingsModule, // /api/claude/{projects,settings,hooks}; the four /api/claude modules match exact paths, no overlap
+  claudeConnectionModule, // exact paths /api/claude/connection{,/test}
   claudeExtModule,
   claudePluginsModule,
   claudeMemoryModule,

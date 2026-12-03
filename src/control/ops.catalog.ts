@@ -55,5 +55,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/policy/requests/:id", reason: CONSENT },
   { method: "POST", path: "/api/agents/:name/upstream", reason: "dashboard only in v1: keep mine / take upstream is a review of a diff the owner reads on the agent page" },
   { method: "POST", path: "/api/devices/pair", reason: "pairing: the phone sends its one-time code" },
+  { method: "PUT", path: "/api/claude/connection", reason: "dashboard only: it holds the owner's API token, which an agent must neither set nor read; the token is set by the owner only, like env values" },
+  { method: "POST", path: "/api/claude/connection/test", reason: "dashboard only: it spends the owner's tokens on the owner's own endpoint, so the owner starts it from the Connection card" },
   { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
 ];
