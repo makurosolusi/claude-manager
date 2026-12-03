@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.7.0] - 2026-12-03
+
+Workspace: a claude.ai-style page for Claude Code, with files, an editor and Undo.
+
+### Added
+
+- **Workspace**, first in the sidebar. Chat with plain Claude, a manager or a division in a project, using your installed Claude Code and your own login. Replies stream, Stop or Esc interrupts, thinking and tool steps fold into plain sentences, and every reply has Copy.
+- Approval cards with Allow, Deny and an "Always" option that names exactly what Claude Code will remember (for example "Allow all edits for this chat"). A Protection deny always wins.
+- Mode chip that shows the mode Claude is really running in and switches it live (Ask first, Edit automatically, Plan and more); model chip that remembers your last choice per project.
+- Image attachments, drag-and-drop or paste; other files are saved in the project's `uploads/` folder and mentioned in the message. A `/` menu lists Claude Code's commands and skills; `/clear` starts a new chat.
+- Recents with every past chat of the project; open one to continue where you left off.
+- Files, Editor and Changes panel: browse, create, rename, delete and upload files; edit them in a built-in editor that works offline; see what each reply changed with a diff and a "3 files changed +12 −4" summary; Undo a file, a whole reply or your own edit, with a warning when the file changed since. Undo history is kept separately and never touches your project's `.git`.
+- Plain-language cards for when Claude is not running, not signed in, not installed, or when too many chats are open (with Stop buttons).
+
+### Changed
+
+- The macOS app in each release is built on a dedicated Mac runner, so it ships with every release.
+
+### Fixed
+
+- Claude's reply no longer disappears from the chat when Claude thinks before answering (also on the Managers page).
+- After `/clear`, the chat, its history, backups, memory notes and the terminal view follow the new session instead of the old one.
+
 ## [3.6.1] - 2026-12-03
 
 ### Fixed
