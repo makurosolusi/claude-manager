@@ -43,7 +43,7 @@ function Gone({ root }: { root: WorkspaceRoot | undefined }) {
 }
 
 /** One live chat: thread, approvals, banners for every state, and the composer with its chips. */
-export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert }: { id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[]; changes: ChangesState; onOpenChanges: (entryId: string) => void; insert?: { text: string; n: number } }) {
+export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse }: { id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[]; changes: ChangesState; onOpenChanges: (entryId: string) => void; insert?: { text: string; n: number }; onBrowse?: () => void }) {
   const s = useManagerSession(id);
   const act = useSessionActions(id);
   const smart = useSessionSmart(id);
@@ -98,20 +98,23 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>
-          {empty ? (!startup && <div className="flex flex-col gap-6 pt-[8vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} />}
+          {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
+            : <ChatThread running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => out.send(t)} />}
           {startup && <ProblemCard problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} />}
         </div>
       </div>
       <div className="pb-[env(safe-area-inset-bottom)]">
-        <div className={`${COLUMN} flex flex-col gap-2 pt-2 pb-3`}>
+        <div className={`${COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
           <HealthStrip health={startup ? s.health.filter((h) => h.code !== "startup-failed") : s.health} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
           {crashed && !startup && <CrashedStrip onResume={() => act.actions.recover("resume")} busy={act.busy === "recover"} readOnly={readOnly} />}
           {m.status === "exited" && !crashed && !readOnly && <Strip tone="info" icon={CircleAlert} action={<Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume chat</Button>}>This chat is stopped.</Strip>}
           {modeNote && <Strip tone="info" icon={CircleAlert}>{modeNote}</Strip>}
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
-          <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
+          {/* Long approval labels ("Always allow … in this project and …") wrap inside the column instead of overflowing it. */}
+          <div className="min-w-0 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:shrink-0 [&_button]:basis-auto [&_button]:whitespace-normal [&_button]:py-1.5 [&_button]:text-left">
+            <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
+          </div>
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => out.send(t, images)}
@@ -123,6 +126,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             fill={fill}
             insert={insert}
             placeholder="Reply to Claude"
+            onBrowse={onBrowse}
             blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" && !startup ? "This chat is stopped. Resume it to continue." : undefined}
             chips={<><AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} /><ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} /></>}
           />
