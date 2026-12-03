@@ -57,21 +57,26 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
   );
 }
 
-const COPY: Record<Problem, { icon: typeof KeyRound; title: string; body: string }> = {
-  "signed-out": { icon: KeyRound, title: "Claude is not signed in", body: "Sign in once in a terminal with “claude auth login”, then try again." },
+/** Title and body of each problem; the sign-in sheet reuses the `missing` install guidance. */
+export const PROBLEM_COPY: Record<Problem, { icon: typeof KeyRound; title: string; body: string }> = {
+  "signed-out": { icon: KeyRound, title: "Claude is not signed in", body: "Claude needs your Claude account before it can answer. Sign in, then try again." },
   missing: { icon: CircleAlert, title: "Claude Code is not installed", body: "Install Claude Code on this computer, then try again." },
   other: { icon: TriangleAlert, title: "Something went wrong", body: "" },
 };
 
-/** Why a chat could not start or send, in plain words, with Try again. */
-export function ProblemCard({ problem, detail, onRetry }: { problem: Problem; detail: string; onRetry: () => void }) {
-  const c = COPY[problem];
+/** Why a chat could not start or send, in plain words, with Try again; signed out also offers Sign in when `onSignIn` is set. */
+export function ProblemCard({ problem, detail, onRetry, onSignIn }: { problem: Problem; detail: string; onRetry: () => void; onSignIn?: () => void }) {
+  const c = PROBLEM_COPY[problem];
+  const signIn = problem === "signed-out" && onSignIn;
   return (
     <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 rounded-2xl border bg-card p-6 text-center">
       <c.icon aria-hidden className="size-6 text-muted-foreground" />
       <h2 className="text-base font-medium">{c.title}</h2>
       <p className="text-sm break-words text-muted-foreground">{c.body || detail}</p>
-      <Button variant="outline" onClick={onRetry}>Try again</Button>
+      <div className="flex flex-wrap justify-center gap-2">
+        {signIn && <Button onClick={signIn}>Sign in</Button>}
+        <Button variant="outline" onClick={onRetry}>Try again</Button>
+      </div>
     </div>
   );
 }

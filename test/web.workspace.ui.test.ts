@@ -55,7 +55,8 @@ describe("recents grouping", () => {
   test("state dots: working, needs you and paused; idle has none", () => {
     expect(stateOf("working")?.label).toBe("Working");
     expect(stateOf("needs_you")?.label).toBe("Needs you");
-    expect(stateOf("suspended")?.label).toBe("Paused");
+    expect(stateOf("stuck")?.label).toBe("Paused");
+    expect(stateOf("suspended")).toBeNull(); // said in words: "· paused"
     expect(stateOf("waiting")).toBeNull();
   });
 });

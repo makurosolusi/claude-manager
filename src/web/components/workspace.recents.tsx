@@ -9,11 +9,11 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 /** One Recents row: 32 px (44 px on phones), hover and current states. */
 export const ROW = `flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent max-sm:h-11 ${FOCUS}`;
 
-/** The state dot of a live chat and what it means; null for an idle chat. */
+/** The state dot of a live chat and what it means; null for an idle chat (a suspended one says "· paused" in words instead). */
 export function stateOf(status: ManagerRow["status"]): { label: string; dot: string } | null {
   if (status === "working" || status === "starting") return { label: "Working", dot: "bg-primary motion-safe:animate-pulse" };
   if (status === "needs_you") return { label: "Needs you", dot: "bg-tone-warning" };
-  if (status === "suspended" || status === "stuck") return { label: "Paused", dot: "bg-muted-foreground" };
+  if (status === "stuck") return { label: "Paused", dot: "bg-muted-foreground" };
   return null;
 }
 
@@ -46,7 +46,7 @@ export function LiveRow({ m, title, href, current, onNavigate, onRename, onDelet
     <li className="group/row relative">
       <a href={href} onClick={onNavigate} aria-current={current ? "page" : undefined} title={title} className={cn(ROW, "pr-9", current && "bg-accent font-medium")}>
         {state && <span role="img" aria-label={state.label} className={cn("size-1.5 flex-none rounded-full", state.dot)} />}
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className="min-w-0 flex-1 truncate">{title}{m.status === "suspended" && <span className="text-fg-subtle"> · paused</span>}</span>
         <Time iso={m.lastEventAt ?? m.createdAt} />
       </a>
       <Popover align="end" label={`Actions for ${title}`} trigger={(p) => (

@@ -39,5 +39,5 @@ export interface ModeResult { manager?: ManagerRecord; applied?: "live" | "next-
 /** Sets the chat's permission mode (bypassPermissions is never offered). */
 export const setPermissionMode = (id: string, mode: PermissionMode) => call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode });
 
-/** Starts a chat in a project folder as the chosen agent, without a first prompt. `separate`: without it the host hands back the project's pinned manager, so "New chat" would reopen the old conversation. */
-export const startChat = (cwd: string, key: AgentKey = "claude") => call<ManagerRecord>("POST", "/api/managers", { cwd, separate: true, ...startFields(key) });
+/** Starts a chat in a project folder as the chosen agent, without a first prompt. `separate`: without it the host hands back the project's pinned manager, so "New chat" would reopen the old conversation; `workspace`: the host pauses it after a short idle time. */
+export const startChat = (cwd: string, key: AgentKey = "claude") => call<ManagerRecord>("POST", "/api/managers", { cwd, separate: true, workspace: true, ...startFields(key) });

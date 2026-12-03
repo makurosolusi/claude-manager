@@ -1,18 +1,19 @@
 import { useState } from "react";
-import { Check, ChevronsUpDown, FolderOpen, House, Search, SquarePen } from "lucide-react";
+import { Check, ChevronsUpDown, FolderOpen, FolderPlus, House, Search, SquarePen } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { LiveRow, PastRow, ROW } from "@/components/workspace.recents.tsx";
+import type { Auth } from "@/components/workspace.signin.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
 import { forget, rename, whyOf } from "@/lib/managers.client.ts";
+import { hasNativeBridge } from "@/lib/native.bridge.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
-import type { ConnectionView } from "../../claude/connection.store.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 
 /** Hash of the Workspace for a project and (optionally) a chat. */
@@ -26,6 +27,10 @@ interface Props {
   onNavigate: () => void;
   /** A chat was renamed or deleted here: read Recents again. */
   onChanged?: () => void;
+  /** Claude sign-in state for the status at the bottom; absent: the status is not shown. */
+  auth?: Pick<Auth, "view" | "err">;
+  /** Opens the sign-in sheet (signed out, signing in, or Claude Code missing). */
+  onSignIn?: () => void;
 }
 
 type Item = { kind: "live"; m: ManagerRow; title: string; at: string | null } | { kind: "past"; o: PastChat; title: string; at: string | null };
@@ -56,26 +61,41 @@ function ProjectSwitcher({ roots, root, onNavigate }: Pick<Props, "roots" | "roo
           ))}
           {shown.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : "No matching project"}</p>}
         </div>
+        {hasNativeBridge() && (
+          <div className="border-t py-1">
+            <OpenFolderButton onDone={onNavigate} className="flex min-h-11 w-full items-center gap-2 px-3 text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-60 sm:min-h-9">
+              <FolderPlus aria-hidden className="size-4 text-muted-foreground" />Open Folder…
+            </OpenFolderButton>
+          </div>
+        )}
       </div>
     </Popover>
   );
 }
 
-/** Which Claude the chats use, linking to where it is set. */
-function ConnectionStatus() {
-  const { data, error } = useApi<ConnectionView>("/api/claude/connection");
-  const text = error ? "Connection unknown" : !data ? "Checking connection…" : data.mode === "custom" ? "Custom endpoint" : data.envApiKey ? "API key from environment" : "Claude account";
-  const dot = error ? "bg-tone-warning" : data ? "bg-tone-success" : "bg-muted";
-  return (
-    <a href={hashHref("/claude", {})} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>
-      <span aria-hidden className={cn("size-1.5 flex-none rounded-full", dot)} />
-      <span className="min-w-0 flex-1 truncate">{text}</span>
-    </a>
-  );
+/** The rail's bottom line for a sign-in state: text, dot tone, and whether a click opens the sign-in sheet (else the Claude page). */
+export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean } {
+  const v = auth.view;
+  if (!v) return auth.err ? { text: "Sign-in status unknown", dot: "bg-tone-warning", sheet: false } : { text: "Checking sign-in…", dot: "bg-muted", sheet: false };
+  if (v.login.state === "waiting") return { text: "Signing in…", dot: "bg-primary motion-safe:animate-pulse", sheet: true };
+  if (v.state === "signed-in") return { text: "Signed in to Claude", dot: "bg-tone-success", sheet: false };
+  if (v.state === "connection") return { text: "Custom connection", dot: "bg-tone-success", sheet: false };
+  if (v.state === "signed-out") return { text: "Not signed in · Sign in", dot: "bg-tone-warning", sheet: true };
+  if (v.state === "missing") return { text: "Claude Code is not installed", dot: "bg-tone-danger", sheet: true };
+  return { text: "Sign-in status unknown", dot: "bg-tone-warning", sheet: false };
 }
 
-/** Left rail: project switcher and New chat, a chat filter, Recents grouped by day, and the Claude connection. */
-export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged }: Props) {
+/** Whether Claude can answer: a click signs in when it cannot, else opens the Claude connection settings. */
+function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSignIn?: () => void }) {
+  const s = authStatus(auth);
+  const body = <><span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} /><span className="min-w-0 flex-1 truncate">{s.text}</span></>;
+  return s.sheet && onSignIn
+    ? <button type="button" onClick={onSignIn} className={cn(ROW, "text-xs text-foreground")}>{body}</button>
+    : <a href={hashHref("/claude", {})} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
+}
+
+/** Left rail: project switcher and New chat, a chat filter, Recents grouped by day, and the Claude sign-in status. */
+export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -135,7 +155,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
         {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
       </div>
       <div className="flex flex-none flex-col gap-px border-t p-2">
-        <ConnectionStatus />
+        {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
         <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
       </div>
     </nav>

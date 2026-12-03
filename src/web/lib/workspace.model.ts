@@ -172,3 +172,9 @@ export const agentKeyOf = (m: { agent: string; division?: string }, divisions: r
   const d = m.division ? divisions.find((x) => x.name === m.division) : undefined;
   return d ? `division:${d.id}` : m.agent === "manager" ? "manager" : "claude";
 };
+
+/** The strip of a chat the idle reaper paused (`suspended`, reason `reaped`); null for any other chat. A send wakes it. */
+export function pausedNote(m: { status: string; exit: { reason: string } | null }, sending: boolean): string | null {
+  if (m.status !== "suspended" || m.exit?.reason !== "reaped") return null;
+  return sending ? "Picking up where you left off…" : "Paused to free up room. Send a message and Claude picks up where you left off.";
+}
