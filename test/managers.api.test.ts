@@ -1,113 +1,18 @@
-import type { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type { Server } from "bun";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CliError } from "../src/cli.error.ts";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
-import { openDb } from "../src/db/db.schema.ts";
 import { addDivision, setProjectDefault } from "../src/divisions/divisions.service.ts";
-import { clearStoppedByOwner, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
 import { writeOwned } from "../src/host/host.owned.ts";
-import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
-import type { ManagerRecord } from "../src/host/host.types.ts";
 import { STALE_AFTER_MS, STALL_AFTER_MS, writeBeat } from "../src/policy/heartbeat.ts";
-import { allowlists } from "../src/server/access.guard.ts";
-import { handleRequest } from "../src/server/dashboard.api.ts";
-import { gatedFetch } from "../src/server/dashboard.serve.ts";
-import { resetAgentsCache } from "../src/server/managers.service.ts";
-import { resetSessionCache } from "../src/server/managers.id.api.ts";
-import { stageImage } from "../src/server/workspace.upload.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
-import type { WriteSession } from "../src/server/write.guard.ts";
-import { useTempHome } from "./test.home.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { CLEARED, HANDLERS, ID, NO_CLAUDE, OTHER, UUID, call, calls, h, lastCall, rec, record, req, useManagersApi } from "./managers.api.fixture.ts";
+import { resetAgentsCache } from "../src/server/managers.service.ts";
+import { resetSessionCache } from "../src/server/managers.id.api.ts";import { useTempHome } from "./test.home.ts";
 
 const home = useTempHome();
-// test-only values
-const PORT = 5757;
-const HOST = `127.0.0.1:${PORT}`;
-const TOKEN = "t".repeat(64);
-const ID = "4b0cf840-1111-4222-8333-444455556666";
-const OTHER = "5c1df951-2222-4333-8444-555566667777";
-const UUID = "6d2e0a62-3333-4444-8555-666677778888";
-const LOOP: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, "127.0.0.1", PORT) };
-const NO_CLAUDE = "/no/claude";
-const CLEARED = "7e3f1b73-4444-4555-8666-777788889999";
-let cleared: string | undefined; // the live session the fake host reports for ID (set after a /clear)
-const LAN = "192.168.1.20";
-const LAN_SESSION: WriteSession = { readOnly: false, token: TOKEN, access: allowlists({ allowedHosts: [], allowedOrigins: [] }, LAN, PORT) };
-
-const record = (over: Partial<ManagerRecord> = {}): ManagerRecord => ({
-  id: ID, cwd: "/tmp/p", projectKey: "k", brainKey: "k", agent: "manager", mode: "chat", pinned: false, status: "waiting", transcriptPath: null,
-  createdAt: "2026-11-28T10:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], ...over,
-});
-
-let db: Database;
-let host: { stop(): void } | null = null;
-const calls: { verb: string; args: Record<string, unknown> }[] = [];
-const rec = <R>(verb: string, result: R | ((args: Record<string, unknown>) => R)) => (args: Record<string, unknown>) => {
-  calls.push({ verb, args });
-  return typeof result === "function" ? (result as (a: Record<string, unknown>) => R)(args) : result;
-};
-const HANDLERS: HostHandlers = {
-  ping: () => ({ pid: process.pid, startedAt: "", uptimeMs: 1, managers: 1, version: "test" }),
-  list: rec("list", { managers: [record()] }),
-  start: rec("start", (a) => {
-    if (a.cwd === NO_CLAUDE) throw new CliError("chat: failed to start claude", 1, "conflict", "claude-missing");
-    return record({ cwd: a.cwd as string });
-  }),
-  status: rec("status", (a) => {
-    if (a.managerId !== ID) throw new CliError(`unknown manager ${a.managerId}`, 1, "not_found");
-    return { manager: record({ sessionId: cleared }), events: [], openCalls: [], approvals: [] } as never;
-  }),
-  send: rec("send", { accepted: true as const }),
-  interrupt: rec("interrupt", { accepted: true as const }),
-  stop: rec("stop", record({ status: "suspended" })),
-  checkpoint: rec("checkpoint", { queued: true }),
-  pin: rec("pin", (a) => record({ pinned: a.pinned as boolean })),
-  recover: rec("recover", record()),
-  rename: rec("rename", (a) => {
-    if (a.managerId !== ID) throw new CliError(`unknown manager ${a.managerId}`, 1, "not_found");
-    return record(a.name === null ? {} : { name: a.name as string });
-  }),
-  forget: rec("forget", { forgotten: true as const }),
-  continue: rec("continue", (a) => {
-    if (a.sessionId === OTHER) throw new CliError(`session ${OTHER} is running in the background; use Fork`, 1, "conflict");
-    return record({ id: a.sessionId as string });
-  }),
-  approvals: rec("approvals", { items: [] }),
-  "approval.answer": rec("approval.answer", (a) => {
-    if (a.approvalId === "gone") throw new CliError("already answered by loopback", 1, "conflict");
-    return { id: a.approvalId } as never;
-  }),
-};
-
-beforeEach(() => {
-  resetSessionCache();
-  db = openDb();
-  calls.length = 0;
-  resetAgentsCache(async () => []); // test-only: no live sessions
-  host = serveHost({ handlers: HANDLERS, log: () => {} });
-});
-afterEach(() => {
-  host?.stop();
-  host = null;
-  db.close();
-});
-
-const server = (ip: string) => ({ requestIP: () => ({ address: ip }) }) as unknown as Server<unknown>;
-const WRITE_HEADERS = { origin: `http://${HOST}`, "x-cm-token": TOKEN, "content-type": "application/json", "sec-fetch-site": "same-origin" };
-
-function req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-  const base = method === "GET" ? {} : WRITE_HEADERS;
-  return new Request(`http://${HOST}${path}`, { method, headers: { host: HOST, ...base, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
-}
-async function call(r: Request, session = LOOP, ip = "127.0.0.1") {
-  const inner = (x: Request) => handleRequest(x, db, PORT, undefined, session) ?? new Response("Not Found", { status: 404 });
-  const res = await gatedFetch(inner, session.access!)(r, server(ip));
-  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
-}
-const lastCall = () => calls.at(-1)!;
+useManagersApi();
 
 describe("managers REST, happy path", () => {
   test("GET /api/managers: host list, outside sessions, cap", async () => {
@@ -147,6 +52,13 @@ describe("managers REST, happy path", () => {
     expect(lastCall()).toEqual({ verb: "start", args: { cwd: join(import.meta.dir, ".."), agent: "manager", prompt: "hi" } });
     await call(req("POST", "/api/managers", { cwd: "/tmp/x", separate: true }));
     expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true });
+  });
+
+  test("workspace: true passes to start and continue", async () => {
+    await call(req("POST", "/api/managers", { cwd: "/tmp/x", separate: true, workspace: true }));
+    expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true, workspace: true });
+    await call(req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork", workspace: true }));
+    expect(lastCall().args).toEqual({ sessionId: ID, mode: "fork", workspace: true });
   });
 
   test("divisions: choices endpoint, division passes to the host start, a division manager row names its division", async () => {
@@ -228,20 +140,20 @@ describe("managers REST, happy path", () => {
     const line = (text: string) => `${JSON.stringify({ type: "user", uuid: text, timestamp: "2026-11-28T10:00:00Z", message: { role: "user", content: text } })}\n`;
     writeFileSync(join(dir, `${ID}.jsonl`), line("old"));
     writeFileSync(join(dir, `${CLEARED}.jsonl`), line("new"));
-    cleared = CLEARED;
+    h.cleared = CLEARED;
     resetSessionCache();
     try {
       const r = await call(req("GET", `/api/managers/${ID}/transcript`));
       expect((r.body.items as { text: string }[]).map((i) => i.text)).toEqual(["new"]);
     } finally {
-      cleared = undefined;
+      h.cleared = undefined;
       resetSessionCache();
     }
   });
 
   test("GET /:id/transcript pages the transcript without the host; 404 when there is none", async () => {
-    host?.stop();
-    host = null;
+    h.host?.stop();
+    h.host = null;
     const dir = join(home.claude, "projects", "-tmp-p");
     mkdirSync(dir, { recursive: true });
     const line = (n: number) => JSON.stringify({ type: "user", uuid: `u${n}`, timestamp: "2026-11-28T10:00:00Z", message: { role: "user", content: `q${n}` } });
@@ -284,113 +196,3 @@ describe("managers REST, happy path", () => {
   });
 });
 
-describe("managers REST, errors", () => {
-  test("host down → GETs answer 200 + hostDown, writes keep 503, both with the cause and action start-host", async () => {
-    host?.stop();
-    host = null;
-    for (const r of [req("GET", "/api/managers"), req("GET", `/api/managers/${ID}`), req("GET", "/api/approvals")]) {
-      const res = await call(r);
-      expect(res.status).toBe(200);
-      expect(res.body.hostDown).toBe(true);
-      expect(res.body.action).toBe("start-host");
-      expect(String(res.body.error)).toContain("claude-manager host");
-    }
-    for (const r of [req("POST", `/api/managers/${ID}/stop`, {}), req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork" })]) {
-      const res = await call(r);
-      expect(res.status).toBe(503);
-      expect(res.body.action).toBe("start-host");
-      expect(res.body.hostDown).toBeUndefined();
-      expect(String(res.body.error)).toContain("claude-manager host");
-    }
-  });
-
-  test("after `host stop` the 503 and the list carry hostStoppedByOwner; an owner action clears the marker", async () => {
-    markStoppedByOwner();
-    expect((await call(req("GET", "/api/managers"))).body.hostStoppedByOwner).toBe(true);
-    expect((await call(req("POST", "/api/managers/continue", { sessionId: ID, mode: "resume" }))).body.hostStoppedByOwner).toBeUndefined(); // continue cleared it
-    expect(isStoppedByOwner()).toBe(false);
-    markStoppedByOwner();
-    host?.stop();
-    host = null;
-    const down = await call(req("GET", "/api/managers"));
-    expect([down.status, down.body.hostDown, down.body.action, down.body.hostStoppedByOwner]).toEqual([200, true, "start-host", true]);
-    clearStoppedByOwner();
-    expect((await call(req("GET", "/api/managers"))).body.hostStoppedByOwner).toBeUndefined();
-  });
-
-  test("a host error status comes through: 404 unknown manager, 409 already answered", async () => {
-    const unknown = await call(req("GET", `/api/managers/${OTHER}`));
-    expect([unknown.status, unknown.body.error]).toEqual([404, `unknown manager ${OTHER}`]);
-    const r = await call(req("POST", "/api/approvals/gone", { decision: "deny" }));
-    expect(r).toEqual({ status: 409, body: { error: "already answered by loopback" } });
-  });
-
-  test("messages with staged attachments pass their ids to the host; unknown ids never reach it", async () => {
-    const id = stageImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
-    const r = await call(req("POST", `/api/managers/${ID}/messages`, { text: "look", uuid: UUID, attachments: [id] }));
-    expect(r.status).toBe(202);
-    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "look", uuid: UUID, by: "loopback", imageIds: [id] } });
-  });
-
-  test("bad input → 400 and the host is not called", async () => {
-    const base = `/api/managers/${ID}`;
-    const bad: [string, unknown][] = [
-      [`${base}/messages`, { text: "", uuid: UUID }],
-      [`${base}/messages`, { text: "x", uuid: "nope" }],
-      [`${base}/messages`, { text: "x", uuid: UUID, attachments: ["6d2e0a62-3333-4444-8555-000000000000"] }],
-      [`${base}/messages`, { text: "x", uuid: UUID, attachments: "nope" }],
-      [`${base}/permission-mode`, { mode: "yolo" }],
-      [`${base}/permission-mode`, {}],
-      [`${base}/pin`, {}],
-      [`${base}/recover`, { how: "magic" }],
-      ["/api/managers", { cwd: "relative/dir" }],
-      ["/api/managers", { separate: "yes" }],
-      ["/api/managers", { agent: "--dangerously-skip-permissions x" }],
-      ["/api/managers", { agent: "a".repeat(65) }],
-      ["/api/managers", { agent: "../evil" }],
-      ["/api/managers", []],
-      ["/api/managers/continue", { sessionId: "nope", mode: "resume" }],
-      ["/api/managers/continue", { sessionId: ID, mode: "takeover" }],
-      ["/api/managers/continue", { sessionId: ID, mode: "fork", cwd: "relative" }],
-      ["/api/approvals/ap1", { decision: "maybe" }],
-      ["/api/approvals/ap1", { decision: "allow", extra: 1 }],
-    ];
-    for (const [path, body] of bad) {
-      calls.length = 0;
-      const r = await call(req("POST", path, body));
-      expect([path, r.status]).toEqual([path, 400]);
-      expect(calls).toEqual([]);
-    }
-  });
-
-  test("405 for a method no route serves", async () => {
-    expect((await call(req("PUT", `/api/managers/${ID}`, {}))).status).toBe(405);
-    expect((await call(req("POST", `/api/managers/${ID}/explode`, {}))).status).toBe(405);
-  });
-});
-
-describe("managers REST, guards", () => {
-  const post = (headers: Record<string, string>) => req("POST", `/api/managers/${ID}/stop`, {}, headers);
-
-  test("write guard: CSRF origin, missing token, read-only → 403; host untouched", async () => {
-    calls.length = 0;
-    expect((await call(post({ origin: "http://evil.example" }))).status).toBe(403);
-    expect((await call(post({ "x-cm-token": "nope" }))).status).toBe(403);
-    expect((await call(post({ "sec-fetch-site": "cross-site" }))).status).toBe(403);
-    expect((await call(req("POST", "/api/approvals/ap1", { decision: "allow" }, { origin: "http://evil.example" }))).status).toBe(403);
-    expect((await call(post({}), { readOnly: true, token: null, access: LOOP.access })).status).toBe(403);
-    expect(calls).toEqual([]);
-  });
-
-  test("Host allowlist: a foreign Host → 403", async () => {
-    expect((await call(req("GET", "/api/managers", undefined, { host: "evil.example:5757" }))).status).toBe(403);
-  });
-
-  test("non-loopback without a device cookie → 401", async () => {
-    const lanHost = `${LAN}:${PORT}`;
-    const r = new Request(`http://${lanHost}/api/managers`, { headers: { host: lanHost } });
-    expect((await call(r, LAN_SESSION, "192.168.1.30")).status).toBe(401);
-    const a = new Request(`http://${lanHost}/api/approvals`, { headers: { host: lanHost } });
-    expect((await call(a, LAN_SESSION, "192.168.1.30")).status).toBe(401);
-  });
-});

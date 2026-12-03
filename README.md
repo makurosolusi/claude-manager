@@ -165,7 +165,8 @@ Workspace is a chat page for Claude Code in the style of claude.ai. It runs your
 - Approvals appear as cards with Allow, Deny and, when Claude Code offers it, an "Always" option that says exactly what will be remembered. A Protection deny always wins.
 - The mode chip shows the mode Claude is really running in (including your own Claude Code setting) and switches it live. The model chip remembers your last pick per project.
 - Attach images, drop files (saved in the project's `uploads/` folder), and use the `/` menu for Claude Code's commands and skills.
-- Recents lists every past chat of the project; open one to continue it.
+- Recents lists every past chat of the project, grouped by date and searchable; open one to continue it. A chat left quiet for 10 minutes is paused and picks up again on your next message.
+- Not signed in to Claude Code? A card opens the browser sign-in for you. In the macOS app, File › Open Folder… (⌘O) adds any folder as a project (`claude-manager projects add <dir>` does the same from Terminal).
 - The Files, Editor and Changes panel: browse and edit files with a built-in editor that works offline, see what each reply changed ("3 files changed +12 −4") with a diff, and Undo a file, a whole reply or your own edit. Undo keeps its own hidden history under `~/.claude-manager/workspace/`, never touches your project's `.git`, and needs git (on macOS, Apple's Command Line Tools). The `.git` folder is never shown or written.
 
 ### macOS app

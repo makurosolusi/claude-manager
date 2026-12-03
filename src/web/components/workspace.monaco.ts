@@ -70,7 +70,7 @@ function followTheme(): () => void {
   return () => { obs.disconnect(); os.removeEventListener("change", apply); };
 }
 
-const BASE_OPTIONS = { theme: themeName(), automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 14, tabSize: 2, fixedOverflowWidgets: true, wordWrap: "on" } as const;
+const BASE_OPTIONS = { theme: themeName(), automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false, fontSize: 13, lineHeight: 20, tabSize: 2, fixedOverflowWidgets: true, padding: { top: 8 }, renderLineHighlight: "line", scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 } } as const;
 let seq = 0;
 /** A model whose URI ends in the file name, so Monaco picks the language from the extension. */
 const modelFor = (value: string, path: string) => monaco.editor.createModel(value, undefined, monaco.Uri.from({ scheme: "inmemory", path: `/${++seq}/${path}` }));
@@ -81,34 +81,48 @@ export interface EditorHandle {
   onChange(cb: (v: string) => void): void;
   onSave(cb: () => void): void;
   focus(): void;
+  /** Re-measures the host element now (after it was hidden) and scrolls back to the first column when the text fits. */
+  relayout(): void;
   dispose(): void;
 }
 
-/** Mounts a text editor for `path` in `el` (the language comes from the file name); Cmd/Ctrl+S calls the `onSave` callback. */
-export function mountEditor(el: HTMLElement, opts: { value: string; path: string; readOnly?: boolean; ariaLabel?: string }): EditorHandle {
+/** Mounts a text editor for `path` in `el` (the language comes from the file name); Cmd/Ctrl+S calls the `onSave` callback.
+ *  Lines do not wrap unless `wordWrap` (prose such as Markdown), so line numbers stay one per source line in code. */
+export function mountEditor(el: HTMLElement, opts: { value: string; path: string; readOnly?: boolean; ariaLabel?: string; wordWrap?: boolean }): EditorHandle {
   const model = modelFor(opts.value, opts.path);
-  const editor = monaco.editor.create(el, { ...BASE_OPTIONS, model, readOnly: opts.readOnly ?? false, ariaLabel: opts.ariaLabel ?? opts.path, lineNumbers: "on" });
+  const editor = monaco.editor.create(el, { ...BASE_OPTIONS, model, readOnly: opts.readOnly ?? false, ariaLabel: opts.ariaLabel ?? opts.path, lineNumbers: "on", wordWrap: opts.wordWrap ? "on" : "off" });
   const stop = followTheme();
   let change: (v: string) => void = () => {};
   let save: () => void = () => {};
   editor.onDidChangeModelContent(() => change(editor.getValue()));
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => save());
+  // An action, not addCommand: addCommand keybindings are global in standalone Monaco, so with several editors open (tabs)
+  // Cmd+S would save whichever editor was created last. An action's keybinding only fires in its own focused editor.
+  editor.addAction({ id: "workspace.save", label: "Save", keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS], run: () => save() });
   return {
     getValue: () => editor.getValue(),
     setValue: (v) => editor.setValue(v),
     onChange: (cb) => { change = cb; },
     onSave: (cb) => { save = cb; },
     focus: () => editor.focus(),
+    relayout() {
+      editor.layout();
+      if (editor.getScrollWidth() <= editor.getLayoutInfo().contentWidth) editor.setScrollLeft(0);
+    },
     dispose() { stop(); editor.dispose(); model.dispose(); },
   };
 }
 
-/** Mounts a read-only diff of `before` against `after` (inline on a narrow `el`, side by side on a wide one). */
-export function mountDiff(el: HTMLElement, opts: { before: string; after: string; path: string }): { dispose(): void } {
+export interface DiffHandle { setSideBySide(on: boolean): void; dispose(): void }
+
+/** Mounts a read-only diff of `before` against `after`, side by side or inline as the owner picked (no automatic switch by width). */
+export function mountDiff(el: HTMLElement, opts: { before: string; after: string; path: string; sideBySide: boolean }): DiffHandle {
   const original = modelFor(opts.before, opts.path);
   const modified = modelFor(opts.after, opts.path);
-  const editor = monaco.editor.createDiffEditor(el, { ...BASE_OPTIONS, readOnly: true, originalEditable: false, renderSideBySide: el.clientWidth >= 640, renderSideBySideInlineBreakpoint: 640, ariaLabel: `Changes in ${opts.path}` });
+  const editor = monaco.editor.createDiffEditor(el, { ...BASE_OPTIONS, readOnly: true, originalEditable: false, renderSideBySide: opts.sideBySide, useInlineViewWhenSpaceIsLimited: false, ariaLabel: `Changes in ${opts.path}` });
   editor.setModel({ original, modified });
   const stop = followTheme();
-  return { dispose() { stop(); editor.dispose(); original.dispose(); modified.dispose(); } };
+  return {
+    setSideBySide: (on) => editor.updateOptions({ renderSideBySide: on }),
+    dispose() { stop(); editor.dispose(); original.dispose(); modified.dispose(); },
+  };
 }

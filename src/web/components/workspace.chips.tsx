@@ -1,22 +1,22 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Bot, Check, ChevronDown, Cpu, ShieldCheck, Sparkles } from "lucide-react";
+import { Bot, Check, ChevronDown, Cpu, ShieldAlert, ShieldCheck, Sparkles } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { ManagerModelPicker } from "@/components/manager.model.picker.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { modelLabel } from "@/lib/budget.model.ts";
 import { getDivisionChoices } from "@/lib/managers.client.ts";
-import { MODES, modeLabel, type AgentKey } from "@/lib/workspace.model.ts";
+import { MODES, modeLabel, modelShort, modeShort, riskyMode, type AgentKey } from "@/lib/workspace.model.ts";
+import { cn } from "@/lib/cn.ts";
 import type { PermissionMode } from "@/lib/workspace.client.ts";
 
-const CHIP = "inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
+const CHIP = "inline-flex h-8 max-w-40 items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
 const ITEM = "flex min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
 
-function ChipTrigger({ props, icon: Icon, label, children }: { props: Record<string, unknown>; icon: typeof Bot; label: string; children: ReactNode }) {
+function ChipTrigger({ props, icon: Icon, label, title, className, compact, children }: { props: Record<string, unknown>; icon: typeof Bot; label: string; title?: string; className?: string; /** Icon only on phones, where the row is short of room. */ compact?: boolean; children: ReactNode }) {
   return (
-    <button type="button" aria-haspopup="dialog" aria-label={label} {...props} className={CHIP}>
+    <button type="button" aria-haspopup="dialog" aria-label={label} title={title ?? label} {...props} className={cn(CHIP, className)}>
       <Icon aria-hidden className="size-3.5 shrink-0" />
-      <span className="truncate">{children}</span>
-      <ChevronDown aria-hidden className="size-3 shrink-0" />
+      <span className={compact ? "truncate max-sm:sr-only" : "truncate"}>{children}</span>
+      <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60 max-sm:hidden" />
     </button>
   );
 }
@@ -62,7 +62,7 @@ export function AgentChip({ value, cwd, confirm, onPick }: AgentProps) {
   const choose = (key: AgentKey) => (key === value ? undefined : confirm ? setAsking(key) : onPick(key));
   return (
     <>
-      <Popover label="Choose who answers" trigger={(p) => <ChipTrigger props={p} icon={Bot} label={`Agent: ${current}`}>{current}</ChipTrigger>}>
+      <Popover label="Choose who answers" trigger={(p) => <ChipTrigger props={p} icon={Bot} label={`Agent: ${current}`} compact>{current}</ChipTrigger>}>
         <div role="menu" aria-label="Agent">
           {rows.map((r) => <Option key={r.key} on={r.key === value} label={r.label} hint={r.hint} onPick={(e) => close(e, () => choose(r.key))} />)}
         </div>
@@ -81,9 +81,10 @@ export function AgentChip({ value, cwd, confirm, onPick }: AgentProps) {
 
 /** Which model answers, from the next message on. */
 export function ModelChip({ model, busy, onPick }: { model: string | undefined; busy: boolean; onPick: (model: string | null) => void }) {
-  const shown = model ? modelLabel(model) : "Default model";
+  const shown = modelShort(model);
   return (
-    <Popover label="Choose a model" trigger={(p) => <ChipTrigger props={p} icon={Cpu} label={`Model: ${shown}`}>{shown}</ChipTrigger>}>
+    <Popover label="Choose a model" trigger={(p) => <ChipTrigger props={p} icon={Cpu} label={`Model: ${model ?? "default"}`} compact>{shown}</ChipTrigger>}>
+      {model && <p className="px-3 pt-2 pb-1 font-mono text-xs break-all text-muted-foreground">Now: {model}</p>}
       <ManagerModelPicker manager={{ model, mode: "chat" }} busy={busy} itemClass={ITEM} onPick={(m, e) => close(e, () => onPick(m))} />
     </Popover>
   );
@@ -92,7 +93,7 @@ export function ModelChip({ model, busy, onPick }: { model: string | undefined; 
 /** How much Claude may do without asking. */
 export function ModeChip({ mode, onPick }: { mode: string | null; onPick: (mode: PermissionMode) => void }) {
   return (
-    <Popover label="Choose how much Claude asks" trigger={(p) => <ChipTrigger props={p} icon={mode === "plan" ? Sparkles : ShieldCheck} label={`Mode: ${modeLabel(mode)}`}>{modeLabel(mode)}</ChipTrigger>}>
+    <Popover label="Choose how much Claude asks" trigger={(p) => <ChipTrigger props={p} icon={riskyMode(mode) ? ShieldAlert : mode === "plan" ? Sparkles : ShieldCheck} label={`Mode: ${modeLabel(mode)}`} className={riskyMode(mode) ? "text-tone-warning-fg" : undefined}>{modeShort(mode)}</ChipTrigger>}>
       <div role="menu" aria-label="Mode">
         {mode && !MODES.some((m) => m.value === mode) && <Option on label={modeLabel(mode)} hint="Switch to one of these to have Claude ask again" onPick={() => {}} disabled />}
         {MODES.map((m) => <Option key={m.value} on={mode === m.value} label={m.label} hint={m.hint} onPick={(e) => close(e, () => onPick(m.value))} />)}

@@ -247,7 +247,7 @@ describe("approval card: Always and Protection", () => {
   const render = (a: Approval) => renderToStaticMarkup(createElement(ApprovalCard, { approval: a, deviceNames: {} }));
 
   test("Always allow in this project shows only when the CLI sent suggestions", () => {
-    expect(render(approval({ suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls *" }], behavior: "allow", destination: "localSettings" }] }))).toContain("Always allow Bash(ls *) in this project");
+    expect(render(approval({ suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls *" }], behavior: "allow", destination: "localSettings" }] }))).toContain("Bash(ls *) in this project");
     expect(render(approval())).not.toContain("Always allow");
     expect(render(approval({ suggestions: [{ type: "addRules" }] }))).not.toContain("Always allow"); // a shape it cannot describe: no button
     expect(render(approval({ suggestions: [] }))).not.toContain("Always allow");
@@ -279,7 +279,7 @@ describe("approval card: Always and Protection", () => {
 });
 
 describe("workspace client wire shapes", () => {
-  test("a new chat asks for its own manager instead of the project's pinned one", async () => {
+  test("a new chat asks for its own manager instead of the project's pinned one, flagged as a Workspace chat", async () => {
     const real = globalThis.fetch;
     let body: Record<string, unknown> = {};
     globalThis.fetch = (async (url: string, init?: RequestInit) => {
@@ -289,7 +289,7 @@ describe("workspace client wire shapes", () => {
     }) as never;
     try {
       await startChat("/p/acme", "claude");
-      expect(body).toMatchObject({ cwd: "/p/acme", separate: true });
+      expect(body).toMatchObject({ cwd: "/p/acme", separate: true, workspace: true });
     } finally {
       globalThis.fetch = real;
     }

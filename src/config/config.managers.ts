@@ -4,6 +4,8 @@ import type { Config } from "./config.store.ts";
 export interface ManagersSettings {
   hostMaxManagers: number;
   hostIdleSuspendMin: number;
+  /** Minutes a quiet Workspace chat runs before it pauses (10: the prompt cache lapses after about 5, so resuming costs nothing extra). */
+  workspaceIdleStopMin: number;
   /** 0 = wait forever. */
   approvalTimeoutMin: number;
   crashMaxResumes: number;
@@ -26,6 +28,7 @@ export type TerminalInput = "loopback" | "paired";
 export const MANAGERS_DEFAULTS: ManagersSettings = {
   hostMaxManagers: 4,
   hostIdleSuspendMin: 30,
+  workspaceIdleStopMin: 10,
   approvalTimeoutMin: 60,
   crashMaxResumes: 3,
   crashWindowMin: 10,
@@ -44,6 +47,7 @@ const MINUTES_PER_DAY = 1440;
 export const MANAGERS_RANGES = {
   hostMaxManagers: [1, 16],
   hostIdleSuspendMin: [1, MINUTES_PER_DAY],
+  workspaceIdleStopMin: [1, MINUTES_PER_DAY],
   approvalTimeoutMin: [0, MINUTES_PER_DAY],
   crashMaxResumes: [0, 10],
   crashWindowMin: [1, 120],

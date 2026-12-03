@@ -1,17 +1,23 @@
 import { useState } from "react";
-import { Check, ChevronsUpDown, FolderOpen, House, LoaderCircle, SquarePen } from "lucide-react";
-import { RelativeTime } from "@/components/relative.time.tsx";
+import { Check, ChevronsUpDown, FolderOpen, FolderPlus, House, Search, SquarePen } from "lucide-react";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
+import { LiveRow, PastRow, ROW } from "@/components/workspace.recents.tsx";
+import type { Auth } from "@/components/workspace.signin.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
+import { forget, rename, whyOf } from "@/lib/managers.client.ts";
+import { hasNativeBridge } from "@/lib/native.bridge.ts";
+import { groupRecents } from "@/lib/workspace.model.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
-import type { PastChat, Recents } from "@/lib/workspace.use.ts";
+import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
 
 /** Hash of the Workspace for a project and (optionally) a chat. */
 export const workspaceHref = (root: string | undefined, chat?: string, extra: Record<string, string> = {}): string => hashHref("/workspace", { root, chat, ...extra });
-
-const ROW = "flex min-h-9 w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
 
 interface Props {
   roots: WorkspaceRoot[];
@@ -19,12 +25,80 @@ interface Props {
   chatId: string | undefined;
   recents: Recents;
   onNavigate: () => void;
+  /** A chat was renamed or deleted here: read Recents again. */
+  onChanged?: () => void;
+  /** Claude sign-in state for the status at the bottom; absent: the status is not shown. */
+  auth?: Pick<Auth, "view" | "err">;
+  /** Opens the sign-in sheet (signed out, signing in, or Claude Code missing). */
+  onSignIn?: () => void;
 }
 
-/** Left rail: New chat, the project switcher, and Recents (live chats, then past sessions that can be continued). */
-export function WorkspaceRail({ roots, root, chatId, recents, onNavigate }: Props) {
+type Item = { kind: "live"; m: ManagerRow; title: string; at: string | null } | { kind: "past"; o: PastChat; title: string; at: string | null };
+
+/** Project picker with a filter box: a combobox over the known projects. */
+function ProjectSwitcher({ roots, root, onNavigate }: Pick<Props, "roots" | "root" | "onNavigate">) {
+  const [q, setQ] = useState("");
+  const shown = roots.filter((r) => `${r.name} ${r.path_display}`.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Popover label="Switch project" trigger={(p) => (
+      <button type="button" aria-haspopup="dialog" aria-label={`Project: ${root?.name ?? "none"}`} {...p} className={cn(ROW, "flex-1 font-medium aria-expanded:bg-accent")}>
+        <FolderOpen aria-hidden className="size-4 flex-none text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{root?.name ?? "No project"}</span>
+        <ChevronsUpDown aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+      </button>
+    )}>
+      <div className="w-72">
+        <div className="flex items-center gap-2 border-b px-3">
+          <Search aria-hidden className="size-4 flex-none text-muted-foreground" />
+          <input type="search" aria-label="Find a project" placeholder="Find a project" value={q} onChange={(e) => setQ(e.target.value)} className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground max-sm:h-11" />
+        </div>
+        <div role="menu" aria-label="Projects" className="max-h-80 overflow-y-auto py-1">
+          {shown.map((r) => (
+            <a key={r.id} role="menuitemradio" aria-checked={r.id === root?.id} href={workspaceHref(r.id)} onClick={onNavigate} className="flex min-h-11 flex-col justify-center gap-0.5 px-3 py-1.5 text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover sm:min-h-9">
+              <span className="flex items-center gap-2"><span className="flex-1 truncate">{r.name}</span>{r.id === root?.id && <Check aria-hidden className="size-4" />}</span>
+              <span className="truncate text-xs text-muted-foreground">{r.path_display}</span>
+            </a>
+          ))}
+          {shown.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : "No matching project"}</p>}
+        </div>
+        {hasNativeBridge() && (
+          <div className="border-t py-1">
+            <OpenFolderButton onDone={onNavigate} className="flex min-h-11 w-full items-center gap-2 px-3 text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-60 sm:min-h-9">
+              <FolderPlus aria-hidden className="size-4 text-muted-foreground" />Open Folder…
+            </OpenFolderButton>
+          </div>
+        )}
+      </div>
+    </Popover>
+  );
+}
+
+/** The rail's bottom line for a sign-in state: text, dot tone, and whether a click opens the sign-in sheet (else the Claude page). */
+export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean } {
+  const v = auth.view;
+  if (!v) return auth.err ? { text: "Sign-in status unknown", dot: "bg-tone-warning", sheet: false } : { text: "Checking sign-in…", dot: "bg-muted", sheet: false };
+  if (v.login.state === "waiting") return { text: "Signing in…", dot: "bg-primary motion-safe:animate-pulse", sheet: true };
+  if (v.state === "signed-in") return { text: "Signed in to Claude", dot: "bg-tone-success", sheet: false };
+  if (v.state === "connection") return { text: "Custom connection", dot: "bg-tone-success", sheet: false };
+  if (v.state === "signed-out") return { text: "Not signed in · Sign in", dot: "bg-tone-warning", sheet: true };
+  if (v.state === "missing") return { text: "Claude Code is not installed", dot: "bg-tone-danger", sheet: true };
+  return { text: "Sign-in status unknown", dot: "bg-tone-warning", sheet: false };
+}
+
+/** Whether Claude can answer: a click signs in when it cannot, else opens the Claude connection settings. */
+function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSignIn?: () => void }) {
+  const s = authStatus(auth);
+  const body = <><span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} /><span className="min-w-0 flex-1 truncate">{s.text}</span></>;
+  return s.sheet && onSignIn
+    ? <button type="button" onClick={onSignIn} className={cn(ROW, "text-xs text-foreground")}>{body}</button>
+    : <a href={hashHref("/claude", {})} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
+}
+
+/** Left rail: project switcher and New chat, a chat filter, Recents grouped by day, and the Claude sign-in status. */
+export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [q, setQ] = useState("");
   const resume = async (o: PastChat) => {
     setBusyId(o.sessionId);
     setFailure(null);
@@ -33,54 +107,57 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate }: Prop
     if (r.ok) { location.hash = workspaceHref(root?.id, r.id); onNavigate(); }
     else setFailure("Could not reopen that chat. It may be open somewhere else.");
   };
+  const act = (what: string, run: () => Promise<unknown>, then?: () => void) => {
+    setFailure(null);
+    run().then(() => { onChanged?.(); then?.(); }, (e: unknown) => setFailure(`Could not ${what}: ${whyOf(e)}`));
+  };
+  const items: Item[] = [
+    ...recents.live.map((m): Item => ({ kind: "live", m, title: chatTitle(m, recents.titles), at: m.lastEventAt ?? m.createdAt })),
+    ...recents.past.map((o): Item => ({ kind: "past", o, title: o.title ?? "Earlier chat", at: o.lastTs })),
+  ];
+  const needle = q.trim().toLowerCase();
+  const groups = groupRecents(needle ? items.filter((i) => i.title.toLowerCase().includes(needle)) : items, (i) => i.at, new Date());
   return (
-    <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col gap-3 bg-card p-3 text-foreground">
-      <a href={workspaceHref(root?.id)} onClick={onNavigate} className={cn(ROW, "border bg-background font-medium shadow-xs")}>
-        <SquarePen aria-hidden className="size-4 shrink-0" />New chat
-      </a>
-      <Popover label="Switch project" trigger={(p) => (
-        <button type="button" aria-haspopup="dialog" aria-label={`Project: ${root?.name ?? "none"}`} {...p} className={ROW}>
-          <FolderOpen aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{root?.name ?? "No project"}</span>
-          <ChevronsUpDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-        </button>
-      )}>
-        <div role="menu" aria-label="Projects">
-          {roots.map((r) => (
-            <a key={r.id} role="menuitemradio" aria-checked={r.id === root?.id} href={workspaceHref(r.id)} onClick={onNavigate} className="flex min-h-11 flex-col gap-0.5 px-3 py-2 text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9">
-              <span className="flex items-center gap-2"><span className="flex-1 truncate">{r.name}</span>{r.id === root?.id && <Check aria-hidden className="size-4" />}</span>
-              <span className="truncate text-xs text-muted-foreground">{r.path_display}</span>
-            </a>
-          ))}
-          {roots.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">No projects yet</p>}
-        </div>
-      </Popover>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <h2 className="px-2.5 pb-1 text-xs font-medium text-muted-foreground">Recents</h2>
-        {!recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 px-2.5 pt-1"><div className="h-7 animate-pulse rounded-lg bg-muted" /><div className="h-7 animate-pulse rounded-lg bg-muted" /></div>}
-        {recents.loaded && recents.live.length + recents.past.length === 0 && <p className="px-2.5 py-1 text-sm text-muted-foreground">Your chats will show up here.</p>}
-        <ul className="flex flex-col gap-0.5">
-          {recents.live.map((m) => (
-            <li key={m.id}>
-              <a href={workspaceHref(root?.id, m.id)} onClick={onNavigate} aria-current={m.id === chatId ? "page" : undefined} className={cn(ROW, "flex-col items-start gap-0", m.id === chatId && "bg-accent")}>
-                <span className="w-full truncate">{m.name ?? "New chat"}</span>
-                <span className="text-xs text-muted-foreground"><RelativeTime iso={m.lastEventAt ?? m.createdAt} />{m.status === "working" ? " · working" : m.status === "needs_you" ? " · needs you" : ""}</span>
-              </a>
-            </li>
-          ))}
-          {recents.past.map((o) => (
-            <li key={o.sessionId}>
-              <button type="button" disabled={busyId !== null} onClick={() => void resume(o)} className={cn(ROW, "flex-col items-start gap-0")}>
-                <span className="flex w-full items-center gap-1.5"><span className="min-w-0 flex-1 truncate">{o.title ?? "Earlier chat"}</span>{busyId === o.sessionId && <LoaderCircle aria-label="Opening" className="size-3.5 motion-safe:animate-spin" />}</span>
-                {o.lastTs && <span className="text-xs text-muted-foreground"><RelativeTime iso={o.lastTs} /></span>}
-              </button>
-            </li>
-          ))}
-        </ul>
-        {recents.more && <button type="button" onClick={recents.loadMore} className={cn(ROW, "text-muted-foreground")}>Show more</button>}
-        {failure && <p role="alert" className="px-2.5 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
+    <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
+      <div className="flex h-12 flex-none items-center gap-1 border-b px-2 max-lg:pr-14">
+        <ProjectSwitcher roots={roots} root={root} onNavigate={onNavigate} />
+        <Tooltip side="bottom" content={<span className="flex items-center gap-2">New chat<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
+          <a href={workspaceHref(root?.id)} onClick={onNavigate} aria-label="New chat" aria-keyshortcuts="Meta+Shift+O"
+            className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
+            <SquarePen aria-hidden className="size-4" />
+          </a>
+        </Tooltip>
       </div>
-      <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 shrink-0" />Back to dashboard</a>
+      <div className="px-2 pt-2">
+        <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
+          <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
+          <input type="search" aria-label="Search chats" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-hidden placeholder:text-muted-foreground" />
+        </label>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-2">
+        <h2 className="sr-only">Recents</h2>
+        {!recents.loaded && <div role="status" aria-label="Loading chats" className="flex flex-col gap-1.5 pt-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-6 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />)}</div>}
+        {recents.loaded && items.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Your chats will show up here.</p>}
+        {recents.loaded && items.length > 0 && groups.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">No chat matches “{q.trim()}”.</p>}
+        {groups.map((g) => (
+          <section key={g.group} aria-label={g.group} className="pt-3">
+            <h3 className="px-2 pb-1 text-xs font-medium text-fg-subtle">{g.group}</h3>
+            <ul className="flex flex-col gap-px">
+              {g.items.map((i) => i.kind === "live"
+                ? <LiveRow key={i.m.id} m={i.m} title={i.title} href={workspaceHref(root?.id, i.m.id)} current={i.m.id === chatId} onNavigate={onNavigate}
+                    onRename={(name) => act("rename the chat", () => rename(i.m.id, name))}
+                    onDelete={() => act("delete the chat", () => forget(i.m.id), () => { if (i.m.id === chatId) location.hash = workspaceHref(root?.id); })} />
+                : <PastRow key={i.o.sessionId} title={i.title} lastTs={i.o.lastTs} busy={busyId === i.o.sessionId} disabled={busyId !== null} onOpen={() => void resume(i.o)} />)}
+            </ul>
+          </section>
+        ))}
+        {recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
+        {failure && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
+      </div>
+      <div className="flex flex-none flex-col gap-px border-t p-2">
+        {auth && <AuthStatus auth={auth} onSignIn={onSignIn} />}
+        <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 flex-none" />Back to dashboard</a>
+      </div>
     </nav>
   );
 }

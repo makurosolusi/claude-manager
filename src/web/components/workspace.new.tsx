@@ -23,10 +23,10 @@ const TITLE_MAX = 60;
 const HANDOVER_MS = 3000;
 const HANDOVER_STEP_MS = 50;
 
-interface Props { root: WorkspaceRoot; agent: AgentKey; readOnly: boolean; insert?: { text: string; n: number }; onAgent: (key: AgentKey) => void; onChat: () => void }
+interface Props { root: WorkspaceRoot; agent: AgentKey; readOnly: boolean; insert?: { text: string; n: number }; onAgent: (key: AgentKey) => void; onChat: () => void; onBrowse?: () => void; /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */ onSignIn?: (retry: () => void) => void }
 
 /** The empty Workspace: greeting, centred composer and starters. The chat is only started by the first message. */
-export function NewChat({ root, agent, readOnly, insert, onAgent, onChat }: Props) {
+export function NewChat({ root, agent, readOnly, insert, onAgent, onChat, onBrowse, onSignIn }: Props) {
   const attach = useAttachments(root.id);
   const [fill, setFill] = useState<{ text: string; n: number }>();
   const [model, setModel] = useState<string | undefined>(() => readLastModel(root.id));
@@ -59,12 +59,12 @@ export function NewChat({ root, agent, readOnly, insert, onAgent, onChat }: Prop
     }
   };
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-4 py-8">
-      <div className="flex w-full max-w-[760px] flex-col gap-6">
+    <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 pt-[18vh] pb-8 max-sm:pt-[10vh]">
+      <div className="flex w-full max-w-[680px] flex-col gap-7">
         <Greeting />
         {failed?.down ? <HostDownCard cause={failed.detail} stoppedByOwner={failed.down.stoppedByOwner} canStart={!readOnly} onStarted={failed.retry} />
           : failed && cap ? <CapCard max={cap.max} onRetry={failed.retry} />
-          : failed && <ProblemCard problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} />}
+          : failed && <ProblemCard problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
         <WorkspaceComposer
           onSend={(t, i) => void start(t, i)}
           working={false}
@@ -76,6 +76,7 @@ export function NewChat({ root, agent, readOnly, insert, onAgent, onChat }: Prop
           fill={fill}
           insert={insert}
           placeholder={`Ask Claude about ${root.name}`}
+          onBrowse={onBrowse}
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : undefined}
           chips={<><AgentChip value={agent} cwd={root.id} confirm={false} onPick={onAgent} /><ModelChip model={model} busy={false} onPick={(m) => { setModel(m ?? undefined); rememberModel(root.id, m); }} /><ModeChip mode={mode} onPick={setMode} /></>}
         />

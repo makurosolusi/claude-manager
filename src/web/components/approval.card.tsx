@@ -6,7 +6,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { alwaysLabel } from "@/lib/approval.always.ts";
+import { alwaysChoice, alwaysLabel } from "@/lib/approval.always.ts";
 import { alreadyAnswered, PLAN_IN_CHAT, planOf, questionsOf, summarizeInput, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
@@ -39,7 +39,9 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
   if (shown) return <AnsweredLine {...shown} />;
   if (approval.kind === "terminal") return <TerminalWaitCard approval={approval} compact={compact} />;
 
-  const always = alwaysLabel(suggestionsOf(approval) as Record<string, unknown>[]);
+  const suggestions = suggestionsOf(approval) as Record<string, unknown>[];
+  const always = alwaysLabel(suggestions);
+  const choice = alwaysChoice(suggestions);
   const answer = (body: Body) => send(() => answerApproval(approval.id, body), (a) => {
     setDone({ text: `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, deviceNames)}${body.always ? ` · ${always ?? "remembered"}` : ""}`, at: a.answeredAt });
     onAnswered?.(a);
@@ -60,10 +62,14 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       {approval.kind === "question" && !ro && <QuestionForm questions={questionsOf(approval)} busy={busy} onSubmit={(answers) => answer({ decision: "allow", answers })} />}
       {approval.kind === "question" && ro && <p className="text-sm">{questionsOf(approval).map((q) => q.question).join(" · ")}</p>}
       {approval.kind !== "question" && !ro && (
-        <div className="flex flex-wrap gap-2">
-          <Button disabled={busy} className={BTN} onClick={() => answer({ decision: "allow" })}>{plan ? "Approve plan" : "Allow"}</Button>
-          {always && <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer({ decision: "allow", always: true })}>{always}</Button>}
-          <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{plan ? "Keep planning" : "Deny"}</Button>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} className={BTN} onClick={() => answer({ decision: "allow" })}>{plan ? "Approve plan" : "Allow"}</Button>
+            {choice && <Button size="sm" variant="outline" disabled={busy} className={BTN} title={always ?? undefined} onClick={() => answer({ decision: "allow", always: true })}>{choice.button}</Button>}
+            <Button size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{plan ? "Keep planning" : "Deny"}</Button>
+          </div>
+          {/* What "Always" remembers can be long (rules, folders, modes): it wraps here, never inside the button. */}
+          {choice && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{choice.button} remembers: {choice.items.join(" · ")}</p>}
         </div>
       )}
       {ro && <ApprovalReadOnlyHint />}

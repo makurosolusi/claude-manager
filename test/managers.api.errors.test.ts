@@ -1,0 +1,121 @@
+import { describe, expect, test } from "bun:test";
+import { clearStoppedByOwner, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
+import { stageImage } from "../src/server/workspace.upload.ts";
+import { ID, LAN, LAN_SESSION, LOOP, OTHER, PORT, UUID, call, calls, h, lastCall, req, useManagersApi } from "./managers.api.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+useTempHome();
+useManagersApi();
+
+describe("managers REST, errors", () => {
+  test("host down → GETs answer 200 + hostDown, writes keep 503, both with the cause and action start-host", async () => {
+    h.host?.stop();
+    h.host = null;
+    for (const r of [req("GET", "/api/managers"), req("GET", `/api/managers/${ID}`), req("GET", "/api/approvals")]) {
+      const res = await call(r);
+      expect(res.status).toBe(200);
+      expect(res.body.hostDown).toBe(true);
+      expect(res.body.action).toBe("start-host");
+      expect(String(res.body.error)).toContain("claude-manager host");
+    }
+    for (const r of [req("POST", `/api/managers/${ID}/stop`, {}), req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork" })]) {
+      const res = await call(r);
+      expect(res.status).toBe(503);
+      expect(res.body.action).toBe("start-host");
+      expect(res.body.hostDown).toBeUndefined();
+      expect(String(res.body.error)).toContain("claude-manager host");
+    }
+  });
+
+  test("after `host stop` the 503 and the list carry hostStoppedByOwner; an owner action clears the marker", async () => {
+    markStoppedByOwner();
+    expect((await call(req("GET", "/api/managers"))).body.hostStoppedByOwner).toBe(true);
+    expect((await call(req("POST", "/api/managers/continue", { sessionId: ID, mode: "resume" }))).body.hostStoppedByOwner).toBeUndefined(); // continue cleared it
+    expect(isStoppedByOwner()).toBe(false);
+    markStoppedByOwner();
+    h.host?.stop();
+    h.host = null;
+    const down = await call(req("GET", "/api/managers"));
+    expect([down.status, down.body.hostDown, down.body.action, down.body.hostStoppedByOwner]).toEqual([200, true, "start-host", true]);
+    clearStoppedByOwner();
+    expect((await call(req("GET", "/api/managers"))).body.hostStoppedByOwner).toBeUndefined();
+  });
+
+  test("a host error status comes through: 404 unknown manager, 409 already answered", async () => {
+    const unknown = await call(req("GET", `/api/managers/${OTHER}`));
+    expect([unknown.status, unknown.body.error]).toEqual([404, `unknown manager ${OTHER}`]);
+    const r = await call(req("POST", "/api/approvals/gone", { decision: "deny" }));
+    expect(r).toEqual({ status: 409, body: { error: "already answered by loopback" } });
+  });
+
+  test("messages with staged attachments pass their ids to the host; unknown ids never reach it", async () => {
+    const id = stageImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
+    const r = await call(req("POST", `/api/managers/${ID}/messages`, { text: "look", uuid: UUID, attachments: [id] }));
+    expect(r.status).toBe(202);
+    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "look", uuid: UUID, by: "loopback", imageIds: [id] } });
+  });
+
+  test("bad input → 400 and the host is not called", async () => {
+    const base = `/api/managers/${ID}`;
+    const bad: [string, unknown][] = [
+      [`${base}/messages`, { text: "", uuid: UUID }],
+      [`${base}/messages`, { text: "x", uuid: "nope" }],
+      [`${base}/messages`, { text: "x", uuid: UUID, attachments: ["6d2e0a62-3333-4444-8555-000000000000"] }],
+      [`${base}/messages`, { text: "x", uuid: UUID, attachments: "nope" }],
+      [`${base}/permission-mode`, { mode: "yolo" }],
+      [`${base}/permission-mode`, {}],
+      [`${base}/pin`, {}],
+      [`${base}/recover`, { how: "magic" }],
+      ["/api/managers", { cwd: "relative/dir" }],
+      ["/api/managers", { separate: "yes" }],
+      ["/api/managers", { workspace: "yes" }],
+      ["/api/managers/continue", { sessionId: ID, mode: "fork", workspace: 1 }],
+      ["/api/managers", { agent: "--dangerously-skip-permissions x" }],
+      ["/api/managers", { agent: "a".repeat(65) }],
+      ["/api/managers", { agent: "../evil" }],
+      ["/api/managers", []],
+      ["/api/managers/continue", { sessionId: "nope", mode: "resume" }],
+      ["/api/managers/continue", { sessionId: ID, mode: "takeover" }],
+      ["/api/managers/continue", { sessionId: ID, mode: "fork", cwd: "relative" }],
+      ["/api/approvals/ap1", { decision: "maybe" }],
+      ["/api/approvals/ap1", { decision: "allow", extra: 1 }],
+    ];
+    for (const [path, body] of bad) {
+      calls.length = 0;
+      const r = await call(req("POST", path, body));
+      expect([path, r.status]).toEqual([path, 400]);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("405 for a method no route serves", async () => {
+    expect((await call(req("PUT", `/api/managers/${ID}`, {}))).status).toBe(405);
+    expect((await call(req("POST", `/api/managers/${ID}/explode`, {}))).status).toBe(405);
+  });
+});
+
+describe("managers REST, guards", () => {
+  const post = (headers: Record<string, string>) => req("POST", `/api/managers/${ID}/stop`, {}, headers);
+
+  test("write guard: CSRF origin, missing token, read-only → 403; host untouched", async () => {
+    calls.length = 0;
+    expect((await call(post({ origin: "http://evil.example" }))).status).toBe(403);
+    expect((await call(post({ "x-cm-token": "nope" }))).status).toBe(403);
+    expect((await call(post({ "sec-fetch-site": "cross-site" }))).status).toBe(403);
+    expect((await call(req("POST", "/api/approvals/ap1", { decision: "allow" }, { origin: "http://evil.example" }))).status).toBe(403);
+    expect((await call(post({}), { readOnly: true, token: null, access: LOOP.access })).status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  test("Host allowlist: a foreign Host → 403", async () => {
+    expect((await call(req("GET", "/api/managers", undefined, { host: "evil.example:5757" }))).status).toBe(403);
+  });
+
+  test("non-loopback without a device cookie → 401", async () => {
+    const lanHost = `${LAN}:${PORT}`;
+    const r = new Request(`http://${lanHost}/api/managers`, { headers: { host: lanHost } });
+    expect((await call(r, LAN_SESSION, "192.168.1.30")).status).toBe(401);
+    const a = new Request(`http://${lanHost}/api/approvals`, { headers: { host: lanHost } });
+    expect((await call(a, LAN_SESSION, "192.168.1.30")).status).toBe(401);
+  });
+});

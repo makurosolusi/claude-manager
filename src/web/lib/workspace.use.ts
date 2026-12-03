@@ -26,10 +26,20 @@ export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error |
 const within = (cwd: string | null | undefined, root: string | undefined) => !root || (!!cwd && (cwd === root || cwd.startsWith(`${root}/`)));
 
 /** A past chat in Recents: enough for `runContinue`; there is no process behind it, so a plain resume is always the option. */
-export type PastChat = Pick<OutsideSession, "sessionId" | "title" | "cwd" | "lastTs" | "continueOptions"> & { agent: string };
-export interface Recents { live: ManagerRow[]; past: PastChat[]; loaded: boolean; more: boolean; loadMore: () => void }
+export type PastChat = Pick<OutsideSession, "sessionId" | "title" | "cwd" | "lastTs" | "continueOptions"> & { agent: string; /** Reopened as a Workspace chat (short idle pause). */ workspace?: true };
+export interface Recents {
+  live: ManagerRow[]; past: PastChat[]; loaded: boolean; more: boolean; loadMore: () => void;
+  /** History titles by session id (Claude's title, else the first prompt): names a live chat that was never named. */
+  titles?: Readonly<Record<string, string>>;
+}
 
-const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, agent: h.agent, continueOptions: ["resume", "fork"] });
+/** Placeholder of a chat with no name and no recorded first message yet. */
+export const UNTITLED = "Untitled chat";
+/** A live chat's name: its own, else its first message from history. */
+export const chatTitle = (m: Pick<ManagerRow, "id" | "name" | "sessionId">, titles?: Readonly<Record<string, string>>): string =>
+  m.name ?? titles?.[m.sessionId ?? m.id] ?? titles?.[m.id] ?? UNTITLED;
+
+const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h.title, cwd: null, lastTs: h.lastTs, agent: h.agent, continueOptions: ["resume", "fork"], workspace: true });
 
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
 export function useRecents(root: string | undefined): Recents & { reload: () => void } {
@@ -52,6 +62,7 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   const held = new Set(live.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
     live, past: hist.items.filter((h) => !held.has(h.sessionId)).map(asPast), loaded, more: hist.next !== null,
+    titles: Object.fromEntries(hist.items.map((h) => [h.sessionId, h.title])),
     loadMore: () => hist.next && void loadHistory(hist.next), reload: () => void Promise.all([loadLive(), loadHistory()]),
   };
 }

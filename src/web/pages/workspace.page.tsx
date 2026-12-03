@@ -1,17 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CircleAlert, FolderPlus } from "lucide-react";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { WorkspacePanel } from "@/components/workspace.panel.tsx";
 import { WorkspaceFrame } from "@/components/workspace.frame.tsx";
 import { NewChat } from "@/components/workspace.new.tsx";
+import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
-import { ConnectingSkeleton, HostDownCard, ProblemCard } from "@/components/workspace.states.tsx";
+import { SignInSheet } from "@/components/workspace.signin.tsx";
+import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/components/workspace.states.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { useAuth } from "@/lib/claude.auth.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { getDivisionChoices, ManagersApiError } from "@/lib/managers.client.ts";
+import { forget, getDivisionChoices, ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
+import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
 import { mentionText, usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem, type AgentKey } from "@/lib/workspace.model.ts";
-import { useRecents, useRoots } from "@/lib/workspace.use.ts";
+import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
 
 const isAgent = (v: string | null): v is AgentKey => v === "claude" || v === "manager" || (v?.startsWith("division:") ?? false);
 
@@ -24,7 +31,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const recents = useRecents(root?.id);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
-  const ctl = usePanelController();
+  const ctl = usePanelController(root?.id);
   // A read-only dashboard has no token for the files routes (decision 2): no panel there.
   const showPanel = !readOnly && !!root && !!roots;
   const changes = useChanges(root?.id, showPanel);
@@ -33,37 +40,84 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const agentParam = params.get("agent");
   const [agent, setAgent] = useState<AgentKey>(isAgent(agentParam) ? agentParam : "claude");
   useEffect(() => { if (isAgent(agentParam)) setAgent(agentParam); }, [agentParam]);
+  const auth = useAuth();
+  // Sign-in sheet: offered once up front when Claude cannot answer (so a first message is never lost), and from a signed-out card.
+  const [signIn, setSignIn] = useState<{ retry?: () => void } | null>(null);
+  const offered = useRef(false);
+  const authState = auth.view?.state;
+  useEffect(() => {
+    if (readOnly || offered.current || (authState !== "signed-out" && authState !== "missing")) return;
+    offered.current = true;
+    setSignIn({});
+  }, [authState, readOnly]);
+  const openSignIn = readOnly ? undefined : (retry?: () => void) => setSignIn({ retry });
+  // `?opened=<openedAt>` (Open Folder in the app): select that folder; read the roots once more if it is not listed yet.
+  const opened = params.get("opened");
+  const reloadedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!opened || !roots) return;
+    const r = rootForOpened(roots, opened);
+    if (r) location.replace(workspaceHref(r.id));
+    else if (reloadedFor.current !== opened) { reloadedFor.current = opened; reload(); }
+  }, [opened, roots, reload]);
   useEffect(() => {
     let alive = true;
     getDivisionChoices(root?.id).then((d) => alive && setDivisions(d.divisions), (e: unknown) => console.warn(`divisions unavailable: ${(e as Error).message}`));
     return () => { alive = false; };
   }, [root?.id]);
 
+  const live = chat ? recents.live.find((m) => m.id === chat) : undefined;
+  const writable = !!live && !readOnly;
+  // Header rename/delete: a failure shows above the chat, as the rail shows its own.
+  const [headerFailure, setHeaderFailure] = useState<string | null>(null);
+  useEffect(() => setHeaderFailure(null), [chat]);
+  const headerAct = (what: string, run: () => Promise<unknown>, then: () => void) => {
+    setHeaderFailure(null);
+    run().then(then, (e: unknown) => setHeaderFailure(`Could not ${what}: ${whyOf(e)}`));
+  };
+  const renameChat = (name: string) => headerAct("rename the chat", () => rename(chat!, name), recents.reload);
+  const deleteChat = () => headerAct("delete the chat", () => forget(chat!), () => { recents.reload(); location.hash = workspaceHref(root?.id); });
+
+  const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
+
   let body;
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
-    : <ProblemCard problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} />;
+    : <ProblemCard problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots) body = <ConnectingSkeleton />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} insert={mention} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">No projects yet</h2>
-      <p className="text-sm text-muted-foreground">Start a chat from the Managers page in a project folder, and the project shows up here.</p>
-      <a href="#/managers" className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground max-sm:min-h-11">Go to Managers</a>
+      <p className="text-sm text-muted-foreground">{hasNativeBridge() ? "Open a project folder to chat about it, or" : "Start"} a chat from the Managers page in a project folder, and the project shows up here.</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {hasNativeBridge() && <OpenFolderButton className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60 max-sm:min-h-11"><FolderPlus aria-hidden className="size-4" />Open Folder…</OpenFolderButton>}
+        <a href="#/managers" className={`inline-flex h-9 items-center rounded-md px-4 text-sm font-medium max-sm:min-h-11 ${hasNativeBridge() ? "border hover:bg-accent" : "bg-primary text-primary-foreground"}`}>Go to Managers</a>
+      </div>
     </div>
   );
-  else body = <NewChat key={root.id} root={root} agent={agent} readOnly={readOnly} insert={mention} onAgent={setAgent} onChat={recents.reload} />;
+  else body = <NewChat key={root.id} root={root} agent={agent} readOnly={readOnly} insert={mention} onAgent={setAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
 
   return (
     <WorkspaceFrame
       open={open}
       setOpen={setOpen}
-      title={chat ? (recents.live.find((m) => m.id === chat)?.name ?? root?.name ?? "Chat") : "New chat"}
+      title={live ? chatTitle(live, recents.titles) : chat ? "Chat" : "New chat"}
+      project={root?.name}
+      onRename={writable ? renameChat : undefined}
+      onDelete={writable ? deleteChat : undefined}
+      newChatHref={workspaceHref(root?.id)}
       details={chat ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => setMention((m) => ({ text: mentionText(path), n: (m?.n ?? 0) + 1 }))} /> } : undefined}
-      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} />}
+      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} />}
     >
+      {headerFailure && (
+        <div className="mx-auto w-full max-w-[760px] px-4 pt-2">
+          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setHeaderFailure(null)}>Dismiss</Button>}>{headerFailure}</Strip>
+        </div>
+      )}
       {body}
+      <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
     </WorkspaceFrame>
   );
 }

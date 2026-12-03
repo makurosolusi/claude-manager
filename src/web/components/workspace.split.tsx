@@ -1,0 +1,78 @@
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+
+/** localStorage key of the panel width the owner dragged to. */
+export const PANEL_WIDTH_KEY = "cm-workspace-panel-width";
+export const PANEL_MIN_PX = 320;
+export const PANEL_DEFAULT_PX = 416;
+/** Room the chat keeps beside the panel, in px. */
+const CHAT_MIN_PX = 400;
+const KEY_STEP_PX = 16;
+
+/** A panel width kept between the minimum and what leaves the chat its room; `avail` is the width of the row both share. */
+export function clampPanelWidth(w: number, avail: number): number {
+  return Math.round(Math.max(PANEL_MIN_PX, Math.min(w, avail - CHAT_MIN_PX)));
+}
+
+function readWidth(): number {
+  try { return Number(localStorage.getItem(PANEL_WIDTH_KEY)) || PANEL_DEFAULT_PX; } catch { return PANEL_DEFAULT_PX; }
+}
+function saveWidth(w: number): void {
+  try { localStorage.setItem(PANEL_WIDTH_KEY, String(w)); } catch { /* storage blocked: the width holds for this page view only */ }
+}
+
+/**
+ * Hosts the right panel beside the chat with a drag handle on its left edge (pointer or arrow keys; double-click resets).
+ * The width is remembered. The split owns the width and the left border; the panel only fills the box (`flex-1`).
+ * Below 1024 px it steps out of the way (`display: contents`) and the panel is its own sheet; the panel is never remounted.
+ */
+export function PanelSplit({ wide, open, children }: { wide: boolean; open: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(readWidth);
+  const avail = () => box.current?.parentElement?.clientWidth ?? innerWidth;
+  const set = (w: number, persist: boolean) => {
+    const next = clampPanelWidth(w, avail());
+    setWidth(next);
+    if (persist) saveWidth(next);
+  };
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const right = box.current!.getBoundingClientRect().right;
+    const move = (ev: globalThis.PointerEvent) => set(right - ev.clientX, false);
+    const up = (ev: globalThis.PointerEvent) => {
+      set(right - ev.clientX, true);
+      document.body.style.removeProperty("cursor");
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+    };
+    document.body.style.cursor = "col-resize";
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const next = e.key === "ArrowLeft" ? width + KEY_STEP_PX : e.key === "ArrowRight" ? width - KEY_STEP_PX : e.key === "Home" ? PANEL_MIN_PX : e.key === "End" ? Infinity : null;
+    if (next === null) return;
+    e.preventDefault();
+    set(next, true);
+  };
+  // One element tree for both sizes: the slot of `children` never moves, so crossing 1024 px keeps the panel (and its edits) mounted.
+  return (
+    <div ref={box} hidden={wide && !open} style={wide ? { width } : undefined} className={wide ? "relative flex min-h-0 max-w-[calc(100%-25rem)] min-w-80 flex-none border-l [&[hidden]]:hidden" : "contents"}>
+      {wide && <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize panel"
+        aria-valuemin={PANEL_MIN_PX}
+        aria-valuenow={width}
+        tabIndex={0}
+        title="Drag to resize, double-click to reset"
+        onPointerDown={onPointerDown}
+        onKeyDown={onKeyDown}
+        onDoubleClick={() => set(PANEL_DEFAULT_PX, true)}
+        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none"
+      />}
+      {children}
+    </div>
+  );
+}

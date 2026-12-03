@@ -54,6 +54,7 @@ claude-manager projects list                  # projects with usage, hidden ones
 claude-manager projects list --hidden         # the hidden list
 claude-manager projects hide ~/old-work /tmp  # hide a project and everything under it
 claude-manager projects unhide ~/old-work     # show it again (a path under a hidden parent stays hidden)
+claude-manager projects add <dir>             # add a folder as a Workspace project (also File › Open Folder… in the app)
 claude-manager sessions list --archived       # archived sessions; drop --archived for the active ones
 claude-manager sessions archive <id...>       # hide sessions from the dashboard (reversible)
 claude-manager sessions unarchive <id...>

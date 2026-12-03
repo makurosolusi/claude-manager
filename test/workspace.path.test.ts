@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { confine, resolveRoot } from "../src/server/workspace.path.ts";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { confine, resolveRoot, rootProblem, SENSITIVE_HOME_DIRS } from "../src/server/workspace.path.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -26,6 +26,35 @@ describe("resolveRoot", () => {
     const { cwd, root } = project();
     expect(root.endsWith("/code/proj")).toBe(true);
     expect(resolveRoot(cwd, [cwd])).toBe(root);
+  });
+});
+
+describe("rootProblem", () => {
+  test("refuses every parent of the home folder and the system roots", () => {
+    expect(rootProblem(dirname(ctx.home))).toContain("not projects");
+    for (const r of ["/etc", "/usr", "/bin", "/sbin", "/var", "/private", "/tmp", "/Library", "/System", "/opt"]) {
+      if (existsSync(r)) expect(rootProblem(r)).not.toBeNull();
+    }
+  });
+
+  test("allows a folder inside /tmp and one inside the home folder", () => {
+    const dir = mkdtempSync(join("/tmp", "cm-root-"));
+    try {
+      expect(rootProblem(dir)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+    expect(rootProblem(project().cwd)).toBeNull();
+  });
+
+  test("refuses a sensitive dot-dir of home and anything inside it, but not a lookalike", () => {
+    for (const d of SENSITIVE_HOME_DIRS) {
+      mkdirSync(join(ctx.home, d, "sub"), { recursive: true });
+      expect(rootProblem(join(ctx.home, d))).toContain("credentials");
+      expect(rootProblem(join(ctx.home, d, "sub"))).toContain("credentials");
+    }
+    mkdirSync(join(ctx.home, ".sshx"), { recursive: true });
+    expect(rootProblem(join(ctx.home, ".sshx"))).toBeNull();
   });
 });
 
