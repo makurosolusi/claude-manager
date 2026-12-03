@@ -8,6 +8,8 @@ import type { ChangeDiff } from "./shadow.types.ts";
 
 const LIST_DEFAULT = 50;
 const LIST_MAX = 200;
+/** How long a save waits for its before-snapshot; a slower one (a big tree) is recorded as untracked so the save is never held up. */
+export const MARK_BEFORE_WAIT_MS = 1500;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 function str(args: unknown, key: string): string {
@@ -23,7 +25,7 @@ function opt<T>(args: unknown, key: string, type: "string" | "boolean"): T | und
 }
 
 /** The `changes.*` verbs (Undo history). `marks` holds the before-snapshots of `changes.mark` calls waiting for their `after`. */
-export function changesHandlers(projects: Projects, log: (m: string) => void): HostHandlers {
+export function changesHandlers(projects: Projects, log: (m: string) => void, beforeWaitMs = MARK_BEFORE_WAIT_MS): HostHandlers {
   const marks = new Map<string, { project: Project; begun: Begun }>();
   const needGit = async (cwd: string): Promise<Project> => {
     const p = await projects.get(cwd);
@@ -64,7 +66,17 @@ export function changesHandlers(projects: Projects, log: (m: string) => void): H
       const key = `${p.shadow.root}\0${id}`;
       try {
         if (phase === "before") {
-          const begun = await p.begin({ id, kind: "manual", managerId: null, turnId: null, ...(label ? { label } : {}) });
+          const meta = { id, kind: "manual" as const, managerId: null, turnId: null, ...(label ? { label } : {}) };
+          const snap = p.begin(meta);
+          snap.catch((err: unknown) => log(`changes.mark before ${id}: late snapshot failed: ${(err as Error).message}`)); // a late failure must not go unhandled
+          let timer: Timer | undefined;
+          const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), beforeWaitMs)));
+          const begun = await Promise.race([snap, late]);
+          clearTimeout(timer);
+          if (!begun) {
+            p.untracked(meta);
+            return { tracked: false };
+          }
           p.open(begun);
           marks.set(key, { project: p, begun });
           return { tracked: true };

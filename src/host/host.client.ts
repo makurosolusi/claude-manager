@@ -11,6 +11,8 @@ const STOP_TIMEOUT_MS = 20_000; // stop and forget wait for the child to exit (S
 const SPAWN_TIMEOUT_MS = 10_000; // start, recover and continue spawn a child and probe it
 const SEND_TIMEOUT_MS = 15_000; // a send to a suspended manager restores the vault copy and spawns first
 const WORKERS_CONTROL_MARGIN_MS = 5_000;
+/** `changes.undo` snapshots a project before and after it restores files, which takes a while on a big tree. */
+export const UNDO_TIMEOUT_MS = 60_000;
 /** `workers.control`: the stop_task ack wait (parallel in all mode), then the fallback TaskStop turn (a send), plus a margin. */
 const WORKERS_CONTROL_TIMEOUT_MS = STOP_TASK_ACK_MS + SEND_TIMEOUT_MS + WORKERS_CONTROL_MARGIN_MS;
 /**
@@ -34,6 +36,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "workers.control": WORKERS_CONTROL_TIMEOUT_MS,
   "approval.request": APPROVAL_REQUEST_TIMEOUT_MS,
   model: MODEL_TIMEOUT_MS,
+  "changes.undo": UNDO_TIMEOUT_MS,
   // grants.* stay on the plain default: config read + DB write, no child round trip.
 };
 

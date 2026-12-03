@@ -9,7 +9,7 @@ import { findGit, Shadow, type Runner, bunRunner, type GitProbe } from "./shadow
 import { Ledger, entryOf, type LedgerRow } from "./shadow.ledger.ts";
 import type { ChangeEntry, ChangeKind } from "./shadow.types.ts";
 
-export interface EntryMeta { id: string; kind: ChangeKind; managerId: string | null; turnId: string | null; undoOf?: string; label?: string }
+export interface EntryMeta { id: string; kind: ChangeKind; managerId: string | null; turnId: string | null; undoOf?: string; by?: string; label?: string }
 /** A before-snapshot waiting for its after-snapshot. */
 export interface Begun { meta: EntryMeta; before: string; at: string }
 

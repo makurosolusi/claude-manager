@@ -10,6 +10,8 @@ import { checkRead, checkWrite } from "./write.guard.ts";
 
 const BASE = "/api/workspace/changes";
 const UNDO = `${BASE}/undo`;
+/** The Undo route path, for the server to lift its idle timeout on it. */
+export const UNDO_PATH = UNDO;
 const DIFF = `${BASE}/diff`;
 const HTTP = { badRequest: 400, conflict: 409 } as const;
 const LOOPBACK = "loopback";

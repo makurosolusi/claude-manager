@@ -34,16 +34,16 @@ function useUndo(root: string, onEntry: (e: ChangeEntry) => void) {
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const run = async (entryId: string, path?: string, force?: boolean) => {
     setBusy(`${entryId}:${path ?? ""}`);
-    setMessage(null);
+    setMessage({ ok: true, text: "Undoing... this can take a while in a big project." });
     try {
       const r = await undoChange(root, { entryId, ...(path ? { path } : {}), ...(force ? { force } : {}) });
-      if (r.conflicts.length > 0 && !r.entry) { setPending({ entryId, path, conflicts: r.conflicts }); return; }
+      if (r.conflicts.length > 0 && !r.entry) { setMessage(null); setPending({ entryId, path, conflicts: r.conflicts }); return; }
       if (r.entry) onEntry(r.entry);
       setPending(null);
       setMessage({ ok: true, text: r.undone.length === 1 ? "Undid 1 file." : `Undid ${r.undone.length} files.` });
     } catch (e) {
       const conflicts = e instanceof FilesError && e.code === "changed-since" && Array.isArray(e.body.conflicts) ? (e.body.conflicts as string[]) : null;
-      if (conflicts) setPending({ entryId, path, conflicts });
+      if (conflicts) { setMessage(null); setPending({ entryId, path, conflicts }); }
       else setMessage({ ok: false, text: undoReason(e) });
     } finally {
       setBusy(null);

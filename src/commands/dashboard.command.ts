@@ -13,6 +13,7 @@ import { managersSettings } from "../config/config.managers.ts";
 import { allowlists, type Access } from "../server/access.guard.ts";
 import { gatedFetch, serveDashboard, startupLines } from "../server/dashboard.serve.ts";
 import { MANAGERS_WS_PATH } from "../server/managers.api.ts";
+import { UNDO_PATH } from "../server/workspace.changes.api.ts";
 import { createManagersHub, type ManagersHub } from "../server/managers.ws.ts";
 import index from "../web/index.html";
 import type { Command } from "./command.types.ts";
@@ -27,6 +28,7 @@ import { isSupervised } from "../service/service.units.ts";
 export { finalizeSleepTick, recordSync, syncTick } from "./dashboard.sync.tick.ts";
 
 const MAX_PORT = 65535;
+const UNDO_IDLE_S = 90; // the host waits up to 60 s for an undo, plus a margin
 
 function parsePort(raw: string): number {
   const n = Number(raw);
@@ -35,10 +37,12 @@ function parsePort(raw: string): number {
 }
 
 function serve(db: Database, port: number, meta: MetaProvider, session: WriteSession & { access: Access }, hub: ManagersHub) {
-  const inner = (req: Request, server: Parameters<ManagersHub["upgrade"]>[1]) =>
-    new URL(req.url).pathname === MANAGERS_WS_PATH
-      ? hub.upgrade(req, server)
-      : (handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 }));
+  const inner = (req: Request, server: Parameters<ManagersHub["upgrade"]>[1]) => {
+    const path = new URL(req.url).pathname;
+    if (path === MANAGERS_WS_PATH) return hub.upgrade(req, server);
+    if (path === UNDO_PATH) server.timeout(req, UNDO_IDLE_S); // Bun closes a quiet connection after 10 s; an Undo on a big tree outlasts that
+    return handleRequest(req, db, port, meta, session) ?? new Response("Not Found", { status: 404 });
+  };
   return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access), websocket: hub.websocket });
 }
 

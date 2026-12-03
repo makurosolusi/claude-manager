@@ -35,7 +35,7 @@ export async function undoEntry(p: Project, a: UndoArgs): Promise<UndoResult> {
   const conflicts = files.map((f) => f.path).filter((x) => since.has(x) && notRestored.has(x));
   if (conflicts.length && !a.force) return { undone: [], conflicts, entry: null };
 
-  const begun = await p.begin({ id: crypto.randomUUID(), kind: "undo", managerId: row.managerId, turnId: row.turnId, undoOf: row.id, label: "Undo" });
+  const begun = await p.begin({ id: crypto.randomUUID(), kind: "undo", managerId: row.managerId, turnId: row.turnId, undoOf: row.id, by: a.by, label: "Undo" });
   p.open(begun);
   let failure: Error | null = null;
   try {

@@ -52,7 +52,7 @@ export class Shadow {
   private async g(args: string[], stdin?: string): Promise<RunResult> {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("GIT_")) env[k] = v; // no inherited repo or index from a hook
-    Object.assign(env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_INDEX_FILE: join(this.dir, "index"), GIT_LITERAL_PATHSPECS: "1", GIT_OPTIONAL_LOCKS: "0" });
+    Object.assign(env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: join(this.dir, "xdg"), GIT_INDEX_FILE: join(this.dir, "index"), GIT_LITERAL_PATHSPECS: "1", GIT_OPTIONAL_LOCKS: "0" });
     const r = await this.run([this.git, `--git-dir=${this.gitDir}`, `--work-tree=${this.root}`, ...args], { env, cwd: this.root, ...(stdin === undefined ? {} : { stdin }) });
     if (r.code !== 0) throw new Error(`git ${args[0]} in ${this.root} exited ${r.code}: ${r.err.trim().slice(0, 300)}`);
     return r;
@@ -72,6 +72,7 @@ export class Shadow {
       await this.g(["init", "--quiet"]);
       await this.g(["config", "gc.auto", "0"]);
       await this.g(["config", "core.bare", "false"]);
+      await this.g(["config", "core.excludesFile", "/dev/null"]); // the user's global ignore file would drop files from every snapshot, and so from Undo
       mkdirSync(join(this.gitDir, "info"), { recursive: true });
       writeFileSync(join(this.gitDir, "info", "exclude"), "node_modules/\n.DS_Store\n");
     }

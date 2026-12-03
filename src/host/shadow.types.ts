@@ -8,6 +8,8 @@ export interface ChangeEntry {
   managerId: string | null;
   turnId: string | null;
   undoOf?: string;
+  /** Who asked for an undo: "loopback" for this machine, else the paired device id. */
+  by?: string;
   label?: string;
   /** ISO time of the after-snapshot. */
   at: string;

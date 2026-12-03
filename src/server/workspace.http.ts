@@ -35,16 +35,17 @@ async function mark(call: HostCaller, cwd: string, id: string, phase: "before" |
   }
 }
 
-/** Runs `fn` between a `before` and an `after` mark (the after one in `finally`, so a failed write is still closed). `tracked` is false when either mark failed. */
+/**
+ * Runs `fn` between a `before` and an `after` mark. The host caps the before-snapshot (a slow one means untracked), and the
+ * after mark is not awaited (in `finally`, so a failed write is still closed): the entry shows in Changes when its snapshot
+ * ends, and a save never waits for `git add` over a big tree. `tracked` is whether the before mark held.
+ */
 export async function withMarks<T>(call: HostCaller, cwd: string, label: string, fn: () => T | Promise<T>): Promise<{ value: T; tracked: boolean }> {
   const id = crypto.randomUUID();
   const before = await mark(call, cwd, id, "before", label);
-  let after = false;
-  let value!: T;
   try {
-    value = await fn();
+    return { value: await fn(), tracked: before };
   } finally {
-    after = await mark(call, cwd, id, "after", label);
+    void mark(call, cwd, id, "after", label);
   }
-  return { value, tracked: before && after };
 }
