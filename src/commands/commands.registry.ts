@@ -26,6 +26,7 @@ import { remindCommand } from "./remind.command.ts";
 import { divisionsCommand } from "./divisions.command.ts";
 import { rolesCommand } from "./roles.command.ts";
 import { runCommand } from "./run.command.ts";
+import { setupCommand } from "../setup/setup.command.ts";
 import { serviceCommand } from "./service.command.ts";
 import { sessionsCommand } from "./sessions.command.ts";
 import { sleepCommand } from "./sleep.command.ts";
@@ -44,7 +45,7 @@ export const commandGroups: { title: string; commands: Command[] }[] = [
   { title: "Permissions", commands: [protectCommand, policyCommand, ordersCommand, sleepCommand, decisionsCommand, grantCommand] },
   { title: "Managers", commands: [runCommand, attachCommand, switchCommand, workersCommand, hostCommand, budgetCommand, devicesCommand, brainCommand, remindCommand, jobsCommand] },
   { title: "Analytics", commands: [dashboardCommand, serviceCommand, statsCommand, syncCommand, sessionsCommand, projectsCommand] },
-  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, housekeepCommand] },
+  { title: "Maintenance", commands: [guideCommand, doctorCommand, updateCommand, housekeepCommand, setupCommand] },
 ];
 
 commandGroups.push({ title: "Control the app", commands: [appCommand, ...groupCommands, configCommand, usageCommand, openCommand] });
