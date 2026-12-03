@@ -130,8 +130,12 @@ async function gitInit(dir: string, deps: GitDeps): Promise<{ git: GitOutcome; n
 export async function createProject(parentInput: string, name: string, git: boolean, deps: GitDeps = {}): Promise<Created> {
   const why = nameProblem(name);
   if (why) throw new FileError(`name: ${why}`, HTTP.badRequest, "bad-name");
-  const parent = realFolder(expandPath(parentInput));
   const home = realFolder(homeDir());
+  const asked = expandPath(parentInput);
+  // Refuse first so the answer does not depend on which system roots exist on this OS (/Library is macOS only).
+  const early = offLimits(asked, home);
+  if (early) throw new FileError(`${asked}: ${early}`, HTTP.badRequest, "refused");
+  const parent = realFolder(asked);
   const problem = offLimits(parent, home) ?? (inside(join(home, "Library"), parent) ? "the Library folder is not a place for projects" : null) ?? (parent === home ? null : rootProblem(parent));
   if (problem) throw new FileError(`${parent}: ${problem}`, HTTP.badRequest, "refused");
   const path = join(parent, name);
