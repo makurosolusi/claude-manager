@@ -64,6 +64,9 @@ export function adoptTranscript(rec: ManagerRecord, find: (sessionId: string) =>
   return rec.transcriptPath !== null;
 }
 
+/** Modes the owner may switch to. `bypassPermissions` is left out: the GUI never lifts the approval gate. */
+export const SETTABLE_MODES: readonly PermissionMode[] = ["default", "acceptEdits", "plan", "auto", "dontAsk"];
+
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 
 /** Updates the record and the live child for one UI event. True when the record gained its transcript path (persist). */
@@ -82,6 +85,11 @@ export function applyEvent(
     // `/clear` (or a resume under another id) starts a new Claude session: resume and the transcript follow it, the record id stays.
     o.log(`manager ${rec.id}: claude runs session ${e.sessionId} instead`);
     Object.assign(rec, { sessionId: e.sessionId, transcriptPath: null });
+    moved = true;
+  }
+  // The CLI's own mode changes (Shift+Tab in a terminal, an "Always" that sets a mode) are the owner's pick now: the next spawn keeps them.
+  if (e.type === "mode" && SETTABLE_MODES.includes(e.permissionMode as PermissionMode) && rec.permissionMode !== e.permissionMode) {
+    rec.permissionMode = e.permissionMode as PermissionMode;
     moved = true;
   }
   return ((e.type === "meta" || e.type === "turn_end") && adoptTranscript(rec, o.find)) || moved;

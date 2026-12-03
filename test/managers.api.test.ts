@@ -16,6 +16,7 @@ import { allowlists } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { resetAgentsCache } from "../src/server/managers.service.ts";
+import { resetSessionCache } from "../src/server/managers.id.api.ts";
 import { stageImage } from "../src/server/workspace.upload.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -82,6 +83,7 @@ const HANDLERS: HostHandlers = {
 };
 
 beforeEach(() => {
+  resetSessionCache();
   db = openDb();
   calls.length = 0;
   resetAgentsCache(async () => []); // test-only: no live sessions
@@ -227,11 +229,13 @@ describe("managers REST, happy path", () => {
     writeFileSync(join(dir, `${ID}.jsonl`), line("old"));
     writeFileSync(join(dir, `${CLEARED}.jsonl`), line("new"));
     cleared = CLEARED;
+    resetSessionCache();
     try {
       const r = await call(req("GET", `/api/managers/${ID}/transcript`));
       expect((r.body.items as { text: string }[]).map((i) => i.text)).toEqual(["new"]);
     } finally {
       cleared = undefined;
+      resetSessionCache();
     }
   });
 

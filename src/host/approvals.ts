@@ -11,6 +11,13 @@ export type ApprovalKind = "tool" | "question" | "plan" | "terminal";
 /** `terminal` = answered at the TUI (by "terminal"); audited with decision "terminal" (the TUI's outcome is unknown). */
 export type Resolution = "allow" | "deny" | "timeout" | "away" | "terminal";
 /** `by` of an approval the TUI answered (`resolveTerminal`, or input/stop/exit clearing a terminal one). */
+/** What an "Always" answer remembers, for the audit: the update type plus the tool names or mode (never rule contents). */
+export const rememberedKinds = (updates: readonly PermissionUpdate[]): string[] =>
+  updates.map((u) => {
+    const rules = Array.isArray(u.rules) ? [...new Set((u.rules as { toolName?: unknown }[]).map((r) => String(r?.toolName ?? "")))].join("+") : "";
+    return `${u.type}:${rules || (typeof u.mode === "string" ? u.mode : "")}`.replace(/:$/, "");
+  });
+
 export const BY_TERMINAL = "terminal";
 
 export interface Approval {
@@ -149,8 +156,9 @@ export class Approvals {
   /** First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. A `terminal` one: 409. */
   answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string>; always?: boolean } = {}, now = new Date()): Approval {
     const a = this.items.get(id);
-    if (a?.kind === "terminal") throw new CliError("this prompt is waiting in the terminal; answer it there", 1, "conflict");
-    if (payload.always && (decision !== "allow" || !a?.suggestions?.length)) {
+    if (!a) throw new CliError(`approval ${id} not found`, 1, "not_found"); // before any 400 about the payload, so an unknown id is always a 404
+    if (a.kind === "terminal") throw new CliError("this prompt is waiting in the terminal; answer it there", 1, "conflict");
+    if (payload.always && (decision !== "allow" || !a.suggestions?.length)) {
       throw new CliError(`approval ${id}: "always" needs an allow on a request that carries permission suggestions`, 1, "invalid");
     }
     return this.resolve(id, { decision, by, ...payload }, now);
@@ -196,6 +204,7 @@ export class Approvals {
       const failure = this.audit({
         ts: a.answeredAt!, approval_id: a.id, manager_id: a.managerId, tool: a.tool, kind,
         decision: resolution satisfies AuditDecision, by: d.by, latency_ms: Math.max(0, now.getTime() - Date.parse(a.createdAt)),
+        ...(d.always ? { always: true as const, caps: rememberedKinds(a.suggestions ?? []) } : {}),
       });
       if (failure) this.onAuditError(failure);
     }

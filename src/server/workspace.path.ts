@@ -30,7 +30,7 @@ const present = (p: string): boolean => {
 };
 const inside = (root: string, p: string) => {
   const rel = relative(root, p);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)); // "..foo" is a name, not a parent
 };
 
 /** The real path of `cwd` when it is one of `known` project folders; refuses home, "/" and anything unknown. */
@@ -62,5 +62,7 @@ export function confine(root: string, rel: string, write: boolean): string {
   while (!present(probe) && probe !== root) probe = dirname(probe);
   const real = realOrNull(probe);
   if (real === null || !inside(root, real)) throw bad("path: leads outside the project folder");
+  // The lexical .git ban above does not see a symlink (docs/h -> ../.git/hooks): check where the write would really land.
+  if (write && touchesGit(relative(root, join(real, relative(probe, target))))) throw bad("path: writing into .git is not allowed");
   return target;
 }

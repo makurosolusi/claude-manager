@@ -36,6 +36,7 @@ describe("sniffImage and cleanName", () => {
     expect(cleanName("..\\win\\x.txt")).toBe("x.txt");
     expect(cleanName(".bashrc")).toBe("bashrc");
     expect(cleanName("a\u0000b\nc.txt")).toBe("abc.txt");
+    expect(cleanName("report\u202Egpj.exe")).toBe("reportgpj.exe"); // a right-to-left override cannot disguise the extension
     expect(cleanName("")).toBe("file");
     expect(cleanName("x".repeat(500)).length).toBe(120);
   });
@@ -49,7 +50,7 @@ describe("POST /api/workspace/upload?chat=1", () => {
     expect(readdirSync(join(ctx.app, "workspace", "uploads"))).toEqual([id]);
   });
 
-  test("rejects non-images, an svg, an empty body and over 5 MB", async () => {
+  test("rejects non-images, an svg, an empty body and over the image limit", async () => {
     const db = undefined as never;
     expect((await post(workspaceModule, db, "?chat=1", new TextEncoder().encode("<svg onload=x>"))).status).toBe(400);
     expect((await post(workspaceModule, db, "?chat=1", new Uint8Array())).status).toBe(400);
@@ -100,5 +101,31 @@ describe("GET /api/workspace/roots", () => {
     const res = await workspaceModule.read(db, new URL(`${BASE}/api/workspace/roots`));
     const { roots } = (await res!.json()) as { roots: { id: string; name: string }[] };
     expect(roots.map((r) => r.id)).toContain(cwd);
+  });
+});
+
+describe("GET /api/workspace/history", () => {
+  test("lists every session of the project newest first, titled by Claude or by the first prompt, and pages with before/next", async () => {
+    const { db, cwd } = makeProject(ctx.home);
+    const add = (id: string, last: string, title: string | null, prompt?: string) => {
+      db.run("INSERT INTO sessions (id, project_cwd, title, last_ts) VALUES (?, ?, ?, ?)", [id, cwd, title, last]);
+      if (prompt) db.run("INSERT INTO prompts (uuid, session_id, ts, text) VALUES (?, ?, ?, ?)", [`u-${id}`, id, last, prompt]);
+    };
+    add("old", "2025-01-01T00:00:00Z", null, "  fix   the\nlogin bug  ");
+    add("mid", "2025-06-01T00:00:00Z", "Named by Claude", "ignored");
+    add("new", "2026-01-01T00:00:00Z", null);
+    db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('other', '/elsewhere', '2026-02-01T00:00:00Z')");
+    const page = async (extra: string) => (await (await workspaceModule.read(db, new URL(`${BASE}/api/workspace/history?root=${encodeURIComponent(cwd)}${extra}`)))!.json()) as { items: { sessionId: string; title: string }[]; next: string | null };
+    const first = await page("&limit=2");
+    expect(first.items.map((i) => i.sessionId)).toContain("new");
+    expect(first.items.map((i) => i.sessionId)).not.toContain("other");
+    const rest = await page(`&before=${encodeURIComponent(first.next!)}&limit=5`);
+    const all = [...first.items, ...rest.items];
+    expect(all.map((i) => i.sessionId).filter((id) => id !== "s-proj")).toEqual(["new", "mid", "old"]); // newest first; the fixture's own session is dated now
+    expect(all.find((i) => i.sessionId === "old")!.title).toBe("fix the login bug");
+    expect(all.find((i) => i.sessionId === "mid")!.title).toBe("Named by Claude");
+    expect(all.find((i) => i.sessionId === "new")!.title).toBe("Untitled chat");
+    expect(rest.next).toBeNull();
+    expect((await workspaceModule.read(db, new URL(`${BASE}/api/workspace/history?root=/nope`)))!.status).toBe(404);
   });
 });

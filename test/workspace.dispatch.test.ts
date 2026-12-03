@@ -9,6 +9,7 @@ import { MIN_CLAUDE } from "../src/host/health.context.ts";
 import { hostCall, hostSubscribe } from "../src/host/host.client.ts";
 import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
+import { hookEnv, runHookProc } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Dispatch level: the real daemon and socket, a stand-in claude that echoes what it receives. It proves that `send` with
@@ -104,5 +105,24 @@ describe("workspace verbs through the host socket", () => {
     const a = await until(() => events.find((e) => e.type === "approval")?.approval as Approval | undefined, "approval");
     await expect(hostCall({ verb: "approval.answer", args: { approvalId: a.id, decision: "deny", always: true, by: "d1" } })).rejects.toMatchObject({ status: 400 });
     expect((await hostCall<{ items: Approval[] }>({ verb: "approvals", args: {} })).items.map((x) => x.id)).toEqual([a.id]);
+  }, 20_000);
+
+  test("a remembered Always rule leaves the Protection matrix alone: its PreToolUse hook still denies, and no approval is raised for it", async () => {
+    const { m, events, reply } = await boot();
+    await hostCall({ verb: "send", args: { managerId: m.id, text: "ask", uuid: crypto.randomUUID() } });
+    const a = await until(() => events.find((e) => e.type === "approval")?.approval as Approval | undefined, "approval");
+    await hostCall({ verb: "approval.answer", args: { approvalId: a.id, decision: "allow", always: true, by: "d1" } });
+    await reply(0); // the child got updatedPermissions: the rule is remembered
+    // The CLI runs PreToolUse hooks before its permission rules (code.claude.com/docs/en/permissions.md, "Precedence among rules, hooks, and mods"),
+    // so what matters here is that the hook's verdict does not depend on anything Always changed.
+    const h = hookEnv();
+    try {
+      const input = JSON.stringify({ hook_event_name: "PreToolUse", session_id: m.id, cwd: h.project, tool_name: "Bash", tool_input: { command: "touch x" }, agent_id: "w1", agent_type: "coder" });
+      const out = await runHookProc(["bun", join(import.meta.dir, "..", "src", "cli.ts")], h.env, input);
+      expect(JSON.parse(out.stdout).hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
+    } finally {
+      h.cleanup();
+    }
+    expect((await hostCall<{ items: Approval[] }>({ verb: "approvals", args: {} })).items).toEqual([]);
   }, 20_000);
 });

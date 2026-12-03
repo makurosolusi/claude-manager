@@ -6,7 +6,9 @@ import { chatArgv } from "./chat.argv.ts";
 import type { HostHandlers } from "./host.socket.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
-import { DEFAULT_AGENT } from "./manager.spawn.ts";
+import { DEFAULT_AGENT, SETTABLE_MODES } from "./manager.spawn.ts";
+
+export { SETTABLE_MODES };
 
 // The `model` verb (v0.7.0): the owner switches a manager's model. See `ManagerRegistry.setModel` for live vs persist-only.
 
@@ -60,8 +62,6 @@ export function modelHandlers(reg: ModelRegistry, roleModel: (rec: ManagerRecord
   };
 }
 
-/** Modes the owner may switch to. `bypassPermissions` is left out: the GUI never lifts the approval gate. */
-export const SETTABLE_MODES: readonly PermissionMode[] = ["default", "acceptEdits", "plan", "auto", "dontAsk"];
 
 /**
  * What the `permissionMode` verb needs from the registry: switch the live child now (`set_permission_mode`, 5 s ack) or,

@@ -35,6 +35,8 @@ export interface ApprovalAuditLine {
   latency_ms: number;
   /** Policy requests only, e.g. "coder.shell=allow". */
   change?: string;
+  /** Tool lines: the owner chose "Always allow"; `caps` then names what was remembered (e.g. "addRules:Bash", never the rule text). */
+  always?: true;
   /** Grant lines only: the target worker type and id, the capabilities, the expiry and the manager's reason (capped). */
   agent_type?: string;
   agent_id?: string;

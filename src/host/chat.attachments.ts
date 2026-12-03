@@ -1,6 +1,8 @@
+import { readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { sniffImage } from "../workspace.image.ts";
 import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "../workspace.limits.ts";
 
 // Image attachments for a chat turn: staged upload ids → Claude `image` content blocks (real user-line shape: test/fixtures/stream-json/real/).
@@ -16,19 +18,8 @@ export interface ImageBlock {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ascii = (b: Uint8Array, at: number, s: string) => [...s].every((c, i) => b[at + i] === c.charCodeAt(0));
-
 /** Where the server stages uploaded files (`<appDir>/workspace/uploads/<uuid>`). */
 export const uploadsDir = () => join(appDir(), "workspace", "uploads");
-
-/** The image type by its magic bytes (png, jpeg, gif, webp), else null. The file name is never trusted. */
-export function sniffImage(b: Uint8Array): string | null {
-  if (b.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((x, i) => b[i] === x)) return "image/png";
-  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
-  if (b.length >= 6 && (ascii(b, 0, "GIF87a") || ascii(b, 0, "GIF89a"))) return "image/gif";
-  if (b.length >= 12 && ascii(b, 0, "RIFF") && ascii(b, 8, "WEBP")) return "image/webp";
-  return null;
-}
 
 /**
  * Reads the staged uploads `ids` (UUIDs) and returns one base64 image block each. 400 on a bad id, more than
@@ -42,8 +33,37 @@ export async function imageBlocks(ids: readonly string[], dir = uploadsDir()): P
     if (!(await file.exists())) throw new CliError(`attachment ${id} not found`, 1, "not_found");
     if (file.size > IMAGE_MAX_BYTES) throw new CliError(`attachment ${id} is ${file.size} bytes; the limit is ${IMAGE_MAX_BYTES}`, 1, "invalid");
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const mediaType = sniffImage(bytes);
+    const mediaType = sniffImage(bytes)?.mediaType;
     if (!mediaType) throw new CliError(`attachment ${id} is not a png, jpeg, gif or webp image`, 1, "invalid");
     return { type: "image", source: { type: "base64", media_type: mediaType, data: Buffer.from(bytes).toString("base64") } };
   }));
+}
+
+/** Staged uploads older than this are never sent any more: the sweep removes them. */
+export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+/** How often the host sweeps the staged uploads. */
+export const UPLOAD_SWEEP_MS = 60 * 60 * 1000;
+
+/** Deletes staged uploads untouched for `UPLOAD_TTL_MS` (an image is read once, when its message is sent). Returns how many went; a file that cannot be removed is logged and left. */
+export function sweepUploads(log: (m: string) => void, now = Date.now(), dir = uploadsDir()): number {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0; // nothing was ever staged
+    log(`uploads: cannot list ${dir}: ${err instanceof Error ? err.message : String(err)}`);
+    return 0;
+  }
+  let removed = 0;
+  for (const name of names) {
+    try {
+      const file = join(dir, name);
+      if (now - statSync(file).mtimeMs <= UPLOAD_TTL_MS) continue;
+      rmSync(file, { force: true });
+      removed++;
+    } catch (err) {
+      log(`uploads: cannot sweep ${name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return removed;
 }

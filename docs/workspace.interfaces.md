@@ -13,7 +13,15 @@ Host verbs (socket / `hostCall`), all gated like the other manager writes. Wire 
 - `imageIds`: UUIDs of files the server staged at `<appDir>/workspace/uploads/<uuid>` (no extension, exact UUID as the file name).
   The host sniffs png/jpeg/gif/webp by magic bytes and sends base64 blocks before the text.
 - `always: true`: the approval's `suggestions` go back to Claude as `updatedPermissions` ("Always allow in this project").
-  A Protection-matrix deny never reaches an approval (its hook denies first), so deny still wins.
+  The button says what it will remember (`setMode` -> "Allow all edits for this chat", `addRules` -> "Always allow <rule> in this project", plus any `addDirectories`); nothing else is sent.
+  The audit line records `always: true` and `caps` (kinds only, e.g. `addRules:Bash`; never the rule text). An unknown approval id is a 404, with or without `always`.
+  Protection matrix: a matrix "deny" is a PreToolUse hook deny and the CLI runs hooks before permission rules, so a remembered rule never un-denies it
+  (tested in `test/workspace.dispatch.test.ts`). A matrix "ask" is a hook `ask`: it still prompts even when an Always rule matches.
+- Image uploads: at most 3.75 MiB each (5 MiB as base64, the smallest provider limit); staged files older than 24 h are deleted when the host starts and hourly.
+- `GET /api/workspace/history?root=&before=&limit=`: all recorded sessions of the project, newest first; `{items:[{sessionId,title,lastTs}], next}`
+  (`next` = the `before` of the following page, null at the end). Resuming one with no live process needs no quiet period: the host asks `claude agents`, then the process table.
+- Agent "claude" = plain Claude (no `--agent`, no manager prompt); "manager" and divisions keep theirs.
+- `.git` is never writable, including through a symlink in the project that points into it.
 - `permissionMode`: `applied: "live"` = the running child acked within 5 s; `"next-start"` = kept, passed as `--permission-mode` at the next spawn (`reason` says why).
 
 ## Data

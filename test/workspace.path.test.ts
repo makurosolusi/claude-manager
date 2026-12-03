@@ -63,6 +63,24 @@ describe("confine", () => {
     expect(confine(root, "alias/a.txt", false)).toBe(join(root, "alias/a.txt"));
   });
 
+  test("a symlink inside the project that points into .git cannot be written through, even to a new file", () => {
+    const { cwd, root } = project();
+    mkdirSync(join(cwd, ".git", "hooks"), { recursive: true });
+    mkdirSync(join(cwd, "docs"));
+    symlinkSync(join(cwd, ".git", "hooks"), join(cwd, "docs", "h"));
+    expect(() => confine(root, "docs/h/pre-commit", true)).toThrow(".git");
+    expect(() => confine(root, "docs/h/new/dir/x", true)).toThrow(".git");
+    expect(() => confine(root, "docs/h", true)).toThrow(".git");
+    expect(confine(root, "docs/h/pre-commit", false)).toBe(join(root, "docs/h/pre-commit")); // reading stays allowed
+  });
+
+  test("a name that merely starts with two dots is a name, not a parent", () => {
+    const { cwd, root } = project();
+    writeFileSync(join(cwd, "..foo"), "x");
+    expect(confine(root, "..foo", false)).toBe(join(root, "..foo"));
+    expect(() => confine(root, "../foo", false)).toThrow("..");
+  });
+
   test("refuses writes into .git (any case) but allows reading it", () => {
     const { root } = project();
     expect(() => confine(root, ".git/config", true)).toThrow(".git");

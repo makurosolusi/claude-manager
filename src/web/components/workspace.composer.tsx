@@ -11,6 +11,8 @@ import type { ChatMeta } from "@/lib/workspace.meta.ts";
 export const COMPOSER_ID = "workspace-composer";
 export const focusComposer = (): void => document.getElementById(COMPOSER_ID)?.focus();
 
+/** Why Send is off while an attachment failed: sending without it would silently drop the file. */
+const FAILED_UPLOAD_NOTICE = "A file did not upload. Remove it to send your message without it.";
 /** Tallest the box grows before it scrolls, in px. */
 const MAX_HEIGHT_PX = 200;
 const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
@@ -106,7 +108,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
   }, [working, onStop]);
 
   const tooLong = text.length > MESSAGE_MAX;
-  const canSend = !working && !starting && !blockedReason && !attach.uploading && !tooLong && (text.trim() !== "" || attach.items.some((a) => a.status === "done"));
+  const canSend = !working && !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (text.trim() !== "" || attach.items.some((a) => a.status === "done"));
   const submit = () => {
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
@@ -185,8 +187,8 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
           )}
         </div>
       </div>
-      {(attach.notice || tooLong || blockedReason) && (
-        <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? blockedReason}</p>
+      {(attach.notice || tooLong || blockedReason || attach.failed) && (
+        <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? blockedReason ?? FAILED_UPLOAD_NOTICE}</p>
       )}
     </div>
   );

@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { Approvals } from "../src/host/approvals.ts";
 import { uploadsDir } from "../src/host/chat.attachments.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
+import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
+import { orderPath } from "../src/policy/policy.orders.ts";
+import { applyEvent } from "../src/host/manager.spawn.ts";
 import { permissionModeHandlers } from "../src/host/host.model.verbs.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
@@ -90,6 +93,26 @@ describe("workspace wiring on the real registry", () => {
     await s.reg.resume(s.rec.id);
     expect(s.cmds[1]).toContain("--resume");
     expect(after(s.cmds[1]!, "--resume")).toBe(CLEARED);
+  });
+
+  test("the CLI's own mode change becomes the owner's pick, so the next spawn keeps it; bypassPermissions never does", async () => {
+    const s = setup();
+    const live = { turnOpen: false, activeAt: 0, agents: new Set<string>() } as never;
+    const rec = s.reg.list()[0]!;
+    expect(applyEvent(rec, live, { type: "mode", permissionMode: "acceptEdits" }, new Date(), { log: () => {} })).toBe(true);
+    expect(rec.permissionMode).toBe("acceptEdits");
+    expect(applyEvent(rec, live, { type: "mode", permissionMode: "bypassPermissions" }, new Date(), { log: () => {} })).toBe(false);
+    expect(rec.permissionMode).toBe("acceptEdits");
+  });
+
+  test("a host order is written under the live Claude session, which is the id the policy hook is given after /clear", async () => {
+    const s = setup();
+    await s.reg.send(s.rec.id, "hello", crypto.randomUUID());
+    await s.until(() => s.reg.list()[0]!.sessionId === CLEARED);
+    const handlers = buildHandlers({ registry: s.reg, approvals: new Approvals({ timeoutMin: 0, audit: () => null }), subscribers: new Subscribers(), restore: () => "noop", health: () => [], crashNote: () => null, agents: async () => null });
+    await handlers.send!({ managerId: s.rec.id, text: "push dan buat release", uuid: crypto.randomUUID() }, {} as never);
+    expect(existsSync(orderPath(CLEARED)!)).toBe(true);
+    expect(existsSync(orderPath(s.rec.id)!)).toBe(false);
   });
 
   test("a resumed chat has its transcript path before its first turn, so clients load its history instead of an empty chat", async () => {

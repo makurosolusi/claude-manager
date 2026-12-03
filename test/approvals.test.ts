@@ -192,7 +192,7 @@ describe("audit", () => {
 
 describe("always allow (permission suggestions)", () => {
   const SUGG = [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "echo hello *" }], behavior: "allow", destination: "localSettings" }]; // test-only
-  const makeWith = (book: Approvals, suggestions = SUGG) =>
+  const makeWith = (book: Approvals, suggestions: (Record<string, unknown> & { type: string })[] = SUGG) =>
     book.createApproval({ managerId: "m1", requestId: "r1", tool: "Bash", input: { command: "echo hello" }, kind: "tool", suggestions }, NOW);
 
   test("always allow answers with the suggestions as updatedPermissions", () => {
@@ -217,6 +217,16 @@ describe("always allow (permission suggestions)", () => {
     expect(book.get(a.id)?.status).toBe("pending");
     const bare = make();
     expect(() => book.answer(bare.id, "loopback", "allow", { always: true })).toThrow("permission suggestions");
-    expect(() => book.answer("nope", "loopback", "allow", { always: true })).toThrow("permission suggestions"); // unknown id with always: still refused, never remembered
+    expect(() => book.answer("nope", "loopback", "allow", { always: true })).toThrow("not found"); // unknown id with always: a 404, never remembered
+    expect(() => book.answer("nope", "loopback", "allow", { always: true })).toThrow(expect.objectContaining({ reason: "not_found" }));
+  });
+
+  test("the audit records always and what was remembered, never the rule text", () => {
+    const { book, lines } = setup();
+    book.answer(makeWith(book).id, "d1", "allow", { always: true });
+    book.answer(makeWith(book, [{ type: "setMode", mode: "acceptEdits", destination: "session" }]).id, "d1", "allow");
+    expect(lines[0]).toMatchObject({ decision: "allow", always: true, caps: ["addRules:Bash"] });
+    expect(JSON.stringify(lines[0])).not.toContain("echo hello");
+    expect(lines[1]!.always).toBeUndefined();
   });
 });

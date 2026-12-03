@@ -14,6 +14,7 @@ import { ConnectingSkeleton, CrashedStrip, HostDownCard, ProblemCard, Reconnecti
 import { applyEvent, BLOCKED_PREFIX, emptyChat } from "../src/web/lib/managers.model.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 import { FILE_MAX_BYTES, IMAGE_MAX_BYTES, IMAGES_PER_MESSAGE, textWithFiles, validateAttachment, type Attachment } from "../src/web/lib/workspace.attach.ts";
+import { alwaysLabel } from "../src/web/lib/approval.always.ts";
 import { sendWorkspaceMessage, startChat } from "../src/web/lib/workspace.client.ts";
 import { EMPTY_META, metaOf } from "../src/web/lib/workspace.meta.ts";
 import { classifyProblem, filterSlash, greeting, slashItems, slashQuery, slashStep, STARTERS, toolSentence, usageNote } from "../src/web/lib/workspace.model.ts";
@@ -146,7 +147,7 @@ describe("attachment validation", () => {
   const f = (name: string, type: string, size: number) => ({ name, type, size });
   test("images over 5 MB and the 11th image are refused", () => {
     expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES), 0)).toBeNull();
-    expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES + 1), 0)).toContain("over 5 MB");
+    expect(validateAttachment(f("a.png", "image/png", IMAGE_MAX_BYTES + 1), 0)).toContain("over 3.75 MB");
     expect(validateAttachment(f("a.png", "image/png", 10), IMAGES_PER_MESSAGE)).toContain("up to 10 images");
   });
 
@@ -200,7 +201,7 @@ describe("empty state and rail", () => {
     const live = { id: "c1", cwd: "/p/acme", name: "Fix login", status: "waiting", createdAt: "2026-12-03T09:00:00Z", lastEventAt: null } as never;
     const html = renderToStaticMarkup(createElement(WorkspaceRail, {
       roots: [{ id: "r1", name: "acme", path_display: "/p/acme" }], root: { id: "r1", name: "acme", path_display: "/p/acme" }, chatId: "c1",
-      recents: { live: [live], past: [{ sessionId: "s9", title: "Old chat", cwd: "/p/acme", lastTs: null, continueOptions: ["resume"] } as never], loaded: true }, onNavigate: noop,
+      recents: { live: [live], past: [{ sessionId: "s9", title: "Old chat", cwd: "/p/acme", lastTs: null, continueOptions: ["resume"] } as never], loaded: true, more: false, loadMore: () => {} }, onNavigate: noop,
     }));
     expect(html).toContain("New chat");
     expect(html).toContain("Project: acme");
@@ -246,11 +247,24 @@ describe("approval card: Always and Protection", () => {
   const render = (a: Approval) => renderToStaticMarkup(createElement(ApprovalCard, { approval: a, deviceNames: {} }));
 
   test("Always allow in this project shows only when the CLI sent suggestions", () => {
-    expect(render(approval({ suggestions: [{ type: "addRules" }] }))).toContain("Always allow in this project");
+    expect(render(approval({ suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "ls *" }], behavior: "allow", destination: "localSettings" }] }))).toContain("Always allow Bash(ls *) in this project");
     expect(render(approval())).not.toContain("Always allow");
+    expect(render(approval({ suggestions: [{ type: "addRules" }] }))).not.toContain("Always allow"); // a shape it cannot describe: no button
     expect(render(approval({ suggestions: [] }))).not.toContain("Always allow");
-    expect(render(approval({ kind: "plan", suggestions: [{ type: "x" }] }))).not.toContain("Always allow");
+    expect(render(approval({ kind: "plan", suggestions: [{ type: "setMode", mode: "acceptEdits", destination: "session" }] }))).not.toContain("allow all edits");
     expect(suggestionsOf(approval({ suggestions: [{ type: "setMode" }, { type: "addRules" }] }))).toHaveLength(2);
+  });
+
+  test("the Always label names every suggestion it will send, and nothing it cannot describe", () => {
+    const setMode = { type: "setMode", mode: "acceptEdits", destination: "session" };
+    const rules = { type: "addRules", rules: [{ toolName: "Bash", ruleContent: "echo hello *" }], behavior: "allow", destination: "localSettings" };
+    const dirs = { type: "addDirectories", directories: ["/PROJ"], destination: "session" };
+    expect(alwaysLabel([setMode])).toBe("Allow all edits for this chat");
+    expect(alwaysLabel([rules])).toBe("Always allow Bash(echo hello *) in this project");
+    expect(alwaysLabel([rules, dirs])).toBe("Always allow Bash(echo hello *) in this project and allow access to /PROJ for this chat");
+    expect(alwaysLabel([{ ...rules, behavior: "deny" }])).toBeNull();
+    expect(alwaysLabel([setMode, { type: "setMode", mode: "bypassPermissions", destination: "session" }])).toBeNull();
+    expect(alwaysLabel([])).toBeNull();
   });
 
   test("a matrix deny reaches the chat as the host's `denied` event and renders as a Blocked by Protection row", () => {

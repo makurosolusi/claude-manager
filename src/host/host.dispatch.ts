@@ -148,16 +148,17 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       gate(null, "start");
       const rec = await reg.start(o);
       // A pinned manager may hold an order, and the hook skips a prompt that a note or the brain summary rides ahead of.
-      if (o.prompt && !detectOrder(o.prompt).length) recordHostOrder(rec.id, o.prompt, "loopback", d.log ?? hostLog);
+      if (o.prompt && !detectOrder(o.prompt).length) recordHostOrder(rec.sessionId ?? rec.id, o.prompt, "loopback", d.log ?? hostLog);
       return rec;
     },
     send: async (args) => {
       const [id, text, uuid] = [str(args, "managerId"), str(args, "text"), str(args, "uuid")];
       const by = optStr(args as Record<string, unknown>, "by") ?? "loopback";
       gate(id, "send");
-      reg.status(id); // 404 before any order is written for an unknown id
-      // Written before the turn is delivered, so the manager's first tool call already sees it.
-      recordHostOrder(id, text, by, d.log ?? hostLog);
+      const { manager } = reg.status(id); // 404 before any order is written for an unknown id
+      // Written before the turn is delivered, so the manager's first tool call already sees it. Keyed by the live Claude session
+      // (after /clear it is `sessionId`): the policy hook looks orders up by the session id it is given.
+      recordHostOrder(manager.sessionId ?? id, text, by, d.log ?? hostLog);
       const a = args as Record<string, unknown>;
       const imageIds = a.imageIds === undefined ? undefined : Array.isArray(a.imageIds) && a.imageIds.every((x) => typeof x === "string") ? (a.imageIds as string[]) : bad("imageIds must be an array of strings");
       await reg.send(id, text, uuid, "owner", imageIds);

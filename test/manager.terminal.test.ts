@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { loadConfig, type Config } from "../src/config/config.store.ts";
@@ -7,6 +7,7 @@ import type { Approval } from "../src/host/approvals.ts";
 import { CrashResumer } from "../src/host/crash.resume.ts";
 import { policyHandlers } from "../src/host/host.policy.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
 import { SWITCHING_MODE_MESSAGE, type ManagerRegistry } from "../src/host/manager.registry.ts";
 import { bracketedPaste } from "../src/host/manager.terminal.ts";
 import { canResume, workersHandlers } from "../src/host/workers.control.ts";
@@ -92,6 +93,16 @@ describe("setMode", () => {
     expect(await s.reg.setMode(m.id, "terminal", "dev1")).toMatchObject({ mode: "terminal", pid: null, status: "suspended" });
     expect(s.ptyCmds).toHaveLength(1);
     await expect(s.reg.setMode(m.id, "tui" as "chat", "dev1")).rejects.toMatchObject({ message: 'mode must be "chat" or "terminal"' });
+  });
+
+  test("after /clear the terminal child resumes the new Claude session, not the record id", async () => {
+    const id = "11111111-2222-4333-8444-555555555555", cleared = "99999999-8888-4777-8666-555555555555"; // test-only
+    const dir = join(home.home, "proj");
+    mkdirSync(dir, { recursive: true });
+    const rec = { id, cwd: realpathSync(dir), projectKey: "k", brainKey: "k", agent: "manager", mode: "terminal", pinned: false, status: "suspended", transcriptPath: null, createdAt: "2026-11-28T10:00:00Z", lastEventAt: null, pid: null, exit: null, restarts: [], sessionId: cleared } as ManagerRecord;
+    const s = setup({ find: () => "/t/session.jsonl", state: { version: 1, managers: [rec], pins: {} } });
+    await s.reg.resume(id);
+    expect(s.ptyCmds[0]!.slice(2, 4)).toEqual(["--resume", cleared]);
   });
 
   test("with a transcript the terminal child resumes the session", async () => {

@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IMAGE_MAX_BYTES, IMAGES_MAX, imageBlocks, sniffImage } from "../src/host/chat.attachments.ts";
+import { IMAGE_MAX_BYTES, IMAGES_MAX, imageBlocks, sweepUploads, UPLOAD_TTL_MS } from "../src/host/chat.attachments.ts";
+import { sniffImage as sniff } from "../src/workspace.image.ts";
+const sniffImage = (b: Uint8Array) => sniff(b)?.mediaType ?? null;
 
 const dir = mkdtempSync(join(tmpdir(), "cm-att-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -15,6 +17,7 @@ describe("sniffImage", () => {
     expect(sniffImage(PNG)).toBe("image/png");
     expect(sniffImage(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
     expect(sniffImage(Buffer.from("GIF89a...."))).toBe("image/gif");
+    expect(sniffImage(Buffer.from("GIF87a...."))).toBe("image/gif");
     expect(sniffImage(Buffer.from("RIFF\0\0\0\0WEBPVP8 "))).toBe("image/webp");
     expect(sniffImage(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"))).toBeNull();
   });
@@ -33,5 +36,24 @@ describe("imageBlocks", () => {
     await expect(imageBlocks([stage(3, Buffer.from("hello world, not an image"))], dir)).rejects.toThrow("not a png");
     await expect(imageBlocks([stage(4, Buffer.concat([PNG, Buffer.alloc(IMAGE_MAX_BYTES)]))], dir)).rejects.toThrow("limit");
     await expect(imageBlocks(Array.from({ length: IMAGES_MAX + 1 }, (_, i) => id(i)), dir)).rejects.toThrow("too many images");
+  });
+});
+
+describe("sweepUploads", () => {
+  test("removes staged uploads older than the TTL and keeps newer ones", () => {
+    const dir = mkdtempSync(join(tmpdir(), "uploads-"));
+    try {
+      const old = join(dir, "old"), fresh = join(dir, "fresh");
+      writeFileSync(old, "x");
+      writeFileSync(fresh, "x");
+      const now = Date.now();
+      utimesSync(old, (now - UPLOAD_TTL_MS - 60_000) / 1000, (now - UPLOAD_TTL_MS - 60_000) / 1000);
+      expect(sweepUploads(() => {}, now, dir)).toBe(1);
+      expect(existsSync(old)).toBe(false);
+      expect(existsSync(fresh)).toBe(true);
+      expect(sweepUploads(() => {}, now, join(dir, "missing"))).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

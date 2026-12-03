@@ -40,10 +40,20 @@ export const call = <T>(req: HostCall) => hostCallAs<T>(req);
 /** `call` for a verb that answers with a manager record. */
 export const callRecord = async (req: HostCall) => privateRecord(await call<ManagerRecord>(req));
 
+/** Session ids seen on a record (every `detail` and `liveSession` call), so a page of transcript reads asks the host at most once per TTL. */
+const SESSION_TTL_MS = 5000;
+const sessions = new Map<string, { sessionId: string; at: number }>();
+/** Test hook: forgets the session ids seen. */
+export const resetSessionCache = (): void => sessions.clear();
+
 /** The Claude session behind a manager id: after `/clear` it is the record's `sessionId`. Any other id (a session outside the host, a host that is down) is used as it is. */
-async function liveSession(id: string): Promise<string> {
+async function liveSession(id: string, now = Date.now()): Promise<string> {
+  const known = sessions.get(id);
+  if (known && now - known.at < SESSION_TTL_MS) return known.sessionId;
   try {
-    return (await call<{ manager: ManagerRecord }>({ verb: "status", args: { managerId: id } })).manager.sessionId ?? id;
+    const sessionId = (await call<{ manager: ManagerRecord }>({ verb: "status", args: { managerId: id } })).manager.sessionId ?? id;
+    sessions.set(id, { sessionId, at: now });
+    return sessionId;
   } catch (err) {
     if (err instanceof HostDownError || (err instanceof HostCallError && err.status === HTTP.notFound)) return id;
     throw err;
@@ -66,6 +76,7 @@ async function transcript(id: string, url: URL): Promise<Response> {
 /** The host's `status` view (with its health warnings) plus health links. */
 async function detail(id: string): Promise<ManagerDetail> {
   const view = await call<Omit<ManagerDetail, "health"> & { health?: Warning[] }>({ verb: "status", args: { managerId: id } });
+  sessions.set(id, { sessionId: view.manager.sessionId ?? id, at: Date.now() });
   return { ...view, manager: privateRecord(view.manager), approvals: (view.approvals ?? []).map(privateApproval), health: withHealthLinks(view.health ?? []) };
 }
 
