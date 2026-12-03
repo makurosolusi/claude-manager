@@ -1,6 +1,7 @@
 import { Sparkles } from "lucide-react";
 import type { ClaudeProject } from "../../server/claude.types.ts";
 import { ClaudeTabs, LayerChips, ProjectPicker } from "@/components/claude.tabs.tsx";
+import { ConnectionCard } from "@/components/claude.connection.tsx";
 import { CommandsTab } from "@/components/claude.commands.tsx";
 import { HooksTab } from "@/components/claude.hooks.tsx";
 import { McpTab } from "@/components/claude.mcp.tsx";
@@ -46,6 +47,7 @@ export function ClaudePage({ params }: { params: URLSearchParams }) {
         <LayerChips project={known} />
       </div>
       <ClaudeTabs tab={tab} project={project} q={q} />
+      {tab === "settings" && !q && <ConnectionCard readOnly={readOnly} />}
       {tab === "settings" && !q && <StatusLineCard project={project} readOnly={readOnly} />}
       <ClaudeTabBody tab={tab} project={project} readOnly={readOnly} q={q} />
     </div>

@@ -1,3 +1,4 @@
+import { withConnection } from "./connection.env.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,7 +62,7 @@ export const oneshotArgs = (o: { model: string; systemPrompt: string; schema: ob
   ...(o.bare ? ["--bare"] : []),
 ];
 
-const defaultRun: OneshotRun = async (argv, o) => {
+export const defaultRun: OneshotRun = async (argv, o) => {
   // detached: the child leads its own process group, so a timeout can kill grandchildren that hold the pipes.
   const child = Bun.spawn(argv, { cwd: o.cwd, env: o.env, stdin: new Blob([o.stdin]), stdout: "pipe", stderr: "pipe", detached: true });
   const outP = new Response(child.stdout).text();
@@ -108,7 +109,7 @@ function jsonFromText(text: string): unknown {
 
 /** One isolated `claude -p` call that returns the schema-shaped JSON value. Throws `OneshotError`. */
 export async function oneshot(inp: OneshotInput): Promise<{ value: unknown; costUsd: number; model: string }> {
-  const src = inp.env ?? process.env;
+  const src = withConnection(inp.env ?? process.env);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(src)) if (v !== undefined) env[k] = v;
   env[ONESHOT_ENV] = "1";

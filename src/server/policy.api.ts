@@ -19,7 +19,7 @@ import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts
 import { isPrivacy, maskDeep, maskPaths, privatePath } from "./privacy.state.ts";
 import type { AuditResponse, PolicyConfig, PolicyResponse } from "./policy.types.ts";
 
-export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, internal: 500 } as const;
+export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, tooMany: 429, internal: 500 } as const;
 const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
 const AUDIT_DEFAULT_SIZE = 50;
 const AUDIT_MAX_SIZE = 100;
