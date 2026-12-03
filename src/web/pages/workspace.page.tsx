@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, FolderPlus } from "lucide-react";
+import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { WorkspacePanel } from "@/components/workspace.panel.tsx";
 import { WorkspaceFrame } from "@/components/workspace.frame.tsx";
 import { NewChat } from "@/components/workspace.new.tsx";
+import { NewProjectDialog, OpenFolderDialog, type FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { WorkspaceRail } from "@/components/workspace.rail.tsx";
 import { SignInSheet } from "@/components/workspace.signin.tsx";
@@ -13,12 +14,15 @@ import { useAuth } from "@/lib/claude.auth.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { forget, getDivisionChoices, ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
+import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
 import { mentionText, usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem, type AgentKey } from "@/lib/workspace.model.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
+
+const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 
 const isAgent = (v: string | null): v is AgentKey => v === "claude" || v === "manager" || (v?.startsWith("division:") ?? false);
 
@@ -51,6 +55,17 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     setSignIn({});
   }, [authState, readOnly]);
   const openSignIn = readOnly ? undefined : (retry?: () => void) => setSignIn({ retry });
+  // Open folder… / New project…: web dialogs; in the macOS app Open folder… is the native panel (its menu owns ⌘O).
+  const [folder, setFolder] = useState<FolderDialogKind | null>(null);
+  const onFolder = readOnly ? undefined : setFolder;
+  useEffect(() => {
+    if (readOnly || hasNativeBridge()) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (isOpenFolderKey(e, e.target as HTMLElement | null, !!document.querySelector("dialog[open]"))) { e.preventDefault(); setFolder("open"); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [readOnly]);
   // `?opened=<openedAt>` (Open Folder in the app): select that folder; read the roots once more if it is not listed yet.
   const opened = params.get("opened");
   const reloadedFor = useRef<string | null>(null);
@@ -89,11 +104,15 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">No projects yet</h2>
-      <p className="text-sm text-muted-foreground">{hasNativeBridge() ? "Open a project folder to chat about it, or" : "Start"} a chat from the Managers page in a project folder, and the project shows up here.</p>
-      <div className="flex flex-wrap justify-center gap-2">
-        {hasNativeBridge() && <OpenFolderButton className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-60 max-sm:min-h-11"><FolderPlus aria-hidden className="size-4" />Open Folder…</OpenFolderButton>}
-        <a href="#/managers" className={`inline-flex h-9 items-center rounded-md px-4 text-sm font-medium max-sm:min-h-11 ${hasNativeBridge() ? "border hover:bg-accent" : "bg-primary text-primary-foreground"}`}>Go to Managers</a>
-      </div>
+      <p className="text-sm text-muted-foreground">Open a folder or create a new project to chat about it. Projects where you already used Claude Code show up here too.</p>
+      {onFolder && (
+        <div className="flex flex-wrap justify-center gap-2">
+          {hasNativeBridge()
+            ? <OpenFolderButton className={`${CTA} bg-primary text-primary-foreground`}><FolderOpen aria-hidden className="size-4" />Open folder…</OpenFolderButton>
+            : <button type="button" onClick={() => setFolder("open")} className={`${CTA} bg-primary text-primary-foreground`}><FolderOpen aria-hidden className="size-4" />Open folder…</button>}
+          <button type="button" onClick={() => setFolder("new")} className={`${CTA} border hover:bg-accent`}><FolderPlus aria-hidden className="size-4" />New project…</button>
+        </div>
+      )}
     </div>
   );
   else body = <NewChat key={root.id} root={root} agent={agent} readOnly={readOnly} insert={mention} onAgent={setAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
@@ -109,7 +128,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       newChatHref={workspaceHref(root?.id)}
       details={chat ? `#/managers/${encodeURIComponent(chat)}` : undefined}
       panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} changes={changes} onMention={(path) => setMention((m) => ({ text: mentionText(path), n: (m?.n ?? 0) + 1 }))} /> } : undefined}
-      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} />}
+      rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={close} onChanged={recents.reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
       {headerFailure && (
         <div className="mx-auto w-full max-w-[760px] px-4 pt-2">
@@ -117,6 +136,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
         </div>
       )}
       {body}
+      {folder === "open" && <OpenFolderDialog onClose={() => setFolder(null)} />}
+      {folder === "new" && <NewProjectDialog onClose={() => setFolder(null)} />}
       <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
     </WorkspaceFrame>
   );

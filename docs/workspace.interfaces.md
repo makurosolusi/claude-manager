@@ -143,3 +143,20 @@ Card "Sign in to Claude": "Claude needs your Claude account before it can answer
 Waiting: "Finish signing in in your browser. This updates by itself." + "Browser didn't open? Open the sign-in page." + Cancel. Done: close and run `onRetry`.
 Failed: "Sign-in didn't finish" (timeout: "took too long") + Try again + the Terminal fallback. Local-only: "Sign in on the computer that runs claude-manager."
 Custom connection: "Your custom connection was refused. Check it on the Claude page" (link `#/claude`).
+
+# Open folder… and New project… in the browser
+
+Routes in `src/server/workspace.open.api.ts` (service `workspace.folders.ts`, name rules `workspace.name.ts`, shared with the page).
+All three need the token (`checkRead`/`checkWrite`, so 403 in a read-only dashboard) and a loopback page: a paired phone gets 403 `local-only`. While privacy mode is on all three answer 403 `privacy` ("Turn off privacy mode to open or create folders") and carry no path.
+Paths may start with `~` (expanded on the server); anything else must be absolute. Errors are `{error, code?}`.
+
+| Route | Result | Errors |
+|---|---|---|
+| `GET /api/workspace/browse?path=&hidden=1` | `{path, parent\|null, home, entries:[{name,path,hidden,git}], truncated, places:[{name,path}], recent:[{name,path}]}` | 400 relative path or a file, 403 `denied` (unreadable), 404 `not-found` |
+| `POST /api/workspace/open {path}` | `{path, openedAt}` | 400 `refused` (`rootProblem`), 404 |
+| `POST /api/workspace/create {parent, name, git?}` | 201 `{path, openedAt, git:"initialized"\|"skipped"\|"missing"\|"failed", note?}` | 400 `bad-name` / `refused`, 403 `denied`, 404 parent, 409 `exists` |
+
+- Browse lists sub-folders only (never files), symlinks resolved to their real path, dot-folders only with `hidden=1`, sorted by name (numeric), at most `MAX_FOLDER_ENTRIES = 2000` (`truncated: true` only when a real folder was left out; dangling links and links to files never count). The contents of a credential dot-dir of home (`SENSITIVE_HOME_DIRS`) and of anything inside a system root (except `/tmp` and `/var/folders`) are refused with 403 `blocked`; the folder itself is still listed. `path` defaults to HOME. Places: Home, then Desktop, Documents, Developer, Projects, code when they exist; `recent` = the newest 8 opened folders.
+- Open: real path, `rootProblem()`, then `addOpenedFolder()`. `openedAt` is the same contract as the native bridge: `#/workspace?opened=<openedAt>` + `rootForOpened` selects it.
+- Create: name not empty, at most 100 characters and 255 UTF-8 bytes, no `\p{Cf}` (bidi, zero-width), no `/` `\`, no `..`, no leading dot, no control characters, no leading or trailing space. The parent is HOME or a folder `rootProblem` accepts, never inside a system root (temp folders excepted) or `~/Library`; a path too long for the disk is 400; `mkdir` is not recursive and an existing name is 409. `git init` runs only when `findGit()` finds a usable git (on macOS `/usr/bin/git` only with the Command Line Tools), with `GIT_*` dropped and `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`; otherwise `git: "missing"` with a `note`, and the folder is still created and opened.
+- Web (`lib/workspace.folders.ts`, `components/workspace.folder.{browser,dialogs}.tsx`): the project picker and the no-projects state offer Open folder… and New project… (hidden in a read-only dashboard); ⌘O opens the Open folder dialog in a browser. In the macOS app Open folder… stays the native panel; New project… is the web dialog in both. Success goes to `?opened=`, which selects the project and shows a new chat. New project… remembers its last location (`localStorage` `cm-workspace-new-parent`, default `~/Documents`).

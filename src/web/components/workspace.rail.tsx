@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, ChevronsUpDown, FolderOpen, FolderPlus, House, Search, SquarePen } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx";
 import { OpenFolderButton } from "@/components/workspace.open.folder.tsx";
 import { LiveRow, PastRow, ROW } from "@/components/workspace.recents.tsx";
 import type { Auth } from "@/components/workspace.signin.tsx";
@@ -31,12 +32,16 @@ interface Props {
   auth?: Pick<Auth, "view" | "err">;
   /** Opens the sign-in sheet (signed out, signing in, or Claude Code missing). */
   onSignIn?: () => void;
+  /** Opens a folder dialog (absent in a read-only dashboard). */
+  onFolder?: (kind: FolderDialogKind) => void;
 }
+
+const MENU_ROW = "flex min-h-11 w-full items-center gap-2 px-3 text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-60 sm:min-h-9";
 
 type Item = { kind: "live"; m: ManagerRow; title: string; at: string | null } | { kind: "past"; o: PastChat; title: string; at: string | null };
 
 /** Project picker with a filter box: a combobox over the known projects. */
-function ProjectSwitcher({ roots, root, onNavigate }: Pick<Props, "roots" | "root" | "onNavigate">) {
+function ProjectSwitcher({ roots, root, onNavigate, onFolder }: Pick<Props, "roots" | "root" | "onNavigate" | "onFolder">) {
   const [q, setQ] = useState("");
   const shown = roots.filter((r) => `${r.name} ${r.path_display}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
@@ -61,11 +66,12 @@ function ProjectSwitcher({ roots, root, onNavigate }: Pick<Props, "roots" | "roo
           ))}
           {shown.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">{roots.length === 0 ? "No projects yet" : "No matching project"}</p>}
         </div>
-        {hasNativeBridge() && (
+        {onFolder && (
           <div className="border-t py-1">
-            <OpenFolderButton onDone={onNavigate} className="flex min-h-11 w-full items-center gap-2 px-3 text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-60 sm:min-h-9">
-              <FolderPlus aria-hidden className="size-4 text-muted-foreground" />Open Folder…
-            </OpenFolderButton>
+            {hasNativeBridge()
+              ? <OpenFolderButton onDone={onNavigate} className={MENU_ROW}><FolderOpen aria-hidden className="size-4 text-muted-foreground" />Open folder…</OpenFolderButton>
+              : <button type="button" onClick={() => { onNavigate(); onFolder("open"); }} className={MENU_ROW}><FolderOpen aria-hidden className="size-4 text-muted-foreground" />Open folder…<kbd className="ml-auto font-sans text-xs text-muted-foreground">⌘O</kbd></button>}
+            <button type="button" onClick={() => { onNavigate(); onFolder("new"); }} className={MENU_ROW}><FolderPlus aria-hidden className="size-4 text-muted-foreground" />New project…</button>
           </div>
         )}
       </div>
@@ -95,7 +101,7 @@ function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSi
 }
 
 /** Left rail: project switcher and New chat, a chat filter, Recents grouped by day, and the Claude sign-in status. */
-export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn }: Props) {
+export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChanged, auth, onSignIn, onFolder }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -120,7 +126,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   return (
     <nav aria-label="Chats" className="flex h-full min-h-0 w-full flex-col text-foreground">
       <div className="flex h-12 flex-none items-center gap-1 border-b px-2 max-lg:pr-14">
-        <ProjectSwitcher roots={roots} root={root} onNavigate={onNavigate} />
+        <ProjectSwitcher roots={roots} root={root} onNavigate={onNavigate} onFolder={onFolder} />
         <Tooltip side="bottom" content={<span className="flex items-center gap-2">New chat<kbd className="font-sans text-muted-foreground">⌘⇧O</kbd></span>}>
           <a href={workspaceHref(root?.id)} onClick={onNavigate} aria-label="New chat" aria-keyshortcuts="Meta+Shift+O"
             className={`inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11 ${FOCUS}`}>
