@@ -1,0 +1,130 @@
+import { useEffect, useRef, useState } from "react";
+import { CircleAlert } from "lucide-react";
+import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
+import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
+import { useStickToEnd } from "@/components/manager.session.chat.tsx";
+import { AnsweredCards, PinnedCards } from "@/components/manager.session.cards.tsx";
+import { HealthStrip } from "@/components/manager.session.health.tsx";
+import { crashMaxOf, systemRows } from "@/components/manager.session.model.tsx";
+import { SystemRow } from "@/components/manager.chat.list.tsx";
+import { useManagerSession } from "@/components/manager.session.state.tsx";
+import { ChatThread, isEmptyChat } from "@/components/workspace.chat.tsx";
+import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
+import { focusComposer, WorkspaceComposer } from "@/components/workspace.composer.tsx";
+import { Greeting, Starters } from "@/components/workspace.empty.tsx";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
+import { ConnectingSkeleton, CrashedStrip, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
+import { planMessageId } from "@/lib/approval.summary.ts";
+import { whyOf } from "@/lib/managers.client.ts";
+import { useSessionSmart } from "@/lib/smart.client.ts";
+import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
+import { useAttachments } from "@/lib/workspace.attach.ts";
+import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
+import { useChatMeta } from "@/lib/workspace.meta.ts";
+import { agentKeyOf, classifyProblem, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
+import { useWorkspaceSend } from "@/lib/workspace.send.ts";
+
+const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
+/** Chat column: the same 760 px reading width as claude.ai. */
+const COLUMN = "mx-auto w-full max-w-[760px] px-4";
+
+function Gone({ root }: { root: WorkspaceRoot | undefined }) {
+  return (
+    <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+      <h2 className="text-lg font-medium">This chat is not available</h2>
+      <p className="text-sm text-muted-foreground">It may have been removed, or it is open outside the dashboard.</p>
+      <a href={workspaceHref(root?.id)} className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground max-sm:min-h-11">Start a new chat</a>
+    </div>
+  );
+}
+
+/** One live chat: thread, approvals, banners for every state, and the composer with its chips. */
+export function ActiveChat({ id, root, divisions }: { id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[] }) {
+  const s = useManagerSession(id);
+  const act = useSessionActions(id);
+  const smart = useSessionSmart(id);
+  const out = useWorkspaceSend(id);
+  const meta = useChatMeta(id);
+  const attach = useAttachments(root?.id);
+  const inbox = useInbox();
+  const deviceNames = useDeviceNames();
+  const readOnly = useWriteMode() === false;
+  const scroll = useStickToEnd();
+  const [fill, setFill] = useState<{ text: string; n: number }>();
+  const [mode, setMode] = useState<string | null>(null);
+  // The host's own `mode` event is the truth once it arrives.
+  useEffect(() => { setMode(null); }, [meta.permissionMode]);
+  const [modeError, setModeError] = useState<string | null>(null);
+  const [modeNote, setModeNote] = useState<string | null>(null);
+  const requests = inbox.requests.filter((r) => r.managerId === id);
+  const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
+  useEffect(() => { if (history) act.actions.loadEarlier(); }, [history]);
+
+  const waiting = s.approvals.filter((a) => a.status === "pending").length + requests.filter((r) => r.status === "pending").length;
+  const before = useRef(waiting);
+  // An answered card takes the focus with it: put it back where the owner types.
+  useEffect(() => { if (before.current > 0 && waiting === 0) focusComposer(); before.current = waiting; }, [waiting]);
+
+  if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
+  if (s.load.state === "not-found" || s.load.state === "outside") return <Gone root={root} />;
+  if (s.load.state === "host-down") return <HostDownCard cause={s.load.cause} stoppedByOwner={s.load.stoppedByOwner} canStart={!readOnly} onStarted={s.reload} />;
+  if (s.load.state === "error") return <ProblemCard problem={classifyProblem(s.load.message)} detail={s.load.message} onRetry={s.reload} />;
+  const m = s.manager!;
+  const { chat } = s.view;
+  const sending = out.pending.some((x) => !x.error && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
+  const working = chat.turn === "running" || sending;
+  const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
+  const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
+  const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.detail ?? "") : null;
+  const usage = usageNote(chat.rateLimit);
+  const cards = { approvals: s.approvals, requests, deviceNames, readOnly };
+  const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
+    setModeError(null);
+    setPermissionMode(id, next).then((r) => { setMode(next); setModeNote(r.applied === "next-start" ? "Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
+  };
+  const after = (
+    <>
+      {systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => <SystemRow key={r.key} text={r.text} />)}
+      <AnsweredCards {...cards} />
+    </>
+  );
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <LiveAnnouncer working={working} />
+      {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
+      <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
+        <div className={`${COLUMN} py-6`}>
+          {startup && empty ? <ProblemCard problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} />
+            : empty ? <div className="flex flex-col gap-6 pt-[8vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>
+            : <ChatThread view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} />}
+        </div>
+      </div>
+      <div className="pb-[env(safe-area-inset-bottom)]">
+        <div className={`${COLUMN} flex flex-col gap-2 pt-2 pb-3`}>
+          <HealthStrip health={s.health} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
+          {crashed && !startup && <CrashedStrip onResume={() => act.actions.recover("resume")} busy={act.busy === "recover"} readOnly={readOnly} />}
+          {m.status === "exited" && !crashed && !readOnly && <Strip tone="info" icon={CircleAlert} action={<Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume chat</Button>}>This chat is stopped.</Strip>}
+          {modeNote && <Strip tone="info" icon={CircleAlert}>{modeNote}</Strip>}
+          {usage && <UsageStrip text={usage} />}
+          {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
+          <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
+          {readOnly && <ApprovalReadOnlyHint />}
+          <WorkspaceComposer
+            onSend={(t, images) => out.send(t, images)}
+            working={working}
+            onStop={act.actions.interrupt}
+            onNewChat={() => { location.hash = workspaceHref(root?.id); }}
+            meta={meta}
+            attach={attach}
+            fill={fill}
+            placeholder="Reply to Claude"
+            blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" ? "This chat is stopped. Resume it to continue." : undefined}
+            chips={<><AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} /><ModelChip model={m.model} busy={smart.modelBusy} onPick={smart.onModel} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} /></>}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}

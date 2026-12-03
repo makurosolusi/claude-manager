@@ -1,0 +1,101 @@
+import { useRef, useState } from "react";
+import { getSession, loadSession } from "./api.write.ts";
+
+/** Largest image (bytes) and most images per message (PLAN/workspace decision 5). */
+export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const IMAGES_PER_MESSAGE = 10;
+/** Largest other file (bytes); the server has the last word. */
+export const FILE_MAX_BYTES = 25 * 1024 * 1024;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const UPLOAD_PATH = "/api/workspace/upload";
+const MB = 1024 * 1024;
+
+export interface Attachment {
+  key: string;
+  name: string;
+  image: boolean;
+  status: "uploading" | "done" | "error";
+  /** 0-100 while uploading. */
+  progress: number;
+  error?: string;
+  /** Staged id (images, sent with the message). */
+  id?: string;
+  /** Project-relative path (other files, mentioned in the message text). */
+  path?: string;
+}
+
+export const isImage = (f: Pick<File, "type">): boolean => IMAGE_TYPES.includes(f.type);
+
+/** Why `file` cannot be attached (given the images already on the message), or null. Wording is for the owner. */
+export function validateAttachment(file: Pick<File, "name" | "type" | "size">, imagesSoFar: number): string | null {
+  if (file.size === 0) return `${file.name} is empty.`;
+  if (isImage(file)) {
+    if (file.size > IMAGE_MAX_BYTES) return `${file.name} is over ${IMAGE_MAX_BYTES / MB} MB.`;
+    if (imagesSoFar >= IMAGES_PER_MESSAGE) return `You can add up to ${IMAGES_PER_MESSAGE} images to one message.`;
+    return null;
+  }
+  return file.size > FILE_MAX_BYTES ? `${file.name} is over ${FILE_MAX_BYTES / MB} MB.` : null;
+}
+
+/** The message text with the saved files named, so Claude knows where to look. */
+export function textWithFiles(text: string, items: readonly Attachment[]): string {
+  const paths = items.flatMap((a) => (a.path ? [a.path] : []));
+  return paths.length ? `${text.trimEnd()}\n\nAttached files:\n${paths.map((p) => `- ${p}`).join("\n")}` : text;
+}
+
+/** Uploads one file, reporting progress (fetch has no upload progress, XHR does). Resolves with the server's `{ id, path? }`. */
+function upload(file: File, rootId: string | undefined, token: string, onProgress: (pct: number) => void): Promise<{ id: string; path?: string }> {
+  return new Promise((resolve, reject) => {
+    const q = isImage(file) ? "chat=1" : `root=${encodeURIComponent(rootId ?? "")}`;
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `${UPLOAD_PATH}?${q}&name=${encodeURIComponent(file.name)}`);
+    xhr.setRequestHeader("X-CM-Token", token);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+    xhr.onerror = () => reject(new Error("The upload did not reach the dashboard."));
+    xhr.onload = () => {
+      let body: { id?: string; path?: string; error?: string } = {};
+      try { body = JSON.parse(xhr.responseText); } catch { /* a non-JSON body (proxy error page): the status line below says enough */ }
+      if (xhr.status >= 200 && xhr.status < 300 && body.id) resolve({ id: body.id, ...(body.path ? { path: body.path } : {}) });
+      else reject(new Error(body.error ?? `Upload failed (${xhr.status}).`));
+    };
+    xhr.send(file);
+  });
+}
+
+/** Attachments of the message being written: validates, uploads in the background, and exposes progress, removal and errors. */
+export function useAttachments(rootId: string | undefined) {
+  const [items, setItems] = useState<Attachment[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
+  const count = useRef(0);
+  const patch = (key: string, p: Partial<Attachment>) => setItems((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
+
+  const add = async (files: readonly File[]) => {
+    const refused: string[] = [];
+    let images = items.filter((a) => a.image).length;
+    const token = (getSession() ?? (await loadSession().catch(() => null)))?.token ?? "";
+    for (const file of files) {
+      const why = validateAttachment(file, images);
+      if (why) { refused.push(why); continue; }
+      const key = `a${++count.current}`;
+      if (isImage(file)) images++;
+      setItems((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0 }]);
+      upload(file, rootId, token, (progress) => patch(key, { progress })).then(
+        (r) => patch(key, { status: "done", progress: 100, ...r }),
+        (e: unknown) => patch(key, { status: "error", error: (e as Error).message }),
+      );
+    }
+    setNotice(refused.length ? refused.join(" ") : null);
+  };
+
+  return {
+    items,
+    notice,
+    add,
+    remove: (key: string) => setItems((l) => l.filter((x) => x.key !== key)),
+    clear: () => { setItems([]); setNotice(null); },
+    /** Sending waits while any file is still going up. */
+    uploading: items.some((a) => a.status === "uploading"),
+    failed: items.some((a) => a.status === "error"),
+  };
+}
