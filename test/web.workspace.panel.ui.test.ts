@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileKind } from "../src/web/components/workspace.file.icon.tsx";
 import { renamedPath, withoutTabs, withTab } from "../src/web/lib/workspace.panel.ts";
 import { DEFAULT_IGNORED, filterRows, flatten, parseIgnore, type DirState } from "../src/web/lib/workspace.tree.ts";
@@ -62,5 +64,17 @@ describe("file icons", () => {
     expect(fileKind("README.md")).not.toBe(fileKind("a.ts"));
     expect(fileKind(".env.local")).toBe(fileKind("Dockerfile"));
     expect(fileKind("LICENSE")).toBe(fileKind("x.unknownext"));
+  });
+});
+
+describe("editor tab switch keeps the text in view", () => {
+  // Repro (browser QA): open a.ts, switch to Files, open b.md, go back to a.ts and type. Monaco was laid out at 5 px while its tab
+  // was hidden and automaticLayout caught up a frame late, so the first keystroke scrolled the code sideways ("rt { greet }").
+  // The suite has no DOM for Monaco, so this reads the source like the other Workspace QA regressions.
+  const src = (f: string) => readFileSync(join(import.meta.dir, "..", "src", "web", f), "utf8");
+  test("the shown tab re-measures its editor before paint and resets the sideways scroll when the text fits", () => {
+    expect(src("components/workspace.editor.tsx")).toMatch(/useLayoutEffect\(\(\) => \{ if \(active && state === "ready"\) handle\.current\?\.relayout\(\); \}, \[active/);
+    expect(src("components/workspace.panel.tsx")).toContain('active={open && tab === "editor" && p === file}');
+    expect(src("components/workspace.monaco.ts")).toMatch(/editor\.layout\(\);\s+if \(editor\.getScrollWidth\(\) <= editor\.getLayoutInfo\(\)\.contentWidth\) editor\.setScrollLeft\(0\)/);
   });
 });

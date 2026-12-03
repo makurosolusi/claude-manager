@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AtSign, ChevronRight, Download, FileQuestion, LoaderCircle, Save, TriangleAlert } from "lucide-react";
 import { renderMarkdown } from "@/components/claude.md.preview.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -71,10 +71,10 @@ function Banner({ tone, children, actions }: { tone: "warning" | "danger" | "inf
   );
 }
 
-interface TextProps { root: string; path: string; initial: { text: string; etag: string }; onDirty: (dirty: boolean) => void; onReload: () => void; onSaved: () => void; actions: ReactNode; note: string | null }
+interface TextProps { root: string; path: string; initial: { text: string; etag: string }; onDirty: (dirty: boolean) => void; onReload: () => void; onSaved: () => void; actions: ReactNode; note: string | null; active: boolean }
 
 /** Monaco on one text file: Save (emphasised only with unsaved edits) and Cmd/Ctrl+S, Markdown Edit / Preview, and the "changed since you opened it" Reload / Overwrite choice. */
-function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, note }: TextProps) {
+function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, note, active }: TextProps) {
   const host = useRef<HTMLDivElement>(null);
   const handle = useRef<EditorHandle | null>(null);
   const etag = useRef(initial.etag);
@@ -115,6 +115,9 @@ function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, 
   saveNow.current = () => save(etag.current);
 
   useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  // A hidden tab lays Monaco out at ~0 px wide; automaticLayout only catches up a frame after the tab shows again, and a click or
+  // keystroke in that frame scrolls the text sideways to "reveal" the cursor in a 5 px viewport. Measure before the first paint instead.
+  useLayoutEffect(() => { if (active && state === "ready") handle.current?.relayout(); }, [active, state, preview]);
   useEffect(() => {
     let alive = true;
     let mounted: EditorHandle | undefined;
@@ -170,7 +173,8 @@ function TextEditor({ root, path, initial, onDirty, onReload, onSaved, actions, 
 }
 
 /** One open file in the Editor tab: an image preview, a "download instead" card, or the text editor; `reload` re-reads the file. */
-export function EditorPane({ root, path, onDirty, onMention, onToast }: { root: string; path: string; onDirty: (dirty: boolean) => void; onMention: (path: string) => void; onToast: (text: string) => void }) {
+/** `active`: this file's tab is the one on screen (its editor re-measures when it becomes so). */
+export function EditorPane({ root, path, active, onDirty, onMention, onToast }: { root: string; path: string; active: boolean; onDirty: (dirty: boolean) => void; onMention: (path: string) => void; onToast: (text: string) => void }) {
   const [tick, setTick] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const file = useFile(root, path, tick);
@@ -183,7 +187,7 @@ export function EditorPane({ root, path, onDirty, onMention, onToast }: { root: 
     </>
   );
   if (file.kind === "text") {
-    return <TextEditor key={`${path}:${tick}`} root={root} path={path} initial={file} onDirty={onDirty} onReload={() => setTick((n) => n + 1)} onSaved={() => onToast(`Saved ${baseName(path)}`)} actions={actions} note={note} />;
+    return <TextEditor key={`${path}:${tick}`} root={root} path={path} initial={file} onDirty={onDirty} onReload={() => setTick((n) => n + 1)} onSaved={() => onToast(`Saved ${baseName(path)}`)} actions={actions} note={note} active={active} />;
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">

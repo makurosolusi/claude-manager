@@ -81,6 +81,8 @@ export interface EditorHandle {
   onChange(cb: (v: string) => void): void;
   onSave(cb: () => void): void;
   focus(): void;
+  /** Re-measures the host element now (after it was hidden) and scrolls back to the first column when the text fits. */
+  relayout(): void;
   dispose(): void;
 }
 
@@ -102,6 +104,10 @@ export function mountEditor(el: HTMLElement, opts: { value: string; path: string
     onChange: (cb) => { change = cb; },
     onSave: (cb) => { save = cb; },
     focus: () => editor.focus(),
+    relayout() {
+      editor.layout();
+      if (editor.getScrollWidth() <= editor.getLayoutInfo().contentWidth) editor.setScrollLeft(0);
+    },
     dispose() { stop(); editor.dispose(); model.dispose(); },
   };
 }
