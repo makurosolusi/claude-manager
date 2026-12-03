@@ -81,7 +81,7 @@ export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation", "preset.
  * The dashboard's API, on any host: a write to it passes as the owner's click. Every write route is listed (owner.call.test.ts).
  * Limits: an address built at run time, or a program that isn't listed, is not seen.
  */
-const API_RE = /\/api\/(?:agents|approvals|authority|autopilot|brain|budget|claude|delegation|devices|divisions|market|grants|jobs|machine|managers|policy|privacy|projects|reminders|service|sessions|smart|statusline|tiers)(?![\w-])/;
+const API_RE = /\/api\/(?:agents|approvals|authority|autopilot|brain|budget|claude|delegation|devices|divisions|market|grants|jobs|machine|managers|policy|privacy|projects|reminders|service|sessions|smart|statusline|tiers|workspace)(?![\w-])/;
 const CURL_WRITE_RE = /^(?:-[a-zA-Z#]*[XdTFK]|--(?:request|data|upload-file|form|json|method|post|body|config))/;
 const HTTP_PROGRAM_RE = /^(?:https?|xh|xhs|bun|deno|node|python[\d.]*|ruby|perl|php|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
 const METHOD_RE = /\b(?:post|put|patch|delete)/i;

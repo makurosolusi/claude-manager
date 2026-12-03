@@ -1,0 +1,66 @@
+import { lstatSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { CliError } from "../cli.error.ts";
+
+// Path confinement for the workspace file APIs (PLAN/workspace decision 7): every path is a relative path under the real
+// path of a known project folder. Pure functions over the filesystem; the caller supplies the known project folders.
+
+const GIT_DIR = ".git";
+
+const bad = (message: string) => new CliError(message, 1, "invalid");
+const homeDir = () => process.env.HOME || homedir();
+const realOrNull = (p: string): string | null => {
+  try {
+    return realpathSync(p);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT" || (err as NodeJS.ErrnoException).code === "ENOTDIR") return null;
+    throw new CliError(`cannot resolve ${p}: ${(err as Error).message}`);
+  }
+};
+/** lstat-based, so a dangling symlink counts as present (its real path then fails below instead of being written through). */
+const present = (p: string): boolean => {
+  try {
+    lstatSync(p);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT" || (err as NodeJS.ErrnoException).code === "ENOTDIR") return false;
+    throw new CliError(`cannot stat ${p}: ${(err as Error).message}`);
+  }
+};
+const inside = (root: string, p: string) => {
+  const rel = relative(root, p);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+
+/** The real path of `cwd` when it is one of `known` project folders; refuses home, "/" and anything unknown. */
+export function resolveRoot(cwd: string, known: readonly string[]): string {
+  if (!known.includes(cwd)) throw bad("root: not a known project folder");
+  const real = realOrNull(cwd);
+  if (real === null) throw bad("root: the project folder no longer exists");
+  const home = realOrNull(homeDir());
+  if (real === sep || real === home) throw bad("root: the home folder and / are not projects");
+  return real;
+}
+
+/** True when any segment is `.git` (case-insensitive: macOS volumes usually are). */
+export const touchesGit = (rel: string) => rel.split(/[\\/]+/).some((s) => s.toLowerCase() === GIT_DIR);
+
+/**
+ * Absolute path of `rel` inside `root` (a real path from resolveRoot). Refuses NUL, absolute paths, `..`, and a final path
+ * whose real location (or that of its nearest existing parent) is outside the root, so a symlink cannot lead out.
+ * `write` also refuses anything inside `.git`.
+ */
+export function confine(root: string, rel: string, write: boolean): string {
+  if (rel.includes("\0")) throw bad("path: contains a NUL byte");
+  if (isAbsolute(rel) || rel.startsWith("~")) throw bad("path: must be relative to the project folder");
+  if (rel.split(/[\\/]+/).includes("..")) throw bad("path: \"..\" is not allowed");
+  if (write && touchesGit(rel)) throw bad("path: writing into .git is not allowed");
+  const target = resolve(join(root, rel));
+  if (!inside(root, target)) throw bad("path: outside the project folder");
+  let probe = target;
+  while (!present(probe) && probe !== root) probe = dirname(probe);
+  const real = realOrNull(probe);
+  if (real === null || !inside(root, real)) throw bad("path: leads outside the project folder");
+  return target;
+}

@@ -18,7 +18,8 @@ const STATUS = { badRequest: 400, forbidden: 403, notAllowed: 405, tooLarge: 413
 export type WriteSession = { token: string | null; readOnly: boolean; access?: Access };
 
 /** `tokenless`: the route's own credential replaces the token (only POST /api/devices/pair, whose one-time code is the credential). */
-export type WriteOpts = WriteSession & { port: number; isWriteRoute: boolean; tokenless?: boolean };
+export type WriteOpts = WriteSession & { port: number; isWriteRoute: boolean; tokenless?: boolean; maxBytes?: number; raw?: boolean };
+/** `body` is the parsed JSON, or the raw bytes when `opts.raw` is set. */
 export type WriteCheck = { ok: true; body: unknown } | { ok: false; res: Response };
 
 /** 32 random bytes as 64 hex chars; the caller must never log it. */
@@ -38,14 +39,14 @@ function tokenMatches(given: string | null, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Reads at most MAX_BODY_BYTES from the stream; null when the cap is exceeded. */
-export async function readCapped(req: Request): Promise<Uint8Array | null> {
+/** Reads at most `cap` bytes (default MAX_BODY_BYTES) from the stream; null when the cap is exceeded. */
+export async function readCapped(req: Request, cap = MAX_BODY_BYTES): Promise<Uint8Array | null> {
   if (!req.body) return new Uint8Array();
   const chunks: Uint8Array[] = [];
   let total = 0;
   for await (const chunk of req.body as unknown as AsyncIterable<Uint8Array>) {
     total += chunk.byteLength;
-    if (total > MAX_BODY_BYTES) return null;
+    if (total > cap) return null;
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -66,12 +67,19 @@ export async function checkWrite(req: Request, opts: WriteOpts): Promise<WriteCh
   if (!opts.tokenless && !tokenMatches(req.headers.get(TOKEN_HEADER), opts.token)) return deny(STATUS.forbidden, "missing or invalid token");
   if (!BODY_METHODS.includes(req.method)) return { ok: true, body: undefined };
 
+  const cap = opts.maxBytes ?? MAX_BODY_BYTES;
+  const tooLarge = deny(STATUS.tooLarge, `body exceeds ${cap} bytes`);
+  if (opts.raw) {
+    // Raw bodies (file uploads) skip JSON parsing and the content-type check; the header checks above still ran.
+    if (Number(req.headers.get("content-length") ?? 0) > cap) return tooLarge;
+    const raw = await readCapped(req, cap);
+    return raw ? { ok: true, body: raw } : tooLarge;
+  }
   const type = (req.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
   if (type !== JSON_TYPE) return deny(STATUS.unsupported, `content-type must be ${JSON_TYPE}`);
   const declared = Number(req.headers.get("content-length") ?? 0);
-  const tooLarge = deny(STATUS.tooLarge, `body exceeds ${MAX_BODY_BYTES} bytes`);
-  if (declared > MAX_BODY_BYTES) return tooLarge;
-  const bytes = await readCapped(req);
+  if (declared > cap) return tooLarge;
+  const bytes = await readCapped(req, cap);
   if (!bytes) return tooLarge;
   try {
     return { ok: true, body: JSON.parse(new TextDecoder().decode(bytes)) };

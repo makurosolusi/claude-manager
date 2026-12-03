@@ -5,12 +5,13 @@ import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } 
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
+import { stagedImageIds } from "./workspace.upload.ts";
 import { privateApproval, privateRecord } from "./privacy.state.ts";
 
 // The /api/managers/:id[/sub] handlers (PLAN/10 §12), split out of managers.api.ts for its line limit.
 
-const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z]+))?$/;
-const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename"] as const;
+const ID = /^\/api\/managers\/([^/]+)(?:\/([a-z-]+))?$/;
+const ACTIONS = ["messages", "interrupt", "stop", "pin", "recover", "rename", "permission-mode"] as const;
 const READ_SUBS = ["transcript", "messages"];
 const RECOVER_HOW:readonly RecoverHow[] = ["resume", "vault", "new", "brain"];
 export const HTTP = { ok: 200, created: 201, accepted: 202, badRequest: 400, notFound: 404 } as const;
@@ -64,12 +65,27 @@ export async function routeIdRead(path: string, url: URL): Promise<Response | un
   return undefined;
 }
 
+/** Modes the chat chip may set; the host refuses bypassPermissions too. */
+const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto", "dontAsk"] as const;
+
+// Host-verb adapter for the workspace verbs (wt-ws-host docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
+// The casts go away once host.types.ts of that branch is merged.
+const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[]) =>
+  call({ verb: "send", args: { managerId, text, uuid, by, ...(imageIds.length ? { imageIds } : {}) } } as unknown as HostCall);
+const hostPermissionMode = (managerId: string, mode: string, by: string) =>
+  call({ verb: "permissionMode", args: { managerId, mode, by } } as unknown as HostCall);
+
 async function action(id: string, sub: Action, body: Record<string, unknown>, by: string): Promise<Response> {
   const managerId = id;
   if (sub === "messages") {
     const uuid = str(body, "uuid");
     if (!isSafeSessionId(uuid)) throw new CliError("uuid: must be a UUID");
-    return Response.json(await call({ verb: "send", args: { managerId, text: str(body, "text"), uuid, by } }), { status: HTTP.accepted });
+    const imageIds = body.attachments === undefined ? [] : stagedImageIds(body.attachments);
+    return Response.json(await hostSend(managerId, str(body, "text"), uuid, by, imageIds), { status: HTTP.accepted });
+  }
+  if (sub === "permission-mode") {
+    if (typeof body.mode !== "string" || !(PERMISSION_MODES as readonly string[]).includes(body.mode)) throw new CliError(`mode: use one of ${PERMISSION_MODES.join(", ")}`);
+    return Response.json(await hostPermissionMode(managerId, body.mode, by));
   }
   if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
   if (sub === "stop") return Response.json(await callRecord({ verb: "stop", args: { managerId } }));

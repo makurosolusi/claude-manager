@@ -16,6 +16,7 @@ import { allowlists } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { resetAgentsCache } from "../src/server/managers.service.ts";
+import { stageImage } from "../src/server/workspace.upload.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
@@ -285,11 +286,22 @@ describe("managers REST, errors", () => {
     expect(r).toEqual({ status: 409, body: { error: "already answered by loopback" } });
   });
 
+  test("messages with staged attachments pass their ids to the host; unknown ids never reach it", async () => {
+    const id = stageImage(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]));
+    const r = await call(req("POST", `/api/managers/${ID}/messages`, { text: "look", uuid: UUID, attachments: [id] }));
+    expect(r.status).toBe(202);
+    expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "look", uuid: UUID, by: "loopback", imageIds: [id] } });
+  });
+
   test("bad input → 400 and the host is not called", async () => {
     const base = `/api/managers/${ID}`;
     const bad: [string, unknown][] = [
       [`${base}/messages`, { text: "", uuid: UUID }],
       [`${base}/messages`, { text: "x", uuid: "nope" }],
+      [`${base}/messages`, { text: "x", uuid: UUID, attachments: ["6d2e0a62-3333-4444-8555-000000000000"] }],
+      [`${base}/messages`, { text: "x", uuid: UUID, attachments: "nope" }],
+      [`${base}/permission-mode`, { mode: "yolo" }],
+      [`${base}/permission-mode`, {}],
       [`${base}/pin`, {}],
       [`${base}/recover`, { how: "magic" }],
       ["/api/managers", { cwd: "relative/dir" }],
