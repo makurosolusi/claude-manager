@@ -1,7 +1,9 @@
 import { CliError } from "../cli.error.ts";
 import type { Warning } from "../host/health.ts";
 import { cleanManagerName } from "../host/manager.name.ts";
+import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } from "../host/host.types.ts";
+import type { PermissionMode } from "../policy/policy.types.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
@@ -38,8 +40,18 @@ export const call = <T>(req: HostCall) => hostCallAs<T>(req);
 /** `call` for a verb that answers with a manager record. */
 export const callRecord = async (req: HostCall) => privateRecord(await call<ManagerRecord>(req));
 
-function transcript(id: string, url: URL): Response {
-  const path = findTranscript(id);
+/** The Claude session behind a manager id: after `/clear` it is the record's `sessionId`. Any other id (a session outside the host, a host that is down) is used as it is. */
+async function liveSession(id: string): Promise<string> {
+  try {
+    return (await call<{ manager: ManagerRecord }>({ verb: "status", args: { managerId: id } })).manager.sessionId ?? id;
+  } catch (err) {
+    if (err instanceof HostDownError || (err instanceof HostCallError && err.status === HTTP.notFound)) return id;
+    throw err;
+  }
+}
+
+async function transcript(id: string, url: URL): Promise<Response> {
+  const path = findTranscript(await liveSession(id));
   if (!path) return fail(HTTP.notFound, `no transcript for session ${id}`);
   const raw = { before: url.searchParams.get("before"), limit: url.searchParams.get("limit") };
   const before = raw.before === null ? undefined : Number(raw.before);
@@ -61,19 +73,17 @@ async function detail(id: string): Promise<ManagerDetail> {
 export async function routeIdRead(path: string, url: URL): Promise<Response | undefined> {
   const m = idPath(path);
   if (m && m.sub === undefined) return Response.json(await detail(m.id));
-  if (m && READ_SUBS.includes(m.sub!)) return transcript(m.id, url);
+  if (m && READ_SUBS.includes(m.sub!)) return await transcript(m.id, url);
   return undefined;
 }
 
 /** Modes the chat chip may set; the host refuses bypassPermissions too. */
-const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto", "dontAsk"] as const;
+const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto", "dontAsk"] as const satisfies readonly PermissionMode[];
 
-// Host-verb adapter for the workspace verbs (wt-ws-host docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
-// The casts go away once host.types.ts of that branch is merged.
+// Host-verb adapter for the workspace verbs (docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
 const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[]) =>
-  call({ verb: "send", args: { managerId, text, uuid, by, ...(imageIds.length ? { imageIds } : {}) } } as unknown as HostCall);
-const hostPermissionMode = (managerId: string, mode: string, by: string) =>
-  call({ verb: "permissionMode", args: { managerId, mode, by } } as unknown as HostCall);
+  call({ verb: "send", args: { managerId, text, uuid, by, ...(imageIds.length ? { imageIds } : {}) } });
+const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string) => call({ verb: "permissionMode", args: { managerId, mode, by } });
 
 async function action(id: string, sub: Action, body: Record<string, unknown>, by: string): Promise<Response> {
   const managerId = id;
@@ -85,7 +95,7 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
   }
   if (sub === "permission-mode") {
     if (typeof body.mode !== "string" || !(PERMISSION_MODES as readonly string[]).includes(body.mode)) throw new CliError(`mode: use one of ${PERMISSION_MODES.join(", ")}`);
-    return Response.json(await hostPermissionMode(managerId, body.mode, by));
+    return Response.json(await hostPermissionMode(managerId, body.mode as PermissionMode, by));
   }
   if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
   if (sub === "stop") return Response.json(await callRecord({ verb: "stop", args: { managerId } }));

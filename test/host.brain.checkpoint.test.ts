@@ -133,3 +133,18 @@ test("forget drops the manager's context fill and its coalescing stamps", async 
   expect(brain.checkpoint(m.id).queued).toBe(true); // the forgotten session's stamp is gone
   await idle();
 });
+
+describe("after /clear", () => {
+  const CLEARED = "99999999-8888-4777-8666-555555555555"; // test-only
+
+  test("a checkpoint is keyed on the live Claude session, and its event goes to the manager", async () => {
+    const { brain, recs, events, idle } = setup();
+    const m = rec({ sessionId: CLEARED, transcriptPath: transcript("cleared.jsonl") });
+    recs.push(m);
+    expect(brain.checkpoint(m.id).queued).toBe(true);
+    await idle();
+    const offsets = store.readMeta(KEY).offsets;
+    expect(Object.keys(offsets)).toEqual([CLEARED]); // never the record id: its offset belongs to the old transcript
+    expect(events.find((e) => e.type === "ev")).toMatchObject({ managerId: m.id });
+  });
+});

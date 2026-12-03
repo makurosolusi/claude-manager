@@ -114,9 +114,14 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     void runNotify(settings.notifyCommand, { kind, managerId, title: rec ? basename(rec.cwd) : "claude-manager" })
       .then((r) => !r.ok && log(`notify ${kind} for ${managerId}: ${r.error}`));
   };
+  /** The Claude session a manager runs now: after `/clear` it is `sessionId`, not the record's `id`. */
+  const sessionOf = (id: string) => {
+    const rec = registry?.list().find((m) => m.id === id);
+    return rec?.sessionId ?? id;
+  };
   const vaultCopy = (id: string) => {
     try {
-      copyIncremental(id);
+      copyIncremental(sessionOf(id));
     } catch (err) {
       log(`vault copy of ${id} failed: ${msg(err)}`);
     }
@@ -138,7 +143,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec)];
 
   const restore = (id: string) => {
-    const r = vaultRestore(id);
+    const r = vaultRestore(sessionOf(id));
     if (r.startsWith("restored")) log(`vault: ${r} ${id}`);
     return r;
   };

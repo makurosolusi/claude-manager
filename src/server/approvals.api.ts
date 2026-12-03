@@ -14,7 +14,7 @@ const BASE = "/api/approvals";
 const HISTORY = `${BASE}/history`;
 const ID = /^\/api\/approvals\/([A-Za-z0-9_-]{1,64})$/;
 const DECISIONS = ["allow", "deny"] as const;
-const ANSWER_KEYS = ["decision", "message", "answers", "response", "payload"];
+const ANSWER_KEYS = ["decision", "always", "message", "answers", "response", "payload"];
 
 const trim = (p: string) => p.replace(/\/+$/, "") || "/";
 
@@ -33,7 +33,7 @@ export async function routeApprovalsRead(_db: Database, url: URL): Promise<Respo
   }
 }
 
-/** `{ decision, message?, answers?, response? }`; the optional fields may also come wrapped in `payload`. */
+/** `{ decision, always?, message?, answers?, response? }` (`always: true` with an allow remembers the rule); the optional fields may also come wrapped in `payload`. */
 function answerArgs(body: unknown) {
   if (!isObject(body)) throw new CliError("body must be a JSON object");
   const unknown = Object.keys(body).find((k) => !ANSWER_KEYS.includes(k));
@@ -46,7 +46,8 @@ function answerArgs(body: unknown) {
   const response = b.response === undefined ? undefined : str(b, "response", true);
   const answers = b.answers as Record<string, string> | undefined;
   if (answers !== undefined && (!isObject(answers) || Object.values(answers).some((v) => typeof v !== "string"))) throw new CliError("answers: expected an object of strings");
-  return { decision, message, answers, response };
+  if (b.always !== undefined && b.always !== true) throw new CliError("always: expected true");
+  return { decision, message, answers, response, ...(b.always === true ? { always: true } : {}) };
 }
 
 /** Who answered, for the audit line: "loopback" or the paired device id. */

@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
+import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../../workspace.limits.ts";
 import { getSession, loadSession } from "./api.write.ts";
 
 /** Largest image (bytes) and most images per message (PLAN/workspace decision 5). */
-export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
-export const IMAGES_PER_MESSAGE = 10;
-/** Largest other file (bytes); the server has the last word. */
-export const FILE_MAX_BYTES = 25 * 1024 * 1024;
+export const IMAGE_MAX_BYTES = MAX_IMAGE_BYTES;
+export const IMAGES_PER_MESSAGE = MAX_ATTACHMENTS;
+/** Largest other file (bytes), the same limit the server enforces. */
+export const FILE_MAX_BYTES = MAX_UPLOAD_BYTES;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const UPLOAD_PATH = "/api/workspace/upload";
 const MB = 1024 * 1024;
@@ -43,8 +44,8 @@ export function textWithFiles(text: string, items: readonly Attachment[]): strin
   return paths.length ? `${text.trimEnd()}\n\nAttached files:\n${paths.map((p) => `- ${p}`).join("\n")}` : text;
 }
 
-/** Uploads one file, reporting progress (fetch has no upload progress, XHR does). Resolves with the server's `{ id, path? }`. */
-function upload(file: File, rootId: string | undefined, token: string, onProgress: (pct: number) => void): Promise<{ id: string; path?: string }> {
+/** Uploads one file, reporting progress (fetch has no upload progress, XHR does). Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
+function upload(file: File, rootId: string | undefined, token: string, onProgress: (pct: number) => void): Promise<{ id?: string; path?: string }> {
   return new Promise((resolve, reject) => {
     const q = isImage(file) ? "chat=1" : `root=${encodeURIComponent(rootId ?? "")}`;
     const xhr = new XMLHttpRequest();
@@ -56,7 +57,7 @@ function upload(file: File, rootId: string | undefined, token: string, onProgres
     xhr.onload = () => {
       let body: { id?: string; path?: string; error?: string } = {};
       try { body = JSON.parse(xhr.responseText); } catch { /* a non-JSON body (proxy error page): the status line below says enough */ }
-      if (xhr.status >= 200 && xhr.status < 300 && body.id) resolve({ id: body.id, ...(body.path ? { path: body.path } : {}) });
+      if (xhr.status >= 200 && xhr.status < 300 && (body.id || body.path)) resolve({ ...(body.id ? { id: body.id } : {}), ...(body.path ? { path: body.path } : {}) });
       else reject(new Error(body.error ?? `Upload failed (${xhr.status}).`));
     };
     xhr.send(file);

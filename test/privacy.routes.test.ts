@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultMeta, readBrain, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { OPS } from "../src/control/ops.catalog.ts";
@@ -24,6 +24,7 @@ const OUT2 = "/srv/demo/other";
 let db: Database;
 let host: { stop(): void };
 let app = "";
+const PATH0 = process.env.PATH;
 
 const record = (): ManagerRecord => ({
   id: ID, cwd: app, projectKey: KEY, brainKey: KEY, agent: "manager", mode: "chat", pinned: true, status: "waiting", transcriptPath: join(ctx.claude, "projects", "x", `${ID}.jsonl`),
@@ -35,6 +36,12 @@ beforeEach(() => {
   ctx.home = realpathSync(ctx.home);
   Object.assign(process.env, { HOME: ctx.home, CLAUDE_CONFIG_DIR: join(ctx.home, ".claude"), CLAUDE_MANAGER_HOME: join(ctx.home, ".claude-manager") });
   ctx.claude = join(ctx.home, ".claude");
+  // GET /api/claude/plugins runs `claude plugin list` when a claude is on PATH: a stand-in keeps the route off the real CLI (slow under load).
+  const bin = join(ctx.home, "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "claude"), '#!/bin/sh\necho \'{"installed":[],"available":[]}\'\n');
+  chmodSync(join(bin, "claude"), 0o755);
+  process.env.PATH = `${bin}:${PATH0}`;
   app = join(ctx.home, "code", "app");
   for (const d of [app, join(app, ".claude"), join(ctx.claude, "skills", "demo"), join(ctx.claude, "projects", "x")]) mkdirSync(d, { recursive: true });
   writeFileSync(join(ctx.claude, "settings.json"), JSON.stringify({ statusLine: { type: "command", command: `${ctx.home}/bin/line` }, hooks: { Stop: [{ hooks: [{ type: "command", command: `${ctx.home}/bin/hook` }] }] }, permissions: { additionalDirectories: [`${ctx.home}/code`] } }));
@@ -61,7 +68,7 @@ beforeEach(() => {
   setPrivacy(true);
   resetAgentsCache();
 });
-afterEach(() => { setPrivacy(false); host.stop(); db.close(); });
+afterEach(() => { process.env.PATH = PATH0; setPrivacy(false); host.stop(); db.close(); });
 
 const get = async (path: string) => (await handleRequest(new Request(BASE + path), db, PORT))!;
 

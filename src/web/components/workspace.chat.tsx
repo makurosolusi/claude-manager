@@ -5,10 +5,7 @@ import type { Earlier, PendingSend } from "@/components/manager.session.actions.
 import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
 import { CopyReply, Prose, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import type { ChatState } from "@/lib/managers.model.ts";
-
-/** Text of the notice the chat reducer makes from a `denied` event (managers.model.ts): the matrix said no without asking. */
-const BLOCKED_PREFIX = "Blocked by policy: ";
+import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";

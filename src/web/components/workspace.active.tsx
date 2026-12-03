@@ -70,14 +70,14 @@ export function ActiveChat({ id, root, divisions }: { id: string; root: Workspac
   if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
   if (s.load.state === "not-found" || s.load.state === "outside") return <Gone root={root} />;
   if (s.load.state === "host-down") return <HostDownCard cause={s.load.cause} stoppedByOwner={s.load.stoppedByOwner} canStart={!readOnly} onStarted={s.reload} />;
-  if (s.load.state === "error") return <ProblemCard problem={classifyProblem(s.load.message)} detail={s.load.message} onRetry={s.reload} />;
+  if (s.load.state === "error") return <ProblemCard problem="other" detail={s.load.message} onRetry={s.reload} />;
   const m = s.manager!;
   const { chat } = s.view;
   const sending = out.pending.some((x) => !x.error && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
   const working = chat.turn === "running" || sending;
   const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
-  const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.detail ?? "") : null;
+  const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.problem) : null;
   const usage = usageNote(chat.rateLimit);
   const cards = { approvals: s.approvals, requests, deviceNames, readOnly };
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {

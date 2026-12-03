@@ -41,7 +41,7 @@ export interface ManagerRecord {
   createdAt: string;
   lastEventAt: string | null;
   pid: number | null;
-  exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string } | null;
+  exit: { code: number | null; signal: string | null; at: string; reason: ExitReason; detail?: string; /** Set when the child could not start because Claude is not signed in. */ problem?: "signed-out" } | null;
   /** ISO times of crashes, pruned to the crash window; each earlier one was followed by a resume (automatic or the owner's). */
   restarts: string[];
   /** When the pending automatic crash resume fires (§7.3), for the UI countdown; unset when none is pending. */
@@ -256,7 +256,7 @@ export type HostRequest = { [V in HostVerb]: { id: string; verb: V; args: HostAr
 /** One reply line; `status` is HTTP-like (400, 404, 409, 413, 500, 501). */
 export type HostResponse<V extends HostVerb = HostVerb> =
   | { type: "reply"; id: string; ok: true; result: HostResult<V> }
-  | { type: "reply"; id: string | null; ok: false; status: number; error: string };
+  | { type: "reply"; id: string | null; ok: false; status: number; error: string; code?: string };
 
 /** Pushed to subscribers (mirrors the WebSocket frames of PLAN/10 §12). `ev` payloads come from `chat.events.ts`. */
 export type HostEvent =

@@ -13,6 +13,8 @@ export class CliError extends Error {
     message: string,
     readonly exitCode = 1,
     readonly reason: ErrorReason = "invalid",
+    /** Machine-readable cause for the UI (e.g. "claude-missing"), so it never has to match message text. */
+    readonly code?: string,
   ) {
     super(message);
   }

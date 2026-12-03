@@ -18,7 +18,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const rootId = params.get("root");
   const chat = params.get("chat") ?? undefined;
   const root = roots?.find((r) => r.id === rootId) ?? roots?.[0];
-  const recents = useRecents(root?.path);
+  const recents = useRecents(root?.id);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const [divisions, setDivisions] = useState<{ id: string; name: string }[]>([]);
@@ -27,9 +27,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   useEffect(() => { if (isAgent(agentParam)) setAgent(agentParam); }, [agentParam]);
   useEffect(() => {
     let alive = true;
-    getDivisionChoices(root?.path).then((d) => alive && setDivisions(d.divisions), (e: unknown) => console.warn(`divisions unavailable: ${(e as Error).message}`));
+    getDivisionChoices(root?.id).then((d) => alive && setDivisions(d.divisions), (e: unknown) => console.warn(`divisions unavailable: ${(e as Error).message}`));
     return () => { alive = false; };
-  }, [root?.path]);
+  }, [root?.id]);
 
   let body;
   if (error) body = error instanceof ManagersApiError && error.startHost

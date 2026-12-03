@@ -41,12 +41,6 @@ export const suggestionsOf = (a: Approval): unknown[] => {
   return a.kind === "tool" && Array.isArray(s) ? s : [];
 };
 
-/** `by` of an approval the Protection matrix denied without asking (server side: mirrored here, the server module stays out of the bundle). */
-const BY_PROTECTION = ["policy", "protection"];
-
-/** True for an approval the Protection matrix denied by rule: no one was asked, and a deny always wins. */
-export const isBlockedByProtection = (a: Pick<Approval, "status" | "by">): boolean => a.status === "denied" && !!a.by && BY_PROTECTION.includes(a.by);
-
 /** DOM id of a chat message row (manager.chat.list.tsx), the target of the plan link. */
 export const messageAnchor = (id: string): string => `msg-${id}`;
 

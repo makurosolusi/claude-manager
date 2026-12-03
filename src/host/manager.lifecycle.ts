@@ -13,7 +13,7 @@ import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host
 import { WriterLocks } from "./host.writer.ts";
 import { bridgePermission } from "./manager.permission.ts";
 import { sleepSpawnSettings } from "./host.sleep.ts";
-import { applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
+import { adoptTranscript, applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
 import type { ChildExitHook, ExitInfo, LiveChild as Live, ModLaunch, RegistryDeps, TermLive } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { loadCarried, saveCarried } from "./workers.carry.ts";
@@ -172,6 +172,8 @@ export abstract class RegistryCore {
     const live: Live = { child, turnOpen: false, activeAt: this.now().getTime(), agents: new Set(), stopReason: null, sent: false, workers };
     this.live.set(rec.id, live);
     this.lastWorkers.set(rec.id, workers);
+    // A resumed session already has its transcript; the CLI prints `init` only after the first turn, and until then clients would show an empty chat.
+    if (mode === "resume") adoptTranscript(rec, this.d.findTranscript);
     Object.assign(rec, { pid: child.pid, exit: null });
     child.onEvent((e) => this.onChildEvent(rec, live, e));
     const changed = () => void (this.live.get(rec.id) === live && this.refresh(rec, live));

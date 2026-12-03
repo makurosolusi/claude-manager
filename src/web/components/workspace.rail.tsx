@@ -49,7 +49,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate }: Prop
           {roots.map((r) => (
             <a key={r.id} role="menuitemradio" aria-checked={r.id === root?.id} href={workspaceHref(r.id)} onClick={onNavigate} className="flex min-h-11 flex-col gap-0.5 px-3 py-2 text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9">
               <span className="flex items-center gap-2"><span className="flex-1 truncate">{r.name}</span>{r.id === root?.id && <Check aria-hidden className="size-4" />}</span>
-              <span className="truncate text-xs text-muted-foreground">{r.path}</span>
+              <span className="truncate text-xs text-muted-foreground">{r.path_display}</span>
             </a>
           ))}
           {roots.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">No projects yet</p>}

@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import { ApprovalCard } from "../src/web/components/approval.card.tsx";
-import { isBlockedByProtection, suggestionsOf } from "../src/web/components/approval.parts.tsx";
+import { suggestionsOf } from "../src/web/components/approval.parts.tsx";
 import { emptyView, mergeSnapshot } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
@@ -11,8 +11,10 @@ import { Greeting, Starters } from "../src/web/components/workspace.empty.tsx";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { SlashMenu } from "../src/web/components/workspace.slash.tsx";
 import { ConnectingSkeleton, CrashedStrip, HostDownCard, ProblemCard, ReconnectingStrip, UsageStrip } from "../src/web/components/workspace.states.tsx";
+import { applyEvent, BLOCKED_PREFIX, emptyChat } from "../src/web/lib/managers.model.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 import { FILE_MAX_BYTES, IMAGE_MAX_BYTES, IMAGES_PER_MESSAGE, textWithFiles, validateAttachment, type Attachment } from "../src/web/lib/workspace.attach.ts";
+import { sendWorkspaceMessage, startChat } from "../src/web/lib/workspace.client.ts";
 import { EMPTY_META, metaOf } from "../src/web/lib/workspace.meta.ts";
 import { classifyProblem, filterSlash, greeting, slashItems, slashQuery, slashStep, STARTERS, toolSentence, usageNote } from "../src/web/lib/workspace.model.ts";
 
@@ -48,10 +50,11 @@ describe("workspace copy rules", () => {
     expect([greeting(8), greeting(14), greeting(20)]).toEqual(["Good morning", "Good afternoon", "Good evening"]);
   });
 
-  test("a start failure is told apart by its text", () => {
-    expect(classifyProblem("Not logged in · Please run /login")).toBe("signed-out");
-    expect(classifyProblem("spawn claude ENOENT")).toBe("missing");
-    expect(classifyProblem("disk full")).toBe("other");
+  test("a start failure is told apart by the host's code, never by its text", () => {
+    expect(classifyProblem("signed-out")).toBe("signed-out");
+    expect(classifyProblem("claude-missing")).toBe("missing");
+    expect(classifyProblem(undefined)).toBe("other");
+    expect(classifyProblem("Not logged in · Please run /login")).toBe("other");
   });
 
   test("the usage note shows from 80 % and says when it resets", () => {
@@ -196,7 +199,7 @@ describe("empty state and rail", () => {
   test("the rail has New chat, the project and Recents with the open chat marked", () => {
     const live = { id: "c1", cwd: "/p/acme", name: "Fix login", status: "waiting", createdAt: "2026-12-03T09:00:00Z", lastEventAt: null } as never;
     const html = renderToStaticMarkup(createElement(WorkspaceRail, {
-      roots: [{ id: "r1", name: "acme", path: "/p/acme" }], root: { id: "r1", name: "acme", path: "/p/acme" }, chatId: "c1",
+      roots: [{ id: "r1", name: "acme", path_display: "/p/acme" }], root: { id: "r1", name: "acme", path_display: "/p/acme" }, chatId: "c1",
       recents: { live: [live], past: [{ sessionId: "s9", title: "Old chat", cwd: "/p/acme", lastTs: null, continueOptions: ["resume"] } as never], loaded: true }, onNavigate: noop,
     }));
     expect(html).toContain("New chat");
@@ -247,15 +250,51 @@ describe("approval card: Always and Protection", () => {
     expect(render(approval())).not.toContain("Always allow");
     expect(render(approval({ suggestions: [] }))).not.toContain("Always allow");
     expect(render(approval({ kind: "plan", suggestions: [{ type: "x" }] }))).not.toContain("Always allow");
-    expect(suggestionsOf(approval({ suggestions: [1, 2] }))).toHaveLength(2);
+    expect(suggestionsOf(approval({ suggestions: [{ type: "setMode" }, { type: "addRules" }] }))).toHaveLength(2);
   });
 
-  test("a matrix deny is a Blocked by Protection row, not an answered line", () => {
-    const denied = approval({ status: "denied", by: "policy" });
-    expect(isBlockedByProtection(denied)).toBe(true);
-    expect(isBlockedByProtection(approval({ status: "denied", by: "loopback" }))).toBe(false);
-    const html = render(denied);
+  test("a matrix deny reaches the chat as the host's `denied` event and renders as a Blocked by Protection row", () => {
+    const state = applyEvent(emptyChat(), { type: "denied", tool: "Bash" } as never);
+    const notice = state.messages.at(-1)!;
+    expect(notice.role).toBe("notice");
+    expect(notice.text).toBe(`${BLOCKED_PREFIX}Bash`);
+    const html = renderToStaticMarkup(createElement(ChatThread, { view: { ...emptyView(), chat: state }, earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop }));
     expect(html).toContain("Blocked by Protection");
     expect(html).toContain('href="#/policy"');
+  });
+});
+
+describe("workspace client wire shapes", () => {
+  test("a new chat asks for its own manager instead of the project's pinned one", async () => {
+    const real = globalThis.fetch;
+    let body: Record<string, unknown> = {};
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/session") return Response.json({ token: "t" });
+      body = JSON.parse(String(init?.body));
+      return Response.json({ id: "m2" });
+    }) as never;
+    try {
+      await startChat("/p/acme", "claude");
+      expect(body).toMatchObject({ cwd: "/p/acme", separate: true });
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("a message posts its attachments as bare staged ids, as the messages route takes them", async () => {
+    const real = globalThis.fetch;
+    const posted: { url: string; body: Record<string, unknown> }[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/session") return Response.json({ token: "t" });
+      posted.push({ url, body: JSON.parse(String(init?.body)) });
+      return Response.json({ accepted: true });
+    }) as never;
+    try {
+      const { uuid } = await sendWorkspaceMessage("m1", "look", [{ id: "img-1" }, { id: "img-2" }]);
+      expect(posted[0]!.url).toBe("/api/managers/m1/messages");
+      expect(posted[0]!.body).toEqual({ text: "look", uuid, attachments: ["img-1", "img-2"] });
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

@@ -1,13 +1,14 @@
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "../workspace.limits.ts";
 
 // Image attachments for a chat turn: staged upload ids → Claude `image` content blocks (real user-line shape: test/fixtures/stream-json/real/).
 
 /** Max images per message. */
-export const IMAGES_MAX = 10;
+export const IMAGES_MAX = MAX_ATTACHMENTS;
 /** Max bytes per image. */
-export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const IMAGE_MAX_BYTES = MAX_IMAGE_BYTES;
 
 export interface ImageBlock {
   type: "image";

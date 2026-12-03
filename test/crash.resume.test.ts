@@ -82,7 +82,27 @@ function openBashFixture(command: string): string {
   return path;
 }
 
+/** A fixture whose child inits, reports an authentication failure and dies (Claude is not signed in). */
+function signedOutFixture(): string {
+  const head = readFileSync(join(import.meta.dir, "fixtures", "stream-json", "crash.jsonl"), "utf8").split("\n").slice(0, 4);
+  const retry = { type: "system", subtype: "api_retry", attempt: 1, max_retries: 3, retry_delay_ms: 1, error: "authentication_failed" };
+  const path = join(home.home, "signed-out.jsonl");
+  writeFileSync(path, [...head, JSON.stringify(retry), JSON.stringify({ __cue: "exit", code: 1 })].join("\n"));
+  return path;
+}
+
 describe("automatic crash resume", () => {
+  test("a crash after an authentication failure is startup-failed with problem signed-out; an ordinary crash has no problem", async () => {
+    const out = setup({ fixture: signedOutFixture() });
+    const m = await out.reg.start({ cwd: project(), prompt: "hi" });
+    await out.exits(1);
+    expect(out.rec(m.id).exit).toMatchObject({ reason: "startup-failed", problem: "signed-out" });
+    const plain = setup();
+    const p = await plain.reg.start({ cwd: project(), prompt: "write a long essay" });
+    await plain.exits(1);
+    expect(plain.rec(p.id).exit?.problem).toBeUndefined();
+  }, 20_000);
+
   test("10 s, then 60 s, then 5 min; the 4th crash in the window is a loop", async () => {
     const s = setup();
     const m = await s.reg.start({ cwd: project(), prompt: "write a long essay" });

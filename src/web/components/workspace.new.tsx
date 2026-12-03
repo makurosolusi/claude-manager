@@ -4,7 +4,7 @@ import { WorkspaceComposer } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ProblemCard } from "@/components/workspace.states.tsx";
-import { whyOf } from "@/lib/managers.client.ts";
+import { ManagersApiError, whyOf } from "@/lib/managers.client.ts";
 import { setManagerModel } from "@/lib/smart.client.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import { sendWorkspaceMessage, setPermissionMode, startChat, type PermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
@@ -20,20 +20,20 @@ export function NewChat({ root, agent, readOnly, onAgent, onChat }: Props) {
   const [model, setModel] = useState<string | undefined>();
   const [mode, setMode] = useState<PermissionMode>("default");
   const [starting, setStarting] = useState(false);
-  const [failed, setFailed] = useState<{ detail: string; retry: () => void } | null>(null);
+  const [failed, setFailed] = useState<{ detail: string; code?: string; retry: () => void } | null>(null);
 
   const start = async (text: string, images: { id: string }[]) => {
     setStarting(true);
     setFailed(null);
     try {
-      const m = await startChat(root.path, agent);
+      const m = await startChat(root.id, agent);
       if (model) await setManagerModel(m.id, model);
       if (mode !== "default") await setPermissionMode(m.id, mode);
       await sendWorkspaceMessage(m.id, text, images);
       onChat();
       location.hash = workspaceHref(root.id, m.id);
     } catch (e) {
-      setFailed({ detail: whyOf(e), retry: () => void start(text, images) });
+      setFailed({ detail: whyOf(e), code: e instanceof ManagersApiError ? e.code : undefined, retry: () => void start(text, images) });
     } finally {
       setStarting(false);
     }
@@ -42,7 +42,7 @@ export function NewChat({ root, agent, readOnly, onAgent, onChat }: Props) {
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-4 py-8">
       <div className="flex w-full max-w-[760px] flex-col gap-6">
         <Greeting />
-        {failed && <ProblemCard problem={classifyProblem(failed.detail)} detail={failed.detail} onRetry={failed.retry} />}
+        {failed && <ProblemCard problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} />}
         <WorkspaceComposer
           onSend={(t, i) => void start(t, i)}
           working={false}
@@ -54,7 +54,7 @@ export function NewChat({ root, agent, readOnly, onAgent, onChat }: Props) {
           fill={fill}
           placeholder={`Ask Claude about ${root.name}`}
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : undefined}
-          chips={<><AgentChip value={agent} cwd={root.path} confirm={false} onPick={onAgent} /><ModelChip model={model} busy={false} onPick={(m) => setModel(m ?? undefined)} /><ModeChip mode={mode} onPick={setMode} /></>}
+          chips={<><AgentChip value={agent} cwd={root.id} confirm={false} onPick={onAgent} /><ModelChip model={model} busy={false} onPick={(m) => setModel(m ?? undefined)} /><ModeChip mode={mode} onPick={setMode} /></>}
         />
         <Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} />
       </div>

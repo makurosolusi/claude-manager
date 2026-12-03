@@ -1,9 +1,12 @@
 import type { Subprocess } from "bun";
+import { existsSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 
 // Helpers of the chat child: spawning, subscriber fan-out, stdout line splitting, exit classification, group signals
 // and timeouts.
 
+/** `CliError.code` of a start that failed because the Claude binary is not on PATH. */
+export const CLAUDE_MISSING = "claude-missing";
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
 
@@ -13,7 +16,8 @@ const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
  */
 export function spawnFailure(what: "chat" | "pty", cmd: string[], cwd: string, err: unknown): Error {
   const text = `${what}: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}`;
-  return errCode(err) === "ENOENT" ? new CliError(text, 1, "conflict") : new Error(text);
+  // The folder exists, so the missing thing is the binary: the UI offers "install Claude Code" from this code.
+  return errCode(err) === "ENOENT" ? new CliError(text, 1, "conflict", existsSync(cwd) ? CLAUDE_MISSING : undefined) : new Error(text);
 }
 
 /** Starts the child with piped stdio in its own process group; a spawn failure throws with the binary and cwd. */

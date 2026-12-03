@@ -124,6 +124,9 @@ function applySystem(s: ChatState, ev: WireEvent): ChatState {
   return cap({ ...s, messages: [...s.messages, { id: `system:${s.messages.length}`, role: "notice", text, toolIds: [], system: sys.kind ?? "system" }] });
 }
 
+/** Start of the notice a `denied` event becomes: the Protection matrix refused a tool without asking (its hook denies before any approval exists). */
+export const BLOCKED_PREFIX = "Blocked by policy: ";
+
 /** Applies one event to the chat view; returns the same object for a duplicate or an event the view ignores. */
 export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
   if (isDuplicate(state, ev)) return state;
@@ -135,7 +138,7 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "tool_result": return applyResult(s, ev);
     case "user": return cap({ ...s, turn: "running", messages: [...s.messages, { id: ev.uuid, role: "user", text: ev.text, toolIds: [] }] });
     case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [] }] });
-    case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `Blocked by policy: ${ev.tool}`, toolIds: [] }] });
+    case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [] }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max } };
     case "lifecycle": return applyLifecycle(s, ev);
     case "turn_end": return cap(mark({ ...applyTurnEnd(s, ev), lastModels: ev.models ?? null }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));

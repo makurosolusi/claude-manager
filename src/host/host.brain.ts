@@ -88,8 +88,9 @@ export class HostBrain {
     });
     this.checkpointer.onApplied((e) => {
       const ev: UiEvent = { type: "system", kind: "brain", text: `Brain updated · ${e.applied.length} changes` };
-      d.emit({ type: "ev", managerId: e.session, ev });
-      const dir = this.memoryDirs.get(e.session);
+      const managerId = d.managers().find((m) => (m.sessionId ?? m.id) === e.session)?.id ?? e.session; // a checkpoint's session is Claude's, not the manager's, after /clear
+      d.emit({ type: "ev", managerId, ev });
+      const dir = this.memoryDirs.get(managerId);
       if (!dir) return;
       try {
         writeMirror(dir, e.key, e.view, { settings: d.settings });
@@ -180,9 +181,11 @@ export class HostBrain {
 
   /** A forgotten manager: drops everything kept per manager id, so these maps shrink back. */
   forget(id: string): void {
+    const sessionId = this.find(id)?.sessionId;
     for (const m of [this.contextPct, this.memoryDirs, this.changed]) m.delete(id);
     for (const s of [this.contextFired, this.awaitInit, this.preInjected]) s.delete(id);
     this.checkpointer.forgetSession(id);
+    if (sessionId) this.checkpointer.forgetSession(sessionId);
   }
 
   /** The `checkpoint` verb: a forced run for the manager's project. */
@@ -190,7 +193,7 @@ export class HostBrain {
     const rec = this.find(managerId);
     if (!rec) throw new CliError(`manager ${managerId} not found`, 1, "not_found");
     if (!rec.transcriptPath) return { queued: false, reason: "no transcript yet" };
-    return this.checkpointer.checkpointNow(rec.brainKey, rec.id, rec.transcriptPath);
+    return this.checkpointer.checkpointNow(rec.brainKey, rec.sessionId ?? rec.id, rec.transcriptPath);
   }
 
   /** Checkpoint state of the manager's project; a broken meta.json comes back as the failure. */
@@ -258,7 +261,7 @@ export class HostBrain {
   private request(id: string, trigger: CheckpointTrigger, lastAssistantText?: string): void {
     const rec = this.find(id);
     if (!rec?.transcriptPath) return;
-    this.checkpointer.enqueue({ key: rec.brainKey, session: rec.id, transcriptPath: rec.transcriptPath, trigger, ...(lastAssistantText ? { lastAssistantText } : {}) });
+    this.checkpointer.enqueue({ key: rec.brainKey, session: rec.sessionId ?? rec.id, transcriptPath: rec.transcriptPath, trigger, ...(lastAssistantText ? { lastAssistantText } : {}) });
   }
 
   private recordInjected(key: string, etag?: string): void {

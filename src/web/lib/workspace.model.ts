@@ -90,12 +90,10 @@ export function slashStep(key: string, active: number, count: number): number | 
   return (active + (key === "ArrowDown" ? 1 : count - 1)) % count;
 }
 
-/** A start or send failure told apart by its text: the owner needs different help for each. */
+/** A start or send failure told apart by the host's structured code (`error.code`, `exit.problem`): the owner needs different help for each. */
 export type Problem = "signed-out" | "missing" | "other";
-export function classifyProblem(text: string): Problem {
-  if (/not (logged|signed) in|log ?in|sign ?in|\/login|unauthori[sz]ed|invalid api key/i.test(text)) return "signed-out";
-  if (/command not found|ENOENT|not installed|claude (code )?(cli )?(was )?not found|no such file.*claude/i.test(text)) return "missing";
-  return "other";
+export function classifyProblem(code: string | undefined): Problem {
+  return code === "signed-out" ? "signed-out" : code === "claude-missing" ? "missing" : "other";
 }
 
 /** Usage share (0-100) from which the near-limit note shows. */

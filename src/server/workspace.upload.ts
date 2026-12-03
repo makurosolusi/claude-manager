@@ -3,13 +3,12 @@ import { join, parse, relative } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "../workspace.limits.ts";
 import { confine, touchesGit } from "./workspace.path.ts";
 
 // Upload helpers for the workspace: project files (any type, de-duped) and chat image staging (sniffed, small).
 
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-export const MAX_ATTACHMENTS = 10;
+export { MAX_ATTACHMENTS, MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES } from "../workspace.limits.ts";
 const MAX_NAME_CHARS = 120;
 const MAX_DEDUPE = 999;
 const DEFAULT_NAME = "file";

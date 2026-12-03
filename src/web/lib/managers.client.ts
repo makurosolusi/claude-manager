@@ -12,7 +12,7 @@ const BASE = "/api/managers";
 
 /** A failed managers call; `startHost` is true for the 503 that asks the UI to offer "Start host". */
 export class ManagersApiError extends Error {
-  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly startHost = false, readonly stoppedByOwner = false) {
+  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly startHost = false, readonly stoppedByOwner = false, readonly code?: string) {
     super(`${method} ${path} failed (${status}): ${serverMessage}`);
     this.name = "ManagersApiError";
   }
@@ -24,7 +24,7 @@ export const NO_ANSWER = "The dashboard did not answer";
 export const whyOf = (e: unknown): string => (e instanceof ManagersApiError ? e.serverMessage : e instanceof Error ? e.message : String(e));
 
 type Method ="GET" | "POST" | "PUT" | "DELETE";
-interface ErrBody { error?: string; action?: string; hostStoppedByOwner?: boolean }
+interface ErrBody { error?: string; code?: string; action?: string; hostStoppedByOwner?: boolean }
 
 async function once(method: Method, path: string, body: unknown): Promise<Response> {
   const token = method === "GET" ? null : (getSession() ?? (await loadSession())).token;
@@ -50,7 +50,7 @@ export async function call<T>(method: Method, path: string, body?: unknown): Pro
     res = await once(method, path, body);
     err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   }
-  if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host", err?.hostStoppedByOwner === true);
+  if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host", err?.hostStoppedByOwner === true, err?.code);
   const data = (await res.json()) as T;
   // A GET answers 200 `{ hostDown: true, ... }` while the host is down; surface it as the same startHost error the 503 gave.
   if (isHostDownBody(data)) throw new ManagersApiError(method, path, 503, data.error ?? "host is down", true, data.hostStoppedByOwner === true);
@@ -95,8 +95,8 @@ export const dismissHostWarning = (code: string) => call<{ dismissed: boolean }>
 export const listApprovals = () => call<{ items: Approval[] }>("GET", "/api/approvals");
 /** Answered approvals, newest first. */
 export const listApprovalHistory = () => call<{ items: Approval[] }>("GET", "/api/approvals/history");
-/** `always` = allow, and remember the rule for this project (the host offered `suggestions`). */
-export const answerApproval = (id: string, answer: { decision: "allow" | "deny" | "always"; message?: string; answers?: Record<string, string>; response?: string }) =>
+/** `always: true` with an allow = allow, and remember the rule for this project (the host offered `suggestions`). */
+export const answerApproval = (id: string, answer: { decision: "allow" | "deny"; always?: true; message?: string; answers?: Record<string, string>; response?: string }) =>
   call<Approval>("POST", `/api/approvals/${enc(id)}`, answer);
 export const listPolicyRequests = () => call<{ requests: PolicyRequest[] }>("GET", "/api/policy/requests");
 export const answerPolicyRequest = (id: string, decision: "approve" | "temporary" | "deny", note?: string) =>

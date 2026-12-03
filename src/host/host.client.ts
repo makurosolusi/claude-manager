@@ -45,7 +45,7 @@ export class HostDownError extends Error {
 /** The host answered with an error reply; `status` is HTTP-like (400, 404, 409, 413, 500, 501). */
 export class HostCallError extends Error {
   override name = "HostCallError";
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message);
   }
 }
@@ -95,7 +95,7 @@ export function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Pr
         return done(() => reject(err));
       }
       if (msg.type !== "reply" || (msg.id !== id && msg.id !== null)) return;
-      done(() => (msg.ok ? resolve(msg.result as T) : reject(new HostCallError(msg.error, msg.status))));
+      done(() => (msg.ok ? resolve(msg.result as T) : reject(new HostCallError(msg.error, msg.status, msg.code))));
     });
     Bun.connect({
       unix: path,
@@ -164,7 +164,7 @@ export function hostStream(req: HostCall, opts: StreamOptions): () => void {
       return onError(err as Error);
     }
     if (msg.type === "event") onEvent(msg.event);
-    else if (!msg.ok) onError(new HostCallError(msg.error, msg.status));
+    else if (!msg.ok) onError(new HostCallError(msg.error, msg.status, msg.code));
   });
   let writer: ReturnType<typeof socketWriter> | undefined;
   Bun.connect({

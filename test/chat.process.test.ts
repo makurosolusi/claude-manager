@@ -318,3 +318,12 @@ describe("ChatProcess permission mode and images", () => {
     await cp.stop();
   });
 });
+
+describe("spawn failure codes", () => {
+  const spawn = (cwd: string) => () => ChatProcess.spawn(["/no/such/claude-binary"], { cwd, env: {} });
+
+  test("a binary that is not there is a conflict coded claude-missing; a missing folder is not that", () => {
+    expect(spawn(tmpdir())).toThrow(expect.objectContaining({ reason: "conflict", code: "claude-missing" }));
+    expect(spawn(join(tmpdir(), "no-such-folder-for-claude"))).toThrow(expect.objectContaining({ reason: "conflict", code: undefined }));
+  });
+});

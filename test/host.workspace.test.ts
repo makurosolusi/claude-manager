@@ -92,6 +92,13 @@ describe("workspace wiring on the real registry", () => {
     expect(after(s.cmds[1]!, "--resume")).toBe(CLEARED);
   });
 
+  test("a resumed chat has its transcript path before its first turn, so clients load its history instead of an empty chat", async () => {
+    const s = setup();
+    expect(s.reg.list()[0]!.transcriptPath).toBeNull();
+    await s.reg.resume(s.rec.id);
+    expect(s.reg.list()[0]!.transcriptPath).toBe("/t.jsonl");
+  });
+
   test("send with imageIds puts the staged images before the text; a bad id is a 400 and spawns nothing", async () => {
     const s = setup();
     const id = crypto.randomUUID();
