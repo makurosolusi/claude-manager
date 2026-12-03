@@ -17,7 +17,7 @@ const FORBIDDEN = 403;
 const WRITE_PATHS = [LOGIN_PATH, CANCEL_PATH];
 
 /** True for a request from the computer running claude-manager: its Origin (or, same-origin GETs send none, its Host) is loopback. */
-const isLocal = (origin: string | null, url: URL, port?: number): boolean => {
+export const isLocal = (origin: string | null, url: URL, port?: number): boolean => {
   try {
     const u = origin ? new URL(origin) : url;
     return u.protocol === "http:" && LOCAL_HOSTS.includes(u.hostname) && (port === undefined || u.port === String(port));
