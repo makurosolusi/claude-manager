@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { claudeError } from "@/lib/claude.api.ts";
-import { APPLIES_NEW, blocker, draftOf, isDirty, NOTE, payload, savedText, urlProblem, type Draft } from "@/lib/claude.connection.ts";
+import { API_KEY_NOTE, APPLIES_NEW, blocker, draftOf, hostChanged, isDirty, NOTE, payload, savedText, TOKEN_NOTE, urlProblem, type Draft } from "@/lib/claude.connection.ts";
 
 const PATH = "/api/claude/connection";
 type Notice = { tone: "success" | "danger"; text: string; reload?: boolean };
@@ -27,13 +27,14 @@ export function ConnectionForm({ view, draft, readOnly, busy, testing, test, onC
   const custom = draft.mode === "custom";
   const off = readOnly || busy;
   const problem = urlProblem(draft.baseUrl);
-  const hasSaved = view.tokenSet && !replace;
+  const changed = hostChanged(view, draft);
+  const hasSaved = view.tokenSet && !replace && !changed;
   const canTest = custom && !off && !testing && !blocker(view, draft);
   return (
     <div className="flex flex-col gap-3">
       <fieldset className="grid gap-2 sm:grid-cols-2">
         <legend className="sr-only">Connection</legend>
-        <Choice name="connection" checked={!custom} disabled={off} onChange={() => onChange({ ...draft, mode: "account" })} title="Claude account" text="Sign in with your Claude login. Anthropic variables in the environment are ignored." />
+        <Choice name="connection" checked={!custom} disabled={off} onChange={() => onChange({ ...draft, mode: "account" })} title="Claude account" text="Sign in with your Claude login. Proxy variables (base URL, auth token, headers, Bedrock, Vertex) are ignored." />
         <Choice name="connection" checked={custom} disabled={off} onChange={() => onChange({ ...draft, mode: "custom" })} title="Custom API" text="Use your own Anthropic-compatible endpoint with an auth token." />
       </fieldset>
       {custom && (
@@ -49,6 +50,7 @@ export function ConnectionForm({ view, draft, readOnly, busy, testing, test, onC
           </label>
           <div className="flex flex-col gap-1 text-sm">
             <span className="font-medium">Auth token</span>
+            {changed && <span role="note" className="text-xs text-tone-warning-fg">The base URL points at a new host. Enter the token again.</span>}
             {hasSaved ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-muted-foreground">{savedText(view)}</span>
@@ -64,7 +66,7 @@ export function ConnectionForm({ view, draft, readOnly, busy, testing, test, onC
                 <Button type="button" size="xs" variant="outline" aria-label={show ? "Hide token" : "Show token"} aria-pressed={show} className={`${TAP} max-sm:w-11`} onClick={() => setShow((s) => !s)}>
                   {show ? <EyeOff aria-hidden className="size-4" /> : <Eye aria-hidden className="size-4" />}
                 </Button>
-                {view.tokenSet && <Button size="xs" variant="ghost" className={TAP} onClick={() => { setReplace(false); onChange({ ...draft, token: "" }); }}>Cancel</Button>}
+                {view.tokenSet && !changed && <Button size="xs" variant="ghost" className={TAP} onClick={() => { setReplace(false); onChange({ ...draft, token: "" }); }}>Cancel</Button>}
               </div>
             )}
           </div>
@@ -73,6 +75,13 @@ export function ConnectionForm({ view, draft, readOnly, busy, testing, test, onC
             {test && <span role={test.ok ? "status" : "alert"} className={test.ok ? "text-sm text-tone-success-fg" : "text-sm text-tone-danger-fg"}>{test.message}</span>}
           </div>
         </div>
+      )}
+      {custom && <p className="text-xs text-muted-foreground">{TOKEN_NOTE}</p>}
+      {!custom && view.envApiKey && <p role="note" className="text-xs text-tone-warning-fg">{API_KEY_NOTE}</p>}
+      {view.settingsEnv.length > 0 && (
+        <p role="note" className="text-xs text-tone-warning-fg">
+          Your Claude settings define {view.settingsEnv.join(", ")} under env. Claude Code may apply those over this setting; remove them under Environment below if chats do not use it.
+        </p>
       )}
       <p className="text-xs text-muted-foreground">{NOTE}</p>
     </div>
@@ -110,7 +119,7 @@ export function ConnectionCard({ readOnly }: { readOnly: boolean }) {
     setTesting(true);
     setTest(null);
     try {
-      setTest(await sendJson<TestResult>("POST", `${PATH}/test`, { baseUrl: draft!.baseUrl, ...(draft!.token ? { token: draft!.token } : {}) }, "*"));
+      setTest(await sendJson<TestResult>("POST", `${PATH}/test`, { baseUrl: draft!.baseUrl, ...(draft!.token ? { token: draft!.token } : {}) }, view!.etag));
     } catch (err) {
       setTest({ ok: false, message: claudeError(err).text });
     } finally {

@@ -21,7 +21,7 @@ export function parseBaseUrl(v: unknown): string {
   if (u.search || u.hash) throw bad("baseUrl: no query or fragment");
   const local = LOCAL_HOSTS.has(u.hostname);
   if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) throw bad("baseUrl: use https (http is only allowed for localhost)");
-  return u.toString().replace(/\/+$/, "");
+  return u.toString().replace(/[/?#]+$/, "");
 }
 
 /** A token with no spaces or control characters, at most MAX_TOKEN_BYTES; the message never quotes it. */
@@ -30,4 +30,18 @@ export function parseToken(v: unknown): string {
   if (Buffer.byteLength(v) > MAX_TOKEN_BYTES) throw bad(`token: at most ${MAX_TOKEN_BYTES} bytes`);
   if (/[\s\u0000-\u001f\u007f]/.test(v)) throw bad("token: must not contain spaces or control characters");
   return v;
+}
+
+/** The host (with port) of a base URL; "" when it is not a URL. A different host means a different party receives the token. */
+export function hostOf(url: string | null | undefined): string {
+  try {
+    return url ? new URL(url).host : "";
+  } catch {
+    return ""; // a stored URL that no longer parses never matches anything
+  }
+}
+
+/** Why a saved token may not be reused with `baseUrl`, or null: the host changed, so the token must be typed again. */
+export function tokenReuseProblem(baseUrl: string | undefined, savedUrl: string | undefined): string | null {
+  return baseUrl && hostOf(baseUrl) !== hostOf(savedUrl) ? "token: the base URL's host changed; enter the token again" : null;
 }

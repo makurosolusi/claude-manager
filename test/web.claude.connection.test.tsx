@@ -6,7 +6,7 @@ import { ConnectionForm } from "../src/web/components/claude.connection.tsx";
 import { blocker, draftOf, isDirty, NOTE, payload, savedText, urlProblem, type Draft } from "../src/web/lib/claude.connection.ts";
 
 // test-only fixtures
-const view = (o: Partial<ConnectionView> = {}): ConnectionView => ({ mode: "account", configured: false, baseUrl: null, tokenSet: false, tokenLast4: null, etag: "none", ...o });
+const view = (o: Partial<ConnectionView> = {}): ConnectionView => ({ mode: "account", configured: false, baseUrl: null, tokenSet: false, tokenLast4: null, etag: "none", envApiKey: false, settingsEnv: [], ...o });
 const noop = () => {};
 const form = (v: ConnectionView, d: Draft, o: { readOnly?: boolean; test?: { ok: boolean; message: string } | null } = {}) =>
   renderToStaticMarkup(createElement(ConnectionForm, { view: v, draft: d, readOnly: o.readOnly ?? false, busy: false, testing: false, test: o.test ?? null, onChange: noop, onRemoveToken: noop, onTest: noop }));
@@ -48,6 +48,27 @@ describe("connection card", () => {
     const v = view({ mode: "custom" });
     expect(form(v, { mode: "custom", baseUrl: "http://proxy.example.test", token: "" })).toContain("use https");
     expect(form(v, draftOf(v), { test: { ok: false, message: "The endpoint rejected the token." } })).toContain('role="alert"');
+  });
+});
+
+describe("connection card notes", () => {
+  test("custom shows the token-in-environment note; account shows the API key and settings notes only when they apply", () => {
+    const c = view({ mode: "custom" });
+    expect(form(c, draftOf(c))).toContain("can read this token");
+    const a = view({ envApiKey: true, settingsEnv: ["ANTHROPIC_BASE_URL"] });
+    const out = form(a, draftOf(a));
+    expect(out).toContain("ANTHROPIC_API_KEY is set in the environment");
+    expect(out).toContain("define ANTHROPIC_BASE_URL under env");
+    expect(form(view(), draftOf(view()))).not.toContain("define ");
+  });
+
+  test("a new host with a saved token asks for the token again and blocks Save until typed", () => {
+    const saved = view({ mode: "custom", configured: true, baseUrl: "https://p.example.test", tokenSet: true, tokenLast4: "abcd" });
+    const d: Draft = { mode: "custom", baseUrl: "https://other.example.test", token: "" };
+    expect(form(saved, d)).toContain("Enter the token again");
+    expect(blocker(saved, d)).toBe("Enter the token again for the new host");
+    expect(blocker(saved, { ...d, token: "t" })).toBeNull();
+    expect(payload({ ...d, mode: "account" })).toEqual({ mode: "account" });
   });
 });
 

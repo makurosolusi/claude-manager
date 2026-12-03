@@ -1,12 +1,13 @@
 import type { Database } from "bun:sqlite";
-import { testConnection, type TestInput } from "../claude/connection.check.ts";
+import { testConnection, TestThrottledError, type TestInput } from "../claude/connection.check.ts";
 import { connectionView, saveConnection, StaleConnectionError, type ConnectionInput } from "../claude/connection.store.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // GET/PUT /api/claude/connection and POST /api/claude/connection/test. The token goes in, never out: a view carries
-// only `tokenSet` and the last four characters. PUT needs If-Match (the view's etag), like the other settings writes.
+// only `tokenSet` and the last four characters. PUT and /test need If-Match (the view's etag), like the other settings writes.
+// /test answers 429 while one runs or within the cooldown after the last.
 
 export const CONNECTION_PATH = "/api/claude/connection";
 const TEST_PATH = `${CONNECTION_PATH}/test`;
@@ -30,11 +31,15 @@ export function makeClaudeConnectionModule(run?: Parameters<typeof testConnectio
       if (!checked.ok) return checked.res;
       if (!isObj(checked.body)) return fail(STATUS.badRequest, "body must be a JSON object");
       try {
-        if (req.method === "POST") return Response.json(await testConnection(checked.body as TestInput, run));
         const etag = req.headers.get("if-match");
         if (etag === null) return fail(STATUS.noEtag, "If-Match header is required");
+        if (req.method === "POST") {
+          if (etag !== connectionView().etag) return fail(STATUS.stale, new StaleConnectionError().message);
+          return Response.json(await testConnection(checked.body as TestInput, run));
+        }
         return Response.json(saveConnection(checked.body as unknown as ConnectionInput, etag));
       } catch (err) {
+        if (err instanceof TestThrottledError) return fail(STATUS.tooMany, err.message);
         if (err instanceof StaleConnectionError) return fail(STATUS.stale, err.message);
         return errorResponse(err, `${req.method} ${trim(pathname)}`);
       }
