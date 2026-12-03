@@ -1,0 +1,62 @@
+import type { KeyboardEvent } from "react";
+import { X } from "lucide-react";
+import { FileIcon } from "@/components/workspace.file.icon.tsx";
+import { baseName } from "@/lib/workspace.files.ts";
+
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:-outline-offset-2";
+/** DOM id of a file tab and of its pane. */
+export const fileTabId = (base: string, i: number) => `${base}-file-${i}`;
+
+interface Props {
+  /** DOM id prefix (tabs are `${idBase}-file-<n>`, panes `${idBase}-file-<n>-pane`). */
+  idBase: string;
+  files: readonly string[];
+  active: string | null;
+  dirty: Readonly<Record<string, boolean>>;
+  onSelect: (path: string) => void;
+  /** Asks to close (the panel confirms when the file has unsaved edits). */
+  onClose: (path: string) => void;
+}
+
+/** Open-file tabs above the editor: icon, name, a dot while unsaved (the close × on hover); arrows move, Delete closes, middle-click closes. */
+export function EditorTabs({ idBase, files, active, dirty, onSelect, onClose }: Props) {
+  if (files.length === 0) return null;
+  const onKey = (e: KeyboardEvent) => {
+    const i = files.indexOf(active ?? "");
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? files.length - 1 : null;
+    if (e.key === "Delete" && active) { e.preventDefault(); onClose(active); return; }
+    if (next === null) return;
+    e.preventDefault();
+    const n = (next + files.length) % files.length;
+    onSelect(files[n]!);
+    requestAnimationFrame(() => document.getElementById(fileTabId(idBase, n))?.focus());
+  };
+  return (
+    <div role="tablist" aria-label="Open files" onKeyDown={onKey} className="flex h-9 flex-none items-stretch overflow-x-auto border-b bg-muted/30 [scrollbar-width:none]">
+      {files.map((p, i) => {
+        const on = p === active;
+        const name = baseName(p);
+        return (
+          <div key={p} className={`group/tab relative flex max-w-48 flex-none items-center border-r ${on ? "bg-background" : "hover:bg-accent/50"}`}>
+            {on && <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
+            <button
+              id={fileTabId(idBase, i)} type="button" role="tab" aria-selected={on} aria-controls={`${fileTabId(idBase, i)}-pane`} tabIndex={on ? 0 : -1} title={p}
+              onClick={() => onSelect(p)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(p); } }}
+              className={`flex h-full min-w-0 items-center gap-1.5 pr-1 pl-3 text-[13px] ${on ? "text-foreground" : "text-muted-foreground"} ${FOCUS}`}
+            >
+              <FileIcon name={name} />
+              <span className="truncate">{name}</span>
+              {dirty[p] && <span className="sr-only">(unsaved changes)</span>}
+            </button>
+            <button type="button" tabIndex={-1} aria-label={`Close ${name}`} title={`Close ${name}`} onClick={() => onClose(p)}
+              className="group/x mr-1.5 inline-flex size-5 flex-none items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-9">
+              {dirty[p]
+                ? <><span aria-hidden className="size-2 rounded-full bg-foreground/70 group-hover/x:hidden" /><X aria-hidden className="hidden size-3.5 group-hover/x:block" /></>
+                : <X aria-hidden className={`size-3.5 ${on ? "" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/tab:opacity-100"}`} />}
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

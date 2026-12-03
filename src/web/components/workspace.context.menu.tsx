@@ -1,0 +1,47 @@
+import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { menuStep } from "@/components/ui/popover.tsx";
+
+const EDGE_PX = 8;
+const ITEM = "flex min-h-8 w-full items-center gap-2.5 rounded-sm px-2 text-left text-[13px] outline-hidden hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground";
+
+/** One entry; `danger` entries sit after a separator in red. */
+export interface MenuItem { id: string; label: string; icon: ReactNode; onSelect: () => void; danger?: boolean; hint?: string }
+
+/** A menu at a point (right-click) or under a button (kebab, Shift+F10), on the native popover: Esc and outside clicks close it,
+ *  arrows / Home / End move, Enter picks. `onClose` runs once however it closes, so the caller can put focus back. */
+export function ContextMenu({ at, label, items, onClose }: { at: { x: number; y: number } | null; label: string; items: MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !at) return;
+    if (!el.matches(":popover-open")) el.showPopover();
+    el.style.left = `${Math.max(EDGE_PX, Math.min(at.x, innerWidth - el.offsetWidth - EDGE_PX))}px`;
+    el.style.top = `${Math.max(EDGE_PX, at.y + el.offsetHeight > innerHeight - EDGE_PX ? at.y - el.offsetHeight : at.y)}px`;
+    el.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [at]);
+  if (!at) return null;
+
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)")];
+    const next = e.key === "Tab" ? -1 : menuStep(e.key, all.indexOf(document.activeElement as HTMLElement), all.length);
+    if (next === null) return;
+    e.preventDefault();
+    if (next < 0) e.currentTarget.hidePopover();
+    else all[next]!.focus();
+  };
+  const pick = (i: MenuItem) => { ref.current?.hidePopover(); i.onSelect(); };
+  const row = (i: MenuItem) => (
+    <button key={i.id} type="button" role="menuitem" onClick={() => pick(i)} className={`${ITEM} ${i.danger ? "text-tone-danger-fg [&_svg]:text-tone-danger-fg" : ""}`}>
+      {i.icon}<span className="flex-1">{i.label}</span>{i.hint && <kbd className="text-xs text-muted-foreground">{i.hint}</kbd>}
+    </button>
+  );
+  const safe = items.filter((i) => !i.danger);
+  const danger = items.filter((i) => i.danger);
+  return (
+    <div ref={ref} popover="auto" role="menu" aria-label={label} onKeyDown={onKey} onToggle={(e) => { if (e.newState === "closed") onClose(); }}
+      className="fixed inset-auto m-0 w-52 rounded-md border bg-popover p-1 text-popover-foreground shadow-lg">
+      {safe.map(row)}
+      {danger.length > 0 && <><div role="separator" className="-mx-1 my-1 h-px bg-border" />{danger.map(row)}</>}
+    </div>
+  );
+}

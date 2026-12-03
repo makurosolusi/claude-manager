@@ -1,23 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, LoaderCircle, Undo2 } from "lucide-react";
+import { ArrowLeft, Columns2, Rows2, Undo2 } from "lucide-react";
 import type { ChangeDiff, ChangeEntry } from "../../host/shadow.types.ts";
 import { Button } from "@/components/ui/button.tsx";
+import type { DiffHandle } from "@/components/workspace.monaco.ts";
+import { FileIcon } from "@/components/workspace.file.icon.tsx";
+import { IconButton, Skeleton } from "@/components/workspace.panel.ui.tsx";
 import { getDiff } from "@/lib/workspace.changes.ts";
-import { FilesError, whyFailed } from "@/lib/workspace.files.ts";
+import { baseName, FilesError, parentOf, whyFailed } from "@/lib/workspace.files.ts";
 import { loadMonaco } from "@/lib/workspace.monaco.load.ts";
 
 const STATUS: Record<ChangeDiff["status"], string> = { added: "New file", modified: "Edited", deleted: "Deleted" };
 
-/** Before and after of one file in one entry, in the Monaco diff editor (a plain sentence for binary and very large files). */
-export function DiffView({ root, entry, path, undoable, onBack, onUndo }: { root: string; entry: ChangeEntry; path: string; undoable: boolean; onBack: () => void; onUndo: () => void }) {
+interface Props { root: string; entry: ChangeEntry; path: string; undoable: boolean; sideBySide: boolean; onSideBySide: (on: boolean) => void; onBack: () => void; onUndo: () => void }
+
+/** Before and after of one file in one entry, in the Monaco diff editor, inline or side by side (a plain sentence for binary and very large files). */
+export function DiffView({ root, entry, path, undoable, sideBySide, onSideBySide, onBack, onUndo }: Props) {
   const host = useRef<HTMLDivElement>(null);
+  const handle = useRef<DiffHandle | null>(null);
+  const split = useRef(sideBySide);
+  split.current = sideBySide;
   const [diff, setDiff] = useState<ChangeDiff>();
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let alive = true;
-    let mounted: { dispose(): void } | undefined;
+    let mounted: DiffHandle | undefined;
     setDiff(undefined);
     setError(null);
     getDiff(root, entry.id, path).then(async (d) => {
@@ -25,22 +33,28 @@ export function DiffView({ root, entry, path, undoable, onBack, onUndo }: { root
       setDiff(d);
       if (d.binary || d.tooLarge) return;
       const m = await loadMonaco();
-      if (alive && host.current) mounted = m.mountDiff(host.current, { before: d.before ?? "", after: d.after ?? "", path });
+      if (alive && host.current) handle.current = mounted = m.mountDiff(host.current, { before: d.before ?? "", after: d.after ?? "", path, sideBySide: split.current });
     }).catch((e: unknown) => {
       if (alive) setError(e instanceof FilesError && e.code === "open" ? "Claude is still working on this reply. The changes show up when it finishes." : whyFailed(e));
     });
-    return () => { alive = false; mounted?.dispose(); };
+    return () => { alive = false; handle.current = null; mounted?.dispose(); };
   }, [root, entry.id, path, attempt]);
+  useEffect(() => handle.current?.setSideBySide(sideBySide), [sideBySide]);
+  const text = diff && !diff.binary && !diff.tooLarge;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <Button size="sm" variant="ghost" onClick={onBack}><ArrowLeft aria-hidden />All changes</Button>
-        <h3 className="order-last min-w-0 basis-full truncate text-sm font-medium" title={path}>{path}</h3>
-        {diff && <span className="text-xs text-muted-foreground">{STATUS[diff.status]}</span>}
-        {undoable && <Button size="sm" variant="outline" onClick={onUndo}><Undo2 aria-hidden />Undo file</Button>}
+      <div className="flex h-9 flex-none items-center gap-1 border-b pr-1.5 pl-1">
+        <IconButton label="All changes" onClick={onBack}><ArrowLeft aria-hidden /></IconButton>
+        <h3 className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px]" title={path}>
+          <FileIcon name={baseName(path)} /><span className="shrink-0 font-medium">{baseName(path)}</span>
+          <span className="min-w-0 truncate text-xs text-muted-foreground">{parentOf(path)}</span>
+          {diff && <span className="shrink-0 rounded bg-muted px-1.5 text-[11px] text-muted-foreground">{STATUS[diff.status]}</span>}
+        </h3>
+        {text && <IconButton label="Side-by-side view" aria-pressed={sideBySide} onClick={() => onSideBySide(!sideBySide)}>{sideBySide ? <Rows2 aria-hidden /> : <Columns2 aria-hidden />}</IconButton>}
+        {undoable && <Button size="xs" variant="ghost" className="h-7 text-muted-foreground hover:text-foreground max-sm:min-h-11" onClick={onUndo}><Undo2 aria-hidden />Undo file</Button>}
       </div>
-      {!diff && !error && <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><LoaderCircle aria-hidden className="size-4 animate-spin" />Loading changes…</p>}
+      {!diff && !error && <Skeleton label="Loading changes…" rows={10} />}
       {error && (
         <div role="alert" className="flex flex-col items-start gap-2 p-4 text-sm">
           <p className="text-tone-danger-fg">{error}</p>
