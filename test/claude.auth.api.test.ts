@@ -54,6 +54,39 @@ describe("GET /api/claude/auth", () => {
   });
 });
 
+describe("sign-in URL is local-only", () => {
+  const URL_LINE = "https://claude.ai/oauth/authorize?code=abc\n"; // test-only
+  const withUrl = () => {
+    const out = new ReadableStream<Uint8Array>({ start: (c) => void c.enqueue(new TextEncoder().encode(URL_LINE)) });
+    return makeClaudeAuthModule({
+      status: { run: async () => ({ code: 1, stdout: "{}" }), bin: "claude" },
+      login: { env: {}, bin: "claude", spawn: (): LoginChild => ({ stdout: out, exited: new Promise<number>(() => {}), kill() {} }) },
+    });
+  };
+  const read = async (mod: ReturnType<typeof makeClaudeAuthModule>, origin?: string, host = `127.0.0.1:${PORT}`) =>
+    (await ((await mod.read(db, new URL(`http://${host}/api/claude/auth`), new Request(`http://${host}/api/claude/auth`, { headers: origin ? { origin } : {} }), RW, PORT)) as Response).json()) as { login: { url: string | null } };
+
+  test("GET gives the URL to loopback (no Origin, or a loopback Origin) and withholds it from a phone", async () => {
+    const mod = withUrl();
+    await post(mod, "/api/claude/auth/login");
+    await Bun.sleep(20);
+    expect((await read(mod)).login.url).toContain("claude.ai");
+    expect((await read(mod, BASE)).login.url).toContain("claude.ai");
+    expect((await read(mod, "https://phone.example.test", "phone.example.test")).login.url).toBeNull();
+    expect((await read(mod, undefined, "phone.example.test")).login.url).toBeNull();
+  });
+
+  test("a paired phone cannot cancel the login", async () => {
+    const s = setup();
+    await post(s.mod, "/api/claude/auth/login");
+    const phone = "https://phone.example.test";
+    const res = await s.mod.write(new Request(`${BASE}/api/claude/auth/login/cancel`, {
+      method: "POST", headers: { origin: phone, "x-cm-token": TOKEN, "content-type": "application/json" }, body: "{}",
+    }), db, "/api/claude/auth/login/cancel", { ...RW, access: { hosts: [], origins: [phone] } as never }, PORT);
+    expect([res.status, s.kills.n]).toEqual([403, 0]);
+  });
+});
+
 describe("POST /api/claude/auth/login", () => {
   test("202 with a waiting view; a second POST joins it without a second spawn", async () => {
     const s = setup();
