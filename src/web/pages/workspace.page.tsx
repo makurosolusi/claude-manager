@@ -31,7 +31,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const recents = useRecents(root?.id);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
-  const ctl = usePanelController();
+  const ctl = usePanelController(root?.id);
   // A read-only dashboard has no token for the files routes (decision 2): no panel there.
   const showPanel = !readOnly && !!root && !!roots;
   const changes = useChanges(root?.id, showPanel);

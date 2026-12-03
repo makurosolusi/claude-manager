@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileKind } from "../src/web/components/workspace.file.icon.tsx";
-import { renamedPath, withoutTabs, withTab } from "../src/web/lib/workspace.panel.ts";
+import { renamedPath, selectionFor, withoutTabs, withTab } from "../src/web/lib/workspace.panel.ts";
 import { DEFAULT_IGNORED, filterRows, flatten, parseIgnore, type DirState } from "../src/web/lib/workspace.tree.ts";
 
 const item = (path: string, kind: "file" | "dir" = "file") => ({ name: path.split("/").pop()!, path, kind, size: null, mtime: null });
@@ -76,5 +76,16 @@ describe("editor tab switch keeps the text in view", () => {
     expect(src("components/workspace.editor.tsx")).toMatch(/useLayoutEffect\(\(\) => \{ if \(active && state === "ready"\) handle\.current\?\.relayout\(\); \}, \[active/);
     expect(src("components/workspace.panel.tsx")).toContain('active={open && tab === "editor" && p === file}');
     expect(src("components/workspace.monaco.ts")).toMatch(/editor\.layout\(\);\s+if \(editor\.getScrollWidth\(\) <= editor\.getLayoutInfo\(\)\.contentWidth\) editor\.setScrollLeft\(0\)/);
+  });
+});
+
+describe("panel selection per project", () => {
+  const a = { root: "p1", file: "src/a.ts", entry: "e1" };
+  test("the same project keeps its file and entry", () => {
+    expect(selectionFor(a, "p1")).toBe(a);
+  });
+  test("another project starts with no file and no entry, so a remounted panel never opens the old file", () => {
+    expect(selectionFor(a, "p2")).toEqual({ root: "p2", file: null, entry: null });
+    expect(selectionFor(selectionFor(a, "p2"), "p1")).toEqual({ root: "p1", file: null, entry: null });
   });
 });
