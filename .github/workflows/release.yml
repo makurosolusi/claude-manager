@@ -173,5 +173,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          (cd dist/native && shasum -a 256 claude-manager-macos-arm64.app.zip) >> "$RUNNER_TEMP/rel/SHA256SUMS"
+          # Drop any earlier lines for these files first, so a re-run does not leave stale or duplicate hashes.
+          sed -i '' -e '/ claude-manager-macos-arm64\.app\.zip$/d' -e '/ claude-manager-macos-arm64\.dmg$/d' "$RUNNER_TEMP/rel/SHA256SUMS"
+          (cd dist/native && shasum -a 256 claude-manager-macos-arm64.app.zip claude-manager-macos-arm64.dmg) >> "$RUNNER_TEMP/rel/SHA256SUMS"
           gh release upload "$TAG" dist/native/claude-manager-macos-arm64.app.zip dist/native/claude-manager-macos-arm64.dmg "$RUNNER_TEMP/rel/SHA256SUMS" --clobber
