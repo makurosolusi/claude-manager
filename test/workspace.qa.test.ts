@@ -39,6 +39,16 @@ describe("QA-3 signed-out / startup failure in a chat that already has messages"
     const src = web("components/workspace.active.tsx");
     expect(src).not.toMatch(/startup && empty/);
   });
+
+  // Fix: with a structured startup problem the ProblemCard alone speaks. No "Startup failed" health item, no stuck "Working…",
+  // no "This chat is stopped" line (sending a message resumes the chat).
+  test("a startup problem drops the startup-failed health item, the Working row and the stopped line", () => {
+    const src = web("components/workspace.active.tsx");
+    expect(src).toContain('s.health.filter((h) => h.code !== "startup-failed")');
+    expect(src).toContain('running={!crashed && chat.turn === "running"}');
+    expect(src).toContain('m.status === "exited" && !startup ?');
+    expect(web("components/workspace.chat.tsx")).not.toContain('chat.turn === "running" && streaming');
+  });
 });
 
 describe("QA-4 keyboard focus after the first message", () => {

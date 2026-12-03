@@ -23,10 +23,10 @@ const TITLE_MAX = 60;
 const HANDOVER_MS = 3000;
 const HANDOVER_STEP_MS = 50;
 
-interface Props { root: WorkspaceRoot; agent: AgentKey; readOnly: boolean; onAgent: (key: AgentKey) => void; onChat: () => void }
+interface Props { root: WorkspaceRoot; agent: AgentKey; readOnly: boolean; insert?: { text: string; n: number }; onAgent: (key: AgentKey) => void; onChat: () => void }
 
 /** The empty Workspace: greeting, centred composer and starters. The chat is only started by the first message. */
-export function NewChat({ root, agent, readOnly, onAgent, onChat }: Props) {
+export function NewChat({ root, agent, readOnly, insert, onAgent, onChat }: Props) {
   const attach = useAttachments(root.id);
   const [fill, setFill] = useState<{ text: string; n: number }>();
   const [model, setModel] = useState<string | undefined>();
@@ -73,6 +73,7 @@ export function NewChat({ root, agent, readOnly, onAgent, onChat }: Props) {
           meta={EMPTY_META}
           attach={attach}
           fill={fill}
+          insert={insert}
           placeholder={`Ask Claude about ${root.name}`}
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : undefined}
           chips={<><AgentChip value={agent} cwd={root.id} confirm={false} onPick={onAgent} /><ModelChip model={model} busy={false} onPick={(m) => setModel(m ?? undefined)} /><ModeChip mode={mode} onPick={setMode} /></>}

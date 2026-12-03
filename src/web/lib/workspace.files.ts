@@ -1,0 +1,82 @@
+import { getSession, loadSession } from "./api.write.ts";
+
+const BASE = "/api/workspace";
+
+export interface TreeItem { name: string; path: string; kind: "file" | "dir" | "blocked"; size: number | null; mtime: string | null }
+export interface TreePage { dir: string; items: TreeItem[]; next: string | null }
+export interface TextFile { path: string; text: string; etag: string; size: number }
+export interface SaveResult { path: string; etag: string; size: number; tracked: boolean }
+export type FileOp =
+  | { op: "mkdir" | "create"; path: string; text?: string }
+  | { op: "rename"; from: string; to: string }
+  | { op: "delete"; path: string; confirm?: true };
+
+/** A failed workspace files/changes call: HTTP status, the server's `code`, and the whole JSON body (`etag`, `count`, `conflicts`). */
+export class FilesError extends Error {
+  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly code?: string, readonly body: Record<string, unknown> = {}) {
+    super(`${method} ${path} failed (${status}): ${serverMessage}`);
+    this.name = "FilesError";
+  }
+}
+
+/** An error in the owner's words: what the server said, without the request it was about. */
+export const whyFailed = (e: unknown): string => (e instanceof FilesError ? e.serverMessage : e instanceof Error ? e.message : String(e));
+
+const query = (root: string, extra: Record<string, string | number | undefined> = {}) => {
+  const q = new URLSearchParams({ root });
+  for (const [k, v] of Object.entries(extra)) if (v !== undefined && v !== "") q.set(k, String(v));
+  return q.toString();
+};
+
+async function once(method: string, url: string, init: { body?: string; headers?: Record<string, string> }): Promise<Response> {
+  const token = (getSession() ?? (await loadSession())).token;
+  try {
+    return await fetch(url, { method, cache: "no-store", headers: { ...(token ? { "X-CM-Token": token } : {}), ...init.headers }, body: init.body });
+  } catch (cause) {
+    throw new FilesError(method, url, 0, "The dashboard did not answer", "network", { cause: String(cause) });
+  }
+}
+
+/** One call with the token on every method (GETs need it here); a 403 about the token refetches the session and retries once. */
+async function send(method: string, url: string, init: { json?: unknown; headers?: Record<string, string> } = {}): Promise<Response> {
+  const body = init.json === undefined ? undefined : JSON.stringify(init.json);
+  const headers = { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...init.headers };
+  let res = await once(method, url, { body, headers });
+  if (res.status === 403 && /token/i.test(await res.clone().text().catch(() => ""))) {
+    await loadSession();
+    res = await once(method, url, { body, headers });
+  }
+  if (res.ok) return res;
+  const err = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  const hostDown = res.status === 503 || err.hostDown === true;
+  throw new FilesError(method, url, res.status, typeof err.error === "string" ? err.error : res.statusText, hostDown ? "host-down" : typeof err.code === "string" ? err.code : undefined, err);
+}
+
+export async function apiJson<T>(method: string, url: string, init?: Parameters<typeof send>[2]): Promise<T> {
+  const data = (await (await send(method, url, init)).json()) as T & { hostDown?: boolean; error?: string };
+  // While the host is down the server answers 200 `{ hostDown: true }` to a GET.
+  if (data && typeof data === "object" && data.hostDown === true) throw new FilesError(method, url, 503, data.error ?? "Claude's background service is off", "host-down", data);
+  return data;
+}
+
+export const listDir = (root: string, dir: string, cursor?: string) => apiJson<TreePage>("GET", `${BASE}/files/tree?${query(root, { dir, cursor })}`);
+export const readText = (root: string, path: string) => apiJson<TextFile>("GET", `${BASE}/files/text?${query(root, { path })}`);
+/** `etag` is the version you opened, or `"*"` to overwrite whatever is there. A 409 `changed-since` carries the current etag in `body.etag`. */
+export const saveText = (root: string, path: string, text: string, etag: string) =>
+  apiJson<SaveResult>("PUT", `${BASE}/files/text?${query(root, { path })}`, { json: { text }, headers: { "If-Match": etag } });
+export const fileOp = (root: string, op: FileOp) => apiJson<{ path: string; tracked: boolean }>("POST", `${BASE}/files/ops?${query(root)}`, { json: op });
+export const fetchRaw = async (root: string, path: string): Promise<Blob> => (await send("GET", `${BASE}/files/raw?${query(root, { path })}`)).blob();
+
+/** Saves the file through the browser (the raw route sends it as an attachment, and a plain link could not carry the token). */
+export async function downloadFile(root: string, path: string): Promise<void> {
+  const url = URL.createObjectURL(await fetchRaw(root, path));
+  const a = Object.assign(document.createElement("a"), { href: url, download: path.split("/").pop() ?? "file" });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
+/** Joins a folder and a name the way tree paths are written (no leading slash; "" is the project root). */
+export const joinPath = (dir: string, name: string): string => (dir ? `${dir}/${name}` : name);
+export const parentOf = (path: string): string => path.split("/").slice(0, -1).join("/");
+export const baseName = (path: string): string => path.split("/").pop() ?? path;
