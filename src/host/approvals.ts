@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { asleepAt, clockOf } from "../policy/policy.sleep.ts";
 import type { PolicySnapshot } from "../policy/policy.types.ts";
+import type { PermissionUpdate } from "./chat.permission.ts";
 import { appendApprovalAudit, type ApprovalAuditLine, type AuditDecision } from "./approvals.audit.ts";
 
 // Approval model (PLAN/10 §6.2): create, first answer wins, timeout, away. Transport (stdio can_use_tool) is the chat layer's.
@@ -32,6 +33,10 @@ export interface Approval {
   answeredAt?: string;
   /** Question answers, kept for `toCliResult`. */
   answers?: Record<string, string>;
+  /** The CLI's permission suggestions: what "Always allow in this project" would remember. Absent or empty = no such button. */
+  suggestions?: PermissionUpdate[];
+  /** The owner chose "Always allow": the suggestions go back as `updatedPermissions`. */
+  always?: boolean;
 }
 
 export interface ApprovalDecision {
@@ -40,10 +45,11 @@ export interface ApprovalDecision {
   /** Who answered: "loopback", a device id, "timeout" or "away". */
   by: string;
   answers?: Record<string, string>;
+  always?: boolean;
 }
 
 export type CliResult =
-  | { behavior: "allow"; updatedInput: Record<string, unknown> }
+  | { behavior: "allow"; updatedInput: Record<string, unknown>; updatedPermissions?: PermissionUpdate[] }
   | { behavior: "deny"; message: string };
 
 export interface ApprovalDeps {
@@ -72,12 +78,16 @@ export function awayDecision(_approval: Approval, snapshot: PolicySnapshot | nul
   };
 }
 
-/** The stdio `can_use_tool` response body. Questions carry `{ questions, answers }` in `updatedInput`. */
+/**
+ * The stdio `can_use_tool` response body. Questions carry `{ questions, answers }` in `updatedInput`; "always" adds the
+ * suggestions as `updatedPermissions`. A Protection matrix deny never gets here: its PreToolUse hook denies before the CLI
+ * asks, and a remembered allow rule does not override a hook (the hook runs on every call), so a deny always wins.
+ */
 export function toCliResult(a: Approval): CliResult {
   if (a.status === "pending") throw new CliError(`approval ${a.id} is still pending`, 1, "conflict");
   if (a.status === "denied") return { behavior: "deny", message: a.message || DEFAULT_DENY };
   const updatedInput = a.kind === "question" ? { questions: a.input.questions, answers: a.answers ?? {} } : a.input;
-  return { behavior: "allow", updatedInput };
+  return { behavior: "allow", updatedInput, ...(a.always && a.suggestions?.length ? { updatedPermissions: a.suggestions } : {}) };
 }
 
 /** In-memory approvals of one host. Single-threaded, so `answer` is a compare-and-set by construction. */
@@ -101,7 +111,7 @@ export class Approvals {
 
   /** A new pending approval; arms the timeout when `approvalTimeoutMin` > 0. */
   createApproval(
-    a: { managerId: string; requestId: string; tool: string; input: Record<string, unknown>; agentId?: string; kind: ApprovalKind },
+    a: { managerId: string; requestId: string; tool: string; input: Record<string, unknown>; agentId?: string; kind: ApprovalKind; suggestions?: PermissionUpdate[] },
     now: Date,
   ): Approval {
     const ms = a.kind === "terminal" ? 0 : this.timeoutMin * MINUTE_MS;
@@ -109,6 +119,7 @@ export class Approvals {
       id: crypto.randomUUID(), managerId: a.managerId, requestId: a.requestId, tool: a.tool, kind: a.kind, input: a.input,
       createdAt: now.toISOString(), expiresAt: ms > 0 ? new Date(now.getTime() + ms).toISOString() : null, status: "pending",
       ...(a.agentId ? { agentId: a.agentId } : {}),
+      ...(a.suggestions?.length ? { suggestions: a.suggestions } : {}),
     };
     this.items.set(approval.id, approval);
     if (ms > 0) {
@@ -136,8 +147,12 @@ export class Approvals {
   }
 
   /** First answer wins; a later one throws 409 "already answered by <by>". Unknown id: 404. A `terminal` one: 409. */
-  answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string> } = {}, now = new Date()): Approval {
-    if (this.items.get(id)?.kind === "terminal") throw new CliError("this prompt is waiting in the terminal; answer it there", 1, "conflict");
+  answer(id: string, by: string, decision: "allow" | "deny", payload: { message?: string; answers?: Record<string, string>; always?: boolean } = {}, now = new Date()): Approval {
+    const a = this.items.get(id);
+    if (a?.kind === "terminal") throw new CliError("this prompt is waiting in the terminal; answer it there", 1, "conflict");
+    if (payload.always && (decision !== "allow" || !a?.suggestions?.length)) {
+      throw new CliError(`approval ${id}: "always" needs an allow on a request that carries permission suggestions`, 1, "invalid");
+    }
     return this.resolve(id, { decision, by, ...payload }, now);
   }
 
@@ -146,7 +161,7 @@ export class Approvals {
     const a = this.items.get(id);
     if (!a) throw new CliError(`approval ${id} not found`, 1, "not_found");
     if (a.status !== "pending") throw new CliError(`already answered by ${a.by}`, 1, "conflict");
-    return this.settle(id, { decision: d.decision, by: d.by, ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}) }, now);
+    return this.settle(id, { decision: d.decision, by: d.by, ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}), ...(d.always ? { always: true } : {}) }, now);
   }
 
   /** Resolves once the approval is answered (immediately if it already is). */
@@ -173,6 +188,7 @@ export class Approvals {
     Object.assign(a, {
       status: d.decision === "allow" ? "allowed" : "denied", resolution, by: d.by, answeredAt: now.toISOString(),
       ...(d.message ? { message: d.message } : {}), ...(d.answers ? { answers: d.answers } : {}),
+      ...(d.always ? { always: true } : {}),
     });
     // A `terminal`-kind prompt is never audited (no decision the host saw); a relayed approval answered at the TUI is, as "terminal".
     const kind = a.kind;
