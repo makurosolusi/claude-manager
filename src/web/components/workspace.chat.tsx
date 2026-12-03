@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
+import { SystemRow } from "@/components/manager.chat.list.tsx";
+import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
+import { isHostNote, olderThanLive, type ChatView } from "@/components/manager.session.model.tsx";
+import { CopyReply, Prose, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import type { ChatState } from "@/lib/managers.model.ts";
+
+/** Text of the notice the chat reducer makes from a `denied` event (managers.model.ts): the matrix said no without asking. */
+const BLOCKED_PREFIX = "Blocked by policy: ";
+
+/** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
+const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
+
+/** How long each reply was thought about, measured on the streaming text (the finished message no longer carries its thinking). */
+export function useThoughts(streaming: ChatState["streaming"]): Record<string, { ms: number; text: string }> {
+  const [done, setDone] = useState<Record<string, { ms: number; text: string }>>({});
+  const started = useRef<Record<string, { at: number; text: string }>>({});
+  useEffect(() => {
+    const now = Date.now();
+    const finish = (id: string) => {
+      const s = started.current[id];
+      if (!s) return;
+      delete started.current[id];
+      setDone((d) => ({ ...d, [id]: { ms: now - s.at, text: s.text } }));
+    };
+    for (const [id, s] of Object.entries(streaming)) {
+      if (s.thinking && !started.current[id]) started.current[id] = { at: now, text: s.thinking };
+      else if (s.thinking && started.current[id]) started.current[id]!.text = s.thinking;
+      if (s.text) finish(id);
+    }
+    for (const id of Object.keys(started.current)) if (!(id in streaming)) finish(id);
+  }, [streaming]);
+  return done;
+}
+
+interface Props {
+  view: ChatView;
+  earlier: Earlier;
+  onLoadEarlier: () => void;
+  hasTranscript: boolean;
+  pending: PendingSend[];
+  onDismissPending: (key: string) => void;
+  /** Answered approval cards and restart rows, after the messages. */
+  after?: ReactNode;
+}
+
+/** The conversation, claude.ai style: owner bubbles on the right, Claude's replies full width with Copy, thoughts and tool calls collapsed. */
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, after }: Props) {
+  const { chat } = view;
+  const thoughts = useThoughts(chat.streaming);
+  const older = olderThanLive(earlier.items, chat);
+  const streaming = Object.entries(chat.streaming);
+  const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
+  return (
+    <ol className="flex flex-col gap-6" aria-label="Conversation">
+      {hasTranscript && earlier.before !== null && (
+        <li className="flex flex-col items-center gap-1">
+          <Button size="sm" variant="ghost" className="max-sm:min-h-11" disabled={earlier.loading} onClick={onLoadEarlier}>{earlier.loading ? "Loading…" : "Load earlier"}</Button>
+          {earlier.error && <p role="alert" className="text-xs text-tone-danger-fg">{earlier.error}</p>}
+        </li>
+      )}
+      {older.map((m) => (
+        <li key={`t:${m.id}`} className={ROW}>
+          {m.role === "user" ? <UserBubble>{m.text || "(prompt text not stored)"}</UserBubble> : <div className="flex flex-col gap-2">{m.text && <Prose text={m.text} />}{m.tools.length > 0 && <p className="text-sm text-muted-foreground">Used {m.tools.length} {m.tools.length === 1 ? "tool" : "tools"}</p>}</div>}
+        </li>
+      ))}
+      {chat.messages.map((m) => (
+        <li key={m.id} id={messageAnchor(m.id)} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-1.5`}>
+          {m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? (
+            <BlockedRow tool={m.text.slice(BLOCKED_PREFIX.length)} />
+          ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
+            <SystemRow text={m.text} />
+          ) : m.role === "user" ? (
+            <UserBubble>{m.text}</UserBubble>
+          ) : (
+            <>
+              {thoughts[m.id] && <ThoughtRow {...thoughts[m.id]!} />}
+              <ToolSummary tools={m.toolIds.flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []))} />
+              {m.text && <Prose text={m.text} />}
+              {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
+              {m.text && <div className="-ml-2"><CopyReply text={m.text} /></div>}
+            </>
+          )}
+        </li>
+      ))}
+      {streaming.map(([mid, s]) => (
+        <li key={`s:${mid}`} className="flex flex-col gap-1.5">
+          {s.text ? <Prose text={s.text} caret /> : <p className="text-sm text-muted-foreground">{s.thinking ? "Thinking…" : "Working…"}</p>}
+        </li>
+      ))}
+      {chat.turn === "running" && streaming.length === 0 && <li><p className="text-sm text-muted-foreground">Working…</p></li>}
+      {chat.retry && <li><SystemRow text={`Something went wrong on Claude's side. Trying again (${chat.retry.attempt} of ${chat.retry.max}).`} /></li>}
+      {after && <li className="flex flex-col gap-2">{after}</li>}
+      {shownPending.map((p) => (
+        <li key={p.key}>
+          <UserBubble>{p.text}</UserBubble>
+          <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
+            {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : "Sending…"}
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** True when nothing was said yet and nothing is on its way (the empty-state greeting shows). */
+export function isEmptyChat(view: ChatView, earlier: Earlier, hasTranscript: boolean, pendingCount: number): boolean {
+  const { chat } = view;
+  return !(hasTranscript && earlier.before !== null) && olderThanLive(earlier.items, chat).length === 0 && chat.messages.length === 0
+    && Object.keys(chat.streaming).length === 0 && pendingCount === 0 && chat.turn !== "running";
+}

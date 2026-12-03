@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
-import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, PlanLink, settledText, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
+import { AnsweredLine, BlockedRow, BTN, GONE_TEXT, ApprovalReadOnlyHint, isBlockedByProtection, PlanLink, settledText, suggestionsOf, TerminalWaitCard, useAnswer } from "@/components/approval.parts.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -34,12 +34,13 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
   const [done, setDone] = useState<{ text: string; at?: string } | null>(null);
   const { busy, error, send } = useAnswer((e) => (setDone({ text: alreadyAnswered(e.serverMessage, deviceNames) }), true));
   const settled = approval.status !== "pending" ? { text: settledText(approval, deviceNames), at: approval.answeredAt } : null;
+  if (!done && isBlockedByProtection(approval)) return <BlockedRow tool={approval.tool} />;
   const shown = done ?? settled ?? (gone ? { text: GONE_TEXT } : null);
   if (shown) return <AnsweredLine {...shown} />;
   if (approval.kind === "terminal") return <TerminalWaitCard approval={approval} compact={compact} />;
 
   const answer = (body: Body) => send(() => answerApproval(approval.id, body), (a) => {
-    setDone({ text: `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, deviceNames)}`, at: a.answeredAt });
+    setDone({ text: `${a.status === "allowed" ? "Allowed" : "Denied"} from ${whoAnswered(a.by, deviceNames)}${body.decision === "always" ? " · always in this project" : ""}`, at: a.answeredAt });
     onAnswered?.(a);
   });
   const summary = summarizeInput(approval.input);
@@ -60,6 +61,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       {approval.kind !== "question" && !ro && (
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy} className={BTN} onClick={() => answer({ decision: "allow" })}>{plan ? "Approve plan" : "Allow"}</Button>
+          {suggestionsOf(approval).length > 0 && <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer({ decision: "always" })}>Always allow in this project</Button>}
           <Button variant="outline" disabled={busy} className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{plan ? "Keep planning" : "Deny"}</Button>
         </div>
       )}

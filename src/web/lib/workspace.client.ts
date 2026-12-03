@@ -1,0 +1,43 @@
+import type { ManagerRecord } from "../../host/host.types.ts";
+import { call, listManagers, ManagersApiError } from "./managers.client.ts";
+import { startFields, type AgentKey } from "./workspace.model.ts";
+
+const enc = encodeURIComponent;
+
+/** A project folder the Workspace may chat in (`GET /api/workspace/roots`). */
+export interface WorkspaceRoot { id: string; name: string; path: string }
+
+/** Permission modes the mode chip offers (Claude Code `--permission-mode`). */
+export type PermissionMode = "default" | "acceptEdits" | "plan";
+
+/** An uploaded file as a message refers to it. */
+export interface Attached { id: string; name: string; /** Image: staged by id. Other files: the project-relative path the message mentions. */ path?: string }
+
+const baseName = (p: string) => p.split("/").filter(Boolean).at(-1) ?? p;
+
+/** Known project folders. Falls back to the folders of the managers already running while the roots route is not served (404). */
+export async function listRoots(): Promise<WorkspaceRoot[]> {
+  try {
+    return (await call<{ roots: WorkspaceRoot[] }>("GET", "/api/workspace/roots")).roots;
+  } catch (e) {
+    if (!(e instanceof ManagersApiError) || e.status !== 404) throw e;
+    const cwds = [...new Set((await listManagers()).managers.map((m) => m.cwd))];
+    return cwds.map((path) => ({ id: path, name: baseName(path), path }));
+  }
+}
+
+/** Sends a chat message with optional image attachments (ids from the upload route) under a fresh uuid; resolves with the uuid. */
+export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[]): Promise<{ uuid: string }> {
+  const uuid = crypto.randomUUID();
+  await call("POST", `/api/managers/${enc(id)}/messages`, { text, uuid, ...(attachments?.length ? { attachments } : {}) });
+  return { uuid };
+}
+
+/** Answer of the permission-mode route: `live` = the running Claude took it, `next-start` = kept for the next start. */
+export interface ModeResult { manager?: ManagerRecord; applied?: "live" | "next-start"; reason?: string }
+
+/** Sets the chat's permission mode (bypassPermissions is never offered). */
+export const setPermissionMode = (id: string, mode: PermissionMode) => call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode });
+
+/** Starts a chat in a project folder as the chosen agent, without a first prompt. */
+export const startChat = (cwd: string, key: AgentKey = "claude") => call<ManagerRecord>("POST", "/api/managers", { cwd, ...startFields(key) });

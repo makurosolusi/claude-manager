@@ -95,7 +95,8 @@ export const dismissHostWarning = (code: string) => call<{ dismissed: boolean }>
 export const listApprovals = () => call<{ items: Approval[] }>("GET", "/api/approvals");
 /** Answered approvals, newest first. */
 export const listApprovalHistory = () => call<{ items: Approval[] }>("GET", "/api/approvals/history");
-export const answerApproval = (id: string, answer: { decision: "allow" | "deny"; message?: string; answers?: Record<string, string>; response?: string }) =>
+/** `always` = allow, and remember the rule for this project (the host offered `suggestions`). */
+export const answerApproval = (id: string, answer: { decision: "allow" | "deny" | "always"; message?: string; answers?: Record<string, string>; response?: string }) =>
   call<Approval>("POST", `/api/approvals/${enc(id)}`, answer);
 export const listPolicyRequests = () => call<{ requests: PolicyRequest[] }>("GET", "/api/policy/requests");
 export const answerPolicyRequest = (id: string, decision: "approve" | "temporary" | "deny", note?: string) =>
