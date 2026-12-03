@@ -69,6 +69,8 @@ export interface DispatchDeps extends ContinueDeps {
   budget?: Pick<HostBudget, "gate" | "handlers">;
   /** Manager grants: the `grants.*` verbs, and `forget` deletes the manager's grants file. */
   grants?: Pick<HostGrants, "handlers" | "forget">;
+  /** The `changes.*` verbs (Undo history). */
+  changes?: { handlers: () => HostHandlers };
   /** True once the host shuts down (the term verbs label relay approvals the socket close cut off). */
   stopping?: () => boolean;
   /** Config for `start { division }` (resolves to the division's manager agent); without it a division is refused. */
@@ -136,6 +138,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     ...modelHandlers(reg),
     ...permissionModeHandlers(reg),
     ...d.grants?.handlers(),
+    ...d.changes?.handlers(),
     list: () => ({ managers: reg.list() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;

@@ -54,6 +54,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       const live = await this.ensureLive(rec);
       delete rec.note;
       delete rec.ownerNote;
+      await this.d.beforeTurn?.(rec, uuid);
       this.sendLive(rec, live, turn.body, uuid, turn.app, images); // persists through the status change
     });
   }
@@ -183,7 +184,11 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.syncOwned();
       await this.locks.withWriter(rec.id, async () => {
         const live = this.spawn(rec, mode, await this.modFor(rec.id));
-        if (prompt) this.sendLive(rec, live, prompt, crypto.randomUUID(), false);
+        if (prompt) {
+          const uuid = crypto.randomUUID();
+          await this.d.beforeTurn?.(rec, uuid);
+          this.sendLive(rec, live, prompt, uuid, false);
+        }
       });
     } catch (err) {
       await this.drop(rec.id).catch((dropErr: unknown) => this.log(`manager ${rec.id}: cleanup after a failed start failed: ${msg(dropErr)}`));
