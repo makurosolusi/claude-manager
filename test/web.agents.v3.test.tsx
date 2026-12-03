@@ -36,7 +36,7 @@ const plugin = mk({ name: "acme:lint", kind: "external", source: "plugin", tier:
 const team = [coder, writer, mine, auditor, linted];
 const market = marketByName([{ name: "pentester", id: "acme-sec/pentester", market: null, version: "1.4.0", latest: "2.0.0", update: true, revoked: null, edited: true, disabled: false }]);
 const div = (id: string, roster: string[], implicit = false): DivisionView => ({
-  id, name: id[0]!.toUpperCase() + id.slice(1), purpose: "", manager: "manager", agent: `${id}-manager`, implicit, roster, rules: "", scope: "", labels: {}, template: null, icon: null, color: null, scope_missing: false, warning: null, projects: [],
+  id, name: id[0]!.toUpperCase() + id.slice(1), purpose: "", manager: "manager", agent: `${id}-manager`, implicit, roster, rules: "", scope: "", labels: {}, template: null, icon: null, color: null, scope_missing: false, warning: null, projects: [], pack: null,
 });
 const divisions = [div("default", ["coder", "ui-copy"], true), div("frontend", ["coder", "ui-copy"]), div("security", ["pentester", "coder"])];
 const ctx: AgentsCtx = { market, divisions };

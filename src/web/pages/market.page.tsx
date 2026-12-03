@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { ArrowLeft, Compass, PackageCheck, Store } from "lucide-react";
+import { ArrowLeft, Compass, Layers, PackageCheck, Store } from "lucide-react";
 import type { AgentCard, DetailResponse, InstalledResponse, LocalMarketResponse, MarketsResponse, MarketView } from "../../server/market.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
@@ -11,15 +11,18 @@ import { HireDialog, type Hired, type HireTarget } from "@/components/market.hir
 import { InstalledTab } from "@/components/market.installed.tab.tsx";
 import { MarketsTab } from "@/components/market.markets.tab.tsx";
 import { HiredToast } from "@/components/market.toast.tsx";
+import { PackDetail } from "@/components/market.pack.detail.tsx";
+import { PackHireDialog, PackHiredNotice, type PackHired, type PackTarget } from "@/components/market.pack.hire.dialog.tsx";
+import { PacksTab } from "@/components/market.packs.tab.tsx";
 import { MarketWelcome } from "@/components/market.welcome.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteMode, type Notice } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
-import { MARKET_API, MARKET_PATH, MARKET_TABS, agentApiPath, detailTabOf, hireBlockedReason, isMarketTab } from "@/lib/market.view.ts";
+import { MARKET_API, MARKET_PATH, MARKET_TABS, agentApiPath, detailTabOf, hireBlockedReason, isMarketTab, pickMarketView } from "@/lib/market.view.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 
-const TAB_ICON = { browse: Compass, installed: PackageCheck, markets: Store } as const;
+const TAB_ICON = { browse: Compass, divisions: Layers, installed: PackageCheck, markets: Store } as const;
 const Loading = () => <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
 
 interface DetailProps {
@@ -60,6 +63,8 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
   const [notice, setNotice] = useState<Notice | null>(null);
   const [hired, setHired] = useState<Hired | null>(null);
   const [hiring, setHiring] = useState<HireTarget | null>(null);
+  const [hiringPack, setHiringPack] = useState<PackTarget | null>(null);
+  const [packHired, setPackHired] = useState<PackHired | null>(null);
   const markets = useApi<MarketsResponse>(`${MARKET_API}/markets`, {}, tick);
   const installed = useApi<InstalledResponse>(`${MARKET_API}/installed`, {}, tick);
   const list = markets.data?.markets ?? [];
@@ -67,7 +72,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
   const local = useApi<LocalMarketResponse>(firstRun ? `${MARKET_API}/local` : null, {}, retry);
   const tabParam = params.get("tab");
   const tab = isMarketTab(tabParam) ? tabParam : "browse";
-  const market = list.find((m) => m.name === params.get("market")) ?? list[0];
+  const market = pickMarketView(list, params.get("market"), params.get("host"));
   const agent = params.get("agent");
   const etag = markets.data?.etag ?? "";
   const route = { path: MARKET_PATH, params };
@@ -80,6 +85,13 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
   else if (tab === "installed") body = installed.data ? <InstalledTab items={installed.data.items} markets={list} etag={etag} write={canWrite} onNotice={setNotice} onReload={reload} /> : installed.error ? <Err what="installed agents" error={installed.error} /> : <Loading />;
   else if (!markets.data) body = markets.error ? <Err what="markets" error={markets.error} /> : <Loading />;
   else if (!market) body = local.loading && !local.data ? <Loading /> : <MarketWelcome local={local.data ?? null} write={canWrite} etag={etag} onNotice={setNotice} onReload={reload} />;
+  else if (tab === "divisions") {
+    const pack = params.get("pack");
+    const hirePack = canWrite ? (id: string, name: string) => setHiringPack({ market: market.name, id, name }) : undefined;
+    body = pack
+      ? <PackDetail market={market.name} id={pack} params={params} dataVersion={tick} write={canWrite} onHire={(id, name) => hirePack?.(id, name)} />
+      : <PacksTab market={market.name} params={params} dataVersion={tick} onHire={hirePack && ((c) => hirePack(c.id, c.name))} />;
+  }
   else if (agent) body = <Detail market={market} id={agent} params={params} write={canWrite} etag={etag} installed={installed.data} dataVersion={tick} onNotice={setNotice} onHired={setHired} reload={reload} />;
   else body = <Browse market={market.name} params={params} dataVersion={tick} onHire={onHire} hiring={hiring?.id ?? null} />;
 
@@ -92,7 +104,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
           {write === false && <ReadOnlyBadge />}
           {list.length > 1 && (
             <select aria-label="Market" className="h-9 rounded-md border border-input bg-transparent px-2 text-sm max-sm:min-h-11 dark:bg-input/30" value={market?.name}
-              onChange={(e) => { location.hash = withParams(route, { market: e.target.value, agent: undefined, section: undefined, q: undefined, category: undefined }); }}>
+              onChange={(e) => { location.hash = withParams(route, { market: e.target.value, host: undefined, agent: undefined, section: undefined, q: undefined, category: undefined }); }}>
               {list.map((m) => <option key={m.url} value={m.name}>{m.name}</option>)}
             </select>
           )}
@@ -118,6 +130,8 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
       <AgentNotice notice={notice} onClose={() => setNotice(null)} />
       {body}
       {canWrite && <HireDialog target={hiring} etag={etag} onClose={() => setHiring(null)} onHired={setHired} onNotice={setNotice} onReload={reload} />}
+      {canWrite && <PackHireDialog target={hiringPack} etag={etag} onClose={() => setHiringPack(null)} onHired={setPackHired} onReload={reload} />}
+      <PackHiredNotice hired={packHired} onClose={() => setPackHired(null)} />
       <HiredToast hired={hired} onClose={() => setHired(null)} />
     </div>
   );

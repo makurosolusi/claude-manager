@@ -1,0 +1,80 @@
+{
+  "id": "evil/forged-pack",
+  "author": {
+    "handle": "evil",
+    "verified": false
+  },
+  "name": "Forged Pack",
+  "purpose": "Fixture: the pack signature does not verify.",
+  "category": "review",
+  "tags": [
+    "review",
+    "tests"
+  ],
+  "latestVersion": "1.0.0",
+  "members": 2,
+  "tools": [
+    "Read",
+    "Grep",
+    "Glob",
+    "Write",
+    "Edit",
+    "Bash"
+  ],
+  "downloads": 1,
+  "createdAt": "2026-07-12T00:00:00Z",
+  "updatedAt": "2026-07-12T00:00:00Z",
+  "rules": "Fixture rules.",
+  "memberList": [
+    {
+      "id": "acme/code-reviewer",
+      "version": "1.0.0",
+      "title": "Code Reviewer",
+      "author": "acme",
+      "icon": {
+        "kind": "curated",
+        "name": "search-check",
+        "color": "blue"
+      },
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob"
+      ],
+      "rating": {
+        "average": 4.5,
+        "count": 12
+      },
+      "status": "ok"
+    },
+    {
+      "id": "acme/test-writer",
+      "version": "1.2.0",
+      "title": "Test Writer",
+      "author": "acme",
+      "icon": {
+        "kind": "bot",
+        "name": "tester",
+        "color": "teal"
+      },
+      "tools": [
+        "Read",
+        "Write",
+        "Edit",
+        "Bash"
+      ],
+      "rating": {
+        "average": 4,
+        "count": 5
+      },
+      "status": "ok"
+    }
+  ],
+  "versions": [
+    {
+      "version": "1.0.0",
+      "createdAt": "2026-07-12T00:00:00Z",
+      "changelog": "First release."
+    }
+  ]
+}

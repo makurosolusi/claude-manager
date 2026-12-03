@@ -1,0 +1,24 @@
+{
+  "id": "evil/forged-pack",
+  "version": "1.0.0",
+  "division": {
+    "name": "Forged Pack",
+    "purpose": "Fixture: the pack signature does not verify.",
+    "rules": "Fixture rules."
+  },
+  "members": [
+    {
+      "id": "acme/code-reviewer",
+      "version": "1.0.0",
+      "sha256": "0fac5b17cce8bfb5b22ef83edc34b753c08586f92c10ead6fd268607c90a0a1a"
+    },
+    {
+      "id": "acme/test-writer",
+      "version": "1.2.0",
+      "sha256": "47d796b2b84056afe1358231aacfe489c80982d70407c116b4af993b5a3f94a8"
+    }
+  ],
+  "createdAt": "2026-07-12T00:00:00Z",
+  "keyId": "test-2026-b",
+  "signature": "Hq/FOqu/00TU8gAQtsD7YZu+gk9nT1ExEJi2vaVVEkLejp+gZROY3fe2UzAtWuLFTBrR0YhKDUz+8yKEDhICBg=="
+}

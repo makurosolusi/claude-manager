@@ -11,7 +11,7 @@ import { loadLayout, saveLayout } from "../src/web/lib/use.layout.pref.ts";
 // test-only fixtures
 const d: DivisionView = {
   id: "frontend", name: "Frontend", purpose: "", manager: "manager", agent: "frontend-manager", implicit: false,
-  roster: ["tester", "coder", "Explore"], rules: "", scope: "", labels: { tester: "blue" }, template: null, icon: null, color: null, scope_missing: false, warning: null, projects: [],
+  roster: ["tester", "coder", "Explore"], rules: "", scope: "", labels: { tester: "blue" }, template: null, icon: null, color: null, scope_missing: false, warning: null, projects: [], pack: null,
 };
 const pool: DivisionsResponse["pool"] = [
   { name: "coder", kind: "preset", disabled: false, description: "", tier: "work", model: null },

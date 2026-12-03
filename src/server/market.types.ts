@@ -1,4 +1,5 @@
 import type { AgentDetail, AgentSummary } from "../market/contract/contract.types.ts";
+import type { PackDetail, PackMemberView, PackSummary } from "../market/contract/contract.pack.ts";
 
 // Response shapes of /api/market/* (src/server/market.api.ts). Text that comes from a market (titles, summaries, reviews,
 // reasons) is untrusted: the page renders it as plain text only.
@@ -70,3 +71,52 @@ export interface DetailResponse {
   warnings: string[];
   stale: boolean;
 }
+
+// Division packs (src/server/market.packs.api.ts). Pack text (names, purpose, rules) is untrusted market text: render it as plain text.
+
+/** A pack card in the list; `installed` is the division of this pool that came from it (any version), else null. */
+export type PackCard = PackSummary & { installed: { divisionId: string; version: string } | null };
+/** GET /api/market/packs: one page of the market's packs. */
+export interface PackListView { market: { name: string; url: string }; items: PackCard[]; nextCursor: string | null }
+
+/** A roster entry of a pack with its local state: `installed` is the agent already in the pool from the same market ref. */
+export type PackMemberDetail = PackMemberView & { installed: InstalledMark | null; localName: string | null };
+/** GET /api/market/packs/:author/:slug: the pack with per-member installed marks and the divisions of this pool that came from it. */
+export interface PackDetailView {
+  market: { name: string; url: string };
+  pack: Omit<PackDetail, "memberList">;
+  members: PackMemberDetail[];
+  divisions: { id: string; version: string }[];
+}
+
+/** One agent of a pack hire as the owner confirms it; `hire` adds it, `reuse` keeps the one already in the pool. */
+export interface PackMemberPlanView {
+  id: string;
+  /** Version the pack pins. */
+  pinned: string;
+  /** Version that ends up in the pool (the installed one for a reuse). */
+  version: string;
+  action: "hire" | "reuse";
+  name: string;
+  /** "reuse vX (pack pins vY)" or null. */
+  note: string | null;
+  tier: string;
+  description: string;
+  /** Null = no tools listed upstream, the copy gets every tool except Agent. */
+  tools: { name: string; risk: "high" | "normal" }[] | null;
+  /** Frontmatter keys and tools left out of the copy. */
+  dropped: string[];
+  droppedTools: string[];
+}
+/** POST /api/market/hire-division with dryRun: everything the hire would do, verified, nothing written. */
+export interface PackHirePlanView {
+  market: { name: string; url: string };
+  pack: { id: string; version: string; name: string; purpose: string; rules: string };
+  /** The id the division would get. */
+  divisionId: string;
+  members: PackMemberPlanView[];
+}
+/** POST /api/market/hire-division result (201). */
+export interface PackHireResult { divisionId: string; hired: string[]; reused: string[]; warning: string | null; applied: number; etag: string }
+/** POST /api/market/remove-division result: agents fired and agents kept with the reason. */
+export interface PackRemoveResult { divisionId: string; fired: string[]; kept: { name: string; why: string }[]; applied: number; etag: string }

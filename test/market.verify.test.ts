@@ -2,14 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { fetchVerifiedVersion, inspectMarket, refreshCatalogue } from "../src/market/market.client.ts";
 import { readBlob, readManifest } from "../src/market/market.cache.ts";
 import { fingerprint, frontmatterTools } from "../src/market/market.verify.ts";
+import { fetchVerifiedPack } from "../src/market/market.pack.ts";
 import { MarketError } from "../src/market/market.types.ts";
 import { fakeMarket, json, MARKET_URL, pinned, read, readJsonFixture } from "./market.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 
-interface Case { id: string; version: string; keyId: string; expect: string }
-const cases: Case[] = readJsonFixture("cases.json");
+interface Case { kind?: "pack"; id: string; version: string; keyId: string; expect: string }
+const allCases: Case[] = readJsonFixture("cases.json");
+const cases = allCases.filter((c) => c.kind !== "pack");
+const packCases = allCases.filter((c) => c.kind === "pack");
 /** Fixture verdict -> the MarketError code the client must refuse with. */
 const REFUSED: Record<string, string> = { "sha256-mismatch": "sha256", "bad-signature": "bad-signature", revoked: "revoked", "bad-index-signature": "bad-index-signature" };
 const code = async (p: Promise<unknown>) => ((await p.then(() => null, (e) => e)) as { code: string } | null)?.code;
@@ -31,6 +34,17 @@ describe("contract fixtures: every cases.json verdict", () => {
       } else {
         expect(await code(fetchVerifiedVersion(pinned(), c.id, c.version, deps))).toBe(REFUSED[c.expect]!);
       }
+    });
+  }
+});
+
+describe("contract fixtures: pack verdicts", () => {
+  for (const c of packCases) {
+    test(`pack ${c.id}@${c.version} is ${c.expect}`, async () => {
+      const deps = { fetchFn: fakeMarket().fetchFn };
+      const pack = fetchVerifiedPack(pinned(), c.id, c.version, deps);
+      if (c.expect === "ok") expect((await pack).keyId).toBe(c.keyId);
+      else expect(await pack.then(() => null, (e) => e.message)).toContain("signature is not valid");
     });
   }
 });

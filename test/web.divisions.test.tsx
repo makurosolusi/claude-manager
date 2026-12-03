@@ -12,7 +12,7 @@ import { freeId, idFromName, managerRows, rosterHint, runningFor } from "../src/
 const LIMITS = { warn: 15, max: 30 };
 const base: DivisionView = {
   id: "frontend", name: "Frontend", purpose: "Screens", manager: "manager", agent: "frontend-manager", implicit: false,
-  roster: ["architect", "coder", "tester"], rules: "", scope: "", labels: {}, template: "frontend", icon: null, color: null, scope_missing: false, warning: null, projects: [],
+  roster: ["architect", "coder", "tester"], rules: "", scope: "", labels: {}, template: "frontend", icon: null, color: null, scope_missing: false, warning: null, projects: [], pack: null,
 };
 const card = (d: DivisionView, running?: number) => renderToStaticMarkup(<DivisionCard division={d} limits={LIMITS} running={running} />);
 
