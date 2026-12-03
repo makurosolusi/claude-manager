@@ -42,6 +42,9 @@ function serve(db: Database, port: number, meta: MetaProvider, session: WriteSes
   return serveDashboard({ hostname: session.access.bind, port, routes: { "/": index }, fetch: gatedFetch(inner, session.access), websocket: hub.websocket });
 }
 
+/** Seams for tests. */
+export const dashboardHooks = { tccProbe: () => recordTccProbe() };
+
 export const dashboardCommand: Command = {
   name: "dashboard",
   summary: "Open a local web dashboard of usage and estimated cost",
@@ -74,8 +77,6 @@ Options:
     const hub = createManagersHub(session, port);
 
     if (isSupervised()) rotateServiceLog();
-    // Under launchd, macOS privacy (TCC) may hide ~/Documents from this process; `service status` reports it.
-    if (isSupervised() && process.platform === "darwin") recordTccProbe();
     const db = openDb();
     console.log("Syncing transcripts (the first run can take a minute)…");
     const server = await sync(db)
@@ -89,6 +90,8 @@ Options:
         db.close();
         throw err;
       });
+    // Under launchd, macOS privacy (TCC) may hide ~/Documents or wait on a prompt; probe only once we are listening.
+    if (isSupervised() && process.platform === "darwin") void dashboardHooks.tccProbe();
     const timer = startSyncLoop(db, state, readOnly);
     const reaper = startOrphansLoop(state, readOnly);
     const purger = startTrashPurgeLoop(readOnly);

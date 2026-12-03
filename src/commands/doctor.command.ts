@@ -9,6 +9,7 @@ import { liveBinPath } from "../install/live.binary.ts";
 import type { HookGroup } from "../install/settings.hooks.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { sha256 } from "../storage/json.file.ts";
+import { readTcc, tccMessage, tccPendingMessage } from "../service/service.manager.ts";
 import { isCompiledBinary } from "../update/update.service.ts";
 import type { Command } from "./command.types.ts";
 import { checkBrain } from "./doctor.brain.ts";
@@ -87,6 +88,14 @@ async function checkInstalls(): Promise<DoctorCheck[]> {
   return checks;
 }
 
+/** The dashboard service's last Documents-folder probe (macOS only); silent when fine or never recorded. */
+export function checkDocumentsAccess(platform: string = process.platform): DoctorCheck[] {
+  const state = platform === "darwin" ? readTcc() : null;
+  if (state === "blocked") return [{ ok: false, label: `${tccMessage()} Fix: grant access, then run "claude-manager service restart"` }];
+  if (state === "pending") return [{ ok: "warn", label: tccPendingMessage() }];
+  return [];
+}
+
 function checkProvider(): DoctorCheck {
   const other = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"].filter((k) => process.env[k]);
   return other.length
@@ -110,7 +119,7 @@ export const doctorCommand: Command = {
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name))],
       ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion })), ...(await checkHookRuns(manifest.policy))]],
-      ["Manager host", await checkHost(config)],
+      ["Manager host", [...(await checkHost(config)), ...checkDocumentsAccess()]],
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],
     ];

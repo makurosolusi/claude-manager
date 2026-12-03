@@ -9,6 +9,7 @@ import { liveBinPath, probeVersion } from "../install/live.binary.ts";
 import { assertUpdatableHere } from "../setup/setup.state.ts";
 import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../update/update.local.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary } from "../update/update.service.ts";
+import { tccUpdateNote } from "../service/service.manager.ts";
 import { stderrProgress } from "../update/update.progress.ts";
 import type { Command } from "./command.types.ts";
 import { goLive } from "./install.command.ts";
@@ -97,6 +98,8 @@ Options:
     ui.step("Restarting host…");
     await finishIn(target, values["no-link"]);
     console.log(`updated ${current} -> ${latest}`);
+    const note = tccUpdateNote();
+    if (note) console.log(note);
     return 0;
   },
 };
