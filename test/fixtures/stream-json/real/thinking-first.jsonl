@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"SESSION","cwd":"/PROJ","model":"claude-haiku-5-5","permissionMode":"bypassPermissions","tools":[],"slash_commands":[],"skills":[]}
+{"type":"assistant","message":{"id":"msg_011CheQw8XKSwdvrq4mmUSKm","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"thinking","thinking":"","signature":"SIG"}],"stop_reason":null},"session_id":"SESSION"}
+{"type":"assistant","message":{"id":"msg_011CheQw8XKSwdvrq4mmUSKm","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"1\n2\n3\n4\n5"}],"stop_reason":null},"session_id":"SESSION"}

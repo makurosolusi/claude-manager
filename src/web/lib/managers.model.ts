@@ -73,11 +73,11 @@ function cap(s: ChatState): ChatState {
 function isDuplicate(s: ChatState, ev: WireEvent): boolean {
   if (ev.id !== undefined && s.seen.includes(`id:${ev.id}`)) return true;
   switch (ev.type) {
-    case "message": return s.messages.some((m) => m.id === ev.msgId);
     case "user": return s.messages.some((m) => m.id === ev.uuid);
     case "tool_result": return s.tools[ev.toolUseId]?.status !== "running";
     case "turn_end": return ev.userMessageUuid !== null && s.seen.includes(`turn:${ev.userMessageUuid}`);
-    case "delta": return s.messages.some((m) => m.id === ev.msgId); // its full message already landed (catch-up overlap)
+    // Its full message already landed (catch-up overlap). A thinking-only line lands first, so text deltas still count until text arrives.
+    case "delta": return s.messages.some((m) => m.id === ev.msgId && (ev.kind === "thinking" || m.text !== ""));
     default: return false;
   }
 }
@@ -95,8 +95,23 @@ function addDelta(s: ChatState, ev: Extract<UiEvent, { type: "delta" }> & { offs
   return { ...s, turn: "running", retry: null, streaming: { ...s.streaming, [ev.msgId]: { ...cur, [key]: cur[key] + text } } };
 }
 
+/**
+ * One Claude message arrives as one `assistant` line per content block, all with the same id (real CLI: thinking, then text or
+ * tool_use). A later line with a known id adds its new text and tools to that message; a true replay adds nothing and is dropped.
+ */
 function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }>): ChatState {
   const { [ev.msgId]: _done, ...streaming } = s.streaming;
+  const prior = s.messages.find((m) => m.id === ev.msgId);
+  if (prior) {
+    const newTools = ev.toolUses.filter((t) => !prior.toolIds.includes(t.id));
+    const newText = ev.text !== "" && !prior.text.includes(ev.text);
+    if (!newTools.length && !newText && !(ev.error && !prior.error)) return s;
+    const tools = { ...s.tools };
+    for (const t of newTools) tools[t.id] ??= openTool(t);
+    const text = newText ? (prior.text ? `${prior.text}\n${ev.text}` : ev.text) : prior.text;
+    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], ...(ev.error ? { error: ev.error } : {}) };
+    return { ...s, streaming, tools, retry: null, turn: "running", messages: s.messages.map((m) => (m === prior ? merged : m)) };
+  }
   const tools = { ...s.tools };
   for (const t of ev.toolUses) tools[t.id] ??= openTool(t);
   const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: ev.text, toolIds: ev.toolUses.map((t) => t.id), ...(ev.error ? { error: ev.error } : {}) };

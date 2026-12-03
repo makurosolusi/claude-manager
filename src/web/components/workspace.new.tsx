@@ -9,7 +9,7 @@ import { parseCap } from "@/lib/managers.list.ts";
 import { setManagerModel } from "@/lib/smart.client.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
 import { sendWorkspaceMessage, setPermissionMode, startChat, type PermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
-import { classifyProblem, type AgentKey } from "@/lib/workspace.model.ts";
+import { classifyProblem, readLastModel, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { EMPTY_META } from "@/lib/workspace.meta.ts";
 
 /** The composer this page had is replaced by the opened chat's: focus the new one as soon as it exists (a chat loads in well under 3 s). */
@@ -29,8 +29,9 @@ interface Props { root: WorkspaceRoot; agent: AgentKey; readOnly: boolean; inser
 export function NewChat({ root, agent, readOnly, insert, onAgent, onChat }: Props) {
   const attach = useAttachments(root.id);
   const [fill, setFill] = useState<{ text: string; n: number }>();
-  const [model, setModel] = useState<string | undefined>();
-  const [mode, setMode] = useState<PermissionMode>("default");
+  const [model, setModel] = useState<string | undefined>(() => readLastModel(root.id));
+  // null = the user did not pick one: the chat starts in the mode Claude Code is configured for (never overridden).
+  const [mode, setMode] = useState<PermissionMode | null>(null);
   const [starting, setStarting] = useState(false);
   const [failed, setFailed] = useState<{ detail: string; code?: string; down?: { stoppedByOwner: boolean }; retry: () => void } | null>(null);
 
@@ -42,7 +43,7 @@ export function NewChat({ root, agent, readOnly, insert, onAgent, onChat }: Prop
     try {
       const m = await startChat(root.id, agent);
       if (model) await setManagerModel(m.id, model);
-      if (mode !== "default") await setPermissionMode(m.id, mode);
+      if (mode) await setPermissionMode(m.id, mode);
       await sendWorkspaceMessage(m.id, text, images);
       const title = text.trim().replace(/\s+/g, " ").slice(0, TITLE_MAX);
       // The rail names a chat by its first message; a failed rename only leaves "New chat" there.
@@ -76,7 +77,7 @@ export function NewChat({ root, agent, readOnly, insert, onAgent, onChat }: Prop
           insert={insert}
           placeholder={`Ask Claude about ${root.name}`}
           blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : undefined}
-          chips={<><AgentChip value={agent} cwd={root.id} confirm={false} onPick={onAgent} /><ModelChip model={model} busy={false} onPick={(m) => setModel(m ?? undefined)} /><ModeChip mode={mode} onPick={setMode} /></>}
+          chips={<><AgentChip value={agent} cwd={root.id} confirm={false} onPick={onAgent} /><ModelChip model={model} busy={false} onPick={(m) => { setModel(m ?? undefined); rememberModel(root.id, m); }} /><ModeChip mode={mode} onPick={setMode} /></>}
         />
         <Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} />
       </div>
