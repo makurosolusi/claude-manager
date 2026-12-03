@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.6.1] - 2026-12-03
+
+### Fixed
+
+- On macOS the background dashboard no longer stays down after an update while macOS waits for you to allow access to your Documents folder. It starts first and checks access afterwards; `service status` and `doctor` say when macOS is waiting, and `claude-manager update` reminds you that macOS may ask again.
+
 ## [3.6.0] - 2026-12-03
 
 Hire a whole division from a market in one step, set everything up from the macOS app alone, and point dashboard chats at your own Anthropic-compatible endpoint.
