@@ -110,9 +110,9 @@ export function usageNote(r: RateLimitEvent | null): string | null {
 /** Who answers: plain Claude, the manager preset, or a division (`division:<id>`). */
 export type AgentKey = "claude" | "manager" | `division:${string}`;
 
-/** The start-chat fields an agent choice stands for. ponytail: plain Claude and the manager preset both start the default agent until the host offers a plain one. */
+/** The start-chat fields an agent choice stands for. Plain Claude is the host's "claude" agent: no `--agent`, so no manager prompt. */
 export const startFields = (key: AgentKey): { agent?: string; division?: string } =>
-  key === "claude" ? {} : key === "manager" ? { agent: "manager" } : { division: key.slice("division:".length) };
+  key === "claude" ? { agent: "claude" } : key === "manager" ? { agent: "manager" } : { division: key.slice("division:".length) };
 
 /** The agent choice a running chat stands for. */
 export const agentKeyOf = (m: { agent: string; division?: string }, divisions: readonly { id: string; name: string }[]): AgentKey => {

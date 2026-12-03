@@ -12,6 +12,10 @@ import { MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES, saveIntoProject, stageImage } from "
 const BASE = "/api/workspace";
 const ROOTS = `${BASE}/roots`;
 const UPLOAD = `${BASE}/upload`;
+const HISTORY = `${BASE}/history`;
+const HISTORY_PAGE = 30;
+const HISTORY_PAGE_MAX = 100;
+const TITLE_CHARS = 80;
 const DEFAULT_DIR = "uploads";
 const HTTP_SERVER_ERROR = 500;
 
@@ -33,6 +37,30 @@ function rootParam(db: Database, url: URL): string {
   return resolveRoot(pathOfId(hit.cwd), known.map((p) => pathOfId(p.cwd)));
 }
 
+/** One past chat of the project: the id to resume, a title and when it last moved. */
+export interface HistoryItem { sessionId: string; title: string; lastTs: string | null }
+
+/**
+ * GET /api/workspace/history?root=&before=&limit=: every recorded session of the project, newest first. `before` is the last
+ * `lastTs` of the previous page. A title is Claude's own, else the first words of the first prompt.
+ */
+function history(db: Database, url: URL): Response {
+  const root = rootParam(db, url);
+  const raw = pathOfId(url.searchParams.get("root")!); // the DB keeps the path as Claude recorded it, which may differ from the real one
+  const before = url.searchParams.get("before") ?? "9999";
+  const asked = Number(url.searchParams.get("limit"));
+  const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, HISTORY_PAGE_MAX) : HISTORY_PAGE;
+  const rows = db.query<{ id: string; title: string | null; first: string | null; last_ts: string | null }, [string, string, string, number]>(
+    `SELECT s.id, s.title, s.last_ts,
+       (SELECT p.text FROM prompts p WHERE p.session_id = s.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY p.ts LIMIT 1) AS first
+     FROM sessions s WHERE s.project_cwd IN (?, ?) AND COALESCE(s.last_ts, '') < ? ORDER BY s.last_ts DESC LIMIT ?`,
+  ).all(root, raw, before, limit + 1);
+  const items: HistoryItem[] = rows.slice(0, limit).map((r) => ({
+    sessionId: r.id, title: r.title?.trim() || r.first?.trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || "Untitled chat", lastTs: r.last_ts,
+  }));
+  return Response.json({ items, next: rows.length > limit ? (items.at(-1)?.lastTs ?? null) : null });
+}
+
 async function upload(req: Request, db: Database, pathname: string, session: Parameters<ApiModule["write"]>[3], port: number): Promise<Response> {
   const url = new URL(req.url);
   const chat = url.searchParams.get("chat") === "1";
@@ -52,8 +80,18 @@ async function upload(req: Request, db: Database, pathname: string, session: Par
 }
 
 export const workspaceModule: ApiModule = {
-  matches: (p) => clean(p) === ROOTS || clean(p) === UPLOAD,
+  matches: (p) => [ROOTS, UPLOAD, HISTORY].includes(clean(p)),
   isWrite: (method, p) => method === "POST" && clean(p) === UPLOAD,
-  read: (db, url) => (clean(url.pathname) === ROOTS ? roots(db) : fail(405, "method not allowed")),
+  read: (db, url) => {
+    const path = clean(url.pathname);
+    if (path === ROOTS) return roots(db);
+    if (path !== HISTORY) return fail(405, "method not allowed");
+    try {
+      return history(db, url);
+    } catch (err) {
+      if (err instanceof CliError) return fail(REASON_STATUS[err.reason], err.message);
+      throw err;
+    }
+  },
   write: (req, db, pathname, session, port) => upload(req, db, pathname, session, port),
 };

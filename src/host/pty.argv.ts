@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
-import { chatArgv } from "./chat.argv.ts";
+import { chatArgv, PLAIN_AGENT } from "./chat.argv.ts";
 
 /** Inputs for an interactive (terminal) claude child. `id` is the new session id (`new`) or the one to resume. */
 export interface PtyArgvOptions {
@@ -30,7 +30,8 @@ export function ptyArgv(o: PtyArgvOptions): string[] {
   chatArgv({ id: o.id, mode: "new", agent: o.agent, model: o.model, pluginDir: o.pluginDir });
   const out = o.mode === "new" ? ["--session-id", o.id] : ["--resume", o.id];
   // Without a preset: Manual. The TUI's own default is auto mode, whose prompts are few, so little reaches the relay (spike §3.1.8).
-  out.push("--agent", o.agent, "--permission-mode", o.permissionMode ?? "default");
+  if (o.agent !== PLAIN_AGENT) out.push("--agent", o.agent);
+  out.push("--permission-mode", o.permissionMode ?? "default");
   if (o.model) out.push("--model", o.model);
   if (o.mcpConfig) out.push("--mcp-config", o.mcpConfig);
   if (o.settingsJson) out.push("--settings", o.settingsJson);

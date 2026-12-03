@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
-import type { Recents } from "@/lib/workspace.use.ts";
+import type { PastChat, Recents } from "@/lib/workspace.use.ts";
 
 /** Hash of the Workspace for a project and (optionally) a chat. */
 export const workspaceHref = (root: string | undefined, chat?: string, extra: Record<string, string> = {}): string => hashHref("/workspace", { root, chat, ...extra });
@@ -25,7 +25,7 @@ interface Props {
 export function WorkspaceRail({ roots, root, chatId, recents, onNavigate }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  const resume = async (o: Recents["past"][number]) => {
+  const resume = async (o: PastChat) => {
     setBusyId(o.sessionId);
     setFailure(null);
     const r = await runContinue(o);
@@ -77,6 +77,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate }: Prop
             </li>
           ))}
         </ul>
+        {recents.more && <button type="button" onClick={recents.loadMore} className={cn(ROW, "text-muted-foreground")}>Show more</button>}
         {failure && <p role="alert" className="px-2.5 pt-2 text-xs text-tone-danger-fg">{failure}</p>}
       </div>
       <a href="#/" className={cn(ROW, "text-muted-foreground lg:hidden")}><House aria-hidden className="size-4 shrink-0" />Back to dashboard</a>
