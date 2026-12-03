@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
-import { updateCommand } from "../src/commands/update.command.ts";
 import { liveBinPath } from "../src/install/live.binary.ts";
 import { isOurLink, linkPath } from "../src/install/live.link.ts";
-import { RC_MARK, rcFile } from "../src/setup/setup.rc.ts";
-import { appManaged } from "../src/setup/setup.state.ts";
+import { addRcLine, RC_MARK, rcFile, removeRcLine } from "../src/setup/setup.rc.ts";
+import { appManaged, assertUpdatableHere, findClaude, isTransientPath } from "../src/setup/setup.state.ts";
 import { removeCli, setupApply, setupRepair, setupStatus } from "../src/setup/setup.service.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -50,7 +49,7 @@ test("no profile line when the folder is already on PATH or an existing profile 
 test("remove-cli deletes the link and only its own marked line", async () => {
   await setupApply({ cli: true, claudeSetup: false }, deps(bundled()));
   writeFileSync(zshrc(), `alias ll="ls -l"\n${readFileSync(zshrc(), "utf8")}export FOO=1\n`);
-  expect(await removeCli({ shell: "/bin/zsh" })).toEqual({ removedLink: true, removedRcLine: true });
+  expect(await removeCli()).toEqual({ removedLink: true, removedRcLine: true });
   expect(existsSync(linkPath())).toBe(false);
   expect(readFileSync(zshrc(), "utf8")).toBe('alias ll="ls -l"\nexport FOO=1\n');
   expect(rcFile("/bin/fish")).toBeUndefined();
@@ -69,6 +68,9 @@ test("an existing manual install is reported and left alone until the owner choo
   const replaced = await setupApply({ cli: true, claudeSetup: false, replace: true }, deps(bin));
   expect(replaced.status.cli.state).toBe("ok");
   expect(isOurLink(manual)).toBe(true);
+  const saved = readdirSync(join(manual, "..")).filter((f) => f.startsWith("claude-manager.backup-"));
+  expect(saved).toHaveLength(1); // the owner's old copy is kept
+  expect(readFileSync(join(manual, "..", saved[0]!), "utf8")).toContain("0.9.0");
 });
 
 test("repair puts back a deleted or dangling link, and does nothing before the app set anything up", async () => {
@@ -78,10 +80,35 @@ test("repair puts back a deleted or dangling link, and does nothing before the a
   rmSync(linkPath());
   expect((await setupRepair(deps(bin))).repaired).toEqual(["restored the link"]);
   expect(isOurLink(linkPath())).toBe(true);
+  // Our own link left dangling by a deleted live copy: the live copy comes back first, then the link works again.
+  rmSync(liveBinPath());
+  expect((await setupRepair(deps(bin))).repaired).toEqual(["restored the command"]);
+  expect((await setupStatus(deps(bin))).cli.state).toBe("ok");
+});
+
+test("someone else's dangling link is reported and left alone, never deleted", async () => {
+  const bin = bundled();
+  await setupApply({ cli: true, claudeSetup: false }, deps(bin));
   rmSync(linkPath());
   symlinkSync(join(ctx.home, "gone"), linkPath());
-  expect((await setupRepair(deps(bin))).repaired).toEqual(["restored the link"]);
-  expect((await setupStatus(deps(bin))).cli.state).toBe("ok");
+  const r = await setupRepair(deps(bin));
+  expect(r.repaired).toEqual([]);
+  expect(r.notes[0]).toContain("left alone");
+  expect(readlinkSync(linkPath())).toBe(join(ctx.home, "gone"));
+  expect((await setupStatus(deps(bin))).cli.state).toBe("blocked");
+  const applied = await setupApply({ cli: true, claudeSetup: false, replace: true }, deps(bin));
+  expect(applied.notes.join()).toContain("left alone");
+  expect(readlinkSync(linkPath())).toBe(join(ctx.home, "gone"));
+});
+
+test("a file at the link spot that is not claude-manager is blocked, not replaced, not marked done", async () => {
+  const bin = bundled();
+  mkdirSync(join(linkPath(), ".."), { recursive: true });
+  writeFileSync(linkPath(), "#!/bin/sh\necho other tool\n", { mode: 0o755 });
+  const r = await setupApply({ cli: true, claudeSetup: false, replace: true }, deps(bin));
+  expect(r.status.cli.state).toBe("blocked");
+  expect(readFileSync(linkPath(), "utf8")).toContain("other tool");
+  expect(existsSync(join(ctx.app, "setup.json"))).toBe(false);
 });
 
 test("repair promotes the new binary after an app update, from wherever the app moved", async () => {
@@ -123,10 +150,92 @@ test("apply --claude-setup runs the install flow and records the app as owner", 
   expect(existsSync(liveBinPath())).toBe(true);
 });
 
-test("update refuses with a plain message when the app owns the install, and not otherwise", async () => {
-  expect(await appManaged()).toBe(false); // nothing set up: update takes its normal path
-  await setupApply({ cli: true, claudeSetup: false }, deps(bundled()));
-  const err = await Promise.resolve(updateCommand.run(["--check"])).catch((e: unknown) => e);
+test("update hands over to the app only for the app's own program; --check and foreign binaries go on", async () => {
+  const bin = bundled();
+  expect(await appManaged(bin)).toBe(true); // inside an app bundle
+  await assertUpdatableHere(false, "/usr/bin/true"); // nothing set up yet: normal update
+  await setupApply({ cli: true, claudeSetup: false }, deps(bin));
+  const err = await assertUpdatableHere(false, liveBinPath()).catch((e: unknown) => e);
   expect(err).toBeInstanceOf(CliError);
   expect((err as Error).message).toContain("the app brings new versions");
+  await expect(assertUpdatableHere(true, liveBinPath())).resolves.toBeUndefined(); // --check only reports
+  const foreign = join(ctx.home, "elsewhere", "claude-manager"); // installed another way: the owner's to update
+  mkdirSync(join(foreign, ".."), { recursive: true });
+  writeFileSync(foreign, "#!/bin/sh\n", { mode: 0o755 });
+  await expect(assertUpdatableHere(false, foreign)).resolves.toBeUndefined();
+  expect(await appManaged(foreign)).toBe(false);
+});
+
+test("findClaude falls back to ~/.local/bin/claude and ~/.claude/local/claude when the login shell cannot see them", async () => {
+  expect(await findClaude("/usr/bin/false")).toBeUndefined();
+  const local = join(ctx.home, ".local", "bin", "claude");
+  mkdirSync(join(local, ".."), { recursive: true });
+  writeFileSync(local, "#!/bin/sh\n", { mode: 0o755 });
+  expect(await findClaude("/usr/bin/false")).toBe(local);
+  rmSync(local);
+  const old = join(ctx.home, ".claude", "local", "claude");
+  mkdirSync(join(old, ".."), { recursive: true });
+  writeFileSync(old, "#!/bin/sh\n", { mode: 0o755 });
+  expect(await findClaude("/usr/bin/false")).toBe(old);
+});
+
+test("repair while sleep mode is on skips the update with a note and changes nothing", async () => {
+  await setupApply({ cli: true, claudeSetup: false }, deps(bundled("1.2.3")));
+  const asleep = async () => {
+    throw new CliError("sleep mode is on until 23:00");
+  };
+  const r = await setupRepair(deps(bundled("1.3.0", "New/claude-manager.app"), { assertAwake: asleep }));
+  expect(r.repaired).toEqual([]);
+  expect(r.notes[0]).toContain("sleep mode is on");
+  expect(Bun.spawnSync([liveBinPath(), "--version"]).stdout.toString().trim()).toBe("1.2.3");
+});
+
+test("repair never downgrades and never records a disk image or translocated path", async () => {
+  await setupApply({ cli: true, claudeSetup: false }, deps(bundled("1.3.0")));
+  const older = bundled("1.2.0", "AppTranslocation/ABC/d/claude-manager.app");
+  expect(isTransientPath(older)).toBe(true);
+  expect(isTransientPath("/Volumes/claude-manager/claude-manager.app/Contents/MacOS/claude-manager")).toBe(true);
+  expect(isTransientPath("/Applications/claude-manager.app/Contents/MacOS/claude-manager")).toBe(false);
+  expect((await setupRepair(deps(older))).repaired).toEqual([]); // 1.2.0 < live 1.3.0
+  expect(Bun.spawnSync([liveBinPath(), "--version"]).stdout.toString().trim()).toBe("1.3.0");
+  const newer = bundled("1.4.0", "AppTranslocation/XYZ/d/claude-manager.app");
+  expect((await setupRepair(deps(newer))).repaired).toEqual(["updated the command to 1.4.0"]);
+  const state = JSON.parse(readFileSync(join(ctx.app, "setup.json"), "utf8"));
+  expect(state.app).not.toContain("AppTranslocation");
+  rmSync(join(ctx.app, "setup.json")); // a first setup straight from the disk image
+  const fresh = await setupApply({ cli: true, claudeSetup: false }, deps(newer));
+  expect(fresh.ok).toBe(true);
+  expect(JSON.parse(readFileSync(join(ctx.app, "setup.json"), "utf8")).app).toBeNull();
+});
+
+test("bash profile: .bash_profile when it exists, else .profile; fish gets none", () => {
+  expect(rcFile("/bin/bash")).toBe(join(ctx.home, ".profile"));
+  writeFileSync(join(ctx.home, ".bash_profile"), "");
+  expect(rcFile("/bin/bash")).toBe(join(ctx.home, ".bash_profile"));
+});
+
+test("remove-cli looks in every profile, edits a symlinked one in place and keeps the rest byte for byte", async () => {
+  await setupApply({ cli: true, claudeSetup: false }, deps(bundled()));
+  // zsh line moves into a dotfiles repo behind a symlink, and a bash .profile has one with no trailing newline
+  const repo = join(ctx.home, "dotfiles", "zshrc");
+  mkdirSync(join(repo, ".."), { recursive: true });
+  writeFileSync(repo, `alias a=b\n${readFileSync(zshrc(), "utf8")}export Z=1\n`);
+  rmSync(zshrc());
+  symlinkSync(repo, zshrc());
+  const profile = join(ctx.home, ".profile");
+  addRcLine(profile, join(ctx.home, ".local", "bin"));
+  writeFileSync(profile, `export A=1\n${readFileSync(profile, "utf8").trimEnd()}`); // marked line is last, no newline
+  expect(await removeCli()).toEqual({ removedLink: true, removedRcLine: true });
+  expect(lstatSync(zshrc()).isSymbolicLink()).toBe(true);
+  expect(readFileSync(repo, "utf8")).toBe("alias a=b\nexport Z=1\n");
+  expect(readFileSync(profile, "utf8")).toBe("export A=1\n");
+  expect(readdirSync(join(repo, "..")).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  expect(removeRcLine(profile)).toBe(false);
+});
+
+test("the profile line quotes a folder name with special characters", () => {
+  const dir = join(ctx.home, 'we"ird $dir');
+  addRcLine(zshrc(), dir);
+  expect(readFileSync(zshrc(), "utf8")).toBe(`export PATH="$HOME/we\\"ird \\$dir:$PATH" ${RC_MARK}\n`);
+  expect(() => addRcLine(join(ctx.home, ".profile"), `${ctx.home}/a\nb`)).toThrow("line break");
 });

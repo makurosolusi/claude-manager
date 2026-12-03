@@ -40,6 +40,13 @@ describe("build:native pure parts", () => {
     expect(xml).not.toContain("NSAllowsArbitraryLoads");
   });
 
+  test("the app's version is the CLI's: both come from package.json", async () => {
+    expect(infoPlist(pkg.version)).toContain(`<key>CFBundleShortVersionString</key>\n  <string>${pkg.version}</string>`);
+    expect(Bun.spawnSync([process.execPath, "src/cli.ts", "--version"], { cwd: join(import.meta.dir, "..") }).stdout.toString().trim()).toBe(pkg.version);
+    // build.native.ts must feed the plist from package.json, not from a literal
+    expect(await Bun.file(join(import.meta.dir, "..", "scripts", "build.native.ts")).text()).toContain("infoPlist(pkg.version)");
+  });
+
   test("icon SVG is standalone: no CSS variables, one root svg", () => {
     const svg = iconSvg();
     expect(svg).toStartWith('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"');

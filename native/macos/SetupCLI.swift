@@ -46,7 +46,7 @@ enum CLI {
 struct SetupStatus: Decodable {
     struct Cli: Decodable { let state: String; let conflicts: [String] }
     struct Step: Decodable { let state: String }
-    struct Claude: Decodable { let found: Bool; let installCommand: String; let installPage: String }
+    struct Claude: Decodable { let found: Bool }
     let cli: Cli
     let claudeSetup: Step
     let claude: Claude

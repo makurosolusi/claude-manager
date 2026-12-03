@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -105,18 +105,20 @@ function run(argv: string[]): void {
 }
 
 /** Builds the .app, its .zip and .dmg; returns their paths. */
-export async function buildNativeApp(out = "dist/native", arch: Arch = nativeArch(undefined)) {
+/** `cli` bundles that prebuilt binary (the release's own) instead of compiling one. `debugSnapshot` compiles in the setup-sheet picture hook (CM_SETUP_SNAPSHOT); never for a release. */
+export async function buildNativeApp(out = "dist/native", arch: Arch = nativeArch(undefined), opts: { debugSnapshot?: boolean; cli?: string } = {}) {
   if (process.platform !== "darwin") throw new Error("build:native builds a macOS app and needs macOS (swiftc, iconutil, codesign)");
   const p = nativePaths(out, arch);
   for (const path of [p.app, p.work, p.zip, p.dmg]) rmSync(path, { recursive: true, force: true });
   mkdirSync(p.macos, { recursive: true });
   mkdirSync(p.resources, { recursive: true });
   mkdirSync(p.work, { recursive: true });
-  const swift = (srcs: string[], exe: string, target: string) =>
-    run(["xcrun", "swiftc", "-O", "-target", target, "-o", exe, ...srcs.map((s) => join(import.meta.dir, "..", "native", "macos", s))]);
+  const swift = (srcs: string[], exe: string, target: string, defines: string[] = []) =>
+    run(["xcrun", "swiftc", "-O", "-target", target, ...defines.flatMap((d) => ["-D", d]), "-o", exe, ...srcs.map((s) => join(import.meta.dir, "..", "native", "macos", s))]);
 
-  await buildBinary(join(p.macos, APP_NAME), ARCHES[arch]);
-  swift(APP_SOURCES, join(p.macos, APP_EXECUTABLE), `${arch}-apple-macos${MIN_MACOS}`);
+  if (opts.cli) copyFileSync(opts.cli, join(p.macos, APP_NAME));
+  else await buildBinary(join(p.macos, APP_NAME), ARCHES[arch]);
+  swift(APP_SOURCES, join(p.macos, APP_EXECUTABLE), `${arch}-apple-macos${MIN_MACOS}`, opts.debugSnapshot ? ["CM_DEBUG_SNAPSHOT"] : []);
 
   const svg = join(p.work, "icon.svg");
   const iconset = join(p.work, "AppIcon.iconset");
@@ -155,6 +157,6 @@ if (import.meta.main) {
     if (at !== -1 && !argv[at + 1]) throw new Error(`${name} needs a value`);
     return at === -1 ? undefined : argv[at + 1];
   };
-  const p = await buildNativeApp(flag("--out"), nativeArch(flag("--arch")));
+  const p = await buildNativeApp(flag("--out"), nativeArch(flag("--arch")), { debugSnapshot: argv.includes("--debug-snapshot"), cli: flag("--cli") });
   console.log(`built ${p.app}\nbuilt ${p.zip}\nbuilt ${p.dmg}`);
 }

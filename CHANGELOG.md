@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The macOS app sets everything up on first launch: the `claude-manager` command in Terminal, the Claude Code setup, and a check that Claude Code is installed. Also `claude-manager setup status|apply|repair|remove-cli`.
-- `bun run build:native` can sign with a Developer ID and notarize when the `CM_SIGN_IDENTITY` and notary variables are set.
+- `bun run build:native` can sign with a Developer ID and notarize when the `CM_SIGN_IDENTITY` and notary variables are set. Every release now attaches the macOS app (arm64 zip and dmg, checksum in `SHA256SUMS`), with the same CLI and version as the release. It is signed and notarized when the signing secrets exist (the job fails rather than falling back to ad hoc, and checks the result with `spctl` and `stapler`), and signed ad hoc otherwise.
 
 ### Changed
 
-- `claude-manager update` on an install the app set up tells you to update the app.
+- `claude-manager update` run from the app's own program tells you to update the app (`update --check` still works).
 
 ## [3.5.1] - 2026-12-03
 

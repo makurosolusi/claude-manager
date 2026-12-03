@@ -36,10 +36,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSApp.mainMenu = mainMenu()
         makeWindow()
         makeStatusItem()
-        // QA only: CM_SETUP_SNAPSHOT=<png> shows the setup sheet, saves a picture of it and quits, without starting a dashboard.
+        #if CM_DEBUG_SNAPSHOT
+        // Debug builds only: CM_SETUP_SNAPSHOT=<png> shows the setup sheet, saves a picture of it and quits, without starting a dashboard.
         if let png = ProcessInfo.processInfo.environment["CM_SETUP_SNAPSHOT"] { return snapshotSetup(to: png) }
-        connect(route: "")
-        launchSetup()
+        #endif
+        launch()
         timer = Timer.scheduledTimer(withTimeInterval: pollSeconds, repeats: true) { [weak self] _ in self?.refreshCount() }
     }
 
@@ -80,11 +81,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     // MARK: Setup
 
-    /// Quietly repairs what the app set up earlier, then offers the setup sheet once if something is still missing.
-    private func launchSetup() {
+    /// Repairs what the app set up earlier first, and only then starts the dashboard, so the repair never races
+    /// `open --start`; then offers the setup sheet once if something is still missing.
+    private func launch() {
         let repair = UserDefaults.standard.bool(forKey: SetupSheet.autoRepairKey)
-        DispatchQueue.global(qos: .utility).async {
+        DispatchQueue.global(qos: .userInitiated).async {
             if repair, let out = try? CLI.run(["setup", "repair", "--json"]), out.code != 0 { NSLog("claude-manager: setup repair failed: \(out.err)") }
+            DispatchQueue.main.async { self.connect(route: "") }
             guard !UserDefaults.standard.bool(forKey: SetupSheet.seenKey) else { return }
             let status = (try? CLI.run(["setup", "status", "--json"])).flatMap { CLI.decode(SetupStatus.self, from: $0) }
             if let status, !status.needsSetup { return UserDefaults.standard.set(true, forKey: SetupSheet.seenKey) }
@@ -92,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
+    #if CM_DEBUG_SNAPSHOT
     private func snapshotSetup(to path: String) {
         showSetup(nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
@@ -99,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             NSApp.terminate(nil)
         }
     }
+    #endif
 
     @objc func showSetup(_ sender: Any?) {
         showWindow(nil)

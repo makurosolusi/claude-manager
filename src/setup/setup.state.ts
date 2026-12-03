@@ -1,12 +1,14 @@
 import { existsSync, realpathSync } from "node:fs";
+import { CliError } from "../cli.error.ts";
 import { delimiter, join } from "node:path";
-import { appDir } from "../app.paths.ts";
+import { appDir, home } from "../app.paths.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import { linkDir, looksLikeClaudeManager } from "../install/live.link.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
 
 /** What the app set up, so a later launch can repair it and `update` knows the app owns this install. */
-export interface SetupState { app: string; cli: boolean; claudeSetup: boolean; version: string; at: string }
+/** `app` is null when the app ran from a disk image or App Translocation: that path is not a place to come back to. */
+export interface SetupState { app: string | null; cli: boolean; claudeSetup: boolean; version: string; at: string }
 
 /** Claude Code's official macOS/Linux install command and the page that documents it (https://code.claude.com/docs/en/setup, checked 2026-12-03). */
 export const CLAUDE_INSTALL_PAGE = "https://code.claude.com/docs/en/setup";
@@ -20,9 +22,12 @@ export const readState = () => readJson<SetupState>(statePath());
 export const writeState = (s: SetupState) => writeJson(statePath(), s);
 export const inAppBundle = (path: string) => path.includes(BUNDLE_SEGMENT);
 
+/** Where the official installer puts `claude`, and the older local install: a login shell skips ~/.zshrc, so PATH may not name them. */
+const claudeFallbacks = () => [join(home(), ".local", "bin", "claude"), join(home(), ".claude", "local", "claude")];
+
 /**
- * Where `claude` is, asked of the login shell as a Terminal window would (the app has no PATH of its own).
- * Never throws: a shell that fails to start reads as "not found".
+ * Where `claude` is: the login shell's answer (as a Terminal window would give), else the installer's usual places.
+ * Never throws: a shell that fails to start reads as "not asked".
  */
 export async function findClaude(shell: string | undefined = process.env.SHELL): Promise<string | undefined> {
   try {
@@ -30,9 +35,10 @@ export async function findClaude(shell: string | undefined = process.env.SHELL):
     const out = await new Response(proc.stdout).text();
     await proc.exited;
     // A login shell may print its own lines first; the answer is the last absolute path.
-    return out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("/")).at(-1);
+    const found = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("/")).at(-1);
+    return found ?? claudeFallbacks().find((p) => existsSync(p));
   } catch {
-    return undefined; // no shell to ask: the UI then offers the installer
+    return claudeFallbacks().find((p) => existsSync(p)); // no shell to ask: the installer's usual places
   }
 }
 
@@ -59,9 +65,24 @@ export async function otherInstalls(pathEnv: string = process.env.PATH ?? ""): P
   return found;
 }
 
-/** The install is the app's when this binary runs from the bundle, or the app set it up and still exists. */
+/** A disk image or App Translocation path: gone after eject or relaunch, so never recorded. */
+export const isTransientPath = (path: string): boolean => path.startsWith("/Volumes/") || path.includes("/AppTranslocation/");
+
+/**
+ * True only when `execPath` really is the app's program: inside an app bundle, or the live copy the app promoted. A
+ * claude-manager installed another way (install.sh, a downloaded binary) is the owner's to update.
+ */
 export async function appManaged(execPath: string = process.execPath): Promise<boolean> {
-  if (inAppBundle(execPath)) return true;
+  const self = real(execPath);
+  if (!self) return false;
+  if (inAppBundle(self)) return true;
   const state = await readState();
-  return !!state && existsSync(state.app) && existsSync(liveBinPath());
+  if (!state || self !== real(liveBinPath())) return false;
+  return state.app === null || existsSync(state.app);
+}
+
+/** `update` hands over to the app only when it is the app's own program; `--check` only reports, so it always goes on. */
+export async function assertUpdatableHere(check: boolean, execPath: string = process.execPath): Promise<void> {
+  if (check || !(await appManaged(execPath))) return;
+  throw new CliError("This claude-manager came with the claude-manager app, so the app brings new versions. To update: download the latest claude-manager app, replace the old one in Applications, and open it once; it updates the command by itself.");
 }
