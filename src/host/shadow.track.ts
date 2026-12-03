@@ -53,8 +53,10 @@ export class ChangeTracker {
     }
   }
 
-  /** Feed every host event; only `turn_end` and `task` matter. */
+  /** Feed every host event; `turn_end`, `task` and a manager leaving (exited, suspended) matter. */
   onEvent(e: HostEvent): void {
+    // The child is gone, so no `turn_end` will come: close the open turn, or Changes shows "still working" until the next message.
+    if (e.type === "status" && (e.status === "exited" || e.status === "suspended")) void this.closeTurn(e.managerId);
     if (e.type !== "ev") return;
     const ev = e.ev as { type?: string };
     if (ev.type === "turn_end") void this.closeTurn(e.managerId);

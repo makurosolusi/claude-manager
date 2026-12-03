@@ -47,6 +47,17 @@ describe("change tracker", () => {
     expect(emitted.map((e) => e.entry.id)).toEqual(["u1"]);
   });
 
+  test("a turn whose child exits without a turn_end is closed by the exit status", async () => {
+    const root = makeProject(home.home, "p", { "a.txt": "1\n" });
+    const { tracker, emitted, projects } = make();
+    await tracker.beforeTurn(rec(root), "u1");
+    put(root, "a.txt", "2\n");
+    tracker.onEvent({ type: "status", managerId: "m1", status: "exited", manager: rec(root) });
+    await until(() => emitted.length === 1);
+    expect(emitted[0]!.entry).toMatchObject({ id: "u1", state: "done", added: 1, removed: 1 });
+    expect((await projects.get(root))!.rows().map((r) => r.state)).toEqual(["done"]);
+  });
+
   test("a worker entry opens on task started and closes on its notification; an empty one is not emitted", async () => {
     const root = makeProject(home.home, "p", { "a.txt": "1\n" });
     const { tracker, emitted } = make();

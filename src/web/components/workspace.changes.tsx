@@ -11,6 +11,8 @@ import { FilesError, whyFailed } from "@/lib/workspace.files.ts";
 const MINUS = "−";
 const STATUS_LABEL: Record<ChangedFile["status"], string> = { added: "New", modified: "Edited", deleted: "Deleted" };
 const KIND_LABEL: Record<ChangeEntry["kind"], string> = { turn: "Claude's reply", worker: "Background helper", manual: "Your edit", undo: "Undo" };
+/** The whole-entry Undo button: a reply, a helper's work, one of your own saves, or an earlier undo. */
+const UNDO_ALL_LABEL: Record<ChangeEntry["kind"], string> = { turn: "Undo reply", worker: "Undo helper's changes", manual: "Undo this change", undo: "Undo the undo" };
 const SHOWN_CONFLICTS = 5;
 /** The one command the guidance names, set apart as code. */
 const COMMAND = /(xcode-select --install)/;
@@ -84,7 +86,7 @@ function EntryCard({ e, focused, undo, onView }: { e: ChangeEntry; focused: bool
         <h3 className="min-w-0 flex-1 text-sm font-medium">{e.label ?? KIND_LABEL[e.kind]}<span className="ml-2 text-xs font-normal text-muted-foreground">{fmtRelative(e.at, Date.now())}</span></h3>
         {!open && !untracked && e.files.length > 0 && (
           <Button size="sm" variant="outline" disabled={undo.busy !== null} onClick={() => void undo.run(e.id)}>
-            {undo.busy === `${e.id}:` ? <LoaderCircle aria-hidden className="animate-spin" /> : <Undo2 aria-hidden />}{e.kind === "undo" ? "Undo the undo" : "Undo reply"}
+            {undo.busy === `${e.id}:` ? <LoaderCircle aria-hidden className="animate-spin" /> : <Undo2 aria-hidden />}{UNDO_ALL_LABEL[e.kind]}
           </Button>
         )}
       </header>

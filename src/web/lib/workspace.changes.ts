@@ -63,8 +63,9 @@ export function useChanges(rootId: string | undefined, enabled = true): ChangesS
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
+  useEffect(() => { setList(undefined); setEntries([]); setNext(null); setError(null); }, [rootId, enabled]);
+  // `tick` (reload) refetches in place: the list stays on screen instead of flashing back to "loading".
   useEffect(() => {
-    setList(undefined); setEntries([]); setNext(null); setError(null);
     if (!rootId || !enabled) return;
     let alive = true;
     listChanges(rootId).then((r) => {

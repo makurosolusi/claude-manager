@@ -32,6 +32,9 @@ export function WorkspacePanel({ ctl, rootId, changes, onMention }: Props) {
   const { open, setOpen, tab, setTab, file, setFile } = ctl;
 
   useEffect(() => { if (open) setBuilt(true); }, [open]);
+  // Saves, creates, deletes and uploads close their entry without a socket event, so opening the tab reads the list again.
+  const reloadChanges = changes.reload;
+  useEffect(() => { if (open && tab === "changes") reloadChanges(); }, [open, tab]);
   const close = () => { setOpen(false); document.getElementById(PANEL_TOGGLE_ID)?.focus(); };
   useEffect(() => {
     if (!open) return;
