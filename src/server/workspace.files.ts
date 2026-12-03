@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
+import { closeSync, lstatSync, realpathSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { sniffImage, type ImageType } from "../workspace.image.ts";
@@ -44,9 +44,20 @@ function stat(p: string) {
   }
 }
 
+const realpathOrNull = (p: string) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return null; // absent or dangling: the stat that follows reports it
+  }
+};
+
 /** The regular file at `rel` (symlinks to a file inside the root count); 404 when absent, 400 when it is not a file. */
 function fileAt(root: string, rel: string) {
+  if (touchesGit(rel)) throw new FileError(`${rel}: .git is not readable here`, STATUS.badRequest); // its config can hold a remote token
   const target = confine(root, rel, false);
+  const real = realpathOrNull(target);
+  if (real && touchesGit(relative(root, real))) throw new FileError(`${rel}: .git is not readable here`, STATUS.badRequest); // a symlink into .git
   const st = stat(target) && statSync(target, { throwIfNoEntry: false });
   if (!st) throw new FileError(`${rel}: not found`, STATUS.notFound);
   if (!st.isFile()) throw new FileError(`${rel}: not a regular file`, STATUS.badRequest);
@@ -144,6 +155,16 @@ function countUnder(abs: string, seen = { n: 0 }): number {
   return seen.n;
 }
 
+/** True when a folder at or below `abs` holds a `.git` (a nested repository); stops looking at MAX_COUNT entries. */
+function holdsRepo(abs: string, seen = { n: 0 }): boolean {
+  for (const e of readdirSync(abs, { withFileTypes: true })) {
+    if (++seen.n >= MAX_COUNT) return false;
+    if (touchesGit(e.name)) return true;
+    if (e.isDirectory() && holdsRepo(join(abs, e.name), seen)) return true;
+  }
+  return false;
+}
+
 const exists = (rel: string) => new FileError(`${rel}: already exists`, STATUS.conflict, "exists");
 const notRoot = (rel: string) => {
   if (!rel.replace(/[\\/.]+/g, "")) throw new FileError("path: the project folder itself cannot be changed", STATUS.badRequest);
@@ -171,6 +192,7 @@ export function applyOp(root: string, op: FileOp): { path: string; created: bool
         const to = confine(root, op.to, true);
         if (!stat(from)) throw new FileError(`${op.from}: not found`, STATUS.notFound);
         if (stat(to)) throw exists(op.to);
+        if (`${to}${sep}`.startsWith(`${from}${sep}`)) throw new FileError(`${op.from}: a folder cannot move into itself`, STATUS.badRequest);
         renameSync(from, to);
         return { path: op.to, created: false };
       }
@@ -179,6 +201,7 @@ export function applyOp(root: string, op: FileOp): { path: string; created: bool
         const target = confine(root, op.path, true);
         const st = stat(target);
         if (!st) throw new FileError(`${op.path}: not found`, STATUS.notFound);
+        if (st.isDirectory() && holdsRepo(target)) throw new FileError(`${op.path}: This folder contains a Git repository; delete it outside Workspace`, STATUS.badRequest, "has-repo");
         if (op.confirm !== true) throw new FileError(`${op.path}: confirm the delete`, STATUS.conflict, "confirm", { count: st.isDirectory() ? countUnder(target) + 1 : 1 });
         rmSync(target, { recursive: true });
         return { path: op.path, created: false };

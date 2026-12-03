@@ -1,5 +1,5 @@
 import { closeSync, fsyncSync, linkSync, openSync, realpathSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 
 /**
  * Writes `bytes` to a temp file next to `target`, then renames it into place, so a crash mid-save leaves the old file whole.
@@ -17,7 +17,7 @@ export function atomicWrite(target: string, bytes: Uint8Array, opts: { exclusive
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
   }
-  const tmp = join(dirname(dest), `.${basename(dest)}.${process.pid}.${crypto.randomUUID().slice(0, 8)}.tmp`);
+  const tmp = join(dirname(dest), `.cm-${crypto.randomUUID().slice(0, 12)}.tmp`); // fixed length: a 250-character file name must still save
   try {
     const fd = openSync(tmp, "wx", mode);
     try {
