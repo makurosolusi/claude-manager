@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -101,7 +101,17 @@ export function iconSvg(): string {
 
 function run(argv: string[]): void {
   const p = Bun.spawnSync(argv, { stdout: "pipe", stderr: "pipe" });
-  if (p.exitCode !== 0) throw new Error(`${argv[0]} ${argv[1] ?? ""} failed (exit ${p.exitCode}): ${p.stderr.toString().trim()}`);
+  if (p.exitCode !== 0) throw new Error(`${argv[0]} ${argv[1] ?? ""} failed (exit ${p.exitCode}): ${`${p.stdout}\n${p.stderr}`.trim()}`);
+}
+
+/**
+ * Size for `hdiutil create -size`: twice the folder plus 64 MB. Without it hdiutil guesses the image size and, on a
+ * 68 MB app, ran out of room ("Error 28, No space left on device") in about half the runs. The UDZO output stays compressed.
+ */
+export function dmgSizeMb(dir: string): number {
+  let bytes = 0;
+  for (const e of readdirSync(dir, { recursive: true, withFileTypes: true })) if (!e.isDirectory()) bytes += lstatSync(join(e.parentPath, e.name)).size;
+  return Math.ceil((bytes * 2) / 2 ** 20) + 64;
 }
 
 /** Builds the .app, its .zip and .dmg; returns their paths. */
@@ -144,7 +154,8 @@ export async function buildNativeApp(out = "dist/native", arch: Arch = nativeArc
     rmSync(p.zip, { force: true });
   }
   run(["ditto", "-c", "-k", "--keepParent", p.app, p.zip]);
-  run(["hdiutil", "create", "-quiet", "-volname", APP_NAME, "-srcfolder", p.app, "-ov", "-format", "UDZO", p.dmg]);
+  // -verbose: hdiutil is silent on failure otherwise (that is how the ENOSPC above was found); run() prints it on error only.
+  run(["hdiutil", "create", "-verbose", "-volname", APP_NAME, "-srcfolder", p.app, "-size", `${dmgSizeMb(p.app)}m`, "-ov", "-format", "UDZO", p.dmg]);
   if (signing.mode === "developer-id") run(["codesign", "--force", "--timestamp", "--sign", signing.identity, p.dmg]);
   rmSync(p.work, { recursive: true, force: true });
   return p;

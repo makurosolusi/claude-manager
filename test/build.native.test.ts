@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { APP_EXECUTABLE, BUNDLE_ID, buildNativeApp, bundleVersion, iconSvg, infoPlist, nativeArch, nativePaths } from "../scripts/build.native.ts";
+import { APP_EXECUTABLE, BUNDLE_ID, buildNativeApp, bundleVersion, dmgSizeMb, iconSvg, infoPlist, nativeArch, nativePaths } from "../scripts/build.native.ts";
 
 describe("build:native pure parts", () => {
   test("arch: flag wins, else the host's; x64 maps to x86_64; others are refused", () => {
@@ -45,6 +45,16 @@ describe("build:native pure parts", () => {
     expect(Bun.spawnSync([process.execPath, "src/cli.ts", "--version"], { cwd: join(import.meta.dir, "..") }).stdout.toString().trim()).toBe(pkg.version);
     // build.native.ts must feed the plist from package.json, not from a literal
     expect(await Bun.file(join(import.meta.dir, "..", "scripts", "build.native.ts")).text()).toContain("infoPlist(pkg.version)");
+  });
+
+  test("dmg size is 2x the folder plus 64 MB, so hdiutil never has to guess", () => {
+    const dir = mkdtempSync(join(tmpdir(), "cm-dmgsize-"));
+    try {
+      writeFileSync(join(dir, "a"), Buffer.alloc(3 * 2 ** 20));
+      expect(dmgSizeMb(dir)).toBe(6 + 64);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("icon SVG is standalone: no CSS variables, one root svg", () => {
