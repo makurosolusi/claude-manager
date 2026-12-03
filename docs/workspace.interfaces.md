@@ -34,3 +34,44 @@ Host verbs (socket / `hostCall`), all gated like the other manager writes. Wire 
 - `meta` gains `slashCommands: string[]`, `skills: string[]`, `permissionMode?: string` (from `init`). A new `sessionId` in a later `meta` = `/clear` happened.
 - New `{ type: "mode", permissionMode: string }`: the mode changed (the host's own switch after the ack, or the CLI's `status` line, e.g. after "Always" with a `setMode` suggestion). Repeats are dropped.
 - `/clear` sent as a normal `send` text: the CLI emits `conversation_reset`, then a new `init` (new `session_id`); the host follows it and resumes that session later.
+
+# Workspace phase 2 (Undo history, files, Monaco, right panel)
+
+Source: `PLAN/plan.workspace.phase2.md`. Types: `src/host/shadow.types.ts`, verbs in `src/host/host.verbs.types.ts`.
+
+**Decision 1 (manager):** a file save while the host is down still succeeds. The server's `changes.mark` calls are best-effort (never a 503 gate);
+the save is recorded as untracked and the editor shows "Undo isn't available for this save because Claude's background service is off."
+Decision 2: a read-only dashboard has no Files panel (403).
+
+## Shapes (`shadow.types.ts`)
+- `ChangeKind = "turn"|"worker"|"manual"|"undo"`; `ChangedFile {path,status:"added"|"modified"|"deleted",added,removed,binary}`.
+- `ChangeEntry {id,kind,managerId|null,turnId|null,undoOf?,label?,at(ISO, after-snapshot),state:"open"|"done"|"untracked",files,added,removed}`;
+  `id` = user message uuid (turn), `task:<taskId>` (worker), uuid (manual/undo).
+- `ChangesList = {available:true,entries,next|null} | {available:false,reason:"git-missing",guidance}`.
+- `ChangeDiff {path,status,before|null,after|null,binary,tooLarge}`; `UndoResult {undone,conflicts,entry|null}`.
+
+## Host verbs
+`cwd` = real root path, validated with `checkCwd`; home and `/` refused. `changes.list` and `changes.diff` are in `SHUTDOWN_SAFE_VERBS`.
+| Verb | Args | Result | Errors |
+|---|---|---|---|
+| `changes.list` | `{cwd, limit?: 1-200 (50), before?: at}` | `ChangesList`, newest first | 400 |
+| `changes.diff` | `{cwd, entryId, path}` | `ChangeDiff` (each text <=2 MB, else `tooLarge`) | 404 entry/path, 409 `code:"open"` |
+| `changes.undo` | `{cwd, entryId, path?, force?, by}` | `UndoResult`; conflicts and no `force` -> nothing written, `entry:null` | 404, 409 `code` `open`/`untracked`/`git-missing` |
+| `changes.mark` | `{cwd, id, phase:"before"\|"after", label?}` | `{tracked: boolean; entry?: ChangeEntry}` (`entry` on "after") | 400 |
+
+## Event
+`{ type: "changes"; entry: ChangeEntry }` inside `{type:"ev", managerId, ev}` via `subscribers.emit`, when a turn or worker entry closes.
+Not stored in the ring buffer; on reload the web uses `changes.list`.
+
+## HTTP routes (all under `/api/workspace`, `root=<id from /roots>`, errors `{error, code?}`)
+GETs use `checkRead` (token + same-origin or absent `sec-fetch-site`; 403 read-only); writes use `checkWrite`. A mutation runs `mark` before, the operation, `mark` after in `finally`;
+marks are best-effort (decision 1).
+1. `GET /files/tree?dir=&cursor=&limit=200(<=1000)` -> `{dir, items:[{name,path,kind:"file"|"dir"|"blocked",size|null,mtime|null}], next}`; folders first, numeric name order, `.git` omitted. 400, 404.
+2. `GET /files/text?path` -> `{path,text,etag,size}` + `ETag` (sha1 of bytes). 413 `too-large` over 2 MiB; 415 `binary`; 404.
+3. `GET /files/raw?path` -> bytes with `nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`, `no-store`. png/jpeg/gif/webp inline; everything else `application/octet-stream` attachment.
+4. `PUT /files/text?path`, `If-Match: <etag>|*`, body `{text}` (4 MB cap, text <=2 MiB) -> `{path,etag,size,tracked}`. 409 `changed-since` `{etag}`; 400 no `If-Match`; 404 gone unless `*`.
+5. `POST /files/ops` `{op:"mkdir"|"create",path,text?}` -> 201; `{op:"rename",from,to}` / `{op:"delete",path,confirm?:true}` -> 200 `{path,tracked}`. 409 `exists`; 409 `confirm` `{count}`; 400 bad path or `.git`.
+6. `POST /upload` (non-chat): wrapped in marks; the response gains `tracked`.
+7. `GET /changes?limit&before` -> `ChangesList` (host down: 200 `{hostDown:true}`). `GET /changes/diff?entry&path` -> `ChangeDiff`.
+8. `POST /changes/undo` `{entryId,path?,force?}` -> `UndoResult`; 409 `{error:"changed since",code:"changed-since",conflicts}`; other host statuses pass through.
+9. `GET /assets/monaco/<name>` (Host check only): `^[\w-]+(\.[\w-]+)*$` else 404; hashed files cached a year, entries `no-cache`. Dependency `monaco-editor ^0.58.0` (MIT).

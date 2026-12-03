@@ -7,6 +7,7 @@ import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
 import type { BudgetState } from "./host.smart.types.ts";
+import type { ChangesVerbs } from "./host.verbs.types.ts";
 
 export type { BudgetLevel, BudgetState } from "./host.smart.types.ts";
 
@@ -108,7 +109,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs {
+export interface HostVerbs extends ChangesVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Continues the project's pinned manager unless `separate`; `model` is stored on a new record only. 400 bad cwd or model, 409 cap. */
@@ -240,12 +241,12 @@ export const HOST_VERBS = [
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
   "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
-  "grants.set", "grants.list", "grants.revoke",
+  "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */
 export const SHUTDOWN_SAFE_VERBS: ReadonlySet<HostVerb> = new Set<HostVerb>([
   "ping", "list", "status", "subscribe", "unsubscribe", "approvals", "policy.requests.list", "brain.get", "brain.history", "health.dismiss",
-  "workers.list", "shutdown", "term.subscribe", "grants.list",
+  "workers.list", "shutdown", "term.subscribe", "grants.list", "changes.list", "changes.diff",
 ]);
 
 /** A request as sent by `hostCall` (no id yet). */

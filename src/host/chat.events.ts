@@ -7,6 +7,7 @@
 import { contextPctOf, mapStream, mapUser, mapWorker, num, str, textOf, toolUsesOf, type Json } from "./chat.events.map.ts";
 import { COMPACT_TEXT, mapCompactBoundary, mapTask, TASK_PHASES, TASK_SUMMARY_MAX } from "./chat.events.tasks.ts";
 import { mapRateLimit, turnModelsOf, type RateLimitEvent, type TurnModel } from "./chat.events.usage.ts";
+import type { ChangeEntry } from "./shadow.types.ts";
 
 export type { RateLimitEvent, TurnModel };
 export { contextPctOf, TOOL_RESULT_PREVIEW_MAX } from "./chat.events.map.ts";
@@ -57,6 +58,8 @@ export type UiEvent =
    * `taskId` is the agentId; `runId` changes when SendMessage revives a stopped task under the same `taskId`.
    */
   | { type: "task"; phase: TaskPhase; taskId: string; runId?: string; toolUseId?: string; agentId?: string; status?: TaskStatus; summary?: string }
+  /** A turn or worker entry of the Undo history closed (`changes.list` is the source on reload; never stored in the ring). */
+  | { type: "changes"; entry: ChangeEntry }
   | { type: "retry"; attempt: number; max: number; delayMs: number; error: string }
   | { type: "denied"; tool: string }
   /**
