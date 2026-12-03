@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
@@ -33,14 +33,21 @@ const inside = (root: string, p: string) => {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)); // "..foo" is a name, not a parent
 };
 
-/** The real path of `cwd` when it is one of `known` project folders; refuses home, "/" and anything unknown. */
+/** Why `path` cannot be a project folder (missing, not a folder, "/" or the home folder), or null when it can. */
+export function rootProblem(path: string): string | null {
+  const real = realOrNull(path);
+  if (real === null) return "the project folder no longer exists";
+  if (!statSync(real).isDirectory()) return "the project is not a folder";
+  if (real === sep || real === realOrNull(homeDir())) return "the home folder and / are not projects";
+  return null;
+}
+
+/** The real path of `cwd` when it is one of `known` project folders; refuses home, "/", files and anything unknown. */
 export function resolveRoot(cwd: string, known: readonly string[]): string {
   if (!known.includes(cwd)) throw bad("root: not a known project folder");
-  const real = realOrNull(cwd);
-  if (real === null) throw bad("root: the project folder no longer exists");
-  const home = realOrNull(homeDir());
-  if (real === sep || real === home) throw bad("root: the home folder and / are not projects");
-  return real;
+  const problem = rootProblem(cwd);
+  if (problem) throw bad(`root: ${problem}`);
+  return realOrNull(cwd)!;
 }
 
 /** True when any segment is `.git` (case-insensitive: macOS volumes usually are). */

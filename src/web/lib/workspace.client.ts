@@ -5,7 +5,7 @@ import { startFields, type AgentKey } from "./workspace.model.ts";
 const enc = encodeURIComponent;
 
 /** A project folder the Workspace may chat in (`GET /api/workspace/roots`). */
-export interface WorkspaceRoot { id: string; name: string; path_display: string }
+export interface WorkspaceRoot { id: string; name: string; path_display: string; /** Set when the owner opened this folder with Open Folder; the page selects it. */ openedAt?: string }
 
 /** Permission modes the mode chip offers (Claude Code `--permission-mode`). */
 export type PermissionMode = "default" | "acceptEdits" | "plan";

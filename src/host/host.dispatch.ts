@@ -142,7 +142,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
     list: () => ({ managers: reg.list() }),
     start: async (args) => {
       const a = args as Record<string, unknown>;
-      const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model") };
+      const o = { cwd: str(a, "cwd"), prompt: optStr(a, "prompt"), agent: optStr(a, "agent"), separate: a.separate === true, model: optStr(a, "model"), ...(a.workspace === true ? { workspace: true } : {}) };
       const division = optStr(a, "division");
       if (division) {
         if (!d.loadConfig) throw new CliError("this host cannot resolve divisions", 1, "conflict");
@@ -227,7 +227,7 @@ export function buildHandlers(d: DispatchDeps): HostHandlers {
       if (mode !== "resume" && mode !== "fork") throw new CliError('mode must be "resume" or "fork"');
       gate(sessionId, "start");
       const cwd = await continueCwd(sessionId, mode, optStr(a, "cwd"), d);
-      return reg.adopt({ sessionId, mode, cwd, ...(optStr(a, "agent") ? { agent: optStr(a, "agent")! } : {}) });
+      return reg.adopt({ sessionId, mode, cwd, ...(optStr(a, "agent") ? { agent: optStr(a, "agent")! } : {}), ...(a.workspace === true ? { workspace: true } : {}) });
     },
     "approval.answer": (args) => {
       if (args.decision !== "allow" && args.decision !== "deny") throw new CliError('decision must be "allow" or "deny"');

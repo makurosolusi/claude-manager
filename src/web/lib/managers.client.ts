@@ -67,10 +67,10 @@ export const getManager = (id: string) => call<ManagerDetail>("GET", `${BASE}/${
 /** Sessions running outside the host, with how each can be continued. */
 export const listOutside = () => call<{ items: OutsideSession[] }>("GET", `${BASE}/outside`);
 /** "Continue here" (`resume`) or "Fork here" (`fork`) for a session outside the host; the new manager's record. */
-export const continueSession = (sessionId: string, mode: "resume" | "fork", cwd?: string, agent?: string) =>
-  call<ManagerRecord>("POST", `${BASE}/continue`, { sessionId, mode, ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}) });
+export const continueSession = (sessionId: string, mode: "resume" | "fork", cwd?: string, agent?: string, workspace?: boolean) =>
+  call<ManagerRecord>("POST", `${BASE}/continue`, { sessionId, mode, ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}), ...(workspace ? { workspace: true } : {}) });
 /** `division` starts that division's manager (`default` = the plain manager); do not combine it with `agent`. */
-export const startManager = (input: { cwd?: string; agent?: string; division?: string; prompt?: string; separate?: boolean } = {}) => call<ManagerRecord>("POST", BASE, input);
+export const startManager = (input: { cwd?: string; agent?: string; division?: string; prompt?: string; separate?: boolean; workspace?: boolean } = {}) => call<ManagerRecord>("POST", BASE, input);
 /** Divisions a manager can start for, and the one set as default for `cwd` (`default` = the implicit Default). */
 export const getDivisionChoices = (cwd?: string) => call<DivisionChoices>("GET", `${BASE}/divisions${cwd ? `?cwd=${enc(cwd)}` : ""}`);
 /** Sends a chat message with a fresh uuid (the host dedupes retries by it); resolves with the uuid used. */

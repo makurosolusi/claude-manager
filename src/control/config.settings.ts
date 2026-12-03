@@ -26,6 +26,7 @@ const [ON_HOST, ON_DASHBOARD] = ["host restart", "dashboard restart"] as const;
 const MANAGER_KEYS: Record<keyof ManagersSettings, Omit<Setting, "key" | "default" | "get" | "range">> = {
   hostMaxManagers: { type: "int", summary: "Managers that may run at once", applies: ON_HOST },
   hostIdleSuspendMin: { type: "int", summary: "Minutes idle before a manager is suspended", applies: ON_HOST },
+  workspaceIdleStopMin: { type: "int", summary: "Minutes a quiet Workspace chat runs before it pauses; the next message resumes it", applies: ON_HOST },
   approvalTimeoutMin: { type: "int", summary: "Minutes an approval waits for you (0 = forever)", applies: ON_HOST },
   crashMaxResumes: { type: "int", summary: "Automatic resumes after crashes within the crash window", applies: ON_HOST },
   crashWindowMin: { type: "int", summary: "Crash window in minutes", applies: ON_HOST },
