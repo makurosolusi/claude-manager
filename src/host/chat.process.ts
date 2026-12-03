@@ -5,37 +5,10 @@ import { mapLine, newMapState, publicEvent, type ToolUse, type UiEvent } from ".
 import { classifyExit, createLineSplitter, emit, signalGroup, spawnChild, within, type Exit } from "./chat.lines.ts";
 import { parsePermissionRequest, permissionResponse, type PermissionRequest, type PermissionResult } from "./chat.permission.ts";
 import { OpenCalls, Ring } from "./chat.ring.ts";
+import { DRAIN_AFTER_EXIT_MS, INTERRUPT_ACK_MS, SET_MODEL_ACK_MS, SET_PERMISSION_MODE_ACK_MS, STDERR_TAIL_MAX, STOP_SIGINT_AFTER_MS, STOP_SIGKILL_AFTER_MS, STOP_SIGTERM_AFTER_MS, STOP_TASK_ACK_MS, USER_MESSAGE_MAX_BYTES, type ChatTimeouts } from "./chat.timeouts.ts";
 
 export type { Exit } from "./chat.lines.ts";
-
-/** Stop sequence (spec §5.3): close stdin, then SIGINT, SIGTERM and SIGKILL to the child's group, each after its wait. */
-export const STOP_SIGINT_AFTER_MS = 10_000;
-export const STOP_SIGTERM_AFTER_MS = 5_000;
-export const STOP_SIGKILL_AFTER_MS = 3_000;
-/** How long the exit report waits for stdout/stderr to drain once the child is gone (a stray grandchild may hold them). */
-export const DRAIN_AFTER_EXIT_MS = 2_000;
-/** How long `interrupt()` waits for the control_response ack before falling back to SIGINT. */
-export const INTERRUPT_ACK_MS = 3_000;
-/** How long `stopTask()` waits for the control_response ack before it throws. */
-export const STOP_TASK_ACK_MS = 5_000;
-/** How long `setModel()` waits for the control_response ack before it throws. */
-export const SET_MODEL_ACK_MS = 5_000;
-/** How long `setPermissionMode()` waits for the control_response ack before it falls back. */
-export const SET_PERMISSION_MODE_ACK_MS = 5_000;
-/** Characters of stderr kept for the exit report. */
-export const STDERR_TAIL_MAX = 8192;
-/** Max user message (spec §5.3). */
-export const USER_MESSAGE_MAX_BYTES = 32 * 1024;
-
-export interface ChatTimeouts {
-  sigintAfterMs: number;
-  sigtermAfterMs: number;
-  sigkillAfterMs: number;
-  interruptAckMs: number;
-  stopTaskAckMs: number;
-  setModelAckMs: number;
-  setPermissionModeAckMs: number;
-}
+export * from "./chat.timeouts.ts";
 
 export interface ChatSpawnOptions {
   cwd: string;
