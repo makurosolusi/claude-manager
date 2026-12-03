@@ -57,5 +57,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/devices/pair", reason: "pairing: the phone sends its one-time code" },
   { method: "PUT", path: "/api/claude/connection", reason: "dashboard only: it holds the owner's API token, which an agent must neither set nor read; the token is set by the owner only, like env values, and a changed host always needs it typed again" },
   { method: "POST", path: "/api/claude/connection/test", reason: "dashboard only: it spends the owner's tokens on the owner's own endpoint, so the owner starts it from the Connection card" },
+  { method: "POST", path: "/api/workspace/upload", reason: "dashboard only: the browser sends raw file bytes (a dropped file or pasted image); an agent writes files with its own tools" },
+  { method: "POST", path: "/api/managers/:id/permission-mode", reason: "dashboard only in v1: the Workspace chat's mode chip; an agent session sets its own mode with Shift+Tab or --permission-mode" },
   { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
 ];
