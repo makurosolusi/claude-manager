@@ -14,7 +14,7 @@ private enum Route {
 /// How often the menu-bar item refreshes the approvals count.
 private let pollSeconds: TimeInterval = 30
 /// Hosts the window navigates itself; any other link opens in the default browser.
-private let localHosts: Set<String> = ["127.0.0.1", "localhost"]
+let localHosts: Set<String> = ["127.0.0.1", "localhost"]
 
 /// `route` ("" = the address itself) on the dashboard at `base`.
 private func page(_ route: String, on base: URL) -> URL {
@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var base: URL?
     private var timer: Timer?
     private var setup: SetupSheet?
+    private lazy var bridge = WorkspaceBridge(window: { [weak self] in self?.window }, dashboardPort: { [weak self] in self?.base?.port })
 
     func applicationDidFinishLaunching(_ note: Notification) {
         UserDefaults.standard.register(defaults: [SetupSheet.autoRepairKey: true])
@@ -54,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private func makeWindow() {
         let config = WKWebViewConfiguration()
         config.preferences.setValue(true, forKey: "developerExtrasEnabled") // Inspect Element, as in a browser
+        config.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: WorkspaceBridge.name)
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -168,7 +170,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     // MARK: Links
 
+    private static let loadableSchemes: Set<String> = ["http", "https", "about", "blob"]
+
+    /// <input type=file>: the native panel, with multiple files and folders as the page asks.
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        WorkspaceBridge.runOpenPanel(parameters, in: window, completion: completionHandler)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // A Finder file dropped outside a drop zone would navigate the window to file://; only web pages (and blob: views) load here.
+        if let scheme = action.request.url?.scheme?.lowercased(), !Self.loadableSchemes.contains(scheme) { return decisionHandler(.cancel) }
         if let url = action.request.url, let host = url.host, !localHosts.contains(host) {
             NSWorkspace.shared.open(url)
             return decisionHandler(.cancel)
@@ -185,6 +196,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     // MARK: Menus
+
+    /// File > Open Folder…: the same flow as the page's button, then the Workspace selects the new folder.
+    @objc func openFolder(_ sender: Any?) {
+        showWindow(nil)
+        bridge.openFolder { reply in
+            switch reply {
+            case .opened(let at):
+                let id = at.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? at
+                self.open("#/workspace?opened=\(id)")
+            case .cancelled: break
+            case .refused(let msg), .failed(let msg):
+                let alert = NSAlert()
+                alert.messageText = "Could not open the folder"
+                alert.informativeText = msg
+                alert.beginSheetModal(for: self.window)
+            }
+        }
+    }
 
     @objc func reload(_ sender: Any?) { connect(route: webView.url?.fragment.map { "#\($0)" } ?? "") }
     @objc func openPreferences(_ sender: Any?) { open(Route.preferences) }
@@ -226,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             .separator(),
             item("Quit claude-manager", #selector(NSApplication.terminate(_:)), "q"),
         ])
+        _ = sub("File", [item("Open Folder…", #selector(openFolder(_:)), "o")])
         // Standard selectors go to the first responder (the web view), so copy and paste work in the page.
         _ = sub("Edit", [
             item("Undo", Selector(("undo:")), "z"),

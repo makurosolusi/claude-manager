@@ -8,6 +8,7 @@ import { pathOfId, privatePath } from "../server/privacy.state.ts";
 import { pathEnv } from "../server/project.env.ts";
 import { describeProject } from "../server/project.path.ts";
 import { gitRoot } from "./claude.paths.ts";
+import { openedFolders } from "./projects.opened.ts";
 
 // The projects the Claude settings page may show (PLAN/17 §5). `?project=` must match one exactly: the API is never a
 // general file reader.
@@ -40,7 +41,7 @@ function managerCwds(): string[] {
 }
 
 /** Managers first, then recent ingest cwds that still exist and are real projects; HOME itself is never a project. */
-function knownCwds(db: Database): KnownCwd[] {
+function recentCwds(db: Database): KnownCwd[] {
   const home = homeDir();
   const hit = cache.get(db);
   if (hit && hit.home === home && Date.now() - hit.at < PROJECTS_CACHE_MS) return hit.list;
@@ -57,6 +58,14 @@ function knownCwds(db: Database): KnownCwd[] {
   for (const { cwd } of rows) if (SHOWN_KINDS.has(describeProject(cwd, env).kind) && existsSync(cwd)) add(cwd, false);
   cache.set(db, { at: Date.now(), home, list });
   return list;
+}
+
+/** The cached list plus the folders opened with Open Folder (read each time, so a new one shows at once); HOME never. */
+function knownCwds(db: Database): KnownCwd[] {
+  const list = recentCwds(db);
+  const seen = new Set<string>([homeDir(), ...list.map((k) => k.cwd)]);
+  const opened = openedFolders().filter((f) => !seen.has(f.path) && existsSync(f.path)).map((f) => ({ cwd: f.path, manager: false }));
+  return opened.length ? [...list, ...opened] : list;
 }
 
 function toProject({ cwd, manager }: KnownCwd): ClaudeProject {

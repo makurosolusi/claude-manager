@@ -3,9 +3,14 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { APP_EXECUTABLE, BUNDLE_ID, buildNativeApp, bundleVersion, iconSvg, infoPlist, nativeArch, nativePaths } from "../scripts/build.native.ts";
+import { APP_EXECUTABLE, APP_SOURCES, BUNDLE_ID, buildNativeApp, bundleVersion, iconSvg, infoPlist, nativeArch, nativePaths } from "../scripts/build.native.ts";
 
 describe("build:native pure parts", () => {
+  test("the Swift sources include the Workspace bridge and all exist", () => {
+    expect(APP_SOURCES).toContain("WorkspaceBridge.swift");
+    for (const f of APP_SOURCES) expect(existsSync(join("native", "macos", f))).toBe(true);
+  });
+
   test("arch: flag wins, else the host's; x64 maps to x86_64; others are refused", () => {
     expect(nativeArch(undefined, "arm64")).toBe("arm64");
     expect(nativeArch(undefined, "x64")).toBe("x86_64");

@@ -16,7 +16,7 @@ export const MIN_MACOS = "13.0";
 /** The app's own executable; the CLI keeps its name next to it (Contents/MacOS/claude-manager). */
 export const APP_EXECUTABLE = "ClaudeManagerApp";
 /** The app's Swift files under native/macos (main.swift holds the entry point). */
-export const APP_SOURCES = ["main.swift", "AppDelegate.swift", "SetupCLI.swift", "SetupSheet.swift"];
+export const APP_SOURCES = ["main.swift", "AppDelegate.swift", "SetupCLI.swift", "SetupSheet.swift", "WorkspaceBridge.swift"];
 const ARCHES = { arm64: "bun-darwin-arm64", x86_64: "bun-darwin-x64" } as const;
 export type Arch = keyof typeof ARCHES;
 const MANAGER_HEAD = "#7544cd"; // the bot kit's --bot-violet, as in src/server/favicon.ts
