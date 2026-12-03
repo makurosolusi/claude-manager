@@ -149,6 +149,13 @@ describe("managers REST, happy path", () => {
     expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true });
   });
 
+  test("workspace: true passes to start and continue", async () => {
+    await call(req("POST", "/api/managers", { cwd: "/tmp/x", separate: true, workspace: true }));
+    expect(lastCall().args).toEqual({ cwd: "/tmp/x", separate: true, workspace: true });
+    await call(req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork", workspace: true }));
+    expect(lastCall().args).toEqual({ sessionId: ID, mode: "fork", workspace: true });
+  });
+
   test("divisions: choices endpoint, division passes to the host start, a division manager row names its division", async () => {
     await saveConfig(addDivision(await loadConfig(), { id: "frontend", template: "frontend" }).config);
     const c = (await call(req("GET", "/api/managers/divisions"))).body as { divisions: { id: string; name: string; roster: string[] }[]; projectDefault?: string };
@@ -345,6 +352,8 @@ describe("managers REST, errors", () => {
       [`${base}/recover`, { how: "magic" }],
       ["/api/managers", { cwd: "relative/dir" }],
       ["/api/managers", { separate: "yes" }],
+      ["/api/managers", { workspace: "yes" }],
+      ["/api/managers/continue", { sessionId: ID, mode: "fork", workspace: 1 }],
       ["/api/managers", { agent: "--dangerously-skip-permissions x" }],
       ["/api/managers", { agent: "a".repeat(65) }],
       ["/api/managers", { agent: "../evil" }],

@@ -68,6 +68,12 @@ async function divisionChoices(cwd: string | null): Promise<DivisionChoices> {
   };
 }
 
+/** `workspace` from a POST body (400 unless a boolean): marks a Workspace chat, which the idle reaper pauses sooner. */
+function workspaceFlag(body: Record<string, unknown>): { workspace?: true } {
+  if (body.workspace !== undefined && typeof body.workspace !== "boolean") throw new CliError("workspace: expected true or false");
+  return body.workspace ? { workspace: true } : {};
+}
+
 /** POST /api/managers body → `start` args; `cwd` defaults to the dashboard's git root. */
 function startArgs(body: Record<string, unknown>) {
   const cwd = body.cwd === undefined ? gitRoot() : pathOfId(str(body, "cwd"));
@@ -78,7 +84,7 @@ function startArgs(body: Record<string, unknown>) {
   if (division !== undefined && !DIVISION_RE.test(division)) throw new CliError("division: use a division id (lowercase letters, digits, dashes)");
   const prompt = body.prompt === undefined ? undefined : str(body, "prompt", true);
   if (body.separate !== undefined && typeof body.separate !== "boolean") throw new CliError("separate: expected true or false");
-  return { cwd, agent, ...(division ? { division } : {}), prompt, separate: body.separate as boolean | undefined };
+  return { cwd, agent, ...(division ? { division } : {}), prompt, separate: body.separate as boolean | undefined, ...workspaceFlag(body) };
 }
 
 /** POST /api/managers/continue body → `continue` args; the host resolves a missing cwd from the transcript. */
@@ -89,7 +95,7 @@ function continueArgs(body: Record<string, unknown>) {
   const cwd = body.cwd === undefined ? undefined : pathOfId(str(body, "cwd"));
   if (cwd !== undefined && !cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
   const agent = body.agent === undefined ? undefined : str(body, "agent");
-  return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}) };
+  return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}), ...workspaceFlag(body) };
 }
 
 /** POST /api/managers, /host, /:id/<action>; DELETE /:id. Host guard and device gate ran before; checkWrite runs here. */
