@@ -47,14 +47,16 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
 
 /** Every page with what is there, where it is in the sidebar and the command that does the same. */
 export async function linkMap(): Promise<LinkRow[]> {
-  const [{ activeNav, NAV_GROUPS }, { CLAUDE_TABS }, { SESSION_TABS }] = await Promise.all([
+  const [{ activeNav, NAV_GROUPS, OFF_NAV_PAGES }, { CLAUDE_TABS }, { SESSION_TABS }] = await Promise.all([
     import("../web/lib/shell.routes.ts"), import("../web/lib/claude.params.ts"), import("../web/lib/session.tabs.ts"),
   ]);
   const side = (path: string) => {
     const nav = activeNav(path.replace(/:\w+/g, "x"));
     const group = NAV_GROUPS.find((g) => g.items.some((i) => i.path === nav));
     const item = group?.items.find((i) => i.path === nav);
-    return item ? `${group!.label} > ${item.label}` : "";
+    if (item) return `${group!.label} > ${item.label}`;
+    const off = OFF_NAV_PAGES.find((p) => p.path === path);
+    return off ? `Palette > ${off.label}` : "";
   };
   const tabs: Record<string, readonly string[]> = { "/claude": CLAUDE_TABS.map((t) => t.id), "/sessions/:id": SESSION_TABS };
   const paths = [...new Set([...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.path)), ...Object.keys(PAGE_INFO)])];
