@@ -7,6 +7,10 @@ import { CliError } from "../cli.error.ts";
 // path of a known project folder. Pure functions over the filesystem; the caller supplies the known project folders.
 
 const GIT_DIR = ".git";
+/** System folders that cannot be a project themselves (their subfolders can: /tmp/x, /var/folders/...). */
+const SYSTEM_ROOTS = ["/etc", "/usr", "/bin", "/sbin", "/var", "/private", "/System", "/Library", "/opt", "/tmp"];
+/** First segment under HOME that holds credentials or tool config: never a project, nor anything inside. */
+export const SENSITIVE_HOME_DIRS = [".ssh", ".aws", ".gnupg", ".config", ".claude", ".claude-manager", ".kube", ".docker"];
 
 const bad = (message: string) => new CliError(message, 1, "invalid");
 const homeDir = () => process.env.HOME || homedir();
@@ -33,12 +37,15 @@ const inside = (root: string, p: string) => {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)); // "..foo" is a name, not a parent
 };
 
-/** Why `path` cannot be a project folder (missing, not a folder, "/" or the home folder), or null when it can. */
+/** Why `path` cannot be a project folder (missing, not a folder, "/", the home folder or a parent of it, a system root, a sensitive dot-dir of home), or null when it can. */
 export function rootProblem(path: string): string | null {
   const real = realOrNull(path);
   if (real === null) return "the project folder no longer exists";
   if (!statSync(real).isDirectory()) return "the project is not a folder";
-  if (real === sep || real === realOrNull(homeDir())) return "the home folder and / are not projects";
+  const home = realOrNull(homeDir());
+  if (real === sep || (home !== null && inside(real, home))) return "the home folder, its parents and / are not projects";
+  if (SYSTEM_ROOTS.some((r) => real === r || real === realOrNull(r))) return "system folders are not projects";
+  if (home !== null && inside(home, real) && SENSITIVE_HOME_DIRS.includes(relative(home, real).split(sep)[0]!)) return "folders that hold credentials or settings are not projects";
   return null;
 }
 
