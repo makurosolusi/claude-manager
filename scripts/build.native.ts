@@ -5,15 +5,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import pkg from "../package.json" with { type: "json" };
 import { BotFace } from "../src/web/bots/index.ts";
 import { buildBinary } from "./build.ts";
+import { describeSigning, notarizeCommand, signingMode, signPlan } from "./native.signing.ts";
 
 // `bun run build:native [--arch arm64|x86_64] [--out <dir>]`: builds dist/native/claude-manager.app (macOS only), a
-// window around the dashboard (native/macos/App.swift) with the CLI bundled inside. See docs/native.md.
+// window around the dashboard (native/macos/*.swift) with the CLI bundled inside. See docs/native.md.
 
 export const APP_NAME = "claude-manager";
 export const BUNDLE_ID = "dev.makurosolusi.claude-manager";
 export const MIN_MACOS = "13.0";
 /** The app's own executable; the CLI keeps its name next to it (Contents/MacOS/claude-manager). */
 export const APP_EXECUTABLE = "ClaudeManagerApp";
+/** The app's Swift files under native/macos (main.swift holds the entry point). */
+export const APP_SOURCES = ["main.swift", "AppDelegate.swift", "SetupCLI.swift", "SetupSheet.swift"];
 const ARCHES = { arm64: "bun-darwin-arm64", x86_64: "bun-darwin-x64" } as const;
 export type Arch = keyof typeof ARCHES;
 const MANAGER_HEAD = "#7544cd"; // the bot kit's --bot-violet, as in src/server/favicon.ts
@@ -109,27 +112,38 @@ export async function buildNativeApp(out = "dist/native", arch: Arch = nativeArc
   mkdirSync(p.macos, { recursive: true });
   mkdirSync(p.resources, { recursive: true });
   mkdirSync(p.work, { recursive: true });
-  const swift = (src: string, exe: string, target: string) =>
-    run(["xcrun", "swiftc", "-O", "-target", target, "-o", exe, join(import.meta.dir, "..", "native", "macos", src)]);
+  const swift = (srcs: string[], exe: string, target: string) =>
+    run(["xcrun", "swiftc", "-O", "-target", target, "-o", exe, ...srcs.map((s) => join(import.meta.dir, "..", "native", "macos", s))]);
 
   await buildBinary(join(p.macos, APP_NAME), ARCHES[arch]);
-  swift("App.swift", join(p.macos, APP_EXECUTABLE), `${arch}-apple-macos${MIN_MACOS}`);
+  swift(APP_SOURCES, join(p.macos, APP_EXECUTABLE), `${arch}-apple-macos${MIN_MACOS}`);
 
   const svg = join(p.work, "icon.svg");
   const iconset = join(p.work, "AppIcon.iconset");
   const renderer = join(p.work, "icon-render");
   await Bun.write(svg, iconSvg());
-  swift("icon.render.swift", renderer, `${process.arch === "x64" ? "x86_64" : "arm64"}-apple-macos${MIN_MACOS}`);
+  swift(["icon.render.swift"], renderer, `${process.arch === "x64" ? "x86_64" : "arm64"}-apple-macos${MIN_MACOS}`);
   run([renderer, svg, iconset]);
   run(["iconutil", "-c", "icns", "-o", join(p.resources, "AppIcon.icns"), iconset]);
   await Bun.write(p.plist, infoPlist(pkg.version));
   run(["plutil", "-lint", p.plist]);
 
-  // Ad-hoc signature: runs on this Mac; other Macs need right-click > Open once (not notarized, docs/native.md).
-  run(["codesign", "--force", "--sign", "-", join(p.macos, APP_NAME)]);
-  run(["codesign", "--force", "--sign", "-", p.app]);
+  // Ad hoc unless CM_SIGN_IDENTITY is set (scripts/native.signing.ts); then Developer ID + hardened runtime, and notarized when credentials are set.
+  const signing = signingMode();
+  console.log(describeSigning(signing));
+  const entitlements = join(import.meta.dir, "..", "native", "macos", "entitlements.plist");
+  for (const cmd of signPlan(signing, { cli: join(p.macos, APP_NAME), exe: join(p.macos, APP_EXECUTABLE), app: p.app, entitlements })) run(cmd);
+  run(["codesign", "--verify", "--strict", "--deep", p.app]);
+  if (signing.mode === "developer-id" && signing.notary) {
+    // The ticket is stapled to the app, so zip and dmg are made after it: they carry the notarized app and work offline.
+    run(["ditto", "-c", "-k", "--keepParent", p.app, p.zip]);
+    run(notarizeCommand(signing.notary, p.zip));
+    run(["xcrun", "stapler", "staple", p.app]);
+    rmSync(p.zip, { force: true });
+  }
   run(["ditto", "-c", "-k", "--keepParent", p.app, p.zip]);
   run(["hdiutil", "create", "-quiet", "-volname", APP_NAME, "-srcfolder", p.app, "-ov", "-format", "UDZO", p.dmg]);
+  if (signing.mode === "developer-id") run(["codesign", "--force", "--timestamp", "--sign", signing.identity, p.dmg]);
   rmSync(p.work, { recursive: true, force: true });
   return p;
 }

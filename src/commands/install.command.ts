@@ -48,6 +48,41 @@ export async function goLive(src: string, opts: { link?: boolean } = {}): Promis
   return { ...info, protection, statusLine, hostPid, serviceRestarted, linkLines: opts.link === false ? [] : await linkLive() };
 }
 
+export interface InstallClaudeOptions {
+  scope?: string;
+  mainAgent?: string;
+  force?: boolean;
+  dryRun?: boolean;
+  /** Link `claude-manager` on PATH to the live binary (default true). */
+  link?: boolean;
+  /** The binary to promote to live (the setup app passes the one bundled in the app); default: this process when compiled. */
+  binary?: string;
+}
+
+/** The whole `install` flow (agents, settings, policy snapshot, then go live), shared by the install command and `setup apply`. */
+export async function installClaudeSetup(opts: InstallClaudeOptions = {}) {
+  const target = resolveTarget(opts.scope ?? "user");
+  const binary = opts.binary ?? (isCompiledBinary() ? realpathSync(process.execPath) : undefined);
+  if (binary) wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
+  // Like update: it rewrites hooks and settings and restarts the host, which would suspend the managers left working.
+  if (!opts.dryRun) assertAwake(await loadConfig());
+  // One lock for the whole write phase (install.service never takes it, so nothing re-enters): a dashboard write can't interleave.
+  const write = async () => {
+    const config = await loadConfig();
+    const ops = await install(target, config, { mainAgent: opts.mainAgent, force: opts.force, dryRun: opts.dryRun, execPath: opts.binary });
+    // New agent files must enter the snapshot's matrix as rows, or their calls read the `unknown` row.
+    if (!opts.dryRun) await refreshPolicySnapshot(config);
+    return ops;
+  };
+  const ops = opts.dryRun ? await write() : await withConfigLock(write);
+  if (opts.dryRun) return { ops, live: null, protection: null, statusLine: null, target };
+  // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
+  const live = binary ? await goLive(binary, { link: opts.link !== false }) : null;
+  const protection = live ? live.protection : canApplyHook() ? await ensurePolicy() : null;
+  const statusLine = live ? live.statusLine : canApplyHook() ? await autoStatusLine() : null;
+  return { ops, live, protection, statusLine, target };
+}
+
 export const installCommand: Command = {
   name: "install",
   summary: "Install role agents + tier models into Claude Code",
@@ -80,27 +115,13 @@ Options:
         "dry-run": { type: "boolean", default: false },
       },
     });
-    const target = resolveTarget(values.scope!);
-    if (isCompiledBinary()) wrapHook(liveBinPath(), []); // throws, before any write, for a path the hooks can't run from
-    // Like update: it rewrites hooks and settings and restarts the host, which would suspend the managers left working.
-    if (!values["dry-run"]) assertAwake(await loadConfig());
-    // One lock for the whole write phase (install.service never takes it, so nothing re-enters): a dashboard write can't interleave.
-    const write = async () => {
-      const config = await loadConfig();
-      const ops = await install(target, config, { mainAgent: values["main-agent"], force: values.force, dryRun: values["dry-run"] });
-      // New agent files must enter the snapshot's matrix as rows, or their calls read the `unknown` row.
-      if (!values["dry-run"]) await refreshPolicySnapshot(config);
-      return ops;
-    };
-    const ops = values["dry-run"] ? await write() : await withConfigLock(write);
+    const { ops, live, protection, statusLine, target } = await installClaudeSetup({
+      scope: values.scope!, mainAgent: values["main-agent"], force: values.force, dryRun: values["dry-run"], link: !values["no-link"],
+    });
     if (values["dry-run"]) {
       console.log(`Dry run, nothing written:\n${formatOps(ops)}`);
       return 0;
     }
-    // After the lock is released: goLive and applyPolicy take the config lock themselves. Source runs keep the dev hook path.
-    const live = isCompiledBinary() ? await goLive(realpathSync(process.execPath), { link: !values["no-link"] }) : null;
-    const protection = live ? live.protection : canApplyHook() ? await ensurePolicy() : null;
-    const statusLine = live ? live.statusLine : canApplyHook() ? await autoStatusLine() : null;
     const kept = ops.filter((o) => o.op === "keep-modified");
     // At most six lines, whatever was there before.
     console.log([

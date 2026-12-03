@@ -1,4 +1,5 @@
 // claude-manager.app: a native window around the local dashboard. Built by scripts/build.native.ts (docs/native.md).
+// First-run setup (Terminal command, Claude Code connection, Claude Code check) is SetupSheet.swift.
 // The dashboard itself is the bundled CLI (Contents/MacOS/claude-manager): the app asks it for the address with
 // `claude-manager open --start --print --json`, which reuses a running dashboard or starts one (service or detached).
 import AppKit
@@ -27,12 +28,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private let countItem = NSMenuItem(title: "Starting the dashboard…", action: nil, keyEquivalent: "")
     private var base: URL?
     private var timer: Timer?
+    private var setup: SetupSheet?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        UserDefaults.standard.register(defaults: [SetupSheet.autoRepairKey: true])
+        CLI.clearDownloadMark() // before the first run of the bundled program
         NSApp.mainMenu = mainMenu()
         makeWindow()
         makeStatusItem()
         connect(route: "")
+        launchSetup()
         timer = Timer.scheduledTimer(withTimeInterval: pollSeconds, repeats: true) { [weak self] _ in self?.refreshCount() }
     }
 
@@ -71,6 +76,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         webView.loadHTMLString(html, baseURL: nil)
     }
 
+    // MARK: Setup
+
+    /// Quietly repairs what the app set up earlier, then offers the setup sheet once if something is still missing.
+    private func launchSetup() {
+        let repair = UserDefaults.standard.bool(forKey: SetupSheet.autoRepairKey)
+        DispatchQueue.global(qos: .utility).async {
+            if repair, let out = try? CLI.run(["setup", "repair", "--json"]), out.code != 0 { NSLog("claude-manager: setup repair failed: \(out.err)") }
+            guard !UserDefaults.standard.bool(forKey: SetupSheet.seenKey) else { return }
+            let status = (try? CLI.run(["setup", "status", "--json"])).flatMap { CLI.decode(SetupStatus.self, from: $0) }
+            if let status, !status.needsSetup { return UserDefaults.standard.set(true, forKey: SetupSheet.seenKey) }
+            DispatchQueue.main.async { self.showSetup(nil) }
+        }
+    }
+
+    @objc func showSetup(_ sender: Any?) {
+        showWindow(nil)
+        if setup == nil { setup = SetupSheet(parent: window) { [weak self] in self?.setup = nil } }
+        setup?.present()
+    }
+
+    @objc func removeTerminalCommand(_ sender: Any?) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try CLI.run(["setup", "remove-cli", "--json"]) }
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                switch result {
+                case .success(let out) where out.code == 0:
+                    alert.messageText = "The Terminal command was removed"
+                    alert.informativeText = "claude-manager keeps working in this app and in Claude Code."
+                case .success(let out):
+                    alert.messageText = "Could not remove the Terminal command"
+                    alert.informativeText = out.err.isEmpty ? out.out : out.err
+                case .failure(let err):
+                    alert.messageText = "Could not remove the Terminal command"
+                    alert.informativeText = err.localizedDescription
+                }
+                alert.beginSheetModal(for: self.window)
+            }
+        }
+    }
+
     // MARK: Dashboard
 
     /// Asks the CLI for the dashboard address (starting it when needed), then loads `route` there.
@@ -94,29 +140,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     /// Runs the bundled CLI through the login shell, so the dashboard it may start gets the owner's PATH (claude, git).
     private static func dashboardURL() throws -> URL {
-        guard let cli = Bundle.main.url(forAuxiliaryExecutable: "claude-manager") else {
-            throw NSError(domain: "claude-manager", code: 1, userInfo: [NSLocalizedDescriptionKey: "the bundled claude-manager CLI is missing from the app"])
-        }
-        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: shell)
-        task.arguments = ["-l", "-c", "exec \"$0\" open --start --print --json", cli.path]
-        let out = Pipe(), err = Pipe()
-        task.standardOutput = out
-        task.standardError = err
-        task.standardInput = FileHandle.nullDevice
-        try task.run()
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        let errText = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        task.waitUntilExit()
-        // A login shell may print its own lines first; the CLI's JSON is the last line.
-        let line = String(decoding: data, as: UTF8.self).split(separator: "\n").last { $0.hasPrefix("{") }
+        let output = try CLI.run(["open", "--start", "--print", "--json"])
         struct Reply: Decodable { let ok: Bool; let url: String?; let running: Bool?; let error: String? }
-        guard let line, let reply = try? JSONDecoder().decode(Reply.self, from: Data(line.utf8)) else {
-            throw NSError(domain: "claude-manager", code: 2, userInfo: [NSLocalizedDescriptionKey: "claude-manager open exited \(task.terminationStatus)\n\(errText)"])
+        guard let reply = CLI.decode(Reply.self, from: output) else {
+            throw NSError(domain: "claude-manager", code: 2, userInfo: [NSLocalizedDescriptionKey: "claude-manager open exited \(output.code)\n\(output.err)"])
         }
         guard reply.ok, reply.running == true, let raw = reply.url, let url = URL(string: raw) else {
-            throw NSError(domain: "claude-manager", code: 3, userInfo: [NSLocalizedDescriptionKey: reply.error ?? "the dashboard did not start\n\(errText)"])
+            throw NSError(domain: "claude-manager", code: 3, userInfo: [NSLocalizedDescriptionKey: reply.error ?? "the dashboard did not start\n\(output.err)"])
         }
         return url
     }
@@ -170,6 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             item("About claude-manager", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
             .separator(),
             item("Settings…", #selector(openPreferences(_:)), ","),
+            .separator(),
+            item("Set Up claude-manager…", #selector(showSetup(_:)), ""),
+            item("Install Terminal Command…", #selector(showSetup(_:)), ""),
+            item("Remove Terminal Command", #selector(removeTerminalCommand(_:)), ""),
             .separator(),
             item("Hide claude-manager", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -237,9 +271,3 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }.resume()
     }
 }
-
-let app = NSApplication.shared
-let delegate = AppDelegate()
-app.delegate = delegate
-app.setActivationPolicy(.regular)
-app.run()

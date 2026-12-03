@@ -80,3 +80,64 @@ jobs:
           if [ "$TAG" = "$highest" ]; then latest=true; else latest=false; fi
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md --latest="$latest" \
             dist/claude-manager-* dist/SHA256SUMS install.sh
+
+  # Optional: a signed and notarized macOS app, attached to the release above. Skipped unless the repository has the
+  # secret CM_SIGN_CERT_P12 (base64 of a Developer ID Application .p12). Needs these secrets too: CM_SIGN_CERT_PASSWORD,
+  # CM_SIGN_IDENTITY, and one notary method (CM_APPLE_ID + CM_TEAM_ID + CM_APP_PASSWORD, or CM_NOTARY_KEY_BASE64 +
+  # CM_NOTARY_KEY_ID [+ CM_NOTARY_ISSUER]). See docs/native.md.
+  native-app:
+    needs: release
+    runs-on: macos-latest
+    steps:
+      - name: Check for signing secrets
+        id: gate
+        env:
+          CERT: ${{ secrets.CM_SIGN_CERT_P12 }}
+        run: |
+          if [ -n "$CERT" ]; then echo "enabled=true" >> "$GITHUB_OUTPUT"; else echo "No CM_SIGN_CERT_P12 secret: skipping the macOS app"; fi
+      - uses: actions/checkout@v7
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          ref: ${{ env.TAG }}
+      - uses: oven-sh/setup-bun@v2
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+        if: steps.gate.outputs.enabled == 'true'
+      - name: Build, sign and notarize the app
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          CM_SIGN_CERT_P12: ${{ secrets.CM_SIGN_CERT_P12 }}
+          CM_SIGN_CERT_PASSWORD: ${{ secrets.CM_SIGN_CERT_PASSWORD }}
+          CM_SIGN_IDENTITY: ${{ secrets.CM_SIGN_IDENTITY }}
+          CM_APPLE_ID: ${{ secrets.CM_APPLE_ID }}
+          CM_TEAM_ID: ${{ secrets.CM_TEAM_ID }}
+          CM_APP_PASSWORD: ${{ secrets.CM_APP_PASSWORD }}
+          CM_NOTARY_KEY_BASE64: ${{ secrets.CM_NOTARY_KEY_BASE64 }}
+          CM_NOTARY_KEY_ID: ${{ secrets.CM_NOTARY_KEY_ID }}
+          CM_NOTARY_ISSUER: ${{ secrets.CM_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          kc="$RUNNER_TEMP/build.keychain-db"
+          kcpw="$(uuidgen)"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          echo "$CM_SIGN_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CM_SIGN_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" login.keychain-db
+          rm -f "$RUNNER_TEMP/cert.p12"
+          if [ -n "$CM_NOTARY_KEY_BASE64" ]; then
+            echo "$CM_NOTARY_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+            export CM_NOTARY_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+          fi
+          # Empty secrets are blank variables; the build treats blank as unset.
+          bun run build:native
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+      - name: Attach the app to the release
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/native/claude-manager-macos-*.dmg dist/native/claude-manager-macos-*.app.zip --clobber
