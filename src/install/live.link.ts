@@ -34,7 +34,7 @@ export function isOurLink(path: string = linkPath()): boolean {
 }
 
 /** Cheap claude-manager check: runs `<path> --help` under a 2 s timeout and matches its first line. Never throws. */
-async function looksLikeClaudeManager(path: string): Promise<boolean> {
+export async function looksLikeClaudeManager(path: string): Promise<boolean> {
   try {
     const proc = Bun.spawn([path, "--help"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: PROBE_TIMEOUT_MS });
     // Bun kills only the process on timeout; a grandchild (sh -> sleep) can keep the pipe open, so the read is bounded too.

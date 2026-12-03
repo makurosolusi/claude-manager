@@ -159,7 +159,20 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 
 ### macOS app
 
-`bun run build:native` builds `dist/native/claude-manager.app` (plus a zip and a dmg): the dashboard in its own window, with a menu-bar item and the CLI bundled inside. It needs macOS with the Xcode command line tools. The app is signed ad hoc, not notarized, so on another Mac right-click it and choose Open the first time. See [docs/native.md](docs/native.md).
+`bun run build:native` builds `dist/native/claude-manager.app` (plus a zip and a dmg): the dashboard in its own window, with a menu-bar item and the CLI bundled inside. It needs macOS with the Xcode command line tools.
+
+The app is all a person needs. On first launch a setup sheet offers, with everything pre-selected: the `claude-manager` command in Terminal, the Claude Code setup (same as `install`), and a check that Claude Code is installed (with a button to install it). The app repairs these at launch. Under the hood it uses the `setup` command (subcommands status, apply, repair and remove-cli, each with `--json`). From an app-managed install, `claude-manager update` tells you to update the app instead.
+
+By default the build is signed ad hoc, so on another Mac right-click the app and choose Open the first time. To sign with a Developer ID and notarize, set these before `bun run build:native` (values are never printed):
+
+| Variable | Meaning |
+|---|---|
+| `CM_SIGN_IDENTITY` | Developer ID Application identity; turns on hardened-runtime signing |
+| `CM_NOTARY_KEYCHAIN_PROFILE` (+ `CM_NOTARY_KEYCHAIN`) | notarytool keychain profile |
+| `CM_APPLE_ID`, `CM_TEAM_ID`, `CM_APP_PASSWORD` | or an Apple ID with an app-specific password |
+| `CM_NOTARY_KEY_PATH`, `CM_NOTARY_KEY_ID` (+ `CM_NOTARY_ISSUER`) | or an App Store Connect API key |
+
+With an identity only, the app is signed but not notarized. See [docs/native.md](docs/native.md).
 
 ## Usage analytics
 

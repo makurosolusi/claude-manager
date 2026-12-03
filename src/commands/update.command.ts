@@ -6,6 +6,7 @@ import { loadConfig } from "../config/config.store.ts";
 import { assertAwake } from "../policy/policy.service.ts";
 import { wrapHook } from "../install/hook.command.form.ts";
 import { liveBinPath, probeVersion } from "../install/live.binary.ts";
+import { assertUpdatableHere } from "../setup/setup.state.ts";
 import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../update/update.local.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary } from "../update/update.service.ts";
 import { stderrProgress } from "../update/update.progress.ts";
@@ -47,6 +48,8 @@ Options:
       if (live.statusLine) console.log(live.statusLine);
       return 0;
     }
+    // The app owns its own copy: replacing the binary under it would leave the app and the command on different versions.
+    await assertUpdatableHere(values.check!);
     if (!values.check) {
       if (process.platform === "win32") {
         throw new CliError("self-update is not supported on Windows (experimental build); download the new .exe from the releases page manually");
