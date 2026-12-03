@@ -1,7 +1,8 @@
-import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { sniffImage, type ImageType } from "../workspace.image.ts";
+import { atomicWrite } from "./workspace.atomic.ts";
 import { confine, touchesGit } from "./workspace.path.ts";
 
 // File service of the Workspace panel (PLAN/workspace.phase2 routes 1-5). Every path goes through confine(); nothing here
@@ -128,7 +129,7 @@ export function writeText(root: string, rel: string, text: unknown, ifMatch: str
   }
   const bytes = new TextEncoder().encode(body);
   try {
-    writeFileSync(target, bytes);
+    atomicWrite(target, bytes);
   } catch (err) {
     throw new FileError(`${rel}: cannot write (${code(err) ?? (err as Error).message})`, code(err) === "ENOENT" ? STATUS.notFound : 500);
   }
@@ -160,7 +161,7 @@ export function applyOp(root: string, op: FileOp): { path: string; created: bool
       case "create": {
         notRoot(op.path);
         const text = op.text === undefined ? "" : checkText(op.path, op.text);
-        writeFileSync(confine(root, op.path, true), text, { flag: "wx" });
+        atomicWrite(confine(root, op.path, true), new TextEncoder().encode(text), { exclusive: true });
         return { path: op.path, created: true };
       }
       case "rename": {
