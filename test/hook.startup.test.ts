@@ -16,7 +16,8 @@ async function buildOptions(): Promise<Bun.BuildConfig> {
   const spy = spyOn(Bun, "build").mockResolvedValue({ success: true, outputs: [], logs: [] } as unknown as Bun.BuildOutput);
   try {
     await buildBinary("unused");
-    return spy.mock.calls[0]![0];
+    // buildBinary first bundles Monaco (also a Bun.build call); the binary's own build is the one for the CLI entry.
+    return spy.mock.calls.map((c) => c[0]).find((o) => o.entrypoints.includes("src/cli.ts"))!;
   } finally {
     spy.mockRestore();
   }

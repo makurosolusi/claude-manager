@@ -37,21 +37,24 @@ import { smartModule } from "./smart.api.ts";
 import { statusLineModule } from "./statusline.api.ts";
 import { workersModule } from "./workers.api.ts";
 import { workspaceModule } from "./workspace.api.ts";
+import { changesModule } from "./workspace.changes.api.ts";
+import { filesModule } from "./workspace.files.api.ts";
 import type { WriteSession } from "./write.guard.ts";
 
 /** An async /api module: GET goes to `read`, a write method to `write` (after the Host guard in dashboard.api.ts). */
 export interface ApiModule {
   matches(pathname: string): boolean;
   isWrite(method: string, pathname: string): boolean;
-  read(db: Database, url: URL): Response | Promise<Response> | undefined;
+  /** `req` and `session` are for the GETs that need the token (checkRead); most modules ignore them, and a caller without them gets 403 there. */
+  read(db: Database, url: URL, req?: Request, session?: WriteSession, port?: number): Response | Promise<Response> | undefined;
   write(req: Request, db: Database, pathname: string, session: WriteSession, port: number): Promise<Response>;
 }
 
 /** A GET that would answer 503 + `action: "start-host"` answers 200 `{ hostDown: true, ...body }` instead (a read of a stopped host is not a failed request). Writes keep 503. */
 export const hostDownOk = (m: ApiModule): ApiModule => ({
   ...m,
-  read(db, url) {
-    const out = m.read(db, url);
+  read(db, url, req, session, port) {
+    const out = m.read(db, url, req, session, port);
     if (!out) return out;
     return Promise.resolve(out).then(async (res) => {
       if (res.status !== HTTP_UNAVAILABLE) return res;
@@ -90,7 +93,9 @@ export const API_MODULES: readonly ApiModule[] = ([
   statusLineModule, // /api/statusline (exact path)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   autopilotModule, // /api/autopilot (exact path)
-  workspaceModule, // /api/workspace/{roots,upload} (exact paths, no overlap)
+  workspaceModule, // /api/workspace/{roots,upload,history} (exact paths, no overlap)
+  filesModule, // /api/workspace/files/* (own prefix, no overlap)
+  changesModule, // /api/workspace/changes{,/diff,/undo} (exact paths)
   smartModule, // before the managers module: /api/managers/:id/model (plus /api/budget, /api/smart)
   selfWorkModule, // before the managers module: exact path /api/managers/self-work
   workersModule, // before the managers module, whose /api/managers/* prefix would swallow /api/managers/:id/workers

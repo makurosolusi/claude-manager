@@ -5,6 +5,7 @@ import { CliError, REASON_STATUS } from "../cli.error.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { pathOfId } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
+import { defaultCaller, withMarks, type HostCaller } from "./workspace.http.ts";
 import { resolveRoot } from "./workspace.path.ts";
 import { MAX_IMAGE_BYTES, MAX_UPLOAD_BYTES, saveIntoProject, stageImage } from "./workspace.upload.ts";
 
@@ -29,7 +30,7 @@ function roots(db: Database): Response {
 }
 
 /** `?root=<project id>` to the real folder; the id must be one of the known projects. */
-function rootParam(db: Database, url: URL): string {
+export function rootParam(db: Database, url: URL): string {
   const id = url.searchParams.get("root");
   if (!id) throw new CliError("root: expected a project id from GET /api/workspace/roots");
   const known = knownProjects(db);
@@ -62,7 +63,7 @@ function history(db: Database, url: URL): Response {
   return Response.json({ items, next: rows.length > limit ? (items.at(-1)?.lastTs ?? null) : null });
 }
 
-async function upload(req: Request, db: Database, pathname: string, session: Parameters<ApiModule["write"]>[3], port: number): Promise<Response> {
+async function upload(req: Request, db: Database, pathname: string, session: Parameters<ApiModule["write"]>[3], port: number, call: HostCaller): Promise<Response> {
   const url = new URL(req.url);
   const chat = url.searchParams.get("chat") === "1";
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: clean(pathname) === UPLOAD && req.method === "POST", raw: true, maxBytes: chat ? MAX_IMAGE_BYTES : MAX_UPLOAD_BYTES });
@@ -71,8 +72,9 @@ async function upload(req: Request, db: Database, pathname: string, session: Par
   try {
     if (chat) return Response.json({ id: stageImage(bytes) }, { status: 201 });
     const root = rootParam(db, url);
-    const saved = saveIntoProject(root, url.searchParams.get("dir") || DEFAULT_DIR, url.searchParams.get("name") ?? "", bytes);
-    return Response.json({ ...saved, bytes: bytes.byteLength }, { status: 201 });
+    // Marks are best-effort: a host that is down never blocks an upload, the response just says tracked:false.
+    const { value: saved, tracked } = await withMarks(call, root, "Upload", () => saveIntoProject(root, url.searchParams.get("dir") || DEFAULT_DIR, url.searchParams.get("name") ?? "", bytes));
+    return Response.json({ ...saved, bytes: bytes.byteLength, tracked }, { status: 201 });
   } catch (err) {
     if (err instanceof CliError) return fail(REASON_STATUS[err.reason], err.message);
     console.error(`workspace: POST ${UPLOAD}: ${(err as Error).message}`);
@@ -80,7 +82,8 @@ async function upload(req: Request, db: Database, pathname: string, session: Par
   }
 }
 
-export const workspaceModule: ApiModule = {
+/** The module, with the host caller (Undo marks around uploads) injectable for tests. */
+export const makeWorkspaceModule = (call: HostCaller): ApiModule => ({
   matches: (p) => [ROOTS, UPLOAD, HISTORY].includes(clean(p)),
   isWrite: (method, p) => method === "POST" && clean(p) === UPLOAD,
   read: (db, url) => {
@@ -94,5 +97,7 @@ export const workspaceModule: ApiModule = {
       throw err;
     }
   },
-  write: (req, db, pathname, session, port) => upload(req, db, pathname, session, port),
-};
+  write: (req, db, pathname, session, port) => upload(req, db, pathname, session, port, call),
+});
+
+export const workspaceModule: ApiModule = makeWorkspaceModule(defaultCaller);
