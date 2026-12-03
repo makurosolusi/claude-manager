@@ -80,3 +80,7 @@ export function sparkPoints(values: readonly number[], w: number, h: number): st
   const max = Math.max(...values, 1);
   return values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - (v / max) * (h - 2) - 1).toFixed(1)}`).join(" ");
 }
+
+/** The market a route names: `market` (name) first, then `host` (from a pack ref), else the first one. */
+export const pickMarketView = <M extends { name: string; host: string }>(list: readonly M[], name: string | null, host: string | null): M | undefined =>
+  list.find((m) => m.name === name) ?? (host ? list.find((m) => m.host === host) : undefined) ?? list[0];

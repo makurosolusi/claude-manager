@@ -15,8 +15,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { useNotice, useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { deleteDivision, divisionFailure, duplicateDivision } from "@/lib/divisions.client.ts";
-import { removePackDivision, removeText } from "@/lib/market.packs.ts";
+import { divisionFailure, duplicateDivision } from "@/lib/divisions.client.ts";
+import { deleteWithText } from "@/lib/market.packs.ts";
 import { DIVISION_SORTS, filterDivisions, lastActiveByAgent, sortDivisions, type DivisionSortKey } from "@/lib/divisions.list.ts";
 import { managerRows, runningFor } from "@/lib/divisions.view.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
@@ -63,7 +63,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
   };
   const remove = async (fireHired: boolean) => {
     const d = deleting!;
-    await act(() => fireHired ? removePackDivision(d.id, true, data!.etag).then((r) => removeText(d.name, r)) : deleteDivision(d.id, data!.etag), `${d.name} deleted.`);
+    await act(() => deleteWithText(d, fireHired, data!.etag).then((r) => r.text), `${d.name} deleted.`);
     setDeleting(null);
   };
   const menuOf = (d: DivisionView): MenuItem[] => [

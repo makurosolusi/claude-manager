@@ -71,7 +71,7 @@ export function PackBody({ data, market, write, onHire }: { data: PackDetailView
       )}
       <section className="flex flex-col gap-2" aria-labelledby="pack-rules">
         <h3 id="pack-rules" className="text-sm font-semibold">Division rules</h3>
-        <pre className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 font-sans text-sm break-words whitespace-pre-wrap">{p.rules || "No rules written."}</pre>
+        <pre tabIndex={0} aria-label="Division rules text" className="max-h-72 overflow-auto rounded-md border bg-muted/30 p-3 font-sans text-sm break-words whitespace-pre-wrap">{p.rules || "No rules written."}</pre>
       </section>
       <section className="flex flex-col gap-2" aria-labelledby="pack-members">
         <h3 id="pack-members" className="text-sm font-semibold">Agents ({data.members.length})</h3>

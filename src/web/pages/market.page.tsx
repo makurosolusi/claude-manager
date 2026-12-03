@@ -19,7 +19,7 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteMode, type Notice } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
-import { MARKET_API, MARKET_PATH, MARKET_TABS, agentApiPath, detailTabOf, hireBlockedReason, isMarketTab } from "@/lib/market.view.ts";
+import { MARKET_API, MARKET_PATH, MARKET_TABS, agentApiPath, detailTabOf, hireBlockedReason, isMarketTab, pickMarketView } from "@/lib/market.view.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 
 const TAB_ICON = { browse: Compass, divisions: Layers, installed: PackageCheck, markets: Store } as const;
@@ -72,7 +72,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
   const local = useApi<LocalMarketResponse>(firstRun ? `${MARKET_API}/local` : null, {}, retry);
   const tabParam = params.get("tab");
   const tab = isMarketTab(tabParam) ? tabParam : "browse";
-  const market = list.find((m) => m.name === params.get("market")) ?? list[0];
+  const market = pickMarketView(list, params.get("market"), params.get("host"));
   const agent = params.get("agent");
   const etag = markets.data?.etag ?? "";
   const route = { path: MARKET_PATH, params };
@@ -104,7 +104,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
           {write === false && <ReadOnlyBadge />}
           {list.length > 1 && (
             <select aria-label="Market" className="h-9 rounded-md border border-input bg-transparent px-2 text-sm max-sm:min-h-11 dark:bg-input/30" value={market?.name}
-              onChange={(e) => { location.hash = withParams(route, { market: e.target.value, agent: undefined, section: undefined, q: undefined, category: undefined }); }}>
+              onChange={(e) => { location.hash = withParams(route, { market: e.target.value, host: undefined, agent: undefined, section: undefined, q: undefined, category: undefined }); }}>
               {list.map((m) => <option key={m.url} value={m.name}>{m.name}</option>)}
             </select>
           )}

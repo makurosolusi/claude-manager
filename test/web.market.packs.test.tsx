@@ -7,10 +7,11 @@ import { DivisionHeader } from "../src/web/components/division.header.tsx";
 import { PackBody } from "../src/web/components/market.pack.detail.tsx";
 import { PackHiredNotice } from "../src/web/components/market.pack.hire.dialog.tsx";
 import { PlanBody } from "../src/web/components/market.pack.plan.tsx";
-import { PackGrid } from "../src/web/components/market.packs.tab.tsx";
-import { resetSession } from "../src/web/lib/api.write.ts";
-import { hirePack, packIdOfRef, previewPackHire, removePackDivision, removeText, suggestedDivisionId } from "../src/web/lib/market.packs.ts";
-import { MARKET_TABS } from "../src/web/lib/market.view.ts";
+import { PackGrid, PacksView } from "../src/web/components/market.packs.tab.tsx";
+import { ApiRequestError } from "../src/web/lib/api.client.ts";
+import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
+import { deleteWithText, hireFailure, hirePack, packHref, packIdOfRef, singleFlight, previewPackHire, removePackDivision, removeText, suggestedDivisionId } from "../src/web/lib/market.packs.ts";
+import { MARKET_TABS, pickMarketView } from "../src/web/lib/market.view.ts";
 
 const noop = () => {};
 const card: PackCard = {
@@ -138,5 +139,82 @@ describe("Division from a pack", () => {
     expect(form(true)).toContain("Also fire agents this division hired");
     expect(form(true)).toContain("are kept");
     expect(form(false)).not.toContain("Also fire agents");
+  });
+});
+
+describe("Hire failures and double submit", () => {
+  test("409 prefills the suggested id; 412 asks for a refreshed plan; other errors pass through", () => {
+    const f409 = hireFailure(new ApiWriteError("POST", "/p", 409, 'division "x" already exists; try "x-2"'));
+    expect(f409).toMatchObject({ suggested: "x-2", stale: false });
+    expect(f409.text).toContain("suggested id");
+    const f412 = hireFailure(new ApiWriteError("POST", "/p", 412, "etag mismatch"));
+    expect(f412).toMatchObject({ suggested: null, stale: true });
+    expect(f412.text).toContain("team or the market changed");
+    expect(hireFailure(new ApiWriteError("POST", "/p", 400, "bad id"))).toMatchObject({ text: "bad id", stale: false });
+  });
+  test("a second submit while the first is pending is ignored", async () => {
+    let runs = 0;
+    let release = () => {};
+    const submit = singleFlight(() => new Promise<void>((res) => { runs++; release = res; }));
+    const first = submit();
+    void submit();
+    expect(runs).toBe(1);
+    release();
+    await first;
+    const again = submit();
+    expect(runs).toBe(2);
+    release();
+    await again;
+  });
+});
+
+describe("Packs list states", () => {
+  const view = (over: Partial<Parameters<typeof PacksView>[0]> = {}) => renderToStaticMarkup(
+    <PacksView state={{ data: { market: { name: "m", url: "u" }, items: [card], nextCursor: "c" }, error: undefined, loading: false }} items={[card]} next="c" busy={false} moreError={null} q="" market="m" onMore={noop} onSearch={noop} {...over} />);
+  test("Load more shows while there is a next page and is disabled while loading", () => {
+    expect(view()).toContain("Load more");
+    expect(view({ busy: true })).toContain("Loading…");
+    expect(view({ next: null })).not.toContain("Load more");
+  });
+  test("an older market that answers 404 gets the no-divisions state, not an error", () => {
+    const html = view({ state: { data: undefined, error: new ApiRequestError("/api/market/packs", 404, "This market doesn't offer divisions yet"), loading: false }, items: [], next: null });
+    expect(html).toContain("This market doesn&#x27;t offer divisions yet");
+    expect(html).not.toContain('role="alert"');
+  });
+  test("other failures show an inline error; first load shows skeletons", () => {
+    expect(view({ state: { data: undefined, error: new Error("boom"), loading: false }, items: [], next: null })).toContain("Could not load divisions: boom");
+    expect(view({ state: { data: undefined, error: undefined, loading: true }, items: [], next: null })).toContain("Loading divisions");
+  });
+});
+
+describe("Delete: fire vs plain, chip with two markets", () => {
+  const realFetch = globalThis.fetch;
+  const seen: { path: string; method: string }[] = [];
+  afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
+  const stub = () => {
+    seen.length = 0;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url === "/api/session") return Response.json({ token: "t" });
+      seen.push({ path: url, method: init?.method ?? "GET" });
+      return Response.json(url.includes("remove-division") ? { divisionId: "d", fired: ["a"], kept: [], applied: 1, etag: "e9" } : { items: [], etag: "e8" });
+    }) as typeof fetch;
+  };
+  test("ticked goes through remove-division, plain through DELETE /api/divisions", async () => {
+    stub();
+    expect(await deleteWithText({ id: "d", name: "D" }, true, "e1")).toEqual({ etag: "e9", text: "D deleted. Fired a." });
+    expect(seen).toEqual([{ path: "/api/market/remove-division", method: "POST" }]);
+    expect(await deleteWithText({ id: "d", name: "D" }, false, "e1")).toEqual({ etag: "e8", text: "D deleted." });
+    expect(seen[1]).toEqual({ path: "/api/divisions/d", method: "DELETE" });
+  });
+  const markets = [{ name: "A", host: "a.example" }, { name: "B", host: "b.example" }];
+  test("the chip link names the host and the page resolves it to the right market", () => {
+    const href = packHref("b.example/acme/security-team");
+    expect(href).toContain("host=b.example");
+    expect(href).toContain("pack=acme%2Fsecurity-team");
+    const params = new URLSearchParams(href.split("?")[1]);
+    expect(pickMarketView(markets, params.get("market"), params.get("host"))?.name).toBe("B");
+    expect(pickMarketView(markets, "A", "b.example")?.name).toBe("A");
+    expect(pickMarketView(markets, null, "gone.example")?.name).toBe("A");
+    expect(pickMarketView([], null, null)).toBeUndefined();
   });
 });

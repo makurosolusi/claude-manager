@@ -81,17 +81,29 @@ export function PacksTab({ market, params, dataVersion, onHire }: Props) {
     }
   }
 
+  return <PacksView state={first} items={items} next={next} busy={busy} moreError={moreError} q={q} market={market} onHire={onHire} onMore={() => void loadMore()}
+    onSearch={(v) => { location.hash = withParams({ path: MARKET_PATH, params }, { q: v || undefined, pack: undefined }); }} />;
+}
+
+interface ViewProps {
+  state: { data: PackListView | undefined; error: Error | undefined; loading: boolean };
+  items: PackCard[]; next: string | null; busy: boolean; moreError: Error | null; q: string; market: string;
+  onHire?: (c: PackCard) => void; onMore: () => void; onSearch: (q: string) => void;
+}
+
+/** What the Divisions tab shows for a list state: skeletons, the "no divisions yet" state of an older market, errors, grid and Load more. */
+export function PacksView({ state: first, items, next, busy, moreError, q, market, onHire, onMore, onSearch }: ViewProps) {
   if (first.error && !first.data && isNotFound(first.error)) {
     return <p role="status" className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{NO_DIVISIONS}. Agents are still available under Browse.</p>;
   }
   return (
     <div className="flex flex-col gap-4">
-      <SearchBox q={q} what="divisions" onSearch={(v) => { location.hash = withParams({ path: MARKET_PATH, params }, { q: v || undefined, pack: undefined }); }} />
+      <SearchBox q={q} what="divisions" onSearch={onSearch} />
       {first.loading && !first.data && <div role="status" aria-label="Loading divisions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
       {first.error && !first.data && <Err what="divisions" error={first.error} />}
       {moreError && <Err what="more divisions" error={moreError} />}
       {first.data && <PackGrid items={items} q={q} market={market} onHire={onHire} />}
-      {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={() => void loadMore()}>{busy ? "Loading…" : "Load more"}</Button>}
+      {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={onMore}>{busy ? "Loading…" : "Load more"}</Button>}
     </div>
   );
 }

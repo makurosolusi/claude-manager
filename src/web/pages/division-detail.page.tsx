@@ -11,9 +11,9 @@ import { DivisionTeam } from "@/components/division.team.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { holdNotice, READ_ONLY_REASON, type Notice, useNotice, useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { deleteDivision, divisionFailure, duplicateDivision, type DivisionWrite } from "@/lib/divisions.client.ts";
+import { divisionFailure, duplicateDivision, type DivisionWrite } from "@/lib/divisions.client.ts";
 import { tabOf, type DivisionTab } from "@/lib/divisions.list.ts";
-import { removePackDivision, removeText } from "@/lib/market.packs.ts";
+import { deleteWithText } from "@/lib/market.packs.ts";
 import { managerRows, runningFor } from "@/lib/divisions.view.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
@@ -100,9 +100,7 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
   };
   const remove = async (fireHired: boolean) => {
     let text = `${d.name} deleted.`;
-    const ok = fireHired
-      ? await onWrite((tag) => removePackDivision(d.id, true, tag), (r) => ({ tone: "success", text: (text = removeText(d.name, r)) }))
-      : await onWrite((tag) => deleteDivision(d.id, tag), () => ({ tone: "success", text }));
+    const ok = await onWrite((tag) => deleteWithText(d, fireHired, tag), (r) => ({ tone: "success", text: (text = r.text) }));
     setDeleting(false);
     if (ok) {
       holdNotice({ tone: "success", text }, "/divisions");
