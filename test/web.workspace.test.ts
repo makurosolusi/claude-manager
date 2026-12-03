@@ -221,7 +221,7 @@ describe("conversation", () => {
     { type: "message", msgId: "m2", text: "## Result\n\nAll **good**.", toolUses: [] },
   ];
   const html = renderToStaticMarkup(createElement(ChatThread, {
-    view: mergeSnapshot(emptyView(), events), earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop,
+    view: mergeSnapshot(emptyView(), events), earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop, running: false,
   }));
 
   test("owner bubble on the right, Claude full width with Copy, tools as a sentence", () => {
@@ -234,7 +234,7 @@ describe("conversation", () => {
 
   test("a denied event becomes a Blocked by Protection row", () => {
     const view = mergeSnapshot(emptyView(), [{ type: "denied", tool: "Bash" }]);
-    const out = renderToStaticMarkup(createElement(ChatThread, { view, earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop }));
+    const out = renderToStaticMarkup(createElement(ChatThread, { view, earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop, running: false }));
     expect(out).toContain("Blocked by Protection: Bash");
   });
 
@@ -272,7 +272,7 @@ describe("approval card: Always and Protection", () => {
     const notice = state.messages.at(-1)!;
     expect(notice.role).toBe("notice");
     expect(notice.text).toBe(`${BLOCKED_PREFIX}Bash`);
-    const html = renderToStaticMarkup(createElement(ChatThread, { view: { ...emptyView(), chat: state }, earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop }));
+    const html = renderToStaticMarkup(createElement(ChatThread, { view: { ...emptyView(), chat: state }, earlier: { items: [], before: null, loading: false, error: null }, onLoadEarlier: noop, hasTranscript: false, pending: [], onDismissPending: noop, running: false }));
     expect(html).toContain("Blocked by Protection");
     expect(html).toContain('href="#/policy"');
   });

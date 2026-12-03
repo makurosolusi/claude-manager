@@ -187,7 +187,7 @@ describe("hostCall timeouts", () => {
       stop: 20_000, forget: 20_000, continue: 10_000, start: 10_000, recover: 10_000, send: 15_000, "workers.control": 25_000,
       "approval.request": (MANAGERS_RANGES.approvalTimeoutMin[1] + 1) * 60_000,
       mode: 30_000, "term.keyboard": 10_000, // mode = stop the old child + spawn the new one
-      model: 10_000,
+      model: 10_000, "changes.undo": 60_000, // an undo snapshots a big tree twice
     });
     // The host waits SET_MODEL_ACK_MS for the set_model ack: its own error must reach us, not our timeout.
     expect(HOST_VERB_TIMEOUT_MS.model!).toBeGreaterThan(SET_MODEL_ACK_MS);

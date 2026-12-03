@@ -5,6 +5,7 @@ import { CliError } from "../cli.error.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { sniffImage } from "../workspace.image.ts";
 import { MAX_ATTACHMENTS, MAX_IMAGE_BYTES } from "../workspace.limits.ts";
+import { atomicWrite } from "./workspace.atomic.ts";
 import { confine, touchesGit } from "./workspace.path.ts";
 
 // Upload helpers for the workspace: project files (any type, de-duped) and chat image staging (sniffed, small).
@@ -63,7 +64,7 @@ export function saveIntoProject(root: string, dir: string, rawName: string, byte
     const candidate = n === 0 ? name : `${stem} (${n})${ext}`;
     const target = confine(root, relative(root, join(folder, candidate)), true);
     try {
-      writeFileSync(target, bytes, { flag: "wx", mode: 0o644 });
+      atomicWrite(target, bytes, { exclusive: true });
       return { path: relative(root, target), name: candidate };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw new CliError(`upload: cannot write ${candidate}: ${(err as NodeJS.ErrnoException).code ?? "unknown error"}`, 1, "server");

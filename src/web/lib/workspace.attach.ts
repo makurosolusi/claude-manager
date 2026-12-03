@@ -44,10 +44,13 @@ export function textWithFiles(text: string, items: readonly Attachment[]): strin
   return paths.length ? `${text.trimEnd()}\n\nAttached files:\n${paths.map((p) => `- ${p}`).join("\n")}` : text;
 }
 
+/** Where an upload goes: a project folder (`dir` "" is the project root), or the chat's image staging area. */
+export type UploadTarget = { rootId: string; dir?: string } | { chat: true };
+
 /** Uploads one file, reporting progress (fetch has no upload progress, XHR does). Resolves with the server's `{ id }` (chat image) or `{ path }` (file saved in the project). */
-function upload(file: File, rootId: string | undefined, token: string, onProgress: (pct: number) => void): Promise<{ id?: string; path?: string }> {
+export function uploadFile(file: File, target: UploadTarget, token: string, onProgress: (pct: number) => void): Promise<{ id?: string; path?: string }> {
   return new Promise((resolve, reject) => {
-    const q = isImage(file) ? "chat=1" : `root=${encodeURIComponent(rootId ?? "")}`;
+    const q = "chat" in target ? "chat=1" : `root=${encodeURIComponent(target.rootId)}${target.dir ? `&dir=${encodeURIComponent(target.dir)}` : ""}`;
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${UPLOAD_PATH}?${q}&name=${encodeURIComponent(file.name)}`);
     xhr.setRequestHeader("X-CM-Token", token);
@@ -81,7 +84,7 @@ export function useAttachments(rootId: string | undefined) {
       const key = `a${++count.current}`;
       if (isImage(file)) images++;
       setItems((l) => [...l, { key, name: file.name || "pasted image", image: isImage(file), status: "uploading", progress: 0 }]);
-      upload(file, rootId, token, (progress) => patch(key, { progress })).then(
+      uploadFile(file, isImage(file) ? { chat: true } : { rootId: rootId ?? "" }, token, (progress) => patch(key, { progress })).then(
         (r) => patch(key, { status: "done", progress: 100, ...r }),
         (e: unknown) => patch(key, { status: "error", error: (e as Error).message }),
       );

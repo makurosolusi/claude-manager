@@ -1,4 +1,7 @@
 import tailwind from "bun-plugin-tailwind";
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { buildMonaco, MONACO_EMBED_DIR } from "../src/server/monaco.assets.ts";
 
 const TARGETS = [
   "bun-darwin-arm64",
@@ -9,8 +12,19 @@ const TARGETS = [
 ] as const;
 type Target = (typeof TARGETS)[number];
 
-/** Compiles the CLI (with the Tailwind-styled dashboard UI) into one executable. */
+// The prebuilt Monaco bundle; its folder name is the path the binary finds it under (compile.assets keeps the basename).
+export const MONACO_OUT = join("dist", ".build", MONACO_EMBED_DIR);
+
+/** Writes the Monaco bundle to `dir` so the binary can embed it (the binary has no node_modules to build it from). */
+export async function writeMonaco(dir: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const [name, blob] of await buildMonaco()) await Bun.write(join(dir, name), blob);
+}
+
+/** Compiles the CLI (with the Tailwind-styled dashboard UI) and the prebuilt Monaco bundle into one executable. */
 export async function buildBinary(outfile: string, target?: Target): Promise<void> {
+  await writeMonaco(MONACO_OUT);
   const result = await Bun.build({
     entrypoints: ["src/cli.ts"],
     // The JS API (not the CLI) is needed so bun-plugin-tailwind runs on the dashboard's HTML import.
@@ -23,6 +37,7 @@ export async function buildBinary(outfile: string, target?: Target): Promise<voi
     compile: {
       outfile,
       ...(target ? { target } : {}),
+      assets: [MONACO_OUT],
       // Without these the binary would load .env/bunfig.toml from the user's cwd (RND/03 §1). The other two are off by
       // default in 1.4.2; stated so a Bun upgrade can't turn them on. BUN_BE_BUN and BUN_OPTIONS have no switch (hook.command.form.ts).
       autoloadDotenv: false,

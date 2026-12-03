@@ -35,6 +35,9 @@ import { stallTicker, STALL_INTERVAL_MS } from "./workers.stall.ts";
 import { notifyDueReminders, runNotify, type NotifyKind } from "./notify.ts";
 import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { sweepUploads, UPLOAD_SWEEP_MS } from "./chat.attachments.ts";
+import { changesHandlers } from "./host.changes.verbs.ts";
+import { Projects } from "./shadow.project.ts";
+import { ChangeTracker } from "./shadow.track.ts";
 import { copyIncremental, restore as vaultRestore } from "./vault.ts";
 
 // `host serve` wiring: the registry, subscribers, brain, crash resumer, timers and verbs behind the daemon's socket.
@@ -129,8 +132,11 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     }
   };
   let budget: HostBudget | undefined;
+  const projects = new Projects({ log });
+  const tracker = new ChangeTracker({ projects, log, emit: (managerId, entry) => subscribers.emit({ type: "ev", managerId, ev: { type: "changes", entry } satisfies UiEvent }) });
   const onEvent = (e: HostEvent) => {
     subscribers.emit(e);
+    tracker.onEvent(e);
     brain.onEvent(e);
     budget?.onEvent(e);
     if (e.type === "approval") notify("approval", e.managerId);
@@ -173,7 +179,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   };
   const reg = (registry = new ManagerRegistry({
     permissionMode, claudeBin,approvals, settings, onEvent, log, loadSnapshot, restore: (id) => restore(id).startsWith("restored"),
-    firstTurn: (rec, text) => brain.firstTurn(rec, text), addDirs: (rec) => brain.addDirs(rec),
+    firstTurn: (rec, text) => brain.firstTurn(rec, text), beforeTurn: (rec, uuid) => tracker.beforeTurn(rec, uuid), addDirs: (rec) => brain.addDirs(rec),
     budget: { remainingUsd: (id) => budget?.remainingUsd(id) ?? null }, mod,
     ...(loaded ? { state: loaded.state } : {}), ...o.registry,
   }));
@@ -239,7 +245,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const grants = new HostGrants({ loadConfig, managers: () => reg.list().map((m) => m.id), agentOf: (id) => reg.list().find((m) => m.id === id)?.agent, emit: (e) => subscribers.emit(e), log });
   const dispatch = buildHandlers({
     registry: reg, approvals, subscribers, restore, health: healthOf, crashNote: (id) => reg.status(id).manager.note ?? null, agents,
-    brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig,
+    brain: { status: (rec) => brain.status(rec), takeover: (old, id) => brain.takeover(old, id), forget: (id) => brain.forget(id) }, budget, grants, loadConfig, changes: { handlers: () => changesHandlers(projects, log) },
     stopping: () => shuttingDown, log,
   });
   return {
