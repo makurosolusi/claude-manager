@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Pause } from "lucide-react";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { useStickToEnd } from "@/components/manager.session.chat.tsx";
@@ -25,7 +25,7 @@ import { useAttachments } from "@/lib/workspace.attach.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { useChatMeta } from "@/lib/workspace.meta.ts";
-import { agentKeyOf, classifyProblem, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
+import { agentKeyOf, classifyProblem, pausedNote, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
@@ -42,8 +42,15 @@ function Gone({ root }: { root: WorkspaceRoot | undefined }) {
   );
 }
 
+interface Props {
+  id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[]; changes: ChangesState; onOpenChanges: (entryId: string) => void;
+  insert?: { text: string; n: number }; onBrowse?: () => void;
+  /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */
+  onSignIn?: (retry: () => void) => void;
+}
+
 /** One live chat: thread, approvals, banners for every state, and the composer with its chips. */
-export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse }: { id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[]; changes: ChangesState; onOpenChanges: (entryId: string) => void; insert?: { text: string; n: number }; onBrowse?: () => void }) {
+export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn }: Props) {
   const s = useManagerSession(id);
   const act = useSessionActions(id);
   const smart = useSessionSmart(id);
@@ -81,6 +88,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const working = !crashed && (chat.turn === "running" || sending); // a dead child answers nothing: no stuck Working/Stop
   const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.problem) : null;
   const usage = usageNote(chat.rateLimit);
+  const paused = pausedNote(m, sending);
   const cards = { approvals: s.approvals, requests, deviceNames, readOnly };
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
     setModeError(null);
@@ -100,7 +108,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <div className={`${COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
             : <ChatThread running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => out.send(t)} />}
-          {startup && <ProblemCard problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} />}
+          {startup && <ProblemCard problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </div>
       <div className="pb-[env(safe-area-inset-bottom)]">
@@ -108,13 +116,11 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           <HealthStrip health={startup ? s.health.filter((h) => h.code !== "startup-failed") : s.health} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} />
           {crashed && !startup && <CrashedStrip onResume={() => act.actions.recover("resume")} busy={act.busy === "recover"} readOnly={readOnly} />}
           {m.status === "exited" && !crashed && !readOnly && <Strip tone="info" icon={CircleAlert} action={<Button size="sm" variant="outline" disabled={act.busy === "recover"} onClick={() => act.actions.recover("resume")}>Resume chat</Button>}>This chat is stopped.</Strip>}
+          {paused && <Strip tone="info" icon={Pause}>{paused}</Strip>}
           {modeNote && <Strip tone="info" icon={CircleAlert}>{modeNote}</Strip>}
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
-          {/* Long approval labels ("Always allow … in this project and …") wrap inside the column instead of overflowing it. */}
-          <div className="min-w-0 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:shrink-0 [&_button]:basis-auto [&_button]:whitespace-normal [&_button]:py-1.5 [&_button]:text-left">
-            <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          </div>
+          <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => out.send(t, images)}

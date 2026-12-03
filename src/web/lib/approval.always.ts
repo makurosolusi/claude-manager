@@ -31,15 +31,26 @@ function phrase(s: Suggestion): { what: string; scope: string; once: boolean } |
   return null;
 }
 
+/** Each suggestion in words ("Bash(ls *) in this project", "all edits for this chat"), or null when any cannot be described. */
+function described(suggestions: readonly Suggestion[]): { what: string; scope: string; once: boolean }[] | null {
+  if (suggestions.length === 0) return null;
+  const parts = suggestions.map(phrase);
+  return parts.some((p) => p === null) ? null : (parts as { what: string; scope: string; once: boolean }[]);
+}
+
 /**
- * The button label for an "Always" answer, which sends every suggestion back: it names all of them, e.g. "Allow all edits
+ * The full sentence of an "Always" answer, which sends every suggestion back: it names all of them, e.g. "Allow all edits
  * for this chat" or "Always allow Bash(ls *) in this project". Null when any suggestion cannot be described, so no button
  * is shown rather than one that promises less than it does.
  */
 export function alwaysLabel(suggestions: readonly Suggestion[]): string | null {
-  if (suggestions.length === 0) return null;
-  const parts = suggestions.map(phrase);
-  if (parts.some((p) => p === null)) return null;
-  const items = parts as { what: string; scope: string; once: boolean }[];
-  return items.map((p, i) => `${i === 0 ? (p.once ? "Allow" : "Always allow") : p.once ? "allow" : "always allow"} ${p.what} ${p.scope}`).join(" and ");
+  const items = described(suggestions);
+  return items && items.map((p, i) => `${i === 0 ? (p.once ? "Allow" : "Always allow") : p.once ? "allow" : "always allow"} ${p.what} ${p.scope}`).join(" and ");
+}
+
+/** The short "Always" button and the items it remembers, listed under the buttons; null as for `alwaysLabel`. */
+export function alwaysChoice(suggestions: readonly Suggestion[]): { button: string; items: string[] } | null {
+  const items = described(suggestions);
+  if (!items) return null;
+  return { button: items.every((p) => p.once) ? "Allow for this chat" : "Always allow", items: items.map((p) => `${p.what} ${p.scope}`) };
 }
