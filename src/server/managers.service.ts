@@ -19,7 +19,8 @@ import type { Warning } from "../host/health.ts";
 import type { HostCall, PingResult } from "../host/host.types.ts";
 import { hostDownResponse, stoppedFlag } from "./host.down.ts";
 import type { HealthItem, HealthLink } from "./managers.types.ts";
-import { maskTitle, privatePath } from "./privacy.state.ts";
+import { isPrivacy, maskTitle, privatePath } from "./privacy.state.ts";
+import type { ClaudeUpdateResult } from "../host/claude.update.ts";
 
 // Shared by managers.api.ts and approvals.api.ts: host error mapping, body helpers, and the outside-sessions list.
 
@@ -67,6 +68,14 @@ export const withHealthLinks = (warnings: Warning[]): HealthItem[] =>
 
 /** The host's own warnings from `ping` (corrupt state file, leftover processes); empty when it reports none. */
 export const hostHealthNow = async (): Promise<Warning[]> => (await hostCall<PingResult>({ verb: "ping", args: {} })).health ?? [];
+
+/** POST /api/managers/host/claude-update → host verb `claude.update`; in privacy mode no binary path leaves the dashboard. */
+export async function updateClaudeCode(): Promise<ClaudeUpdateResult> {
+  const r = await hostCall<ClaudeUpdateResult>({ verb: "claude.update", args: {} });
+  if (!isPrivacy()) return r;
+  const { other, ...rest } = r;
+  return { ...rest, binary: null, ...(other ? { other: { binary: other.binary.split("/").pop()!, version: other.version } } : {}) };
+}
 
 /** POST /api/managers/host/dismiss `{ code }` → host verb `health.dismiss`. */
 export const dismissHostWarning = (body: Record<string, unknown>) => hostCall<{ dismissed: boolean }>({ verb: "health.dismiss", args: { code: str(body, "code") } });

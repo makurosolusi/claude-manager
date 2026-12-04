@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { HealthItem } from "../src/server/managers.types.ts";
-import { MESSAGE } from "../src/web/components/manager.session.health.tsx";
+import { canUpdateClaude, MESSAGE } from "../src/web/components/manager.session.health.tsx";
 import { runStep, type SessionActions } from "../src/web/components/manager.session.actions.tsx";
 import { emptyView, mergeSnapshot, olderThanLive, reduceView, resolveApproval, systemRows } from "../src/web/components/manager.session.model.tsx";
 import { ManagerSessionView, type SessionViewProps } from "../src/web/components/manager.session.view.tsx";
@@ -125,6 +125,13 @@ describe("session view render", () => {
     const ro = render({ health: HEALTH, readOnly: true });
     expect(ro).not.toContain(">Update Claude Code</button>");
     expect(ro).toContain("claude update</code>");
+  });
+
+  test("the Update button needs a writable page on this computer (never a paired phone)", () => {
+    expect(canUpdateClaude(false, "127.0.0.1")).toBe(true);
+    expect(canUpdateClaude(false, "localhost")).toBe(true);
+    expect(canUpdateClaude(true, "127.0.0.1")).toBe(false);
+    expect(canUpdateClaude(false, "192.168.1.20")).toBe(false);
   });
 
   test("a health message keeps a readable basis and wraps long tokens (no one-character column)", () => {

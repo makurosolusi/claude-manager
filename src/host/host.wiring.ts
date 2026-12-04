@@ -1,5 +1,4 @@
 import { basename } from "node:path";
-import { CliError } from "../cli.error.ts";
 import { MANAGERS_DEFAULTS, managersSettings, type ManagersSettings } from "../config/config.managers.ts";
 import { smartSettings } from "../config/config.smart.ts";
 import { loadConfig, loadConfigSync } from "../config/config.store.ts";
@@ -17,7 +16,8 @@ import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
-import { CLAUDE_VERSION_REFRESH_MS, updateClaude, versionOf, type ClaudeRun, type ClaudeUpdateResult } from "./claude.update.ts";
+import type { ClaudeRun } from "./claude.update.ts";
+import { HostClaudeVersion } from "./claude.version.host.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
@@ -151,25 +151,10 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       notify("turn_end", e.managerId);
     }
   };
-  // The claude version is read at start, every CLAUDE_VERSION_REFRESH_MS and right after `claude.update`: an update made
-  // while the host runs must clear the `claude-outdated` warning without a host restart.
   const facts: HostFacts = { claudeVersion: null, crashMaxResumes: settings.crashMaxResumes };
-  const readVersion = o.claudeVersion ?? (() => versionOf(claudeBin, o.claudeRun));
-  const setVersion = (v: string | null) => {
-    if (v === facts.claudeVersion) return;
-    facts.claudeVersion = v;
-    registry?.list().forEach((m) => pushHealth(m));
-  };
-  const refreshVersion = () => readVersion().then(setVersion).catch((err: unknown) => log(`claude version unknown: ${msg(err)}`));
-  void refreshVersion();
-  let updating: Promise<ClaudeUpdateResult> | null = null;
-  const claudeUpdate = () => {
-    if (updating) throw new CliError("claude update is already running", 1, "conflict");
-    updating = updateClaude({ claudeBin, before: facts.claudeVersion, ...(o.claudeRun ? { run: o.claudeRun } : {}) })
-      .then(async (r) => (await refreshVersion(), r))
-      .finally(() => void (updating = null));
-    return updating;
-  };
+  const claude = new HostClaudeVersion({ facts, claudeBin, read: o.claudeVersion, run: o.claudeRun, refreshMs: o.claudeVersionRefreshMs, log,
+    onChange: () => registry?.list().forEach((m) => pushHealth(m)) });
+  claude.start();
   const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec)];
   const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
 
@@ -243,7 +228,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   sweepUploads(log);
   const timers = [
     setInterval(() => sweepUploads(log), UPLOAD_SWEEP_MS),
-    setInterval(() => void refreshVersion(), o.claudeVersionRefreshMs ?? CLAUDE_VERSION_REFRESH_MS),
     setInterval(() => void stall().catch((err: unknown) => log(`stall tick failed: ${msg(err)}`)), STALL_INTERVAL_MS),
     setInterval(() => void reg.reapTick().catch((err: unknown) => log(`idle reap failed: ${msg(err)}`)), REAP_INTERVAL_MS),
     setInterval(() => void notifyDueReminders(settings.notifyCommand, log).then((fired) => wake.reminders(fired))
@@ -272,7 +256,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     stopping: () => shuttingDown, log,
   });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "claude.update": claudeUpdate },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "claude.update": () => claude.update() },
     managers: () => reg.list(),
     health: () => hostWarnings,
     onStopping: () => void (shuttingDown = true),
@@ -280,6 +264,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     // go last, once no exit can queue anything.
     onShutdown: async () => {
       for (const t of timers) clearInterval(t);
+      claude.dispose();
       resumer.dispose();
       wake.dispose();
       brain.beginClose();

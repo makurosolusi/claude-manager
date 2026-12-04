@@ -80,7 +80,7 @@ export function sleepHooks(execPath?: string, devHook?: boolean, guard = true): 
 }
 
 const CLAUDE_VERSION_TIMEOUT_MS = 3000;
-const SEMVER_RE = /(\d+)\.(\d+)\.(\d+)/;
+export const SEMVER_RE = /(\d+)\.(\d+)\.(\d+)/;
 
 /** `claude --version` stdout; null when claude isn't on PATH. Other spawn errors throw with context. */
 async function runClaudeVersion(): Promise<string | null> {

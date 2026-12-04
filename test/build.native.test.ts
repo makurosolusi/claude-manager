@@ -8,6 +8,7 @@ import { APP_EXECUTABLE, APP_SOURCES, BUNDLE_ID, buildNativeApp, bundleVersion, 
 describe("build:native pure parts", () => {
   test("the Swift sources include the Workspace bridge and all exist", () => {
     expect(APP_SOURCES).toContain("WorkspaceBridge.swift");
+    expect(APP_SOURCES).toContain("AppDelegate+Restart.swift"); // Restart Engine lives outside AppDelegate.swift (file size)
     for (const f of APP_SOURCES) expect(existsSync(join("native", "macos", f))).toBe(true);
   });
 

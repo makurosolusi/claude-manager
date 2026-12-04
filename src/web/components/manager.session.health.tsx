@@ -6,6 +6,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { runHealthAction, type HealthHandlers } from "@/lib/health.action.ts";
 import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
+import { isLoopbackHost } from "@/components/devices.pair.tsx";
 
 const SEVERITY = {
   info: { tone: "info", icon: Info },
@@ -21,12 +22,15 @@ const HOST_VERBS = ["recover", "continue", "checkpoint"];
 export const CLAUDE_UPDATE_VERB = "claude.update";
 
 /** The Update button's run: `busy` while `claude update` runs, then the host's plain answer (or the error). */
-export type UpdateState = { busy: true } | { busy: false; ok: boolean; message: string } | null;
+export type UpdateState = { busy: true } | { busy: false; ok: boolean; message: string; binary?: string | null } | null;
+
+/** The update installs software on the computer running the dashboard: only a writable page opened there gets the button (the server checks too). */
+export const canUpdateClaude = (readOnly: boolean, hostname = typeof location === "undefined" ? "127.0.0.1" : location.hostname) => !readOnly && isLoopbackHost(hostname);
 
 /** The one control a warning gets: a host call, a dashboard link, or a CLI hint. */
 function PrimaryAction({ item, readOnly, busy, handlers, update, onUpdate }: { item: HealthItem; readOnly: boolean; busy: boolean; handlers: HealthHandlers; update: UpdateState; onUpdate: () => void }) {
   const a = item.primaryAction;
-  if (a.verb === CLAUDE_UPDATE_VERB && !readOnly) {
+  if (a.verb === CLAUDE_UPDATE_VERB && canUpdateClaude(readOnly)) {
     return (
       <Button size="sm" disabled={update?.busy} onClick={onUpdate} className="max-sm:min-h-11">
         {update?.busy && <LoaderCircle aria-hidden className="motion-safe:animate-spin" />}{update?.busy ? "Updating Claude Code…" : a.label}
@@ -60,7 +64,7 @@ export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
   const onUpdate = () => {
     setUpdate({ busy: true });
     updateClaudeCode().then(
-      (r) => setUpdate({ busy: false, ok: r.ok, message: r.message }),
+      (r) => setUpdate({ busy: false, ok: r.ok, message: r.message, binary: r.binary }),
       (e: unknown) => setUpdate({ busy: false, ok: false, message: `Couldn't update Claude Code. ${e instanceof ManagersApiError ? e.serverMessage : (e as Error).message}` }),
     );
   };
@@ -72,7 +76,7 @@ export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
       {done && (
         <li role="status" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[done.ok ? "success" : "danger"].badge)}>
           {done.ok ? <CircleCheck aria-hidden className="size-4 shrink-0" /> : <CircleAlert aria-hidden className="size-4 shrink-0" />}
-          <span className={MESSAGE}>{done.message}</span>
+          <span className={MESSAGE}>{done.message}{done.binary && <> <code className="font-mono text-xs">{done.binary}</code></>}</span>
           <Button size="sm" variant="ghost" onClick={() => setUpdate(null)} className="max-sm:min-h-11">Dismiss</Button>
         </li>
       )}

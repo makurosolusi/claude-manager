@@ -6,6 +6,7 @@ import { ensureHost, HOST_STOP_WAIT_MS, markStoppedByOwner, restartHost, waitHos
 import { restartServiceIfInstalled } from "../service/service.manager.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostLog } from "../host/host.state.ts";
+import { HOST_SESSION_ENV } from "../host/host.owned.ts";
 import type { Command } from "./command.types.ts";
 
 const USAGE = `Usage: claude-manager host <subcommand>
@@ -59,7 +60,9 @@ export const restartDeps = {
  * Restarts the engine the way `install`/`update` do (install.command.ts goLive): the host, then the dashboard when it runs
  * as the service. A host that was down is started. A dashboard started by hand keeps running; it reconnects to the new host.
  */
-export async function restartEngine(d = restartDeps): Promise<{ pid: number; serviceRestarted: boolean }> {
+export async function restartEngine(d = restartDeps, env: NodeJS.ProcessEnv = process.env): Promise<{ pid: number; serviceRestarted: boolean }> {
+  // The host marks every chat it runs; a restart from inside one would stop the chat that asked for it.
+  if (env[HOST_SESSION_ENV]) throw new CliError("host restart: refused inside a chat the host runs, because it would stop this chat. Ask the owner to use Restart Engine in the app, or to run claude-manager host restart in a terminal", 1, "conflict");
   const pid = (await d.restartHost()) ?? (await d.startHost()).pid;
   return { pid, serviceRestarted: await d.restartService() };
 }

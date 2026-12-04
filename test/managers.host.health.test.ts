@@ -10,6 +10,7 @@ import { allowlists, markActor } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { resetAgentsCache } from "../src/server/managers.service.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { ManagersView, type ManagersViewState } from "../src/web/components/managers.view.tsx";
 import { useTempHome } from "./test.home.ts";
@@ -30,7 +31,7 @@ const HANDLERS: HostHandlers = {
   ping: () => ({ pid: process.pid, startedAt: "", uptimeMs: 1, managers: 0, version: "test", health: [WARNING] }),
   list: () => ({ managers: [] }),
   "health.dismiss": (a) => (dismissed.push(a.code as string), { dismissed: true }),
-  "claude.update": () => (dismissed.push("claude.update"), { ok: true, before: "2.1.331", after: "2.1.335", binary: "/bin/claude", message: "Updated to 2.1.335.", output: "" }),
+  "claude.update": () => (dismissed.push("claude.update"), { ok: true, before: "2.1.331", after: "2.1.335", binary: "/opt/x/bin/claude", other: { binary: "/Users/me/.local/bin/claude", version: "2.1.335" }, message: "Updated to 2.1.335.", output: "" }),
 };
 
 beforeEach(() => {
@@ -81,6 +82,18 @@ describe("Update Claude Code API", () => {
     const r = await call("POST", "/api/managers/host/claude-update", {});
     expect(r).toMatchObject({ status: 200, body: { ok: true, after: "2.1.335", message: "Updated to 2.1.335." } });
     expect(dismissed).toEqual(["claude.update"]);
+    expect(r.body.binary).toBe("/opt/x/bin/claude");
+  });
+
+  test("privacy mode keeps every binary path out of the answer", async () => {
+    setPrivacy(true);
+    try {
+      const r = await call("POST", "/api/managers/host/claude-update", {});
+      expect(r.body).toMatchObject({ binary: null, other: { binary: "claude", version: "2.1.335" } });
+      expect(JSON.stringify(r.body)).not.toContain("/");
+    } finally {
+      setPrivacy(false);
+    }
   });
 
   test("a read-only dashboard and a request that is not from this computer are refused", async () => {

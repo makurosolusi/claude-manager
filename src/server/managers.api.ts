@@ -11,7 +11,7 @@ import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
-import { dismissHostWarning, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
+import { dismissHostWarning, updateClaudeCode, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
 import type { DivisionChoices, ManagerRow, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
@@ -113,7 +113,7 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     if (!isObject(body)) return bad("body must be a JSON object");
     if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
     // Installing software on this Mac is for the owner at the keyboard, never a paired phone.
-    if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await call({ verb: "claude.update", args: {} })) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
+    if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await updateClaudeCode()) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
     if (path === BASE) return Response.json(await callRecord({ verb: "start", args: startArgs(body) }), { status: HTTP.created });
     if (path === CONTINUE_PATH) return Response.json(await callRecord({ verb: "continue", args: continueArgs(body) }), { status: HTTP.created });
     return await routeIdAction(path, body, actedBy(req));

@@ -13,23 +13,24 @@ private enum Route {
 
 /// How often the menu-bar item refreshes the approvals count.
 private let pollSeconds: TimeInterval = 30
-/// After Restart Engine, how long the app waits for the dashboard to answer again, and how often it asks.
-private let restartWaitSeconds: TimeInterval = 60
-private let restartPollSeconds: TimeInterval = 1
+/// The error page's Retry link (handled in the navigation delegate, never loaded).
+let retryURL = "cm-app://retry"
 /// Hosts the window navigates itself; any other link opens in the default browser.
 let localHosts: Set<String> = ["127.0.0.1", "localhost"]
 
 /// `route` ("" = the address itself) on the dashboard at `base`.
-private func page(_ route: String, on base: URL) -> URL {
+func page(_ route: String, on base: URL) -> URL {
     route.isEmpty ? base : URL(string: route, relativeTo: base)?.absoluteURL ?? base
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
-    private var window: NSWindow!
-    private var webView: WKWebView!
+    private(set) var window: NSWindow!
+    private(set) var webView: WKWebView!
     private var statusItem: NSStatusItem!
-    private let countItem = NSMenuItem(title: "Starting the dashboard…", action: nil, keyEquivalent: "")
-    private var base: URL?
+    let countItem = NSMenuItem(title: "Starting the dashboard…", action: nil, keyEquivalent: "")
+    var base: URL?
+    /// Set while Restart Engine runs (AppDelegate+Restart.swift); a second click is ignored.
+    var isRestarting = false
     private var timer: Timer?
     private var setup: SetupSheet?
     private lazy var bridge = WorkspaceBridge(window: { [weak self] in self?.window }, dashboardPort: { [weak self] in self?.base?.port })
@@ -79,8 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    private func showError(_ text: String) {
-        let html = "<html><body style=\"font:14px -apple-system;padding:2em;color-scheme:light dark\"><h2>claude-manager</h2><pre style=\"white-space:pre-wrap\">\(text.replacingOccurrences(of: "<", with: "&lt;"))</pre><p>Use View &gt; Reload (⌘R) to try again.</p></body></html>"
+    /// The error page; its Retry button is a `cm-app://retry` link the navigation delegate turns into View > Reload.
+    func showError(_ text: String) {
+        let html = "<html><body style=\"font:14px -apple-system;padding:2em;color-scheme:light dark\"><h2>claude-manager</h2><pre style=\"white-space:pre-wrap\">\(text.replacingOccurrences(of: "<", with: "&lt;"))</pre><p><a href=\"\(retryURL)\" style=\"display:inline-block;padding:6px 14px;border-radius:6px;background:#2563eb;color:#fff;text-decoration:none\">Retry</a> or use View &gt; Reload (⌘R).</p></body></html>"
         webView.loadHTMLString(html, baseURL: nil)
     }
 
@@ -140,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // MARK: Dashboard
 
     /// Asks the CLI for the dashboard address (starting it when needed), then loads `route` there.
-    private func connect(route: String) {
+    func connect(route: String) {
         countItem.title = "Starting the dashboard…"
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Result { try Self.dashboardURL() }
@@ -159,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     /// Runs the bundled CLI through the login shell, so the dashboard it may start gets the owner's PATH (claude, git).
-    private static func dashboardURL() throws -> URL {
+    static func dashboardURL() throws -> URL {
         let output = try CLI.run(["open", "--start", "--print", "--json"])
         struct Reply: Decodable { let ok: Bool; let url: String?; let running: Bool?; let error: String? }
         guard let reply = CLI.decode(Reply.self, from: output) else {
@@ -181,6 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if action.request.url?.absoluteString == retryURL {
+            reload(nil)
+            return decisionHandler(.cancel)
+        }
         // A Finder file dropped outside a drop zone would navigate the window to file://; only web pages (and blob: views) load here.
         if let scheme = action.request.url?.scheme?.lowercased(), !Self.loadableSchemes.contains(scheme) { return decisionHandler(.cancel) }
         if let url = action.request.url, let host = url.host, !localHosts.contains(host) {
@@ -220,64 +226,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     @objc func reload(_ sender: Any?) { connect(route: webView.url?.fragment.map { "#\($0)" } ?? "") }
 
-    /// Restarts the host and the dashboard service (`claude-manager host restart`), then reloads the page once the dashboard answers.
-    @objc func restartEngine(_ sender: Any?) {
-        showWindow(nil)
-        let route = webView.url?.fragment.map { "#\($0)" } ?? ""
-        countItem.title = "Restarting the engine…"
-        webView.loadHTMLString("<html><body style=\"font:14px -apple-system;padding:2em;color-scheme:light dark\"><h2>Restarting the engine…</h2><p>The host and the dashboard are starting again. Open chats pause and pick up on their next message.</p></body></html>", baseURL: nil)
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { () throws -> URL in
-                let out = try CLI.run(["host", "restart", "--json"])
-                guard out.code == 0 else {
-                    throw NSError(domain: "claude-manager", code: 4, userInfo: [NSLocalizedDescriptionKey: "claude-manager host restart exited \(out.code)\n\(out.err)"])
-                }
-                return try Self.waitForDashboard()
-            }
-            DispatchQueue.main.async {
-                switch result {
-                case .success(let url):
-                    self.base = url
-                    self.webView.load(URLRequest(url: page(route, on: url)))
-                    self.refreshCount()
-                case .failure(let err):
-                    self.countItem.title = "Dashboard not running"
-                    self.showError("Could not restart the engine.\n\n\(err.localizedDescription)")
-                }
-            }
-        }
-    }
-
-    /// Asks for the dashboard address until its API answers (a restarted service takes a moment to listen again).
-    private static func waitForDashboard() throws -> URL {
-        let deadline = Date().addingTimeInterval(restartWaitSeconds)
-        var lastError: Error = NSError(domain: "claude-manager", code: 5, userInfo: [NSLocalizedDescriptionKey: "the dashboard did not answer within \(Int(restartWaitSeconds)) s"])
-        while Date() < deadline {
-            do {
-                let url = try dashboardURL()
-                if answers(url) { return url }
-            } catch {
-                lastError = error
-            }
-            Thread.sleep(forTimeInterval: restartPollSeconds)
-        }
-        throw lastError
-    }
-
-    /// True when GET /api/service on `base` answers 200 within the poll interval.
-    private static func answers(_ base: URL) -> Bool {
-        guard let url = URL(string: "/api/service", relativeTo: base) else { return false }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = restartPollSeconds * 2
-        let done = DispatchSemaphore(value: 0)
-        var ok = false
-        URLSession.shared.dataTask(with: request) { _, response, _ in
-            ok = (response as? HTTPURLResponse)?.statusCode == 200
-            done.signal()
-        }.resume()
-        done.wait()
-        return ok
-    }
     @objc func openPreferences(_ sender: Any?) { open(Route.preferences) }
     @objc func openNeedsYou(_ sender: Any?) { open(Route.needsYou) }
     @objc func openHome(_ sender: Any?) { open("") }
@@ -368,7 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     /// Pending approvals from the dashboard's own API (GET /api/approvals); policy requests are not counted here.
-    private func refreshCount() {
+    func refreshCount() {
         guard let base, let url = URL(string: "/api/approvals", relativeTo: base) else { return }
         URLSession.shared.dataTask(with: url) { data, _, _ in
             struct Items: Decodable { let items: [AnyDecodable] }
