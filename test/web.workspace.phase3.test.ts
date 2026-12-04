@@ -88,7 +88,7 @@ describe("rail: sign-in status, paused chats", () => {
 
   test("a chat the idle reaper paused says so in Recents and above the composer", () => {
     const m = { id: "c1", cwd: "/p/acme", name: "Fix login", status: "suspended", createdAt: "2026-12-03T09:00:00Z", lastEventAt: null, exit: { reason: "reaped" } } as never;
-    expect(renderToStaticMarkup(createElement(LiveRow, { m, title: "Fix login", href: "#", current: false, onNavigate: noop, onRename: noop, onDelete: noop }))).toContain(" · paused");
+    expect(renderToStaticMarkup(createElement(LiveRow, { m, title: "Fix login", href: "#", current: false, onNavigate: noop, onRename: noop, onDelete: noop, select: { mode: false, on: false, pick: noop } }))).toContain(" · paused");
     expect(pausedNote({ status: "suspended", exit: { reason: "reaped" } }, false)).toBe("Paused to free up room. Send a message and Claude picks up where you left off.");
     expect(pausedNote({ status: "suspended", exit: { reason: "reaped" } }, true)).toBe("Picking up where you left off…");
     expect(pausedNote({ status: "suspended", exit: { reason: "owner" } }, false)).toBeNull();
