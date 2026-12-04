@@ -8,6 +8,7 @@ import { resolveTarget } from "../install/install.target.ts";
 import { isOurLink, linkDir, linkLive, linkPath, unlinkLive } from "../install/live.link.ts";
 import { liveBinPath, liveInfo, probeVersion, promoteBinary } from "../install/live.binary.ts";
 import { assertAwake } from "../policy/policy.service.ts";
+import { refreshStaleService } from "../service/service.manager.ts";
 import { compareVersions, isCompiledBinary } from "../update/update.service.ts";
 import { addRcLine, dirReachable, hasRcLine, rcFile, removeAllRcLines } from "./setup.rc.ts";
 import { CLAUDE_INSTALL_COMMAND, CLAUDE_INSTALL_PAGE, findClaude, isTransientPath, otherInstalls, readState, type SetupState, writeState } from "./setup.state.ts";
@@ -25,7 +26,7 @@ export interface SetupStatus {
 }
 
 /** Test seams; the defaults are the real shell, PATH and the running binary. */
-export interface SetupDeps { binary?: string; pathEnv?: string; shell?: string; findClaude?: () => Promise<string | undefined>; /** Throws while sleep mode is on. */ assertAwake?: () => Promise<void> }
+export interface SetupDeps { /** Rewrites a stale service unit (test seam). */ refreshService?: () => Promise<boolean>; binary?: string; pathEnv?: string; shell?: string; findClaude?: () => Promise<string | undefined>; /** Throws while sleep mode is on. */ assertAwake?: () => Promise<void> }
 
 const binaryOf = (deps: SetupDeps): string | undefined => deps.binary ?? (isCompiledBinary() ? realpathSync(process.execPath) : undefined);
 
@@ -157,6 +158,11 @@ export async function removeCli(): Promise<{ removedLink: boolean; removedRcLine
 export async function setupRepair(deps: SetupDeps = {}): Promise<{ repaired: string[]; notes: string[] }> {
   const repaired: string[] = [];
   const notes: string[] = [];
+  try {
+    if (await (deps.refreshService ?? refreshStaleService)()) repaired.push("added Claude Code's folders to the service's PATH");
+  } catch (err) {
+    notes.push(`Left the service as it was: ${(err as Error).message}`);
+  }
   const state = await readState();
   const binary = binaryOf(deps);
   if (!state || !binary) return { repaired, notes };

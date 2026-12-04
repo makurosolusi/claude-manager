@@ -6,6 +6,7 @@ import { divisionAgentName } from "../config/config.divisions.ts";
 import { managersSettings } from "../config/config.managers.ts";
 import { divisionForStart } from "../divisions/divisions.service.ts";
 import { loadConfig } from "../config/config.store.ts";
+import { HostDownError } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
@@ -101,6 +102,24 @@ function continueArgs(body: Record<string, unknown>) {
   return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}), ...workspaceFlag(body) };
 }
 
+/** Codes of a connect that never reached a host: the request was not sent, so asking again can't start a chat twice. */
+const NOT_SENT = ["ENOENT", "ECONNREFUSED"];
+
+/**
+ * Starting a chat is the owner using the host: when it is not running, start it and ask once more, so a fresh install
+ * (or a host that never came up) needs no Start click. Only a failed connect is retried: after a timeout or a dropped
+ * connection the host may have started the chat already. A host the owner stopped stays stopped: the second answer is host-down.
+ */
+export async function withHost<T>(fn: () => Promise<T>, ensure: typeof ensureHost = ensureHost): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!(err instanceof HostDownError) || !NOT_SENT.includes((err.cause as NodeJS.ErrnoException | undefined)?.code ?? "")) throw err;
+    if ((await ensure({ allowStart: true, explicit: false })).stoppedByOwner) throw err;
+    return fn();
+  }
+}
+
 /** POST /api/managers, /host, /:id/<action>; DELETE /:id. Host guard and device gate ran before; checkWrite runs here. */
 export async function routeManagersWrite(req: Request, _db: Database, pathname: string, session: WriteSession, port: number): Promise<Response> {
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: isManagersWriteRoute(req.method, pathname) });
@@ -114,8 +133,8 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
     // Installing software on this Mac is for the owner at the keyboard, never a paired phone.
     if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await updateClaudeCode()) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
-    if (path === BASE) return Response.json(await callRecord({ verb: "start", args: startArgs(body) }), { status: HTTP.created });
-    if (path === CONTINUE_PATH) return Response.json(await callRecord({ verb: "continue", args: continueArgs(body) }), { status: HTTP.created });
+    if (path === BASE) return Response.json(await withHost(() => callRecord({ verb: "start", args: startArgs(body) })), { status: HTTP.created });
+    if (path === CONTINUE_PATH) return Response.json(await withHost(() => callRecord({ verb: "continue", args: continueArgs(body) })), { status: HTTP.created });
     return await routeIdAction(path, body, actedBy(req));
   } catch (err) {
     return hostErrorResponse(err, `${req.method} ${path}`);

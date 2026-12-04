@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import { claudeCmd, DEFAULT_CLAUDE_BIN } from "../claude/claude.bin.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { MANAGERS_DEFAULTS, type ManagersSettings } from "../config/config.managers.ts";
 import { savedLine } from "./brain.fit.ts";
@@ -18,7 +19,6 @@ export const RETRY_DELAYS_MIN = [1, 5, 30] as const;
 const MS_PER_MIN = 60_000;
 const DELTA_MAX_BYTES = 24 * 1024;
 const SESSION_TAG_CHARS = 8;
-const DEFAULT_CLAUDE_BIN = "claude";
 
 interface Job extends EnqueueInput {
   attempt: number;
@@ -178,7 +178,7 @@ export class Checkpointer {
       const current = this.store.readBrain(key);
       if (!fast && !model) {
         try {
-          model = await this.deps.summarize({ brain: current, delta: delta.text, model: this.deps.model ?? loadConfigSync().tiers.basic, claudeBin: this.deps.claudeBin ?? DEFAULT_CLAUDE_BIN });
+          model = await this.deps.summarize({ brain: current, delta: delta.text, model: this.deps.model ?? loadConfigSync().tiers.basic, claudeBin: claudeCmd(this.deps.claudeBin ?? DEFAULT_CLAUDE_BIN) });
         } catch (err) {
           spent.usd = Number((err as { costUsd?: unknown }).costUsd) || 0; // SummarizeError carries what the failed run cost
           throw err;

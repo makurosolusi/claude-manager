@@ -64,7 +64,7 @@ export function NewChat({ root, agent, readOnly, insert, onAgent, onChat, onBrow
         <Greeting />
         {failed?.down ? <HostDownCard cause={failed.detail} stoppedByOwner={failed.down.stoppedByOwner} canStart={!readOnly} onStarted={failed.retry} />
           : failed && cap ? <CapCard max={cap.max} onRetry={failed.retry} />
-          : failed && <ProblemCard problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
+          : failed && <ProblemCard readOnly={readOnly} problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
         <WorkspaceComposer
           onSend={(t, i) => void start(t, i)}
           working={false}

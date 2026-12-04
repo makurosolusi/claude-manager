@@ -17,14 +17,19 @@ import { checkHost } from "./doctor.host.ts";
 import { pathHint } from "./doctor.path.ts";
 import { checkPolicy } from "./doctor.policy.ts";
 import { checkQaBrowsers } from "./doctor.qa.ts";
+import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { checkRouting } from "./doctor.routing.ts";
 import { checkSmart } from "./doctor.smart.ts";
 import { type ClaudeVersion, type DoctorCheck, fixRun } from "./doctor.types.ts";
 
 const CLAUDE_VERSION_TIMEOUT_MS = 3000;
+const foundClaude = (): string | null => {
+  const r = resolveClaudeBin();
+  return r.found ? r.path : null;
+};
 
-/** One `claude --version` per doctor run, shared by every check that needs it; null when claude is not on PATH. */
-export function claudeVersionOnce(bin: string | null = Bun.which("claude")): ClaudeVersion {
+/** One `claude --version` per doctor run, shared by every check that needs it; null when claude is not found. */
+export function claudeVersionOnce(bin: string | null = foundClaude()): ClaudeVersion {
   let read: Promise<string | null> | undefined;
   return () => (read ??= bin === null ? Promise.resolve(null) : spawnVersion(bin));
 }
@@ -38,7 +43,7 @@ async function spawnVersion(bin: string): Promise<string> {
 
 export async function checkClaude(version: ClaudeVersion): Promise<DoctorCheck> {
   const out = await version();
-  if (out === null) return { ok: false, label: 'claude CLI not found in PATH. Fix: install Claude Code and make sure "claude" is on PATH' };
+  if (out === null) return { ok: false, label: 'claude CLI not found (config claudePath, CLAUDE_MANAGER_CLAUDE_BIN, PATH, ~/.local/bin). Fix: install Claude Code, or run "claude-manager config set claudePath <path>"' };
   if (!out) return { ok: false, label: `claude --version failed. ${fixRun("claude update")}` };
   return { ok: true, label: `claude ${out}` };
 }

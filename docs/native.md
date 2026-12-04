@@ -86,7 +86,8 @@ If another `claude-manager` is already installed, nothing is replaced silently: 
 The app clears the "downloaded from the internet" mark on its own files at launch so macOS lets the bundled program run; an unsigned build can still be stopped once by macOS, and the sheet then shows how to use Privacy & Security > Open Anyway (button included).
 At every launch, before the dashboard starts, `claude-manager setup repair` (cheap, offline) restores a missing link and promotes the app's program when it is newer than the live copy (never a downgrade; skipped with a note while sleep mode is on). Paths on a disk image or under App Translocation are never recorded. "Keep everything working after updates" in the sheet turns it off.
 `claude-manager update` refuses and says to update the app only when it is the app's own program (inside the bundle, or the live copy the app promoted); `update --check` and any claude-manager installed another way are unaffected.
-Claude Code is found through the login shell, then at `~/.local/bin/claude` and `~/.claude/local/claude`, because a login shell does not read `~/.zshrc`.
+Claude Code is found the way every claude-manager command finds it ([Finding Claude Code](configuration.md#finding-claude-code): the custom `claudePath`, `CLAUDE_MANAGER_CLAUDE_BIN`, `PATH`, then `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin` and `/usr/local/bin`), then through the login shell. When it is still not found, set its location on the Claude page or with `claude-manager config set claudePath <path>`.
+`setup repair` also rewrites and reloads the service when it was written without Claude Code's install folders on its `PATH` (3.12.1 and older wrote the PATH the app had at install time).
 
 `bun run build:native --debug-snapshot` compiles a QA hook into the app (`CM_SETUP_SNAPSHOT=<png>` shows the sheet, saves a picture and quits); release builds never include it.
 

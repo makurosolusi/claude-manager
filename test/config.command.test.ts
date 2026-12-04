@@ -151,3 +151,23 @@ test("a manager's change is in the audit; an edit by hand of another key stays",
   expect(rules).toEqual(["manager-change:config.hostMaxManagers", "manager-change:budget.set"]);
   expect(raw().crashMaxResumes).toBe(5);
 });
+
+test("claudePath: set runs <path> --version first and refuses what is not Claude Code; reset goes back to automatic", async () => {
+  const bin = `${process.env.HOME}/cc/claude`;
+  mkdirSync(dirname(bin), { recursive: true });
+  writeFileSync(bin, "#!/bin/sh\necho '2.1.336 (Claude Code)'\n", { mode: 0o755 }); // test-only fake Claude Code
+  const bad = await cli(["set", "claudePath", "/bin/echo"]);
+  expect(bad.code).toBe(1);
+  expect(bad.text).toContain("is not Claude Code");
+  expect(raw()).not.toHaveProperty("claudePath");
+  expect((await cli(["set", "claudePath", bin, "--json"])).json).toMatchObject({ ok: true, from: null, to: bin, changed: true });
+  expect(raw().claudePath).toBe(bin);
+  expect((await cli(["reset", "claudePath", "--json"])).json).toMatchObject({ from: bin, to: null });
+  expect(raw()).not.toHaveProperty("claudePath");
+  // Inside a host session (a manager's shell), or any Claude Code session, it is refused.
+  for (const env of [{ CLAUDE_MANAGER_HOST_SESSION: "m1" }, { CLAUDECODE: "1" }]) {
+    const r = await cli(["set", "claudePath", bin], env);
+    expect([r.code, r.text]).toEqual([1, expect.stringContaining("claudePath is owner-only")]);
+  }
+  expect(raw()).not.toHaveProperty("claudePath");
+});

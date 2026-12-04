@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.12.2] - 2026-12-04
+
+### Added
+
+- **Claude Code location** on Claude › Settings: shows where Claude Code was found and its version, and lets you set a custom path (checked with `--version`) or go back to automatic. The same field appears on the "Claude Code not found" card. From a terminal: `claude-manager config set claudePath <path>`. Only you can change it; agents cannot.
+
+### Fixed
+
+- The macOS app (most visibly on a fresh install) could say Claude Code is not found and the host is down, even though `claude` worked in Terminal. claude-manager now looks in the usual install folders (`~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin` and npm's) as well as your PATH, notices a newly installed Claude Code within seconds, and the background service gets those folders on its PATH while keeping any settings you gave it.
+- Starting or continuing a chat starts the background engine when it is down, so a first chat no longer asks you to press Start. An engine you stopped yourself stays stopped.
+
 ## [3.12.1] - 2026-12-04
 
 ### Added

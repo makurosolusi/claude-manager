@@ -1,4 +1,5 @@
 import { closeSync, openSync, readSync, statSync } from "node:fs";
+import { claudeArgv } from "../claude/claude.bin.ts";
 import { CliError } from "../cli.error.ts";
 import { QUIET_RESUME_MS, type AgentEntry } from "../managers/outside.sessions.ts";
 import { findTranscript as findDefault, isSafeSessionId } from "../managers/transcript.read.ts";
@@ -15,7 +16,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 /** `<bin> agents --json`; throws with the cause when it is missing, slow, fails or prints something else. */
 export async function runAgents(bin: string[]): Promise<AgentEntry[]> {
-  const proc = Bun.spawn([...bin, "agents", "--json"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: AGENTS_TIMEOUT_MS });
+  const proc = Bun.spawn([...claudeArgv(bin), "agents", "--json"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: AGENTS_TIMEOUT_MS });
   const [text, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   if (code !== 0) throw new Error(`exit ${code ?? proc.signalCode}`);
   const v = JSON.parse(text) as unknown;

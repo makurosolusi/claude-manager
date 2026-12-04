@@ -88,6 +88,8 @@ function withSmart(c: Config, key: string, value: unknown): Config {
 /** Sets (or, without `raw`, resets) one setting with the page's side effects. */
 export async function changeSetting(key: string | undefined, raw: { value: unknown } | null, o: { db: Database; caller: Caller; dryRun: boolean }): Promise<ConfigChange> {
   const s = settingOf(key);
+  // Before anything else, also a dry run: an agent may not choose which program the host runs.
+  if (s.ownerOnly && o.caller.agent) throw new CliError(`${s.key} is owner-only: the owner sets it on the dashboard's Claude page, or with config set in their own terminal (not an agent session)`, 1, "conflict");
   const to = raw ? parseSetting(s, raw.value) : s.default;
   const config = await loadConfig();
   const from = s.get(config);
@@ -100,6 +102,8 @@ export async function changeSetting(key: string | undefined, raw: { value: unkno
     if (!s.op) withKey(s.key, to, !raw)(config);
     return { ...out, ...(smart ? { to: s.get(withSmart(config, s.key, raw ? to : null)) } : {}), dryRun: true };
   }
+  // After the dry run: a check may run the value (claudePath runs `<path> --version`), which a dry run must not.
+  if (s.check && typeof to === "string") await s.check(to);
   if (s.op) {
     let hostNotified: boolean | undefined;
     if (out.changed || !raw) {

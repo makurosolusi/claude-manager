@@ -206,7 +206,7 @@ With an identity only, the app is signed but not notarized. See [docs/native.md]
 ## Requirements
 
 - **OS:** macOS and Linux, x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update, and `service` does not run there.
-- **Claude Code:** the `claude` CLI on your `PATH`. Managers need version 2.1.332 or newer (the tested version). `claude-manager doctor` warns on older versions.
+- **Claude Code:** the `claude` CLI, on your `PATH` or in its usual install folder (`~/.local/bin`, Homebrew, ...); otherwise set its location on the Claude page or with `claude-manager config set claudePath <path>` ([details](docs/configuration.md#finding-claude-code)). Managers need version 2.1.332 or newer (the tested version). `claude-manager doctor` warns on older versions.
 - **Install script:** `curl`, and `sha256sum` or `shasum`.
 - **Dashboard:** a modern web browser.
 - **Development:** Bun 1.4.2.

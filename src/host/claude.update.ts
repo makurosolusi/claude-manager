@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { claudeArgv, DEFAULT_CLAUDE_BIN, resolveClaudeBin } from "../claude/claude.bin.ts";
 import { claudeVersionAtLeast, SEMVER_RE } from "../policy/policy.hook.ts";
 import { MIN_CLAUDE } from "./health.context.ts";
 
@@ -56,7 +57,7 @@ const isMissing = (err: unknown) => ((err as { cause?: { code?: string } }).caus
 export async function versionOf(claudeBin: string[], run: ClaudeRun = runClaude): Promise<string | null> {
   let r: { code: number | null; out: string };
   try {
-    r = await run([...claudeBin, "--version"], VERSION_TIMEOUT_MS);
+    r = await run([...claudeArgv(claudeBin), "--version"], VERSION_TIMEOUT_MS);
   } catch (err) {
     if (isMissing(err)) return null;
     throw new Error(`${claudeBin.join(" ")} --version: ${(err as Error).message}`, { cause: err });
@@ -66,8 +67,12 @@ export async function versionOf(claudeBin: string[], run: ClaudeRun = runClaude)
   return v;
 }
 
-/** Where `bin` resolves on this PATH (a path stays as given); null when it isn't found. */
-export const binaryPath = (bin: string): string | null => (bin.includes("/") ? bin : Bun.which(bin));
+/** Where `bin` resolves (a path stays as given, the default name through claude.bin.ts); null when it isn't found. */
+export function binaryPath(bin: string): string | null {
+  if (bin !== DEFAULT_CLAUDE_BIN) return bin.includes("/") ? bin : Bun.which(bin);
+  const r = resolveClaudeBin();
+  return r.found ? r.path : null;
+}
 const real = (p: string) => {
   try {
     return realpathSync(p);
@@ -107,11 +112,11 @@ export async function updateClaude(d: UpdateDeps): Promise<ClaudeUpdateResult> {
   const run = d.run ?? runClaude;
   const binary = d.claudeBin.length === 1 ? binaryPath(d.claudeBin[0]!) : d.claudeBin.join(" ");
   const base = { before: d.before, binary };
-  if (binary === null) return { ...base, ok: false, after: null, output: "", message: `Claude Code (${d.claudeBin[0]}) is not on the host's PATH.` };
+  if (binary === null) return { ...base, ok: false, after: null, output: "", message: `Claude Code (${d.claudeBin[0]}) is not found. Install it, or set its location on the Claude page.` };
   const name = basename(binary);
   let r: { code: number | null; out: string };
   try {
-    r = await run([...d.claudeBin, "update"], CLAUDE_UPDATE_TIMEOUT_MS, d.signal);
+    r = await run([...claudeArgv(d.claudeBin), "update"], CLAUDE_UPDATE_TIMEOUT_MS, d.signal);
   } catch (err) {
     return { ...base, ok: false, after: d.before, output: "", message: `Could not run ${name} update: ${(err as Error).message}` };
   }

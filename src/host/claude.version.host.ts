@@ -35,7 +35,7 @@ export class HostClaudeVersion {
   async refresh(): Promise<void> {
     try {
       const v = await (this.d.read ?? (() => versionOf(this.d.claudeBin, this.d.run)))();
-      if (v === null && this.d.facts.claudeVersion !== null) this.d.log(`claude version: ${this.d.claudeBin.join(" ")} is not on the host's PATH`);
+      if (v === null && this.d.facts.claudeVersion !== null) this.d.log(`claude version: Claude Code is not found (${this.d.claudeBin.join(" ")}; checked config claudePath, CLAUDE_MANAGER_CLAUDE_BIN, PATH and the install folders)`);
       this.set(v);
     } catch (err) {
       this.d.log(`claude version unknown, keeping ${this.d.facts.claudeVersion ?? "none"}: ${(err as Error).message}`);

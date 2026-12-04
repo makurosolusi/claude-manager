@@ -1,4 +1,5 @@
 import { rmSync } from "node:fs";
+import { claudeArgv, withClaudeDir } from "../claude/claude.bin.ts";
 import { withConnection } from "../claude/connection.env.ts";
 import { CliError } from "../cli.error.ts";
 import { termSettings } from "../install/term.hooks.ts";
@@ -79,8 +80,9 @@ export abstract class TerminalChildren extends TerminalLedger {
     // No --max-budget-usd here (print mode only): the mod's prompt.submit drop gates a terminal child.
     const argv = ptyArgv({ id: rec.sessionId ?? rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir, permissionMode: this.d.permissionMode?.(rec) });
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
-    const env = { ...withConnection(this.d.env ?? process.env), ...mod?.env, [HOST_SESSION_ENV]: rec.id };
-    const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...this.d.claudeBin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });
+    const bin = claudeArgv(this.d.claudeBin);
+    const env = withClaudeDir(bin[0]!, { ...withConnection(this.d.env ?? process.env), ...mod?.env, [HOST_SESSION_ENV]: rec.id });
+    const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...bin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });
     const carried = this.lastWorkers.get(rec.id) ?? this.newWorkers(rec.id);
     const workers = new TerminalWorkers({ managerId: rec.id, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });
     const at = this.now().getTime();

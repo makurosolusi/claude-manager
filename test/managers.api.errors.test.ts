@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { clearStoppedByOwner, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
 import { stageImage } from "../src/server/workspace.upload.ts";
 import { ID, LAN, LAN_SESSION, LOOP, OTHER, PORT, UUID, call, calls, h, lastCall, req, useManagersApi } from "./managers.api.fixture.ts";
+import { HostDownError } from "../src/host/host.client.ts";
+import { withHost } from "../src/server/managers.api.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -18,7 +20,8 @@ describe("managers REST, errors", () => {
       expect(res.body.action).toBe("start-host");
       expect(String(res.body.error)).toContain("claude-manager host");
     }
-    for (const r of [req("POST", `/api/managers/${ID}/stop`, {}), req("POST", "/api/managers/continue", { sessionId: ID, mode: "fork" })]) {
+    // Starting or continuing a chat starts the host instead (withHost below); other writes say it is down.
+    for (const r of [req("POST", `/api/managers/${ID}/stop`, {}), req("POST", `/api/managers/${ID}/interrupt`, {})]) {
       const res = await call(r);
       expect(res.status).toBe(503);
       expect(res.body.action).toBe("start-host");
@@ -129,5 +132,34 @@ describe("managers REST, guards", () => {
     expect((await call(r, LAN_SESSION, "192.168.1.30")).status).toBe(401);
     const a = new Request(`http://${lanHost}/api/approvals`, { headers: { host: lanHost } });
     expect((await call(a, LAN_SESSION, "192.168.1.30")).status).toBe(401);
+  });
+});
+
+describe("starting a chat brings a down host up", () => {
+  const down = (code = "ENOENT") => new HostDownError("claude-manager host is not running", { cause: Object.assign(new Error(code), { code }) });
+  test("a down host is started once and the call asked again", async () => {
+    let calls = 0;
+    const ensured: unknown[] = [];
+    const r = await withHost(async () => (++calls === 1 ? Promise.reject(down()) : "started"), async (o) => (ensured.push(o), { started: true, pid: 7 }));
+    expect([r, calls, ensured]).toEqual(["started", 2, [{ allowStart: true, explicit: false }]]);
+  });
+  test("a host the owner stopped stays stopped; other errors are not retried", async () => {
+    let calls = 0;
+    await expect(withHost(async () => (calls++, Promise.reject(down())), async () => ({ started: false, pid: 0, stoppedByOwner: true }))).rejects.toThrow("not running");
+    expect(calls).toBe(1);
+    let ensured = 0;
+    await expect(withHost(async () => Promise.reject(new Error("boom")), async () => (ensured++, { started: true, pid: 1 }))).rejects.toThrow("boom");
+    expect(ensured).toBe(0);
+  });
+  test("ECONNREFUSED is retried; a timeout or a closed connection is not, since the chat may have started", async () => {
+    const ok = async () => ({ started: true, pid: 1 });
+    let calls = 0;
+    expect(await withHost(async () => (++calls === 1 ? Promise.reject(down("ECONNREFUSED")) : "ok"), ok)).toBe("ok");
+    for (const err of [new HostDownError('claude-manager host did not answer "start" within 5000 ms'), new HostDownError('claude-manager host closed the connection before answering "start"')]) {
+      let n = 0;
+      let ensured = 0;
+      await expect(withHost(async () => (n++, Promise.reject(err)), async () => (ensured++, { started: true, pid: 1 }))).rejects.toBe(err);
+      expect([n, ensured]).toEqual([1, 0]);
+    }
   });
 });

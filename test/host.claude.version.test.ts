@@ -79,7 +79,7 @@ describe("updateClaude", () => {
   });
 
   test("a claude that is not on PATH, and a spawn that throws, answer in plain words", async () => {
-    expect((await updateClaude({ claudeBin: ["no-such-claude-xyz"], before: null, run: runClaude })).message).toBe("Claude Code (no-such-claude-xyz) is not on the host's PATH.");
+    expect((await updateClaude({ claudeBin: ["no-such-claude-xyz"], before: null, run: runClaude })).message).toBe("Claude Code (no-such-claude-xyz) is not found. Install it, or set its location on the Claude page.");
     const boom: ClaudeRun = async () => { throw new Error("spawn failed"); };
     const r = await updateClaude({ claudeBin: [join(home.home, "x")], before: "2.1.331", run: boom });
     expect(r).toMatchObject({ ok: false, message: "Could not run x update: spawn failed" });
@@ -131,7 +131,7 @@ describe("HostClaudeVersion", () => {
     const missing = make({ read: async () => null });
     await missing.v.refresh();
     expect(missing.facts.claudeVersion).toBeNull();
-    expect(missing.logs).toEqual(["claude version: claude is not on the host's PATH"]);
+    expect(missing.logs).toEqual(["claude version: Claude Code is not found (claude; checked config claudePath, CLAUDE_MANAGER_CLAUDE_BIN, PATH and the install folders)"]);
     expect(missing.changes()).toBe(1);
   });
 

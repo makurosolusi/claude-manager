@@ -1,4 +1,4 @@
-import { DEFAULT_CLAUDE_BIN } from "../host/manager.spawn.ts";
+import { resolveClaudeBin } from "./claude.bin.ts";
 import type { AuthState } from "./claude.auth.types.ts";
 import { withConnection } from "./connection.env.ts";
 import { readConnection } from "./connection.store.ts";
@@ -15,7 +15,7 @@ export interface AuthStatus { state: AuthState; method: string | null; checkedAt
 export type StatusRun = (cmd: string[], env: Record<string, string | undefined>, timeoutMs: number) => Promise<{ code: number; stdout: string }>;
 export interface StatusDeps { run?: StatusRun; now?: () => Date; bin?: string; env?: Record<string, string | undefined> }
 
-export const claudeBin = (): string => process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN;
+export const claudeBin = (): string => resolveClaudeBin().path;
 
 const runChild: StatusRun = async (cmd, env, timeoutMs) => {
   const proc = Bun.spawn(cmd, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
@@ -50,11 +50,12 @@ export const resetAuthCache = (): void => {
 
 /**
  * The sign-in state: `connection` for a custom endpoint (no spawn), `missing` when the binary is not found, else from the
- * exit code of `claude auth status` (0 signed-in, 1 signed-out, anything else or a timeout `unknown`). Cached 30 s.
+ * exit code of `claude auth status` (0 signed-in, 1 signed-out, anything else or a timeout `unknown`). Cached 30 s, except `missing`.
  */
 export async function authStatus(d: StatusDeps = {}): Promise<AuthStatus> {
   const now = (d.now ?? (() => new Date()))();
-  if (cached && now.getTime() - Date.parse(cached.checkedAt) < STATUS_TTL_MS) return cached;
+  // "missing" is never reused: a Claude Code installed or located a moment ago must count at the next read.
+  if (cached && cached.state !== "missing" && now.getTime() - Date.parse(cached.checkedAt) < STATUS_TTL_MS) return cached;
   const done = (state: AuthState, method: string | null = null): AuthStatus => (cached = { state, method, checkedAt: now.toISOString() });
   if (readConnection()?.mode === "custom") return done("connection");
   try {

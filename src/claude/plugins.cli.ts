@@ -4,6 +4,7 @@ import { withConfigLock } from "../config/config.apply.ts";
 import { MOD_PLUGIN_NAME } from "../mod/mod.manifest.ts";
 import type { PluginRow, PluginsView } from "../server/claude.types.ts";
 import { HttpError } from "../server/filter.params.ts";
+import { resolveClaudeBin } from "./claude.bin.ts";
 import { cliFailure, readTail } from "./plugins.stderr.ts";
 import { maskDeep } from "./secret.mask.ts";
 
@@ -83,7 +84,10 @@ export const spawnRunner: Runner = makeSpawnRunner();
 
 export const defaultDeps = (): PluginDeps => ({
   runner: spawnRunner,
-  which: () => Bun.which("claude"),
+  which: () => {
+    const r = resolveClaudeBin();
+    return r.found ? r.path : null;
+  },
   now: () => Date.now(),
   pluginsDir: pluginsRoot,
   home: () => process.env.HOME ?? "/",

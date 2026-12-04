@@ -1,4 +1,5 @@
 import { MANAGERS_DEFAULTS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
+import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
 import { archivesEmpty, type Config, DEFAULT_TIER_MODELS, type Tier, TIERS } from "../config/config.store.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
@@ -18,6 +19,10 @@ export interface Setting {
   /** When a running process sees it. */
   applies: "now" | "host restart" | "dashboard restart" | "next start";
   get: (c: Config) => unknown;
+  /** Proves a new (non-null) value before anything is written; throws with the reason. */
+  check?: (value: string) => Promise<unknown>;
+  /** Only the owner changes it (the loopback page, or a terminal that is not an agent session): it picks a program to run. */
+  ownerOnly?: true;
   /** The operation the page uses, with this value's inputs; absent = a plain key of config.json. */
   op?: (value: unknown) => { id: string; values: Record<string, unknown> };
 }
@@ -63,6 +68,7 @@ export const SETTINGS: readonly Setting[] = [
   { key: "storePromptText", type: "bool", default: true, summary: "Keep prompt text in the local database (off = metadata only)", applies: "now", get: (c) => c.storePromptText },
   { key: "dashboardPort", type: "int", range: [1, 65_535], default: DEFAULT_DASHBOARD_PORT, summary: "Port of the dashboard", applies: ON_DASHBOARD, get: (c) => c.dashboardPort ?? DEFAULT_DASHBOARD_PORT },
   { key: "dashboardPrivacy", type: "bool", default: false, summary: "Start the dashboard in privacy mode", applies: ON_DASHBOARD, get: (c) => c.dashboardPrivacy ?? false },
+  { key: "claudePath", type: "text", nullable: true, default: null, summary: "Full path of the Claude Code program to run (none = find it automatically)", applies: "now", get: (c) => c.claudePath ?? null, check: checkClaudeBin, ownerOnly: true },
   ...managers,
 ];
 
