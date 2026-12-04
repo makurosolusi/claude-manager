@@ -1,12 +1,12 @@
-import { mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, mkdirSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { basename, join, resolve, sep } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { probeVersion } from "../install/live.binary.ts";
 import { assertAwake } from "../policy/policy.service.ts";
-import { assetUrl, compareVersions, downloadVerified, fetchLatestRelease, type ReleaseSource } from "./update.service.ts";
+import { assetUrl, compareVersions, downloadVerified, fetchLatestRelease, releaseVersion, type ReleaseSource } from "./update.service.ts";
 import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO } from "./update.config.ts";
 
 // The macOS app's own updater: `setup update-check` and `setup update-stage` (src/setup/setup.command.ts). The app
@@ -33,15 +33,16 @@ const source = (): ReleaseSource => ({ repo: RELEASE_REPO, api: GITHUB_API, down
 
 export interface AppUpdateCheck { current: string; tag: string; latest: string; newer: boolean; notes: string; asset: { name: string; url: string; size: number | null } }
 
-/** Asks the latest release whether a newer app exists; reads only. */
+/** Asks the latest release whether a newer app exists; reads only. A prerelease or odd tag is "no update". */
 export async function checkAppUpdate(src: ReleaseSource = source(), current: string = pkg.version, arch: string = process.arch): Promise<AppUpdateCheck> {
   const rel = await fetchLatestRelease(src);
   const name = appAssetName(arch);
+  const latest = releaseVersion(rel.tag);
   return {
     current,
     tag: rel.tag,
-    latest: rel.tag.replace(/^v/, ""),
-    newer: compareVersions(rel.tag, current) > 0,
+    latest: latest ?? rel.tag,
+    newer: latest !== undefined && compareVersions(latest, current) > 0,
     notes: rel.body,
     asset: { name, url: assetUrl(rel.tag, name, src), size: rel.sizes[name] ?? null },
   };
@@ -66,20 +67,48 @@ export function teamId(app: string): string | null {
   return m && m[1] !== "not set" ? m[1]! : null;
 }
 
-/** A Team-signed app only takes an update from the same team; an ad hoc one takes any valid signature. */
-export const teamAllowed = (current: string | null, next: string | null) => current === null || current === next;
+const TEAM_ID_RE = /^[A-Z0-9]{10}$/;
+
+/**
+ * The codesign check for a staged app. A Team-signed running app takes only an app signed by the same team (Developer ID
+ * requirement); an ad hoc one takes any valid signature, trusting the release's sha256 over https, as `update` does.
+ */
+export function verifyArgs(staged: string, team: string | null): string[] {
+  if (team !== null && !TEAM_ID_RE.test(team)) throw new CliError(`unexpected Team ID "${team}" on the running app; nothing was changed`);
+  const requirement = team ? [`-R=anchor apple generic and certificate leaf[subject.OU] = "${team}"`] : [];
+  return ["codesign", "--verify", "--deep", "--strict", ...requirement, staged];
+}
+
+/** Refuses a staged app that is not a real folder, or that holds a symlink pointing outside itself. */
+export function assertSelfContained(app: string): void {
+  const st = lstatSync(app);
+  if (st.isSymbolicLink() || !st.isDirectory()) throw new CliError(`the downloaded ${basename(app)} is not a folder; nothing was changed`);
+  const root = resolve(app);
+  // Walked by hand: a recursive readdir follows symlinked folders, which is what this check must not do.
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) walk(path);
+      else if (e.isSymbolicLink()) {
+        const to = resolve(dir, readlinkSync(path));
+        if (to !== root && !to.startsWith(root + sep)) throw new CliError(`the downloaded app links ${path} to ${to}, outside the app; nothing was changed`);
+      }
+    }
+  };
+  walk(root);
+}
 
 /** Checks that `staged` is the same app as `current`, at `version`, validly signed, and its CLI starts. */
 export async function verifyStagedApp(staged: string, current: string, version: string): Promise<void> {
+  assertSelfContained(staged);
   const id = plistValue(current, "CFBundleIdentifier");
   const newId = plistValue(staged, "CFBundleIdentifier");
   if (newId !== id) throw new CliError(`the downloaded app is ${newId}, not ${id}; nothing was changed`);
   const newVersion = plistValue(staged, "CFBundleShortVersionString");
   if (newVersion !== version) throw new CliError(`the downloaded app reports version ${newVersion}, not ${version}; nothing was changed`);
-  const sig = run(["codesign", "--verify", "--deep", "--strict", staged]);
-  if (sig.code !== 0) throw new CliError(`the downloaded app's signature is not valid: ${sig.err}; nothing was changed`);
-  const [team, newTeam] = [teamId(current), teamId(staged)];
-  if (!teamAllowed(team, newTeam)) throw new CliError(`the downloaded app is signed by team ${newTeam ?? "none (ad hoc)"}, not ${team}; nothing was changed`);
+  const team = teamId(current);
+  const sig = run(verifyArgs(staged, team));
+  if (sig.code !== 0) throw new CliError(`the downloaded app's signature is not valid${team ? ` for team ${team}` : ""}: ${sig.err}; nothing was changed`);
   let cli: string;
   try {
     cli = await probeVersion(join(staged, CLI_IN_BUNDLE));
@@ -98,8 +127,8 @@ export async function stageAppUpdate(current: string, src: ReleaseSource = sourc
   assertAwake(await loadConfig());
   const check = await checkAppUpdate(src, version, arch);
   if (!check.newer) throw new CliError(`claude-manager ${check.latest} is not newer than ${version}; nothing to install`);
-  if (check.asset.size === null) throw new CliError(`release ${check.latest} has no ${check.asset.name}; download the app from the releases page`);
-  const dir = join(stagingDir(), check.latest);
+  if (check.asset.size === null) throw new CliError(`release ${check.latest} has no ${check.asset.name}: no build for this Mac yet`);
+  const dir = join(stagingDir(), check.latest); // parsed x.y.z (releaseVersion), never the raw tag
   rmSync(stagingDir(), { recursive: true, force: true }); // an earlier stage, or the backup of an earlier install
   mkdirSync(dir, { recursive: true });
   try {

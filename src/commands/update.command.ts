@@ -8,7 +8,7 @@ import { wrapHook } from "../install/hook.command.form.ts";
 import { liveBinPath, probeVersion } from "../install/live.binary.ts";
 import { assertUpdatableHere } from "../setup/setup.state.ts";
 import { liveAheadMessage, localBuildVerdict, readLive, sameFile } from "../update/update.local.ts";
-import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary } from "../update/update.service.ts";
+import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, releaseVersion } from "../update/update.service.ts";
 import { tccUpdateNote } from "../service/service.manager.ts";
 import { stderrProgress } from "../update/update.progress.ts";
 import type { Command } from "./command.types.ts";
@@ -74,13 +74,17 @@ Options:
     const ui = stderrProgress();
     if (!values.check) ui.step("Checking latest release…");
     const tag = await fetchLatestTag();
-    const latest = tag.replace(/^v/, "");
+    const latest = releaseVersion(tag);
+    if (!latest) {
+      console.log(`the latest release ${tag} is not a plain version (x.y.z); nothing to update (current ${current})`);
+      return 0;
+    }
     const ahead = liveAheadMessage(live, latest);
     if (ahead) {
       console.log(ahead);
       return 0;
     }
-    if (compareVersions(tag, current) <= 0) {
+    if (compareVersions(latest, current) <= 0) {
       console.log(`up to date (${current})`);
       return 0;
     }

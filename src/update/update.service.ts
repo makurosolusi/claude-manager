@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { probeVersion } from "../install/live.binary.ts";
 import { mb, type UpdateProgress } from "./update.progress.ts";
-import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO, SUMS_ASSET } from "./update.config.ts";
+import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO, releaseUrlProblem, SUMS_ASSET } from "./update.config.ts";
 
 const BIN = "claude-manager";
 const EXEC_MODE = 0o755;
@@ -31,6 +31,12 @@ export function compareVersions(a: string, b: string): number {
   const [x, y] = [parseVersion(a), parseVersion(b)];
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i]! < y[i]! ? -1 : 1;
   return 0;
+}
+
+/** "x.y.z" of a release tag such as "v3.10.0"; undefined for a prerelease or any other tag, which is never offered as an update. */
+export function releaseVersion(tag: string): string | undefined {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(tag.trim());
+  return m ? `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}` : undefined;
 }
 
 /** Release asset name for a platform/arch, e.g. claude-manager-darwin-arm64. */
@@ -70,8 +76,16 @@ async function download(res: Response, path: string, ui?: UpdateProgress): Promi
   return hasher.digest("hex");
 }
 
+/** GET from a release host only; a redirect that ends anywhere else is refused before the body is read. */
 async function get(url: string): Promise<Response> {
+  const before = releaseUrlProblem(url);
+  if (before) throw new CliError(`refusing to fetch ${url}: ${before}`);
   const res = await fetch(url, { headers: { accept: "application/vnd.github+json" } });
+  const after = res.url ? releaseUrlProblem(res.url) : undefined;
+  if (after) {
+    await res.body?.cancel();
+    throw new CliError(`refusing ${url}: it redirected to ${res.url}, and ${after}`);
+  }
   if (!res.ok) throw new CliError(`GET ${url} failed: HTTP ${res.status}`);
   return res;
 }

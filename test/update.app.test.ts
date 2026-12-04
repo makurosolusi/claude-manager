@@ -1,12 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir } from "../src/app.paths.ts";
-import { appAssetName, checkAppUpdate, stageAppUpdate, stagingDir, teamAllowed, teamId } from "../src/update/update.app.ts";
+import { appAssetName, assertSelfContained, checkAppUpdate, stageAppUpdate, stagingDir, teamId, verifyArgs } from "../src/update/update.app.ts";
 import type { ReleaseSource } from "../src/update/update.service.ts";
 import { useTempHome } from "./test.home.ts";
 
+process.env.CLAUDE_MANAGER_UPDATE_TEST = "1"; // test-only: lets the fake release server on loopback http be used
 const ctx = useTempHome();
 const REPO = "test-owner/claude-manager"; // test-only
 const BUNDLE_ID = "dev.example.claude-manager"; // test-only
@@ -50,13 +51,13 @@ function makeApp(dir: string, version: string, opts: { id?: string; cliVersion?:
   return app;
 }
 
-/** Zips an app as the release workflow does and publishes it as `tag` (with its sha256 unless `sums` is given). */
-function publish(tag: string, app?: string, sums?: string) {
+/** Zips an app as the release workflow does and publishes it as `tag` (with its sha256 unless `sums` is given); `zipDir` zips a folder's contents instead. */
+function publish(tag: string, app?: string, sums?: string, zipDir?: string) {
   const dl = (name: string) => `/${REPO}/releases/download/${tag}/${name}`;
-  files = { [`/repos/${REPO}/releases/latest`]: JSON.stringify({ tag_name: tag, body: "## Added\n- a thing", assets: app ? [{ name: ASSET, size: 1234 }] : [] }) };
-  if (!app) return;
+  files = { [`/repos/${REPO}/releases/latest`]: JSON.stringify({ tag_name: tag, body: "## Added\n- a thing", assets: app || zipDir ? [{ name: ASSET, size: 1234 }] : [] }) };
+  if (!app && !zipDir) return;
   const zip = join(fixtures, `${tag}-${Math.random()}.zip`);
-  expect(Bun.spawnSync(["ditto", "-c", "-k", "--keepParent", app, zip]).exitCode).toBe(0);
+  expect(Bun.spawnSync(zipDir ? ["ditto", "-c", "-k", zipDir, zip] : ["ditto", "-c", "-k", "--keepParent", app!, zip]).exitCode).toBe(0);
   const bytes = readFileSync(zip);
   files[dl(ASSET)] = Bun.file(zip);
   files[dl("SHA256SUMS")] = sums ?? `${sha(bytes)}  ${ASSET}\n`;
@@ -75,8 +76,8 @@ describe("checkAppUpdate", () => {
     });
   });
 
-  test("same or older release is not newer; a missing asset has no size", async () => {
-    for (const tag of [`v${CURRENT}`, "v0.9.0"]) {
+  test("same, older, prerelease or odd tags are not newer; a missing asset has no size", async () => {
+    for (const tag of [`v${CURRENT}`, "v0.9.0", "v9.0.0-beta.1", "nightly"]) {
       publish(tag);
       const c = await checkAppUpdate(src, CURRENT, "arm64");
       expect(c.newer).toBe(false);
@@ -89,12 +90,24 @@ describe("checkAppUpdate", () => {
     expect(appAssetName("x64")).toBe("claude-manager-macos-x86_64.app.zip");
   });
 
-  test("team rule: a Team-signed app needs the same team; an ad hoc one takes any", () => {
-    expect(teamAllowed("ABC123", "ABC123")).toBe(true);
-    expect(teamAllowed("ABC123", "XYZ999")).toBe(false);
-    expect(teamAllowed("ABC123", null)).toBe(false);
-    expect(teamAllowed(null, null)).toBe(true);
-    expect(teamAllowed(null, "ABC123")).toBe(true);
+  test("a minor above 9 is newer: 3.10.0 over 3.9.0", async () => {
+    publish("v3.10.0");
+    expect((await checkAppUpdate(src, "3.9.0", "arm64")).newer).toBe(true);
+  });
+
+  test("signature check: a Team-signed app requires that team's Developer ID; an ad hoc one a valid signature", () => {
+    expect(verifyArgs("/a.app", "ABCDE12345")).toEqual(["codesign", "--verify", "--deep", "--strict", '-R=anchor apple generic and certificate leaf[subject.OU] = "ABCDE12345"', "/a.app"]);
+    expect(verifyArgs("/a.app", null)).toEqual(["codesign", "--verify", "--deep", "--strict", "/a.app"]);
+    expect(() => verifyArgs("/a.app", 'X" or anchor apple')).toThrow("unexpected Team ID");
+  });
+
+  test("a loopback http source is refused without the test flag", async () => {
+    delete process.env.CLAUDE_MANAGER_UPDATE_TEST;
+    try {
+      await expect(checkAppUpdate(src, CURRENT, "arm64")).rejects.toThrow("http://127.0.0.1");
+    } finally {
+      process.env.CLAUDE_MANAGER_UPDATE_TEST = "1";
+    }
   });
 });
 
@@ -126,12 +139,32 @@ describe.skipIf(process.platform !== "darwin")("stageAppUpdate (macOS: ditto, pl
     }
   });
 
+  test("refuses a staged app that is a symlink, or holds a link to outside itself", async () => {
+    const current = appIn("cur", CURRENT);
+    const real = appIn("real", NEW);
+    const linkDir = mkdtempSync(join(fixtures, "link-"));
+    symlinkSync(real, join(linkDir, "claude-manager.app"));
+    publish(`v${NEW}`, undefined, undefined, linkDir);
+    await expect(stage(current)).rejects.toThrow("is not a folder");
+    const escaping = appIn("escape", NEW, { sign: false });
+    symlinkSync("/etc", join(escaping, "Contents", "etc"));
+    publish(`v${NEW}`, escaping);
+    await expect(stage(current)).rejects.toThrow("outside the app");
+    expect(existsSync(join(stagingDir(), NEW))).toBe(false);
+  });
+
+  test("a link that stays inside the app is fine", () => {
+    const app = appIn("inside", NEW, { sign: false });
+    symlinkSync("../MacOS/Main", join(app, "Contents", "Main-link"));
+    expect(() => assertSelfContained(app)).not.toThrow();
+  });
+
   test("refuses an older or equal release and a release without the app", async () => {
     const current = appIn("cur", CURRENT);
     publish("v0.9.0", appIn("old", "0.9.0"));
     await expect(stage(current)).rejects.toThrow("0.9.0 is not newer than 1.0.0");
     publish(`v${NEW}`);
-    await expect(stage(current)).rejects.toThrow(`has no ${ASSET}`);
+    await expect(stage(current)).rejects.toThrow("no build for this Mac yet");
   });
 
   test("refuses while sleep mode is on, before downloading", async () => {
