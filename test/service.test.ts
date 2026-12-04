@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { runService } from "../src/commands/service.command.ts";
 import { readTcc, recordTccProbe, refreshStaleService, removeServiceIfInstalled, rotateServiceLog, restartServiceIfInstalled, serviceOp, serviceStatus, tccUpdateNote } from "../src/service/service.manager.ts";
 import { parseLaunchctlPrint, parseSystemctlShow } from "../src/service/service.platform.ts";
-import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath, unitIsStale } from "../src/service/service.units.ts";
+import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath, unitWithClaudeDirs } from "../src/service/service.units.ts";
 import { fakeDeps, LAUNCHCTL_RUNNING, LAUNCHCTL_STOPPED, seedLiveBinary, SYSTEMCTL_RUNNING, SYSTEMCTL_STOPPED } from "./service.fake.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -249,18 +249,37 @@ describe("Claude Code's folders on the service PATH", () => {
   test("the plist names ~/.local/bin and the other install folders even when none exists yet", () => {
     const xml = renderPlist(serviceEnv({ PATH: "/usr/bin:/bin", HOME: "/h" }), ["/b", "dashboard"], "/l"); // test-only: a GUI app's bare PATH
     expect(xml).toContain("<key>PATH</key><string>/usr/bin:/bin:/h/.local/bin:/h/.claude/local:/opt/homebrew/bin:/usr/local/bin</string>");
-    expect(unitIsStale(xml, { HOME: "/h" })).toBe(false);
-    expect(unitIsStale(renderPlist({ PATH: "/usr/bin:/bin", HOME: "/h" }, ["/b", "dashboard"], "/l"), { HOME: "/h" })).toBe(true);
+    expect(unitWithClaudeDirs(xml, { HOME: "/h" })).toBeNull();
   });
 
-  test("setup repair rewrites and reloads a stale plist once, and leaves a current one alone", async () => {
+  test("an old unit keeps its own env and PATH; only the missing folders are appended, once", () => {
+    const own = { PATH: "/o/bin:/opt/homebrew/bin", HOME: "/h", CLAUDE_MANAGER_HOME: "/h/cm & co", CLAUDE_MANAGER_CLAUDE_BIN: "/x/claude" }; // test-only
+    const old = renderPlist(own, ["/b", "dashboard"], "/l");
+    const fixed = unitWithClaudeDirs(old, { HOME: "/h" })!;
+    expect(fixed).toBe(old.replace("<string>/o/bin:/opt/homebrew/bin</string>", "<string>/o/bin:/opt/homebrew/bin:/h/.local/bin:/h/.claude/local:/usr/local/bin</string>"));
+    expect(fixed).toContain("<key>CLAUDE_MANAGER_HOME</key><string>/h/cm &amp; co</string>");
+    expect(fixed).toContain("<key>CLAUDE_MANAGER_CLAUDE_BIN</key><string>/x/claude</string>");
+    expect(unitWithClaudeDirs(fixed, { HOME: "/h" })).toBeNull();
+    const noPath = renderPlist({ HOME: "/h" }, ["/b", "dashboard"], "/l");
+    expect(unitWithClaudeDirs(noPath, { HOME: "/h" })).toContain("<key>PATH</key><string>/h/.local/bin:/h/.claude/local:/opt/homebrew/bin:/usr/local/bin</string>");
+    const unit = renderUnit({ PATH: "/o/bin", HOME: "/h", CLAUDE_MANAGER_HOME: "/h/100%" }, ["/b", "dashboard"], "/l");
+    const fixedUnit = unitWithClaudeDirs(unit, { HOME: "/h" })!;
+    expect(fixedUnit).toContain('Environment="PATH=/o/bin:/h/.local/bin:/h/.claude/local:/opt/homebrew/bin:/usr/local/bin"');
+    expect(fixedUnit).toContain('Environment="CLAUDE_MANAGER_HOME=/h/100%%"');
+    expect(unitWithClaudeDirs(fixedUnit, { HOME: "/h" })).toBeNull();
+  });
+
+  test("setup repair patches and reloads a stale plist once, keeping its custom env, and leaves a current one alone", async () => {
     const { deps, fake } = fakeDeps();
     expect(await refreshStaleService(deps)).toBe(false); // not installed
     mkdirSync(dirname(plistPath()), { recursive: true });
-    writeFileSync(plistPath(), renderPlist({ PATH: "/usr/bin:/bin", HOME: process.env.HOME! }, ["/b", "dashboard"], "/l")); // written by 3.12.1
+    writeFileSync(plistPath(), renderPlist({ PATH: "/usr/bin:/bin", HOME: process.env.HOME!, CLAUDE_MANAGER_HOME: "/custom/cm" }, ["/b", "dashboard"], "/l")); // written by 3.12.1
     expect(await refreshStaleService(deps)).toBe(true);
     expect(fake.calls.map((c) => c.split(" ")[1])).toEqual(["bootout", "bootstrap"]);
-    expect(readFileSync(plistPath(), "utf8")).toContain(join(process.env.HOME!, ".local", "bin"));
+    const text = readFileSync(plistPath(), "utf8");
+    expect(text).toContain(`<string>/usr/bin:/bin:${join(process.env.HOME!, ".local", "bin")}:`);
+    expect(text).toContain("<key>CLAUDE_MANAGER_HOME</key><string>/custom/cm</string>");
+    expect(text).toContain("<array><string>/b</string><string>dashboard</string></array>");
     fake.calls.length = 0;
     expect(await refreshStaleService(deps)).toBe(false);
     expect(fake.calls).toEqual([]);

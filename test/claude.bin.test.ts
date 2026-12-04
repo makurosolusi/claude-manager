@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { delimiter, join } from "node:path";
-import { CLAUDE_BIN_CACHE_MS, checkClaudeBin, claudeKnownDirs, findClaudeBin, resolveClaudeBin } from "../src/claude/claude.bin.ts";
+import { CLAUDE_BIN_CACHE_MS, checkClaudeBin, claudeKnownDirs, findClaudeBin, resolveClaudeBin, withClaudeDir } from "../src/claude/claude.bin.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { saveConfig, loadConfigSync } from "../src/config/config.store.ts";
 import { childLaunch } from "../src/host/manager.spawn.ts";
 import { claudeBinModule } from "../src/server/claude.bin.api.ts";
@@ -92,6 +93,26 @@ describe("resolver order", () => {
     expect(claudeKnownDirs({ npm_config_prefix: "/n" }, "/h")).toEqual(["/h/.local/bin", "/h/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "/n/bin"]);
   });
 
+  test("a malformed config.json is warned about and reads as no custom path", () => {
+    const known = installed();
+    mkdirSync(join(ctx.home, ".claude-manager"), { recursive: true });
+    writeFileSync(join(ctx.home, ".claude-manager", "config.json"), "{ not json");
+    const errs: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((m: string) => void errs.push(m));
+    try {
+      expect(resolveClaudeBin(true)).toMatchObject({ path: known, source: "known" });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(errs[0]).toContain("config.json is unreadable");
+  });
+
+  test("a child's PATH gets a known folder first and a custom folder last", () => {
+    expect(withClaudeDir(join(ctx.home, ".local", "bin", "claude"), { PATH: "/usr/bin" }).PATH).toBe(`${join(ctx.home, ".local", "bin")}:/usr/bin`);
+    expect(withClaudeDir("/opt/tools/claude", { PATH: "/usr/bin" }).PATH).toBe("/usr/bin:/opt/tools");
+    expect(withClaudeDir("/usr/bin/claude", { PATH: "/usr/bin" }).PATH).toBe("/usr/bin");
+  });
+
   test("a custom path saved in config.json applies at the next resolution", async () => {
     installed();
     const custom = fake(join(ctx.home, "c", "claude"));
@@ -145,6 +166,23 @@ describe("PUT /api/claude/binary", () => {
     expect(loadConfigSync().claudePath).toBe(custom);
     expect(await (await put({ path: null })).json()).toMatchObject({ found: false, custom: false });
     expect(loadConfigSync().claudePath).toBeUndefined();
+  });
+
+  test("privacy mode masks the path and the problem; a PUT error too", async () => {
+    const outside = fake(join(ctx.home, "..", `cm-outside-${process.pid}`, "claude"));
+    setPrivacy(true);
+    try {
+      const ok = (await (await put({ path: outside })).json()) as { path: string };
+      expect(ok.path).toMatch(/^\[path [0-9a-f]{8}\]$/);
+      const bad = (await (await put({ path: "/opt/nowhere/claude" })).json()) as { error: string };
+      expect(bad.error).not.toContain("/opt/nowhere");
+      await saveConfig({ ...loadConfigSync(), claudePath: join(ctx.home, "gone", "claude") });
+      const view = (await (await claudeBinModule.read(db, new URL(`${BASE}/api/claude/binary`), undefined, RW, PORT) as Response).json()) as { path: string; problem: string };
+      expect([view.path, view.problem]).toEqual(["~/gone/claude", "~/gone/claude: no program there (missing, a folder, or not executable)"]);
+    } finally {
+      setPrivacy(false);
+      rmSync(join(outside, ".."), { recursive: true, force: true });
+    }
   });
 
   test("GET hides the path from another device", async () => {

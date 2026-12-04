@@ -39,8 +39,6 @@ export const serviceArgs = () => [liveBinPath(), "dashboard"];
 export const servicePath = (path: string | undefined, env: NodeJS.ProcessEnv = process.env): string =>
   [...new Set([...(path ?? "").split(delimiter), ...claudeKnownDirs(env, env.HOME || home())].filter(Boolean))].join(delimiter);
 
-/** True when a written unit's text lacks one of Claude Code's install folders (written before they were added): rewrite it. */
-export const unitIsStale = (text: string, env: NodeJS.ProcessEnv = process.env): boolean => claudeKnownDirs(env, env.HOME || home()).some((d) => !text.includes(xml(d)));
 
 /** The whitelisted variables from `env` (PATH with Claude Code's folders), plus the supervised marker. */
 export function serviceEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
@@ -55,6 +53,36 @@ export function serviceEnv(env: NodeJS.ProcessEnv = process.env): Record<string,
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const str = (s: string) => `<string>${xml(s)}</string>`;
+
+const PLIST_PATH_RE = /(<key>PATH<\/key>\s*<string>)([^<]*)(<\/string>)/;
+const PLIST_ENV_RE = /(<key>EnvironmentVariables<\/key>\s*<dict>\n?)/;
+const UNIT_PATH_RE = /^Environment="PATH=((?:[^"\\]|\\.)*)"$/m;
+const unxml = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+/**
+ * A written unit (plist or systemd) with Claude Code's install folders appended to its own PATH; null when none is
+ * missing. Everything else in it, the owner's variables included, stays byte for byte: never re-rendered from this
+ * process's env (an app opened from the Dock has a bare one). Running it on its own output gives null.
+ */
+export function unitWithClaudeDirs(text: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  const plist = text.includes("<plist");
+  const m = plist ? PLIST_PATH_RE.exec(text) : UNIT_PATH_RE.exec(text);
+  const raw = m ? m[plist ? 2 : 1]! : "";
+  const current = plist ? unxml(raw) : raw.replace(/\\(.)/g, "$1").replace(/%%/g, "%");
+  const have = current.split(delimiter).filter(Boolean);
+  const missing = claudeKnownDirs(env, env.HOME || home()).filter((d) => !have.includes(d));
+  if (!missing.length) return null;
+  const path = [...have, ...missing].join(delimiter);
+  if (plist) {
+    if (m) return text.replace(PLIST_PATH_RE, (_, a: string, _v: string, c: string) => `${a}${xml(path)}${c}`);
+    if (!PLIST_ENV_RE.test(text)) throw new Error("service plist has no EnvironmentVariables dict; reinstall it with: claude-manager service install");
+    return text.replace(PLIST_ENV_RE, (a: string) => `${a}    <key>PATH</key>${str(path)}\n`);
+  }
+  const line = `Environment=${sq(`PATH=${path}`)}`;
+  if (m) return text.replace(UNIT_PATH_RE, () => line);
+  if (!/^ExecStart=.*$/m.test(text)) throw new Error("systemd unit has no ExecStart line; reinstall it with: claude-manager service install");
+  return text.replace(/^ExecStart=.*$/m, (exec) => `${exec}\n${line}`);
+}
 
 /** LaunchAgent: start at login, restart on a non-zero exit, keep the host child alive when the dashboard goes. */
 export function renderPlist(env = serviceEnv(), args = serviceArgs(), log = serviceLogPath()): string {

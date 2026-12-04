@@ -57,6 +57,16 @@ export function findClaudeBin(o: { claudePath?: string | null; env?: NodeJS.Proc
   return known ? { path: known, source: "known", found: true } : { path: DEFAULT_CLAUDE_BIN, source: null, found: false };
 }
 
+/** config.json's `claudePath`; a malformed file must not stop Claude Code from being found, so it reads as "not set". */
+function savedClaudePath(): string | null {
+  try {
+    return loadConfigSync().claudePath ?? null;
+  } catch (err) {
+    console.error(`claude-manager: finding Claude Code without the custom claudePath, config.json is unreadable: ${(err as Error).message}`);
+    return null;
+  }
+}
+
 let cached: { at: number; key: string; bin: ClaudeBin } | null = null;
 
 /**
@@ -64,7 +74,7 @@ let cached: { at: number; key: string; bin: ClaudeBin } | null = null;
  * same inputs is reused for CLAUDE_BIN_CACHE_MS. `fresh` skips the cache ("Find again", setup status).
  */
 export function resolveClaudeBin(fresh = false): ClaudeBin {
-  const claudePath = loadConfigSync().claudePath ?? null;
+  const claudePath = savedClaudePath();
   const key = [claudePath, process.env[CLAUDE_BIN_ENV], process.env.PATH, home()].join("\0");
   const now = Date.now();
   // Only a found binary is reused: a miss is looked up again, so an install made a second ago is used at once.
@@ -79,12 +89,16 @@ export const claudeCmd = (bin: string): string => (bin === DEFAULT_CLAUDE_BIN ? 
 /** An argv prefix (`["claude"]`, or a test's `["bun", fake]`) with the default name resolved. */
 export const claudeArgv = (bin: string[]): string[] => (bin.length === 1 ? [claudeCmd(bin[0]!)] : bin);
 
-/** `env` with the binary's folder first on PATH, so the tools Claude Code starts itself find their siblings. */
+/**
+ * `env` with the binary's folder on PATH, so the tools Claude Code starts itself find their siblings. A known install
+ * folder goes first; any other folder (a custom path) goes last, so its other programs never shadow the owner's.
+ */
 export function withClaudeDir<T extends Record<string, string | undefined>>(cmd0: string, env: T): T {
   if (!isAbsolute(cmd0)) return env;
   const dir = dirname(cmd0);
   const parts = (env.PATH ?? "").split(delimiter).filter(Boolean);
-  return parts.includes(dir) ? env : { ...env, PATH: [dir, ...parts].join(delimiter) };
+  if (parts.includes(dir)) return env;
+  return { ...env, PATH: (claudeKnownDirs().includes(dir) ? [dir, ...parts] : [...parts, dir]).join(delimiter) };
 }
 
 /** Output of a real Claude Code `--version`, e.g. "2.1.336 (Claude Code)". */

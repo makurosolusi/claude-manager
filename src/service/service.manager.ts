@@ -6,7 +6,7 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import { darwinPlatform, linuxPlatform, type Plan, type Runner, type ServicePlatform, type Step } from "./service.platform.ts";
-import { isSupervised, serviceLogPath, unitIsStale } from "./service.units.ts";
+import { isSupervised, serviceLogPath, unitWithClaudeDirs } from "./service.units.ts";
 
 // Service mode: install, inspect and control the OS-supervised dashboard. Every side effect goes through ServiceDeps.
 
@@ -236,8 +236,10 @@ export async function restartServiceIfInstalled(d = defaultDeps()): Promise<bool
  */
 export async function refreshStaleService(d = defaultDeps()): Promise<boolean> {
   const p = platformOf(d);
-  if (!p || !existsSync(p.unitPath()) || !unitIsStale(readFileSync(p.unitPath(), "utf8"))) return false;
-  await runPlan(d, p.install());
+  if (!p || !existsSync(p.unitPath())) return false;
+  const content = unitWithClaudeDirs(readFileSync(p.unitPath(), "utf8"));
+  if (content === null) return false;
+  await runPlan(d, { ...p.install(), write: { path: p.unitPath(), content } }); // the install plan's reload, with the patched file
   return true;
 }
 

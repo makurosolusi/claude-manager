@@ -40,7 +40,7 @@
 | `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. |
 | `brainMirrorToAutoMemory` | `true` | Also write a short brain summary into Claude Code's auto memory for the project (`claude_manager_brain.md` plus one MEMORY.md index line). |
 | `brainCheckpointMinIntervalMin` | `10` | Minimum minutes between automatic brain checkpoints after turns. |
-| `claudePath` | none | Full path of the Claude Code program. Absent = found automatically, see [Finding Claude Code](#finding-claude-code). `claude-manager config set claudePath <path>` and the Claude page run `<path> --version` first and refuse a program that is not Claude Code. `config reset claudePath` goes back to automatic. |
+| `claudePath` | none | Full path of the Claude Code program. Absent = found automatically, see [Finding Claude Code](#finding-claude-code). `claude-manager config set claudePath <path>` and the Claude page run `<path> --version` first and refuse a program that is not Claude Code. `config reset claudePath` goes back to automatic. Owner-only: refused from an agent session (a manager's shell, MCP `app_change`). |
 | `terminalInput` | `loopback` | Who may type in a terminal-mode manager: `loopback` (local browser only) or `paired` (paired phones too). |
 
 ## Finding Claude Code
@@ -52,9 +52,9 @@ Every part of claude-manager (chats and managers, the connection test, sign-in, 
 3. `PATH`;
 4. the usual install folders: `~/.local/bin` (the official installer), `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`, and `$npm_config_prefix/bin` when that is set.
 
-A set `claudePath` or `CLAUDE_MANAGER_CLAUDE_BIN` is final: when nothing runs there, Claude Code reads as not found rather than another install being used. The answer is reused for 5 seconds at most, so a Claude Code installed later is picked up by the running host without a restart. Chats get the absolute path, with its folder first on their `PATH`.
+A set `claudePath` or `CLAUDE_MANAGER_CLAUDE_BIN` is final: when nothing runs there, Claude Code reads as not found rather than another install being used. The answer is reused for 5 seconds at most, so a Claude Code installed later is picked up by the running host without a restart. Chats get the absolute path, with its folder on their `PATH` (first for the install folders above, last for any other folder).
 
-The service (`service install`) writes these folders into its `PATH` even when they do not exist yet, since an app opened from the Dock passes only `/usr/bin:/bin:/usr/sbin:/sbin`. `setup repair` (run by the app at every launch) rewrites and reloads a service written without them.
+The service (`service install`) writes these folders into its `PATH` even when they do not exist yet, since an app opened from the Dock passes only `/usr/bin:/bin:/usr/sbin:/sbin`. `setup repair` (run by the app at every launch) appends the missing ones to the PATH of a service written without them and reloads it; the rest of that service's environment is kept as it was.
 
 The Claude page (Settings) shows where Claude Code was found and its version, with **Use a custom path…** and **Reset to automatic**. When it is not found, the "Claude Code not found" and "host is not running" cards show the path field and **Find again**. Setting the path from the page works only on the computer that runs claude-manager, and not in read-only mode.
 

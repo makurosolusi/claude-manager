@@ -112,7 +112,7 @@ export async function updateClaude(d: UpdateDeps): Promise<ClaudeUpdateResult> {
   const run = d.run ?? runClaude;
   const binary = d.claudeBin.length === 1 ? binaryPath(d.claudeBin[0]!) : d.claudeBin.join(" ");
   const base = { before: d.before, binary };
-  if (binary === null) return { ...base, ok: false, after: null, output: "", message: `Claude Code (${d.claudeBin[0]}) is not on the host's PATH.` };
+  if (binary === null) return { ...base, ok: false, after: null, output: "", message: `Claude Code (${d.claudeBin[0]}) is not found. Install it, or set its location on the Claude page.` };
   const name = basename(binary);
   let r: { code: number | null; out: string };
   try {

@@ -4,6 +4,7 @@ import { applyConfig } from "../config/config.apply.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isLocal } from "./claude.auth.api.ts";
 import { errorResponse, STATUS, trim } from "./policy.api.ts";
+import { maskPaths, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // GET/PUT /api/claude/binary: where Claude Code is (Claude page, and the "not found" cards), and the owner's custom path.
@@ -39,7 +40,8 @@ export async function binaryView(local: boolean): Promise<ClaudeBinView> {
       problem = (err as Error).message;
     }
   }
-  return { found: bin.found, path: local ? (bin.source ? bin.path : null) : null, source: bin.source, version, problem: local ? problem : problem && "the saved path does not run Claude Code", custom: bin.source === "config", local };
+  const path = local && bin.source ? privatePath(bin.path) : null;
+  return { found: bin.found, path, source: bin.source, version, problem: problem && (local ? maskPaths(problem) : "the saved path does not run Claude Code"), custom: bin.source === "config", local };
 }
 
 const reply = (error: string, status: number, code?: string) => Response.json({ error, ...(code ? { code } : {}) }, { status });
@@ -59,7 +61,7 @@ export const claudeBinModule: ApiModule = {
     try {
       if (path !== null) await checkClaudeBin(path.trim());
     } catch (err) {
-      return reply((err as Error).message, STATUS.badRequest, "not-claude");
+      return reply(maskPaths((err as Error).message), STATUS.badRequest, "not-claude");
     }
     try {
       await applyConfig((c) => {

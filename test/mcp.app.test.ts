@@ -58,6 +58,12 @@ describe("app_read and app_change", () => {
     expect((await call("app_change", { op: "config.set", input: { key: "notifyCommand", value: ["sh"] } })).json).toMatchObject({ ok: true });
     expect(JSON.parse(readFileSync(configPath(), "utf8")).notifyCommand).toEqual(["sh"]);
   });
+  test("claudePath is owner-only: a manager can neither set, dry-run nor reset it", async () => {
+    for (const args of [{ op: "config.set", input: { key: "claudePath", value: "/bin/sh" } }, { op: "config.set", input: { key: "claudePath", value: "/bin/sh" }, dryRun: true }, { op: "config.reset", input: { key: "claudePath" } }]) {
+      expect(await call("app_change", args)).toMatchObject({ error: true, text: expect.stringContaining("claudePath is owner-only") });
+    }
+    expect(existsSync(configPath()) ? JSON.parse(readFileSync(configPath(), "utf8")).claudePath : undefined).toBeUndefined();
+  });
 });
 
 test("usage defaults to the manager's project and equals the command's numbers", async () => {

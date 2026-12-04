@@ -164,4 +164,10 @@ test("claudePath: set runs <path> --version first and refuses what is not Claude
   expect(raw().claudePath).toBe(bin);
   expect((await cli(["reset", "claudePath", "--json"])).json).toMatchObject({ from: bin, to: null });
   expect(raw()).not.toHaveProperty("claudePath");
+  // Inside a host session (a manager's shell), or any Claude Code session, it is refused.
+  for (const env of [{ CLAUDE_MANAGER_HOST_SESSION: "m1" }, { CLAUDECODE: "1" }]) {
+    const r = await cli(["set", "claudePath", bin], env);
+    expect([r.code, r.text]).toEqual([1, expect.stringContaining("claudePath is owner-only")]);
+  }
+  expect(raw()).not.toHaveProperty("claudePath");
 });

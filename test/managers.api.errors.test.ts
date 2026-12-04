@@ -136,7 +136,7 @@ describe("managers REST, guards", () => {
 });
 
 describe("starting a chat brings a down host up", () => {
-  const down = () => new HostDownError("claude-manager host is not running");
+  const down = (code = "ENOENT") => new HostDownError("claude-manager host is not running", { cause: Object.assign(new Error(code), { code }) });
   test("a down host is started once and the call asked again", async () => {
     let calls = 0;
     const ensured: unknown[] = [];
@@ -150,5 +150,16 @@ describe("starting a chat brings a down host up", () => {
     let ensured = 0;
     await expect(withHost(async () => Promise.reject(new Error("boom")), async () => (ensured++, { started: true, pid: 1 }))).rejects.toThrow("boom");
     expect(ensured).toBe(0);
+  });
+  test("ECONNREFUSED is retried; a timeout or a closed connection is not, since the chat may have started", async () => {
+    const ok = async () => ({ started: true, pid: 1 });
+    let calls = 0;
+    expect(await withHost(async () => (++calls === 1 ? Promise.reject(down("ECONNREFUSED")) : "ok"), ok)).toBe("ok");
+    for (const err of [new HostDownError('claude-manager host did not answer "start" within 5000 ms'), new HostDownError('claude-manager host closed the connection before answering "start"')]) {
+      let n = 0;
+      let ensured = 0;
+      await expect(withHost(async () => (n++, Promise.reject(err)), async () => (ensured++, { started: true, pid: 1 }))).rejects.toBe(err);
+      expect([n, ensured]).toEqual([1, 0]);
+    }
   });
 });

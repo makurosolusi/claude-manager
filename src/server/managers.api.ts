@@ -102,15 +102,19 @@ function continueArgs(body: Record<string, unknown>) {
   return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}), ...workspaceFlag(body) };
 }
 
+/** Codes of a connect that never reached a host: the request was not sent, so asking again can't start a chat twice. */
+const NOT_SENT = ["ENOENT", "ECONNREFUSED"];
+
 /**
  * Starting a chat is the owner using the host: when it is not running, start it and ask once more, so a fresh install
- * (or a host that never came up) needs no Start click. A host the owner stopped stays stopped: the second answer is host-down.
+ * (or a host that never came up) needs no Start click. Only a failed connect is retried: after a timeout or a dropped
+ * connection the host may have started the chat already. A host the owner stopped stays stopped: the second answer is host-down.
  */
 export async function withHost<T>(fn: () => Promise<T>, ensure: typeof ensureHost = ensureHost): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    if (!(err instanceof HostDownError)) throw err;
+    if (!(err instanceof HostDownError) || !NOT_SENT.includes((err.cause as NodeJS.ErrnoException | undefined)?.code ?? "")) throw err;
     if ((await ensure({ allowStart: true, explicit: false })).stoppedByOwner) throw err;
     return fn();
   }
