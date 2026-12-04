@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { claudeVersionAtLeast } from "../policy/policy.hook.ts";
 import type { HealthContext } from "./health.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { hasVaultCopy } from "./vault.ts";
@@ -10,14 +9,9 @@ const DEFAULT_CLEANUP_DAYS = 30;
 
 /** Facts that don't depend on one manager; the host keeps them fresh. */
 export interface HostFacts {
-  /** `claude --version` read once at host start; null = not known (yet). */
+  /** `claude --version` of the binary the host spawns, re-read every few minutes and after `claude.update`; null = not known (yet). */
   claudeVersion: string | null;
   crashMaxResumes: number;
-}
-
-/** `claude --version` once; null when claude is missing or the output is unparsable. */
-export async function readClaudeVersion(run?: () => Promise<string | null>): Promise<string | null> {
-  return (await claudeVersionAtLeast(MIN_CLAUDE, run)).version;
 }
 
 /** What the host's brain knows about one manager (host.brain `healthFacts`). */

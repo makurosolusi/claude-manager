@@ -1,9 +1,12 @@
-import { CircleAlert, Info, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert } from "lucide-react";
 import type { HealthItem } from "../../server/managers.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { runHealthAction, type HealthHandlers } from "@/lib/health.action.ts";
+import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
+import { isLoopbackHost } from "@/components/devices.pair.tsx";
 
 const SEVERITY = {
   info: { tone: "info", icon: Info },
@@ -16,10 +19,24 @@ export const MESSAGE = "min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]";
 
 /** Verbs `runHealthAction` runs; any other warning without a link shows its message only. */
 const HOST_VERBS = ["recover", "continue", "checkpoint"];
+export const CLAUDE_UPDATE_VERB = "claude.update";
+
+/** The Update button's run: `busy` while `claude update` runs, then the host's plain answer (or the error). */
+export type UpdateState = { busy: true } | { busy: false; ok: boolean; message: string; binary?: string | null } | null;
+
+/** The update installs software on the computer running the dashboard: only a writable page opened there gets the button (the server checks too). */
+export const canUpdateClaude = (readOnly: boolean, hostname = typeof location === "undefined" ? "127.0.0.1" : location.hostname) => !readOnly && isLoopbackHost(hostname);
 
 /** The one control a warning gets: a host call, a dashboard link, or a CLI hint. */
-function PrimaryAction({ item, readOnly, busy, handlers }: { item: HealthItem; readOnly: boolean; busy: boolean; handlers: HealthHandlers }) {
+function PrimaryAction({ item, readOnly, busy, handlers, update, onUpdate }: { item: HealthItem; readOnly: boolean; busy: boolean; handlers: HealthHandlers; update: UpdateState; onUpdate: () => void }) {
   const a = item.primaryAction;
+  if (a.verb === CLAUDE_UPDATE_VERB && canUpdateClaude(readOnly)) {
+    return (
+      <Button size="sm" disabled={update?.busy} onClick={onUpdate} className="max-sm:min-h-11">
+        {update?.busy && <LoaderCircle aria-hidden className="motion-safe:animate-spin" />}{update?.busy ? "Updating Claude Code…" : a.label}
+      </Button>
+    );
+  }
   if (item.link && "cli" in item.link) {
     return <span className="text-xs">Run <code className="rounded-sm bg-muted px-1 font-mono">{item.link.cli}</code></span>;
   }
@@ -43,16 +60,33 @@ interface Props {
 
 /** Health warnings under the header (spec §7.5), each with its one primary action. */
 export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
-  if (health.length === 0) return null;
+  const [update, setUpdate] = useState<UpdateState>(null);
+  const onUpdate = () => {
+    setUpdate({ busy: true });
+    updateClaudeCode().then(
+      (r) => setUpdate({ busy: false, ok: r.ok, message: r.message, binary: r.binary }),
+      (e: unknown) => setUpdate({ busy: false, ok: false, message: `Couldn't update Claude Code. ${e instanceof ManagersApiError ? e.serverMessage : (e as Error).message}` }),
+    );
+  };
+  // The outdated warning goes once the host re-reads the version; the result line stays until the page changes.
+  const done = update && !update.busy ? update : null;
+  if (health.length === 0 && !done) return null;
   return (
     <ul aria-label="Health" className="flex flex-col gap-1.5 border-b px-3 py-2 sm:px-4">
+      {done && (
+        <li role="status" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[done.ok ? "success" : "danger"].badge)}>
+          {done.ok ? <CircleCheck aria-hidden className="size-4 shrink-0" /> : <CircleAlert aria-hidden className="size-4 shrink-0" />}
+          <span className={MESSAGE}>{done.message}{done.binary && <> <code className="font-mono text-xs">{done.binary}</code></>}</span>
+          <Button size="sm" variant="ghost" onClick={() => setUpdate(null)} className="max-sm:min-h-11">Dismiss</Button>
+        </li>
+      )}
       {health.map((h) => {
         const s = SEVERITY[h.severity];
         return (
           <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge)}>
             <s.icon aria-hidden className="size-4 shrink-0" />
             <span className={MESSAGE}>{h.message}</span>
-            <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} />
+            <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />
           </li>
         );
       })}

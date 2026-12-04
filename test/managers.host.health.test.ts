@@ -6,10 +6,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { openDb } from "../src/db/db.schema.ts";
 import { stateCorruptWarning } from "../src/host/health.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
-import { allowlists } from "../src/server/access.guard.ts";
+import { allowlists, markActor } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { gatedFetch } from "../src/server/dashboard.serve.ts";
 import { resetAgentsCache } from "../src/server/managers.service.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { ManagersView, type ManagersViewState } from "../src/web/components/managers.view.tsx";
 import { useTempHome } from "./test.home.ts";
@@ -30,6 +31,7 @@ const HANDLERS: HostHandlers = {
   ping: () => ({ pid: process.pid, startedAt: "", uptimeMs: 1, managers: 0, version: "test", health: [WARNING] }),
   list: () => ({ managers: [] }),
   "health.dismiss": (a) => (dismissed.push(a.code as string), { dismissed: true }),
+  "claude.update": () => (dismissed.push("claude.update"), { ok: true, before: "2.1.331", after: "2.1.335", binary: "/opt/x/bin/claude", other: { binary: "/Users/me/.local/bin/claude", version: "2.1.335" }, message: "Updated to 2.1.335.", output: "" }),
 };
 
 beforeEach(() => {
@@ -71,6 +73,36 @@ describe("host warnings API", () => {
   test("a missing code is a 400, and a read-only dashboard is refused by the write guard", async () => {
     expect((await call("POST", "/api/managers/host/dismiss", {})).status).toBe(400);
     expect((await call("POST", "/api/managers/host/dismiss", { code: "x" }, { readOnly: true, token: null, access: LOOP.access })).status).toBe(403);
+    expect(dismissed).toEqual([]);
+  });
+});
+
+describe("Update Claude Code API", () => {
+  test("POST /api/managers/host/claude-update runs the host's claude.update and returns its answer", async () => {
+    const r = await call("POST", "/api/managers/host/claude-update", {});
+    expect(r).toMatchObject({ status: 200, body: { ok: true, after: "2.1.335", message: "Updated to 2.1.335." } });
+    expect(dismissed).toEqual(["claude.update"]);
+    expect(r.body.binary).toBe("/opt/x/bin/claude");
+  });
+
+  test("privacy mode keeps every binary path out of the answer", async () => {
+    setPrivacy(true);
+    try {
+      const r = await call("POST", "/api/managers/host/claude-update", {});
+      expect(r.body).toMatchObject({ binary: null, other: { binary: "claude", version: "2.1.335" } });
+      expect(JSON.stringify(r.body)).not.toContain("/");
+    } finally {
+      setPrivacy(false);
+    }
+  });
+
+  test("a read-only dashboard and a request that is not from this computer are refused", async () => {
+    expect((await call("POST", "/api/managers/host/claude-update", {}, { readOnly: true, token: null, access: LOOP.access })).status).toBe(403);
+    const req = new Request(`http://${HOST}/api/managers/host/claude-update`, { method: "POST", headers: { host: HOST, ...WRITE_HEADERS }, body: "{}" });
+    markActor(req, "manager:m1"); // an agent's call through MCP is never loopback
+    const res = await handleRequest(req, db, PORT, undefined, LOOP)!;
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe("update Claude Code from the computer running the dashboard");
     expect(dismissed).toEqual([]);
   });
 });

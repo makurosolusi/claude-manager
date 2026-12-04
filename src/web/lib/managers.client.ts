@@ -1,4 +1,5 @@
 import type { Approval } from "../../host/approvals.ts";
+import type { ClaudeUpdateResult } from "../../host/claude.update.ts";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { TranscriptPage } from "../../managers/transcript.read.ts";
@@ -91,6 +92,8 @@ export const fetchTranscript = (id: string, before?: number | null, limit?: numb
 export const startHost = () => call("POST", `${BASE}/host`, {});
 /** Dismisses one host-level warning (`state-corrupt`, `orphans-stopped`); `dismissed: false` when it was already gone. */
 export const dismissHostWarning = (code: string) => call<{ dismissed: boolean }>("POST", `${BASE}/host/dismiss`, { code });
+/** Runs `claude update` on the binary the host uses and re-reads its version (this computer only). */
+export const updateClaudeCode = () => call<ClaudeUpdateResult>("POST", `${BASE}/host/claude-update`, {});
 
 export const listApprovals = () => call<{ items: Approval[] }>("GET", "/api/approvals");
 /** Answered approvals, newest first. */

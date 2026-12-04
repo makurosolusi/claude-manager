@@ -1,5 +1,6 @@
 import type { Socket } from "bun";
 import { MANAGERS_RANGES } from "../config/config.managers.ts";
+import { CLAUDE_UPDATE_TIMEOUT_MS } from "./claude.update.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
 import { lineReader, socketWriter } from "./host.socket.io.ts";
@@ -37,6 +38,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "approval.request": APPROVAL_REQUEST_TIMEOUT_MS,
   model: MODEL_TIMEOUT_MS,
   "changes.undo": UNDO_TIMEOUT_MS,
+  "claude.update": CLAUDE_UPDATE_TIMEOUT_MS + SPAWN_TIMEOUT_MS, // the download, then the version re-reads
   // grants.* stay on the plain default: config read + DB write, no child round trip.
 };
 

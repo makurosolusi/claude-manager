@@ -4,13 +4,15 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { managersTick, resetStoppedNote } from "../src/commands/dashboard.managers.tick.ts";
-import { hostCommand } from "../src/commands/host.command.ts";
+import { hostCommand, restartDeps, restartEngine } from "../src/commands/host.command.ts";
+import { HOST_SESSION_ENV } from "../src/host/host.owned.ts";
 import { HostDownError } from "../src/host/host.client.ts";
 import { clearStoppedByOwner, ensureHost, isStoppedByOwner, markStoppedByOwner } from "../src/host/host.ensure.ts";
 import { hostPidPath, hostStartsPath, hostStoppedPath } from "../src/host/host.paths.ts";
 import { closeMenu } from "../src/web/components/manager.session.header.tsx";
 import { HostDown } from "../src/web/components/manager.session.states.tsx";
 import { HostDownPanel } from "../src/web/components/managers.states.tsx";
+import { HostDownCard } from "../src/web/components/workspace.states.tsx";
 import { shouldAutoStart } from "../src/web/lib/host.autostart.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { useTempHome } from "./test.home.ts";
@@ -18,6 +20,48 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 const noop = () => {};
 const db = null as unknown as Database; // test-only: the watcher stub never touches it
+
+describe("host restart (Restart Engine)", () => {
+  test("restarts a running host, then the dashboard service", async () => {
+    const calls: string[] = [];
+    const r = await restartEngine({
+      restartHost: async () => (calls.push("host"), 42),
+      startHost: async () => { throw new Error("must not start a second host"); },
+      restartService: async () => (calls.push("service"), true),
+    }, {});
+    expect(r).toEqual({ pid: 42, serviceRestarted: true });
+    expect(calls).toEqual(["host", "service"]);
+  });
+
+  test("`host restart --json` prints the new pid and whether the service restarted", async () => {
+    const saved = { ...restartDeps };
+    Object.assign(restartDeps, { restartHost: async () => 99, startHost: async () => ({ started: true, pid: 1 }), restartService: async () => true });
+    const lines: string[] = [];
+    const log = spyOn(console, "log").mockImplementation((l: string) => void lines.push(l));
+    const marker = process.env[HOST_SESSION_ENV];
+    delete process.env[HOST_SESSION_ENV]; // the suite may itself run inside a host chat
+    try {
+      expect(await hostCommand.run(["restart", "--json"])).toBe(0);
+    } finally {
+      log.mockRestore();
+      Object.assign(restartDeps, saved);
+      if (marker !== undefined) process.env[HOST_SESSION_ENV] = marker;
+    }
+    expect(lines.map((l) => JSON.parse(l))).toEqual([{ restarted: true, pid: 99, serviceRestarted: true }]);
+  });
+
+  test("a chat the host runs may not restart it (the marker the host sets for its children)", async () => {
+    const calls: string[] = [];
+    const d = { restartHost: async () => (calls.push("host"), 1), startHost: async () => ({ started: true, pid: 1 }), restartService: async () => (calls.push("service"), true) };
+    expect(restartEngine(d, { [HOST_SESSION_ENV]: "6f1f3c2e-8a4b-4f6d-9c1e-2b7a5d3e4f10" })).rejects.toThrow("refused inside a chat the host runs");
+    expect(calls).toEqual([]);
+  });
+
+  test("starts the host when none ran; no service means the hand-started dashboard stays", async () => {
+    const r = await restartEngine({ restartHost: async () => null, startHost: async () => ({ started: true, pid: 7 }), restartService: async () => false }, {});
+    expect(r).toEqual({ pid: 7, serviceRestarted: false });
+  });
+});
 
 describe("host stop marker", () => {
   beforeEach(resetStoppedNote); // the once-per-stop note is module state; another file's tick may have set it
@@ -81,6 +125,15 @@ describe("UI: Host stopped by you", () => {
     expect(session).toContain("Host stopped by you");
     expect(session).toContain("Start host");
     expect(renderToStaticMarkup(createElement(HostDownPanel, { cause: "x", canWrite: true, busy: false, onStart: noop }))).not.toContain("stopped by you");
+  });
+
+  test("every host-down card offers Reload next to Start; read-only shows no button", () => {
+    expect(renderToStaticMarkup(createElement(HostDownPanel, { cause: "x", canWrite: true, busy: false, onStart: noop }))).toContain(">Reload</button>");
+    expect(renderToStaticMarkup(createElement(HostDownPanel, { cause: "x", canWrite: false, busy: false, onStart: noop }))).not.toContain("<button");
+    expect(renderToStaticMarkup(createElement(HostDown, { cause: "x", canStart: true, onStarted: noop }))).toContain(">Reload</button>");
+    const card = renderToStaticMarkup(createElement(HostDownCard, { cause: "x", canStart: true, onStarted: noop }));
+    expect(card).toContain(">Start Claude</button>");
+    expect(card).toContain(">Reload</button>");
   });
 });
 

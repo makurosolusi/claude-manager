@@ -15,7 +15,9 @@ import { rebaseDue } from "../jobs/job.store.ts";
 import { JOB_INTERVAL_MS, jobTick } from "./job.tick.ts";
 import { MARKET_REFRESH_INTERVAL_MS, marketRefreshTick } from "./market.refresh.tick.ts";
 import { health, orphansWarning, stateCorruptWarning, type Warning } from "./health.ts";
-import { healthContext, readClaudeVersion, type HostFacts } from "./health.context.ts";
+import { healthContext, type HostFacts } from "./health.context.ts";
+import type { ClaudeRun } from "./claude.update.ts";
+import { HostClaudeVersion } from "./claude.version.host.ts";
 import { HostBrain, type HostBrainDeps } from "./host.brain.ts";
 import { budgetHealth, budgetStatePath, HostBudget } from "./host.budget.ts";
 import { roleDefaultModel } from "./host.model.verbs.ts";
@@ -54,8 +56,12 @@ export interface ManagerHostOptions {
   settings?: ManagersSettings;
   /** test-only: registry overrides (claudeBin, env, timeouts, spawn). */
   registry?: Partial<RegistryDeps>;
-  /** test-only: replaces the `claude --version` read at start. */
+  /** test-only: replaces the `claude --version` read (at start and on every refresh). */
   claudeVersion?: () => Promise<string | null>;
+  /** test-only: how often the version is re-read (default CLAUDE_VERSION_REFRESH_MS). */
+  claudeVersionRefreshMs?: number;
+  /** test-only: replaces the spawn behind `claude update` and the version reads it makes. */
+  claudeRun?: ClaudeRun;
   /** test-only: policy-request overrides (apply, loadConfig, audit). */
   policy?: Partial<PolicyDeps>;
   /** test-only: replaces `claude agents --json` for `continue`. */
@@ -145,10 +151,12 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       notify("turn_end", e.managerId);
     }
   };
-  // The claude version is read once.
   const facts: HostFacts = { claudeVersion: null, crashMaxResumes: settings.crashMaxResumes };
-  void (o.claudeVersion ?? readClaudeVersion)().then((v) => void (facts.claudeVersion = v)).catch((err: unknown) => log(`claude version unknown: ${msg(err)}`));
+  const claude = new HostClaudeVersion({ facts, claudeBin, read: o.claudeVersion, run: o.claudeRun, refreshMs: o.claudeVersionRefreshMs, log,
+    onChange: () => registry?.list().forEach((m) => pushHealth(m)) });
+  claude.start();
   const healthOf = (rec: ManagerRecord): Warning[] => [...health(rec, healthContext(rec, facts, Date.now(), brain.healthFacts(rec))), ...budgetHealth(rec)];
+  const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
 
   const restore = (id: string) => {
     const r = vaultRestore(sessionOf(id));
@@ -202,7 +210,6 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   markHostRestarts(reg);
   reg.onChildExit((m) => (vaultCopy(m.id), brain.onExit(m)));
   brain.start();
-  const pushHealth = (rec: ManagerRecord) => subscribers.emit({ type: "health", managerId: rec.id, health: healthOf(rec) });
   const paused = (id: string) => budget?.paused(id) ?? false;
   const resumer = new CrashResumer({ registry: reg, settings, pushHealth, notify, log, paused });
   // Autopilot: the managers marked above are resumed 30 s after boot; crash loops retry after a cool-down; due project reminders wake their manager.
@@ -249,7 +256,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     stopping: () => shuttingDown, log,
   });
   return {
-    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss },
+    handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "claude.update": () => claude.update() },
     managers: () => reg.list(),
     health: () => hostWarnings,
     onStopping: () => void (shuttingDown = true),
@@ -257,6 +264,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     // go last, once no exit can queue anything.
     onShutdown: async () => {
       for (const t of timers) clearInterval(t);
+      claude.dispose();
       resumer.dispose();
       wake.dispose();
       brain.beginClose();

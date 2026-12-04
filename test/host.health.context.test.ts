@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { health } from "../src/host/health.ts";
-import { healthContext, MIN_CLAUDE, readClaudeVersion, type HostFacts } from "../src/host/health.context.ts";
+import { healthContext, MIN_CLAUDE, type HostFacts } from "../src/host/health.context.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { exitRecord } from "../src/host/manager.spawn.ts";
 import { vaultDir } from "../src/host/vault.ts";
@@ -35,10 +35,6 @@ describe("host health context", () => {
     expect(codes(rec({ transcriptPath: present }))).toEqual([]);
   });
 
-  test("readClaudeVersion parses the output; a missing claude is null", async () => {
-    expect(await readClaudeVersion(async () => "2.1.340 (Claude Code)\n")).toBe("2.1.340");
-    expect(await readClaudeVersion(async () => null)).toBeNull();
-  });
 
 });
 

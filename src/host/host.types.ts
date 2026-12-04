@@ -3,6 +3,7 @@ import type { Overlay } from "../policy/policy.overlays.ts";
 import type { Capability, PolicyRequest } from "../policy/policy.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import type { Approval } from "./approvals.ts";
+import type { ClaudeUpdateResult } from "./claude.update.ts";
 import type { Warning } from "./health.ts";
 import type { ManagerStatusView } from "./manager.types.ts";
 import type { WorkerView } from "./workers.types.ts";
@@ -176,6 +177,8 @@ export interface HostVerbs extends ChangesVerbs {
   continue: { args: { sessionId: string; mode: "resume" | "fork"; cwd?: string; workspace?: boolean }; result: ManagerRecord };
   /** Drops one host-level warning from `ping`; `dismissed: false` when none had that code. */
   "health.dismiss": { args: { code: string }; result: { dismissed: boolean } };
+  /** Runs `claude update` on the binary the host spawns, re-reads its version and pushes fresh health to every manager. 409 while one runs. */
+  "claude.update": { args: Record<string, never>; result: ClaudeUpdateResult };
   /** The manager's background workers (Agent/Task calls), newest last. 404 unknown manager. */
   "workers.list": { args: ById; result: { workers: WorkerView[] } };
   /**
@@ -241,7 +244,7 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "workers.list", "workers.control", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "claude.update", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
 ] as const satisfies readonly HostVerb[];

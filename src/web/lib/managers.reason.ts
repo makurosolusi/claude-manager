@@ -1,4 +1,5 @@
 import type { HealthItem } from "../../server/managers.types.ts";
+import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { doingTheWork, SELF_WORK_TIP, type SelfWork } from "./selfwork.ts";
 import type { RowStatus } from "./managers.status.ts";
 
@@ -11,7 +12,9 @@ export interface Reason {
   action?: { label: string; verb: string; args: Record<string, unknown>; href?: string };
 }
 
-const actionOf = (w: HealthItem): Reason["action"] => ({ label: w.primaryAction.label, verb: w.primaryAction.verb, args: w.primaryAction.args, ...(w.link && "href" in w.link ? { href: w.link.href } : {}) });
+/** The Update Claude Code action only on the computer running the dashboard (a paired phone is refused by the server). */
+const local = () => typeof location === "undefined" || isLoopbackHost(location.hostname);
+const actionOf = (w: HealthItem): Reason["action"] => (w.primaryAction.verb === "claude.update" && !local() ? undefined : { label: w.primaryAction.label, verb: w.primaryAction.verb, args: w.primaryAction.args, ...(w.link && "href" in w.link ? { href: w.link.href } : {}) });
 
 /**
  * The line under the status badge. A failed state (crashed, folder missing) speaks first, then a health warning, then the

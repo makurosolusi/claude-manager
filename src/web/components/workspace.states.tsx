@@ -51,7 +51,13 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
       <WifiOff aria-hidden className="size-8 text-muted-foreground" />
       <h2 className="text-lg font-medium">Claude is not running</h2>
       <p className="text-sm text-muted-foreground">{stoppedByOwner ? "You stopped it, so it stays off until you start it." : `The background service is not running (${cause}).`}</p>
-      {canStart ? <Button disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start Claude"}</Button> : <p className="text-xs text-muted-foreground">Start it from a terminal with <code className="font-mono">claude-manager run</code>.</p>}
+      {canStart && (
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start Claude"}</Button>
+          <Button variant="outline" onClick={() => location.reload()}>Reload</Button>
+        </div>
+      )}
+      {!canStart && <p className="text-xs text-muted-foreground">Start it from a terminal with <code className="font-mono">claude-manager run</code>.</p>}
       {failure && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}
     </div>
   );
