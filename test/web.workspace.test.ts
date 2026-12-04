@@ -17,7 +17,8 @@ import { FILE_MAX_BYTES, IMAGE_MAX_BYTES, IMAGES_PER_MESSAGE, textWithFiles, val
 import { alwaysLabel } from "../src/web/lib/approval.always.ts";
 import { sendWorkspaceMessage, startChat } from "../src/web/lib/workspace.client.ts";
 import { EMPTY_META, metaOf } from "../src/web/lib/workspace.meta.ts";
-import { classifyProblem, filterSlash, greeting, slashItems, slashQuery, slashStep, STARTERS, toolSentence, usageNote } from "../src/web/lib/workspace.model.ts";
+import { classifyProblem, greeting, STARTERS, toolSentence, usageNote } from "../src/web/lib/workspace.model.ts";
+import { filterSlash, slashItems, slashQuery, slashStep } from "../src/web/lib/workspace.slash.ts";
 
 // test-only fixtures
 const tool = (id: string, name: string, input: unknown = {}) => ({ id, name, input, status: "done" as const });

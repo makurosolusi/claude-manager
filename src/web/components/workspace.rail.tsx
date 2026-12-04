@@ -13,7 +13,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runContinue } from "@/lib/continue.session.ts";
-import { forget, rename, whyOf } from "@/lib/managers.client.ts";
+import { rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge } from "@/lib/native.bridge.ts";
 import { plural } from "@/lib/format.ts";
 import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
@@ -106,8 +106,16 @@ function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSi
     : <a href={hashHref("/claude", {})} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
 }
 
+/** Runs a rail action, then reads Recents again. Also after a failure: chats stopped before the error did change. */
+export const settle = (run: () => Promise<unknown>, o: { onChanged?: () => void; then?: () => void; onFail: (e: unknown) => void }): Promise<void> =>
+  run().then(() => { o.onChanged?.(); o.then?.(); }, (e: unknown) => { o.onFail(e); o.onChanged?.(); });
+
+/** The picked chats among all of Recents, also ones the search hides: the selection bar stays while any is picked. */
+export const chosenOf = <T,>(items: readonly T[], picked: ReadonlySet<string>, key: (i: T) => string): T[] => items.filter((i) => picked.has(key(i)));
+
 const keyOf = (i: Item): string => (i.kind === "live" ? i.m.id : i.o.sessionId);
-const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.m.id, live: true, sessionId: i.m.sessionId ?? null } : { id: i.o.sessionId, live: false, sessionId: i.o.sessionId });
+/** What Delete hands to `removeChats`: an open chat is stopped and archived, a past one archived (single and bulk alike). */
+export const pickOf = (i: Item): ChatPick => (i.kind === "live" ? { id: i.m.id, live: true, sessionId: i.m.sessionId ?? null, title: i.title } : { id: i.o.sessionId, live: false, sessionId: i.o.sessionId, title: i.title });
 
 interface Ask { title: string; body: string; label: string; picks: ChatPick[] }
 
@@ -131,7 +139,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   };
   const act = (what: string, run: () => Promise<unknown>, then?: () => void) => {
     setFailure(null);
-    run().then(() => { onChanged?.(); then?.(); }, (e: unknown) => setFailure(`Could not ${what}: ${whyOf(e)}`));
+    void settle(run, { onChanged, then, onFail: (e) => setFailure(`Could not ${what}: ${whyOf(e)}`) });
   };
   const items: Item[] = [
     ...recents.live.map((m): Item => ({ kind: "live", m, title: chatTitle(m, recents.titles), at: m.lastEventAt ?? m.createdAt })),
@@ -140,7 +148,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
   const needle = q.trim().toLowerCase();
   const groups = groupRecents(needle ? items.filter((i) => i.title.toLowerCase().includes(needle)) : items, (i) => i.at, new Date());
   const order = groups.flatMap((g) => g.items.map(keyOf));
-  const chosen = items.filter((i) => picked.has(keyOf(i)) && order.includes(keyOf(i)));
+  const chosen = chosenOf(items, picked, keyOf);
   const pick = (k: string, range: boolean) => {
     setPicked((cur) => (range ? rangeIds(cur, order, anchor.current, k, true) : toggleIds(cur, [k])));
     anchor.current = k;
@@ -194,7 +202,7 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
                   return i.kind === "live"
                     ? <LiveRow key={k} m={i.m} title={i.title} href={workspaceHref(root?.id, i.m.id)} current={i.m.id === chatId} onNavigate={onNavigate} select={select}
                         onRename={(name) => act("rename the chat", () => rename(i.m.id, name))}
-                        onDelete={() => act("delete the chat", () => forget(i.m.id), () => { if (i.m.id === chatId) location.hash = workspaceHref(root?.id); })} />
+                        onDelete={() => remove([pickOf(i)])} />
                     : <PastRow key={k} title={i.title} lastTs={i.o.lastTs} busy={busyId === k} disabled={busyId !== null} select={select} onOpen={() => void resume(i.o)}
                         onRename={(name) => setName(k, name)} onDelete={() => remove([pickOf(i)])} />;
                 })}

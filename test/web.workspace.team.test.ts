@@ -8,7 +8,7 @@ import { emptyView, reduceView } from "../src/web/components/manager.session.mod
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { ContextMeter, TeamView, WorkingFaces } from "../src/web/components/workspace.team.tsx";
 import { agentKeyOf, isAgentKey, MODES, modeLabel, readLastAgent, rememberAgent, replySegments, riskyMode, startFields } from "../src/web/lib/workspace.model.ts";
-import { botsOf, contextLeft, delegationOf, spendByType, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
+import { botsOf, contextLeft, delegationOf, spendByType, startSpendPoll, TEAM_SPEND_POLL_MS, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
 
 // test-only fixtures
 const DIVISIONS = [{ id: "pencari-data", name: "pencari data" }];
@@ -146,5 +146,19 @@ describe("a reply reads in stream order (QA: the hand-off cards sat above the te
     expect(at("Check totals")).toBeLessThan(at("Both are on it."));
     expect(html.match(/aria-label="Copy reply"/g)?.length).toBe(1);
     expect(at("Copy reply")).toBeGreaterThan(at("Next message."));
+  });
+});
+
+describe("bot spend loads at once", () => {
+  test("startSpendPoll reads the session before the first poll interval, then polls; a 404 (not synced yet) is quiet", async () => {
+    const asked: string[] = [];
+    const got: unknown[] = [];
+    let polled: { fn: () => unknown; ms: unknown } | undefined;
+    const stop = startSpendPoll("s 1", (d) => got.push(d), (async (path: string) => { asked.push(path); return { agents: [] }; }) as never, ((fn: () => unknown, ms: unknown) => { polled = { fn, ms }; return () => {}; }) as never);
+    await Bun.sleep(0);
+    expect(asked).toEqual(["/api/sessions/s%201"]);
+    expect(got).toEqual([{ agents: [] }]);
+    expect(polled?.ms).toBe(TEAM_SPEND_POLL_MS);
+    stop();
   });
 });

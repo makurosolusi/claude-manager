@@ -7,7 +7,7 @@ import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
-import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "@/lib/workspace.model.ts";
+import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "@/lib/workspace.slash.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
 
 /** DOM id of the message box: focus returns here after an answer, a pick or a Stop. */

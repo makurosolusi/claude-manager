@@ -1,6 +1,6 @@
 import { Sparkles, Terminal } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
-import type { SlashItem } from "@/lib/workspace.model.ts";
+import type { SlashItem } from "@/lib/workspace.slash.ts";
 
 /** DOM id of one option, for `aria-activedescendant` on the textarea. */
 export const slashOptionId = (listId: string, i: number): string => `${listId}-opt-${i}`;

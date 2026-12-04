@@ -83,6 +83,19 @@ export function delegationOf(t: Pick<ToolCall, "name" | "input">): { bot: string
 /** Context left in percent (0-100) from the share used; null while the host has not reported one. */
 export const contextLeft = (usedPct: number | null | undefined): number | null => (usedPct === null || usedPct === undefined ? null : Math.max(0, Math.min(100, Math.round(100 - usedPct))));
 
+/**
+ * Reads a chat's synced session detail now, then again every TEAM_SPEND_POLL_MS while the page is visible (the poll itself
+ * never calls on start, so without the first read the spend would read "no spend yet" for a whole interval). Returns the stop.
+ */
+export function startSpendPoll(sessionId: string, onDetail: (d: SessionDetail) => void, fetchJson: typeof getJson = getJson, poll: typeof startVisiblePoll = startVisiblePoll): () => void {
+  let alive = true;
+  // A chat the sync has not ingested yet is a 404: no spend to show yet, which the Team view says.
+  const load = () => fetchJson<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}`).then((d) => { if (alive) onDetail(d); }, (e: unknown) => { if (!isNotFound(e)) throw e; });
+  load().catch((e: unknown) => console.warn(`team spend unavailable for session ${sessionId}: ${e instanceof Error ? e.message : String(e)}`));
+  const stop = poll(load, TEAM_SPEND_POLL_MS);
+  return () => { alive = false; stop(); };
+}
+
 /** The divisions snapshot and this chat's synced session detail (spend per bot); the detail is polled while the page is visible. */
 export function useTeamData(sessionId: string | undefined, enabled: boolean): { divisions?: DivisionsResponse; spend: ReturnType<typeof spendByType> } {
   const [divisions, setDivisions] = useState<DivisionsResponse>();
@@ -95,11 +108,7 @@ export function useTeamData(sessionId: string | undefined, enabled: boolean): { 
   }, [enabled]);
   useEffect(() => {
     if (!enabled || !sessionId) return;
-    let alive = true;
-    // A chat the sync has not ingested yet is a 404: no spend to show yet, which the Team view says.
-    const load = () => getJson<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}`).then((d) => alive && setDetail(d), (e: unknown) => { if (!isNotFound(e)) throw e; });
-    const stop = startVisiblePoll(load, TEAM_SPEND_POLL_MS);
-    return () => { alive = false; stop(); };
+    return startSpendPoll(sessionId, setDetail);
   }, [enabled, sessionId]);
   return { divisions, spend: spendByType(detail) };
 }

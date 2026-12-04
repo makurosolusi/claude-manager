@@ -11,7 +11,7 @@ interface Props { root: string | undefined; names: Readonly<Record<string, strin
 
 /** The rail's Archived view: chats removed from Recents, each with a Restore button. */
 export function ArchivedList({ root, names, query, onRestored }: Props) {
-  const { items, error, reload } = useArchived(root, true);
+  const { items, error, more, loadMore, reload } = useArchived(root, true);
   const [failure, setFailure] = useState<string | null>(null);
   const restore = (id: string) => {
     setFailure(null);
@@ -38,6 +38,7 @@ export function ArchivedList({ root, names, query, onRestored }: Props) {
           </li>
         ))}
       </ul>
+      {more && <button type="button" onClick={loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>Show more</button>}
       {(error || failure) && <p role="alert" className="px-2 pt-2 text-xs text-tone-danger-fg">{failure ?? `Could not load archived chats: ${error}`}</p>}
     </section>
   );

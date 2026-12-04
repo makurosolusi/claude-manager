@@ -3,9 +3,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { archiveSessions } from "../src/db/sessions.archive.repository.ts";
 import { workspaceModule } from "../src/server/workspace.api.ts";
-import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
+import { chosenOf, pickOf, settle, WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { clearTitle, listArchived, NAMES_KEY, removeChats } from "../src/web/lib/workspace.recents.ts";
+import { clearTitle, listArchived, NAMES_KEY, readNames, removeChats, writeName } from "../src/web/lib/workspace.recents.ts";
 import { BASE, makeProject } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -50,13 +50,15 @@ describe("removeChats", () => {
   test("nothing is archived when stopping an open chat fails", async () => {
     const ok = globalThis.fetch;
     globalThis.fetch = (async (url: string, init?: RequestInit) => (init?.method === "DELETE" ? Response.json({ error: "busy" }, { status: 500 }) : ok(url, init))) as never;
-    await expect(removeChats([{ id: "m1", live: true, sessionId: "s1" }])).rejects.toThrow(/stopping chat m1 failed/);
+    await expect(removeChats([{ id: "m1", live: true, sessionId: "s1" }])).rejects.toThrow(/stopping chat m1 failed.*Nothing was archived/);
     expect(calls.some((c) => c.includes("/archive"))).toBe(false);
   });
 
-  test("listArchived asks for archived=only", async () => {
+  test("listArchived asks for archived=only, pages with before, and hands back next for Show more", async () => {
     await listArchived("/p/acme");
     expect(calls.at(-1)).toContain("archived=only");
+    await listArchived("/p/acme", "2025-01-01T00:00:00Z");
+    expect(calls.at(-1)).toContain("before=2025-01-01T00%3A00%3A00Z");
   });
 });
 
@@ -78,5 +80,45 @@ describe("Recents rail markup", () => {
 
   test("past names are kept under one storage key", () => {
     expect(NAMES_KEY).toBe("cm-workspace-past-names");
+  });
+});
+
+describe("review fixes", () => {
+  test("a single Delete of an open chat stops it and archives it, like bulk", async () => {
+    const live = { kind: "live", m: { id: "m1", sessionId: "s1" }, title: "Sales", at: null } as never;
+    expect(pickOf(live)).toEqual({ id: "m1", live: true, sessionId: "s1", title: "Sales" });
+    const done: string[] = [];
+    await removeChats([pickOf(live)], { forget: async (id) => void done.push(`stop ${id}`), archive: async (ids) => void done.push(`archive ${ids.join(",")}`) });
+    expect(done).toEqual(["stop m1", "archive s1"]);
+  });
+
+  test("a failure names the chats already stopped, and archives nothing when a stop failed", async () => {
+    const archived: string[][] = [];
+    const picks = [{ id: "m1", live: true, sessionId: "s1", title: "First" }, { id: "m2", live: true, sessionId: "s2", title: "Second" }];
+    const failing = { forget: async (id: string) => { if (id === "m2") throw new Error("busy"); }, archive: async (ids: string[]) => void archived.push(ids) };
+    await expect(removeChats(picks, failing)).rejects.toThrow('stopping "Second" failed: busy. Already stopped: "First". Nothing was archived.');
+    expect(archived).toEqual([]);
+    await expect(removeChats(picks, { forget: async () => {}, archive: async () => { throw new Error("db locked"); } })).rejects.toThrow('archiving failed: db locked. Already stopped: "First", "Second".');
+  });
+
+  test("the rail reads Recents again after a failed action too", async () => {
+    const seen: string[] = [];
+    await settle(async () => { throw new Error("x"); }, { onChanged: () => seen.push("changed"), onFail: () => seen.push("failed"), then: () => seen.push("then") });
+    await settle(async () => {}, { onChanged: () => seen.push("changed"), onFail: () => seen.push("failed"), then: () => seen.push("then") });
+    expect(seen).toEqual(["failed", "changed", "changed", "then"]);
+  });
+
+  test("picked chats a search hides still count, so the selection bar stays", () => {
+    expect(chosenOf(["a", "b", "c"], new Set(["a", "c"]), (x) => x)).toEqual(["a", "c"]);
+  });
+
+  test("local names keep only strings and each write starts from what storage holds now", () => {
+    const m = new Map<string, string>([[NAMES_KEY, JSON.stringify({ s1: "One", bad: 5, obj: { x: 1 } })]]);
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    expect(readNames(store)).toEqual({ s1: "One" });
+    m.set(NAMES_KEY, JSON.stringify({ s1: "One", s9: "From another tab" })); // another tab wrote meanwhile
+    writeName("s2", "Two", store);
+    expect(JSON.parse(m.get(NAMES_KEY)!)).toEqual({ s1: "One", s9: "From another tab", s2: "Two" });
+    expect(readNames({ getItem: () => "[1,2]" })).toEqual({});
   });
 });
