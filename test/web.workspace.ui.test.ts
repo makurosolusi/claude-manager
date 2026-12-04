@@ -38,7 +38,7 @@ describe("recents grouping", () => {
     expect(chatTitle({ id: "c1", name: undefined } as never, {})).toBe(UNTITLED);
   });
 
-  test("the rail groups rows, marks state, and offers row actions on live chats only", () => {
+  test("the rail groups rows, marks state, and offers row actions on every chat", () => {
     const html = renderToStaticMarkup(createElement(WorkspaceRail, {
       roots: [root], root, chatId: "c1", onNavigate: noop,
       recents: { live: [live({ status: "working", sessionId: "s1" })], past: [{ sessionId: "s9", title: "Old chat", cwd: null, lastTs: at(40), continueOptions: ["resume"], agent: "claude" }], loaded: true, more: false, loadMore: noop, titles: { s1: "First question" } },
@@ -48,7 +48,7 @@ describe("recents grouping", () => {
     expect(html).toContain(">Older<");
     expect(html).toContain("First question");
     expect(html).toContain('aria-label="Working"');
-    expect(html.match(/aria-label="More for /g)).toHaveLength(1);
+    expect(html.match(/aria-label="More for /g)).toHaveLength(2); // open and past
     expect(html).toContain("Find a project");
   });
 
