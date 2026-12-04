@@ -33,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var isRestarting = false
     private var timer: Timer?
     private var setup: SetupSheet?
+    /// Check for Updates… and the daily automatic check (AppUpdater.swift).
+    private lazy var updater = AppUpdater(base: { [weak self] in self?.base })
     private lazy var bridge = WorkspaceBridge(window: { [weak self] in self?.window }, dashboardPort: { [weak self] in self?.base?.port })
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -46,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         if let png = ProcessInfo.processInfo.environment["CM_SETUP_SNAPSHOT"] { return snapshotSetup(to: png) }
         #endif
         launch()
+        updater.startAutomaticChecks()
         timer = Timer.scheduledTimer(withTimeInterval: pollSeconds, repeats: true) { [weak self] _ in self?.refreshCount() }
     }
 
@@ -224,6 +227,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
+    @objc func checkForUpdates(_ sender: Any?) { updater.check(manual: true) }
+
     @objc func reload(_ sender: Any?) { connect(route: webView.url?.fragment.map { "#\($0)" } ?? "") }
 
     @objc func openPreferences(_ sender: Any?) { open(Route.preferences) }
@@ -252,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
         _ = sub("claude-manager", [
             item("About claude-manager", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            item("Check for Updates…", #selector(checkForUpdates(_:)), ""),
             .separator(),
             item("Settings…", #selector(openPreferences(_:)), ","),
             .separator(),
@@ -310,6 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         menu.addItem(countItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Restart Engine", action: #selector(restartEngine(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit claude-manager", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         statusItem.menu = menu

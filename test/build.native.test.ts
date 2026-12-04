@@ -3,13 +3,14 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { APP_EXECUTABLE, APP_SOURCES, BUNDLE_ID, buildNativeApp, bundleVersion, dmgSizeMb, iconSvg, infoPlist, nativeArch, nativePaths } from "../scripts/build.native.ts";
+import { APP_EXECUTABLE, APP_SOURCES, BUNDLE_ID, SWAP_SCRIPT, buildNativeApp, bundleVersion, dmgSizeMb, iconSvg, infoPlist, nativeArch, nativePaths } from "../scripts/build.native.ts";
 
 describe("build:native pure parts", () => {
   test("the Swift sources include the Workspace bridge and all exist", () => {
     expect(APP_SOURCES).toContain("WorkspaceBridge.swift");
     expect(APP_SOURCES).toContain("AppDelegate+Restart.swift"); // Restart Engine lives outside AppDelegate.swift (file size)
-    for (const f of APP_SOURCES) expect(existsSync(join("native", "macos", f))).toBe(true);
+    expect(APP_SOURCES).toContain("AppUpdater.swift"); // Check for Updates…
+    for (const f of [...APP_SOURCES, SWAP_SCRIPT]) expect(existsSync(join("native", "macos", f))).toBe(true);
   });
 
   test("arch: flag wins, else the host's; x64 maps to x86_64; others are refused", () => {
@@ -78,7 +79,7 @@ describe.skipIf(process.env.NATIVE_BUILD_TEST !== "1" || process.platform !== "d
     const out = mkdtempSync(join(tmpdir(), "cm-native-"));
     try {
       const p = await buildNativeApp(out);
-      for (const f of [join(p.macos, APP_EXECUTABLE), join(p.macos, "claude-manager"), join(p.resources, "AppIcon.icns"), p.zip, p.dmg]) expect(existsSync(f)).toBe(true);
+      for (const f of [join(p.macos, APP_EXECUTABLE), join(p.macos, "claude-manager"), join(p.resources, "AppIcon.icns"), join(p.resources, SWAP_SCRIPT), p.zip, p.dmg]) expect(existsSync(f)).toBe(true);
       expect(Bun.spawnSync(["codesign", "--verify", "--strict", p.app]).exitCode).toBe(0);
       expect(Bun.spawnSync([join(p.macos, "claude-manager"), "-v"]).stdout.toString().trim()).toBe(pkg.version);
       expect(Bun.spawnSync(["plutil", "-extract", "CFBundleShortVersionString", "raw", p.plist]).stdout.toString().trim()).toBe(pkg.version);

@@ -84,7 +84,7 @@ extension AppDelegate {
     }
 
     /// Chats whose status is "working" (GET /api/managers); 0 when the dashboard does not answer.
-    private static func workingChats(on base: URL) -> Int {
+    static func workingChats(on base: URL) -> Int {
         guard let url = URL(string: "/api/managers", relativeTo: base) else { return 0 }
         struct List: Decodable { struct Row: Decodable { let status: String }; let managers: [Row] }
         guard let data = get(url).data, let list = try? JSONDecoder().decode(List.self, from: data) else { return 0 }

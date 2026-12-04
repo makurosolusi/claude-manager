@@ -3,9 +3,11 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pkg from "../package.json" with { type: "json" };
+import { releaseUrlProblem } from "../src/update/update.config.ts";
 import { createProgress } from "../src/update/update.progress.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, type ReleaseSource } from "../src/update/update.service.ts";
 
+process.env.CLAUDE_MANAGER_UPDATE_TEST = "1"; // test-only: lets the fake release server on loopback http be used
 const REPO = "test-owner/claude-manager"; // test-only
 const NEW_TAG = "v99.0.0"; // test-only
 const ASSET = "claude-manager-linux-x64";
@@ -39,6 +41,7 @@ describe("compareVersions", () => {
     expect(compareVersions("0.1.9", "0.2.0")).toBe(-1);
     expect(compareVersions("1.0.0", "0.99.99")).toBe(1);
     expect(compareVersions("0.10.0", "0.9.0")).toBe(1); // numeric, not lexical
+    expect(compareVersions("3.10.0", "3.9.0")).toBe(1);
   });
   test("equal and v prefix", () => {
     expect(compareVersions("v0.1.0", "0.1.0")).toBe(0);
@@ -46,6 +49,47 @@ describe("compareVersions", () => {
   });
   test("rejects non-semver", () => {
     expect(() => compareVersions("1.2", "1.2.0")).toThrow("invalid version");
+  });
+});
+
+describe("release sources", () => {
+  const withoutFlag = <T>(fn: () => T): T => {
+    delete process.env.CLAUDE_MANAGER_UPDATE_TEST;
+    try {
+      return fn();
+    } finally {
+      process.env.CLAUDE_MANAGER_UPDATE_TEST = "1";
+    }
+  };
+
+  test("only https on GitHub's release hosts; loopback only under the test flag", () => {
+    for (const ok of ["https://api.github.com/repos/a/b/releases/latest", "https://github.com/a/b/releases/download/v1.0.0/x", "https://release-assets.githubusercontent.com/x", "https://objects.githubusercontent.com/x"]) {
+      expect(withoutFlag(() => releaseUrlProblem(ok))).toBeUndefined();
+    }
+    expect(withoutFlag(() => releaseUrlProblem("http://github.com/a"))).toBe("http://github.com is not https");
+    expect(withoutFlag(() => releaseUrlProblem("https://evil.example/a"))).toBe("evil.example is not a GitHub release host");
+    expect(withoutFlag(() => releaseUrlProblem(`${base}/x`))).toBe(`http://127.0.0.1:${server.port} is not https`);
+    expect(releaseUrlProblem(`${base}/x`)).toBeUndefined();
+    expect(releaseUrlProblem("http://evil.example/x")).toBe("http://evil.example is not https"); // the flag allows loopback only
+  });
+
+  test("http is refused before anything is fetched without the test flag", async () => {
+    publish(NEW_TAG);
+    await withoutFlag(() => expect(fetchLatestTag(src)).rejects.toThrow(`refusing to fetch ${base}${latestPath}: http://127.0.0.1:${server.port} is not https`));
+  });
+
+  test("a redirect that ends on another host is refused", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      const res = new Response(JSON.stringify({ tag_name: NEW_TAG }));
+      Object.defineProperty(res, "url", { value: "https://evil.example/latest" }); // test-only: where a redirect ended
+      return res;
+    }) as unknown as typeof fetch;
+    try {
+      await expect(fetchLatestTag(src)).rejects.toThrow("it redirected to https://evil.example/latest, and evil.example is not a GitHub release host");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });
 
@@ -185,6 +229,13 @@ describe("update command (via env overrides)", () => {
     const r = await cli(["update", "--check"]);
     expect(r.code).toBe(0);
     expect(r.out).toContain(`99.0.0 available (current ${pkg.version})`);
+  });
+
+  test("--check: a prerelease or odd latest tag means no update, not an error", async () => {
+    files = { [latestPath]: JSON.stringify({ tag_name: "v99.0.0-beta.1" }) };
+    const r = await cli(["update", "--check"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("v99.0.0-beta.1 is not a plain version (x.y.z); nothing to update");
   });
 
   test("update from source refuses and suggests git pull", async () => {

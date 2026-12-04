@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.12.0] - 2026-12-04
+
+### Added
+
+- **The macOS app updates itself.** "Check for Updates…" in the app menu and the menu-bar item, plus an automatic check once a day (can be turned off). The dialog shows the new version and its notes with Install and Relaunch, Later and Skip This Version. Installing downloads the app, checks its checksum, bundle and signature, swaps it in, restarts the engine on the new version and reopens the app; if the new app fails to start, the old one is put back. Your data in `~/.claude-manager` is not touched. Install this version by hand once; later versions arrive through the updater.
+- `claude-manager setup update-check` and `setup update-stage` (with `--json`), used by the app.
+
+### Changed
+
+- Updates (app and `claude-manager update`) are only downloaded over HTTPS from GitHub; the release-source overrides now work only in test mode.
+
 ## [3.11.0] - 2026-12-04
 
 Workspace puts your managers, divisions and their bots front and centre.

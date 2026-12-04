@@ -16,7 +16,9 @@ export const MIN_MACOS = "13.0";
 /** The app's own executable; the CLI keeps its name next to it (Contents/MacOS/claude-manager). */
 export const APP_EXECUTABLE = "ClaudeManagerApp";
 /** The app's Swift files under native/macos (main.swift holds the entry point). */
-export const APP_SOURCES = ["main.swift", "AppDelegate.swift", "AppDelegate+Restart.swift", "SetupCLI.swift", "SetupSheet.swift", "WorkspaceBridge.swift"];
+export const APP_SOURCES = ["main.swift", "AppDelegate.swift", "AppDelegate+Restart.swift", "SetupCLI.swift", "SetupSheet.swift", "WorkspaceBridge.swift", "AppUpdater.swift"];
+/** The helper that swaps in an update after the app quits (AppUpdater.swift), copied to Contents/Resources. */
+export const SWAP_SCRIPT = "app.swap.sh";
 const ARCHES = { arm64: "bun-darwin-arm64", x86_64: "bun-darwin-x64" } as const;
 export type Arch = keyof typeof ARCHES;
 const MANAGER_HEAD = "#7544cd"; // the bot kit's --bot-violet, as in src/server/favicon.ts
@@ -137,6 +139,7 @@ export async function buildNativeApp(out = "dist/native", arch: Arch = nativeArc
   swift(["icon.render.swift"], renderer, `${process.arch === "x64" ? "x86_64" : "arm64"}-apple-macos${MIN_MACOS}`);
   run([renderer, svg, iconset]);
   run(["iconutil", "-c", "icns", "-o", join(p.resources, "AppIcon.icns"), iconset]);
+  copyFileSync(join(import.meta.dir, "..", "native", "macos", SWAP_SCRIPT), join(p.resources, SWAP_SCRIPT));
   await Bun.write(p.plist, infoPlist(pkg.version));
   run(["plutil", "-lint", p.plist]);
 
