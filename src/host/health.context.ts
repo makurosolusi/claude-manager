@@ -10,7 +10,7 @@ const DEFAULT_CLEANUP_DAYS = 30;
 
 /** Facts that don't depend on one manager; the host keeps them fresh. */
 export interface HostFacts {
-  /** `claude --version` read once at host start; null = not known (yet). */
+  /** `claude --version` of the binary the host spawns, re-read every few minutes and after `claude.update`; null = not known (yet). */
   claudeVersion: string | null;
   crashMaxResumes: number;
 }

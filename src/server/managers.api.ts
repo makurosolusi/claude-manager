@@ -8,6 +8,7 @@ import { divisionForStart } from "../divisions/divisions.service.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
+import { requestInfo } from "./access.guard.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { dismissHostWarning, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
@@ -23,6 +24,8 @@ const BASE = "/api/managers";
 export const MANAGERS_WS_PATH = `${BASE}/ws`;
 const HOST_PATH = `${BASE}/host`;
 const DISMISS_PATH = `${HOST_PATH}/dismiss`;
+const CLAUDE_UPDATE_PATH = `${HOST_PATH}/claude-update`;
+const FORBIDDEN = 403;
 const OUTSIDE_PATH = `${BASE}/outside`;
 const CONTINUE_PATH = `${BASE}/continue`;
 /** Same shape as the hook's agent_type check; the host validates again before it reaches argv. */
@@ -34,7 +37,7 @@ export const isManagersPath = (p: string) => trim(p) === BASE || trim(p).startsW
 
 export function isManagersWriteRoute(method: string, pathname: string): boolean {
   const path = trim(pathname);
-  if (path === BASE || path === HOST_PATH || path === DISMISS_PATH || path === CONTINUE_PATH) return method === "POST";
+  if (path === BASE || path === HOST_PATH || path === DISMISS_PATH || path === CLAUDE_UPDATE_PATH || path === CONTINUE_PATH) return method === "POST";
   return isIdWriteRoute(method, path);
 }
 
@@ -109,6 +112,8 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");
     if (path === DISMISS_PATH) return Response.json(await dismissHostWarning(body));
+    // Installing software on this Mac is for the owner at the keyboard, never a paired phone.
+    if (path === CLAUDE_UPDATE_PATH) return requestInfo(req).loopback ? Response.json(await call({ verb: "claude.update", args: {} })) : fail(FORBIDDEN, "update Claude Code from the computer running the dashboard");
     if (path === BASE) return Response.json(await callRecord({ verb: "start", args: startArgs(body) }), { status: HTTP.created });
     if (path === CONTINUE_PATH) return Response.json(await callRecord({ verb: "continue", args: continueArgs(body) }), { status: HTTP.created });
     return await routeIdAction(path, body, actedBy(req));

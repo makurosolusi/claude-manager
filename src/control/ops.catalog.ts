@@ -67,4 +67,5 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/create", reason: "dashboard only: New project creates a folder the owner named and picked on this computer; an agent creates folders with its own tools" },
   { method: "POST", path: "/api/managers/:id/permission-mode", reason: "dashboard only in v1: the Workspace chat's mode chip; an agent session sets its own mode with Shift+Tab or --permission-mode" },
   { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
+  { method: "POST", path: "/api/managers/host/claude-update", reason: "dashboard only, this computer only: it installs software for the owner; from Terminal the owner runs `claude update`" },
 ];
