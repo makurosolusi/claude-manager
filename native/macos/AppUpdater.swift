@@ -4,12 +4,15 @@
 // restarts the host and the dashboard service, as `claude-manager update` does. Menus: AppDelegate.swift. docs/native.md.
 import AppKit
 
-/// UserDefaults: automatic checks on (the dialog's "Check automatically"), and the version "Skip This Version" chose.
+/// UserDefaults: automatic checks on (the dialog's "Check automatically"), the version "Skip This Version" chose, and
+/// when the last check answered (so "once a day" holds across launches).
 private let autoCheckKey = "autoCheckUpdates"
 private let skippedKey = "skippedUpdateVersion"
-/// The first automatic check waits for launch repair and the dashboard; then once a day.
+private let lastCheckKey = "lastUpdateCheck"
+/// The first look waits for launch repair and the dashboard; then the app looks every hour whether a day has passed.
 private let firstCheckDelay: TimeInterval = 60
 private let checkEverySeconds: TimeInterval = 24 * 60 * 60
+private let duePollSeconds: TimeInterval = 60 * 60
 private let notesSize = NSSize(width: 460, height: 220)
 
 private protocol CLIReply: Decodable { var ok: Bool { get }; var error: String? { get } }
@@ -35,8 +38,14 @@ final class AppUpdater {
 
     func startAutomaticChecks() {
         UserDefaults.standard.register(defaults: [autoCheckKey: true])
-        DispatchQueue.main.asyncAfter(deadline: .now() + firstCheckDelay) { [weak self] in self?.check(manual: false) }
-        timer = Timer.scheduledTimer(withTimeInterval: checkEverySeconds, repeats: true) { [weak self] _ in self?.check(manual: false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + firstCheckDelay) { [weak self] in self?.checkIfDue() }
+        timer = Timer.scheduledTimer(withTimeInterval: duePollSeconds, repeats: true) { [weak self] _ in self?.checkIfDue() }
+    }
+
+    /// An automatic check, when the last answered check is a day old or there was none.
+    private func checkIfDue() {
+        let last = UserDefaults.standard.object(forKey: lastCheckKey) as? Date ?? .distantPast
+        if Date().timeIntervalSince(last) >= checkEverySeconds { check(manual: false) }
     }
 
     /// Manual: every answer is shown. Automatic: only a newer version that was not skipped, and only when turned on.
@@ -47,6 +56,7 @@ final class AppUpdater {
             let result = Result { try Self.cli(UpdateCheck.self, ["setup", "update-check", "--json"]) }
             DispatchQueue.main.async {
                 self.busy = false
+                if case .success = result { UserDefaults.standard.set(Date(), forKey: lastCheckKey) }
                 switch result {
                 case .success(let c) where c.newer == true:
                     if manual || UserDefaults.standard.string(forKey: skippedKey) != c.latest { self.offer(c) }
@@ -64,9 +74,11 @@ final class AppUpdater {
         let latest = c.latest ?? "", current = c.current ?? ""
         let alert = NSAlert()
         alert.messageText = "claude-manager \(latest) is available (you have \(current))"
-        alert.informativeText = (c.asset?.size).map { "Download size: \(ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file)). Your data in ~/.claude-manager stays as it is." } ?? ""
+        // No .app.zip for this Mac's architecture in the release (Intel today): no Install button.
+        let size = c.asset?.size
+        alert.informativeText = size.map { "Download size: \(ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file)). Your data in ~/.claude-manager stays as it is." } ?? "No build for this Mac yet."
         alert.accessoryView = Self.notesView(c.notes ?? "")
-        alert.addButton(withTitle: "Install and Relaunch")
+        if size != nil { alert.addButton(withTitle: "Install and Relaunch") }
         alert.addButton(withTitle: "Later")
         alert.addButton(withTitle: "Skip This Version")
         alert.showsSuppressionButton = true
@@ -75,9 +87,9 @@ final class AppUpdater {
         NSApp.activate(ignoringOtherApps: true)
         let answer = alert.runModal()
         UserDefaults.standard.set(alert.suppressionButton?.state == .on, forKey: autoCheckKey)
-        switch answer {
-        case .alertFirstButtonReturn: install(latest)
-        case .alertThirdButtonReturn: UserDefaults.standard.set(latest, forKey: skippedKey)
+        switch (answer, size != nil) {
+        case (.alertFirstButtonReturn, true): install(latest)
+        case (.alertThirdButtonReturn, true), (.alertSecondButtonReturn, false): UserDefaults.standard.set(latest, forKey: skippedKey)
         default: break
         }
     }
