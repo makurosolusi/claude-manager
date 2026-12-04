@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.10.0] - 2026-12-04
+
+### Added
+
+- **Update Claude Code** button on the "Claude Code is older than required" banner: it runs the update, shows the new version ("Updated to 2.1.335"), and says so when another `claude` on your PATH has a different version. Only on this computer; hidden on a paired phone and in the read-only dashboard.
+- **Restart Engine** in the macOS app menu and menu-bar item: restarts the background engine and the dashboard, asks first when chats are working, and reloads the window when it is back (with Retry if it isn't). Also `claude-manager host restart` in Terminal.
+- A **Reload** button on the "engine is not running" cards.
+
+### Fixed
+
+- After `claude update`, the outdated banner kept showing the old version until the engine restarted. The version is now read again every 5 minutes and right after an update.
+
 ## [3.9.1] - 2026-12-03
 
 First published release with these changes; the 3.9.0 tag was never published because its build failed.
