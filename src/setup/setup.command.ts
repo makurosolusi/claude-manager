@@ -1,16 +1,18 @@
 import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import type { Command } from "../commands/command.types.ts";
+import { jsonErrors } from "../control/control.cli.ts";
+import { checkAppUpdate, runningApp, stageAppUpdate } from "../update/update.app.ts";
 import { removeCli, setupApply, setupRepair, setupStatus } from "./setup.service.ts";
 
-const SUBCOMMANDS = ["status", "apply", "repair", "remove-cli"];
+const SUBCOMMANDS = ["status", "apply", "repair", "remove-cli", "update-check", "update-stage"];
 
 const print = (json: boolean, data: unknown, text: string) => console.log(json ? JSON.stringify(data) : text);
 
 export const setupCommand: Command = {
   name: "setup",
-  summary: "Set up claude-manager from the macOS app (command, Claude Code, check)",
-  usage: `Usage: claude-manager setup <status|apply|repair|remove-cli> [--json]
+  summary: "Set up claude-manager from the macOS app (command, Claude Code, check, app updates)",
+  usage: `Usage: claude-manager setup <status|apply|repair|remove-cli|update-check|update-stage> [--json]
 
 What the macOS app runs for its first-run setup; also usable by hand.
 
@@ -22,12 +24,30 @@ What the macOS app runs for its first-run setup; also usable by hand.
       --claude-setup     Only the Claude Code setup (same as "install")
       --replace          Use the app's command over another claude-manager already installed
   repair                 Fix a broken link or an old command after the app moved or updated
-  remove-cli             Remove the link and the one line it added to your shell profile`,
+  remove-cli             Remove the link and the one line it added to your shell profile
+  update-check           Whether a newer claude-manager app is released (version, notes, download size)
+  update-stage           Download the newer app, verify its checksum and signature, and unpack it
+                         under ~/.claude-manager/app-update for the app to swap in (refused in sleep mode)
+      --app <path>       The running app to verify against (default: the app this program is in)`,
   async run(args) {
     const [sub, ...rest] = args;
     if (!sub || !SUBCOMMANDS.includes(sub)) throw new CliError(`usage: claude-manager setup <${SUBCOMMANDS.join("|")}> [--json]`);
-    const { values } = parseArgs({ args: rest, options: { json: { type: "boolean", default: false }, cli: { type: "boolean", default: false }, "claude-setup": { type: "boolean", default: false }, replace: { type: "boolean", default: false } } });
+    const { values } = parseArgs({ args: rest, options: { json: { type: "boolean", default: false }, cli: { type: "boolean", default: false }, "claude-setup": { type: "boolean", default: false }, replace: { type: "boolean", default: false }, app: { type: "string" } } });
     const json = values.json!;
+    if (sub === "update-check" || sub === "update-stage") {
+      return jsonErrors(json, console.log, async () => {
+        if (sub === "update-check") {
+          const c = await checkAppUpdate();
+          print(json, { ok: true, ...c }, c.newer ? `claude-manager ${c.latest} is available (you have ${c.current})` : `up to date (${c.current})`);
+          return 0;
+        }
+        const app = values.app ?? runningApp();
+        if (!app) throw new CliError("update-stage updates the claude-manager app; run it from the app or pass --app <path to claude-manager.app>");
+        const r = await stageAppUpdate(app);
+        print(json, { ok: true, ...r }, `staged claude-manager ${r.version} at ${r.staged}`);
+        return 0;
+      });
+    }
     if (sub === "status") {
       const s = await setupStatus();
       print(json, { ok: true, ...s }, [`command in Terminal: ${s.cli.state}`, `Claude Code setup: ${s.claudeSetup.state}`, `Claude Code: ${s.claude.found ? s.claude.path : `not found; install with: ${s.claude.installCommand}`}`].join("\n"));
