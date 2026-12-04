@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { BlockedRow, messageAnchor } from "@/components/approval.parts.tsx";
 import { SystemRow } from "@/components/manager.chat.list.tsx";
 import type { Earlier, PendingSend } from "@/components/manager.session.actions.tsx";
@@ -7,6 +7,7 @@ import { DelegatedCards } from "@/components/workspace.delegation.tsx";
 import { CopyReply, Prose, RetryReply, ThoughtRow, ToolSummary, UserBubble } from "@/components/workspace.message.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { BLOCKED_PREFIX, type ChatState } from "@/lib/managers.model.ts";
+import { replySegments } from "@/lib/workspace.model.ts";
 import { delegationOf } from "@/lib/workspace.team.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
@@ -71,6 +72,12 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const owners = replyOwners(chat.messages);
   const last = chat.messages.at(-1);
   const retryText = onRetry && !running && streaming.length === 0 && last?.role === "assistant" ? chat.messages.find((x) => x.id === owners.get(last.id))?.text : undefined;
+  /** All of a reply's text, from the owner's message to its last Claude message. */
+  const replyText = (lastId: string) => {
+    const end = chat.messages.findIndex((x) => x.id === lastId);
+    const start = chat.messages.findIndex((x) => x.id === owners.get(lastId));
+    return chat.messages.slice(start + 1, end + 1).filter((x) => x.role === "assistant" && x.text).map((x) => x.text).join("\n\n");
+  };
   const toolsOf = (ids: string[]) => ids.flatMap((t) => (chat.tools[t] ? [chat.tools[t]!] : []));
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   return (
@@ -97,13 +104,17 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
           ) : (
             <>
               {thoughts[m.id] && <ThoughtRow {...thoughts[m.id]!} />}
-              <ToolSummary tools={toolsOf(m.toolIds).filter((t) => !delegationOf(t))} />
-              <DelegatedCards calls={toolsOf(m.toolIds).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} />
-              {m.text && <Prose text={m.text} />}
+              {replySegments(m).map((seg, i) => (seg.kind === "text" ? <Prose key={i} text={seg.text} /> : (
+                <Fragment key={i}>
+                  <ToolSummary tools={toolsOf(seg.ids).filter((t) => !delegationOf(t))} />
+                  <DelegatedCards calls={toolsOf(seg.ids).filter((t) => delegationOf(t))} workers={view.workerViews} groups={view.workers} />
+                </Fragment>
+              )))}
               {m.error && <p role="alert" className="text-sm text-tone-danger-fg">{m.error}</p>}
-              {(m.text || (m === last && retryText)) && (
+              {/* Copy and Retry sit once under a whole reply, not under each of its messages (an empty row there is a gap). */}
+              {owners.has(m.id) && (replyText(m.id) || (m === last && retryText)) && (
                 <div className="-ml-2 flex items-center">
-                  {m.text && <CopyReply text={m.text} />}
+                  {replyText(m.id) && <CopyReply text={replyText(m.id)} />}
                   {m === last && retryText && <RetryReply onRetry={() => onRetry!(retryText)} />}
                 </div>
               )}

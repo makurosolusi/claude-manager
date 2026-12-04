@@ -4,10 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DivisionView, PoolAgent } from "../src/server/divisions.types.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { resolveStartAgent } from "../src/host/manager.spawn.ts";
-import { emptyView } from "../src/web/components/manager.session.model.tsx";
+import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { ContextMeter, TeamView, WorkingFaces } from "../src/web/components/workspace.team.tsx";
-import { agentKeyOf, isAgentKey, MODES, modeLabel, readLastAgent, rememberAgent, riskyMode, startFields } from "../src/web/lib/workspace.model.ts";
+import { agentKeyOf, isAgentKey, MODES, modeLabel, readLastAgent, rememberAgent, replySegments, riskyMode, startFields } from "../src/web/lib/workspace.model.ts";
 import { botsOf, contextLeft, delegationOf, spendByType, teamOf, workingNow } from "../src/web/lib/workspace.team.ts";
 
 // test-only fixtures
@@ -115,5 +115,36 @@ describe("mode chip offers every Claude Code mode", () => {
     expect(MODES.filter((m) => riskyMode(m.value)).map((m) => m.value)).toEqual(["dontAsk", "bypassPermissions"]);
     expect(modeLabel("bypassPermissions")).toBe("Bypass permissions");
     expect(MODES.find((m) => m.value === "bypassPermissions")!.hint).toContain("sandbox");
+  });
+});
+
+describe("a reply reads in stream order (QA: the hand-off cards sat above the text that announced them)", () => {
+  // test-only: one Claude message as the CLI streams it, one line per block: text, two Agent calls, then more text.
+  const lines = [
+    { type: "message", msgId: "m1", text: "I'll split this between two of the team.", toolUses: [] },
+    { type: "message", msgId: "m1", text: "", toolUses: [{ id: "tu1", name: "Agent", input: { subagent_type: "researcher", description: "Find sources" } }] },
+    { type: "message", msgId: "m1", text: "", toolUses: [{ id: "tu2", name: "Agent", input: { subagent_type: "reviewer", description: "Check totals" } }] },
+    { type: "message", msgId: "m1", text: "Both are on it.", toolUses: [] },
+  ];
+  const view = () => lines.reduce((v, ev) => reduceView(v, ev as never), emptyView());
+
+  test("replySegments: text, the calls made after it, then the text after them", () => {
+    expect(replySegments(view().chat.messages[0]!)).toEqual([
+      { kind: "text", text: "I'll split this between two of the team." }, { kind: "tools", ids: ["tu1", "tu2"] }, { kind: "text", text: "Both are on it." },
+    ]);
+    expect(replySegments({ text: "Done.", toolIds: ["a"] })).toEqual([{ kind: "tools", ids: ["a"] }, { kind: "text", text: "Done." }]); // no positions: calls first, as before
+  });
+
+  test("the thread renders the cards between the two sentences, and Copy only once under the whole reply", () => {
+    const v = view();
+    v.chat.messages = [{ id: "u1", role: "user", text: "Pull the numbers", toolIds: [] }, ...v.chat.messages, { id: "m2", role: "assistant", text: "Next message.", toolIds: [] }];
+    const html = renderToStaticMarkup(createElement(ChatThread, { view: v, earlier: { items: [], before: null, loading: false, error: null } as never, onLoadEarlier: () => {}, hasTranscript: false, pending: [], onDismissPending: () => {}, running: false }));
+    const at = (t: string) => html.indexOf(t);
+    expect(at("Pull the numbers")).toBeGreaterThanOrEqual(0);
+    expect(at("I&#x27;ll split")).toBeLessThan(at("Find sources"));
+    expect(at("Find sources")).toBeLessThan(at("Check totals"));
+    expect(at("Check totals")).toBeLessThan(at("Both are on it."));
+    expect(html.match(/aria-label="Copy reply"/g)?.length).toBe(1);
+    expect(at("Copy reply")).toBeGreaterThan(at("Next message."));
   });
 });

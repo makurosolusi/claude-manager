@@ -12,6 +12,9 @@ export interface ChatMessage {
   text: string;
   error?: string;
   toolIds: string[];
+  /** Where each tool call came in the reply: the length of `text` when it arrived (a line's text comes before its tools), so a
+   *  reader can show text, the calls, then the text after them, in stream order. Absent on messages read from older state. */
+  toolAt?: Record<string, number>;
   /** Kind of a host `system` row (`restored`, `restarted`, `host-restart`); unset for other messages. */
   system?: string;
 }
@@ -109,12 +112,14 @@ function applyMessage(s: ChatState, ev: Extract<UiEvent, { type: "message" }>): 
     const tools = { ...s.tools };
     for (const t of newTools) tools[t.id] ??= openTool(t);
     const text = newText ? (prior.text ? `${prior.text}\n${ev.text}` : ev.text) : prior.text;
-    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], ...(ev.error ? { error: ev.error } : {}) };
+    const toolAt = { ...prior.toolAt, ...Object.fromEntries(newTools.map((t) => [t.id, text.length])) };
+    const merged: ChatMessage = { ...prior, text, toolIds: [...prior.toolIds, ...newTools.map((t) => t.id)], toolAt, ...(ev.error ? { error: ev.error } : {}) };
     return { ...s, streaming, tools, retry: null, turn: "running", messages: s.messages.map((m) => (m === prior ? merged : m)) };
   }
   const tools = { ...s.tools };
   for (const t of ev.toolUses) tools[t.id] ??= openTool(t);
-  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: ev.text, toolIds: ev.toolUses.map((t) => t.id), ...(ev.error ? { error: ev.error } : {}) };
+  const toolAt = Object.fromEntries(ev.toolUses.map((t) => [t.id, ev.text.length]));
+  const msg: ChatMessage = { id: ev.msgId, role: "assistant", text: ev.text, toolIds: ev.toolUses.map((t) => t.id), toolAt, ...(ev.error ? { error: ev.error } : {}) };
   return { ...s, streaming, tools, retry: null, turn: "running", messages: [...s.messages, msg] };
 }
 

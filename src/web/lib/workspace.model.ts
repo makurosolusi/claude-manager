@@ -1,6 +1,6 @@
 import { DIVISION_MANAGER_SUFFIX } from "../../config/config.divisions.ts";
 import type { RateLimitEvent } from "../../host/chat.events.ts";
-import type { ToolCall } from "./managers.model.ts";
+import type { ChatMessage, ToolCall } from "./managers.model.ts";
 import type { ChatMeta } from "./workspace.meta.ts";
 import type { PermissionMode } from "./workspace.client.ts";
 
@@ -115,6 +115,23 @@ export function toolSentence(tools: readonly ToolCall[]): string {
     return key.startsWith("r") ? RULES[Number(key.slice(1))]!.say(calls.length, calls) : key;
   });
   return parts.map((p, i) => (i === 0 ? p : p.charAt(0).toLowerCase() + p.slice(1))).join(", ");
+}
+
+/** One piece of a reply: text, or the tool calls made at that point. */
+export type ReplySegment = { kind: "text"; text: string } | { kind: "tools"; ids: string[] };
+/** A reply in stream order: text, the calls made after it, then the text after them (by `toolAt`; without it, calls first as before). */
+export function replySegments(m: Pick<ChatMessage, "text" | "toolIds" | "toolAt">): ReplySegment[] {
+  const at = (id: string) => m.toolAt?.[id] ?? 0;
+  const out: ReplySegment[] = [];
+  const text = (from: number, to?: number) => { const t = m.text.slice(from, to).trim(); if (t) out.push({ kind: "text", text: t }); };
+  let from = 0;
+  for (const cut of [...new Set(m.toolIds.map(at))].sort((a, b) => a - b)) {
+    text(from, cut);
+    out.push({ kind: "tools", ids: m.toolIds.filter((id) => at(id) === cut) });
+    from = cut;
+  }
+  text(from);
+  return out;
 }
 
 /** "Thought for 4 s" label; under a second reads as "a moment". */
