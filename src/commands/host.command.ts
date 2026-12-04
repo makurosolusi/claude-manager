@@ -2,7 +2,8 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
-import { ensureHost, HOST_STOP_WAIT_MS, markStoppedByOwner, waitHostExit } from "../host/host.ensure.ts";
+import { ensureHost, HOST_STOP_WAIT_MS, markStoppedByOwner, restartHost, waitHostExit } from "../host/host.ensure.ts";
+import { restartServiceIfInstalled } from "../service/service.manager.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostLog } from "../host/host.state.ts";
 import type { Command } from "./command.types.ts";
@@ -12,6 +13,7 @@ const USAGE = `Usage: claude-manager host <subcommand>
   host start [--json]    Start the background host that owns manager sessions (no-op when running)
   host stop [--json]     Suspend every manager and stop the host
   host status [--json]   pid, uptime and manager count, or "host not running"
+  host restart [--json]  Restart the host (managers suspend and resume on their next message) and the dashboard service
   host serve             Run the host in the foreground (what start runs detached)`;
 
 /** Liveness probe and wait limit of `stop`; tests replace them (an in-process host shares the test's pid). */
@@ -43,6 +45,28 @@ async function stop(json: boolean): Promise<number> {
   await hostCall({ verb: "shutdown", args: {} });
   await waitHostExit(live.pid, stopWait.isAlive, stopWait.timeoutMs);
   out(json, { stopped: true, pid: live.pid }, `host stopped (pid ${live.pid}); managers suspended`);
+  return 0;
+}
+
+/** What `host restart` runs; tests replace it. */
+export const restartDeps = {
+  restartHost,
+  startHost: () => ensureHost({ allowStart: true, explicit: true }),
+  restartService: () => restartServiceIfInstalled(),
+};
+
+/**
+ * Restarts the engine the way `install`/`update` do (install.command.ts goLive): the host, then the dashboard when it runs
+ * as the service. A host that was down is started. A dashboard started by hand keeps running; it reconnects to the new host.
+ */
+export async function restartEngine(d = restartDeps): Promise<{ pid: number; serviceRestarted: boolean }> {
+  const pid = (await d.restartHost()) ?? (await d.startHost()).pid;
+  return { pid, serviceRestarted: await d.restartService() };
+}
+
+async function restart(json: boolean): Promise<number> {
+  const r = await restartEngine();
+  out(json, { restarted: true, ...r }, `host restarted (pid ${r.pid})${r.serviceRestarted ? "; dashboard service restarted" : "; no dashboard service to restart"}`);
   return 0;
 }
 
@@ -107,7 +131,7 @@ async function serve(): Promise<number> {
 
 export const hostCommand: Command = {
   name: "host",
-  summary: "Background host that owns manager sessions (start, stop, status)",
+  summary: "Background host that owns manager sessions (start, stop, restart, status)",
   usage: USAGE,
   async run(args) {
     const [sub, ...rest] = args;
@@ -118,6 +142,8 @@ export const hostCommand: Command = {
         return stop(jsonFlag(rest));
       case "status":
         return status(jsonFlag(rest));
+      case "restart":
+        return restart(jsonFlag(rest));
       case "serve":
         parseArgs({ args: rest, options: {}, allowPositionals: false });
         return serve();

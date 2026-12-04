@@ -13,6 +13,9 @@ private enum Route {
 
 /// How often the menu-bar item refreshes the approvals count.
 private let pollSeconds: TimeInterval = 30
+/// After Restart Engine, how long the app waits for the dashboard to answer again, and how often it asks.
+private let restartWaitSeconds: TimeInterval = 60
+private let restartPollSeconds: TimeInterval = 1
 /// Hosts the window navigates itself; any other link opens in the default browser.
 let localHosts: Set<String> = ["127.0.0.1", "localhost"]
 
@@ -216,6 +219,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     @objc func reload(_ sender: Any?) { connect(route: webView.url?.fragment.map { "#\($0)" } ?? "") }
+
+    /// Restarts the host and the dashboard service (`claude-manager host restart`), then reloads the page once the dashboard answers.
+    @objc func restartEngine(_ sender: Any?) {
+        showWindow(nil)
+        let route = webView.url?.fragment.map { "#\($0)" } ?? ""
+        countItem.title = "Restarting the engine…"
+        webView.loadHTMLString("<html><body style=\"font:14px -apple-system;padding:2em;color-scheme:light dark\"><h2>Restarting the engine…</h2><p>The host and the dashboard are starting again. Open chats pause and pick up on their next message.</p></body></html>", baseURL: nil)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { () throws -> URL in
+                let out = try CLI.run(["host", "restart", "--json"])
+                guard out.code == 0 else {
+                    throw NSError(domain: "claude-manager", code: 4, userInfo: [NSLocalizedDescriptionKey: "claude-manager host restart exited \(out.code)\n\(out.err)"])
+                }
+                return try Self.waitForDashboard()
+            }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let url):
+                    self.base = url
+                    self.webView.load(URLRequest(url: page(route, on: url)))
+                    self.refreshCount()
+                case .failure(let err):
+                    self.countItem.title = "Dashboard not running"
+                    self.showError("Could not restart the engine.\n\n\(err.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// Asks for the dashboard address until its API answers (a restarted service takes a moment to listen again).
+    private static func waitForDashboard() throws -> URL {
+        let deadline = Date().addingTimeInterval(restartWaitSeconds)
+        var lastError: Error = NSError(domain: "claude-manager", code: 5, userInfo: [NSLocalizedDescriptionKey: "the dashboard did not answer within \(Int(restartWaitSeconds)) s"])
+        while Date() < deadline {
+            do {
+                let url = try dashboardURL()
+                if answers(url) { return url }
+            } catch {
+                lastError = error
+            }
+            Thread.sleep(forTimeInterval: restartPollSeconds)
+        }
+        throw lastError
+    }
+
+    /// True when GET /api/service on `base` answers 200 within the poll interval.
+    private static func answers(_ base: URL) -> Bool {
+        guard let url = URL(string: "/api/service", relativeTo: base) else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = restartPollSeconds * 2
+        let done = DispatchSemaphore(value: 0)
+        var ok = false
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            ok = (response as? HTTPURLResponse)?.statusCode == 200
+            done.signal()
+        }.resume()
+        done.wait()
+        return ok
+    }
     @objc func openPreferences(_ sender: Any?) { open(Route.preferences) }
     @objc func openNeedsYou(_ sender: Any?) { open(Route.needsYou) }
     @objc func openHome(_ sender: Any?) { open("") }
@@ -248,6 +310,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             item("Set Up claude-manager…", #selector(showSetup(_:)), ""),
             item("Install Terminal Command…", #selector(showSetup(_:)), ""),
             item("Remove Terminal Command", #selector(removeTerminalCommand(_:)), ""),
+            .separator(),
+            item("Restart Engine", #selector(restartEngine(_:)), ""),
             .separator(),
             item("Hide claude-manager", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -296,6 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         menu.addItem(withTitle: "Open Dashboard", action: #selector(showWindow(_:)), keyEquivalent: "")
         countItem.action = #selector(openNeedsYou(_:))
         menu.addItem(countItem)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Restart Engine", action: #selector(restartEngine(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit claude-manager", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         statusItem.menu = menu
