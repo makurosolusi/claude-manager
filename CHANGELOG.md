@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.12.1] - 2026-12-04
+
+### Added
+
+- **macOS app for Intel Macs.** Each release now has `claude-manager-macos-x86_64.app.zip` and `.dmg` next to the Apple silicon (`arm64`) ones, and the in-app updater picks the right one. The release notes and README say which to choose (Apple menu › About This Mac: Chip means Apple silicon, Processor means Intel). The app needs macOS 13 or later.
+
 ## [3.12.0] - 2026-12-04
 
 ### Added

@@ -34,6 +34,27 @@ describe("build:native pure parts", () => {
     expect(p.dmg).toBe(join("out", "claude-manager-macos-arm64.dmg"));
   });
 
+  test("Intel paths are named x86_64, which is the name the in-app updater looks for", () => {
+    const p = nativePaths("out", "x86_64");
+    expect(p.zip).toBe(join("out", "claude-manager-macos-x86_64.app.zip"));
+    expect(p.dmg).toBe(join("out", "claude-manager-macos-x86_64.dmg"));
+    expect(nativeArch(undefined, "x64")).toBe("x86_64");
+  });
+
+  test("the release workflow builds, checks and attaches both arches and says how to pick one", async () => {
+    const yml = await Bun.file(".github/workflows/release.yml").text();
+    for (const needle of [
+      "build_arch arm64 arm64",
+      "build_arch x86_64 x64",
+      "-p claude-manager-darwin-x64",
+      "for arch in arm64 x86_64; do",
+      "claude-manager-macos-$arch.app.zip",
+      "claude-manager-macos-$arch.dmg",
+      "About This Mac",
+    ]) expect(yml).toContain(needle);
+    expect(yml.match(/gh release upload "\$TAG" \$files/g)?.length).toBe(1); // one upload: the two arches never race on SHA256SUMS
+  });
+
   test("Info.plist carries the version, bundle id, executable, macOS 13 and local-only http", () => {
     const xml = infoPlist("3.5.0-beta.1");
     expect(xml).toStartWith('<?xml version="1.0" encoding="UTF-8"?>');
