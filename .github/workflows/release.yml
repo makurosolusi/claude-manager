@@ -69,6 +69,7 @@ jobs:
             echo "::error::CHANGELOG.md has no non-empty section for [$version]"
             exit 1
           fi
+          printf '\nmacOS app: download claude-manager-macos-arm64.app.zip (or .dmg) for Apple silicon (M1 or later), or claude-manager-macos-x86_64.app.zip (or .dmg) for an Intel Mac. To tell which you have, open the Apple menu, then About This Mac: Chip means Apple silicon, Processor means Intel.\n' >> notes.md
           printf '\nSupported: macOS and Linux (x64, arm64). The Windows build (claude-manager-windows-x64.exe) is experimental and has no self-update.\n' >> notes.md
 
       - name: Create GitHub release
@@ -82,13 +83,15 @@ jobs:
             dist/claude-manager-* dist/SHA256SUMS install.sh
 
   # The macOS app follows every release: it always runs on a release tag, after the release exists, and attaches
-  # claude-manager-macos-arm64.app.zip and .dmg, adding the zip's sha256 to SHA256SUMS. The CLI inside the app is the
-  # release's own claude-manager-darwin-arm64 (downloaded and checked against SHA256SUMS), and the app's version comes
-  # from package.json like the CLI's, so app, CLI and tag always agree.
+  # claude-manager-macos-arm64.app.zip and .dmg (Apple silicon) and claude-manager-macos-x86_64.app.zip and .dmg (Intel),
+  # adding both zips' sha256 to SHA256SUMS. The two builds run one after the other in this job, so SHA256SUMS is edited and
+  # uploaded once. The CLI inside each app is the release's own claude-manager-darwin-<arm64|x64> (downloaded and checked
+  # against SHA256SUMS), and the app's version comes from package.json like the CLI's, so app, CLI and tag always agree.
   # Signed and notarized when the secret CM_SIGN_CERT_P12 (base64 of a Developer ID Application .p12) exists; then the
   # job fails (never falls back to ad hoc) if CM_SIGN_CERT_PASSWORD, CM_SIGN_IDENTITY or a notary method is missing
   # (CM_APPLE_ID + CM_TEAM_ID + CM_APP_PASSWORD, or CM_NOTARY_KEY_BASE64 + CM_NOTARY_KEY_ID [+ CM_NOTARY_ISSUER]).
-  # Without the P12 it is signed ad hoc, and the job summary says so. arm64 only: macos-latest is Apple silicon.
+  # Without the P12 it is signed ad hoc, and the job summary says so. Both builds run on the Apple silicon runner (Swift cross-compiles
+  # for Intel); the Intel CLI is only run when Rosetta is installed, otherwise it is checked by checksum and architecture.
   # See docs/native.md.
   native-app:
     needs: release
@@ -115,11 +118,20 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/rel"
-          gh release download "$TAG" -p claude-manager-darwin-arm64 -p SHA256SUMS -D "$RUNNER_TEMP/rel"
+          gh release download "$TAG" -p claude-manager-darwin-arm64 -p claude-manager-darwin-x64 -p SHA256SUMS -D "$RUNNER_TEMP/rel"
           cd "$RUNNER_TEMP/rel"
           grep ' claude-manager-darwin-arm64$' SHA256SUMS | shasum -a 256 -c -
-          chmod +x claude-manager-darwin-arm64
+          grep ' claude-manager-darwin-x64$' SHA256SUMS | shasum -a 256 -c -
+          chmod +x claude-manager-darwin-arm64 claude-manager-darwin-x64
           [ "$(HOME="$RUNNER_TEMP/home" ./claude-manager-darwin-arm64 --version)" = "${TAG#v}" ] || { echo "::error::the release's darwin-arm64 binary does not report ${TAG#v}"; exit 1; }
+          [ "$(lipo -archs claude-manager-darwin-x64)" = "x86_64" ] || { echo "::error::the release's darwin-x64 binary is not x86_64"; exit 1; }
+          # An Intel binary runs on Apple silicon only through Rosetta; without it the checksum and architecture are the check.
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            [ "$(HOME="$RUNNER_TEMP/home" arch -x86_64 ./claude-manager-darwin-x64 --version)" = "${TAG#v}" ] || { echo "::error::the release's darwin-x64 binary does not report ${TAG#v}"; exit 1; }
+            echo "Intel CLI: checksum, x86_64 architecture and --version (through Rosetta) verified." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Intel CLI: Rosetta is not installed on the runner, so only the checksum and x86_64 architecture were verified (not run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Build the app (signed and notarized when the signing secrets exist)
         env:
           CM_SIGN_CERT_P12: ${{ secrets.CM_SIGN_CERT_P12 }}
@@ -133,7 +145,26 @@ jobs:
           CM_NOTARY_ISSUER: ${{ secrets.CM_NOTARY_ISSUER }}
         run: |
           set -euo pipefail
-          cli="$RUNNER_TEMP/rel/claude-manager-darwin-arm64"
+          # Builds one arch's app from the release's CLI for it, then checks app, CLI and tag agree. $signed is set below.
+          build_arch() {
+            local arch="$1" cli="$RUNNER_TEMP/rel/claude-manager-darwin-$2"
+            local app=dist/native/claude-manager.app
+            bun run build:native --arch "$arch" --cli "$cli"
+            if [ "$signed" = 1 ]; then
+              # Gatekeeper must accept it as notarized Developer ID software, and the ticket must be stapled.
+              spctl -a -vv "$app"
+              xcrun stapler validate "$app"
+            fi
+            [ "$(lipo -archs "$app/Contents/MacOS/ClaudeManagerApp")" = "$arch" ] || { echo "::error::the $arch app's program is not $arch"; exit 1; }
+            [ "$(lipo -archs "$app/Contents/MacOS/claude-manager")" = "$arch" ] || { echo "::error::the $arch app's CLI is not $arch"; exit 1; }
+            if [ "$arch" = x86_64 ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+              echo "macOS app x86_64: version of the bundled CLI not run (no Rosetta); checksum and architecture verified." >> "$GITHUB_STEP_SUMMARY"
+            else
+              [ "$(HOME="$RUNNER_TEMP/home" arch -"$arch" "$app/Contents/MacOS/claude-manager" --version)" = "${TAG#v}" ] || { echo "::error::the $arch app's CLI does not report ${TAG#v}"; exit 1; }
+            fi
+            [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${TAG#v}" ] || { echo "::error::the $arch app's version is not ${TAG#v}"; exit 1; }
+          }
+          signed=0
           if [ -z "$CM_SIGN_CERT_P12" ]; then
             # Ad hoc: the build must not see identity or notary values without a certificate to sign with.
             unset CM_SIGN_IDENTITY CM_APPLE_ID CM_TEAM_ID CM_APP_PASSWORD CM_NOTARY_KEY_BASE64 CM_NOTARY_KEY_ID CM_NOTARY_ISSUER
@@ -141,7 +172,6 @@ jobs:
               echo "### macOS app: signed ad hoc, not notarized"
               echo 'No `CM_SIGN_CERT_P12` secret is set, so this app is not signed with a Developer ID. On another Mac, right-click it and choose Open the first time. See docs/native.md.'
             } >> "$GITHUB_STEP_SUMMARY"
-            bun run build:native --arch arm64 --cli "$cli"
           else
             for v in CM_SIGN_CERT_PASSWORD CM_SIGN_IDENTITY; do
               [ -n "${!v}" ] || { echo "::error::secret $v is required once CM_SIGN_CERT_P12 is set"; exit 1; }
@@ -166,18 +196,14 @@ jobs:
               echo "$CM_NOTARY_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
               export CM_NOTARY_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
             fi
-            # Blank secrets are blank variables; the build treats blank as unset.
-            bun run build:native --arch arm64 --cli "$cli"
-            rm -f "$RUNNER_TEMP/AuthKey.p8"
-            # Gatekeeper must accept it as notarized Developer ID software, and the ticket must be stapled.
-            spctl -a -vv dist/native/claude-manager.app
-            xcrun stapler validate dist/native/claude-manager.app
+            signed=1
             echo "### macOS app: signed with Developer ID and notarized" >> "$GITHUB_STEP_SUMMARY"
           fi
-          # App, CLI and tag agree.
-          app=dist/native/claude-manager.app
-          [ "$(HOME="$RUNNER_TEMP/home" "$app/Contents/MacOS/claude-manager" --version)" = "${TAG#v}" ] || { echo "::error::the app's CLI does not report ${TAG#v}"; exit 1; }
-          [ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "${TAG#v}" ] || { echo "::error::the app's version is not ${TAG#v}"; exit 1; }
+          # Blank secrets are blank variables; the build treats blank as unset.
+          # The two builds share dist/native/claude-manager.app, but each zip and dmg is named for its arch.
+          build_arch arm64 arm64
+          build_arch x86_64 x64
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
       - name: Restore the keychain search list and delete the temporary keychain
         if: always()
         run: |
@@ -192,6 +218,10 @@ jobs:
         run: |
           set -euo pipefail
           # Drop any earlier lines for these files first, so a re-run does not leave stale or duplicate hashes.
-          sed -i '' -e '/ claude-manager-macos-arm64\.app\.zip$/d' -e '/ claude-manager-macos-arm64\.dmg$/d' "$RUNNER_TEMP/rel/SHA256SUMS"
-          (cd dist/native && shasum -a 256 claude-manager-macos-arm64.app.zip claude-manager-macos-arm64.dmg) >> "$RUNNER_TEMP/rel/SHA256SUMS"
-          gh release upload "$TAG" dist/native/claude-manager-macos-arm64.app.zip dist/native/claude-manager-macos-arm64.dmg "$RUNNER_TEMP/rel/SHA256SUMS" --clobber
+          files=""
+          for arch in arm64 x86_64; do
+            sed -i '' -e "/ claude-manager-macos-$arch\\.app\\.zip\$/d" -e "/ claude-manager-macos-$arch\\.dmg\$/d" "$RUNNER_TEMP/rel/SHA256SUMS"
+            (cd dist/native && shasum -a 256 "claude-manager-macos-$arch.app.zip" "claude-manager-macos-$arch.dmg") >> "$RUNNER_TEMP/rel/SHA256SUMS"
+            files="$files dist/native/claude-manager-macos-$arch.app.zip dist/native/claude-manager-macos-$arch.dmg"
+          done
+          gh release upload "$TAG" $files "$RUNNER_TEMP/rel/SHA256SUMS" --clobber
