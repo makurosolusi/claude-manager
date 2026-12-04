@@ -1,4 +1,4 @@
-import { DEFAULT_CLAUDE_BIN } from "../host/manager.spawn.ts";
+import { resolveClaudeBin } from "./claude.bin.ts";
 import type { AuthState } from "./claude.auth.types.ts";
 import { withConnection } from "./connection.env.ts";
 import { readConnection } from "./connection.store.ts";
@@ -15,7 +15,7 @@ export interface AuthStatus { state: AuthState; method: string | null; checkedAt
 export type StatusRun = (cmd: string[], env: Record<string, string | undefined>, timeoutMs: number) => Promise<{ code: number; stdout: string }>;
 export interface StatusDeps { run?: StatusRun; now?: () => Date; bin?: string; env?: Record<string, string | undefined> }
 
-export const claudeBin = (): string => process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN;
+export const claudeBin = (): string => resolveClaudeBin().path;
 
 const runChild: StatusRun = async (cmd, env, timeoutMs) => {
   const proc = Bun.spawn(cmd, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });

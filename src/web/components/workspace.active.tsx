@@ -118,7 +118,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <div className={`${COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
             : <ChatThread running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => out.send(t)} />}
-          {startup && <ProblemCard problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
+          {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </div>
       <div className="pb-[env(safe-area-inset-bottom)]">

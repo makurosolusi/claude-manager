@@ -7,6 +7,7 @@ import { isApprovalsPath, isApprovalsWriteRoute, routeApprovalsRead, routeApprov
 import { brainModule } from "./brain.api.ts";
 import { globalBrainModule } from "./brain.global.api.ts";
 import { claudeAuthModule } from "./claude.auth.api.ts";
+import { claudeBinModule } from "./claude.bin.api.ts";
 import { claudeConnectionModule } from "./claude.connection.api.ts";
 import { claudeExtModule } from "./claude.ext.api.ts";
 import { claudeMemoryModule } from "./claude.memory.api.ts";
@@ -83,6 +84,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   claudeSettingsModule, // /api/claude/{projects,settings,hooks}; the four /api/claude modules match exact paths, no overlap
   claudeAuthModule, // exact paths /api/claude/auth{,/login,/login/cancel}
   claudeConnectionModule, // exact paths /api/claude/connection{,/test}
+  claudeBinModule, // exact path /api/claude/binary
   claudeExtModule,
   claudePluginsModule,
   claudeMemoryModule,

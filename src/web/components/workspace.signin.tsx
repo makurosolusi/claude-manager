@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { CircleAlert, KeyRound, LoaderCircle, X } from "lucide-react";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { PROBLEM_COPY } from "@/components/workspace.states.tsx";
+import { ClaudeLocation } from "@/components/claude.location.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { SignInStep, useAuth } from "@/lib/claude.auth.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
@@ -71,6 +72,7 @@ export function SignInSheet({ open, auth, onClose, onDone }: Props) {
         {(shown === "failed" || shown === "timeout") && (
           <div className="flex items-center gap-1 rounded-md bg-muted px-2 py-1"><code className="font-mono text-sm">{LOGIN_COMMAND}</code><CopyButton text={LOGIN_COMMAND} label="Copy the command" /></div>
         )}
+        {shown === "missing" && <ClaudeLocation compact readOnly={false} onFound={() => void refresh()} />}
         {shown === "connection" && <a href={hashHref("/claude", {})} onClick={onClose} className="text-sm underline underline-offset-4">Open the Claude page</a>}
         <div className="mt-2 flex flex-wrap justify-center gap-2">
           {shown === "ready" && <Button ref={primary} onClick={() => void signIn()}>Sign in</Button>}

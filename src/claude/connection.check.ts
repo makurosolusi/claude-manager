@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BRAIN_RUN_ENV, defaultRun, ONESHOT_ENV, OneshotError, type OneshotRun } from "./claude.oneshot.ts";
 import { connectionEnv } from "./connection.env.ts";
 import { CliError } from "../cli.error.ts";
+import { resolveClaudeBin } from "./claude.bin.ts";
 import { parseBaseUrl, parseToken, tokenReuseProblem } from "./connection.parse.ts";
 import { readConnection } from "./connection.store.ts";
 
@@ -56,7 +57,7 @@ export async function testConnection(input: TestInput, o: { claudeBin?: string; 
   for (const [k, v] of Object.entries(connectionEnv(process.env, { mode: "custom", baseUrl, token }))) if (v !== undefined) env[k] = v;
   env[ONESHOT_ENV] = "1";
   env[BRAIN_RUN_ENV] = "1";
-  const argv = [o.claudeBin ?? (process.env.CLAUDE_MANAGER_CLAUDE_BIN || "claude"), "-p", "--output-format", "json", "--no-session-persistence", "--max-budget-usd", String(TEST_BUDGET_USD), "--tools", "", "--setting-sources", ""];
+  const argv = [o.claudeBin ?? resolveClaudeBin().path, "-p", "--output-format", "json", "--no-session-persistence", "--max-budget-usd", String(TEST_BUDGET_USD), "--tools", "", "--setting-sources", ""];
   const cwd = mkdtempSync(join(tmpdir(), "cm-conn-"));
   running = true;
   try {

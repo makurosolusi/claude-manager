@@ -53,7 +53,7 @@ describe("sign-in sheet", () => {
     expect(sheet("failed")).toContain(LOGIN_COMMAND);
     expect(sheet("local-only")).toContain("Sign in on the computer that runs claude-manager.");
     expect(sheet("connection")).toContain('href="#/claude"');
-    expect(sheet("missing")).toContain("Claude Code is not installed");
+    expect(sheet("missing")).toContain("Claude Code not found");
     expect(sheet("missing")).not.toContain(">Sign in</button>");
   });
 

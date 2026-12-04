@@ -1,6 +1,6 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { appDir } from "../app.paths.ts";
+import { delimiter, join } from "node:path";
+import { appDir, home } from "../app.paths.ts";
+import { claudeKnownDirs } from "../claude/claude.bin.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 
 // What the OS supervisor runs: the launchd plist (macOS) and the systemd --user unit (Linux), plus their paths.
@@ -25,7 +25,6 @@ const ENV_KEYS = [
   "CLAUDE_MANAGER_RELEASE_API", "CLAUDE_MANAGER_RELEASE_DOWNLOAD", "CLAUDE_MANAGER_DEBUG",
 ];
 
-const home = () => process.env.HOME || homedir();
 export const isSupervised = (env: NodeJS.ProcessEnv = process.env) => env[SUPERVISED_ENV] === "1";
 export const serviceLogPath = () => join(appDir(), "logs", "daemon.log");
 export const plistPath = () => join(home(), "Library", "LaunchAgents", `${SERVICE_LABEL}.plist`);
@@ -33,12 +32,23 @@ export const systemdUnitPath = () => join(process.env.XDG_CONFIG_HOME || join(ho
 /** The command the supervisor runs: the live binary's dashboard (it never opens a browser). */
 export const serviceArgs = () => [liveBinPath(), "dashboard"];
 
-/** The whitelisted variables from `env`, plus the supervised marker. */
+/**
+ * PATH for the unit: the caller's, then Claude Code's install folders even when they do not exist yet. An app started
+ * from the Dock passes a bare /usr/bin:/bin, and a Claude installed after the service would otherwise stay invisible.
+ */
+export const servicePath = (path: string | undefined, env: NodeJS.ProcessEnv = process.env): string =>
+  [...new Set([...(path ?? "").split(delimiter), ...claudeKnownDirs(env, env.HOME || home())].filter(Boolean))].join(delimiter);
+
+/** True when a written unit's text lacks one of Claude Code's install folders (written before they were added): rewrite it. */
+export const unitIsStale = (text: string, env: NodeJS.ProcessEnv = process.env): boolean => claudeKnownDirs(env, env.HOME || home()).some((d) => !text.includes(xml(d)));
+
+/** The whitelisted variables from `env` (PATH with Claude Code's folders), plus the supervised marker. */
 export function serviceEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
     if (v !== undefined && ENV_KEYS.includes(k)) out[k] = v;
   }
+  out.PATH = servicePath(env.PATH, env);
   out[SUPERVISED_ENV] = "1";
   return out;
 }

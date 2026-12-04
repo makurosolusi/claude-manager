@@ -1,4 +1,5 @@
 import { Bot, Lock, ServerOff, WifiOff } from "lucide-react";
+import { ClaudeLocation } from "@/components/claude.location.tsx";
 import { Button } from "@/components/ui/button.tsx";
 
 /** Hint a read-only dashboard shows in place of every button. */
@@ -26,6 +27,7 @@ export function HostDownPanel({ cause, canWrite, busy, onStart, stoppedByOwner =
         </div>
       )}
       {!canWrite && <p className="text-sm">Start it from a terminal with <code className="font-mono">{CLI_HINT}</code>.</p>}
+      <ClaudeLocation compact readOnly={!canWrite} onFound={canWrite && !stoppedByOwner ? onStart : undefined} />
     </div>
   );
 }

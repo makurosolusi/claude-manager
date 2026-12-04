@@ -110,7 +110,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   approvals.onAuditError = log;
   const subscribers = new Subscribers();
   let registry: ManagerRegistry | undefined;
-  const claudeBin = o.registry?.claudeBin ?? [process.env.CLAUDE_MANAGER_CLAUDE_BIN || DEFAULT_CLAUDE_BIN];
+  // The bare name: each spawn resolves it live (config, CLAUDE_MANAGER_CLAUDE_BIN, PATH, known folders), so a later install is picked up.
+  const claudeBin = o.registry?.claudeBin ?? [DEFAULT_CLAUDE_BIN];
   let installs: InstallRecord[] = [];
   const readInstalls = o.loadInstalls ?? (() => loadManifest().then((m) => Object.values(m.installs)));
   const refreshInstalls = () => readInstalls().then((v) => void (installs = v)).catch((err: unknown) => log(`install manifest unknown: ${msg(err)}`));

@@ -23,7 +23,8 @@ What the macOS app runs for its first-run setup; also usable by hand.
       --cli              Only the command in Terminal (link in ~/.local/bin)
       --claude-setup     Only the Claude Code setup (same as "install")
       --replace          Use the app's command over another claude-manager already installed
-  repair                 Fix a broken link or an old command after the app moved or updated
+  repair                 Fix a broken link or an old command after the app moved or updated, and a service
+                         whose PATH lacks Claude Code's install folders
   remove-cli             Remove the link and the one line it added to your shell profile
   update-check           Whether a newer claude-manager app is released (version, notes, download size)
   update-stage           Download the newer app, verify its checksum and signature, and unpack it

@@ -167,6 +167,16 @@ test("update hands over to the app only for the app's own program; --check and f
 });
 
 test("findClaude falls back to ~/.local/bin/claude and ~/.claude/local/claude when the login shell cannot see them", async () => {
+  const path = process.env.PATH;
+  process.env.PATH = "/usr/bin:/bin"; // test-only: what a GUI app gets, without the developer's own claude
+  try {
+    await findsUnderTempHome();
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+async function findsUnderTempHome() {
   expect(await findClaude("/usr/bin/false")).toBeUndefined();
   const local = join(ctx.home, ".local", "bin", "claude");
   mkdirSync(join(local, ".."), { recursive: true });
@@ -177,7 +187,7 @@ test("findClaude falls back to ~/.local/bin/claude and ~/.claude/local/claude wh
   mkdirSync(join(old, ".."), { recursive: true });
   writeFileSync(old, "#!/bin/sh\n", { mode: 0o755 });
   expect(await findClaude("/usr/bin/false")).toBe(old);
-});
+}
 
 test("repair while sleep mode is on skips the update with a note and changes nothing", async () => {
   await setupApply({ cli: true, claudeSetup: false }, deps(bundled("1.2.3")));
@@ -238,4 +248,13 @@ test("the profile line quotes a folder name with special characters", () => {
   addRcLine(zshrc(), dir);
   expect(readFileSync(zshrc(), "utf8")).toBe(`export PATH="$HOME/we\\"ird \\$dir:$PATH" ${RC_MARK}\n`);
   expect(() => addRcLine(join(ctx.home, ".profile"), `${ctx.home}/a\nb`)).toThrow("line break");
+});
+
+test("repair rewrites a service unit without Claude Code's folders, before anything else, even when the app set up nothing", async () => {
+  let asked = 0;
+  const r = await setupRepair({ refreshService: async () => (asked++, true) });
+  expect(asked).toBe(1);
+  expect(r.repaired).toEqual(["added Claude Code's folders to the service's PATH"]);
+  const failed = await setupRepair({ refreshService: async () => { throw new Error("launchctl bootstrap failed"); } });
+  expect(failed.notes).toEqual(["Left the service as it was: launchctl bootstrap failed"]);
 });

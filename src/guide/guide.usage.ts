@@ -21,7 +21,7 @@ const FILL: Record<string, string> = {
   session: "11111111-2222-4333-8444-555555555555", c: "blue", m:"fable", path: "./prompt.md",
   agent: "coder", op: "agents.list", "app change op": "claude.plugins-refresh", "dir,...": "./old-work", "id,...": "11111111-2222-4333-8444-555555555555", cursor: "100", time: "2026-11-01T10:00:00.000Z",
   key: "-work-shop", model: "claude-opus-5-5", color: "blue", code: "orphans-stopped", event: "Stop", "file id": "0123456789abcdef", "plugin@marketplace": "tool@market", NAME: "FOO",
-  "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "claude new name": "deploy",
+  "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config path": "/bin/sh", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "claude new name": "deploy",
   "preset show preset": "plan", "preset use preset": "plan", "preset create preset": "plan", "preset edit preset": "Review", "preset delete preset": "Review", "preset name": "Review", "permission mode": "plan", "agent.cap=decision,...|none": "coder.push=deny",
   "hire ref": "my-plugin:code-reviewer", "market url": "https://agents.example.com", "market query": "review", "market author/slug": "acme/code-reviewer", "market name": "ghost", "fire name": "ghost", tab: "memory","open page": "claude", "name=value": "view=advanced",
 };

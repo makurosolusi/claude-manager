@@ -151,3 +151,17 @@ test("a manager's change is in the audit; an edit by hand of another key stays",
   expect(rules).toEqual(["manager-change:config.hostMaxManagers", "manager-change:budget.set"]);
   expect(raw().crashMaxResumes).toBe(5);
 });
+
+test("claudePath: set runs <path> --version first and refuses what is not Claude Code; reset goes back to automatic", async () => {
+  const bin = `${process.env.HOME}/cc/claude`;
+  mkdirSync(dirname(bin), { recursive: true });
+  writeFileSync(bin, "#!/bin/sh\necho '2.1.336 (Claude Code)'\n", { mode: 0o755 }); // test-only fake Claude Code
+  const bad = await cli(["set", "claudePath", "/bin/echo"]);
+  expect(bad.code).toBe(1);
+  expect(bad.text).toContain("is not Claude Code");
+  expect(raw()).not.toHaveProperty("claudePath");
+  expect((await cli(["set", "claudePath", bin, "--json"])).json).toMatchObject({ ok: true, from: null, to: bin, changed: true });
+  expect(raw().claudePath).toBe(bin);
+  expect((await cli(["reset", "claudePath", "--json"])).json).toMatchObject({ from: bin, to: null });
+  expect(raw()).not.toHaveProperty("claudePath");
+});

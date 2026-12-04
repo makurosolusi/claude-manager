@@ -1,4 +1,5 @@
 import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { claudeArgv, withClaudeDir } from "../claude/claude.bin.ts";
 import { withConnection } from "../claude/connection.env.ts";
 import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
@@ -30,8 +31,8 @@ export function resolveStartAgent(config: Config, o: { agent?: string; division?
   return id && id !== DEFAULT_DIVISION_ID ? divisionAgentName(id) : undefined;
 }
 
-/** The `claude` binary when `CLAUDE_MANAGER_CLAUDE_BIN` is unset. */
-export const DEFAULT_CLAUDE_BIN = "claude";
+/** The bare `claude` name: resolved at each spawn by src/claude/claude.bin.ts. */
+export { DEFAULT_CLAUDE_BIN } from "../claude/claude.bin.ts";
 
 /** Per-manager MCP config (dir 0700, file 0600). */
 export const mcpConfigPath = (id: string) => join(hostDir(), "mcp", `${id}.json`);
@@ -160,7 +161,8 @@ export function childLaunch(
   const base = { permissionMode: o.permissionMode, agent: o.agent, model: o.model, mcpConfig: o.mcpConfig, addDirs: o.addDirs, pluginDir: o.mod?.pluginDir, settingsJson: o.settingsJson };
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.sessionId ?? o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
-  return { cmd: [...o.claudeBin, ...argv], env: { ...withConnection(o.env), ...o.mod?.env, [HOST_SESSION_ENV]: o.id } };
+  const bin = claudeArgv(o.claudeBin);
+  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...withConnection(o.env), ...o.mod?.env, [HOST_SESSION_ENV]: o.id }) };
 }
 
 const MAX_BUDGET_DIGITS = 4;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, KeyRound, LoaderCircle, TriangleAlert, WifiOff } from "lucide-react";
+import { ClaudeLocation } from "@/components/claude.location.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
@@ -59,6 +60,8 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
       )}
       {!canStart && <p className="text-xs text-muted-foreground">Start it from a terminal with <code className="font-mono">claude-manager run</code>.</p>}
       {failure && <p role="alert" className="text-xs text-tone-danger-fg">{failure}</p>}
+      {/* Shown only while Claude Code is not found; once it is, the host is started again (unless the owner stopped it). */}
+      <ClaudeLocation compact readOnly={!canStart} onFound={canStart && !stoppedByOwner ? () => void start() : undefined} />
     </div>
   );
 }
@@ -66,12 +69,12 @@ export function HostDownCard({ cause, stoppedByOwner, canStart, onStarted }: { c
 /** Title and body of each problem; the sign-in sheet reuses the `missing` install guidance. */
 export const PROBLEM_COPY: Record<Problem, { icon: typeof KeyRound; title: string; body: string }> = {
   "signed-out": { icon: KeyRound, title: "Claude is not signed in", body: "Claude needs your Claude account before it can answer. Sign in, then try again." },
-  missing: { icon: CircleAlert, title: "Claude Code is not installed", body: "Install Claude Code on this computer, then try again." },
+  missing: { icon: CircleAlert, title: "Claude Code not found", body: "Install Claude Code on this computer, or set its location below, then try again." },
   other: { icon: TriangleAlert, title: "Something went wrong", body: "" },
 };
 
 /** Why a chat could not start or send, in plain words, with Try again; signed out also offers Sign in when `onSignIn` is set. */
-export function ProblemCard({ problem, detail, onRetry, onSignIn }: { problem: Problem; detail: string; onRetry: () => void; onSignIn?: () => void }) {
+export function ProblemCard({ problem, detail, onRetry, onSignIn, readOnly = false }: { problem: Problem; detail: string; onRetry: () => void; onSignIn?: () => void; readOnly?: boolean }) {
   const c = PROBLEM_COPY[problem];
   const signIn = problem === "signed-out" && onSignIn;
   return (
@@ -83,6 +86,7 @@ export function ProblemCard({ problem, detail, onRetry, onSignIn }: { problem: P
         {signIn && <Button onClick={signIn}>Sign in</Button>}
         <Button variant="outline" onClick={onRetry}>Try again</Button>
       </div>
+      {problem === "missing" && <ClaudeLocation compact readOnly={readOnly} onFound={onRetry} />}
     </div>
   );
 }

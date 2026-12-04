@@ -181,7 +181,7 @@ describe("states", () => {
   test("not signed in and Claude Code missing each explain themselves", () => {
     const html = (problem: "signed-out" | "missing") => renderToStaticMarkup(createElement(ProblemCard, { problem, detail: "", onRetry: noop }));
     expect(html("signed-out")).toContain("Claude is not signed in");
-    expect(html("missing")).toContain("Claude Code is not installed");
+    expect(html("missing")).toContain("Claude Code not found");
   });
 
   test("crashed offers Resume unless read-only", () => {

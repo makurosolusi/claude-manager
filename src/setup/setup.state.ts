@@ -1,7 +1,8 @@
 import { existsSync, realpathSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { delimiter, join } from "node:path";
-import { appDir, home } from "../app.paths.ts";
+import { appDir } from "../app.paths.ts";
+import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { liveBinPath } from "../install/live.binary.ts";
 import { linkDir, looksLikeClaudeManager } from "../install/live.link.ts";
 import { readJson, writeJson } from "../storage/json.file.ts";
@@ -22,23 +23,23 @@ export const readState = () => readJson<SetupState>(statePath());
 export const writeState = (s: SetupState) => writeJson(statePath(), s);
 export const inAppBundle = (path: string) => path.includes(BUNDLE_SEGMENT);
 
-/** Where the official installer puts `claude`, and the older local install: a login shell skips ~/.zshrc, so PATH may not name them. */
-const claudeFallbacks = () => [join(home(), ".local", "bin", "claude"), join(home(), ".claude", "local", "claude")];
-
 /**
- * Where `claude` is: the login shell's answer (as a Terminal window would give), else the installer's usual places.
- * Never throws: a shell that fails to start reads as "not asked".
+ * Where `claude` is: the shared resolver (custom path, CLAUDE_MANAGER_CLAUDE_BIN, PATH, the installers' usual folders),
+ * else the login shell's answer (as a Terminal window would give, e.g. a version manager's folder). Never throws: a shell
+ * that fails to start reads as "not asked".
  */
 export async function findClaude(shell: string | undefined = process.env.SHELL): Promise<string | undefined> {
+  const r = resolveClaudeBin(true);
+  if (r.found || r.source === "config") return r.found ? r.path : undefined; // a broken custom path is not replaced by another install
   try {
     const proc = Bun.spawn([shell || "/bin/zsh", "-l", "-c", "command -v claude"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: FIND_TIMEOUT_MS });
     const out = await new Response(proc.stdout).text();
     await proc.exited;
     // A login shell may print its own lines first; the answer is the last absolute path.
-    const found = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("/")).at(-1);
-    return found ?? claudeFallbacks().find((p) => existsSync(p));
-  } catch {
-    return claudeFallbacks().find((p) => existsSync(p)); // no shell to ask: the installer's usual places
+    return out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("/")).at(-1);
+  } catch (err) {
+    console.error(`setup: could not ask ${shell || "/bin/zsh"} where claude is: ${(err as Error).message}`);
+    return undefined;
   }
 }
 

@@ -2,9 +2,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { runService } from "../src/commands/service.command.ts";
-import { readTcc, recordTccProbe, removeServiceIfInstalled, rotateServiceLog, restartServiceIfInstalled, serviceOp, serviceStatus, tccUpdateNote } from "../src/service/service.manager.ts";
+import { readTcc, recordTccProbe, refreshStaleService, removeServiceIfInstalled, rotateServiceLog, restartServiceIfInstalled, serviceOp, serviceStatus, tccUpdateNote } from "../src/service/service.manager.ts";
 import { parseLaunchctlPrint, parseSystemctlShow } from "../src/service/service.platform.ts";
-import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath } from "../src/service/service.units.ts";
+import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath, unitIsStale } from "../src/service/service.units.ts";
 import { fakeDeps, LAUNCHCTL_RUNNING, LAUNCHCTL_STOPPED, seedLiveBinary, SYSTEMCTL_RUNNING, SYSTEMCTL_STOPPED } from "./service.fake.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -15,12 +15,12 @@ const SECRET_ENV = { PATH: "/usr/bin", HOME: "/h", USER: "u", LANG: "en_US.UTF-8
 
 describe("unit rendering", () => {
   test("env is whitelisted and marks the process supervised", () => {
-    expect(serviceEnv(SECRET_ENV)).toEqual({ PATH: "/usr/bin", HOME: "/h", USER: "u", LANG: "en_US.UTF-8", TMPDIR: "/t", CLAUDE_MANAGER_HOME: "/h/.cm", CLAUDE_MANAGER_SUPERVISED: "1" });
+    expect(serviceEnv(SECRET_ENV)).toEqual({ PATH: "/usr/bin:/h/.local/bin:/h/.claude/local:/opt/homebrew/bin:/usr/local/bin", HOME: "/h", USER: "u", LANG: "en_US.UTF-8", TMPDIR: "/t", CLAUDE_MANAGER_HOME: "/h/.cm", CLAUDE_MANAGER_SUPERVISED: "1" });
   });
 
   test("per-session variables never reach the unit; config ones do", () => {
-    const env = serviceEnv({ CLAUDE_MANAGER_HOST_SESSION: "s1", CLAUDE_MANAGER_BRAIN_RUN: "1", CLAUDE_MANAGER_ONESHOT: "1", CLAUDE_MANAGER_CLAUDE_BIN: "/b/claude" }); // test-only
-    expect(env).toEqual({ CLAUDE_MANAGER_CLAUDE_BIN: "/b/claude", CLAUDE_MANAGER_SUPERVISED: "1" });
+    const env = serviceEnv({ HOME: "/h", CLAUDE_MANAGER_HOST_SESSION: "s1", CLAUDE_MANAGER_BRAIN_RUN: "1", CLAUDE_MANAGER_ONESHOT: "1", CLAUDE_MANAGER_CLAUDE_BIN: "/b/claude" }); // test-only
+    expect(env).toEqual({ HOME: "/h", PATH: "/h/.local/bin:/h/.claude/local:/opt/homebrew/bin:/usr/local/bin", CLAUDE_MANAGER_CLAUDE_BIN: "/b/claude", CLAUDE_MANAGER_SUPERVISED: "1" });
   });
 
   test("plist: label, live binary dashboard, keepalive on failure, throttle, log, no secrets", () => {
@@ -242,6 +242,28 @@ describe("operations (fake runner)", () => {
     expect(fake.calls.at(-1)).toBe("launchctl kickstart -k gui/501/dev.claude-manager.dashboard");
     expect(await removeServiceIfInstalled(deps)).toBe(true);
     expect(existsSync(plistPath())).toBe(false);
+  });
+});
+
+describe("Claude Code's folders on the service PATH", () => {
+  test("the plist names ~/.local/bin and the other install folders even when none exists yet", () => {
+    const xml = renderPlist(serviceEnv({ PATH: "/usr/bin:/bin", HOME: "/h" }), ["/b", "dashboard"], "/l"); // test-only: a GUI app's bare PATH
+    expect(xml).toContain("<key>PATH</key><string>/usr/bin:/bin:/h/.local/bin:/h/.claude/local:/opt/homebrew/bin:/usr/local/bin</string>");
+    expect(unitIsStale(xml, { HOME: "/h" })).toBe(false);
+    expect(unitIsStale(renderPlist({ PATH: "/usr/bin:/bin", HOME: "/h" }, ["/b", "dashboard"], "/l"), { HOME: "/h" })).toBe(true);
+  });
+
+  test("setup repair rewrites and reloads a stale plist once, and leaves a current one alone", async () => {
+    const { deps, fake } = fakeDeps();
+    expect(await refreshStaleService(deps)).toBe(false); // not installed
+    mkdirSync(dirname(plistPath()), { recursive: true });
+    writeFileSync(plistPath(), renderPlist({ PATH: "/usr/bin:/bin", HOME: process.env.HOME! }, ["/b", "dashboard"], "/l")); // written by 3.12.1
+    expect(await refreshStaleService(deps)).toBe(true);
+    expect(fake.calls.map((c) => c.split(" ")[1])).toEqual(["bootout", "bootstrap"]);
+    expect(readFileSync(plistPath(), "utf8")).toContain(join(process.env.HOME!, ".local", "bin"));
+    fake.calls.length = 0;
+    expect(await refreshStaleService(deps)).toBe(false);
+    expect(fake.calls).toEqual([]);
   });
 });
 

@@ -6,6 +6,7 @@
 |---|---|---|
 | `CLAUDE_MANAGER_HOME` | `~/.claude-manager` | State directory: `data.db`, `config.json`, `pricing.json`, backups. Installed hooks ignore it, because a repository's `.claude/settings.json` can set it: they use the directory their own binary is in (`<dir>/bin/claude-manager`), or `~/.claude-manager` for a binary that `install` didn't put there. Run `claude-manager install` with it set to use another directory. |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code config directory. Transcripts are read from its `projects` folder, and user-scope installs go here. |
+| `CLAUDE_MANAGER_CLAUDE_BIN` | unset | The Claude Code program to run: a full path, or a name looked up on `PATH`. The `claudePath` setting wins over it. |
 | `CLAUDE_MANAGER_DEBUG` | unset | Print stack traces for unexpected errors |
 | `CLAUDE_MANAGER_DEV_POLICY` | unset | Set to `1` to change the protection from a dashboard that runs from source. |
 
@@ -39,7 +40,23 @@
 | `notifyCommand` | none | Command as an argv array (no shell). Runs on approvals, requests, crashes and turn end when no client is watching. |
 | `brainMirrorToAutoMemory` | `true` | Also write a short brain summary into Claude Code's auto memory for the project (`claude_manager_brain.md` plus one MEMORY.md index line). |
 | `brainCheckpointMinIntervalMin` | `10` | Minimum minutes between automatic brain checkpoints after turns. |
+| `claudePath` | none | Full path of the Claude Code program. Absent = found automatically, see [Finding Claude Code](#finding-claude-code). `claude-manager config set claudePath <path>` and the Claude page run `<path> --version` first and refuse a program that is not Claude Code. `config reset claudePath` goes back to automatic. |
 | `terminalInput` | `loopback` | Who may type in a terminal-mode manager: `loopback` (local browser only) or `paired` (paired phones too). |
+
+## Finding Claude Code
+
+Every part of claude-manager (chats and managers, the connection test, sign-in, plugins, `doctor`, the Update button, `setup status` for the app) finds `claude` the same way, in this order:
+
+1. `claudePath` from config.json;
+2. `CLAUDE_MANAGER_CLAUDE_BIN`;
+3. `PATH`;
+4. the usual install folders: `~/.local/bin` (the official installer), `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`, and `$npm_config_prefix/bin` when that is set.
+
+A set `claudePath` or `CLAUDE_MANAGER_CLAUDE_BIN` is final: when nothing runs there, Claude Code reads as not found rather than another install being used. The answer is reused for 5 seconds at most, so a Claude Code installed later is picked up by the running host without a restart. Chats get the absolute path, with its folder first on their `PATH`.
+
+The service (`service install`) writes these folders into its `PATH` even when they do not exist yet, since an app opened from the Dock passes only `/usr/bin:/bin:/usr/sbin:/sbin`. `setup repair` (run by the app at every launch) rewrites and reloads a service written without them.
+
+The Claude page (Settings) shows where Claude Code was found and its version, with **Use a custom path…** and **Reset to automatic**. When it is not found, the "Claude Code not found" and "host is not running" cards show the path field and **Find again**. Setting the path from the page works only on the computer that runs claude-manager, and not in read-only mode.
 
 ## pricing.json
 

@@ -66,6 +66,8 @@ export interface Config extends Partial<ManagersSettings> {
   smart?: Partial<import("./config.smart.ts").SmartSettings>;
   /** The status line the owner chose; absent = never set up. "off" is remembered: setup and update leave it off. */
   statusLine?: { mode: StatusLineMode };
+  /** Absolute path of the Claude Code binary the owner chose; absent = found automatically (src/claude/claude.bin.ts). */
+  claudePath?: string;
 }
 
 export type StatusLineMode = "standard" | "minimal" | "off";
@@ -95,6 +97,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(typeof saved.archiveEmptySessions === "boolean" ? { archiveEmptySessions: saved.archiveEmptySessions } : {}),
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
+    ...(typeof saved.claudePath === "string" && saved.claudePath.startsWith("/") ? { claudePath: saved.claudePath } : {}),
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }
