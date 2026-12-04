@@ -8,7 +8,7 @@ Host verbs (socket / `hostCall`), all gated like the other manager writes. Wire 
 |---|---|---|---|
 | `send` | `{ managerId, text, uuid, by?, imageIds?: string[] }` | `{ accepted: true }` | 400 bad/too many (max 10) ids, non-image, over 5 MB, terminal manager; 404 unknown manager or upload |
 | `approval.answer` | `{ approvalId, decision: "allow"\|"deny", message?, answers?, by, always?: true }` | `Approval` | 400 `always` with a deny or without `suggestions`; 409 already answered |
-| `permissionMode` | `{ managerId, mode, by }`, mode one of `default acceptEdits plan auto dontAsk` | `{ manager: ManagerRecord, applied: "live"\|"next-start", reason? }` | 400 other mode (`bypassPermissions` is refused), 404 |
+| `permissionMode` | `{ managerId, mode, by }`, mode one of `default acceptEdits plan auto dontAsk bypassPermissions` | `{ manager: ManagerRecord, applied: "live"\|"next-start", reason? }` | 400 other mode, 404, 409 when the live Claude Code refuses the mode (e.g. bypass disabled by settings; nothing is kept) |
 
 - `imageIds`: UUIDs of files the server staged at `<appDir>/workspace/uploads/<uuid>` (no extension, exact UUID as the file name).
   The host sniffs png/jpeg/gif/webp by magic bytes and sends base64 blocks before the text.

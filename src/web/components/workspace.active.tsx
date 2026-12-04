@@ -13,6 +13,8 @@ import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
 import { focusComposer, WorkspaceComposer } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
+import { HeaderSlot } from "@/components/workspace.header.tsx";
+import { ContextMeter, TeamBadge, WorkingFaces } from "@/components/workspace.team.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { ConnectingSkeleton, CrashedStrip, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip, UsageStrip } from "@/components/workspace.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -27,6 +29,7 @@ import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts
 import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { agentKeyOf, classifyProblem, pausedNote, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
+import { botsOf, teamOf, useTeamData } from "@/lib/workspace.team.ts";
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
 /** Chat column: the same 760 px reading width as claude.ai. */
@@ -61,6 +64,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const deviceNames = useDeviceNames();
   const readOnly = useWriteMode() === false;
   const scroll = useStickToEnd();
+  // Plain Claude has no team; a manager or division chat reads its division and the bots' spend.
+  const teamData = useTeamData(s.manager?.sessionId ?? s.manager?.id, !!s.manager && s.manager.agent !== "claude");
   const [fill, setFill] = useState<{ text: string; n: number }>();
   const [mode, setMode] = useState<string | null>(null);
   // The host's own `mode` event is the truth once it arrives.
@@ -90,6 +95,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const usage = usageNote(chat.rateLimit);
   const paused = pausedNote(m, sending);
   const cards = { approvals: s.approvals, requests, deviceNames, readOnly };
+  const team = teamData.divisions && teamOf(m.agent, teamData.divisions.items);
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
     setModeError(null);
     setPermissionMode(id, next).then((r) => { setMode(next); setModeNote(r.applied === "next-start" ? "Applies at next start." : null); }, (e: unknown) => setModeError(whyOf(e)));
@@ -103,6 +109,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <LiveAnnouncer working={working} />
+      <HeaderSlot>
+        {team && <TeamBadge team={team} bots={botsOf(team, teamData.divisions!.pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} />}
+        <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
+      </HeaderSlot>
       {s.reconnecting && <div className={`${COLUMN} pt-2`}><ReconnectingStrip /></div>}
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>
@@ -121,6 +131,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
+          <WorkingFaces workers={s.view.workerViews} />
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
             onSend={(t, images) => out.send(t, images)}
@@ -131,7 +142,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
             attach={attach}
             fill={fill}
             insert={insert}
-            placeholder="Reply to Claude"
+            placeholder={team ? `Reply to ${team.name}` : "Reply to Claude"}
             onBrowse={onBrowse}
             blockedReason={readOnly ? "This dashboard is read-only, so messages cannot be sent here." : m.status === "exited" && !startup ? "This chat is stopped. Resume it to continue." : undefined}
             chips={<><AgentChip value={agentKeyOf(m, divisions)} cwd={m.cwd} confirm onPick={(k: AgentKey) => { location.hash = workspaceHref(root?.id, undefined, { agent: k }); }} /><ModelChip model={m.model} busy={smart.modelBusy} onPick={(pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); }} /><ModeChip mode={mode ?? meta.permissionMode} onPick={changeMode} /></>}

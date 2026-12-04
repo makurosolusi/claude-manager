@@ -61,7 +61,7 @@ const isResult = (m: Msg) => m.type === "result";
 describe("fixtures", () => {
   test("every fixture line is JSON and contains no absolute user paths", async () => {
     const files = readdirSync(FIXTURES).filter((f) => f.endsWith(".jsonl"));
-    expect(files.sort()).toEqual(["ask-user", "compact", "crash", "interrupt", "max-budget", "multi-turn", "permission-allow", "permission-deny", "resume-missing", "set-model-error", "set-model-ok", "set-model-silent", "worker-tasks"].map((n) => `${n}.jsonl`));
+    expect(files.sort()).toEqual(["ask-user", "compact", "crash", "interrupt", "max-budget", "multi-turn", "permission-allow", "permission-deny", "resume-missing", "set-model-error", "set-model-ok", "set-model-silent", "team-delegate", "worker-tasks"].map((n) => `${n}.jsonl`));
     for (const f of files) {
       const text = await Bun.file(join(FIXTURES, f)).text();
       expect(text).not.toMatch(/\/Users\/|apiKeySource|email/);

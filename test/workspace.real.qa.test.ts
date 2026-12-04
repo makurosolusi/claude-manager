@@ -55,7 +55,7 @@ describe("real CLI capture: thinking line, then text line, one message id", () =
 describe("Mode chip shows the real mode", () => {
   test("labels: known modes friendly, bypass explicit, unknown mode shown raw, none reads as the Claude Code setting", async () => {
     const { modeLabel } = await import("../src/web/lib/workspace.model.ts");
-    expect(modeLabel("bypassPermissions")).toBe("Ask nothing (from your Claude Code settings)");
+    expect(modeLabel("bypassPermissions")).toBe("Bypass permissions");
     expect(modeLabel("default")).toBe("Ask first");
     expect(modeLabel("acceptEdits")).toBe("Edit automatically");
     expect(modeLabel("plan")).toBe("Plan only");
@@ -65,9 +65,10 @@ describe("Mode chip shows the real mode", () => {
     expect(modeLabel(null)).toBe("Your Claude Code setting");
   });
 
-  test("the picker never offers bypassPermissions", async () => {
-    const { MODES } = await import("../src/web/lib/workspace.model.ts");
-    expect(MODES.map((m) => m.value)).not.toContain("bypassPermissions" as never);
+  test("the picker offers bypassPermissions only as a risky mode (owner order 2026-12-04: an explicit Bypass option)", async () => {
+    const { MODES, riskyMode } = await import("../src/web/lib/workspace.model.ts");
+    expect(MODES.map((m) => m.value)).toContain("bypassPermissions");
+    expect(riskyMode("bypassPermissions")).toBe(true);
   });
 
   test("a chat started without a pick passes no --permission-mode (Claude Code's own setting applies)", async () => {

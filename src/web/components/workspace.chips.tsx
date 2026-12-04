@@ -27,10 +27,10 @@ const close = (e: { currentTarget: Element }, then: () => void) => {
 };
 
 /** Option row of a radio menu: label, hint and a check on the chosen one. */
-function Option({ on, label, hint, onPick, disabled }: { on: boolean; label: string; hint: string; onPick: (e: { currentTarget: Element }) => void; disabled?: boolean }) {
+function Option({ on, label, hint, onPick, disabled, warn }: { on: boolean; label: string; hint: string; onPick: (e: { currentTarget: Element }) => void; disabled?: boolean; /** Acts without asking: warning colour and icon. */ warn?: boolean }) {
   return (
     <button type="button" role="menuitemradio" aria-checked={on} disabled={disabled} className={ITEM} onClick={onPick}>
-      <span className="flex w-full items-center gap-2"><span className="flex-1">{label}</span>{on && <Check aria-hidden className="size-4" />}</span>
+      <span className={cn("flex w-full items-center gap-2", warn && "text-tone-warning-fg")}>{warn && <ShieldAlert aria-hidden className="size-4 shrink-0" />}<span className="flex-1">{label}</span>{on && <Check aria-hidden className="size-4" />}</span>
       <span className="text-xs text-muted-foreground">{hint}</span>
     </button>
   );
@@ -90,14 +90,27 @@ export function ModelChip({ model, busy, onPick }: { model: string | undefined; 
   );
 }
 
-/** How much Claude may do without asking. */
+/** How much Claude may do without asking: every Claude Code mode; the ones that never ask are in the warning colour, and Bypass asks first. */
 export function ModeChip({ mode, onPick }: { mode: string | null; onPick: (mode: PermissionMode) => void }) {
+  const [asking, setAsking] = useState(false);
+  const pick = (m: PermissionMode) => (m === "bypassPermissions" && mode !== m ? setAsking(true) : onPick(m));
   return (
-    <Popover label="Choose how much Claude asks" trigger={(p) => <ChipTrigger props={p} icon={riskyMode(mode) ? ShieldAlert : mode === "plan" ? Sparkles : ShieldCheck} label={`Mode: ${modeLabel(mode)}`} className={riskyMode(mode) ? "text-tone-warning-fg" : undefined}>{modeShort(mode)}</ChipTrigger>}>
-      <div role="menu" aria-label="Mode">
-        {mode && !MODES.some((m) => m.value === mode) && <Option on label={modeLabel(mode)} hint="Switch to one of these to have Claude ask again" onPick={() => {}} disabled />}
-        {MODES.map((m) => <Option key={m.value} on={mode === m.value} label={m.label} hint={m.hint} onPick={(e) => close(e, () => onPick(m.value))} />)}
-      </div>
-    </Popover>
+    <>
+      <Popover label="Choose how much Claude asks" trigger={(p) => <ChipTrigger props={p} icon={riskyMode(mode) ? ShieldAlert : mode === "plan" ? Sparkles : ShieldCheck} label={`Mode: ${modeLabel(mode)}`} className={riskyMode(mode) ? "text-tone-warning-fg" : undefined}>{modeShort(mode)}</ChipTrigger>}>
+        <div role="menu" aria-label="Mode" className="w-80 max-w-full">
+          {mode && !MODES.some((m) => m.value === mode) && <Option on label={modeLabel(mode)} hint="Set outside the dashboard" onPick={() => {}} disabled />}
+          {MODES.map((m) => <Option key={m.value} on={mode === m.value} label={m.label} hint={m.hint} warn={m.risky} onPick={(e) => close(e, () => pick(m.value))} />)}
+        </div>
+      </Popover>
+      <ConfirmDialog
+        open={asking}
+        destructive
+        title="Bypass permissions?"
+        body="Claude will run every command and change any file without asking, and approval cards stop showing. Only do this in a sandbox, container or VM you can throw away. Your Claude Code settings can turn this mode off."
+        confirmLabel="Bypass permissions"
+        onConfirm={() => { setAsking(false); onPick("bypassPermissions"); }}
+        onCancel={() => setAsking(false)}
+      />
+    </>
   );
 }

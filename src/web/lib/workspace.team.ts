@@ -1,0 +1,105 @@
+import { useEffect, useState } from "react";
+import type { SessionDetail } from "../../server/dashboard.types.ts";
+import type { DivisionsResponse, DivisionView, PoolAgent } from "../../server/divisions.types.ts";
+import type { WorkerStatus, WorkerView } from "../../host/workers.types.ts";
+import { getJson, isNotFound } from "./api.client.ts";
+import { modelChip } from "./divisions.team.ts";
+import { jobOf } from "./divisions.view.ts";
+import type { ToolCall } from "./managers.model.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
+
+// The team behind a Workspace chat: which division it runs, its bots and what each is doing. Pure helpers plus one hook;
+// every number comes from data the dashboard already has (the divisions snapshot, the host's worker list, the synced session).
+
+/** How often the bots' spend is read again while the page is visible (it comes from the background sync), in ms. */
+export const TEAM_SPEND_POLL_MS = 30_000;
+
+/** A bot's state in plain words. */
+export type BotState = "idle" | "working" | "paused" | "done" | "stopped" | "failed";
+const STATE_OF: Record<WorkerStatus, BotState> = { running: "working", stopping: "working", paused: "paused", stopped: "stopped", completed: "done", failed: "failed" };
+/** A worker status in the Team view's words. */
+export const botStateOf = (s: WorkerStatus): BotState => STATE_OF[s];
+
+/** One bot of the team as the Team view and the faces row show it. */
+export interface Bot {
+  name: string;
+  /** One-line purpose: the preset's tagline, else the agent's description. */
+  job: string;
+  /** The model it ran on in this chat, else its pinned model or tier. */
+  model: string;
+  state: BotState;
+  /** Its latest worker in this chat (the running one first): the task, start time and the Stop/Resume target. */
+  worker?: WorkerView;
+  /** Spend in this chat so far; undefined until the background sync has seen it. */
+  spendUsd?: number;
+}
+
+/** The division a chat's agent runs: `manager` is the Default division, `<id>-manager` that division; plain Claude has none. */
+export const teamOf = (agent: string, items: readonly DivisionView[]): DivisionView | undefined => items.find((d) => d.agent === agent);
+
+/** The worker that speaks for a role: a live one first, else the most recently started. */
+function latestOf(type: string, workers: readonly WorkerView[]): WorkerView | undefined {
+  const mine = workers.filter((w) => w.type === type);
+  return mine.find((w) => w.status === "running" || w.status === "stopping" || w.status === "paused") ?? mine.toSorted((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+}
+
+/** Spend and models per agent type in one session, from the synced session detail. */
+export function spendByType(detail: Pick<SessionDetail, "agents"> | undefined): Record<string, { usd: number; models: string[] }> {
+  const out: Record<string, { usd: number; models: string[] }> = {};
+  for (const a of detail?.agents ?? []) {
+    if (!a.agent_type) continue;
+    const cur = (out[a.agent_type] ??= { usd: 0, models: [] });
+    cur.usd += a.cost_usd;
+    cur.models = [...new Set([...cur.models, ...a.models])];
+  }
+  return out;
+}
+
+/** The roster in order, plus any other agent type a worker ran as in this chat; each with its live state, model and spend. */
+export function botsOf(d: Pick<DivisionView, "roster">, pool: readonly PoolAgent[], workers: readonly WorkerView[] | null, spend: Record<string, { usd: number; models: string[] }>): Bot[] {
+  const list = workers ?? [];
+  const names = [...d.roster, ...new Set(list.map((w) => w.type).filter((t) => !d.roster.includes(t)))];
+  return names.map((name) => {
+    const p = pool.find((x) => x.name === name);
+    const worker = latestOf(name, list);
+    const s = spend[name];
+    return {
+      name, job: p ? jobOf(p) : "", worker, state: worker ? STATE_OF[worker.status] : "idle", spendUsd: s?.usd,
+      model: s?.models.at(-1) ?? modelChip({ model: p?.model ?? null, tier: p?.tier ?? null, builtin: p?.kind === "builtin" }),
+    };
+  });
+}
+
+/** Workers running right now (the faces row above the composer). */
+export const workingNow = (workers: readonly WorkerView[] | null): WorkerView[] => (workers ?? []).filter((w) => w.status === "running" || w.status === "stopping");
+
+/** What the manager handed over in an Agent/Task call: the bot (its sub-agent type) and the task in its own words. Null for any other tool. */
+export function delegationOf(t: Pick<ToolCall, "name" | "input">): { bot: string; task: string } | null {
+  if (t.name !== "Agent" && t.name !== "Task") return null;
+  const i = (t.input && typeof t.input === "object" ? t.input : {}) as Record<string, unknown>;
+  return { bot: typeof i.subagent_type === "string" && i.subagent_type ? i.subagent_type : "general-purpose", task: typeof i.description === "string" ? i.description : "" };
+}
+
+/** Context left in percent (0-100) from the share used; null while the host has not reported one. */
+export const contextLeft = (usedPct: number | null | undefined): number | null => (usedPct === null || usedPct === undefined ? null : Math.max(0, Math.min(100, Math.round(100 - usedPct))));
+
+/** The divisions snapshot and this chat's synced session detail (spend per bot); the detail is polled while the page is visible. */
+export function useTeamData(sessionId: string | undefined, enabled: boolean): { divisions?: DivisionsResponse; spend: ReturnType<typeof spendByType> } {
+  const [divisions, setDivisions] = useState<DivisionsResponse>();
+  const [detail, setDetail] = useState<SessionDetail>();
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    getJson<DivisionsResponse>("/api/divisions").then((d) => alive && setDivisions(d), (e: unknown) => console.warn(`team unavailable: ${(e as Error).message}`));
+    return () => { alive = false; };
+  }, [enabled]);
+  useEffect(() => {
+    if (!enabled || !sessionId) return;
+    let alive = true;
+    // A chat the sync has not ingested yet is a 404: no spend to show yet, which the Team view says.
+    const load = () => getJson<SessionDetail>(`/api/sessions/${encodeURIComponent(sessionId)}`).then((d) => alive && setDetail(d), (e: unknown) => { if (!isNotFound(e)) throw e; });
+    const stop = startVisiblePoll(load, TEAM_SPEND_POLL_MS);
+    return () => { alive = false; stop(); };
+  }, [enabled, sessionId]);
+  return { divisions, spend: spendByType(detail) };
+}

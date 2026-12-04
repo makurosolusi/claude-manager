@@ -8,9 +8,12 @@
 //   {"__cue":"wait_control_response","request_id":"p1","expect":"allow"}
 //                                                             wait for our control_response; exit 2 if behavior != expect
 //   {"__cue":"exit","code":1,"stderr":"..."}                  write stderr and exit
+//   {"__cue":"sleep","ms":20000}                              pause the replay (lets a browser QA see workers mid-run)
 // Placeholders {{SESSION_ID}} (from --session-id / --resume), {{USER_UUID}}, {{REQUEST_ID}}, {{TASK_ID}} (a stop_task's) are substituted.
 // A set_model control_request is acked at once with {model: <asked>}, like the real CLI, unless the fixture has a
 // {"__cue":"wait_control_request","subtype":"set_model"} cue: then the fixture answers it (or stays silent) itself.
+// With FAKE_CLAUDE_ACK_MODES=1 a set_permission_mode is acked at once; FAKE_CLAUDE_REFUSE_BYPASS=1 then refuses bypassPermissions
+// the way claude 2.1.335 does when settings disable it (error_code bypass_disabled).
 // Env: FAKE_CLAUDE_FIXTURE = fixture name or path (required); FAKE_CLAUDE_CRASH_AFTER = N exits 1 after N printed lines.
 // Stdin EOF while waiting for a user turn (idle) exits 0; EOF while waiting on anything else exits 1.
 import { existsSync, readFileSync } from "node:fs";
@@ -43,6 +46,13 @@ const crashAfter = Number(process.env.FAKE_CLAUDE_CRASH_AFTER ?? "0");
 const fixtureLines = readFileSync(path, "utf8").split("\n").filter((raw) => raw.trim()).map((raw) => [raw, JSON.parse(raw) as Msg] as const);
 const autoAckSetModel = !fixtureLines.some(([, l]) => l.__cue === "wait_control_request" && l.subtype === "set_model");
 const isSetModel = (m: Msg) => m.type === "control_request" && m.request?.subtype === "set_model";
+const ackModes = process.env.FAKE_CLAUDE_ACK_MODES === "1";
+const BYPASS_REFUSED = "Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration";
+/** The control_response a real CLI gives a set_permission_mode. */
+function modeAck(m: Msg): Msg {
+  if (m.request.mode === "bypassPermissions" && process.env.FAKE_CLAUDE_REFUSE_BYPASS === "1") return { subtype: "error", request_id: m.request_id, error: BYPASS_REFUSED, error_code: "bypass_disabled" };
+  return { subtype: "success", request_id: m.request_id, response: { mode: m.request.mode } };
+}
 
 // stdin: queue of parsed messages; unmatched messages stay queued (like a real queued turn).
 const queue: Msg[] = [];
@@ -68,6 +78,10 @@ let wake = null as (() => void) | null;
       if (autoAckSetModel && isSetModel(m)) {
         const response = { subtype: "success", request_id: m.request_id, response: { model: m.request.model } };
         process.stdout.write(JSON.stringify({ type: "control_response", response }) + "\n");
+        continue;
+      }
+      if (ackModes && m.type === "control_request" && m.request?.subtype === "set_permission_mode") {
+        process.stdout.write(JSON.stringify({ type: "control_response", response: modeAck(m) }) + "\n");
         continue;
       }
       queue.push(m);
@@ -120,6 +134,9 @@ for (const [raw, line] of fixtureLines) {
       }
       break;
     }
+    case "sleep":
+      await Bun.sleep(Number(line.ms) || 0);
+      break;
     case "exit":
       if (line.stderr) process.stderr.write(fill(line.stderr));
       process.exit(line.code ?? 1);

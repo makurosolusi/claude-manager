@@ -1,5 +1,6 @@
+import { DIVISION_MANAGER_SUFFIX } from "../../config/config.divisions.ts";
 import type { RateLimitEvent } from "../../host/chat.events.ts";
-import type { ToolCall } from "./managers.model.ts";
+import type { ChatMessage, ToolCall } from "./managers.model.ts";
 import type { ChatMeta } from "./workspace.meta.ts";
 import type { PermissionMode } from "./workspace.client.ts";
 
@@ -15,27 +16,23 @@ export const STARTERS = [
   { label: "Write tests", prompt: "Find the most important code without tests and write tests for it with the project's test runner." },
 ] as const;
 
-/** Mode chip choices. `value` is what the permission-mode route takes. */
-export const MODES: readonly { value: PermissionMode; label: string; hint: string }[] = [
+/** Mode chip choices: every Claude Code permission mode. `value` is what the permission-mode route takes. */
+export const MODES: readonly { value: PermissionMode; label: string; hint: string; risky?: true }[] = [
   { value: "default", label: "Ask first", hint: "Asks before changing files or running commands" },
   { value: "acceptEdits", label: "Edit automatically", hint: "Changes files without asking; still asks before commands" },
   { value: "plan", label: "Plan only", hint: "Makes a plan and changes nothing until you approve" },
+  { value: "auto", label: "Auto", hint: "Claude Code checks each step and asks only for risky ones" },
+  { value: "dontAsk", label: "Don't ask", hint: "Never asks; anything not already allowed is skipped", risky: true },
+  { value: "bypassPermissions", label: "Bypass permissions", hint: "Never asks and runs everything, commands included. Use only in a sandbox or VM", risky: true },
 ];
-/** Modes the chat can be in but the GUI never offers: Claude Code's own settings (or the CLI) put it there. */
-const OTHER_MODE_LABELS: Record<string, string> = {
-  bypassPermissions: "Ask nothing (from your Claude Code settings)",
-  dontAsk: "Never ask, skip what needs approval",
-  auto: "Automatic",
-};
 /** What the Mode chip says. Always the real mode: no mode yet reads as the Claude Code setting, an unknown one as its raw name. */
-export const modeLabel = (mode: string | null | undefined): string =>
-  !mode ? "Your Claude Code setting" : MODES.find((m) => m.value === mode)?.label ?? OTHER_MODE_LABELS[mode] ?? mode;
+export const modeLabel = (mode: string | null | undefined): string => (!mode ? "Your Claude Code setting" : MODES.find((m) => m.value === mode)?.label ?? mode);
 
 /** Short chip label of a mode ("Ask", "Auto-edit"…); the menu keeps the long `modeLabel`. */
-const MODE_SHORT: Record<string, string> = { default: "Ask", acceptEdits: "Auto-edit", plan: "Plan", bypassPermissions: "Ask nothing", dontAsk: "Don't ask", auto: "Auto" };
+const MODE_SHORT: Record<string, string> = { default: "Ask", acceptEdits: "Auto-edit", plan: "Plan", bypassPermissions: "Bypass", dontAsk: "Don't ask", auto: "Auto" };
 export const modeShort = (mode: string | null | undefined): string => (!mode ? "Default mode" : MODE_SHORT[mode] ?? mode);
 /** Modes where Claude acts without asking: the chip shows them in the warning colour. */
-export const riskyMode = (mode: string | null | undefined): boolean => mode === "bypassPermissions" || mode === "dontAsk";
+export const riskyMode = (mode: string | null | undefined): boolean => MODES.some((m) => m.value === mode && m.risky);
 
 /** Short model name for a chip: "claude-sonnet-4-6" → "Sonnet 4.6", an alias → its family; unset → "Default model". */
 export function modelShort(model: string | undefined): string {
@@ -76,6 +73,17 @@ export function rememberModel(rootId: string, model: string | null, store: Pick<
   try { if (model) store.setItem(lastModelKey(rootId), model); else store.removeItem(lastModelKey(rootId)); } catch { /* private mode or quota: the pick just is not remembered */ }
 }
 
+/** Key of the agent last picked in a project (localStorage), so a new chat there starts with it. */
+export const lastAgentKey = (rootId: string): string => `cm-workspace-agent:${rootId}`;
+/** The remembered agent of a project; undefined when none, unreadable or not an agent key. */
+export function readLastAgent(rootId: string, store: Pick<Storage, "getItem"> = localStorage): AgentKey | undefined {
+  try { const v = store.getItem(lastAgentKey(rootId)); return isAgentKey(v) ? v : undefined; } catch { return undefined; }
+}
+/** Remembers the agent picked in a project (plain Claude is the default, so it is forgotten); storage failures only lose the memory. */
+export function rememberAgent(rootId: string, key: AgentKey, store: Pick<Storage, "setItem" | "removeItem"> = localStorage): void {
+  try { if (key === "claude") store.removeItem(lastAgentKey(rootId)); else store.setItem(lastAgentKey(rootId), key); } catch { /* private mode or quota: the pick just is not remembered */ }
+}
+
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 type Rule = { match: (name: string) => boolean; say: (n: number, calls: ToolCall[]) => string };
@@ -107,6 +115,23 @@ export function toolSentence(tools: readonly ToolCall[]): string {
     return key.startsWith("r") ? RULES[Number(key.slice(1))]!.say(calls.length, calls) : key;
   });
   return parts.map((p, i) => (i === 0 ? p : p.charAt(0).toLowerCase() + p.slice(1))).join(", ");
+}
+
+/** One piece of a reply: text, or the tool calls made at that point. */
+export type ReplySegment = { kind: "text"; text: string } | { kind: "tools"; ids: string[] };
+/** A reply in stream order: text, the calls made after it, then the text after them (by `toolAt`; without it, calls first as before). */
+export function replySegments(m: Pick<ChatMessage, "text" | "toolIds" | "toolAt">): ReplySegment[] {
+  const at = (id: string) => m.toolAt?.[id] ?? 0;
+  const out: ReplySegment[] = [];
+  const text = (from: number, to?: number) => { const t = m.text.slice(from, to).trim(); if (t) out.push({ kind: "text", text: t }); };
+  let from = 0;
+  for (const cut of [...new Set(m.toolIds.map(at))].sort((a, b) => a - b)) {
+    text(from, cut);
+    out.push({ kind: "tools", ids: m.toolIds.filter((id) => at(id) === cut) });
+    from = cut;
+  }
+  text(from);
+  return out;
 }
 
 /** "Thought for 4 s" label; under a second reads as "a moment". */
@@ -167,9 +192,15 @@ export type AgentKey = "claude" | "manager" | `division:${string}`;
 export const startFields = (key: AgentKey): { agent?: string; division?: string } =>
   key === "claude" ? { agent: "claude" } : key === "manager" ? { agent: "manager" } : { division: key.slice("division:".length) };
 
-/** The agent choice a running chat stands for. */
+/** True for "claude", "manager" or "division:<id>". */
+export const isAgentKey = (v: string | null | undefined): v is AgentKey => v === "claude" || v === "manager" || (!!v && /^division:[a-z][a-z0-9-]*$/.test(v));
+
+/**
+ * The agent choice a running chat stands for. A division chat runs as `<id>-manager` (the host resolves `start { division }` to
+ * that agent); the per-chat status record carries only `agent`, never the `division` name the list route adds, so both are read.
+ */
 export const agentKeyOf = (m: { agent: string; division?: string }, divisions: readonly { id: string; name: string }[]): AgentKey => {
-  const d = m.division ? divisions.find((x) => x.name === m.division) : undefined;
+  const d = divisions.find((x) => m.agent === `${x.id}${DIVISION_MANAGER_SUFFIX}`) ?? (m.division ? divisions.find((x) => x.name === m.division) : undefined);
   return d ? `division:${d.id}` : m.agent === "manager" ? "manager" : "claude";
 };
 

@@ -1,4 +1,5 @@
-import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Ellipsis, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -9,6 +10,16 @@ export const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outli
 /** A 32 px icon button (44 px on phones) with hover and pressed states. */
 export const ICON_BTN = `inline-flex size-8 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground max-sm:size-11 ${FOCUS}`;
 export const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:bg-surface-hover sm:min-h-8";
+/** DOM id of the header spot a live chat fills with its own items (team badge, context meter). */
+export const HEADER_SLOT_ID = "workspace-header-slot";
+
+/** Renders a chat's header items into the frame header: the page draws the header before the chat (and its data) exists. */
+export function HeaderSlot({ children }: { children: ReactNode }) {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  useEffect(() => setEl(document.getElementById(HEADER_SLOT_ID)), []);
+  return el ? createPortal(children, el) : null;
+}
+
 /** Longest chat name the host accepts. */
 export const TITLE_MAX = 60;
 
