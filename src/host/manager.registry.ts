@@ -157,6 +157,11 @@ export class ManagerRegistry extends RegistrySwitch {
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
       const out = await this.live.get(id)?.child.setPermissionMode(mode);
+      // Claude Code refused the mode itself: the next start would refuse it too, so nothing is kept and the owner sees why.
+      if (out?.applied === false && out.refused) {
+        this.log(`manager ${id}: permission mode ${mode} refused (by ${by}): ${out.reason}`);
+        throw new CliError(`Claude Code would not switch to ${mode}: ${out.refused}`, 1, "conflict");
+      }
       r.permissionMode = mode;
       this.setStatus(r, r.status, true); // persists and pushes the record
       this.log(`manager ${id}: permission mode ${mode} (by ${by}${out?.applied === false ? `; next start only: ${out.reason}` : ""})`);

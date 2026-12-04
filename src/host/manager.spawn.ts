@@ -64,8 +64,10 @@ export function adoptTranscript(rec: ManagerRecord, find: (sessionId: string) =>
   return rec.transcriptPath !== null;
 }
 
-/** Modes the owner may switch to. `bypassPermissions` is left out: the GUI never lifts the approval gate. */
-export const SETTABLE_MODES: readonly PermissionMode[] = ["default", "acceptEdits", "plan", "auto", "dontAsk"];
+/** Modes the owner may switch to: every Claude Code mode. `bypassPermissions` lifts the approval gate, so the GUI asks first; Claude Code refuses it when settings disable it. */
+export const SETTABLE_MODES: readonly PermissionMode[] = ["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"];
+/** CLI-side mode changes kept as the owner's pick: bypass only ever comes from the owner's own GUI choice, never from the CLI. */
+const ADOPTED_MODES: readonly PermissionMode[] = SETTABLE_MODES.filter((m) => m !== "bypassPermissions");
 
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 
@@ -88,7 +90,7 @@ export function applyEvent(
     moved = true;
   }
   // The CLI's own mode changes (Shift+Tab in a terminal, an "Always" that sets a mode) are the owner's pick now: the next spawn keeps them.
-  if (e.type === "mode" && SETTABLE_MODES.includes(e.permissionMode as PermissionMode) && rec.permissionMode !== e.permissionMode) {
+  if (e.type === "mode" && ADOPTED_MODES.includes(e.permissionMode as PermissionMode) && rec.permissionMode !== e.permissionMode) {
     rec.permissionMode = e.permissionMode as PermissionMode;
     moved = true;
   }

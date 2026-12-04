@@ -4,6 +4,7 @@ import { cleanManagerName } from "../host/manager.name.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } from "../host/host.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
+import { SETTABLE_MODES } from "../host/manager.spawn.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
@@ -88,8 +89,8 @@ export async function routeIdRead(path: string, url: URL): Promise<Response | un
   return undefined;
 }
 
-/** Modes the chat chip may set; the host refuses bypassPermissions too. */
-const PERMISSION_MODES = ["default", "acceptEdits", "plan", "auto", "dontAsk"] as const satisfies readonly PermissionMode[];
+/** Modes the chat chip may set: every Claude Code mode (the host's SETTABLE_MODES). */
+const PERMISSION_MODES = SETTABLE_MODES;
 
 // Host-verb adapter for the workspace verbs (docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
 const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[]) =>

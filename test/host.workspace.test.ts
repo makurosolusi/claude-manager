@@ -13,13 +13,15 @@ import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { useTempHome } from "./test.home.ts";
 
-// A stand-in claude: acks set_permission_mode (unless SILENT), answers each user line with an init under CLEARED_SID (like
+// A stand-in claude: acks set_permission_mode (unless SILENT; bypassPermissions gets Claude Code's real refusal when it is
+// disabled by settings, as claude 2.1.335 answers), answers each user line with an init under CLEARED_SID (like
 // the init after /clear) and echoes the line as an assistant text, then ends the turn.
 const CHILD = `
   const silent = process.env.SILENT === "1";
   for await (const line of console) {
     const m = JSON.parse(line);
-    if (m.request?.subtype === "set_permission_mode" && !silent) console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mode: m.request.mode } } }));
+    if (m.request?.subtype === "set_permission_mode" && !silent && m.request.mode === "bypassPermissions") console.log(JSON.stringify({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error: "Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration", error_code: "bypass_disabled" } }));
+    else if (m.request?.subtype === "set_permission_mode" && !silent) console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mode: m.request.mode } } }));
     if (m.type === "user") {
       console.log(JSON.stringify({ type: "system", subtype: "init", cwd: "/p", session_id: process.env.CLEARED_SID, model: "m", tools: [], permissionMode: "default" }));
       console.log(JSON.stringify({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: line }] } }));
@@ -71,6 +73,18 @@ describe("workspace wiring on the real registry", () => {
     expect(after(s.cmds[1]!, "--permission-mode")).toBe("plan");
   });
 
+  test("bypassPermissions is settable; when Claude Code refuses it live, the verb is a conflict with its reason and nothing is kept", async () => {
+    const s = setup();
+    await s.reg.resume(s.rec.id);
+    await s.setMode("plan");
+    const refused = s.setMode("bypassPermissions");
+    await expect(refused).rejects.toMatchObject({ reason: "conflict" });
+    await expect(refused).rejects.toThrow("disabled by settings");
+    expect(s.reg.list()[0]!.permissionMode).toBe("plan");
+    await s.reg.stop(s.rec.id);
+    expect(await s.setMode("bypassPermissions")).toMatchObject({ applied: "next-start", manager: { permissionMode: "bypassPermissions" } }); // no child: kept
+  });
+
   test("no ack in time: next-start with the reason; no child: next-start; a bad mode is a 400", async () => {
     const s = setup({ silent: true });
     expect(await s.setMode("acceptEdits")).toMatchObject({ applied: "next-start", manager: { permissionMode: "acceptEdits" } }); // suspended
@@ -80,7 +94,7 @@ describe("workspace wiring on the real registry", () => {
     expect(r.applied).toBe("next-start");
     expect(r.reason).toContain("no ack within 300 ms");
     expect(s.reg.list()[0]!.permissionMode).toBe("plan");
-    await expect(s.setMode("bypassPermissions")).rejects.toMatchObject({ reason: "invalid" });
+    await expect(s.setMode("yolo")).rejects.toMatchObject({ reason: "invalid" });
     await expect(permissionModeHandlers(s.reg).permissionMode!({ managerId: "nope", mode: "plan", by: "d1" } as never, {} as never)).rejects.toMatchObject({ reason: "not_found" });
   });
 
