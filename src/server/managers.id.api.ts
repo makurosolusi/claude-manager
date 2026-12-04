@@ -4,7 +4,7 @@ import { cleanManagerName } from "../host/manager.name.ts";
 import { HostCallError, HostDownError } from "../host/host.client.ts";
 import { MANAGER_NAME_MAX, type HostCall, type ManagerRecord, type RecoverHow } from "../host/host.types.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
-import { SETTABLE_MODES } from "../host/manager.spawn.ts";
+import { BYPASS_RISK, SETTABLE_MODES } from "../host/manager.spawn.ts";
 import { findTranscript, isSafeSessionId, MAX_PAGE_LIMIT, readPage } from "../managers/transcript.read.ts";
 import { hostCallAs, str, withHealthLinks } from "./managers.service.ts";
 import type { ManagerDetail } from "./managers.types.ts";
@@ -95,7 +95,7 @@ const PERMISSION_MODES = SETTABLE_MODES;
 // Host-verb adapter for the workspace verbs (docs/workspace.interfaces.md): `send` with `imageIds`, `permissionMode`.
 const hostSend = (managerId: string, text: string, uuid: string, by: string, imageIds: string[]) =>
   call({ verb: "send", args: { managerId, text, uuid, by, ...(imageIds.length ? { imageIds } : {}) } });
-const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string) => call({ verb: "permissionMode", args: { managerId, mode, by } });
+const hostPermissionMode = (managerId: string, mode: PermissionMode, by: string, confirm: boolean) => call({ verb: "permissionMode", args: { managerId, mode, by, ...(confirm ? { confirm } : {}) } });
 
 async function action(id: string, sub: Action, body: Record<string, unknown>, by: string): Promise<Response> {
   const managerId = id;
@@ -107,7 +107,10 @@ async function action(id: string, sub: Action, body: Record<string, unknown>, by
   }
   if (sub === "permission-mode") {
     if (typeof body.mode !== "string" || !(PERMISSION_MODES as readonly string[]).includes(body.mode)) throw new CliError(`mode: use one of ${PERMISSION_MODES.join(", ")}`);
-    return Response.json(await hostPermissionMode(managerId, body.mode as PermissionMode, by));
+    if (body.confirm !== undefined && typeof body.confirm !== "boolean") throw new CliError("confirm: expected true or false");
+    // bypassPermissions needs `confirm: true` here and at the host verb, as the policy presets ask for it.
+    if (body.mode === "bypassPermissions" && body.confirm !== true) throw new CliError(`Not changed. ${BYPASS_RISK} Confirm to use it (confirm: true).`, 1, "conflict");
+    return Response.json(await hostPermissionMode(managerId, body.mode as PermissionMode, by, body.confirm === true));
   }
   if (sub === "interrupt") return Response.json(await call({ verb: "interrupt", args: { managerId } }), { status: HTTP.accepted });
   if (sub === "stop") return Response.json(await callRecord({ verb: "stop", args: { managerId } }));

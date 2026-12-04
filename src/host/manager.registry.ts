@@ -6,7 +6,7 @@ import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStat
 import { CONTINUE_PROBE_MS } from "./manager.continue.ts";
 import { appendNote, type TurnFrom } from "./manager.delivery.ts";
 import { cleanManagerName } from "./manager.name.ts";
-import { checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
+import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistrySwitch } from "./manager.switch.ts";
 import { pinnedFor, projectKeyOf, setPin } from "./pins.ts";
@@ -151,11 +151,15 @@ export class ManagerRegistry extends RegistrySwitch {
   /**
    * Sets the owner's permission mode under the lock. A live chat child switches now (`set_permission_mode`, 5 s ack); with no
    * child, or none that acked, the mode is only kept and the next spawn passes it (`--permission-mode`). Persisted either way.
+   * `bypassPermissions` needs `confirm` (409 without it).
    */
-  async setPermissionMode(id: string, mode: PermissionMode, by: string): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }> {
+  async setPermissionMode(id: string, mode: PermissionMode, by: string, confirm = false): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }> {
     this.get(id);
     return this.locks.withWriter(id, async () => {
       const r = this.get(id);
+      // Bypass lifts every approval: only on an explicit confirm, as the policy presets ask (preset.service.ts). It then stays for
+      // this chat (restarts and idle resumes pass it again) but is never adopted from the CLI nor saved as a project default.
+      if (mode === "bypassPermissions" && r.permissionMode !== mode && !confirm) throw new CliError(`Not changed. ${BYPASS_RISK} Confirm to use it (confirm: true).`, 1, "conflict");
       const out = await this.live.get(id)?.child.setPermissionMode(mode);
       // Claude Code refused the mode itself: the next start would refuse it too, so nothing is kept and the owner sees why.
       if (out?.applied === false && out.refused) {

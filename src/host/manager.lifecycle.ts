@@ -13,7 +13,7 @@ import type { ExitReason, HostState, ManagerRecord, ManagerStatus } from "./host
 import { WriterLocks } from "./host.writer.ts";
 import { bridgePermission } from "./manager.permission.ts";
 import { sleepSpawnSettings } from "./host.sleep.ts";
-import { adoptTranscript, applyEvent, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
+import { adoptTranscript, applyEvent, bypassFallback, childLaunch, exitRecord, writeMcpConfig, type LaunchMode } from "./manager.spawn.ts";
 import type { ChildExitHook, ExitInfo, LiveChild as Live, ModLaunch, RegistryDeps, TermLive } from "./manager.types.ts";
 import { reconcilePins } from "./pins.ts";
 import { loadCarried, saveCarried } from "./workers.carry.ts";
@@ -272,6 +272,13 @@ export abstract class RegistryCore {
     if (applyEvent(rec, live, e, this.now(), { log: this.log, find: this.d.findTranscript })) this.persist();
     this.guard(rec.id, "worker tracking", () => live.workers.onEvent(e));
     this.d.onEvent({ type: "ev", managerId: rec.id, ev: publicEvent(e) }); // worker tool inputs stay in the host
+    const fallback = bypassFallback(rec, e);
+    if (fallback) {
+      this.log(`manager ${rec.id}: Claude Code started without bypassPermissions (disabled by settings); back to default`);
+      this.persist();
+      this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "notice", text: fallback } });
+      this.d.onEvent({ type: "ev", managerId: rec.id, ev: { type: "mode", permissionMode: "default" } });
+    }
     this.refresh(rec, live);
   }
 

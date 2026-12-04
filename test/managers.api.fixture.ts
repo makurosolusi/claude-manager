@@ -60,6 +60,7 @@ export const HANDLERS: HostHandlers = {
     return record(a.name === null ? {} : { name: a.name as string });
   }),
   forget: rec("forget", { forgotten: true as const }),
+  permissionMode: rec("permissionMode", (a) => ({ manager: record({ permissionMode: a.mode as never }), applied: "live" as const })),
   continue: rec("continue", (a) => {
     if (a.sessionId === OTHER) throw new CliError(`session ${OTHER} is running in the background; use Fork`, 1, "conflict");
     return record({ id: a.sessionId as string });

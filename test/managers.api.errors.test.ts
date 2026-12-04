@@ -55,6 +55,18 @@ describe("managers REST, errors", () => {
     expect(lastCall()).toEqual({ verb: "send", args: { managerId: ID, text: "look", uuid: UUID, by: "loopback", imageIds: [id] } });
   });
 
+  test("bypassPermissions needs confirm: true; without it a 409 and the host is not called, with it the confirm is passed on", async () => {
+    const path = `/api/managers/${ID}/permission-mode`;
+    calls.length = 0;
+    const refused = await call(req("POST", path, { mode: "bypassPermissions" }));
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toContain("Confirm to use it");
+    expect(calls).toEqual([]);
+    expect((await call(req("POST", path, { mode: "bypassPermissions", confirm: "yes" }))).status).toBe(400);
+    await call(req("POST", path, { mode: "bypassPermissions", confirm: true }));
+    expect(lastCall()).toEqual({ verb: "permissionMode", args: { managerId: ID, mode: "bypassPermissions", by: "loopback", confirm: true } });
+  });
+
   test("bad input → 400 and the host is not called", async () => {
     const base = `/api/managers/${ID}`;
     const bad: [string, unknown][] = [

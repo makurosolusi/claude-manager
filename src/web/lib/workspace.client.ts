@@ -38,7 +38,9 @@ export async function sendWorkspaceMessage(id: string, text: string, attachments
 export interface ModeResult { manager?: ManagerRecord; applied?: "live" | "next-start"; reason?: string }
 
 /** Sets the chat's permission mode; a live refusal (e.g. bypass disabled by settings) is a 409 with Claude Code's reason. */
-export const setPermissionMode = (id: string, mode: PermissionMode) => call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode });
+/** Bypass is sent with `confirm: true`: the Mode chip only offers it after its own confirm (or when the chat already runs in it). */
+export const setPermissionMode = (id: string, mode: PermissionMode) =>
+  call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode, ...(mode === "bypassPermissions" ? { confirm: true } : {}) });
 
 /** Starts a chat in a project folder as the chosen agent, without a first prompt. `separate`: without it the host hands back the project's pinned manager, so "New chat" would reopen the old conversation; `workspace`: the host pauses it after a short idle time. */
 export const startChat = (cwd: string, key: AgentKey = "claude") => call<ManagerRecord>("POST", "/api/managers", { cwd, separate: true, workspace: true, ...startFields(key) });
