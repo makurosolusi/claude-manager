@@ -40,6 +40,8 @@ describe("authStatus", () => {
     expect(await authStatus({ run: ran({ code: 2 }).run })).toMatchObject({ state: "unknown" });
     resetAuthCache();
     expect(await authStatus({ run: ran(Object.assign(new Error("spawn"), { code: "ENOENT" })).run })).toMatchObject({ state: "missing" });
+    // Not reused: once Claude Code is installed or located, the next read sees it.
+    expect(await authStatus({ run: ran({ code: 1 }).run })).toMatchObject({ state: "signed-out" });
   });
 
   test("a real child that exits on its own is read by its exit code, not taken for a timeout", async () => {

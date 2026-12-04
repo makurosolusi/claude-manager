@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { delimiter, join } from "node:path";
 import { CLAUDE_BIN_CACHE_MS, checkClaudeBin, claudeKnownDirs, findClaudeBin, resolveClaudeBin } from "../src/claude/claude.bin.ts";
@@ -51,12 +51,15 @@ describe("the missing-PATH bug", () => {
     expect(Bun.spawnSync([cmd[0]!, "--version"], { env: { PATH: GUI_PATH } }).stdout.toString()).toContain("Claude Code");
   });
 
-  test("a Claude installed after start is picked up within the cache time, with no restart", () => {
-    expect(resolveClaudeBin(true).found).toBe(false);
+  test("a Claude installed after a miss is used by the next lookup, with no restart; a found one is reused for the cache time", () => {
+    expect(resolveClaudeBin().found).toBe(false);
     const bin = installed();
-    const now = Date.now();
-    setSystemTime(new Date(now + CLAUDE_BIN_CACHE_MS + 1));
-    expect(resolveClaudeBin()).toMatchObject({ path: bin, found: true });
+    expect(resolveClaudeBin()).toMatchObject({ path: bin, found: true }); // a miss is never cached
+    const other = fake(join(ctx.home, ".claude", "local", "claude"));
+    rmSync(bin);
+    expect(resolveClaudeBin().path).toBe(bin); // reused
+    setSystemTime(new Date(Date.now() + CLAUDE_BIN_CACHE_MS + 1));
+    expect(resolveClaudeBin().path).toBe(other);
   });
 });
 

@@ -60,14 +60,15 @@ export function findClaudeBin(o: { claudePath?: string | null; env?: NodeJS.Proc
 let cached: { at: number; key: string; bin: ClaudeBin } | null = null;
 
 /**
- * The live resolution. config.json is read each time (a saved custom path applies at once); the disk lookups behind
- * the same inputs are reused for CLAUDE_BIN_CACHE_MS. `fresh` skips the cache ("Find again", setup status).
+ * The live resolution. config.json is read each time (a saved custom path applies at once); a binary found with the
+ * same inputs is reused for CLAUDE_BIN_CACHE_MS. `fresh` skips the cache ("Find again", setup status).
  */
 export function resolveClaudeBin(fresh = false): ClaudeBin {
   const claudePath = loadConfigSync().claudePath ?? null;
   const key = [claudePath, process.env[CLAUDE_BIN_ENV], process.env.PATH, home()].join("\0");
   const now = Date.now();
-  if (!fresh && cached && cached.key === key && now - cached.at < CLAUDE_BIN_CACHE_MS) return cached.bin;
+  // Only a found binary is reused: a miss is looked up again, so an install made a second ago is used at once.
+  if (!fresh && cached?.bin.found && cached.key === key && now - cached.at < CLAUDE_BIN_CACHE_MS) return cached.bin;
   const bin = findClaudeBin({ claudePath });
   cached = { at: now, key, bin };
   return bin;
