@@ -72,7 +72,7 @@ describe("composer chips and controls", () => {
   });
 
   test("modes read short; acting without asking is flagged", () => {
-    expect(["default", "acceptEdits", "plan", "bypassPermissions"].map(modeShort)).toEqual(["Ask", "Auto-edit", "Plan", "Ask nothing"]);
+    expect(["default", "acceptEdits", "plan", "bypassPermissions"].map(modeShort)).toEqual(["Ask", "Auto-edit", "Plan", "Bypass"]);
     expect(modeShort(null)).toBe("Default mode");
     expect(riskyMode("bypassPermissions")).toBe(true);
     expect(riskyMode("plan")).toBe(false);
