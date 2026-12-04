@@ -7,19 +7,21 @@ import { uploadsDir } from "../src/host/chat.attachments.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import { orderPath } from "../src/policy/policy.orders.ts";
-import { applyEvent } from "../src/host/manager.spawn.ts";
+import { applyEvent, BYPASS_FALLBACK_NOTICE, bypassFallback } from "../src/host/manager.spawn.ts";
 import { permissionModeHandlers } from "../src/host/host.model.verbs.ts";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { useTempHome } from "./test.home.ts";
 
-// A stand-in claude: acks set_permission_mode (unless SILENT), answers each user line with an init under CLEARED_SID (like
+// A stand-in claude: acks set_permission_mode (unless SILENT; bypassPermissions gets Claude Code's real refusal when it is
+// disabled by settings, as claude 2.1.335 answers), answers each user line with an init under CLEARED_SID (like
 // the init after /clear) and echoes the line as an assistant text, then ends the turn.
 const CHILD = `
   const silent = process.env.SILENT === "1";
   for await (const line of console) {
     const m = JSON.parse(line);
-    if (m.request?.subtype === "set_permission_mode" && !silent) console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mode: m.request.mode } } }));
+    if (m.request?.subtype === "set_permission_mode" && !silent && m.request.mode === "bypassPermissions") console.log(JSON.stringify({ type: "control_response", response: { subtype: "error", request_id: m.request_id, error: "Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration", error_code: "bypass_disabled" } }));
+    else if (m.request?.subtype === "set_permission_mode" && !silent) console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response: { mode: m.request.mode } } }));
     if (m.type === "user") {
       console.log(JSON.stringify({ type: "system", subtype: "init", cwd: "/p", session_id: process.env.CLEARED_SID, model: "m", tools: [], permissionMode: "default" }));
       console.log(JSON.stringify({ type: "assistant", message: { id: "m1", content: [{ type: "text", text: line }] } }));
@@ -54,7 +56,7 @@ describe("workspace wiring on the real registry", () => {
     });
     regs.push(reg);
     const verb = permissionModeHandlers(reg).permissionMode!;
-    const setMode = (mode: string) => verb({ managerId: rec.id, mode, by: "d1" } as never, {} as never) as Promise<{ manager: ManagerRecord; applied: string; reason?: string }>;
+    const setMode = (mode: string, confirm?: boolean) => verb({ managerId: rec.id, mode, by: "d1", ...(confirm ? { confirm } : {}) } as never, {} as never) as Promise<{ manager: ManagerRecord; applied: string; reason?: string }>;
     const modeEvents = () => events.flatMap((e) => (e.type === "ev" && (e.ev as { type?: string }).type === "mode" ? [(e.ev as { permissionMode: string }).permissionMode] : []));
     const until = async (f: () => boolean) => { for (let i = 0; i < 300 && !f(); i++) await Bun.sleep(20); };
     return { reg, rec, cmds, events, setMode, modeEvents, until };
@@ -71,6 +73,43 @@ describe("workspace wiring on the real registry", () => {
     expect(after(s.cmds[1]!, "--permission-mode")).toBe("plan");
   });
 
+  test("bypassPermissions needs a confirm; when Claude Code refuses it live, the verb is a conflict with its reason and nothing is kept", async () => {
+    const s = setup();
+    await s.reg.resume(s.rec.id);
+    await s.setMode("plan");
+    await expect(s.setMode("bypassPermissions")).rejects.toThrow("Confirm to use it");
+    const refused = s.setMode("bypassPermissions", true);
+    await expect(refused).rejects.toMatchObject({ reason: "conflict" });
+    await expect(refused).rejects.toThrow("disabled by settings");
+    expect(s.reg.list()[0]!.permissionMode).toBe("plan");
+    await s.reg.stop(s.rec.id);
+    expect(await s.setMode("bypassPermissions", true)).toMatchObject({ applied: "next-start", manager: { permissionMode: "bypassPermissions" } }); // no child: kept
+    expect(await s.setMode("bypassPermissions")).toMatchObject({ manager: { permissionMode: "bypassPermissions" } }); // already confirmed for this chat
+  });
+
+  test("a confirmed bypass stays for the chat across restarts; a resume Claude Code starts without it falls back to default with a notice", async () => {
+    const s = setup();
+    await s.setMode("bypassPermissions", true);
+    await s.reg.resume(s.rec.id);
+    expect(after(s.cmds[0]!, "--permission-mode")).toBe("bypassPermissions");
+    // The stand-in reports "default" in its init (as Claude Code does when settings disable bypass).
+    await s.reg.send(s.rec.id, "hello", crypto.randomUUID());
+    await s.until(() => s.reg.list()[0]!.permissionMode === "default");
+    expect(s.reg.list()[0]!.permissionMode).toBe("default");
+    const notices = s.events.flatMap((e) => (e.type === "ev" && (e.ev as { type?: string }).type === "notice" ? [(e.ev as { text: string }).text] : []));
+    expect(notices).toEqual([BYPASS_FALLBACK_NOTICE]);
+    expect(s.modeEvents()).toContain("default");
+  });
+
+  test("bypassFallback: only an init that disagrees with a kept bypass counts", () => {
+    const rec = { permissionMode: "bypassPermissions" } as ManagerRecord;
+    expect(bypassFallback(rec, { type: "mode", permissionMode: "default" })).toBeNull(); // a live switch's own event
+    expect(bypassFallback(rec, { type: "meta", permissionMode: "bypassPermissions" } as never)).toBeNull();
+    expect(bypassFallback(rec, { type: "meta", permissionMode: "default" } as never)).toBe(BYPASS_FALLBACK_NOTICE);
+    expect(rec.permissionMode).toBe("default");
+    expect(bypassFallback({ permissionMode: "plan" } as ManagerRecord, { type: "meta", permissionMode: "default" } as never)).toBeNull();
+  });
+
   test("no ack in time: next-start with the reason; no child: next-start; a bad mode is a 400", async () => {
     const s = setup({ silent: true });
     expect(await s.setMode("acceptEdits")).toMatchObject({ applied: "next-start", manager: { permissionMode: "acceptEdits" } }); // suspended
@@ -80,7 +119,7 @@ describe("workspace wiring on the real registry", () => {
     expect(r.applied).toBe("next-start");
     expect(r.reason).toContain("no ack within 300 ms");
     expect(s.reg.list()[0]!.permissionMode).toBe("plan");
-    await expect(s.setMode("bypassPermissions")).rejects.toMatchObject({ reason: "invalid" });
+    await expect(s.setMode("yolo")).rejects.toMatchObject({ reason: "invalid" });
     await expect(permissionModeHandlers(s.reg).permissionMode!({ managerId: "nope", mode: "plan", by: "d1" } as never, {} as never)).rejects.toMatchObject({ reason: "not_found" });
   });
 

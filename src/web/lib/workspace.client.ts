@@ -1,4 +1,5 @@
 import type { ManagerRecord } from "../../host/host.types.ts";
+import type { PermissionMode } from "../../policy/policy.types.ts";
 import { call } from "./managers.client.ts";
 import { startFields, type AgentKey } from "./workspace.model.ts";
 
@@ -7,8 +8,8 @@ const enc = encodeURIComponent;
 /** A project folder the Workspace may chat in (`GET /api/workspace/roots`). */
 export interface WorkspaceRoot { id: string; name: string; path_display: string; /** Set when the owner opened this folder with Open Folder; the page selects it. */ openedAt?: string }
 
-/** Permission modes the mode chip offers (Claude Code `--permission-mode`). */
-export type PermissionMode = "default" | "acceptEdits" | "plan";
+/** Permission modes the mode chip offers: every Claude Code `--permission-mode`. */
+export type { PermissionMode };
 
 /** An uploaded file as a message refers to it. */
 export interface Attached { id: string; name: string; /** Image: staged by id. Other files: the project-relative path the message mentions. */ path?: string }
@@ -36,8 +37,10 @@ export async function sendWorkspaceMessage(id: string, text: string, attachments
 /** Answer of the permission-mode route: `live` = the running Claude took it, `next-start` = kept for the next start. */
 export interface ModeResult { manager?: ManagerRecord; applied?: "live" | "next-start"; reason?: string }
 
-/** Sets the chat's permission mode (bypassPermissions is never offered). */
-export const setPermissionMode = (id: string, mode: PermissionMode) => call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode });
+/** Sets the chat's permission mode; a live refusal (e.g. bypass disabled by settings) is a 409 with Claude Code's reason. */
+/** Bypass is sent with `confirm: true`: the Mode chip only offers it after its own confirm (or when the chat already runs in it). */
+export const setPermissionMode = (id: string, mode: PermissionMode) =>
+  call<ModeResult>("POST", `/api/managers/${enc(id)}/permission-mode`, { mode, ...(mode === "bypassPermissions" ? { confirm: true } : {}) });
 
 /** Starts a chat in a project folder as the chosen agent, without a first prompt. `separate`: without it the host hands back the project's pinned manager, so "New chat" would reopen the old conversation; `workspace`: the host pauses it after a short idle time. */
 export const startChat = (cwd: string, key: AgentKey = "claude") => call<ManagerRecord>("POST", "/api/managers", { cwd, separate: true, workspace: true, ...startFields(key) });

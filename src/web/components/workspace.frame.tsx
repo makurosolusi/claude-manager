@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Menu, PanelLeft, PanelRight, X } from "lucide-react";
 import { focusComposer } from "@/components/workspace.composer.tsx";
-import { ChatMenu, EditableTitle, FOCUS, IconButton } from "@/components/workspace.header.tsx";
+import { ChatMenu, EditableTitle, FOCUS, HEADER_SLOT_ID, IconButton } from "@/components/workspace.header.tsx";
 import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
 import { PanelSplit } from "@/components/workspace.split.tsx";
 import { useWide } from "@/lib/workspace.use.ts";
@@ -92,6 +92,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, onDelete, detai
             {project && <ChevronRight aria-hidden className="hidden size-3.5 flex-none text-fg-subtle sm:inline" />}
             <EditableTitle title={title} onRename={onRename} editing={editing} setEditing={setEditing} className="min-w-0 flex-1 sm:flex-none" />
           </div>
+          <div id={HEADER_SLOT_ID} className="flex flex-none items-center gap-1 empty:hidden" />
           {panel && (
             <IconButton id={PANEL_TOGGLE_ID} label={panel.open ? "Hide files" : "Show files"} kbd="⌘B" aria-expanded={panel.open} aria-controls={PANEL_ID} onClick={panel.toggle}>
               <PanelRight aria-hidden className="size-4" />

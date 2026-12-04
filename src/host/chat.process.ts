@@ -171,8 +171,11 @@ export class ChatProcess {
     return resolved;
   }
 
-  /** Switches the live child's permission mode (acked with `{mode}`). Never throws: a gone child, error ack or no ack in time is `applied: false` with the cause (kept for the next start). */
-  async setPermissionMode(mode: string): Promise<{ applied: true; mode: string } | { applied: false; reason: string }> {
+  /**
+   * Switches the live child's permission mode (acked with `{mode}`). Never throws: a gone child or no ack in time is `applied: false`
+   * with the cause (kept for the next start); an error ack also carries `refused`: Claude Code's own words (e.g. bypass disabled by settings).
+   */
+  async setPermissionMode(mode: string): Promise<{ applied: true; mode: string } | { applied: false; reason: string; refused?: string }> {
     const no = (cause: string) => ({ applied: false as const, reason: `set_permission_mode ${mode} for session ${this.sessionId || "?"} (pid ${this.pid}): ${cause}` });
     if (this.result || !this.stdinOpen) return no("the child exited");
     let got: Awaited<ReturnType<ControlChannel["request"]>>;
@@ -183,7 +186,7 @@ export class ChatProcess {
     }
     if (got === "exited") return no("the child exited");
     if (got === "timeout") return no(`no ack within ${this.t.setPermissionModeAckMs} ms`);
-    if (got.subtype === "error") return no(String(got.error ?? "error ack"));
+    if (got.subtype === "error") return { ...no(String(got.error ?? "error ack")), refused: String(got.error ?? "it gave no reason") };
     const acked = typeof got.response?.mode === "string" ? got.response.mode : mode;
     this.publish({ type: "mode", permissionMode: acked }); // clients learn it now; the CLI's own status line follows only for some changes
     return { applied: true, mode: acked };

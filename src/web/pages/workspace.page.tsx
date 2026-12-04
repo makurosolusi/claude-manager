@@ -18,13 +18,11 @@ import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
 import { mentionText, usePanelController } from "@/lib/workspace.panel.ts";
-import { classifyProblem, type AgentKey } from "@/lib/workspace.model.ts";
+import { classifyProblem, isAgentKey, readLastAgent, rememberAgent, type AgentKey } from "@/lib/workspace.model.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
-
-const isAgent = (v: string | null): v is AgentKey => v === "claude" || v === "manager" || (v?.startsWith("division:") ?? false);
 
 /** `#/workspace?root=<id>&chat=<managerId>`: a claude.ai-like chat over the manager chat, for people who do not use a terminal. */
 export function WorkspacePage({ params }: Pick<PageProps, "params">) {
@@ -42,8 +40,10 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const [mention, setMention] = useState<{ text: string; n: number }>();
   const [divisions, setDivisions] = useState<{ id: string; name: string }[]>([]);
   const agentParam = params.get("agent");
-  const [agent, setAgent] = useState<AgentKey>(isAgent(agentParam) ? agentParam : "claude");
-  useEffect(() => { if (isAgent(agentParam)) setAgent(agentParam); }, [agentParam]);
+  // Who answers a new chat: the link's `agent`, else the one last picked in this project (remembered like the model), else Claude.
+  const [agent, setAgent] = useState<AgentKey>(isAgentKey(agentParam) ? agentParam : "claude");
+  const pickAgent = (k: AgentKey) => { setAgent(k); if (root) rememberAgent(root.id, k); };
+  useEffect(() => { if (isAgentKey(agentParam)) pickAgent(agentParam); else if (root) setAgent(readLastAgent(root.id) ?? "claude"); }, [agentParam, root?.id]);
   const auth = useAuth();
   // Sign-in sheet: offered once up front when Claude cannot answer (so a first message is never lost), and from a signed-out card.
   const [signIn, setSignIn] = useState<{ retry?: () => void } | null>(null);
@@ -77,7 +77,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   }, [opened, roots, reload]);
   useEffect(() => {
     let alive = true;
-    getDivisionChoices(root?.id).then((d) => alive && setDivisions(d.divisions), (e: unknown) => console.warn(`divisions unavailable: ${(e as Error).message}`));
+    getDivisionChoices(root?.id).then((d) => {
+      if (!alive) return;
+      setDivisions(d.divisions);
+      // A remembered division that was deleted since would fail the start: fall back to Claude.
+      setAgent((a) => (a.startsWith("division:") && !d.divisions.some((x) => `division:${x.id}` === a) ? "claude" : a));
+    }, (e: unknown) => console.warn(`divisions unavailable: ${(e as Error).message}`));
     return () => { alive = false; };
   }, [root?.id]);
 
@@ -115,7 +120,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       )}
     </div>
   );
-  else body = <NewChat key={root.id} root={root} agent={agent} readOnly={readOnly} insert={mention} onAgent={setAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
+  else body = <NewChat key={root.id} root={root} agent={agent} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
 
   return (
     <WorkspaceFrame

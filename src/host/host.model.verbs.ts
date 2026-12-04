@@ -68,10 +68,10 @@ export function modelHandlers(reg: ModelRegistry, roleModel: (rec: ManagerRecord
  * when there is none or it did not ack, keep the mode for the next start; `applied` says which.
  */
 export interface PermissionModeRegistry extends Pick<ManagerRegistry, "status"> {
-  setPermissionMode(id: string, mode: PermissionMode, by: string): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }>;
+  setPermissionMode(id: string, mode: PermissionMode, by: string, confirm?: boolean): Promise<{ manager: ManagerRecord; applied: "live" | "next-start"; reason?: string }>;
 }
 
-/** `permissionMode { managerId, mode, by }`: 400 on a mode outside `SETTABLE_MODES`, 404 unknown manager. */
+/** `permissionMode { managerId, mode, by, confirm? }`: 400 on a mode outside `SETTABLE_MODES`, 404 unknown manager, 409 bypass without `confirm`. */
 export function permissionModeHandlers(reg: PermissionModeRegistry): HostHandlers {
   return {
     permissionMode: async (args) => {
@@ -81,7 +81,7 @@ export function permissionModeHandlers(reg: PermissionModeRegistry): HostHandler
       if (!(SETTABLE_MODES as readonly string[]).includes(mode)) throw new CliError(`mode must be one of ${SETTABLE_MODES.join(", ")}`, 1, "invalid");
       reg.status(id); // 404 unknown
       try {
-        return await reg.setPermissionMode(id, mode as PermissionMode, by);
+        return await reg.setPermissionMode(id, mode as PermissionMode, by, (args as { confirm?: unknown }).confirm === true);
       } catch (err) {
         if (err instanceof CliError) throw err;
         throw new CliError(`switching manager ${id} to permission mode ${mode} failed: ${msg(err)}`, 1, "conflict");

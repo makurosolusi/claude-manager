@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useState } from "react";
+import { archiveSessions, unarchiveSessions } from "./sessions.archive.ts";
+import { call, forget } from "./managers.client.ts";
+import { plural } from "./format.ts";
+import type { HistoryItem } from "./workspace.client.ts";
+
+/** Most ids one archive call takes (the server caps a call at 500). */
+const ARCHIVE_CHUNK = 500;
+/** Most archived chats the Archived view lists. */
+const ARCHIVED_LIMIT = 100;
+export const NAMES_KEY = "cm-workspace-past-names";
+
+/** A chat the user picked: an open one (has a process to stop) or a past one. `sessionId` is what gets archived; `title` names it in errors. */
+export interface ChatPick { id: string; live: boolean; sessionId: string | null; title?: string }
+
+const nameOf = (p: ChatPick) => (p.title ? `"${p.title}"` : `chat ${p.id.slice(0, 8)}`);
+const whyText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Deletes chats: an open chat is stopped first (the same call as its own Delete), then every session is archived, which hides it
+ * and is reversible (the transcript stays on disk). Nothing is archived when stopping one fails, so nothing half-hides; the error
+ * names the chats already stopped by then, so the owner knows what changed.
+ */
+export async function removeChats(picks: readonly ChatPick[], d: { forget: (id: string) => Promise<unknown>; archive: (ids: string[]) => Promise<unknown> } = { forget, archive: archiveSessions }): Promise<void> {
+  const stopped: ChatPick[] = [];
+  const already = () => (stopped.length ? ` Already stopped: ${stopped.map(nameOf).join(", ")}.` : "");
+  for (const p of picks.filter((x) => x.live)) {
+    try { await d.forget(p.id); } catch (e) { throw new Error(`stopping ${nameOf(p)} failed: ${whyText(e)}.${already()} Nothing was archived.`, { cause: e }); }
+    stopped.push(p);
+  }
+  const ids = picks.flatMap((p) => (p.sessionId ? [p.sessionId] : []));
+  try {
+    for (let i = 0; i < ids.length; i += ARCHIVE_CHUNK) await d.archive(ids.slice(i, i + ARCHIVE_CHUNK));
+  } catch (e) {
+    throw new Error(`archiving failed: ${whyText(e)}.${already()}`, { cause: e });
+  }
+}
+
+/** Brings archived chats back to Recents. */
+export const restoreChats = (ids: readonly string[]): Promise<unknown> => unarchiveSessions(ids);
+
+/** One page of the project's chats archived by hand, newest first; `before` is the previous page's `next`. */
+export async function listArchived(root: string, before?: string): Promise<{ items: HistoryItem[]; next: string | null }> {
+  const q = new URLSearchParams({ root, archived: "only", limit: String(ARCHIVED_LIMIT), ...(before ? { before } : {}) });
+  return call<{ items: HistoryItem[]; next: string | null }>("GET", `/api/workspace/history?${q}`);
+}
+
+/** The Archived view's list, paged ARCHIVED_LIMIT at a time; reads again when `active` turns on and on `reload`. `null` while loading. */
+export function useArchived(root: string | undefined, active: boolean): { items: HistoryItem[] | null; error: string | null; more: boolean; loadMore: () => void; reload: () => void } {
+  const [page, setPage] = useState<{ items: HistoryItem[]; next: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!active || !root) return;
+    let alive = true;
+    listArchived(root).then((r) => { if (alive) { setPage(r); setError(null); } }, (e: unknown) => { if (alive) setError(whyText(e)); });
+    return () => { alive = false; };
+  }, [root, active, tick]);
+  const loadMore = useCallback(() => {
+    if (!root || !page?.next) return;
+    listArchived(root, page.next).then((r) => setPage((cur) => ({ items: [...(cur?.items ?? []), ...r.items], next: r.next })), (e: unknown) => setError(whyText(e)));
+  }, [root, page?.next]);
+  return { items: page?.items ?? null, error, more: !!page?.next, loadMore, reload: useCallback(() => setTick((n) => n + 1), []) };
+}
+
+type Names = Record<string, string>;
+/** The stored local names, keeping only string values (anything else in storage is dropped). */
+export function readNames(store?: Pick<Storage, "getItem">): Names {
+  try {
+    const v: unknown = JSON.parse((store ?? localStorage).getItem(NAMES_KEY) ?? "{}");
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    return Object.fromEntries(Object.entries(v).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch { return {}; } // no, unreadable or corrupt storage: no local names
+}
+
+/** Stores one local name over what storage holds now (another tab may have written since this one read). */
+export function writeName(sessionId: string, name: string, store?: Pick<Storage, "getItem" | "setItem">): Names {
+  const next = { ...readNames(store), [sessionId]: name };
+  try { (store ?? localStorage).setItem(NAMES_KEY, JSON.stringify(next)); } catch { /* private mode or quota: the name lasts until the page closes */ }
+  return next;
+}
+
+/** Local names of past chats by session id (a past chat has no process to rename; the transcript is never edited). */
+export function usePastNames(): { names: Readonly<Names>; setName: (sessionId: string, name: string) => void } {
+  const [names, setNames] = useState<Names>(() => readNames());
+  const setName = useCallback((sessionId: string, name: string) => setNames((cur) => ({ ...cur, ...writeName(sessionId, name) })), []);
+  return { names, setName };
+}
+
+/** "Clear 12 chats from Older?" text for the confirm. */
+export const clearTitle = (n: number, group: string): string => `Clear ${plural(n, "chat")} from ${group}?`;

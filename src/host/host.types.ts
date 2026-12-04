@@ -215,7 +215,7 @@ export interface HostVerbs extends ChangesVerbs {
    * Switches the permission mode (default, acceptEdits, plan, auto, dontAsk; 400 otherwise, 404 unknown). A live chat child switches now
    * (`applied: "live"`, 5 s ack); with no child or no ack the mode is kept for the next start (`"next-start"`, `reason` says why).
    */
-  permissionMode: { args: ById & { mode: PermissionMode; by: string }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
+  permissionMode: { args: ById & { mode: PermissionMode; by: string; /** Required for bypassPermissions. */ confirm?: boolean }; result: { manager: ManagerRecord; applied: "live" | "next-start"; reason?: string } };
   /** Sets (null clears) the manager's display name; trimmed, 1-60 chars. 400 bad name, 404. */
   rename: { args: ById & { name: string | null; by: string }; result: ManagerRecord };
   /** A manager adds overlays (one per cap) on a worker row for a while (`host.grants.ts`). 400 outside scope or bad args, 404, 409 policy off. */
