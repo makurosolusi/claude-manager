@@ -174,7 +174,7 @@ Workspace is a chat page for Claude Code in the style of claude.ai. It runs your
 
 `bun run build:native` builds `dist/native/claude-manager.app` (plus a zip and a dmg): the dashboard in its own window, with a menu-bar item and the CLI bundled inside. It needs macOS with the Xcode command line tools.
 
-The app is all a person needs. On first launch a setup sheet offers, with everything pre-selected: the `claude-manager` command in Terminal, the Claude Code setup (same as `install`), and a check that Claude Code is installed (with a button to install it). The app repairs these at launch. Under the hood it uses the `setup` command (subcommands status, apply, repair and remove-cli, each with `--json`). From an app-managed install, `claude-manager update` tells you to update the app instead.
+The app is all a person needs. On first launch a setup sheet offers, with everything pre-selected: the `claude-manager` command in Terminal, the Claude Code setup (same as `install`), and a check that Claude Code is installed (with a button to install it). The app repairs these at launch. Under the hood it uses the `setup` command (subcommands status, apply, repair and remove-cli, each with `--json`). From an app-managed install, `claude-manager update` tells you to update the app instead. The app updates itself (Check for Updates…, also checked daily): it downloads the new release, verifies it, swaps it in and relaunches; your data stays in `~/.claude-manager`.
 
 By default the build is signed ad hoc, so on another Mac right-click the app and choose Open the first time. To sign with a Developer ID and notarize, set these before `bun run build:native` (values are never printed):
 
