@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.0] - 2026-12-04
+
+Workspace puts your managers, divisions and their bots front and centre.
+
+### Added
+
+- **Team badge** in the Workspace header for a manager or division chat ("pencari data · 2/2 working"). It opens a team view with each bot's face, purpose, current task and time, model, spend, and Stop, Pause and Resume.
+- **Delegation cards** in the chat ("Delegated to researcher: Find 2025 regional sales sources") with live status, plus the faces of the bots working right now above the composer.
+- **Context and cost meter** in the header ("62% left · $0.42").
+- **Bypass permissions** in the mode menu, in a warning colour and only after you confirm. It stays for that chat, is never saved as a project default, and falls back to Ask first with a notice when Claude Code's settings turn bypass off.
+- **Recents housekeeping:** a ⋮ menu on every chat (Rename, Select, Delete), Clear per date group, Shift/⌘-click multi-select with Delete selected, and an Archived view with Restore. Delete archives the chat; the conversation file stays on disk.
+
+### Fixed
+
+- Choosing a hired division (or Manager) in the agent menu no longer shows as "Claude" once the chat starts. The chat always ran as the division; the page now recognises it, and the choice is remembered per project.
+- Delegation cards appear where Claude hands work off in the reply, not above its first sentence, and Copy and Retry show once per reply.
+
 ## [3.10.0] - 2026-12-04
 
 ### Added
