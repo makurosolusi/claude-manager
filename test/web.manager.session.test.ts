@@ -116,11 +116,15 @@ describe("session view render", () => {
     expect(render({ view, pending: [{ key: "k", text: "next", uuid: "u2" }] })).not.toContain("sending…");
   });
 
-  test("health actions: a host button, a link, a CLI hint", () => {
+  test("health actions: a host button, a link, and Update Claude Code as a button (a CLI hint when read-only)", () => {
     const html = render({ health: HEALTH });
     expect(html).toContain(">Resume</button>");
     expect(html).toContain('href="#/policy"');
-    expect(html).toContain("claude update");
+    expect(html).toContain(">Update Claude Code</button>");
+    expect(html).not.toContain("claude update</code>");
+    const ro = render({ health: HEALTH, readOnly: true });
+    expect(ro).not.toContain(">Update Claude Code</button>");
+    expect(ro).toContain("claude update</code>");
   });
 
   test("a health message keeps a readable basis and wraps long tokens (no one-character column)", () => {

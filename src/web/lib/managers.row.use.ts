@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import { brainApi } from "./brain.client.ts";
 import { continueAs, runHealthAction, type ContinueMode } from "./health.action.ts";
-import { call, forget, listManagers, ManagersApiError, pin, recover, stop } from "./managers.client.ts";
+import { call, forget, listManagers, ManagersApiError, pin, recover, stop, updateClaudeCode } from "./managers.client.ts";
 import { managerHash } from "./continue.session.ts";
 import { otherMode, setMode } from "./managers.term.ts";
 import { setManagerModel } from "./smart.client.ts";
@@ -62,15 +62,16 @@ export function useRowActions(reload: () => void): RowCtl {
   const [notice, setNotice] = useState<RowNotice | null>(null);
   const [pending, setPending] = useState<Record<string, string>>({});
 
-  const go = useCallback(async (id: string, what: string, fn: () => Promise<unknown>, ok: RowNotice | null, doing?: string) => {
+  /** `ok` may be built from fn's result ("Updated to 2.1.335"). */
+  const go = useCallback(async <T,>(id: string, what: string, fn: () => Promise<T>, ok: RowNotice | null | ((r: T) => RowNotice), doing?: string) => {
     setBusyId(id);
     if (doing) {
       setPending((p) => ({ ...p, [id]: doing }));
       setNotice({ tone: "success", text: doing });
     }
     try {
-      await fn();
-      setNotice(ok);
+      const r = await fn();
+      setNotice(typeof ok === "function" ? ok(r) : ok);
     } catch (e) {
       setNotice({ tone: "danger", text: `Couldn't ${what}. ${whyOf(e)}.` });
     } finally {
@@ -100,6 +101,7 @@ export function useRowActions(reload: () => void): RowCtl {
     model: (m, model) => undoable(m, modelChange(m, model)),
     mode: (m) => void go(m.id, "switch mode", () => setMode(m.id, otherMode(m.mode)), { tone: "success", text: "Done" }),
     health: (m, a) => {
+      if (a.verb === "claude.update") return void go(m.id, "update Claude Code", updateClaudeCode, (r) => ({ tone: r.ok ? "success" : "danger", text: r.message }), "Updating Claude Code…");
       const checkpoint = () => void go(m.id, "checkpoint", () => brainApi.checkpoint(m.id), { tone: "success", text: "Checkpoint queued" });
       const continueFrom = (sid: string, mode: ContinueMode) => void go(m.id, "continue the session", async () => open(await continueAs(sid, mode)), null);
       runHealthAction(a, { recover: (how, note) => void go(m.id, "run that action", () => recover(m.id, how, note), null), continueFrom, checkpoint });

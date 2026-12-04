@@ -1,6 +1,8 @@
 # Managers
 
-A manager is a long-lived Claude Code session that plans and delegates to workers. A background host daemon owns these sessions, so the terminal, the dashboard and your phone are all clients of the same session. The dashboard starts the host on demand, or run `claude-manager host start|stop|status` yourself.
+A manager is a long-lived Claude Code session that plans and delegates to workers. A background host daemon owns these sessions, so the terminal, the dashboard and your phone are all clients of the same session. The dashboard starts the host on demand, or run `claude-manager host start|stop|restart|status` yourself.
+
+The host re-reads `claude --version` every 5 minutes, so an update made in a terminal clears the "Claude Code is older than the required" warning without a restart. The warning's **Update Claude Code** button (only on the computer running the dashboard, never read-only) runs `claude update` on the binary the host uses, re-reads the version and says what happened ("Updated to 2.1.335"). If another Claude Code install on this computer reports a different version, the answer names both binaries. Open chats keep the version they started with until they restart.
 
 Quick start:
 
