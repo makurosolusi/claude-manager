@@ -419,7 +419,7 @@ describe("unsupported platforms (uname stubbed on PATH)", () => {
     const r = await install({ env: { PATH } });
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("Windows");
-    expect(r.err).toContain("claude-manager-windows-x64.exe");
+    expect(r.err).toContain("releases/latest/download/install.ps1");
     expect(seen).toEqual([]);
   });
 

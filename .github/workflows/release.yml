@@ -56,7 +56,9 @@ jobs:
 
       - name: Checksums
         working-directory: dist
-        run: sha256sum claude-manager-* > SHA256SUMS
+        run: |
+          cp ../install.ps1 .
+          sha256sum claude-manager-* install.ps1 > SHA256SUMS
 
       - name: Release notes from CHANGELOG
         run: |
@@ -70,7 +72,7 @@ jobs:
             exit 1
           fi
           printf '\nmacOS app: download claude-manager-macos-arm64.app.zip (or .dmg) for Apple silicon (M1 or later), or claude-manager-macos-x86_64.app.zip (or .dmg) for an Intel Mac. To tell which you have, open the Apple menu, then About This Mac: Chip means Apple silicon, Processor means Intel.\n' >> notes.md
-          printf '\nSupported: macOS and Linux (x64, arm64). The Windows build (claude-manager-windows-x64.exe) is experimental and has no self-update.\n' >> notes.md
+          printf '\nSupported: macOS, Linux and Windows 10 1809+ / 11 (x64, arm64). On Windows, run in PowerShell: irm https://github.com/%s/releases/download/%s/install.ps1 | iex\n' "$GITHUB_REPOSITORY" "$TAG" >> notes.md
 
       - name: Create GitHub release
         env:
@@ -80,7 +82,58 @@ jobs:
           highest="$(git tag -l 'v[0-9]*' | grep -v -- '-' | sort -V | tail -n1)"
           if [ "$TAG" = "$highest" ]; then latest=true; else latest=false; fi
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md --latest="$latest" \
-            dist/claude-manager-* dist/SHA256SUMS install.sh
+            dist/claude-manager-* dist/SHA256SUMS install.sh dist/install.ps1
+
+  # Each Windows build, as a user gets it: download from the release, check its sha256 against SHA256SUMS, then run it
+  # in an empty profile (USERPROFILE, HOME and the Claude config all in a temp folder). Tag pushes of this repository only,
+  # like native-app: a backfilled old tag (workflow_dispatch) has no Windows builds to test.
+  windows-smoke:
+    needs: release
+    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'makurosolusi/claude-manager'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: x64 }
+          - { runner: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Download the release's .exe and SHA256SUMS, check the sha256
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: claude-manager-windows-${{ matrix.arch }}.exe
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'rel'
+          gh release download $env:TAG -R $env:GITHUB_REPOSITORY -p $env:ASSET -p SHA256SUMS -D $dir
+          if ($LASTEXITCODE -ne 0) { throw "gh release download failed ($LASTEXITCODE)" }
+          $line = Get-Content (Join-Path $dir 'SHA256SUMS') | Where-Object { $_ -match "^([0-9a-f]{64})\s+\*?$([regex]::Escape($env:ASSET))$" }
+          if (-not $line) { throw "$env:ASSET is not listed in SHA256SUMS" }
+          $want = ($line -split '\s+')[0]
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dir $env:ASSET)).Hash.ToLowerInvariant()
+          if ($got -ne $want) { throw "checksum mismatch for ${env:ASSET}: expected $want, got $got" }
+          if (-not (Select-String -LiteralPath (Join-Path $dir 'SHA256SUMS') -Pattern '\s\*?install\.ps1$')) { throw "install.ps1 is not listed in SHA256SUMS" }
+      - name: Run --version and doctor in a temp profile
+        shell: pwsh
+        env:
+          ASSET: claude-manager-windows-${{ matrix.arch }}.exe
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path (Join-Path $env:RUNNER_TEMP 'rel') $env:ASSET
+          $profileDir = Join-Path $env:RUNNER_TEMP 'profile'
+          New-Item -ItemType Directory -Path $profileDir | Out-Null
+          $env:USERPROFILE = $profileDir
+          $env:HOME = $profileDir
+          $env:CLAUDE_CONFIG_DIR = Join-Path $profileDir '.claude'
+          $v = & $exe --version
+          if ($LASTEXITCODE -ne 0 -or $v.Trim() -ne $env:TAG.TrimStart('v')) { throw "--version printed '$v' (exit $LASTEXITCODE), expected $($env:TAG.TrimStart('v'))" }
+          # doctor exits 1 when a check fails, which an empty profile does (nothing installed); a crash is anything else.
+          $out = & $exe doctor 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Output $out
+          if ($code -gt 1 -or $out -notmatch '(?m)^Claude Code') { throw "doctor exited $code without its report" }
 
   # The macOS app follows every release: it always runs on a release tag, after the release exists, and attaches
   # claude-manager-macos-arm64.app.zip and .dmg (Apple silicon) and claude-manager-macos-x86_64.app.zip and .dmg (Intel),
