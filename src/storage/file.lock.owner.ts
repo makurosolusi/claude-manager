@@ -39,13 +39,19 @@ export function parseOwner(text: string): LockOwner | null {
   return valid ? (o as LockOwner) : null;
 }
 
+/**
+ * Windows answers EPERM for a file another process is deleting (delete pending) until its last handle closes: for a lock
+ * that is a lock going away, so it counts as "not there yet" and withFileLock retries until its deadline.
+ */
+const deletePending = (err: unknown): boolean => process.platform === "win32" && code(err) === "EPERM";
+
 /** undefined = no lock file. */
 export async function readSnapshot(path: string): Promise<LockSnapshot | undefined> {
   let h: FileHandle;
   try {
     h = await open(path, "r");
   } catch (err) {
-    if (code(err) === "ENOENT") return undefined;
+    if (code(err) === "ENOENT" || deletePending(err)) return undefined;
     throw new Error(`open lock ${path}: ${message(err)}`, { cause: err });
   }
   try {
@@ -98,7 +104,7 @@ export async function tryCreate(path: string, owner: LockOwner, write: LockWrite
   try {
     h = await open(path, "wx");
   } catch (err) {
-    if (code(err) === "EEXIST") return false;
+    if (code(err) === "EEXIST" || deletePending(err)) return false;
     throw new Error(`create lock ${path}: ${message(err)}`, { cause: err });
   }
   let failure: unknown;

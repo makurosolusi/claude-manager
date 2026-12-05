@@ -82,13 +82,13 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, opts: 
   let delay = RETRY_MIN_MS;
   while (!(await tryCreate(path, (owner = stamp())))) {
     const current = await readSnapshot(path);
-    if (current === undefined) continue; // released between our create and read
-    if (isStale(current, staleMs) && (await breakLock(path, current, staleMs))) continue;
+    if (current !== undefined && isStale(current, staleMs) && (await breakLock(path, current, staleMs))) continue;
     if (performance.now() >= deadline) {
-      const pid = current.owner?.pid ?? "unknown";
+      const pid = current?.owner?.pid ?? "unknown";
       const ctx = `pid ${pid} holds ${path}; pid ${process.pid} waited ${timeoutMs} ms`;
       throw new CliError(`another claude-manager process is changing config (${ctx}); try again`, 1, "conflict");
     }
+    if (current === undefined) continue; // released between our create and read (on Windows: still being deleted)
     await Bun.sleep(delay);
     delay = Math.min(delay * 2, RETRY_MAX_MS);
   }
