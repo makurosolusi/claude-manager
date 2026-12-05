@@ -44,8 +44,8 @@ describe("claude text", () => {
 
   test("q param: trimmed, dropped when empty; matchesQuery needs every word", () => {
     expect(parseQuery("  ab ")).toBe("ab");
-    expect(claudeHref("skills", undefined, " ")).toBe("#/claude?tab=skills");
-    expect(claudeHref("skills", "/p", "x y")).toBe("#/claude?tab=skills&project=%2Fp&q=x+y");
+    expect(claudeHref("skills", undefined, " ")).toBe("#/settings/claude-code?tab=skills");
+    expect(claudeHref("skills", "/p", "x y")).toBe("#/settings/claude-code?tab=skills&project=%2Fp&q=x+y");
     expect(matchesQuery("", "a")).toBe(true);
     expect(matchesQuery("Foo bar", "foo", "the BAR")).toBe(true);
     expect(matchesQuery("foo baz", "foo", "bar")).toBe(false);

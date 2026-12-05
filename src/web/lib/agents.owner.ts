@@ -1,5 +1,6 @@
 import type { AgentRow, AgentUseRow } from "../../server/agents.types.ts";
 import { agentTableOptions } from "@/lib/agents.table.ts";
+import { claudeHref } from "@/lib/claude.params.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { runClientTable } from "@/lib/table.client.ts";
 import type { TableState } from "@/lib/table.query.ts";
@@ -121,7 +122,7 @@ export function deleteAnswer(r: Owned, write: boolean): Answer {
 /** Where to change a plugin's or project's agent; null when no page can open it. */
 export function ownerLink(r: Owned): { label: string; href: string } | null {
   if (r.kind !== "external") return null;
-  if (r.source === "plugin") return { label: "Open in plugin", href: hashHref("/claude", { tab: "plugins", q: pluginOf(r) }) };
+  if (r.source === "plugin") return { label: "Open in plugin", href: claudeHref("plugins", undefined, pluginOf(r)) };
   return r.source === "file" && r.origin?.project ? { label: "Open in project", href: hashHref("/projects", { q: r.origin.project }) } : null;
 }
 

@@ -7,7 +7,7 @@ import WebKit
 
 /// Hash routes of the dashboard (src/control/open.links.ts).
 private enum Route {
-    static let preferences = "#/claude"
+    static let preferences = "#/settings"
     static let needsYou = "#/managers/needs-you"
 }
 

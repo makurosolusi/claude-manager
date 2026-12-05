@@ -4,8 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import type { AuditRow } from "../src/server/policy.types.ts";
-import { HOST_DOWN_NOTE, HomeView, type HomeProps } from "../src/web/components/home.view.tsx";
-import { emptyDraft, NEW } from "../src/web/lib/home.draft.ts";
+import { openHref } from "../src/web/components/home.card.tsx";
+import { HomeView, type HomeProps } from "../src/web/components/home.view.tsx";
 import { createThrottle } from "../src/web/lib/home.workers.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { activityOf, firstLine, LAST_MAX } from "../src/web/lib/managers.live.ts";
@@ -22,8 +22,7 @@ const worker = (over: Partial<WorkerView> = {}): WorkerView => ({ taskId: "t", a
 const liveOf = (managers: ManagerRow[], over: Partial<HomeProps["live"]> = {}): HomeProps["live"] => ({ data: { managers, others: [], max: 3 }, error: undefined, loading: false, connected: true, activity: {}, health: {}, reload: noop, ...over });
 const view = (over: Partial<HomeProps> = {}) => renderToStaticMarkup(createElement(HomeView, {
   live: liveOf([rec("app")]), detail: {}, approvals: [], requests: [], inboxKnown: true, deviceNames: {}, firstRun: false, canWrite: true, hostBusy: false, startError: null,
-  draft: { ...emptyDraft(), target: "app" }, dispatch: noop, folders: [{ path: "/w/app", label: "~/app" }], feed: { data: { items: [] }, error: undefined }, usage: undefined,
-  onStartHost: noop, onSend: noop, onAnswered: noop, ...over,
+  feed: { data: { items: [] }, error: undefined }, usage: undefined, onStartHost: noop, onAnswered: noop, ...over,
 }));
 const down = (byOwner = false) => new ManagersApiError("GET", "/api/managers", 503, "host is down", true, byOwner);
 const chat = (...evs: object[]) => evs.reduce<ReturnType<typeof emptyChat>>((s, e) => applyEvent(s, e as WireEvent), emptyChat());
@@ -65,44 +64,26 @@ test("worker refetches of one manager are at least the gap apart, and a cancelle
   expect(at.length).toBe(n);
 });
 
-describe("composer", () => {
-  test("the button names the target; typing disables the picker", () => {
-    expect(view()).toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Send to app</);
-    const typed = view({ draft: { ...emptyDraft(), target: "app", text: "go" } });
-    expect(typed).toMatch(/<select disabled=""/);
-    expect(typed).toContain("The target is fixed while there is text");
-    expect(typed).not.toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Send to app</);
+describe("no quick-send box", () => {
+  test("no Manager select, no text box, no Send; New chat opens Workspace", () => {
+    const html = view();
+    for (const gone of ["<select", "<textarea", "Tell the manager", "Send to"]) expect(html).not.toContain(gone);
+    expect(html).toMatch(/<a href="#\/workspace"[^>]*>.*New chat<\/a>/);
   });
 
-  test("a failure shows with the text still in the box", () => {
-    const html = view({ draft: { ...emptyDraft(), target: "app", text: "deploy it", error: "Couldn't send to app. Offline. Your text is kept. Try again." } });
-    expect(html).toContain("Your text is kept");
-    expect(html).toMatch(/<textarea[^>]*>deploy it</);
-  });
-
-  test("a terminal manager gets Open terminal and no Send", () => {
-    const html = view({ live: liveOf([rec("app", { mode: "terminal" })]) });
-    expect(html).toMatch(/href="#\/managers\/app"[^>]*>.*Open terminal/);
-    expect(html).not.toContain("Send to");
-    expect(html).not.toContain("<textarea");
-  });
-
-  test("a target that is gone asks to choose and cannot send", () => {
-    const html = view({ draft: { ...emptyDraft(), target: "", text: "go" } });
-    expect(html).toContain("Choose a manager");
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Send</);
-    expect(html).not.toMatch(/<select disabled/);
+  test("a card's Open goes to that manager's chat in Workspace; a terminal manager keeps its own page", () => {
+    expect(openHref(rec("app"))).toBe("#/workspace?root=%2Fw%2Fapp&chat=app");
+    expect(view()).toContain('href="#/workspace?root=%2Fw%2Fapp&amp;chat=app" aria-label="Open app"');
+    expect(openHref(rec("app", { mode: "terminal" }))).toBe("#/managers/app");
   });
 });
 
 describe("states", () => {
-  const first = { ...emptyDraft(), target: NEW, cwd: "/w/app" };
-  test("first run: one button, Start a manager", () => {
-    const html = view({ live: liveOf([]), draft: first });
-    expect(html).toContain("No managers yet.");
-    expect((html.match(/<button/g) ?? []).length).toBe((html.match(/Cancel<|Stop manager<|Forget manager<|Switch mode</g) ?? []).length + 1);
-    expect(html).toContain(">Start a manager<");
-    expect(view({ live: liveOf([], { data: undefined, error: down() }), firstRun: true, draft: first })).not.toContain("Start host");
+  test("no managers, or the first run: a note that points at New chat, and no host failure", () => {
+    expect(view({ live: liveOf([]) })).toContain("No managers yet. Start a chat with New chat");
+    const first = view({ live: liveOf([], { data: undefined, error: down() }), firstRun: true });
+    expect(first).toContain("No managers yet.");
+    expect(first).not.toContain("Start host");
   });
 
   test("host down: the panel and no box; stopped by the owner says so", () => {
@@ -113,18 +94,11 @@ describe("states", () => {
     expect(view({ live: liveOf([], { data: undefined, error: down(true) }) })).toContain("Host stopped by you");
   });
 
-  test("host goes down while typing: the text stays, nothing can be sent", () => {
-    const html = view({ live: liveOf([rec("app")], { error: down(true) }), draft: { ...emptyDraft(), target: "app", text: "go" } });
-    expect(html).toMatch(/<textarea[^>]*>go</);
-    expect(html).toContain(HOST_DOWN_NOTE);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*><span[^>]*>Send to app</);
-  });
-
-  test("read-only hides the box and every button", () => {
+  test("read-only hides New chat and every button", () => {
     for (const live of [liveOf([rec("app"), rec("z", { status: "suspended" })]), liveOf([]), liveOf([], { data: undefined, error: down() })]) {
-      const html = view({ live, canWrite: false, draft: { ...emptyDraft(), text: "x" } });
+      const html = view({ live, canWrite: false });
       expect(html).not.toContain("<button");
-      expect(html).not.toContain("<textarea");
+      expect(html).not.toContain("New chat");
     }
     expect(view({ canWrite: false })).toContain('aria-label="Open app"');
   });

@@ -10,7 +10,7 @@ import { FAMILY_LABEL, modelFamily, type ModelFamily } from "./model.tier.ts";
 /** What a budget bar needs: the state to show plus the "+$5 today" call. */
 export interface BudgetCtl { state: BudgetState; busy: boolean; error: string | null; onOverride: () => void }
 
-export const BUDGET_ROUTE = "/managers/budget";
+export const BUDGET_ROUTE = "/settings/budget";
 export const OVERRIDE_LABEL = `+$${BUDGET_OVERRIDE_STEP_USD} today`;
 export const LEVEL_TONE: Record<BudgetLevel, ToneKey> = { ok: "success", warn: "warning", paused: "danger", runaway: "danger" };
 

@@ -4,16 +4,16 @@ import type { PolicyResponse } from "../../server/policy.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { summarizeInput, whoAnswered } from "@/lib/approval.summary.ts";
 import { fmtProject, fmtTime } from "@/lib/format.ts";
-import { hashHref } from "@/lib/hash.route.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { NOT_RECORDED, UNKNOWN_AGENT } from "@/lib/notice.detail.ts";
 import { agentLabel, CAP_VERB, DECISION_LABEL } from "@/lib/protection.text.ts";
 
 // "Your answers" rows in plain words (v3.13.0): who asked, what for, your answer, where it applies and whether it still does.
 
-/** Where an answer is changed or revoked; `/policy` redirects to Settings › Protection once that hub exists. */
-export const PROTECTION_HREF = hashHref("/policy");
+/** Where an answer is changed or revoked: Settings › Protection. */
+export const PROTECTION_HREF = settingsHref("protection");
 /** Where an "Always allow" rule (a Claude Code permission rule of the project) is seen and removed. */
-export const CLAUDE_RULES_HREF = hashHref("/claude");
+export const CLAUDE_RULES_HREF = settingsHref("claude-code");
 
 /** What a capability lets an agent do, a bit more spelled out than CAP_VERB where the short form is unclear. */
 const LET: Partial<Record<Capability, string>> = { agents: "start other agents (subagents)", mcp: "use MCP tools (other apps' tools)", control: "change this protection" };

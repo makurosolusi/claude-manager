@@ -1,6 +1,6 @@
 export const MARKET_PATH = "/market";
 export const MARKET_API = "/api/market";
-export const MARKET_TABS = [{ id: "browse", label: "Browse" }, { id: "divisions", label: "Divisions" }, { id: "installed", label: "Installed" }, { id: "markets", label: "Markets" }] as const;
+export const MARKET_TABS = [{ id: "browse", label: "Browse" }, { id: "divisions", label: "Divisions" }, { id: "installed", label: "Installed" }] as const;
 export type MarketTab = (typeof MARKET_TABS)[number]["id"];
 export const MARKET_SORTS = [{ id: "downloads", label: "Popular" }, { id: "updated", label: "Recently updated" }, { id: "rating", label: "Top rated" }] as const;
 export const DETAIL_TABS = [{ id: "overview", label: "Overview" }, { id: "permissions", label: "Permissions" }, { id: "versions", label: "Versions" }, { id: "reviews", label: "Reviews" }] as const;

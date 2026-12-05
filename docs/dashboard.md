@@ -20,11 +20,12 @@ Start it with `claude-manager dashboard`. It serves a single page app with these
 - **Roles** (`#/roles`): usage per role and model in one table. A switch picks By role, By model or By tier, and each role links to the Agents page. It belongs to Agents in the sidebar.
 - **Agents** (`#/agents`): four tabs by owner: **My team** (claude-manager presets and agents you made), **Claude Code built-in**, **Plugins & projects** (read-only, change them where they live) and **Usage** (spend by role and model). Each agent shows its prompt, tools, install files and state, 30-day usage and warnings. A hierarchy panel shows You, the main agent and the Think, Work and Basic tier cards with model, price per MTok and 30-day cost. From here you can create, edit, delete, disable and enable managed agents, and change the model behind a tier. The tier picker shows prices and a 30-day cost estimate, and warns about the affected agents and cross-family changes. Writes need a per-process token and a same-origin request. Every save backs up `config.json` and rolls back if applying fails. Changes apply to new Claude Code sessions. Running sessions reload settings and may switch on their next request, so restart them to be sure.
 - **Bot faces** (`#/faces`, System group; `#/bots` redirects): a gallery of the 30 robot faces an agent can wear (the 10 preset bots and 20 more), each with its name and id. Switch the colour (each bot's own, or one of 12 for all), the size (40, 96 or 160 px) and a light or dark preview. Click a face to copy its `bot:<id>:<colour>` ref, then **Use for an agent…** opens the create form or an agent's editor with that face. In the agent form the **Face** picker does the same and links here ("See all faces"), as does the Agents page header; "Use the role's own bot" goes back to the default. The same kit (`src/web/bots`) draws market icons and is copied into agent-market with `bun scripts/bots.sync.ts <path>`.
-- **Protection** (`#/policy`): **How Claude works** comes first: pick one preset (Auto, Manual, Accept edits, Plan, Dangerously skip permissions, or your own), applied at once with Undo. Under it, one card with three protection choices, Off (default), Ask me and Let the manager decide, applied at once with Undo. Below it, **What happened** lists what was recorded ("coder pushed or published", "A manager changed config.dashboardHost"), with filters; the sidebar shows how many you haven't seen. **Advanced** (collapsed) holds the cells you set by hand, sleep mode, what managers may grant and their decisions. An agent page shows only the cells you set for it. See [policy.md](policy.md).
+- **Protection** (`#/settings/protection`; `#/policy` redirects here): **How Claude works** comes first: pick one preset (Auto, Manual, Accept edits, Plan, Dangerously skip permissions, or your own), applied at once with Undo. Under it, one card with three protection choices, Off (default), Ask me and Let the manager decide, applied at once with Undo. Below it, **What happened** lists what was recorded ("coder pushed or published", "A manager changed config.dashboardHost"), with filters; the sidebar shows how many you haven't seen. **Advanced** (collapsed) holds the cells you set by hand, sleep mode, what managers may grant and their decisions. An agent page shows only the cells you set for it. See [policy.md](policy.md).
 - **Managers** (`#/managers`): a summary on top shows how many are working and **Needs attention** (approvals, questions, stalled workers, crashes), each linking to where to act. The table gives every manager a clear status with the reason underneath ("Waiting for your answer", "Transcript missing · Restore"), workers ("3 running · 1 stalled"), cost and last activity. Row actions include Rename and Forget. Managers running in a terminal are listed in their own section, with **Continue in dashboard**. A **Managers | Live sessions** switch sits on top. Opening a manager shows chat and four tabs, **Team**, **Timeline**, **Memory** and **Abilities** (see [managers.md](managers.md#the-manager-page)). Start managers and open the **Needs you** inbox from here. Plain Claude sessions are not managers; they are on the Live sessions view. Workers show a "Stalled · idle N min" badge when silent and a "Last activity" badge otherwise, and each manager shows "Own work: N edits · N shell · N reads · N dispatches" with a "Doing the work itself" badge when it does more than it delegates. See [managers.md](managers.md).
 - **Brain** (`#/memory/<key>`, also `#/managers/brain/<key>`): two tabs. **This project** holds the project brain with inline edit, pins, history with Undo and a weekly cost line. **Global** holds notes for every project: add, edit, pin, move and remove them, with a "Global 620/1000 · Project 1400/1600" context budget line and a count of notes in the archive. Notes that managers noticed in several projects appear under **Suggested for all projects**, where you add or dismiss them. The same notes are available from the terminal with [`claude-manager brain`](cli.md#brain-notes).
 - **Live** (`#/live`): sessions active in the last 15 minutes, with a context bar and estimated context left (OK, warning or critical). It refreshes when new data is synced.
-- **Claude** (`#/claude`): what Claude Code loads on this machine and in each project, and where each item comes from. See [The Claude page](#the-claude-page).
+- **Settings** (`#/settings`, ⌘, or Ctrl+,): every setting in one place, in sections: General (theme, privacy, prompt text, empty sessions, version and updates), Claude Code, Protection, Budget, Managers, Market, Access and Service. `#/settings/<section>?focus=<entry>` opens a section and scrolls to an entry. Old links redirect: `#/policy` to Protection, `#/managers/budget` to Budget, `#/claude` to Claude Code, `#/market?tab=markets` to Market. See [The Settings API](#the-settings-api).
+- **Claude Code** (`#/settings/claude-code`): what Claude Code loads on this machine and in each project, and where each item comes from. See [The Claude page](#the-claude-page).
 - **Machine** (`#/machine`): what this computer is doing and what Claude Code and claude-manager keep on disk. See [The Machine page](#the-machine-page).
 - **Session detail** (`#/sessions/<id>`): one session with cost, requests, tokens and context. A summary row lists the models, tools used and cost by role. Tabs hold the Requests table (agent, model, tools, stop reason, context, tokens, cost, with Agent, Model, Stop and Tool filters), a searchable, paginated Agents table, and the Prompts timeline. With `storePromptText` set to `false`, no prompt text is stored.
 
@@ -53,7 +54,7 @@ The tables share one toolkit:
 
 The range picker sets the time window for each page: `24h`, `7d`, `30d` (default), `90d` or `all`. The picker sits in the top bar and shows only on pages that filter by time: Usage, Projects, Sessions, Roles, Protection and Logs (What happened only). The range stays in the URL as you move between pages, and changing it resets the page number.
 
-Navigation is a sidebar in four groups: Work (Home, Managers, Agents, Logs, Reminders, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). The Managers badge counts what waits for you, the Logs badge counts notices you haven't seen, and the Reminders badge counts reminders that are due. It is 240 px wide on large screens and collapses to a 56 px icon rail with the toggle at its foot (the choice is stored in your browser); between 1024 and 1279 px it is always the rail. Below 1024 px a menu button in the top bar opens the same links in a drawer; its badge mirrors the Needs-you count. The top bar also holds a breadcrumb, with a link to the parent on detail pages. The sidebar foot shows host and sync status, Devices (when writes are allowed) and the theme switch. When the manager host is down or sync has stalled, a chip appears in the top bar.
+Navigation is a sidebar in groups: Work (Home, Managers, Agents, Logs, Reminders, Memory), Analytics (Usage, Projects, Sessions) and System (Machine), with Settings pinned at the foot. The Managers badge counts what waits for you, the Logs badge counts notices you haven't seen, and the Reminders badge counts reminders that are due. It is 240 px wide on large screens and collapses to a 56 px icon rail with the toggle at its foot (the choice is stored in your browser); between 1024 and 1279 px it is always the rail. Below 1024 px a menu button in the top bar opens the same links in a drawer; its badge mirrors the Needs-you count. The top bar also holds a breadcrumb, with a link to the parent on detail pages. The sidebar foot shows host and sync status, Devices (when writes are allowed) and the theme switch. When the manager host is down or sync has stalled, a chip appears in the top bar.
 
 Page state lives in the URL hash, so a reload or a shared link keeps the same view: range, search, filters, group, sort, page and page size. Default values are left out of the URL.
 
@@ -84,7 +85,7 @@ The screenshots use generated demo data.
 
 ## The Claude page
 
-`#/claude` shows what Claude Code loads and where each item comes from. The **Scope** switcher picks "User (all projects)" or one project, and a search box (`?q=`) filters the open tab and carries over when you change tabs or scope. Seven tabs, in this order: Settings, CLAUDE.md, Skills, Commands, Plugins, MCP, Hooks. The notes below list them by what they do.
+`#/settings/claude-code` (Settings, Claude Code) shows what Claude Code loads and where each item comes from. The **Scope** switcher picks "User (all projects)" or one project, and a search box (`?q=`) filters the open tab and carries over when you change tabs or scope. Seven tabs, in this order: Settings, CLAUDE.md, Skills, Commands, Plugins, MCP, Hooks. The notes below list them by what they do.
 
 - **Settings groups and Edit.** Settings are grouped by topic. **Edit** on an editable key opens a dialog that always starts from the current value; it saves to Local, Project or User. **Preview** shows the change as a **Diff** before it is written, and **Undo** restores the previous value from the backup.
 - **Hook details.** The Hooks tab shows each hook's event, matcher and command (secrets in a command are masked, and event names such as `SessionStart` are never hidden).
@@ -126,6 +127,39 @@ Plugins:
 - The built-in cm-smart mod can't be changed here.
 
 Known limits: extracting an archive in place without naming `.claude` isn't detected by the shell checks.
+
+## The Settings API
+
+The Settings page reads and writes `config.json` through two routes. Both need only the dashboard; `GET` works with `--read-only`.
+
+**`GET /api/config`** answers `{ settings, etag, local }`. `etag` is what `If-Match` takes; `local` is false when the request is not from this computer. Each entry of `settings` is one row of the settings table (the same keys as `claude-manager config list`):
+
+```json
+{
+  "key": "hostMaxManagers", "value": 4, "default": 4, "type": "int",
+  "allowed": "1 to 16", "summary": "Managers that may run at once", "applies": "host restart",
+  "range": [1, 16], "nullable": false, "op": false, "ownerOnly": false, "hidden": false
+}
+```
+
+`type` is `bool`, `int`, `number`, `text` or `list`; `values` (a text setting's choices), `range` (`[min, max]`) and `nullable` (null = off or automatic) tell the page how to edit it. `applies` is `now`, `host restart`, `dashboard restart` or `next start`. `op: true` rows (budget, routing, tiers, archive empty sessions) are written by their own section's call, not by `PUT /api/config`. `ownerOnly: true` (`claudePath`) is set from the Claude Code section. `hidden: true` means the value holds a path and the request is not from this computer: `value` and `default` are then null. In privacy mode paths in values are shortened.
+
+**`PUT /api/config`** takes `{ "key": "hostMaxManagers", "value": 6 }`, or `{ "key": "hostMaxManagers", "reset": true }` to go back to the default, with `If-Match: <etag>`. It answers the `GET` body plus `change`:
+
+```json
+{ "settings": [], "etag": "…", "local": true,
+  "change": { "ok": true, "key": "hostMaxManagers", "from": 4, "to": 6, "applies": "host restart", "changed": true } }
+```
+
+Refusals: 403 for read-only, a forbidden origin, a bad token, a request not from this computer (`code: "local-only"`) or an agent session; 400 for a missing key, a missing `value`/`reset` or a value outside the allowed range; 404 for an unknown key; 409 for an `op` or `ownerOnly` key; 412 when `config.json` changed since the etag; 428 without `If-Match`. Nothing is written on a refusal.
+
+**`GET /api/update`** (read-only, cached for an hour; `?fresh=1` asks again) is the About block's check for updates:
+
+```json
+{ "current": "3.12.2", "latest": "3.13.0", "newer": true, "url": "https://github.com/<repo>/releases/tag/v3.13.0" }
+```
+
+When the check fails, `latest` and `url` are null and `error` says why. Installing stays in the native app and `claude-manager update`.
 
 ## The Machine page
 

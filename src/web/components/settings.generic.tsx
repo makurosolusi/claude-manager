@@ -1,0 +1,147 @@
+import { useId, useState, type ReactNode } from "react";
+import { RotateCcw } from "lucide-react";
+import { CHECK_BOX, SELECT } from "@/components/budget.panel.tsx";
+import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Input } from "@/components/ui/input.tsx";
+import { cn } from "@/lib/cn.ts";
+import { appliesNote, draftOf, parseDraft, putSetting, sameValue, type ConfigRowView, type SettingChange } from "@/lib/settings.client.ts";
+import { exposureWarning } from "@/lib/settings.exposure.ts";
+import type { SettingEntry } from "@/lib/settings.registry.ts";
+import { failureOf, type SaveFailure } from "@/lib/smart.client.ts";
+
+export const REMOTE_NOTE = "Change this on the computer running claude-manager";
+const HIDDEN_NOTE = "Hidden on this device: it holds a path on the computer running claude-manager.";
+
+/** One entry of a section: label and help, its control, and the anchor `?focus=` scrolls to and highlights. `stack` puts wide content under the label. */
+export function SettingBlock({ entry, note, stack, children }: { entry: SettingEntry; note?: ReactNode; stack?: boolean; children: ReactNode }) {
+  return (
+    <div id={`setting-${entry.id}`}
+      className={cn("flex scroll-mt-20 flex-col gap-3 px-4 py-3 transition-colors duration-700 data-[flash]:bg-tone-info-bg", !stack && "sm:flex-row sm:items-center sm:justify-between sm:gap-6")}>
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-sm font-medium text-foreground">{entry.label}</span>
+        <p className="text-xs text-muted-foreground">{entry.help}</p>
+        {note}
+      </div>
+      <div className={cn("min-w-0", !stack && "shrink-0")}>{children}</div>
+    </div>
+  );
+}
+
+/** A card of entries, separated by hairlines, with an optional small heading above it. */
+export function SettingGroup({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2">
+      {title && <h2 className="px-1 text-[13px] font-medium text-muted-foreground">{title}</h2>}
+      <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">{children}</div>
+    </section>
+  );
+}
+
+interface Props {
+  entry: SettingEntry;
+  row: ConfigRowView;
+  etag: string;
+  /** A writable dashboard opened on this computer. */
+  canChange: boolean;
+  /** Refetch GET /api/config (after a save, and on a 412). */
+  onSaved: () => void;
+}
+
+/** A plain config.json key: switch, choice, number, text or list, with Reset and "Applies after …". Saves through PUT /api/config. */
+export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Props) {
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<SaveFailure | null>(null);
+  const [draft, setDraft] = useState(() => draftOf(row));
+  const [invalid, setInvalid] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ change: SettingChange; text: string } | null>(null);
+  const locked = !canChange || row.hidden === true;
+  const off = locked || busy;
+
+  const save = async (change: SettingChange) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await putSetting(row.key, change, etag);
+    } catch (err) {
+      setFailure(failureOf(err));
+    } finally {
+      setBusy(false);
+      onSaved(); // success shows the saved value, a 412 the current one
+    }
+  };
+  /** A change that opens the dashboard to other devices is saved only after the owner confirms. */
+  const request = (change: SettingChange) => {
+    const text = exposureWarning(row.key, change, row.value);
+    if (text) setConfirming({ change, text }); else void save(change);
+  };
+  const submit = () => {
+    const parsed = parseDraft(row, draft);
+    if ("error" in parsed) { setInvalid(parsed.error); return; }
+    setInvalid(null);
+    request(parsed);
+  };
+
+  let control: ReactNode;
+  if (row.type === "bool") {
+    control = (
+      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:min-h-0">
+        <input type="checkbox" role="switch" checked={row.value === true} disabled={off} aria-label={entry.label} className={cn(CHECK_BOX, "accent-primary")}
+          onChange={(e) => void save({ value: e.target.checked })} />
+        <span className="text-muted-foreground">{row.value === true ? "On" : "Off"}</span>
+      </label>
+    );
+  } else if (row.values) {
+    control = (
+      <select aria-label={entry.label} value={String(row.value ?? "")} disabled={off} className={SELECT} onChange={(e) => request({ value: e.target.value })}>
+        {row.values.map((v) => <option key={v} value={v}>{v}</option>)}
+      </select>
+    );
+  } else {
+    const dirty = draft !== draftOf(row);
+    const field = { id, value: draft, disabled: off, "aria-label": entry.label, "aria-invalid": invalid ? true : undefined, "aria-describedby": invalid ? `${id}-err` : undefined,
+      placeholder: row.hidden ? "Hidden" : row.nullable ? "None" : undefined };
+    control = (
+      <form className="flex flex-wrap items-start gap-2 sm:justify-end" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        {row.type === "list"
+          ? <textarea {...field} rows={2} onChange={(e) => setDraft(e.target.value)}
+              className="min-h-11 w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-xs outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50 sm:w-72 dark:bg-input/30" />
+          : <Input {...field} type={row.type === "text" ? "text" : "number"} inputMode={row.type === "int" ? "numeric" : undefined}
+              min={row.range?.[0]} max={row.range?.[1]} step={row.type === "int" ? 1 : "any"}
+              onChange={(e) => setDraft(e.target.value)} className={row.type === "text" ? "w-full sm:w-56" : "w-full tabular-nums sm:w-28"} />}
+        {dirty && !locked && <Button type="submit" size="sm" disabled={busy}>Save</Button>}
+      </form>
+    );
+  }
+
+  const canReset = !locked && !row.hidden && !sameValue(row.value, row.default);
+  const applies = appliesNote(row.applies);
+  const note = (
+    <>
+      {row.range && row.type !== "bool" && <span className="text-xs text-fg-subtle tabular-nums">{row.range[0]}–{row.range[1]}</span>}
+      {applies && <span className="text-xs text-fg-subtle">{applies}</span>}
+      {row.hidden ? <span className="text-xs text-fg-subtle">{HIDDEN_NOTE}</span> : !canChange && <span className="text-xs text-fg-subtle">{REMOTE_NOTE}</span>}
+      {invalid && <span id={`${id}-err`} role="alert" className="text-xs text-tone-danger-fg">{invalid}</span>}
+      {failure && (
+        <span role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
+          {failure.text}{failure.reload && " Showing the current value."}
+        </span>
+      )}
+    </>
+  );
+  return (
+    <SettingBlock entry={entry} note={note}>
+      <ConfirmDialog open={confirming !== null} title="Make the dashboard reachable from other devices?" body={confirming?.text} confirmLabel="Allow" busy={busy}
+        onCancel={() => { setConfirming(null); setDraft(draftOf(row)); }} onConfirm={() => { const c = confirming; setConfirming(null); if (c) void save(c.change); }} />
+      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+        {control}
+        {canReset && (
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void save({ reset: true })} title={`Reset to ${draftOf({ type: row.type, value: row.default }) || "none"}`}>
+            <RotateCcw aria-hidden />Reset
+          </Button>
+        )}
+      </div>
+    </SettingBlock>
+  );
+}

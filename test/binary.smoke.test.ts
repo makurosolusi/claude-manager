@@ -43,7 +43,7 @@ test("compiled guide answers in a fresh home in under 200 ms, without writing th
 
 test("compiled binary reads the page map from the web bundle's route table", () => {
   const pages = JSON.parse(Bun.spawnSync([bin, "open", "--list", "--json"]).stdout.toString()).pages as { page: string; sidebar: string; tabs?: string[] }[];
-  expect(pages.find((p) => p.page === "claude")).toMatchObject({ sidebar: "System > Claude", tabs: expect.arrayContaining(["memory"]) });
+  expect(pages.find((p) => p.page === "claude")).toMatchObject({ sidebar: "Settings > Claude Code", tabs: expect.arrayContaining(["memory"]) });
 });
 
 // The install lifecycle runs the compiled binary against a throwaway HOME and a stub `claude` (never the real one, never real dotfiles).

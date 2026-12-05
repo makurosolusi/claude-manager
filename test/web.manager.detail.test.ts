@@ -173,7 +173,7 @@ describe("Abilities tab", () => {
     const html = view({ policy: { protect: "manager", rows: [] }, authority: authority(), work });
     expect(html).toContain("Let the manager decide.");
     expect(html).toContain("It may grant its workers: Edit files, Run tests, Use git (local). Each grant lasts up to 90 min.");
-    expect(html).toContain("Change on the Protection page");
+    expect(html).toContain("Change in Protection settings");
     expect(html).toContain("Own work: 12 edits");
     expect(view({ policy: { protect: "off", rows: [] }, authority: authority() })).not.toContain("It may grant");
   });

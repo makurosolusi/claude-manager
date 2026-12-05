@@ -155,7 +155,7 @@ A manager can use the same commands for you. Each change it makes is recorded. S
 
 ## Dashboard
 
-`claude-manager dashboard` serves a local web app. The sidebar has four groups: Work (Workspace, Home, Managers, Agents, Divisions, Market, Logs, Reminders, Jobs, Memory), Protection, Analytics (Usage, Projects, Sessions) and System (Claude, Machine). A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
+`claude-manager dashboard` serves a local web app. The sidebar has these groups: Work (Workspace, Home, Managers, Agents, Divisions, Market, Logs, Reminders, Jobs, Memory), Analytics (Usage, Projects, Sessions) and System (Machine), with Settings (every setting in one place, ⌘,) pinned at the foot. A manager page has chat plus four tabs: Team, Timeline, Memory and Abilities. `--read-only` turns off all writes. To open it on your phone, see [Managers](docs/managers.md#phone-access).
 
 ### Workspace
 
@@ -195,7 +195,7 @@ With an identity only, the app is signed but not notarized. See [docs/native.md]
 
 ## Security and privacy
 
-- Analytics make no network requests: `sync`, `stats` and the dashboard stay local. The network is used by `install.sh` and `update` (GitHub), by plugin actions on the Claude page (through the `claude` CLI) and by the host's haiku brain calls (through `claude`).
+- Analytics make no network requests: `sync`, `stats` and the dashboard stay local. The network is used by `install.sh`, `update` and the Settings update check (GitHub), by plugin actions on the Claude page (through the `claude` CLI) and by the host's haiku brain calls (through `claude`).
 - The dashboard binds to loopback. LAN access is opt-in (`--host`) and needs device pairing. There is no built-in TLS.
 - Dashboard writes need a per-process token and a same-origin request.
 - Secret values are masked on the server and never sent to the browser.
@@ -206,7 +206,7 @@ With an identity only, the app is signed but not notarized. See [docs/native.md]
 ## Requirements
 
 - **OS:** macOS and Linux, x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update, and `service` does not run there.
-- **Claude Code:** the `claude` CLI, on your `PATH` or in its usual install folder (`~/.local/bin`, Homebrew, ...); otherwise set its location on the Claude page or with `claude-manager config set claudePath <path>` ([details](docs/configuration.md#finding-claude-code)). Managers need version 2.1.332 or newer (the tested version). `claude-manager doctor` warns on older versions.
+- **Claude Code:** the `claude` CLI, on your `PATH` or in its usual install folder (`~/.local/bin`, Homebrew, ...); otherwise set its location in Settings, Claude Code or with `claude-manager config set claudePath <path>` ([details](docs/configuration.md#finding-claude-code)). Managers need version 2.1.332 or newer (the tested version). `claude-manager doctor` warns on older versions.
 - **Install script:** `curl`, and `sha256sum` or `shasum`.
 - **Dashboard:** a modern web browser.
 - **Development:** Bun 1.4.2.

@@ -4,12 +4,10 @@ import type { AgentCard, DetailResponse, InstalledResponse, LocalMarketResponse,
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import { MarketActions } from "@/components/market.actions.tsx";
-import { AddMarketButton } from "@/components/market.add.dialog.tsx";
 import { Browse, Err } from "@/components/market.browse.tsx";
 import { MarketDetail } from "@/components/market.detail.tsx";
 import { HireDialog, type Hired, type HireTarget } from "@/components/market.hire.flow.tsx";
 import { InstalledTab } from "@/components/market.installed.tab.tsx";
-import { MarketsTab } from "@/components/market.markets.tab.tsx";
 import { HiredToast } from "@/components/market.toast.tsx";
 import { PackDetail } from "@/components/market.pack.detail.tsx";
 import { PackHireDialog, PackHiredNotice, type PackHired, type PackTarget } from "@/components/market.pack.hire.dialog.tsx";
@@ -19,10 +17,11 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteMode, type Notice } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { MARKET_API, MARKET_PATH, MARKET_TABS, agentApiPath, detailTabOf, hireBlockedReason, isMarketTab, pickMarketView } from "@/lib/market.view.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 
-const TAB_ICON = { browse: Compass, divisions: Layers, installed: PackageCheck, markets: Store } as const;
+const TAB_ICON = { browse: Compass, divisions: Layers, installed: PackageCheck } as const;
 const Loading = () => <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
 
 interface DetailProps {
@@ -81,8 +80,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
   const onHire = canWrite && market ? (c: AgentCard) => setHiring({ market: market.name, id: c.id }) : undefined;
 
   let body: ReactNode;
-  if (tab === "markets") body = markets.data ? <MarketsTab markets={list} etag={etag} write={canWrite} onNotice={setNotice} onReload={reload} /> : markets.error ? <Err what="markets" error={markets.error} /> : <Loading />;
-  else if (tab === "installed") body = installed.data ? <InstalledTab items={installed.data.items} markets={list} etag={etag} write={canWrite} onNotice={setNotice} onReload={reload} /> : installed.error ? <Err what="installed agents" error={installed.error} /> : <Loading />;
+  if (tab === "installed") body = installed.data ? <InstalledTab items={installed.data.items} markets={list} etag={etag} write={canWrite} onNotice={setNotice} onReload={reload} /> : installed.error ? <Err what="installed agents" error={installed.error} /> : <Loading />;
   else if (!markets.data) body = markets.error ? <Err what="markets" error={markets.error} /> : <Loading />;
   else if (!market) body = local.loading && !local.data ? <Loading /> : <MarketWelcome local={local.data ?? null} write={canWrite} etag={etag} onNotice={setNotice} onReload={reload} />;
   else if (tab === "divisions") {
@@ -108,14 +106,14 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
               {list.map((m) => <option key={m.url} value={m.name}>{m.name}</option>)}
             </select>
           )}
-          {canWrite && list.length > 0 && tab !== "markets" && <AddMarketButton etag={etag} onNotice={setNotice} onReload={reload} />}
+          {list.length > 0 && <a href={settingsHref("market")} className="text-sm underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Manage markets</a>}
         </>}
       />
       {!firstRun && (
         <nav aria-label="Market sections" className="-mx-4 flex overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
           {MARKET_TABS.map((t) => {
             const Icon = TAB_ICON[t.id];
-            const count = t.id === "installed" ? installed.data?.items.length : t.id === "markets" ? list.length : undefined;
+            const count = t.id === "installed" ? installed.data?.items.length : undefined;
             return (
               <a key={t.id} href={hashHref(MARKET_PATH, { tab: t.id === "browse" ? undefined : t.id, market: market?.name })} aria-current={t.id === tab ? "page" : undefined}
                 className={`flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring ${t.id === tab ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>

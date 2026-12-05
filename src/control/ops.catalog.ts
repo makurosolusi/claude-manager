@@ -25,6 +25,7 @@ export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/market/fire", cli: "market fire" },
   { method: "POST", path: "/api/market/refresh", cli: "market list" },
   { method: "PATCH", path: "/api/autopilot", cli: "config set" },
+  { method: "PUT", path: "/api/config", cli: "config set" },
   { method: "PUT", path: "/api/policy", cli: "protect ask" },
   { method: "PATCH", path: "/api/policy/rows/:row", cli: "policy set" },
   { method: "PUT", path: "/api/policy/sleep", cli: "sleep on" },

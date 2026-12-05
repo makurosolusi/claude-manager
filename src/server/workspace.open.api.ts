@@ -26,7 +26,7 @@ const privacy = () => fail(HTTP.forbidden, PRIVACY_ON, { code: "privacy" });
 function browse(url: URL, req: Request | undefined, session: WriteSession | undefined, port: number | undefined): Response {
   const denied = checkRead(req, session);
   if (denied) return denied;
-  if (!isLocal(req!.headers.get("origin"), url, port)) return localOnly();
+  if (!isLocal(req, url, port)) return localOnly();
   if (isPrivacy()) return privacy();
   try {
     return Response.json(listFolders(url.searchParams.get("path"), url.searchParams.get("hidden") === "1"));
@@ -39,7 +39,7 @@ async function write(req: Request, pathname: string, session: WriteSession, port
   const path = clean(pathname);
   const checked = await checkWrite(req, { ...session, port, isWriteRoute: path === OPEN || path === CREATE });
   if (!checked.ok) return checked.res;
-  if (!isLocal(req.headers.get("origin"), new URL(req.url), port)) return localOnly();
+  if (!isLocal(req, new URL(req.url), port)) return localOnly();
   if (isPrivacy()) return privacy();
   const body = checked.body;
   if (!isObject(body)) return fail(HTTP.badRequest, "expected a JSON object");

@@ -1,0 +1,45 @@
+import { describe, expect, test } from "bun:test";
+import { SETTINGS } from "../src/control/config.settings.ts";
+import { ENTRIES, isSettingsSection, keysOf, searchSettings, SECTIONS } from "../src/web/lib/settings.registry.ts";
+
+describe("settings registry", () => {
+  test("every server setting has a home exactly once, and every home names a real setting", () => {
+    const homes = ENTRIES.flatMap(keysOf);
+    const keys = SETTINGS.map((s) => s.key);
+    for (const k of keys) expect({ key: k, homes: homes.filter((h) => h === k).length }).toEqual({ key: k, homes: 1 });
+    for (const h of homes) expect(keys).toContain(h);
+  });
+
+  test("a generic row only ever shows a plain key the PUT accepts (no op; owner-only keys are fine, except claudePath which has its own endpoint)", () => {
+    for (const e of ENTRIES.filter((x) => x.configKey)) {
+      const s = SETTINGS.find((x) => x.key === e.configKey)!;
+      expect({ key: s.key, op: s.op !== undefined, ownTable: s.key === "claudePath" }).toEqual({ key: s.key, op: false, ownTable: false });
+    }
+  });
+
+  test("entry ids are unique and every section has an entry", () => {
+    const ids = ENTRIES.map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const s of SECTIONS) expect(ENTRIES.some((e) => e.section === s.id)).toBe(true);
+  });
+
+  test("section ids are the contract", () => {
+    expect(SECTIONS.map((s) => s.id)).toEqual(["general", "claude-code", "protection", "budget", "managers", "market", "access", "service"]);
+    expect(isSettingsSection("budget")).toBe(true);
+    expect(isSettingsSection("nope")).toBe(false);
+    expect(isSettingsSection(null)).toBe(false);
+  });
+
+  test("search matches label, keywords, keys and server summaries; every word must match", () => {
+    const ids = (q: string, rows?: { key: string; summary: string }[]) => searchSettings(q, rows).map((e) => e.id);
+    expect(ids("")).toEqual([]);
+    expect(ids("  ")).toEqual([]);
+    expect(ids("THEME")).toEqual(["theme"]);
+    expect(ids("dashboardPort")).toEqual(["dashboardPort"]);
+    expect(ids("opus")).toContain("models");
+    expect(ids("claudePath")).toEqual(["claude"]);
+    expect(ids("zebra")).toEqual([]);
+    expect(ids("zebra", [{ key: "crashWindowMin", summary: "Zebra window" }])).toEqual(["crashWindowMin"]);
+    expect(ids("dashboard port")).toEqual(["dashboardPort"]);
+  });
+});

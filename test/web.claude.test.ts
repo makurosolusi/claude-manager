@@ -49,8 +49,8 @@ describe("claude params", () => {
   });
 
   test("hrefs keep the project, drop the default tab", () => {
-    expect(claudeHref("settings")).toBe("#/claude");
-    expect(claudeHref("mcp", "/a b")).toBe("#/claude?tab=mcp&project=%2Fa+b");
+    expect(claudeHref("settings")).toBe("#/settings/claude-code");
+    expect(claudeHref("mcp", "/a b")).toBe("#/settings/claude-code?tab=mcp&project=%2Fa+b");
   });
 
   test("tab links mark the current one; the picker lists All projects then managers first", () => {

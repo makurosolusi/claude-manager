@@ -45,7 +45,7 @@ export async function binaryView(local: boolean): Promise<ClaudeBinView> {
 }
 
 const reply = (error: string, status: number, code?: string) => Response.json({ error, ...(code ? { code } : {}) }, { status });
-const local = (req: Request | undefined, url: URL, port?: number) => isLocal(req?.headers.get("origin") ?? null, url, port);
+const local = (req: Request | undefined, url: URL, port?: number) => isLocal(req, url, port);
 
 export const claudeBinModule: ApiModule = {
   matches: (p) => trim(p) === BINARY_PATH,
