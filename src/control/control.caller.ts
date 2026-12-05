@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { appendAudit } from "../commands/hook.audit.ts";
+import { HOST_AGENT_ENV } from "../host/host.owned.ts";
 import { policyAuditFilePath } from "../policy/policy.paths.ts";
 
 // Who runs a control command, from this process's own env only (no flag picks it), and the audit line of a manager's change.
@@ -9,6 +10,8 @@ import { policyAuditFilePath } from "../policy/policy.paths.ts";
 /** `by` is what the host and the audit record: "manager:<id>" for an agent session, "cli" for the owner's terminal. */
 export interface Caller {
   agent: boolean; id: string | null; by: string;
+  /** The agent a host manager runs as (`frontend-manager`), from its env; recorded on its audit lines. */
+  managerAgent?: string;
   /** Set by a refused change: what only a yes in a terminal allows. `confirmed` = that same text, once the owner said yes. */
   needs?: string; confirmed?: string;
 }
@@ -41,7 +44,8 @@ export function callerOf(env: NodeJS.ProcessEnv = process.env): Caller {
   const raw = env.CLAUDE_MANAGER_HOST_SESSION || env.CLAUDE_CODE_SESSION_ID;
   if (!raw && !env.CLAUDECODE) return { agent: false, id: null, by: "cli" };
   const id = raw && ID_RE.test(raw) ? raw : null;
-  return { agent: true, id, by: `manager:${id ?? "unknown"}`.slice(0, 64) };
+  const managerAgent = env[HOST_AGENT_ENV];
+  return { agent: true, id, by: `manager:${id ?? "unknown"}`.slice(0, 64), ...(managerAgent && ID_RE.test(managerAgent) ? { managerAgent } : {}) };
 }
 
 /** One line in the policy audit for a change an agent session made; an error text when it can't be written. */
@@ -55,5 +59,6 @@ export function auditChange(caller: Caller, what: string, ok: boolean, now = new
   return appendAudit({
     ts: now.toISOString(), session_id: caller.id, agent_id: null, role: "manager", tool: "claude-manager", cap: null,
     decision: ok ? "allow" : "error", rule: `manager-change:${what}`, mode: null,
+    ...(caller.managerAgent ? { detail: { agent: caller.managerAgent, ...(caller.id ? { manager: caller.id } : {}) } } : {}),
   });
 }

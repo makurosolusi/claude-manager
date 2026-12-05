@@ -52,6 +52,7 @@ posix.describe("the missing-PATH bug", () => {
     const { cmd, env } = childLaunch({ claudeBin: ["claude"], id: "11111111-2222-4333-8444-555555555555", agent: "manager", mode: "new", mcpConfig: "/m.json", env: { PATH: GUI_PATH } });
     expect(cmd[0]).toBe(bin);
     expect(env.PATH!.split(delimiter)[0]).toBe(join(ctx.home, ".local", "bin"));
+    expect(env.CLAUDE_MANAGER_HOST_AGENT).toBe("manager");
     expect(Bun.spawnSync([cmd[0]!, "--version"], { env: { PATH: GUI_PATH } }).stdout.toString()).toContain("Claude Code");
   });
 

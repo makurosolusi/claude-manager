@@ -12,7 +12,7 @@ import type { PermissionMode } from "../policy/policy.types.ts";
 import { chatArgv } from "./chat.argv.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { USER_MESSAGE_MAX_BYTES, type Exit } from "./chat.process.ts";
-import { HOST_SESSION_ENV } from "./host.owned.ts";
+import { HOST_AGENT_ENV, HOST_SESSION_ENV } from "./host.owned.ts";
 import { ensureHostDir, hostDir } from "./host.paths.ts";
 import type { ExitReason, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import type { LiveChild, ModLaunch } from "./manager.types.ts";
@@ -162,7 +162,7 @@ export function childLaunch(
   const argv = typeof o.mode === "object" ? chatArgv({ ...base, id: o.mode.fork, mode: "fork", forkId: o.id }) : chatArgv({ ...base, id: o.sessionId ?? o.id, mode: o.mode });
   if (o.maxBudgetUsd != null) argv.push("--max-budget-usd", o.maxBudgetUsd.toFixed(MAX_BUDGET_DIGITS));
   const bin = claudeArgv(o.claudeBin);
-  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...withConnection(o.env), ...o.mod?.env, [HOST_SESSION_ENV]: o.id }) };
+  return { cmd: [...bin, ...argv], env: withClaudeDir(bin[0]!, { ...withConnection(o.env), ...o.mod?.env, [HOST_SESSION_ENV]: o.id, [HOST_AGENT_ENV]: o.agent }) };
 }
 
 const MAX_BUDGET_DIGITS = 4;

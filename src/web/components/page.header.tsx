@@ -51,12 +51,23 @@ export interface PageTabsProps<T extends string> {
   idBase: string;
 }
 
-/** Tab row for PageHeader `tabs`: underline style, 44px on phones, arrow keys / Home / End move and select. Pair it with `useUrlPref` so the tab lives in the URL. */
+/** Index a tab key moves to (wrapping), or -1 for other keys or no tabs. */
+export function tabStep(key: string, at: number, count: number): number {
+  if (count < 1) return -1;
+  if (key === "ArrowRight") return (at + 1) % count;
+  if (key === "ArrowLeft") return (at - 1 + count) % count;
+  return key === "Home" ? 0 : key === "End" ? count - 1 : -1;
+}
+
+/**
+ * Tab row for PageHeader `tabs`: underline style, 44px on phones, arrow keys / Home / End move and select. Pair it with `useUrlPref`
+ * so the tab lives in the URL. The page must render the selected panel with `id="${idBase}-panel-${id}"`, `role="tabpanel"` and
+ * `aria-labelledby="${idBase}-tab-${id}"`. Renders nothing with no tabs.
+ */
 export function PageTabs<T extends string>({ tabs, value, onChange, label, idBase }: PageTabsProps<T>) {
+  if (!tabs.length) return null;
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = tabs.findIndex((t) => t.id === value);
-    const n = tabs.length;
-    const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    const to = tabStep(e.key, tabs.findIndex((t) => t.id === value), tabs.length);
     if (to < 0) return;
     e.preventDefault();
     onChange(tabs[to]!.id);

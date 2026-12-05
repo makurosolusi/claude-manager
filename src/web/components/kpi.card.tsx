@@ -79,7 +79,7 @@ export interface StatItem {
   hint?: ReactNode;
   icon?: LucideIcon;
   tone?: ToneKey;
-  /** Spend per day (USD) for a sparkline beside the value; hidden below 390 px wide cells. */
+  /** Spend per day (USD) for a sparkline beside the value; hidden on screens narrower than 390 px. */
   spark?: readonly number[];
   /** Makes the stat a link. */
   href?: string;

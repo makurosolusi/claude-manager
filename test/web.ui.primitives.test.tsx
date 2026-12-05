@@ -79,6 +79,9 @@ describe("FaceStack", () => {
     expect(html(<FaceStack bots={bots.slice(0, 2)} label="Working now" live />)).toContain("animate-pulse");
     expect(html(<FaceStack bots={[]} label="Nobody" />)).toBe("");
   });
+  test("from keeps a custom agent named like a preset under its own name", () => {
+    expect(html(<FaceStack bots={[{ name: "coder", from: "custom" }]} label="Team" />)).toContain('aria-label="Team: coder"');
+  });
 });
 
 describe("StatusPill", () => {
