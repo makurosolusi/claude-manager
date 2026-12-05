@@ -3,7 +3,7 @@ import type { SessionInfo } from "../../server/agents.types.ts";
 
 /** A failed write: carries method, path, HTTP status and the server's `error` message. */
 export class ApiWriteError extends Error {
-  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string) {
+  constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, /** The server's machine `code`, when it sends one. */ readonly code?: string) {
     super(`${method} ${path} failed (${status}): ${serverMessage}`);
     this.name = "ApiWriteError";
   }
@@ -48,6 +48,6 @@ export async function sendJson<T>(method: "POST" | "PATCH" | "PUT" | "DELETE", p
     res = await run();
     err = res.ok ? null : ((await res.json().catch(() => null)) as ApiError | null);
   }
-  if (!res.ok) throw new ApiWriteError(method, path, res.status, err?.error ?? res.statusText);
+  if (!res.ok) throw new ApiWriteError(method, path, res.status, err?.error ?? res.statusText, (err as { code?: string } | null)?.code);
   return (await res.json()) as T;
 }

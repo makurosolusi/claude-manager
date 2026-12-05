@@ -3,6 +3,7 @@ import { Bot, Clock, KeyRound, RefreshCw, Store, Trash2 } from "lucide-react";
 import type { MarketView } from "../../server/market.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { AddMarketButton } from "@/components/market.add.dialog.tsx";
+import { MarketTokenField } from "@/components/market.token.field.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { Notice } from "@/lib/agent.write.ts";
@@ -57,6 +58,7 @@ export function MarketsTab({ markets, etag, write, onNotice, onReload }: Props) 
               <p className="mb-1 text-xs text-muted-foreground">Fingerprint</p>
               <code className="block rounded-md border bg-muted/30 p-2 font-mono text-xs break-all">{m.fingerprint}</code>
             </div>
+            <MarketTokenField market={m} write={write} onNotice={onNotice} onReload={onReload} />
             {write && (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy !== null} onClick={() => void run(m.name, () => sendJson("POST", `${MARKET_API}/refresh`, { market: m.name }, etag), `Refreshed ${m.name}.`)}>

@@ -2,6 +2,7 @@ import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { DivisionMenu, type MenuItem } from "@/components/division.controls.tsx";
 import { DivisionStart } from "@/components/division.start.tsx";
+import { PublishControl } from "@/components/market.publish.button.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { DIVISION_TABS, type DivisionTab } from "@/lib/divisions.list.ts";
@@ -54,7 +55,8 @@ export function DivisionHeader({ division: d, running, tab, tabHref, write, busy
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!d.implicit && !d.pack && <PublishControl target={{ kind: "pack", local: d.id }} write={write === true} />}
           <DivisionStart agent={d.agent} divisionName={d.name} projects={d.projects} />
           <DivisionMenu name={d.name} items={items} className="size-9" />
         </div>
