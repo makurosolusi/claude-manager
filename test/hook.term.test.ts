@@ -8,6 +8,7 @@ import { serveHost } from "../src/host/host.socket.ts";
 import { termLedgerPath } from "../src/host/term.paths.ts";
 import { lifecycleHooks } from "../src/install/lifecycle.hooks.ts";
 import { termSettings, TERM_NOTIFY_MATCHER } from "../src/install/term.hooks.ts";
+import { hostSockPath } from "../src/host/host.paths.ts";
 import { hookGroup } from "../src/policy/policy.hook.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -109,7 +110,7 @@ describe("hook speed and relay refusal", () => {
     const app = mkdtempSync(process.platform === "win32" ? join(tmpdir(), "cmh-") : "/tmp/cmh-"); // test-only: a short path, the temp-dir one is over the unix socket limit on macOS
     mkdirSync(join(app, "host"), { recursive: true });
     const server = serveHost({
-      path: join(app, "host", "host.sock"), log: () => {},
+      path: hostSockPath(process.platform, join(app, "host")), log: () => {},
       handlers: { "approval.request": () => { throw new CliError("too many approvals waiting", 429, "conflict"); } },
     });
     try {

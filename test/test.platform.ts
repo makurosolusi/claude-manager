@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { copyFileSync, existsSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { hostSockPath } from "../src/host/host.paths.ts";
 
 /** True on Windows: tests branch on this instead of reading process.platform each time. */
 export const isWin = process.platform === "win32";
@@ -56,3 +58,9 @@ const compiled = new Map<string, string>();
 
 /** argv of a child that just waits about `sec` seconds; Windows has no `sleep`. */
 export const sleepArgv = (sec: number): string[] => (isWin ? ["ping", "-n", String(sec + 1), "127.0.0.1"] : ["sleep", String(sec)]);
+
+/** A host socket path for a test server: `<dir>/<name>` on Unix; on Windows the named pipe the host would use for it. */
+export const sockIn = (dir: string, name: string): string => (isWin ? hostSockPath("win32", join(dir, name)) : join(dir, name));
+
+/** A display path (`~\proj\CLAUDE.md` on Windows) with `/` separators, so expectations are written once. */
+export const slash = (p: string): string => p.replaceAll("\\", "/");

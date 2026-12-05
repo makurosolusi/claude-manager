@@ -4,9 +4,11 @@ import { join } from "node:path";
 import { HostDownError } from "../src/host/host.client.ts";
 import { ensureHost, HOST_WEDGED_MS, stopWedgedHost, wedgedLongEnough, type WedgeDeps } from "../src/host/host.ensure.ts";
 import { ensureHostDir, hostDir, hostPidPath, hostSockPath, hostStatePath } from "../src/host/host.paths.ts";
+import { listenPipe } from "../src/host/host.pipe.ts";
 import { pidAlive } from "../src/storage/file.lock.owner.ts";
 import { readDecisions } from "../src/policy/decisions.log.ts";
 import { useTempHome } from "./test.home.ts";
+import { isWin } from "./test.platform.ts";
 
 // Autopilot's wedged-host recovery: a host alive but silent for 2 min is stopped with its verified children (Unix).
 
@@ -37,17 +39,16 @@ function silentHost(): Bun.Subprocess {
 /** A fake host socket answering `ping` after `delayMs`; the first `ignore` connections get no answer at all. */
 function fakeHost(delayMs: number, ignore = 0) {
   let n = 0;
-  servers.push(Bun.listen({
-    unix: hostSockPath(),
-    socket: {
-      data(s, chunk) {
-        if (n++ < ignore) return;
-        const { id } = JSON.parse(new TextDecoder().decode(chunk).split("\n")[0]!) as { id: string };
-        const reply = { type: "reply", id, ok: true, result: { pid: 4242, startedAt: new Date().toISOString(), uptimeMs: 1 } };
-        setTimeout(() => s.write(`${JSON.stringify(reply)}\n`), delayMs);
-      },
+  const socket = {
+    data(s: { write(d: Uint8Array): number }, chunk: Uint8Array) {
+      if (n++ < ignore) return;
+      const { id } = JSON.parse(new TextDecoder().decode(chunk).split("\n")[0]!) as { id: string };
+      const reply = { type: "reply", id, ok: true, result: { pid: 4242, startedAt: new Date().toISOString(), uptimeMs: 1 } };
+      setTimeout(() => s.write(Buffer.from(`${JSON.stringify(reply)}\n`)), delayMs);
     },
-  }));
+  };
+  // The host's transport: a named pipe on Windows (host.pipe.ts).
+  servers.push(isWin ? listenPipe(hostSockPath(), socket) : Bun.listen({ unix: hostSockPath(), socket }));
 }
 
 /** ensureHost, killing any host it might have spawned so a failing test leaves nothing running. */

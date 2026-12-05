@@ -10,7 +10,7 @@ import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostCall, HostDownError, pingHost } from "./host.client.ts";
 import { sockPathProblem } from "./host.socket.ts";
 import type { PingResult } from "./host.types.ts";
-import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath } from "./host.paths.ts";
+import { ensureHostDir, hostDir, hostEnsureLockPath, hostLogPath, hostPidPath, hostSockPath, hostStoppedPath, removeHostSock } from "./host.paths.ts";
 import { hostLog, loadState, logTail, readPid, readStarts, writeStarts } from "./host.state.ts";
 
 /** Restart cap (PLAN/10 §1.5): at most this many spawns per window, then ensureHost throws with the last cause. */
@@ -165,7 +165,7 @@ async function cleanStale(allowStart: boolean): Promise<PingResult | null> {
     await stopWedgedHost(pid);
   } else if (pid !== null) hostLog(`removed stale host.pid (pid ${pid} is gone)`);
   rmSync(hostPidPath(), { force: true });
-  rmSync(hostSockPath(), { force: true });
+  removeHostSock();
   clearWedged();
   return null;
 }

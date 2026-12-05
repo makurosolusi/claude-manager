@@ -5,7 +5,7 @@ import { managedClaudeMd } from "../src/claude/memory.read.ts";
 import { isOurLeftover, reapOrphans, rebuildFromOwned } from "../src/host/crash.recovery.ts";
 import { mcpConfigPath } from "../src/host/manager.spawn.ts";
 import { isHostProcess } from "../src/host/host.ensure.ts";
-import { hostSockPath, WIN_SOCK_PATH_MAX } from "../src/host/host.paths.ts";
+import { hostSockPath } from "../src/host/host.paths.ts";
 import { gitMissingGuidance } from "../src/host/shadow.git.ts";
 import { listWinProcs, parseWinProcs, resetWinProcCache, WIN_PROC_ARGV, WIN_PROC_CACHE_MS, winProcess, winProcs } from "../src/machine/process.list.win.ts";
 import { cwdsOf } from "../src/managers/live.claudes.scan.ts";
@@ -77,16 +77,13 @@ describe("host files on Windows", () => {
     expect(isHostProcess(5000, "win32", ok(JSON.stringify({ ProcessId: 5000, ParentProcessId: 1, CommandLine: HOST_CMD })))).toBe(true);
   });
 
-  test("a long host dir moves the socket to the per-user temp folder under a short, stable name", () => {
-    const env = { LOCALAPPDATA: "C:\\Users\\o\\AppData\\Local" }; // test-only
-    const short = "C:\\Users\\o\\.claude-manager\\host";
-    expect(hostSockPath("win32", short, env)).toBe(`${short}${process.platform === "win32" ? "\\" : "/"}host.sock`);
-    const long = `C:\\Users\\${"x".repeat(90)}\\.claude-manager\\host`;
-    const moved = hostSockPath("win32", long, env);
-    expect(moved).toMatch(/^C:\\Users\\o\\AppData\\Local\\Temp\\cm-[0-9a-f]{12}\.sock$/);
-    expect(Buffer.byteLength(moved)).toBeLessThanOrEqual(WIN_SOCK_PATH_MAX);
-    expect(hostSockPath("win32", long, env)).toBe(moved);
-    expect(hostSockPath("darwin", long, env)).toBe(join(long, "host.sock")); // Unix unchanged
+  test("Windows uses a named pipe unique to the host dir (any case); Unix keeps host.sock in it", () => {
+    const dir = "C:\\Users\\o\\.claude-manager\\host"; // test-only
+    const pipe = hostSockPath("win32", dir);
+    expect(pipe).toMatch(/^\\\\\.\\pipe\\claude-manager-[0-9a-f]{12}$/);
+    expect(hostSockPath("win32", dir.toUpperCase())).toBe(pipe);
+    expect(hostSockPath("win32", "C:\\Users\\other\\.claude-manager\\host")).not.toBe(pipe);
+    expect(hostSockPath("darwin", "/Users/o/.claude-manager/host")).toBe(join("/Users/o/.claude-manager/host", "host.sock"));
   });
 });
 

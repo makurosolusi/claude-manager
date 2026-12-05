@@ -6,6 +6,7 @@ import { handlePermission, permissionOutput, relayTimeoutMs, timeoutMinOf } from
 import { hostCall } from "../src/host/host.client.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import { hookEnv } from "./hook.fixture.ts";
+import { sockIn } from "./test.platform.ts";
 
 const MID = "aaaaaaaa-0000-4000-8000-0000000000cc"; // test-only
 const ENV = { CLAUDE_MANAGER_HOST_SESSION: MID };
@@ -23,7 +24,7 @@ afterAll(() => {
 function fakeHost(reply: (args: Record<string, unknown>) => unknown) {
   const dir = mkdtempSync(join(tmpdir(), "hp-"));
   roots.push(dir);
-  const path = join(dir, "h.sock");
+  const path = sockIn(dir, "h.sock");
   const seen: unknown[] = [];
   const handlers = { "approval.request": (args: Record<string, unknown>) => (seen.push(args), reply(args)) } as unknown as HostHandlers;
   servers.push(serveHost({ handlers, path, log: () => {} }));
@@ -43,7 +44,7 @@ describe("permission relay", () => {
   });
 
   test("host down, an error reply or a timeout throw (the hook prints nothing); odd answers never allow", async () => {
-    const down = join(mkdtempSync(join(tmpdir(), "hp-")), "none.sock");
+    const down = sockIn(mkdtempSync(join(tmpdir(), "hp-")), "none.sock");
     roots.push(join(down, ".."));
     await expect(handlePermission(INPUT, ENV, 2000, hostCall, down)).rejects.toThrow("not running");
     const err = fakeHost(() => {

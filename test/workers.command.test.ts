@@ -7,6 +7,7 @@ import { runWorkers, type WorkersDeps } from "../src/commands/workers.command.ts
 import { hostCall, HostCallError, HostDownError } from "../src/host/host.client.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { HostCall } from "../src/host/host.types.ts";
+import { sockIn } from "./test.platform.ts";
 
 const MID = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
 const noEnsure = async () => ({ started: false, pid: 1 });
@@ -48,7 +49,7 @@ afterAll(() => {
 function realHost(control: (args: Record<string, unknown>) => unknown) {
   const dir = mkdtempSync(join(tmpdir(), "wc-"));
   roots.push(dir);
-  const path = join(dir, "h.sock");
+  const path = sockIn(dir, "h.sock");
   const calls: Array<{ verb: string; args: unknown }> = [];
   const handlers = {
     list: () => ({ managers: [{ id: MID }] }),

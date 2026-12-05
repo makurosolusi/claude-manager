@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expectMode, isWin } from "./test.platform.ts";
+import { expectMode, isWin, posixOnly } from "./test.platform.ts";
 
 const BUN = process.execPath;
 const root = mkdtempSync(join(tmpdir(), "bp-"));
@@ -65,7 +65,8 @@ describe("B1 detached spawn survives parent exit", () => {
   });
 });
 
-describe("B2 unix domain socket via Bun.listen", () => {
+// Windows hosts listen on a named pipe through node:net instead (host.pipe.ts): Bun.listen on AF_UNIX crashes Bun there.
+posixOnly("the host uses a named pipe on Windows").describe("B2 unix domain socket via Bun.listen", () => {
   const dir = join(root, "sock");
   const path = join(dir, "s.sock");
   const handlers = (echo: boolean) => ({

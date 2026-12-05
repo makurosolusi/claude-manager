@@ -14,6 +14,7 @@ import { Approvals } from "../src/host/approvals.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { PtyProcess } from "../src/host/pty.process.ts";
 import { useTempHome } from "./test.home.ts";
+import { sockIn } from "./test.platform.ts";
 
 const FAKE_TUI = join(import.meta.dir, "fixtures", "fake-tui.ts");
 
@@ -215,7 +216,7 @@ describe("approval.request relay", () => {
 
   test("over the socket: the reply carries the decision, and a client that hangs up resolves the terminal", async () => {
     const { h, pending, resolved } = setup();
-    const path = join(root, "a.sock");
+    const path = sockIn(root, "a.sock");
     const server = serveHost({ handlers: h, path, log: () => {} });
     stops.push(() => server.stop());
     const call = hostCall({ verb: "approval.request", args: { sessionId: "t1", toolName: "Bash", input: {} } }, { path });
@@ -277,7 +278,7 @@ describe("term verbs on the real registry (fake TUI)", () => {
 describe("hostStream", () => {
   test("term.subscribe over the socket: snapshot then pty frames reach onEvent", async () => {
     const { h, term } = setup();
-    const path = join(root, "s.sock");
+    const path = sockIn(root, "s.sock");
     const server = serveHost({ handlers: h, path, log: () => {} });
     stops.push(() => server.stop());
     const got: HostEvent[] = [];
@@ -296,7 +297,7 @@ describe("hostStream", () => {
 
   test("an error reply goes to onError", async () => {
     const { h } = setup();
-    const path = join(root, "e.sock");
+    const path = sockIn(root, "e.sock");
     const server = serveHost({ handlers: h, path, log: () => {} });
     stops.push(() => server.stop());
     const errors: Error[] = [];

@@ -123,8 +123,12 @@ function callsApi(name: string, argv: string[]): boolean {
   // An address or code, not a file path (`bun test src/api/agents/patch.test.ts`); httpie posts when given `key=value`.
   return HTTP_PROGRAM_RE.test(name) && argv.some((w) => API_RE.test(w) && /[:('"`]/.test(w)) && (argv.some((w) => METHOD_RE.test(w)) || (/^h|^x/.test(name) && argv.some((w) => /^[\w-]+:?=/.test(w))));
 }
-/** The host's socket, which takes the owner's answers and messages; named as a path, inside a longer word, or from its folder. */
-const SOCKET_RE = /host[\\/]host\.sock\b|(?:^|[:=])host\.sock$/i;
+/**
+ * The host's socket, which takes the owner's answers and messages; named as a path, inside a longer word, or from its folder.
+ * On Windows it is the pipe `\\.\pipe\claude-manager-<12 hex>` (host.paths.ts), named in full, by its pipe folder, or by
+ * its bare name as .NET's NamedPipeClientStream takes it.
+ */
+const SOCKET_RE = /host[\\/]host\.sock\b|(?:^|[:=])host\.sock$|claude-manager-[0-9a-f]{12}\b|pipe[\\/]+claude-manager-/i;
 
 /** The CLI's name as a command word: `claude-manager`, its 8.3 name `CLAUDE~1`, or spelled around cmd's `%x%` (which may be empty). */
 const isCliName = (word: string) => /^claude(?:-manager|~\d+)$/.test(baseName(word.replace(/%[^%]*%/g, "")));
