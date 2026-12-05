@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DivisionView } from "../src/server/divisions.types.ts";
 import type { InstalledView, LocalMarketResponse, MarketCandidateView, MarketView } from "../src/server/market.types.ts";
 import { AddMarketDialog, CandidateBody } from "../src/web/components/market.add.dialog.tsx";
-import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "../src/web/components/market.hire.flow.tsx";
+import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "../src/web/components/division.choice.tsx";
 import { InstalledTab, installedMenu } from "../src/web/components/market.installed.tab.tsx";
 import { MarketsTab } from "../src/web/components/market.markets.tab.tsx";
 import { HiredToast } from "../src/web/components/market.toast.tsx";

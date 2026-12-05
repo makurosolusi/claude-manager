@@ -9,7 +9,7 @@ import { EffortFields, ModelFields } from "@/components/agent.form.model.tsx";
 import { ResetMark } from "@/components/agent.form.reset.tsx";
 import { TextFields } from "@/components/agent.form.text.tsx";
 import { ToolFields } from "@/components/agent.form.tools.tsx";
-import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "@/components/market.hire.flow.tsx";
+import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "@/components/division.choice.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
   customizedOf, emptyForm, fromDefaults, fromDetail, isDirty, resetFields, toInput, toPatch, validate, type FormErrors, type FormState, type ResettableField,

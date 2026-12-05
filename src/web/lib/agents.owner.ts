@@ -28,6 +28,13 @@ export const teamNames = (divisions: readonly Pick<DivisionView, "roster" | "man
 export const agentTab = (r: Pick<AgentRow, "name">, onTeam: ReadonlySet<string>): Exclude<AgentTab, "usage"> =>
   onTeam.has(r.name) ? "team" : "available";
 
+/** Rows of a tab. Available drops originals already hired (their copy shows instead) and, unless privacy mode is known off, external rows. */
+export const tabRows = (items: readonly AgentRow[], tab: Exclude<AgentTab, "usage">, onTeam: ReadonlySet<string>, hiredAs: ReadonlyMap<string, string>, privacy: boolean | undefined): AgentRow[] =>
+  items.filter((r) => agentTab(r, onTeam) === tab && (tab === "team" || (!hiredAs.has(r.name) && (privacy === false || r.kind !== "external"))));
+
+/** Pool agents (presets, yours, hired) on a team or not: the manager header and tier lanes show these, never built-ins or loose files. */
+export const poolRows = (items: readonly AgentRow[]): AgentRow[] => items.filter((r) => r.kind !== "external");
+
 /** The open tab: `?tab=` (old Built-in and Plugins links open Available), else the first tab an old filter or search link matches, else My team. */
 export function openTab(params: URLSearchParams, rows: AgentRow[], state: TableState, onTeam: ReadonlySet<string>): AgentTab {
   if (OLD_TABS.has(params.get("tab") ?? "")) return "available";
