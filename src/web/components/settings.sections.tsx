@@ -179,7 +179,7 @@ export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) 
   switch (id) {
     case "general": return <General {...p} />;
     case "claude-code": return <Whole id="claude"><ClaudePage params={p.ctx.params} /></Whole>;
-    case "protection": return <Whole id="protection"><PolicyPage {...p.ctx} /></Whole>;
+    case "protection": return <><Whole id="protection"><PolicyPage {...p.ctx} /></Whole><SettingGroup title="Logs"><ConfigRows entries={entriesOf("protection")} config={p.config} write={p.write} /></SettingGroup></>;
     case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
     case "managers": return <Managers {...p} />;
     case "market": return <Market {...p} />;
