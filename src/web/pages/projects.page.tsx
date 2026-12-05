@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Inbox } from "lucide-react";
 import type { PageProps } from "@/lib/page.props.ts";
-import type { ProjectRow, ProjectsResponse } from "../../server/dashboard.types.ts";
+import type { ProjectInsightsResponse, ProjectRow, ProjectsResponse } from "../../server/dashboard.types.ts";
 import { PermissionError, ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import type { RowMenuItem } from "@/components/claude.row.menu.tsx";
 import { ClientTable, NoMatchState } from "@/components/client.table.tsx";
@@ -30,7 +30,7 @@ import { useProjectExtras } from "@/lib/projects.extras.ts";
 import { hiddenVia, viaLabel } from "@/lib/projects.hidden.ts";
 import { cacheHealth, groupFromUrl, groupToUrl, orderBuckets, orderGroups, parseProjectsMode, PROJECTS_FETCH_LIMIT, PROJECTS_PATH, PROJECTS_SPEC, projectsModeParams, projectTableOptions, type ProjectsMode } from "@/lib/projects.table.ts";
 import { buildTree, checkState, homeOf, selectionPaths } from "@/lib/projects.tree.ts";
-import { foldWorktrees, projectLinks, projectsSummary, type ProjectCardModel } from "@/lib/projects.view.ts";
+import { foldWorktrees, projectLinks, projectsSummary, UNKNOWN_PROJECT, type ProjectCardModel } from "@/lib/projects.view.ts";
 import { DEFAULT_RANGE, RANGE_LABEL } from "@/lib/range.ts";
 import { NO_GROUP } from "@/lib/table.query.ts";
 import { runClientTable } from "@/lib/table.client.ts";
@@ -44,6 +44,9 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const view = useTableView({ id: "projects", path: PROJECTS_PATH, params, spec: PROJECTS_SPEC, hideable: PROJECT_HIDEABLE });
   const query = { since, range, page: 1, pageSize: PROJECTS_FETCH_LIMIT, hidden: mode.hidden ? "only" : undefined };
   const { data, error, loading, stale } = useApi<ProjectsResponse>("/api/projects", query, dataVersion + retry + writes);
+  // Sparklines, agents and the previous period load after the list, so the list never waits on them.
+  const insightsApi = useApi<ProjectInsightsResponse>(data ? "/api/projects/insights" : null, query, dataVersion + retry + writes);
+  const insights = useMemo(() => insightsApi.data && new Map(insightsApi.data.items.map((i) => [i.project, i])), [insightsApi.data]);
   const extras = useProjectExtras(dataVersion + retry);
   const now = useNow(NOW_TICK_MS);
   const write = useWriteStatus();
@@ -74,10 +77,11 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
     if (!r || mode.view !== "list" || group === "none") return r;
     return { ...r, filtered: group === "kind" ? orderGroups(r.filtered, (p) => p.kind) : orderBuckets(r.filtered) }; // groups run by total cost
   }, [rows, opts, group, mode.view, JSON.stringify(state)]);
-  const totalCost = useMemo(() => items?.reduce((a, r) => a + r.cost_usd, 0) ?? 0, [items]);
+  // Share is of the listed projects, so cards, list and strip add up to the same total.
+  const totalCost = useMemo(() => rows?.reduce((a, r) => a + r.cost_usd, 0) ?? 0, [rows]);
   const fullTree = useMemo(() => buildTree(items ?? [], { key: "cost", dir: "desc" }, true), [items]);
-  const cards = useMemo(() => result && foldWorktrees(result.filtered), [result]);
-  const summary = useMemo(() => (real && data ? projectsSummary(real, data.period, now) : undefined), [real, data, now]);
+  const cards = useMemo(() => result && foldWorktrees(result.filtered, opts.sort[state.sort], state.dir), [result, opts, state.sort, state.dir]);
+  const summary = useMemo(() => (rows ? projectsSummary(rows, insights, now) : undefined), [rows, insights, now]);
   const poorCache = useMemo(() => real?.filter((r) => r.requests > 0 && cacheHealth(r) === "poor").length ?? 0, [real]);
   const shown = useMemo(() => {
     const on = new Set(result?.filtered.map((r) => r.project));
@@ -101,6 +105,8 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const rangeParam = range === DEFAULT_RANGE ? undefined : range;
   const menuOf = (c: ProjectCardModel): RowMenuItem[] => {
     const r = c.row;
+    const hide: RowMenuItem[] = selectable ? [{ id: "hide", label: mode.hidden ? "Unhide" : "Hide", destructive: !mode.hidden, onSelect: () => apply(new Set([r.project, ...c.worktrees.map((w) => w.project)])) }] : [];
+    if (r.project === UNKNOWN_PROJECT) return hide; // no folder: nothing to open, chat in or copy
     const links = projectLinks(r.project, extras.managers.get(r.project), rangeParam, extras.memory.get(r.project)?.key);
     const go = (href: string) => () => { location.hash = href.slice(1); };
     return [
@@ -109,7 +115,7 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
       { id: "sessions", label: "Sessions", onSelect: go(links.sessions) },
       { id: "memory", label: "Memory", onSelect: go(links.memory) },
       { id: "copy", label: "Copy path", onSelect: () => void navigator.clipboard?.writeText(r.project).catch((e: unknown) => console.warn(`projects: could not copy the path of ${r.name}`, e)) },
-      ...(selectable ? [{ id: "hide", label: mode.hidden ? "Unhide" : "Hide", destructive: !mode.hidden, onSelect: () => apply(new Set([r.project, ...c.worktrees.map((w) => w.project)])) }] : []),
+      ...hide,
     ];
   };
 
@@ -150,7 +156,7 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
       {mode.view === "grid" && (
         <div className="flex flex-col gap-3">
           {toolbar}
-          <ProjectGrid cards={error ? undefined : cards} now={now} totalCost={totalCost} managers={extras.managers} hrefOf={openHref} menuOf={menuOf}
+          <ProjectGrid cards={error ? undefined : cards} insights={insights} now={now} totalCost={totalCost} managers={extras.managers} hrefOf={openHref} menuOf={menuOf}
             stale={stale} error={loadError} onRetry={() => setRetry((n) => n + 1)} empty={empty} />
         </div>
       )}
@@ -170,7 +176,7 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
           grouping={projectGrouping(group)} result={result} summary={count} rowKey={(r) => r.project} rowHref={(r) => openHref(r.project)}
           loading={loading} stale={stale} error={loadError} onRetry={() => setRetry((n) => n + 1)} />
       )}
-      <ProjectDetailSheet row={openRow} missing={!!mode.open && !!items && !openRow} since={since} range={rangeParam} now={now}
+      <ProjectDetailSheet row={openRow} missing={!!mode.open && !!items && !openRow} truncated={!!data && data.total > data.items.length} agents={openRow ? insights?.get(openRow.project)?.agents : undefined} since={since} range={rangeParam} now={now}
         managers={openRow ? extras.managers.get(openRow.project) ?? [] : []} memory={openRow ? extras.memory.get(openRow.project) : undefined} tick={dataVersion + retry}
         onHide={selectable && openRow && !mode.hidden ? () => apply(new Set([openRow.project])) : undefined} onClose={() => onMode({ open: null })} />
       {flow.dialog}

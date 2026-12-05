@@ -10,7 +10,8 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { cacheHitRate, fmtInt, fmtPct, fmtUsd, plural } from "@/lib/format.ts";
-import type { ProjectCardModel } from "@/lib/projects.view.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import { facesOf, projectName, type ProjectCardModel } from "@/lib/projects.view.ts";
 import { CACHE_GOOD, CACHE_POOR, cacheLevel, sessionStatus } from "@/lib/status.level.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -52,19 +53,23 @@ export function Faces({ faces }: { faces: { name: string; manager: boolean }[] }
 
 interface Props {
   card: ProjectCardModel;
+  /** Spark and agents of the card; undefined while they load. */
+  insight: { spark: number[]; agents: string[] } | undefined;
   now: number;
   totalCost: number;
-  faces: { name: string; manager: boolean }[];
+  managers: ManagerRow[] | undefined;
   /** Deep link that opens this project's panel. */
   href: string;
   menu: RowMenuItem[];
 }
 
-/** Grid card: name over parent path, live pulse, spend sparkline, cost and share, sessions, cache health, faces and folded worktrees. */
-export const ProjectCard = memo(function ProjectCard({ card, now, totalCost, faces, href, menu }: Props) {
-  const { row: r, worktrees } = card;
-  const share = totalCost > 0 ? r.cost_usd / totalCost : 0;
-  const name = r.kind === "home" ? "Home directory" : r.name;
+const Shimmer = ({ className }: { className: string }) => <span aria-hidden className={cn("block animate-pulse rounded-sm bg-muted/70", className)} />;
+
+/** Grid card: name over parent path, live pulse, spend sparkline, cost and share, sessions, cache health and faces; worktrees are included in every number. */
+export const ProjectCard = memo(function ProjectCard({ card, insight, now, totalCost, managers, href, menu }: Props) {
+  const { row: r, worktrees, total: t } = card;
+  const share = totalCost > 0 ? t.cost_usd / totalCost : 0;
+  const name = projectName(r);
   return (
     <article aria-label={name} className="group/card relative flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 transition-colors hover:border-ring/60 hover:bg-surface-hover/40 focus-within:border-ring/60">
       <header className="flex min-w-0 items-start gap-2">
@@ -77,24 +82,24 @@ export const ProjectCard = memo(function ProjectCard({ card, now, totalCost, fac
           <span className="truncate font-mono text-[11px] text-muted-foreground" title={r.path_display}>{r.parent}</span>
         </div>
         <span className="flex shrink-0 items-center gap-1">
-          <Activity lastTs={r.last_ts} now={now} />
-          <span className="relative z-10 -my-1 -mr-2"><ClaudeRowMenu name={name} items={menu} /></span>
+          <Activity lastTs={t.last_ts} now={now} />
+          {menu.length > 0 && <span className="relative z-10 -my-1 -mr-2"><ClaudeRowMenu name={name} items={menu} /></span>}
         </span>
       </header>
-      <Spark values={r.spark} label={`Spend over the period for ${name}`} width={280} height={36} className="h-9 w-full" />
+      {insight ? <Spark values={insight.spark} label={`Spend over the period for ${name}`} width={280} height={36} className="h-9 w-full" /> : <Shimmer className="h-9 w-full" />}
       <dl className="grid grid-cols-3 gap-2 text-xs">
-        <div className="flex flex-col gap-0.5"><dt className="text-muted-foreground">Cost</dt><dd className="text-sm font-semibold tabular-nums">{fmtUsd(r.cost_usd)}</dd></div>
+        <div className="flex flex-col gap-0.5"><dt className="text-muted-foreground">Cost</dt><dd className="text-sm font-semibold tabular-nums">{fmtUsd(t.cost_usd)}</dd></div>
         <div className="flex flex-col gap-0.5"><dt className="text-muted-foreground">Share</dt><dd className="text-sm tabular-nums">{fmtPct(share)}</dd></div>
-        <div className="flex flex-col gap-0.5"><dt className="text-muted-foreground">Sessions</dt><dd className="text-sm tabular-nums">{fmtInt(r.sessions)}</dd></div>
+        <div className="flex flex-col gap-0.5"><dt className="text-muted-foreground">Sessions</dt><dd className="text-sm tabular-nums">{fmtInt(t.sessions)}</dd></div>
       </dl>
       <footer className="flex min-w-0 items-center gap-2">
-        <Faces faces={faces} />
+        {insight ? <Faces faces={facesOf(insight.agents, managers)} /> : <Shimmer className="h-5 w-20" />}
         {worktrees.length > 0 && (
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={worktrees.map((w) => w.name).join(", ")}>
-            <GitBranch aria-hidden className="size-3.5" />{plural(worktrees.length, "worktree")}
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={`Numbers include ${worktrees.map((w) => w.name).join(", ")}`}>
+            <GitBranch aria-hidden className="size-3.5" />incl. {plural(worktrees.length, "worktree")}
           </span>
         )}
-        <span className="relative z-10 ml-auto"><CacheBadge ratio={cacheHitRate(r)} /></span>
+        <span className="relative z-10 ml-auto"><CacheBadge ratio={cacheHitRate(t)} /></span>
       </footer>
     </article>
   );

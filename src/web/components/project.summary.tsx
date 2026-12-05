@@ -5,7 +5,7 @@ import { Spark } from "@/components/project.spark.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtDeltaPct, fmtInt, fmtPct, fmtUsd, plural } from "@/lib/format.ts";
-import type { ProjectsSummary } from "@/lib/projects.view.ts";
+import { projectName, type ProjectsSummary } from "@/lib/projects.view.ts";
 import { cacheLevel } from "@/lib/status.level.ts";
 
 /** Deltas whose magnitude rounds below this read as "no change" (same rule as the KPI cards). */
@@ -30,6 +30,7 @@ function Stat({ icon: Icon, label, value, sub, pressed, onClick, title, tone, as
 }
 
 function Delta({ s, period }: { s: ProjectsSummary; period: string }) {
+  if (s.delta === undefined || s.prev === undefined) return <span className="inline-block h-3 w-28 animate-pulse rounded-sm bg-muted" aria-label="Loading the change" />;
   if (s.isNew) return <>New this period</>;
   if (s.delta === null || s.prev === null) return <>No earlier period to compare</>;
   const flat = Math.abs(s.delta) < DELTA_EPSILON;
@@ -58,7 +59,7 @@ interface Props {
   onPoor: () => void;
 }
 
-/** Header strip: live projects, spend with sparkline and delta, top project and cache health; each stat filters, sorts or opens. */
+/** Header strip over the listed projects (the cards below add up to it): live, spend with sparkline and delta, top project and cache health; each stat filters, sorts or opens. */
 export function ProjectsSummaryStrip({ summary: s, period, poorCache, liveOn, costOn, poorOn, onLive, onCost, onTop, onPoor }: Props) {
   if (!s) {
     return (
@@ -71,10 +72,10 @@ export function ProjectsSummaryStrip({ summary: s, period, poorCache, liveOn, co
     <section aria-label="Summary" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat icon={Radio} label="Active now" value={fmtInt(s.live)} sub={s.live ? "with a live session" : "nothing running"}
         tone={s.live ? TONE_CLASSES.success.text : undefined} pressed={liveOn} onClick={onLive} title={liveOn ? "Show every project" : "Show only live projects"} />
-      <Stat icon={DollarSign} label="Spend (est.)" value={fmtUsd(s.cost)} sub={<Delta s={s} period={period} />} pressed={costOn} onClick={onCost} title="Sort by cost"
-        aside={<Spark values={s.spark} label="Spend over the period, all projects" width={72} height={32} className="shrink-0 max-sm:hidden" />} />
-      <Stat icon={Crown} label="Top project" value={<span className="text-lg">{s.top ? s.top.name : "—"}</span>} sub={s.top ? `${fmtUsd(s.top.cost_usd)} · ${fmtPct(s.topShare)}` : "no spend yet"}
-        onClick={() => s.top && onTop(s.top.project)} title={s.top ? `Open ${s.top.name}` : "No project has spend yet"} />
+      <Stat icon={DollarSign} label="Spend (est.)" value={fmtUsd(s.cost)} sub={<Delta s={s} period={period} />} pressed={costOn} onClick={onCost} title="Spend of the listed projects. Click to sort by cost."
+        aside={s.spark ? <Spark values={s.spark} label="Spend over the period, listed projects" width={72} height={32} className="shrink-0 max-sm:hidden" /> : <span aria-hidden className="h-8 w-[72px] shrink-0 animate-pulse rounded-sm bg-muted max-sm:hidden" />} />
+      <Stat icon={Crown} label="Top project" value={<span className="text-lg">{s.top ? projectName(s.top) : "—"}</span>} sub={s.top ? `${fmtUsd(s.top.cost_usd)} · ${fmtPct(s.topShare)}` : "no spend yet"}
+        onClick={() => s.top && onTop(s.top.project)} title={s.top ? `Open ${projectName(s.top)}` : "No project has spend yet"} />
       <Stat icon={Gauge} label="Cache hit" value={fmtPct(s.cache)} tone={TONE_CLASSES[cacheLevel(s.cache)].text}
         sub={poorCache ? `${plural(poorCache, "project")} poor · show` : "all healthy"} pressed={poorOn} onClick={onPoor} title={CACHE_EXPLAINER} />
     </section>

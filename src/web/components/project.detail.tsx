@@ -13,7 +13,7 @@ import { couldnt } from "@/lib/error.copy.ts";
 import { cacheHitRate, fmtInt, fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { JOBS_PATH } from "@/lib/jobs.client.ts";
-import { projectLinks } from "@/lib/projects.view.ts";
+import { projectLinks, projectName, UNKNOWN_PROJECT } from "@/lib/projects.view.ts";
 
 /** Sessions listed in the panel, most expensive first. */
 const TOP_SESSIONS = 5;
@@ -26,6 +26,10 @@ interface Props {
   row: ProjectRow | null;
   /** True while the URL names a project the loaded list does not have. */
   missing: boolean;
+  /** The list holds only the top projects by cost, so a missing one may simply be below the cut. */
+  truncated: boolean;
+  /** Named agents that worked here; undefined while they load. */
+  agents: string[] | undefined;
   since: string;
   range?: string;
   now: number;
@@ -37,7 +41,7 @@ interface Props {
   onClose: () => void;
 }
 
-function Body({ row: r, since, range, now, managers, memory, tick, onHide }: Omit<Props, "row" | "missing" | "onClose"> & { row: ProjectRow }) {
+function Body({ row: r, since, range, now, managers, memory, agents, tick, onHide }: Omit<Props, "row" | "missing" | "truncated" | "onClose"> & { row: ProjectRow }) {
   const scope = { since, project: r.project };
   const ov = useApi<Overview>("/api/overview", scope, tick);
   const ss = useApi<Page<SessionRow>>("/api/sessions", { ...scope, sort: "cost", dir: "desc", pageSize: TOP_SESSIONS }, tick);
@@ -81,7 +85,7 @@ function Body({ row: r, since, range, now, managers, memory, tick, onHide }: Omi
         {ss.error ? fail("load the sessions", ss.error) : ss.data ? <SessionList sessions={ss.data.items} /> : <Lines />}
       </Section>
 
-      <Section title="Managers and agents"><PeopleList managers={managers} agents={r.agents} root={r.project} /></Section>
+      <Section title="Managers and agents">{agents ? <PeopleList managers={managers} agents={agents} root={r.project} /> : <Lines n={2} />}</Section>
 
       <Section title="Memory"><MemoryLine notes={memory?.notes ?? null} href={links.memory} /></Section>
 
@@ -92,11 +96,24 @@ function Body({ row: r, since, range, now, managers, memory, tick, onHide }: Omi
   );
 }
 
-/** Side panel for one project (deep-linked as `#/projects?open=<path>`): spend chart, models, top sessions, people, memory, jobs and actions. */
-export function ProjectDetailSheet({ row, missing, onClose, ...rest }: Props) {
+/** What the panel says for sessions that ran without a working directory: there is no folder to query or act on. */
+function NoFolder({ row: r }: { row: ProjectRow }) {
   return (
-    <Sheet open={row !== null || missing} title={row ? (row.kind === "home" ? "Home directory" : row.name) : "Project not found"} description={row?.parent} onClose={onClose}>
-      {row ? <Body row={row} {...rest} /> : <div className="p-6"><Note>This project has no activity in the selected range, or it is hidden. Try a longer range or the Hidden view.</Note></div>}
+    <div className="flex flex-col gap-3 p-6">
+      <Note>Sessions without a project folder: Claude Code recorded no working directory for them, so there is no project to open, chat in or show details for.</Note>
+      <p className="text-sm tabular-nums">{fmtUsd(r.cost_usd)} · {fmtInt(r.sessions)} sessions · {fmtInt(r.requests)} requests in this period</p>
+    </div>
+  );
+}
+
+/** Side panel for one project (deep-linked as `#/projects?open=<path>`): spend chart, models, top sessions, people, memory, jobs and actions. */
+export function ProjectDetailSheet({ row, missing, truncated, onClose, ...rest }: Props) {
+  const gone = truncated
+    ? "This project is not in the loaded list: only the top projects by cost load, so it may sit below that cut. Try a shorter range."
+    : "This project has no activity in the selected range, or it is hidden. Try a longer range or the Hidden view.";
+  return (
+    <Sheet open={row !== null || missing} title={row ? projectName(row) : "Project not found"} description={row?.parent} onClose={onClose}>
+      {!row ? <div className="p-6"><Note>{gone}</Note></div> : row.project === UNKNOWN_PROJECT ? <NoFolder row={row} /> : <Body row={row} {...rest} />}
     </Sheet>
   );
 }

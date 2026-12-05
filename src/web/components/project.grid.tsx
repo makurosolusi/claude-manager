@@ -5,7 +5,7 @@ import type { RowMenuItem } from "@/components/claude.row.menu.tsx";
 import { ProjectCard, ProjectCardSkeleton } from "@/components/project.card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { facesOf, type ProjectCardModel } from "@/lib/projects.view.ts";
+import { cardInsight, type InsightMap, type ProjectCardModel } from "@/lib/projects.view.ts";
 
 /** Cards shown while loading. */
 const SKELETON_CARDS = 6;
@@ -15,6 +15,8 @@ interface Props {
   now: number;
   totalCost: number;
   managers: Map<string, ManagerRow[]>;
+  /** Undefined while /api/projects/insights loads: cards show placeholders for spark and faces. */
+  insights: InsightMap | undefined;
   hrefOf: (project: string) => string;
   menuOf: (card: ProjectCardModel) => RowMenuItem[];
   stale?: boolean;
@@ -24,7 +26,7 @@ interface Props {
 }
 
 /** Grid layout of Projects: a responsive card grid (one column on phones) with loading, error and empty states. */
-export function ProjectGrid({ cards, now, totalCost, managers, hrefOf, menuOf, stale, error, onRetry, empty }: Props) {
+export function ProjectGrid({ cards, insights, now, totalCost, managers, hrefOf, menuOf, stale, error, onRetry, empty }: Props) {
   if (error) {
     return (
       <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center text-sm">
@@ -41,7 +43,7 @@ export function ProjectGrid({ cards, now, totalCost, managers, hrefOf, menuOf, s
     <ul aria-label="Projects" aria-busy={stale || undefined} className={cn(grid, "transition-opacity", stale && "opacity-60")}>
       {cards.map((c) => (
         <li key={c.row.project} className="flex min-w-0 [&>article]:flex-1">
-          <ProjectCard card={c} now={now} totalCost={totalCost} faces={facesOf(c.row, managers.get(c.row.project))} href={hrefOf(c.row.project)} menu={menuOf(c)} />
+          <ProjectCard card={c} insight={cardInsight(c, insights)} now={now} totalCost={totalCost} managers={managers.get(c.row.project)} href={hrefOf(c.row.project)} menu={menuOf(c)} />
         </li>
       ))}
     </ul>

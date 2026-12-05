@@ -12,7 +12,7 @@ const ENV = { home: HOME, tmpDirs: ["/var/folders/ab/T", "/private/tmp"] };
 const COST = { key: "cost", dir: "desc" } as const;
 
 const row = (project: string, cost: number, over: Partial<ProjectRow> = {}): ProjectRow => ({
-  project, ...describeProject(project, ENV), hidden: false, sessions: 1, last_ts: "2026-11-27T10:00:00Z", requests: 10, input: 10, output: 5, cache_read: 80, cache_write: 10, cost_usd: cost, unpriced: 0, spark: [], agents: [], ...over,
+  project, ...describeProject(project, ENV), hidden: false, sessions: 1, last_ts: "2026-11-27T10:00:00Z", requests: 10, input: 10, output: 5, cache_read: 80, cache_write: 10, cost_usd: cost, unpriced: 0, ...over,
 });
 const ROWS = [
   row(`${HOME}/Documents/spawn`, 1),

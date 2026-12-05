@@ -13,7 +13,7 @@ import { API_MODULES, isWriteRoute } from "./api.routes.ts";
 import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 import { routeSessionDetail } from "./session.detail.api.ts";
 import { PRESET_ROLES } from "../roles/roles.presets.ts";
-import { projectsResponse } from "./projects.api.ts";
+import { projectInsightsResponse, projectsResponse } from "./projects.api.ts";
 import { privateSession } from "./privacy.state.ts";
 /** Port the dashboard listens on unless config or --port says otherwise. */
 export const DEFAULT_DASHBOARD_PORT = 5757;
@@ -68,6 +68,7 @@ function route(db: Database, url: URL, meta: MetaProvider): unknown {
   const path = url.pathname.replace(/\/+$/, "");
   if (path === "/api/overview") return overview(db, filter(url));
   if (path === "/api/projects") return projectsResponse(db, url);
+  if (path === "/api/projects/insights") return projectInsightsResponse(db, url);
   if (path === "/api/sessions") return sessionsResponse(db, url);
   if (path === "/api/sessions/groups") return sessionGroupsResponse(db, url); // before /api/sessions/:id, which would read "groups" as an id
   if (path === "/api/roles") return repo.rolesPage(db, filter(url), pageQuery(url));

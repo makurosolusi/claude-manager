@@ -3,12 +3,12 @@ import { CliError } from "../cli.error.ts";
 import { applyConfig, assertEtag, configEtag } from "../config/config.apply.ts";
 import { configPath, loadConfig, loadConfigSync } from "../config/config.store.ts";
 import { type HiddenMode, projectsPage } from "../db/dashboard.repository.ts";
-import { firstRequestTs, projectAgents, projectSparks } from "../db/projects.insight.repository.ts";
-import { prevFilter, totals } from "../db/stats.repository.ts";
+import { firstRequestTs, projectAgents, projectCosts, projectSparks, SPARK_MAX_DAYS } from "../db/projects.insight.repository.ts";
+import { prevFilter } from "../db/stats.repository.ts";
 import { readText } from "../install/install.target.ts";
 import { hiddenBuild, type HiddenListResponse, invalidHidden, MAX_HIDDEN_PROJECTS } from "../projects/projects.hidden.ts";
 import { filter, pageQuery } from "./dashboard.params.ts";
-import type { ProjectsResponse } from "./dashboard.types.ts";
+import type { ProjectInsightsResponse, ProjectsResponse } from "./dashboard.types.ts";
 import { enumParam, HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { pathOfId, privatePath } from "./privacy.state.ts";
@@ -18,6 +18,7 @@ import { checkWrite, type WriteSession } from "./write.guard.ts";
 const HIDDEN_PATH = "/api/projects/hidden";
 const HIDDEN_MODES = ["exclude", "only", "include"] as const satisfies readonly HiddenMode[];
 const BODY_KEYS = ["add", "remove"];
+const DAY_MS = 86_400_000;
 
 /** True for /api/projects/hidden. */
 export const isProjectsPath = (pathname: string) => trim(pathname) === HIDDEN_PATH;
@@ -36,19 +37,30 @@ function configuredHidden(): string[] {
 }
 
 /** GET /api/projects: usage rows with a `hidden` flag, filtered by `?hidden=exclude|only|include` (default exclude). */
-export function projectsResponse(db: Database, url: URL, now = Date.now()): ProjectsResponse {
+export function projectsResponse(db: Database, url: URL): ProjectsResponse {
+  const mode = enumParam(url, "hidden", HIDDEN_MODES, "exclude");
+  const { hidden_count, ...page } = projectsPage(db, filter(url), pageQuery(url), configuredHidden(), mode);
+  return { ...withProjectPaths(page), hidden_count };
+}
+
+/** GET /api/projects/insights (same query as /api/projects): sparklines, agents and previous-window cost of the listed projects, a few batched queries. */
+export function projectInsightsResponse(db: Database, url: URL, now = Date.now()): ProjectInsightsResponse {
   const mode = enumParam(url, "hidden", HIDDEN_MODES, "exclude");
   const f = filter(url);
-  const { hidden_count, ...page } = projectsPage(db, f, pageQuery(url), configuredHidden(), mode);
-  // All time has no natural start: the sparkline begins at the oldest request instead of 1970.
-  const sparkSince = Date.parse(f.since) > 0 ? f.since : firstRequestTs(db, f) ?? new Date(now).toISOString();
-  const keys = page.items.map((r) => r.project);
-  const sparks = projectSparks(db, f, keys, sparkSince, new Date(now).toISOString());
+  const keys = projectsPage(db, f, pageQuery(url), configuredHidden(), mode).items.map((r) => r.project);
+  // All time has no natural start: the sparkline begins at the oldest request, at most SPARK_MAX_DAYS back.
+  const floor = new Date(now - SPARK_MAX_DAYS * DAY_MS).toISOString();
+  const allTime = Date.parse(f.since) <= 0;
+  const first = allTime ? firstRequestTs(db, { ...f, since: floor }) : f.since;
+  const sparkSince = first ?? new Date(now).toISOString();
+  const sparks = projectSparks(db, { ...f, since: sparkSince }, keys, sparkSince, new Date(now).toISOString());
   const agents = projectAgents(db, f, keys);
-  const items = page.items.map((r) => ({ ...r, spark: sparks.get(r.project) ?? [], agents: agents.get(r.project) ?? [] }));
   const prev = prevFilter(f, now);
-  const period = { cost_usd: totals(db, f).cost_usd, prev_cost_usd: prev && totals(db, prev).cost_usd };
-  return { ...withProjectPaths({ ...page, items }), hidden_count, spark_since: sparkSince, period };
+  const prevCost = prev ? projectCosts(db, prev, keys) : null;
+  return {
+    spark_since: sparkSince,
+    items: keys.map((k) => ({ project: privatePath(k), spark: sparks.get(k) ?? [], agents: agents.get(k) ?? [], prev_cost_usd: prevCost ? prevCost.get(k) ?? 0 : null })),
+  };
 }
 
 /** GET /api/projects/hidden: fresh list and etag; works in read-only mode. */

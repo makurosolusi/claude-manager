@@ -9,16 +9,13 @@ export interface Overview { since: string; total: Totals; prev: Totals | null; b
 /** Usage per project cwd, as the SQL returns it. */
 export interface ProjectUsageRow extends Usage { project: string; hidden: boolean; sessions: number; last_ts: string | null }
 /** `project` is the full cwd; the rest classify it for display (see project.path.ts). */
-export interface ProjectRow extends ProjectUsageRow, ProjectPath {
-  /** Cost in equal time slices of `spark_since..now`, oldest first. */
-  spark: number[];
-  /** Named agents (main agent or subagent type) that worked here, most requests first. */
-  agents: string[];
-}
-/** Spend of the whole filter window and of the equally long window before it (null for all time). */
-export interface ProjectsPeriod { cost_usd: number; prev_cost_usd: number | null }
-/** /api/projects body; `hidden_count` = hidden projects in the filter window, whatever the `hidden` mode; `spark_since` = start of every row's `spark`. */
-export type ProjectsResponse = Page<ProjectRow> & { hidden_count: number; spark_since: string; period: ProjectsPeriod };
+export interface ProjectRow extends ProjectUsageRow, ProjectPath {}
+/** /api/projects body; `hidden_count` = hidden projects in the filter window, whatever the `hidden` mode. */
+export type ProjectsResponse = Page<ProjectRow> & { hidden_count: number };
+/** Extras for one listed project: cost in equal slices of `spark_since..now` (oldest first), the named agents that worked there (most requests first), and its cost in the window before (null for all time). */
+export interface ProjectInsight { project: string; spark: number[]; agents: string[]; prev_cost_usd: number | null }
+/** /api/projects/insights body: the same projects as /api/projects with the same query, loaded after the list so the list stays fast. */
+export interface ProjectInsightsResponse { spark_since: string; items: ProjectInsight[] }
 /** GET and PUT /api/projects/hidden body: the stored list and the config etag to send back as If-Match. */
 export interface HiddenProjectsResponse { hidden: string[]; etag: string }
 /** `model` = most-used main-agent model (else most-used overall); `models` = distinct models used; `rerouted` = requests served by another model than requested. */

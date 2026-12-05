@@ -1,8 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { openDb } from "../src/db/db.schema.ts";
-import { AGENTS_PER_PROJECT, projectAgents, projectSparks, SPARK_BUCKETS } from "../src/db/projects.insight.repository.ts";
-import { projectsResponse } from "../src/server/projects.api.ts";
+import { AGENTS_PER_PROJECT, projectAgents, projectSparks, SPARK_BUCKETS, SPARK_MAX_DAYS } from "../src/db/projects.insight.repository.ts";
+import { overview } from "../src/server/dashboard.api.ts";
+import { filter } from "../src/server/dashboard.params.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
+import { projectInsightsResponse, projectsResponse } from "../src/server/projects.api.ts";
 import { useTempHome } from "./test.home.ts";
 
 useTempHome();
@@ -55,18 +58,51 @@ test("projectAgents names main agents and subagent types, most requests first, c
   expect(AGENTS_PER_PROJECT).toBeGreaterThan(0);
 });
 
-test("GET /api/projects adds spark, agents, spark_since and the period with its previous window", () => {
-  const r = projectsResponse(db, new URL(`http://127.0.0.1/api/projects?since=${encodeURIComponent(f.since)}`), NOW);
+test("GET /api/projects/insights adds spark, agents and previous-window cost per listed project; the list stays lean", () => {
+  const q = `since=${encodeURIComponent(f.since)}`;
+  const list = projectsResponse(db, new URL(`http://127.0.0.1/api/projects?${q}`));
+  expect(Object.keys(list.items[0]!)).not.toContain("spark");
+  const r = projectInsightsResponse(db, new URL(`http://127.0.0.1/api/projects/insights?${q}`), NOW);
   const byKey = Object.fromEntries(r.items.map((i) => [i.project, i]));
-  expect(byKey["/w/a"]!.agents).toEqual(["manager", "reviewer"]);
-  expect(byKey["/w/a"]!.spark).toHaveLength(SPARK_BUCKETS);
+  expect(r.items.map((i) => i.project).sort()).toEqual(list.items.map((i) => i.project).sort());
+  expect(byKey["/w/a"]).toMatchObject({ agents: ["manager", "reviewer"], prev_cost_usd: 0 });
+  expect(byKey["/w/b"]!.prev_cost_usd).toBe(32);
   expect(byKey["/w/a"]!.spark.reduce((x, y) => x + y, 0)).toBe(15);
   expect(r.spark_since).toBe(f.since);
-  expect(r.period).toEqual({ cost_usd: 31, prev_cost_usd: 32 });
 });
 
-test("all time starts the sparkline at the oldest request and has no previous period", () => {
-  const r = projectsResponse(db, new URL("http://127.0.0.1/api/projects?since=1970-01-01T00:00:00.000Z"), NOW);
+test("all time starts the sparkline at the oldest request, at most SPARK_MAX_DAYS back, with no previous period", () => {
+  const all = (now: number) => projectInsightsResponse(db, new URL("http://127.0.0.1/api/projects/insights?since=1970-01-01T00:00:00.000Z"), now);
+  const r = all(NOW);
   expect(r.spark_since).toBe(iso(40 * DAY));
-  expect(r.period).toEqual({ cost_usd: 63, prev_cost_usd: null });
+  expect(r.items.every((i) => i.prev_cost_usd === null)).toBe(true);
+  expect(r.items.find((i) => i.project === "/w/b")!.spark.reduce((x, y) => x + y, 0)).toBe(48);
+  // A year later the 40-day-old request is past the cap: the series starts at the oldest request within the cap and leaves it out.
+  const later = all(NOW + (SPARK_MAX_DAYS - 20) * DAY);
+  expect(Date.parse(later.spark_since)).toBeGreaterThanOrEqual(NOW + (SPARK_MAX_DAYS - 20) * DAY - SPARK_MAX_DAYS * DAY);
+  expect(later.items.find((i) => i.project === "/w/b")!.spark.reduce((x, y) => x + y, 0)).toBe(16);
+});
+
+test("privacy mode masks project paths in both responses, and a masked path from the list resolves as a filter", () => {
+  const home = process.env.HOME!;
+  db.run(`INSERT INTO sessions (id, project_cwd, main_agent) VALUES ('h1', '${home}/w/secret', 'coder')`);
+  req("h1", 1000, 5);
+  setPrivacy(true);
+  try {
+    const q = `since=${encodeURIComponent(f.since)}`;
+    const list = projectsResponse(db, new URL(`http://127.0.0.1/api/projects?${q}`));
+    const keys = list.items.map((i) => i.project);
+    expect(keys).toContain("~/w/secret");
+    expect(keys.every((k) => k.startsWith("~") || k.startsWith("[path"))).toBe(true);
+    expect(JSON.stringify(list)).not.toContain(home);
+    const ins = projectInsightsResponse(db, new URL(`http://127.0.0.1/api/projects/insights?${q}`), NOW);
+    expect(ins.items.map((i) => i.project).sort()).toEqual([...keys].sort());
+    // `#/projects?open=<masked>` feeds the panel's queries; both masked forms lead back to the folder.
+    for (const masked of [keys.find((k) => k.startsWith("~"))!, keys.find((k) => k.startsWith("[path"))!]) {
+      const o = overview(db, filter(new URL(`http://127.0.0.1/api/overview?${q}&project=${encodeURIComponent(masked)}`)), NOW);
+      expect(o.total.requests).toBeGreaterThan(0);
+    }
+  } finally {
+    setPrivacy(false);
+  }
 });

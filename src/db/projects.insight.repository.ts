@@ -3,6 +3,8 @@ import { filterParams, FROM, KEY, WHERE, type Params, type StatsFilter } from ".
 
 /** Points in a project's spend sparkline: equal time slices of the window. */
 export const SPARK_BUCKETS = 24;
+/** An all-time sparkline covers at most this many days (the last 52 weeks), so its scan stays bounded. */
+export const SPARK_MAX_DAYS = 364;
 /** Agents named per project, most requests first. */
 export const AGENTS_PER_PROJECT = 4;
 
@@ -48,5 +50,16 @@ export function projectAgents(db: Database, f: StatsFilter, projects: readonly s
     const list = out.get(r.project);
     if (list && list.length < AGENTS_PER_PROJECT) list.push(r.agent);
   }
+  return out;
+}
+
+/** Cost per project in the window `f` (typically the previous one), for `projects` only; one query. Missing projects are 0. */
+export function projectCosts(db: Database, f: StatsFilter, projects: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>(projects.map((p) => [p, 0]));
+  if (!projects.length) return out;
+  const rows = db
+    .query<{ project: string; cost: number }, Params>(`SELECT ${KEY.project} AS project, COALESCE(SUM(r.cost_usd), 0) AS cost ${FROM} WHERE ${WHERE} AND ${IN_LIST} GROUP BY project`)
+    .all({ ...filterParams(f), list: JSON.stringify(projects) });
+  for (const r of rows) out.set(r.project, r.cost);
   return out;
 }
