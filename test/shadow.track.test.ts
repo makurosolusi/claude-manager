@@ -60,12 +60,29 @@ describe("change tracker", () => {
 
   test("a worker entry opens on task started and closes on its notification; an empty one is not emitted", async () => {
     const root = makeProject(home.home, "p", { "a.txt": "1\n" });
-    const { tracker, emitted } = make();
+    // Counts running git commands, so the test waits for both snapshots of t1/t2 to settle instead of guessing a time
+    // (git is slow on Windows runners).
+    let busy = 0;
+    const run: Runner = async (cmd, o) => {
+      busy++;
+      try {
+        return await bunRunner(cmd, o);
+      } finally {
+        busy--;
+      }
+    };
+    const quiet = async () => {
+      for (let calm = 0, i = 0; calm < 10 && i < 1000; i++) {
+        calm = busy === 0 ? calm + 1 : 0;
+        await Bun.sleep(10);
+      }
+    };
+    const { tracker, emitted } = make({ run });
     await tracker.beforeTurn(rec(root), "u1");
     tracker.onEvent(ev("m1", { type: "task", phase: "started", taskId: "t1" }));
     tracker.onEvent(ev("m1", { type: "task", phase: "started", taskId: "t2" }));
     tracker.onEvent(ev("m1", { type: "task", phase: "notification", taskId: "t2", status: "completed" }));
-    await Bun.sleep(200);
+    await quiet();
     put(root, "w.txt", "worker\n");
     tracker.onEvent(ev("m1", { type: "task", phase: "notification", taskId: "t1", status: "completed" }));
     await until(() => emitted.length === 1);
