@@ -15,10 +15,12 @@ export const IDENTITY_FAILED = "host identity check failed: another program may 
 /** SIDs that may hold the key besides the owner: SYSTEM and the Administrators group. */
 const TRUSTED_SIDS = new Set(["S-1-5-18", "S-1-5-32-544"]);
 const ACL_TIMEOUT_MS = 15_000;
-// SIDs, not names: account names are localized ("Administratoren"), SIDs are not. Only Allow entries grant access.
-const ACL_SCRIPT = "$a = Get-Acl -LiteralPath $env:CM_KEY_PATH; $u = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
-  + "$s = @($a.Access | Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $r = $_.IdentityReference; "
-  + "try { $r.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $r.Value } }); "
+// SIDs, not names: account names are localized ("Administratoren"), SIDs are not. Only Allow entries grant access. The
+// rules come from .NET (GetAccessRules with SIDs as the identity type), and any error stops the script with a non-zero exit.
+const ACL_SCRIPT = "$ErrorActionPreference = 'Stop'; $a = (Get-Item -LiteralPath $env:CM_KEY_PATH).GetAccessControl('Access'); "
+  + "$u = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+  + "$s = @($a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.AccessControlType -eq 'Allow' } "
+  + "| ForEach-Object { $_.IdentityReference.Value }); "
   + "ConvertTo-Json -Compress -InputObject @{ user = $u; sids = ($s -join ',') }"; // a joined string: Windows PowerShell 5.1 wraps arrays as {value, Count}
 
 /** The key file of the host on pipe `pipePath`, one per pipe name so test hosts in one state dir don't share it. */
