@@ -1,7 +1,8 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
 import { MIRROR_FILE } from "./brain.mirror.ts";
+import { brainRoot } from "./brain.paths.ts";
 import { BRAIN_SECTIONS, type BrainListRow, type BrainSectionId } from "./brain.types.ts";
 
 // Readable names for brain keys. A key is a path with every non-alphanumeric character turned into `-` (projectKeyOf),
@@ -13,13 +14,15 @@ export const encodePath = (path: string) => path.replace(/[^a-zA-Z0-9]/g, "-");
 /** Claude Code puts worker worktrees in `<project>/.claude/worktrees/<name>`; its key holds this marker. */
 const WORKTREE_MARK = "--claude-worktrees-";
 
+/** Folder read errors that only mean "this branch can't match": gone, not a folder, locked, a symlink loop, too long, out of fds, bad disk. */
+const NO_MATCH = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "ELOOP", "ENAMETOOLONG", "EMFILE", "EIO"]);
+
 /** Names in `dir`, or none when it is not a readable folder (that branch of the walk simply can't match). */
 function entries(dir: string): string[] {
   try {
     return readdirSync(dir);
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === "ENOENT" || code === "ENOTDIR" || code === "EACCES" || code === "EPERM") return [];
+    if (NO_MATCH.has((err as NodeJS.ErrnoException)?.code ?? "")) return [];
     throw new Error(`decode brain key: read ${dir}: ${(err as Error).message}`, { cause: err });
   }
 }
@@ -57,9 +60,42 @@ export function worktreeOf(key: string): { parent: string; name: string } | null
 /** The last two segments of a path: "makuro-solusi/claude-smart-model". */
 export const shortName = (path: string) => path.split("/").filter(Boolean).slice(-2).join("/") || path;
 
+/** How long a decoded name is reused; the brains dir changing (a brain added or removed) drops the cache sooner. */
+export const DECODE_TTL_MS = 30_000;
+let cache: { at: number; rootMtime: number; names: Map<string, { path: string; exists: boolean }> } | null = null;
+
+const rootMtime = () => {
+  try {
+    return statSync(brainRoot()).mtimeMs;
+  } catch (err) {
+    // No brains dir yet: nothing is listed. Unreadable: NaN never equals itself, so the cache is never reused.
+    return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? 0 : Number.NaN;
+  }
+};
+
+/**
+ * `decodeKey` behind a short cache (a list walks the disk once per brain), keyed by the brains dir mtime. Any read error
+ * reads as a missing folder, so one odd folder never fails the whole list.
+ */
+export function decodeKeyCached(key: string, now = Date.now()): { path: string; exists: boolean } {
+  const mtime = rootMtime();
+  if (!cache || now - cache.at > DECODE_TTL_MS || cache.rootMtime !== mtime) cache = { at: now, rootMtime: mtime, names: new Map() };
+  let hit = cache.names.get(key);
+  if (!hit) {
+    try {
+      hit = decodeKey(key);
+    } catch (err) {
+      console.warn(`brain name: decoding ${key.slice(0, 60)} failed, shown as missing: ${(err as Error).message}`);
+      hit = { path: `/${key.split("-").filter(Boolean).join("/")}`, exists: false }; // a guess, but never the raw key as a name
+    }
+    cache.names.set(key, hit);
+  }
+  return hit;
+}
+
 /** A list row with a name, real path, and the folder and mirror facts; never a raw key as the name. */
 export function describeRow(row: BrainListRow): BrainListRow {
-  const decoded = row.cwd ? { path: row.cwd, exists: existsSync(row.cwd) } : decodeKey(row.key);
+  const decoded = row.cwd ? { path: row.cwd, exists: existsSync(row.cwd) } : decodeKeyCached(row.key);
   const mirrored = existsSync(join(claudeDir(), "projects", row.key, "memory", MIRROR_FILE));
   return { ...row, name: shortName(decoded.path), path: decoded.path, ...(decoded.exists ? {} : { missing: true as const }), ...(mirrored ? { mirrored: true as const } : {}) };
 }
@@ -77,7 +113,7 @@ export function foldWorktrees(rows: readonly BrainListRow[]): BrainListRow[] {
     if (!wt) continue;
     let parent = out.find((p) => p.key === wt.parent);
     if (!parent) {
-      const d = decodeKey(wt.parent);
+      const d = decodeKeyCached(wt.parent);
       parent = { key: wt.parent, updatedAt: r.updatedAt, counts: zero(), name: shortName(d.path), path: d.path, ...(d.exists ? {} : { missing: true as const }) };
       out.push(parent);
     }

@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { emptySections, type BrainHistoryLine, type BrainListRow, type BrainSections, type BrainView } from "../src/brain/brain.types.ts";
+import { MemoryListControls } from "../src/web/components/memory.list.tsx";
 import { MemorySearchHits } from "../src/web/components/memory.search.tsx";
 import { NoteCard } from "../src/web/components/memory.note.tsx";
-import { mergeWorktree } from "../src/web/lib/memory.actions.ts";
+import { deleteWorktree, undoMerge } from "../src/web/lib/memory.actions.ts";
 import { breakdown, highlight, lineThatRemoved, memoryHref, splitWhy, visibleRows } from "../src/web/lib/memory.model.ts";
 
 // test-only fixtures
@@ -70,6 +71,13 @@ describe("memory views", () => {
     expect(d).toContain("<mark");
     expect(card("tasks", "x", true)).not.toContain("Delete note");
   });
+  test("the list says how many projects the toggle hides, with a Show button", () => {
+    const c = (hideEmpty: boolean) => ({ q: "", setQ: noop, sort: "recent" as const, setSort: noop, hideEmpty, setHideEmpty: noop });
+    const html = renderToStaticMarkup(createElement(MemoryListControls, { c: c(true), hidden: 3 }));
+    expect(html).toContain("3 hidden (empty or folder missing) ·");
+    expect(html).toContain(">Show</button>");
+    expect(renderToStaticMarkup(createElement(MemoryListControls, { c: c(false), hidden: 3 }))).not.toContain("hidden (");
+  });
   test("search hits link to their note and name their project", () => {
     const html = renderToStaticMarkup(createElement(MemorySearchHits, { q: "login", error: null, rows: ROWS, hits: [{ key: "-w-a", id: "b1", text: "Login flow", section: "tasks" }] }));
     expect(html).toContain('href="#/memory/-w-a?s=tasks&amp;n=b1"');
@@ -78,20 +86,28 @@ describe("memory views", () => {
   });
 });
 
-describe("mergeWorktree", () => {
-  test("adds the worktree's notes to the project, then empties the worktree brain", async () => {
-    const sections = (over: Partial<BrainSections>): BrainSections => ({ ...emptySections(), ...over });
-    const at = "2026-12-01T00:00:00Z";
-    const views: Record<string, BrainView> = {
-      parent: { key: "parent", seq: 1, etag: "e-p", updatedAt: at, meta: { version: 1, offsets: {}, costWeek: { weekStart: "2026-11-30", usd: 0 } }, sections: sections({ tasks: [{ id: "b1", text: "Keep", src: "owner", at }] }) },
-      wt: { key: "wt", seq: 2, etag: "e-w", updatedAt: at, meta: { version: 1, offsets: {}, costWeek: { weekStart: "2026-11-30", usd: 0 } }, sections: sections({ tasks: [{ id: "b1", text: "From worker", src: "update", at }], risks: [{ id: "b2", text: "Flaky test", src: "update", at }] }) },
-    };
-    const puts: [string, BrainSections, string][] = [];
-    const n = await mergeWorktree({ get: async (k) => views[k]!, put: async (k, s, e) => { puts.push([k, s, e]); return views[k]!; } }, "parent", "wt");
-    expect(n).toBe(2);
-    expect(puts.map(([k, , e]) => [k, e])).toEqual([["parent", "e-p"], ["wt", "e-w"]]);
-    expect(puts[0]![1].tasks).toEqual([expect.objectContaining({ id: "b1", text: "Keep" }), { text: "From worker" }] as never);
-    expect(puts[0]![1].risks).toEqual([{ text: "Flaky test" }] as never);
-    expect(Object.values(puts[1]![1]).flat()).toEqual([]);
+describe("worktree delete and merge undo", () => {
+  const at = "2026-12-01T00:00:00Z";
+  const meta = { version: 1 as const, offsets: {}, costWeek: { weekStart: "2026-11-30", usd: 0 } };
+  test("delete answers the ts of its own history line, not the newest one", async () => {
+    const sections: BrainSections = { ...emptySections(), tasks: [{ id: "b1", text: "A", src: "update", at }], risks: [{ id: "b2", text: "B", src: "update", at }] };
+    const view: BrainView = { key: "wt", seq: 2, etag: "e1", updatedAt: at, meta, sections };
+    const puts: string[] = [];
+    const history: BrainHistoryLine[] = [
+      { ts: "t-newer", source: "brain-update", ops: [{ op: "add", section: "goal", text: "x" }], inverse: [{ op: "remove", id: "b3" }] }, // someone wrote after
+      { ts: "t-delete", source: "owner", ops: [{ op: "remove", id: "b1" }, { op: "remove", id: "b2" }], inverse: [] },
+    ];
+    const api = { get: async () => view, put: async (k: string, _s: BrainSections, e: string) => { puts.push(`${k}:${e}`); return view; }, history: async () => ({ items: history }) };
+    expect(await deleteWorktree(api, "wt")).toBe("t-delete");
+    expect(puts).toEqual(["wt:e1"]);
+    await expect(deleteWorktree({ ...api, history: async () => ({ items: [history[0]!] }) }, "wt")).rejects.toThrow(/no history line/);
+  });
+  test("undoing a merge undoes both sides by their own ts", async () => {
+    const calls: string[] = [];
+    const api = { undo: async (k: string, ts: string) => { calls.push(`${k}@${ts}`); } };
+    await undoMerge(api, "parent", "wt", { key: "tp", from: "tw" });
+    expect(calls).toEqual(["wt@tw", "parent@tp"]);
+    await undoMerge(api, "parent", "wt", { key: null, from: "tw2" });
+    expect(calls.at(-1)).toBe("wt@tw2");
   });
 });

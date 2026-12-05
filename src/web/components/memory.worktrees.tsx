@@ -25,7 +25,7 @@ export function MemoryWorktrees({ row, readOnly, d, onChanged }: Props) {
         {plural(worktreeNotes(row), "note")} from worker worktrees
       </h3>
       <p className="px-2 text-xs text-muted-foreground">
-        Workers that ran in their own worktree wrote these. Merge them into this project to keep them, or delete them; both can be undone from that worktree's history.
+        Workers that ran in their own worktree wrote these. Merge moves them into this project with their author, time and pin (notes already here are left out); Delete drops them. Both offer Undo.
       </p>
       <ul className="mt-2 flex flex-col divide-y">
         {list.map((w) => (

@@ -167,6 +167,11 @@ export interface HostVerbs extends ChangesVerbs {
   "brain.history": { args: { key: string; limit?: number }; result: { items: BrainHistoryLine[] } };
   /** Replaces every section, as the owner unless `by` names a manager. 412 stale etag, 400 over the caps. */
   "brain.put": { args: { key: string; sections: unknown; etag: string; by?: string }; result: BrainView };
+  /**
+   * Moves every note of worker worktree brain `from` into project `key`, keeping author, time, session and pin (new ids;
+   * a near-repeat of a note already there is skipped). Two history lines; their `ts` undo each side.
+   */
+  "brain.merge": { args: { key: string; from: string; by?: string }; result: { moved: number; skipped: number; ts: { key: string | null; from: string | null } } };
   /** `pin`/`unpin`/`done` (open tasks only) take `id`; `undo` takes the history line's `ts`. 404 unknown id or ts, 409 nothing to undo. */
   "brain.item": { args: { key: string; id?: string; action: "pin" | "unpin" | "done" | "undo"; ts?: string; by?: string }; result: BrainView };
   /**
@@ -244,7 +249,7 @@ export type HostResult<V extends HostVerb> = HostVerbs[V]["result"];
 export const HOST_VERBS = [
   "ping", "list", "start", "send", "interrupt", "stop", "forget", "pin", "status", "recover", "checkpoint", "subscribe", "unsubscribe",
   "approvals", "approval.request", "approval.answer", "policy.request", "policy.requests.list", "policy.answer",
-  "brain.get", "brain.history", "brain.put", "brain.item", "continue", "health.dismiss", "claude.update", "workers.list", "workers.control", "shutdown",
+  "brain.get", "brain.history", "brain.put", "brain.item", "brain.merge", "continue", "health.dismiss", "claude.update", "workers.list", "workers.control", "shutdown",
   "mode", "term.subscribe", "term.input", "term.resize", "term.keyboard", "budget.state", "model", "permissionMode", "rename", "switch",
   "grants.set", "grants.list", "grants.revoke", "changes.list", "changes.diff", "changes.undo", "changes.mark",
 ] as const satisfies readonly HostVerb[];

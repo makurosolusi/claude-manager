@@ -163,6 +163,16 @@ describe("Memory page reads", () => {
     const hidden = (await (await get(mod, "/api/brain")).json()) as { items: BrainListRow[] };
     expect(hidden.items[0]).toMatchObject({ name: "code/bun-pm-dashboard", path: "~/code/bun-pm-dashboard" });
     expect(JSON.stringify(hidden)).not.toContain(home.home);
+    const id = hidden.items[0]!.key;
+    expect(id).toMatch(/^h[0-9a-f]{16}$/);
+    expect(JSON.stringify(hidden)).not.toContain(key); // worktree keys are masked too
+    const view = (await (await get(mod, `/api/brain/${id}`)).json()) as { key: string; sections: { tasks: { text: string }[] } };
+    expect(view.key).toBe(id);
+    expect(view.sections.tasks[0]!.text).toBe("Ship it");
+    const wtId = hidden.items[0]!.worktrees![0]!.key;
+    const host = fakeHost();
+    expect((await send(host.mod, "POST", `/api/brain/${id}/merge`, { from: wtId })).status).toBe(200);
+    expect(host.sent).toEqual([{ verb: "brain.merge", args: { key, from: `${key}--claude-worktrees-agent-a1` } }]);
   });
   test("_search finds notes in every brain; an empty query is 400", async () => {
     task("-p-one", "Fix the login redirect");
@@ -178,6 +188,14 @@ describe("Memory page reads", () => {
     const { mod } = fakeHost();
     const res = (await (await get(mod, `/api/brain/${key}/archive`)).json()) as { items: unknown[] };
     expect(res.items).toEqual([expect.objectContaining({ id: "b9", text: "Old risk", section: "risks" })]);
+  });
+  test("merge needs a from key and goes to the host's brain.merge", async () => {
+    const { sent, mod } = fakeHost();
+    expect((await send(mod, "POST", "/api/brain/proj-a/merge", {})).status).toBe(400);
+    expect((await send(mod, "POST", "/api/brain/proj-a/merge", { from: "../x" })).status).toBe(400);
+    expect((await send(mod, "POST", "/api/brain/proj-a/merge", { from: "proj-a--claude-worktrees-w1" })).status).toBe(200);
+    expect(sent).toEqual([{ verb: "brain.merge", args: { key: "proj-a", from: "proj-a--claude-worktrees-w1" } }]);
+    expect(mod.isWrite("POST", "/api/brain/proj-a/merge")).toBe(true);
   });
   test("done reaches the host as a brain.item action; an unknown action is 400", async () => {
     const { sent, mod } = fakeHost();

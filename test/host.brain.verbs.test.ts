@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { BRAIN_STALE_CODE } from "../src/brain/brain.store.ts";
+import { BRAIN_STALE_CODE, readBrain, writeBrain } from "../src/brain/brain.store.ts";
+import { emptyBrain } from "../src/brain/brain.types.ts";
 import { brainFixture, CTX, disposers, KEY, sectionsOf, seed } from "./host.brain.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -64,6 +65,30 @@ describe("brain verbs", () => {
     expect(line!.ops).toEqual([{ op: "done", id }]);
     expect((await h["brain.item"]({ key: KEY, action: "undo", ts: line!.ts }, CTX)).sections.tasks.map((i) => i.id)).toEqual([id]);
     expect(() => h["brain.item"]({ key: KEY, id: first.sections.goal[0]!.id, action: "done" }, CTX)).toThrow(/done applies to tasks only/);
+  });
+
+  test("merge moves a worktree's notes with author, time, session and pin; both sides undo by their ts", async () => {
+    const { h } = setup();
+    await seed(h);
+    const WT = `${KEY}--claude-worktrees-agent-1`;
+    const at = "2026-11-20T00:00:00.000Z";
+    const b = emptyBrain();
+    b.sections.risks = [{ id: "b1", text: "Flaky upload test", src: "update", at, session: "abc123", pinned: true }];
+    b.sections.tasks = [{ id: "b2", text: "Write hooks", src: "model", at }]; // already in the project: left out
+    b.seq = 2;
+    writeBrain(WT, b, readBrain(WT).etag);
+    const r = await h["brain.merge"]({ key: KEY, from: WT }, CTX);
+    expect(r).toMatchObject({ moved: 1, skipped: 1 });
+    const risk = readBrain(KEY).sections.risks[0]!;
+    expect(risk).toMatchObject({ text: "Flaky upload test", src: "update", at, session: "abc123", pinned: true });
+    expect(risk.id).not.toBe("b1");
+    expect(Object.values(readBrain(WT).sections).flat()).toEqual([]);
+    await h["brain.item"]({ key: WT, action: "undo", ts: r.ts.from! }, CTX);
+    await h["brain.item"]({ key: KEY, action: "undo", ts: r.ts.key! }, CTX);
+    expect(readBrain(KEY).sections.risks).toEqual([]);
+    expect(readBrain(WT).sections.risks.map((i) => i.text)).toEqual(["Flaky upload test"]);
+    expect(() => h["brain.merge"]({ key: KEY, from: "-other--claude-worktrees-x" }, CTX)).toThrow(/not a worker worktree/);
+    expect(() => h["brain.merge"]({ key: KEY, from: WT, by: "manager:m1" }, CTX)).toThrow(/only the owner/);
   });
 
   test("checkpoint queues a forced run; no transcript yet and unknown managers say why", async () => {

@@ -43,9 +43,15 @@ export function MemoryListControls({ c, hidden }: { c: ListControls; hidden: num
         </label>
         <label className="ml-auto flex min-h-11 cursor-pointer items-center gap-1.5 md:min-h-7">
           <input type="checkbox" checked={c.hideEmpty} onChange={(e) => c.setHideEmpty(e.target.checked)} className="size-4 accent-foreground" />
-          Hide empty and archived{hidden > 0 && c.hideEmpty ? ` (${hidden})` : ""}
+          Hide empty and archived
         </label>
       </div>
+      {c.hideEmpty && hidden > 0 && (
+        <p role="status" className="flex items-center gap-1 px-1 text-xs text-muted-foreground">
+          {hidden} hidden (empty or folder missing) ·
+          <button type="button" onClick={() => c.setHideEmpty(false)} className="min-h-11 rounded-sm px-1 font-medium text-foreground underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring md:min-h-0">Show</button>
+        </p>
+      )}
     </div>
   );
 }

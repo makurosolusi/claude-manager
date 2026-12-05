@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { claudeDir } from "../src/app.paths.ts";
 import { addNote } from "../src/brain/brain.memory.ts";
 import { MIRROR_FILE } from "../src/brain/brain.mirror.ts";
-import { decodeKey, describeRow, encodePath, foldWorktrees, shortName, worktreeOf } from "../src/brain/brain.names.ts";
+import { DECODE_TTL_MS, decodeKey, decodeKeyCached, describeRow, encodePath, foldWorktrees, shortName, worktreeOf } from "../src/brain/brain.names.ts";
 import { searchAllBrains } from "../src/brain/brain.search.ts";
 import { readBrain, writeBrain } from "../src/brain/brain.store.ts";
 import { emptyBrain, emptySections, type BrainListRow } from "../src/brain/brain.types.ts";
@@ -27,6 +27,23 @@ describe("decodeKey", () => {
     const d = decodeKey(encodePath(join(parent, "gone-app")));
     expect(d).toEqual({ path: join(parent, "gone-app"), exists: false });
     expect(shortName(d.path)).toBe("projects/gone-app");
+  });
+  test("a symlink loop on the way is no match, never an error", () => {
+    const base = dir("loops");
+    symlinkSync(join(base, "a"), join(base, "b"));
+    symlinkSync(join(base, "b"), join(base, "a"));
+    const key = encodePath(join(base, "a", "proj"));
+    expect(decodeKey(key)).toEqual({ path: join(base, "a", "proj"), exists: false }); // "a" reads as ELOOP: kept, the rest left over
+    expect(describeRow(row(key, "x"))).toMatchObject({ missing: true, name: "a/proj" });
+  });
+  test("decoded names are cached for a short while, then read again", () => {
+    const path = dir("cached", "app");
+    const key = encodePath(path);
+    const t0 = Date.now();
+    expect(decodeKeyCached(key, t0).exists).toBe(true);
+    rmSync(path, { recursive: true });
+    expect(decodeKeyCached(key, t0 + 1000).exists).toBe(true); // within the TTL: the cached answer
+    expect(decodeKeyCached(key, t0 + DECODE_TTL_MS + 1).exists).toBe(false);
   });
   test("a key that is no absolute path is returned as is", () => {
     expect(decodeKey("proj-a")).toEqual({ path: "proj-a", exists: false });

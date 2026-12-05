@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { BRAIN_SECTIONS, emptySections, type ArchivedItem, type BrainSectionId, type BrainSections } from "../../brain/brain.types.ts";
-import { brainApi, memoryApi, type BrainApi, type MemoryApi } from "@/lib/brain.client.ts";
+import { BRAIN_SECTIONS, emptySections, type ArchivedItem, type BrainSectionId } from "../../brain/brain.types.ts";
+import { brainApi, memoryApi, type BrainApi, type MemoryApi, type MergeResult } from "@/lib/brain.client.ts";
 import { saveEdit, type BrainEdit } from "@/lib/brain.model.ts";
 import { useBrain } from "@/lib/brain.use.ts";
 import { lineThatRemoved } from "@/lib/memory.model.ts";
@@ -20,15 +20,22 @@ async function undoRemoval(api: BrainApi, key: string, id: string): Promise<void
 }
 
 /**
- * Folds a worktree brain into its project: every note is added to the project (repeats merge, overflow goes to the
- * archive), then the worktree brain is emptied. Two writes, add first, so a failure between them only duplicates.
+ * Empties a worktree brain and returns the `ts` of that exact delete: the history line that removed every one of its
+ * notes, so Undo never reverts a newer change by someone else.
  */
-export async function mergeWorktree(api: Pick<BrainApi, "get" | "put">, parentKey: string, key: string): Promise<number> {
-  const [parent, wt] = await Promise.all([api.get(parentKey), api.get(key)]);
-  const sections = Object.fromEntries(BRAIN_SECTIONS.map((s) => [s, [...parent.sections[s], ...wt.sections[s].map((i) => ({ text: i.text }))]])) as unknown as BrainSections;
-  await api.put(parentKey, sections, parent.etag);
+export async function deleteWorktree(api: Pick<BrainApi, "get" | "put" | "history">, key: string): Promise<string> {
+  const wt = await api.get(key);
+  const ids = BRAIN_SECTIONS.flatMap((s) => wt.sections[s].map((i) => i.id));
   await api.put(key, emptySections(), wt.etag);
-  return BRAIN_SECTIONS.reduce((n, s) => n + wt.sections[s].length, 0);
+  const line = (await api.history(key, 10)).items.find((l) => ids.every((id) => l.ops.some((op) => op.op === "remove" && op.id === id)));
+  if (!line) throw new Error(`deleted the notes of ${key} but found no history line to undo it with`);
+  return line.ts;
+}
+
+/** Undoes both sides of a merge: the worktree gets its notes back, the project loses the copies. */
+export async function undoMerge(api: Pick<BrainApi, "undo">, parentKey: string, key: string, ts: MergeResult["ts"]): Promise<void> {
+  if (ts.from) await api.undo(key, ts.from);
+  if (ts.key) await api.undo(parentKey, ts.key);
 }
 
 /** One project's brain on the Memory page, with its archive and every inline action (add, edit, done, pin, delete + undo). */
@@ -79,19 +86,18 @@ export function useMemoryDetail(key: string, api: BrainApi = brainApi, mem: Memo
     done: (id: string) => void run("mark the task done", () => mem.done(key, id), { text: "Task done", undo: undoOf(id, "task") }),
     pin: (id: string, pinned: boolean) => void run(pinned ? "pin the note" : "unpin the note", () => api.pin(key, id, pinned)),
     merge: (parentKey: string, wtKey: string, name: string, after: () => void) =>
-      void run(`merge ${name}`, async () => { const n = await mergeWorktree(api, parentKey, wtKey); setNotice({ text: `Merged ${n} notes from ${name}` }); after(); }),
+      void run(`merge ${name}`, async () => {
+        const r = await mem.merge(parentKey, wtKey);
+        after();
+        const skipped = r.skipped ? ` (${r.skipped} already here, left out)` : "";
+        setNotice({ text: `Merged ${r.moved} notes from ${name}${skipped}, with their authors and times`,
+          undo: () => void run("undo the merge", async () => { await undoMerge(api, parentKey, wtKey, r.ts); after(); }) });
+      }),
     dropWorktree: (wtKey: string, name: string, after: () => void) =>
       void run(`delete the notes of ${name}`, async () => {
-        const wt = await api.get(wtKey);
-        await api.put(wtKey, emptySections(), wt.etag);
+        const ts = await deleteWorktree(api, wtKey);
         after();
-        const undo = async () => {
-          const [line] = (await api.history(wtKey, 1)).items;
-          if (!line) throw new Error(`brain ${wtKey} has no history to undo`);
-          await api.undo(wtKey, line.ts);
-          after();
-        };
-        setNotice({ text: `Deleted the notes of ${name}`, undo: () => void run("undo the delete", undo) });
+        setNotice({ text: `Deleted the notes of ${name}`, undo: () => void run("undo the delete", async () => { await api.undo(wtKey, ts); after(); }) });
       }),
   };
 }
