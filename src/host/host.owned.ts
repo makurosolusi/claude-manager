@@ -9,6 +9,8 @@ export type OwnedMap = Record<string, number>;
 
 /** The env var a host child carries with its own session id. */
 export const HOST_SESSION_ENV = "CLAUDE_MANAGER_HOST_SESSION";
+/** The env var a host child carries with the agent it runs as (`manager`, `frontend-manager`), so its audit lines name the right manager. */
+export const HOST_AGENT_ENV = "CLAUDE_MANAGER_HOST_AGENT";
 
 export const ownedPath = () => join(hostDir(), "owned.json");
 

@@ -85,10 +85,12 @@ describe("What happened", () => {
     expect(n("coder", "notice", "push", "notice:push")).toBe("Cody pushed or published");
     expect(n("main", "notice", "delete", "notice:delete")).toBe("Your session deleted a folder");
     expect(n("unknown", "notice", "secrets", "notice:secrets")).toBe("An agent used a secret file");
-    expect(n("manager", "allow", null, "manager-change:config.dashboardHost")).toBe("Max changed the setting dashboardHost");
-    expect(n("manager", "error", null, "manager-change:agents.delete")).toBe("Max could not delete an agent");
-    expect(n("manager", "allow", null, "manager-change:managers.start")).toBe("Max started a manager");
-    expect(n("manager", "allow", null, "manager-change:brain.merge")).toBe("Max made a change (brain)");
+    expect(n("manager", "allow", null, "manager-change:config.dashboardHost")).toBe("A manager changed the setting dashboardHost");
+    expect(n("manager", "error", null, "manager-change:agents.delete")).toBe("A manager could not delete an agent");
+    expect(n("manager", "allow", null, "manager-change:brain.merge")).toBe("A manager made a change (brain)");
+    const by = (agent: string) => noticeText({ role: "manager", decision: "allow", cap: null, rule: "manager-change:managers.start", detail: { agent } });
+    expect(by("frontend-manager")).toBe("Max (frontend manager) started a manager");
+    expect(by("manager")).toBe("Max (Default manager) started a manager");
     expect(n("main", "notice", null, "notice:two-writers")).toContain("opened twice");
     expect(n("coder", "ask", "push", "protect:push")).toBe("Cody asked you to push");
     expect(n("coder", "deny", "push", "to-manager:protect:push")).toBe("Cody was sent to its manager to push");

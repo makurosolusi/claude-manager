@@ -187,6 +187,11 @@ describe("attribution", () => {
     expect(callerOf({ CLAUDECODE: "1" })).toMatchObject({ agent: true, id: null });
     expect(callerOf({ CLAUDE_MANAGER_HOST_SESSION: "a b\n" })).toMatchObject({ agent: true, id: null, by: "manager:unknown" });
   });
+  test("a host manager's line names the agent it runs as; a malformed agent is left out", async () => {
+    await cli(["agents", "enable", "coder"], { env: { ...AGENT_ENV, CLAUDE_MANAGER_HOST_AGENT: "frontend-manager" } });
+    expect(audit().at(-1)).toMatchObject({ rule: "manager-change:agents.enable", detail: { agent: "frontend-manager", manager: MID } });
+    expect(callerOf({ CLAUDE_MANAGER_HOST_SESSION: "m1", CLAUDE_MANAGER_HOST_AGENT: "bad agent" }).managerAgent).toBeUndefined();
+  });
 });
 
 describe("consent stays with the owner", () => {

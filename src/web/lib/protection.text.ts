@@ -1,7 +1,7 @@
 import type { Capability, Decision, PolicyMatrix, Protect } from "../../policy/policy.types.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { AuditRow, PolicyRow } from "../../server/policy.types.ts";
-import { botName } from "./bot.persona.ts";
+import { botName, managerPersona } from "./bot.persona.ts";
 
 /** UI words for the stored decisions; `deny` shows as "Block". */
 export const DECISION_LABEL: Record<Decision, string> = { allow: "Allow", ask: "Ask", deny: "Block", default: "Default" };
@@ -72,10 +72,17 @@ export function changeWords(op: string, failed = false): string {
 /** Who did it in a sentence: the persona nickname ("Cody"), "Your session" for main, "An agent" when unknown. */
 const whoName = (role: string): string => (role === "unknown" ? "An agent" : role === "main" ? agentLabel(role) : botName(role));
 
+/** Who made a manager change: "Max (frontend manager)" when the row names its agent, else "A manager" (rows before this was recorded). */
+export function changeWho(agent: string | undefined): string {
+  if (!agent) return "A manager";
+  const m = managerPersona(agent);
+  return `${m.nickname} (${m.title})`;
+}
+
 /** What one recorded row says, as a sentence without its time. */
-export function noticeText(r: Pick<AuditRow, "role" | "cap" | "decision" | "rule">): string {
+export function noticeText(r: Pick<AuditRow, "role" | "cap" | "decision" | "rule"> & { detail?: AuditRow["detail"] }): string {
   const who = whoName(r.role);
-  if (r.rule.startsWith("manager-change:")) return `${who} ${changeWords(r.rule.slice("manager-change:".length), r.decision === "error")}`;
+  if (r.rule.startsWith("manager-change:")) return `${changeWho(r.detail?.agent)} ${changeWords(r.rule.slice("manager-change:".length), r.decision === "error")}`;
   if (r.rule === "notice:two-writers") return "A session was opened twice; both write the same conversation";
   if (r.rule === "worker:drain") return `${who} was stopped, as you asked`;
   const cap = r.cap && Object.hasOwn(CAP_VERB, r.cap) ? (r.cap as Capability) : null;
