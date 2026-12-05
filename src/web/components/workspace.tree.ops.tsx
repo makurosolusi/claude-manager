@@ -14,6 +14,16 @@ export type Ask = { kind: "file" | "folder"; dir: string } | { kind: "rename"; i
 /** The items to delete: an item inside a folder that is also being deleted goes with it. */
 export const topLevel = (items: readonly TreeItem[]): TreeItem[] => items.filter((i) => !items.some((o) => o !== i && o.kind === "dir" && i.path.startsWith(`${o.path}/`)));
 
+/** Runs `fn` with `setBusy(true)`, and always sets it back to false, whether `fn` resolves or throws. */
+export async function withBusy<T>(setBusy: (on: boolean) => void, fn: () => Promise<T>): Promise<T> {
+  setBusy(true);
+  try {
+    return await fn();
+  } finally {
+    setBusy(false);
+  }
+}
+
 export interface DeleteOutcome { deleted: TreeItem[]; failed: { item: TreeItem; reason: string }[]; /** False when any finished delete had no Undo history. */ tracked: boolean }
 
 /** Deletes each item in turn, going on past a failure; `onDone` runs after each success so the tree follows the disk. */
@@ -125,14 +135,18 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
   /** Deletes what the dialog lists; on a failure the dialog stays with only the items left, so Delete again retries just those. */
   const confirmDelete = async () => {
     if (ask?.kind !== "delete") return;
-    setBusy(true);
+    const { items } = ask;
     setError(null);
-    const o = await deleteEach(ask.items, (path) => fileOp(root, { op: "delete", path, confirm: true }), ({ path }) => { refresh(parentOf(path)); onDeleted(path); });
-    setBusy(false);
-    if (o.deleted.length) setNote(o.tracked ? null : UNTRACKED_OP_NOTE);
-    if (o.failed.length === 0) { close(); return; }
-    setAsk({ kind: "delete", items: o.failed.map((f) => f.item) });
-    setError(deleteSummary(o));
+    try {
+      const o = await withBusy(setBusy, () => deleteEach(items, (path) => fileOp(root, { op: "delete", path, confirm: true }), ({ path }) => { refresh(parentOf(path)); onDeleted(path); }));
+      if (o.deleted.length) setNote(o.tracked ? null : UNTRACKED_OP_NOTE);
+      if (o.failed.length === 0) { close(); return; }
+      setAsk({ kind: "delete", items: o.failed.map((f) => f.item) });
+      setError(deleteSummary(o));
+    } catch (e) {
+      // deleteEach catches each delete; this is the tree update after one failing. The dialog stays so the owner can retry.
+      setError(`Could not finish deleting ${items.length} ${items.length === 1 ? "item" : "items"}: ${whyFailed(e)}`);
+    }
   };
   const del = ask?.kind === "delete" ? ask.items : [];
   const one = del.length === 1 ? del[0] : undefined;

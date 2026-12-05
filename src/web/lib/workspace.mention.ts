@@ -15,18 +15,24 @@ export interface Mention { path: string; kind: "file" | "dir" }
 export const isMentionDrag = (types: readonly string[]): boolean => types.includes(MENTION_MIME);
 
 /**
- * `path` as a project-relative path ("src/a.ts"), or null when it could point outside the project. The same lexical rules as
- * the Files API's confine() (src/server/workspace.path.ts), which cannot run in the browser: no NUL, no absolute or `~` path,
- * no `..` segment. Also refused: control characters and newlines (they would put lines of their own into the prompt) and
- * `"` (Claude Code's quoted `@"a b"` form has no escape for it). Trailing slashes are dropped; "" (the project root) is refused.
+ * Why `path` can't be mentioned ("it has a double quote"), or null when it can. The same lexical rules as the Files API's
+ * confine() (src/server/workspace.path.ts), which cannot run in the browser: no absolute or home (`~`, `~/…`) path, no `..`
+ * segment. Also refused: control characters and line breaks (they would put lines of their own into the prompt) and `"`
+ * (Claude Code's quoted `@"a b"` form has no escape for it). Trailing slashes are ignored; "" (the project root) is refused.
  */
-export function projectPath(path: unknown): string | null {
-  if (typeof path !== "string") return null;
+export function pathProblem(path: unknown): string | null {
+  if (typeof path !== "string") return "it is not a path";
   const p = path.replace(/\/+$/, "");
-  if (!p || /[\u0000-\u001f\u007f"]/.test(p) || p.startsWith("/") || p.startsWith("\\") || p.startsWith("~") || /^[a-zA-Z]:/.test(p)) return null;
-  const parts = p.split(/[\\/]/);
-  return parts.some((s) => s === "" || s === "." || s === "..") ? null : p;
+  if (!p) return "it is the project folder itself";
+  if (/[\u0000-\u001f\u007f]/.test(p)) return "it has a control character or line break";
+  if (p.includes('"')) return "it has a double quote";
+  if (p.startsWith("/") || p.startsWith("\\") || /^[a-zA-Z]:/.test(p)) return "it is an absolute path";
+  if (p === "~" || p.startsWith("~/") || p.startsWith("~\\")) return "it points into the home folder";
+  return p.split(/[\\/]/).some((s) => s === "" || s === "." || s === "..") ? "it has an empty, . or .. segment" : null;
 }
+
+/** `path` as a project-relative path ("src/a.ts", trailing slashes dropped), or null when pathProblem refuses it. */
+export const projectPath = (path: unknown): string | null => (pathProblem(path) === null ? (path as string).replace(/\/+$/, "") : null);
 
 /** The tree rows or editor tab this page is dragging now. A drop is checked against it, so a drag from another page
  *  (which can set any data under our type) never adds a path: the payload is only a list of keys into this. */
@@ -65,9 +71,10 @@ export function addMentions(current: readonly Mention[], incoming: readonly Ment
   const items = [...current];
   const seen = new Set(items.map((m) => m.path));
   let over = 0;
-  let unsafe = 0;
+  const refused: string[] = [];
   for (const m of incoming) {
-    if (projectPath(m.path) !== m.path) { unsafe++; continue; }
+    const why = pathProblem(m.path) ?? (projectPath(m.path) === m.path ? null : "it ends in a slash");
+    if (why) { refused.push(why); continue; }
     if (seen.has(m.path)) continue;
     if (items.length >= max) { over++; continue; }
     seen.add(m.path);
@@ -75,9 +82,16 @@ export function addMentions(current: readonly Mention[], incoming: readonly Ment
   }
   const notes = [
     over ? `A message can mention up to ${max} files and folders; ${over} more ${over === 1 ? "was" : "were"} not added.` : "",
-    unsafe ? `${unsafe} ${unsafe === 1 ? "path has" : "paths have"} a quote or control character and can't be mentioned.` : "",
+    refused.length ? `${refused.length} ${refused.length === 1 ? "path" : "paths"} can't be mentioned: ${[...new Set(refused)].join("; ")}.` : "",
   ].filter(Boolean);
   return { items, notice: notes.length ? notes.join(" ") : null };
+}
+
+/** The state change that adds `incoming` to the chips. `notice` comes from adding to `base` (the chips on screen); `update` is a
+ *  pure setState updater that reuses that result when the chips are still `base`, and recomputes when they changed meanwhile. */
+export function mentionUpdate(base: readonly Mention[], incoming: readonly Mention[]): { notice: string | null; update: (cur: readonly Mention[]) => Mention[] } {
+  const r = addMentions(base, incoming);
+  return { notice: r.notice, update: (cur) => (cur === base ? r.items : addMentions(cur, incoming).items) };
 }
 
 /** The message as sent: one mention per chip (folders end in "/", as Claude Code's `@dir/`), then the text. */

@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AtSign, X } from "lucide-react";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
-import { addMentions, CHAT_COLUMN_ID, endMentionDrag, isMentionDrag, MENTION_MIME, middleEllipsis, readMentionDrop, type Mention } from "@/lib/workspace.mention.ts";
+import { CHAT_COLUMN_ID, endMentionDrag, isMentionDrag, MENTION_MIME, mentionUpdate, middleEllipsis, readMentionDrop, type Mention } from "@/lib/workspace.mention.ts";
 
 /** The files and folders the message being written mentions (from a drop or the tree's selection bar). */
 export function useMentions() {
   const [items, setItems] = useState<Mention[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const add = (incoming: readonly Mention[]) => { const r = addMentions(items, incoming); setItems(r.items); setNotice(r.notice); };
+  const add = (incoming: readonly Mention[]) => { const u = mentionUpdate(items, incoming); setItems(u.update); setNotice(u.notice); };
   return { items, notice, add, remove: (path: string) => setItems((l) => l.filter((m) => m.path !== path)), clear: () => { setItems([]); setNotice(null); } };
 }
 

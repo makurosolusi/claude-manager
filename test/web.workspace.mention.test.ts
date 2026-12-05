@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { deleteEach, deleteSummary, topLevel } from "../src/web/components/workspace.tree.ops.tsx";
-import { addMentions, endMentionDrag, isMentionDrag, MENTION_MAX, MENTION_MIME, mentionToken, middleEllipsis, projectPath, readMentionDrop, setMentionDrag, withMentions, type Mention } from "../src/web/lib/workspace.mention.ts";
+import { deleteEach, deleteSummary, topLevel, withBusy } from "../src/web/components/workspace.tree.ops.tsx";
+import { addMentions, endMentionDrag, isMentionDrag, MENTION_MAX, MENTION_MIME, mentionToken, mentionUpdate, middleEllipsis, pathProblem, projectPath, readMentionDrop, setMentionDrag, withMentions, type Mention } from "../src/web/lib/workspace.mention.ts";
 import { clickSelect, EMPTY_SELECTION, extendTo, pruneUnder, selectAll, toggleKey, visibleSelected } from "../src/web/lib/workspace.selection.ts";
 
 const ORDER = ["a", "b", "c", "d", "e"];
@@ -91,6 +91,22 @@ describe("drag payload", () => {
     expect(projectPath("my notes/a b.md")).toBe("my notes/a b.md");
     expect(projectPath("src/")).toBe("src");
   });
+  test("only ~ and ~/… count as the home folder; ~backup is an ordinary name", () => {
+    expect(projectPath("~")).toBeNull();
+    expect(projectPath("~/x")).toBeNull();
+    expect(projectPath("~backup")).toBe("~backup");
+    expect(projectPath("~backup/notes.md")).toBe("~backup/notes.md");
+    expect(mentionToken("~backup")).toBe("@~backup ");
+  });
+  test("pathProblem names the reason", () => {
+    expect(pathProblem("~/x")).toBe("it points into the home folder");
+    expect(pathProblem('a"b')).toBe("it has a double quote");
+    expect(pathProblem("a\nb")).toBe("it has a control character or line break");
+    expect(pathProblem("/etc/passwd")).toBe("it is an absolute path");
+    expect(pathProblem("a/../b")).toBe("it has an empty, . or .. segment");
+    expect(pathProblem("")).toBe("it is the project folder itself");
+    expect(pathProblem("src/a.ts")).toBeNull();
+  });
   test("only our custom type counts as an internal drag", () => {
     expect(isMentionDrag([MENTION_MIME])).toBe(true);
     expect(isMentionDrag(["Files"])).toBe(false);
@@ -112,6 +128,17 @@ describe("mention text", () => {
 
 describe("chips", () => {
   const m = (path: string, kind: Mention["kind"] = "file"): Mention => ({ path, kind });
+  test("the chip update is a pure updater; the notice comes from the same result", () => {
+    const base = [m("a")];
+    const u = mentionUpdate(base, [m("b"), m("a"), m('x"y')]);
+    expect(u.notice).toBe("1 path can't be mentioned: it has a double quote.");
+    const once = u.update(base);
+    expect(once.map((x) => x.path)).toEqual(["a", "b"]);
+    expect(u.update(base)).toBe(once); // same result each call: safe under StrictMode's double call
+    expect(base.map((x) => x.path)).toEqual(["a"]);
+    // The chips changed before React ran the updater: it adds to what is there now.
+    expect(u.update([m("c")]).map((x) => x.path)).toEqual(["c", "b", "a"]);
+  });
   test("duplicates are ignored, order kept", () => {
     const r = addMentions([m("a")], [m("b"), m("a"), m("b")]);
     expect(r.items.map((x) => x.path)).toEqual(["a", "b"]);
@@ -127,7 +154,8 @@ describe("chips", () => {
   test("unsafe paths never become chips, and the notice says so", () => {
     const r = addMentions([], [m('a"b'), m("ok"), m("x\ny")]);
     expect(r.items.map((x) => x.path)).toEqual(["ok"]);
-    expect(r.notice).toBe("2 paths have a quote or control character and can't be mentioned.");
+    expect(r.notice).toBe("2 paths can't be mentioned: it has a double quote; it has a control character or line break.");
+    expect(addMentions([], [m("~/x")]).notice).toBe("1 path can't be mentioned: it points into the home folder.");
   });
   test("chips go before the text as @path mentions; folders end in a slash, spaces are quoted", () => {
     expect(withMentions("explain these", [m("src/a.ts"), m("docs", "dir"), m("my notes.md")])).toBe('@src/a.ts @docs/ @"my notes.md" explain these');
@@ -146,6 +174,12 @@ describe("chips", () => {
 });
 
 describe("deleting a selection", () => {
+  test("busy always goes back to false, also when the work throws", async () => {
+    const seen: boolean[] = [];
+    expect(await withBusy((b) => seen.push(b), async () => 7)).toBe(7);
+    await expect(withBusy((b) => seen.push(b), async () => { throw new Error("tree refresh failed"); })).rejects.toThrow("tree refresh failed");
+    expect(seen).toEqual([true, false, true, false]);
+  });
   const items = [{ name: "a", path: "a", kind: "file" as const, size: null, mtime: null }, { name: "b", path: "b", kind: "file" as const, size: null, mtime: null }, { name: "c", path: "c", kind: "file" as const, size: null, mtime: null }];
   test("a failure does not stop the rest; finished items are reported and only the failed ones are left", async () => {
     const done: string[] = [];
