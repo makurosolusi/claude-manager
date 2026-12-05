@@ -41,7 +41,7 @@ interface BodyProps {
 export function BrainBody({ view, history, readOnly, stale, error, busy, actions }: BodyProps) {
   const now = useNow();
   const failure = view.meta.failure;
-  const back = typeof location !== "undefined" && location.hash.startsWith("#/memory") ? { href: "#/memory", label: "Back to memory" } : { href: "#/managers", label: "Back to managers" };
+  const back = { href: "#/managers", label: "Back to managers" }; // #/memory has its own page now
   return (
     <div className="flex flex-col gap-4">
       <header className="flex min-w-0 items-start gap-2">

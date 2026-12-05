@@ -1,8 +1,14 @@
+import { describeRow, foldWorktrees, shortName } from "../brain/brain.names.ts";
+import { BRAIN_KEY_RE } from "../brain/brain.paths.ts";
+import { archivedIn } from "../brain/brain.ops.ts";
+import { searchAllBrains } from "../brain/brain.search.ts";
 import { BRAIN_HISTORY_DEFAULT_LIMIT, listBrains, readBrain, readHistory } from "../brain/brain.store.ts";
+import type { BrainListRow } from "../brain/brain.types.ts";
 import { hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { actorOf } from "./access.guard.ts";
+import { keyOfPage, pageKey } from "./brain.keys.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { hostErrorResponse, isObject } from "./managers.service.ts";
 import { privatePath } from "./privacy.state.ts";
@@ -17,6 +23,11 @@ const KEY_ROUTE = new RegExp(`^${BRAIN}/${KEY}$`);
 const HISTORY_ROUTE = new RegExp(`^${BRAIN}/${KEY}/history$`);
 const ITEM_ROUTE = new RegExp(`^${BRAIN}/${KEY}/items/([A-Za-z0-9_-]{1,32})$`);
 const UNDO_ROUTE = new RegExp(`^${BRAIN}/${KEY}/undo$`);
+const MERGE_ROUTE = new RegExp(`^${BRAIN}/${KEY}/merge$`);
+const ARCHIVE_ROUTE = new RegExp(`^${BRAIN}/${KEY}/archive$`);
+/** `_` is outside the key alphabet, so no brain key can shadow it. */
+const SEARCH = `${BRAIN}/_search`;
+const ITEM_ACTIONS = ["pin", "unpin", "done"];
 const CHECKPOINT_ROUTE = /^\/api\/managers\/([^/]+)\/checkpoint$/;
 const HISTORY_MAX = 200;
 const HTTP = { badRequest: 400, notFound: 404 } as const;
@@ -32,25 +43,44 @@ const isCheckpoint = (p: string) => {
   const m = CHECKPOINT_ROUTE.exec(clean(p));
   return !!m && isSafeSessionId(m[1]);
 };
-const hideCwd = <T extends { cwd?: string; meta?: { cwd?: string } }>(b: T): T =>
-  ({ ...b, ...(b.cwd ? { cwd: privatePath(b.cwd) } : {}), ...(b.meta?.cwd ? { meta: { ...b.meta, cwd: privatePath(b.meta.cwd) } } : {}) });
-const isWritePath = (p: string) => [KEY_ROUTE, ITEM_ROUTE, UNDO_ROUTE].some((re) => re.test(clean(p))) || isCheckpoint(p);
+/** A view or row as the page may see it: paths masked and, in privacy mode, the key swapped for its id. */
+const hideCwd = <T extends { key?: unknown; cwd?: string; meta?: { cwd?: string } }>(b: T): T =>
+  ({ ...b, ...(typeof b.key === "string" ? { key: pageKey(b.key) } : {}), ...(b.cwd ? { cwd: privatePath(b.cwd) } : {}),
+    ...(b.meta?.cwd ? { meta: { ...b.meta, cwd: privatePath(b.meta.cwd) } } : {}) });
+/** A list row as the page may see it: in privacy mode the path is masked, and a name taken from the path is retaken from the masked one. */
+const hideRow = (r: BrainListRow): BrainListRow => {
+  const path = r.path === undefined ? undefined : privatePath(r.path);
+  const name = path !== undefined && r.name === shortName(r.path!) ? shortName(path) : r.name;
+  return { ...hideCwd(r), ...(path !== undefined ? { path, name } : {}), ...(r.worktrees ? { worktrees: r.worktrees.map(hideRow) } : {}) };
+};
+const isWritePath = (p: string) => [KEY_ROUTE, ITEM_ROUTE, UNDO_ROUTE, MERGE_ROUTE].some((re) => re.test(clean(p))) || isCheckpoint(p);
 
 /**
- * GET /api/brain, /:key, /:key/history?limit=. A key that is not a valid brain key is a 404, never a file path; a
+ * GET /api/brain (named rows, worker worktrees folded under their project), /_search?q=, /:key, /:key/history?limit=,
+ * /:key/archive; POST /:key/merge { from }. In privacy mode `:key` may be the page id `pageKey` gave out. A key that is not a valid brain key is a 404, never a file path; a
  * valid key with no brain yet is an empty view (`updatedAt` null) whose etag lets the first PUT create it.
  */
 function readRoute(url: URL): Response {
   const path = clean(url.pathname);
-  if (path === BRAIN) return Response.json({ items: listBrains().map(hideCwd) });
+  if (path === BRAIN) return Response.json({ items: foldWorktrees(listBrains().map(describeRow)).map(hideRow) });
+  if (path === SEARCH) {
+    const q = url.searchParams.get("q")?.trim() ?? "";
+    if (!/[\p{L}\p{N}]/u.test(q)) return fail(HTTP.badRequest, "q: expected at least one word to search for");
+    return Response.json({ items: searchAllBrains(q).map((h) => (h.section ? { ...h, key: pageKey(h.key) } : h)) });
+  }
+  const archive = ARCHIVE_ROUTE.exec(path);
+  if (archive) {
+    const key = keyOfPage(archive[1]!);
+    return Response.json({ items: archivedIn(readHistory(key, Infinity), readBrain(key)) });
+  }
   const view = KEY_ROUTE.exec(path);
-  if (view) return Response.json(hideCwd(readBrain(view[1]!)));
+  if (view) return Response.json(hideCwd(readBrain(keyOfPage(view[1]!))));
   const hist = HISTORY_ROUTE.exec(path);
   if (!hist) return notFound("route");
   const raw = url.searchParams.get("limit");
   const limit = raw === null ? BRAIN_HISTORY_DEFAULT_LIMIT : Number(raw);
   if (!(Number.isInteger(limit) && limit >= 1 && limit <= HISTORY_MAX)) return fail(HTTP.badRequest, `invalid limit "${raw}": use 1-${HISTORY_MAX}`);
-  return Response.json({ items: readHistory(hist[1]!, limit) });
+  return Response.json({ items: readHistory(keyOfPage(hist[1]!), limit) });
 }
 
 /** The host verb for a validated write, or a 400/404 Response. */
@@ -63,16 +93,21 @@ function plan(pathname: string, body: unknown): { verb: string; args: Record<str
   if (put) {
     if (!isObject(b.sections)) return fail(HTTP.badRequest, "sections: expected an object");
     if (typeof b.etag !== "string" || !b.etag) return fail(HTTP.badRequest, "etag: expected a non-empty string");
-    return { verb: "brain.put", args: { key: put[1]!, sections: b.sections, etag: b.etag } };
+    return { verb: "brain.put", args: { key: keyOfPage(put[1]!), sections: b.sections, etag: b.etag } };
   }
   const item = ITEM_ROUTE.exec(path);
   if (item) {
-    if (b.action !== "pin" && b.action !== "unpin") return fail(HTTP.badRequest, 'action: expected "pin" or "unpin"');
-    return { verb: "brain.item", args: { key: item[1]!, id: item[2]!, action: b.action } };
+    if (!ITEM_ACTIONS.includes(b.action as string)) return fail(HTTP.badRequest, `action: expected one of ${ITEM_ACTIONS.join(", ")}`);
+    return { verb: "brain.item", args: { key: keyOfPage(item[1]!), id: item[2]!, action: b.action } };
+  }
+  const merge = MERGE_ROUTE.exec(path);
+  if (merge) {
+    if (typeof b.from !== "string" || !BRAIN_KEY_RE.test(b.from)) return fail(HTTP.badRequest, "from: expected the worktree brain's key");
+    return { verb: "brain.merge", args: { key: keyOfPage(merge[1]!), from: keyOfPage(b.from) } };
   }
   const undo = UNDO_ROUTE.exec(path)!;
   if (typeof b.ts !== "string" || !b.ts) return fail(HTTP.badRequest, "ts: expected the history entry timestamp");
-  return { verb: "brain.item", args: { key: undo[1]!, action: "undo", ts: b.ts } };
+  return { verb: "brain.item", args: { key: keyOfPage(undo[1]!), action: "undo", ts: b.ts } };
 }
 
 /** The module, with the host caller injectable for tests. */

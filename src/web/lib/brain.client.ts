@@ -1,4 +1,4 @@
-import type { BrainHistoryLine, BrainListRow, BrainSections, BrainView } from "../../brain/brain.types.ts";
+import type { ArchivedItem, BrainHistoryLine, BrainListRow, BrainSearchHit, BrainSections, BrainView } from "../../brain/brain.types.ts";
 import { withQuery } from "./api.client.ts";
 import { call } from "./managers.client.ts";
 
@@ -32,3 +32,18 @@ export const brainApi: BrainApi = {
   undo: (key, ts) => call("POST", `${BRAIN}/${enc(key)}/undo`, { ts }),
   checkpoint: (managerId) => call<CheckpointResult>("POST", `/api/managers/${enc(managerId)}/checkpoint`, {}),
 };
+
+/** The Memory page's extra calls: archived notes, a search across every brain, marking a task done, merging a worktree. */
+export const memoryApi = {
+  archive: (key: string) => call<{ items: ArchivedItem[] }>("GET", `${BRAIN}/${enc(key)}/archive`),
+  search: (q: string) => call<{ items: BrainSearchHit[] }>("GET", withQuery(`${BRAIN}/_search`, { q })),
+  done: (key: string, id: string) => call<BrainView>("POST", `${BRAIN}/${enc(key)}/items/${enc(id)}`, { action: "done" }),
+  /** Moves a worktree brain's notes into its project; `ts` names the history line of each side, for Undo. */
+  merge: (key: string, from: string) => call<MergeResult>("POST", `${BRAIN}/${enc(key)}/merge`, { from }),
+};
+export interface MergeResult {
+  moved: number;
+  skipped: number;
+  ts: { key: string | null; from: string | null };
+}
+export type MemoryApi = typeof memoryApi;

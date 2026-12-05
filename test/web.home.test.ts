@@ -10,7 +10,7 @@ import { createThrottle } from "../src/web/lib/home.workers.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { activityOf, firstLine, LAST_MAX } from "../src/web/lib/managers.live.ts";
 import { applyEvent, emptyChat, type WireEvent } from "../src/web/lib/managers.model.ts";
-import { MemoryList } from "../src/web/pages/memory.page.tsx";
+import { MemoryProjectList } from "../src/web/components/memory.list.tsx";
 
 // test-only fixtures
 const noop = () => {};
@@ -148,9 +148,10 @@ test("only Logs marks notices as seen", async () => {
 });
 
 test("memory lists Global first, then each project with its note count", () => {
-  const row = { key: "-w-app", cwd: "/w/app", updatedAt: "2026-11-28T10:00:00.000Z", counts: { goals: 2, tasks: 1 } };
-  const html = renderToStaticMarkup(createElement(MemoryList, { items: [row as never] }));
+  const row = { key: "-w-app", name: "w/app", path: "/w/app", updatedAt: "2026-11-28T10:00:00.000Z", counts: { goal: 2, tasks: 1 } };
+  const html = renderToStaticMarkup(createElement(MemoryProjectList, { rows: [row as never], selected: null, globalCount: 4 }));
   expect(html.indexOf("#/memory/_global")).toBeLessThan(html.indexOf("#/memory/-w-app"));
   expect(html).toContain("3 notes");
-  expect(renderToStaticMarkup(createElement(MemoryList, { items: [] }))).toContain("Global");
+  expect(html).toContain("4 notes");
+  expect(renderToStaticMarkup(createElement(MemoryProjectList, { rows: [], selected: null, globalCount: undefined }))).toContain("Global");
 });
