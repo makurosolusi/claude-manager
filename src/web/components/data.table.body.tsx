@@ -56,7 +56,7 @@ export function TableBody<T>(p: DataTableProps<T> & { columns: Column<T>[] }) {
   const renderRow = (r: T) => {
     const href = rowHref?.(r);
     return (
-      <tr key={rowKey(r)} onClick={href ? (e) => go(e, href) : undefined} className={cn("border-b hover:bg-surface-hover", rowH, href && "cursor-pointer")}>
+      <tr key={rowKey(r)} data-row={rowKey(r)} onClick={href ? (e) => go(e, href) : undefined} className={cn("group/row border-b hover:bg-surface-hover", rowH, href && "cursor-pointer", p.rowClass?.(r))}>
         {columns.map((c, i) => (
           <td key={c.id} className={cn("px-3 text-[13px]", colClass(c), i === fi && "w-full max-w-0")}>
             {i === pi && href ? (

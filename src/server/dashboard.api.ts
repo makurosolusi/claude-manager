@@ -5,7 +5,7 @@ import { costByDayModel, totals, usageBy, type StatsFilter } from "../db/stats.r
 import { contextWindow } from "./context.window.ts";
 import { filter, HTTP, HttpError, pageQuery } from "./dashboard.params.ts";
 import type { ApiError, DashboardMeta, LiveSession, Overview } from "./dashboard.types.ts";
-import { sessionGroupsResponse, sessionsResponse } from "./sessions.api.ts";
+import { sessionGroupsResponse, sessionsResponse, sessionsSummaryResponse } from "./sessions.api.ts";
 import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
 import { MONACO_PREFIX, serveMonaco } from "./monaco.assets.ts";
 import { XTERM_PATH, xtermResponse } from "./assets.xterm.ts";
@@ -77,6 +77,7 @@ function route(db: Database, url: URL, meta: MetaProvider): unknown {
   if (path === "/api/projects") return projectsResponse(db, url);
   if (path === "/api/sessions") return sessionsResponse(db, url);
   if (path === "/api/sessions/groups") return sessionGroupsResponse(db, url); // before /api/sessions/:id, which would read "groups" as an id
+  if (path === "/api/sessions/summary") return sessionsSummaryResponse(db, url); // likewise
   if (path === "/api/roles") return repo.rolesPage(db, filter(url), pageQuery(url));
   if (path === "/api/live") return live(db);
   if (path === "/api/meta") return meta();

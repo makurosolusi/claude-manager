@@ -14,6 +14,10 @@ export interface TableToolbarProps {
   view?: ColumnMenuProps;
   onReset?: () => void;
   summary?: ReactNode;
+  /** Extra controls at the start of the right-hand cluster (before Group), e.g. a sort menu. */
+  actions?: ReactNode;
+  /** Controls after the View menu, e.g. a ⋯ menu. */
+  more?: ReactNode;
 }
 
 export interface SearchFieldProps { value: string; onChange(v: string): void; placeholder: string; label: string; shortcut?: boolean; className?: string }
@@ -57,7 +61,7 @@ export function SearchField({ value, onChange, placeholder, label, shortcut = tr
 }
 
 /** Search, facet filters, group select, View menu and a Reset shown only when filters are active. */
-export function TableToolbar({ search, facets, group, view, onReset, summary }: TableToolbarProps) {
+export function TableToolbar({ search, facets, group, view, onReset, summary, actions, more }: TableToolbarProps) {
   const active = (search?.value ?? "") !== "" || !!facets?.some((f) => f.selected.length) || (!!group && group.options[0]?.value !== group.value);
 
   return (
@@ -75,7 +79,8 @@ export function TableToolbar({ search, facets, group, view, onReset, summary }: 
             Reset
           </button>
         )}
-        <div className="flex items-center gap-2 sm:ml-auto">
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          {actions}
           {group && (
             <label className="flex items-center gap-2 text-sm text-muted-foreground">
               Group
@@ -85,6 +90,7 @@ export function TableToolbar({ search, facets, group, view, onReset, summary }: 
             </label>
           )}
           {view && <ColumnMenu {...view} />}
+          {more}
         </div>
       </div>
       {summary && <p className="text-sm text-muted-foreground">{summary}</p>}

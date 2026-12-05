@@ -42,6 +42,8 @@ export interface DataTableProps<T> {
   label: string;
   /** Column ids hidden via the View menu. */
   hidden?: readonly string[];
+  /** Extra classes of one body row (e.g. the keyboard-active row); every row is also `group/row` with `data-row` = its key. */
+  rowClass?: (row: T) => string | undefined;
   /** When set, renders collapsible groups instead of `rows`. */
   groups?: GroupSpec<T>[];
 }

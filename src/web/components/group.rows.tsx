@@ -18,6 +18,8 @@ export interface GroupSpec<T> {
   footer?: ReactNode;
   /** Control placed right after the toggle (a sibling, so a link is valid HTML); absent = header renders as before. */
   action?: ReactNode;
+  /** The label already says the count: no count pill. */
+  hideCount?: boolean;
 }
 
 interface GroupRowsProps<T> {
@@ -53,7 +55,7 @@ export function GroupRows<T>({ spec: g, columns, primary, rowH, renderRow, cellC
                   <span className="sr-only">Subtotal </span>
                   <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate">{g.label}</span>
-                  <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground tabular-nums">{fmtInt(g.count)}</span>
+                  {!g.hideCount && <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground tabular-nums">{fmtInt(g.count)}</span>}
                 </button>
                 {g.action}
               </div>
