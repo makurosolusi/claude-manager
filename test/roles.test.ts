@@ -21,6 +21,14 @@ const quiet = async (argv: string[]) => {
 };
 
 describe("role rendering", () => {
+  test("manager and every preset worker are taught the short feedback loop", async () => {
+    const roles = resolveRoles(await loadConfig());
+    for (const role of roles.filter((r) => r.source === "preset")) {
+      const phrase = role.name === "manager" ? "Keep feedback loops short" : "Keep the feedback loop short";
+      expect(renderRole(role, roles), role.name).toContain(phrase);
+    }
+  });
+
   test("every role is told to run rm as its own command", async () => {
     const roles = resolveRoles(await loadConfig());
     for (const name of ["manager", "coder"]) {
