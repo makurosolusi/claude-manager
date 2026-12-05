@@ -119,7 +119,7 @@ describe("roles / tier commands", () => {
     await quiet(["install"]);
     await quiet(["roles", "add", "ui-ux", "--tier", "work", "--tools", "Read,Edit", "--description", "UI: layout & a11y"]);
     expect(readFileSync(agent("ui-ux"), "utf8")).toContain("tools: Read, Edit");
-    expect(readFileSync(agent("manager"), "utf8")).toContain("**ui-ux**");
+    expect(readFileSync(agent("manager"), "utf8")).not.toContain("**ui-ux**"); // a new agent joins no team by itself
     await quiet(["roles", "rm", "ui-ux"]);
     expect(existsSync(agent("ui-ux"))).toBe(false);
     await quiet(["roles", "rm", "writer"]);

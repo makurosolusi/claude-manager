@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { DEFAULT_DIVISION_ID, DIVISION_MANAGER_SUFFIX } from "../config/config.divisions.ts";
 import type { Config } from "../config/config.store.ts";
+import { defaultRoster } from "../divisions/divisions.service.ts";
 import { allRoles } from "../roles/roles.registry.ts";
 import { chatArgv } from "./chat.argv.ts";
 import type { UiEvent } from "./chat.events.ts";
@@ -35,8 +36,9 @@ export function switchTarget(config: Config, name: string): SwitchTarget {
   }
   const division = hit?.id ?? DEFAULT_DIVISION_ID;
   const agent = resolveStartAgent(config, { division, cwd: "/" }) ?? DEFAULT_AGENT;
-  // Default delegates to every enabled role that is no manager itself.
-  const roster = hit?.roster ?? allRoles(config).filter((r) => !r.disabled && r.name !== DEFAULT_AGENT && !r.name.endsWith(DIVISION_MANAGER_SUFFIX)).map((r) => r.name);
+  // Default's team is its stored roster; a disabled role keeps its place there but does not run.
+  const disabled = new Set(allRoles(config).filter((r) => r.disabled).map((r) => r.name));
+  const roster = hit?.roster ?? defaultRoster(config).filter((n) => !disabled.has(n));
   return { division, agent, label: hit?.name ?? "Default", roster };
 }
 

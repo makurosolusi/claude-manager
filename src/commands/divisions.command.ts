@@ -4,11 +4,10 @@ import { applyConfig, type ConfigBuild } from "../config/config.apply.ts";
 import { DEFAULT_DIVISION_ID, divisionAgentName, ROSTER_MAX, ROSTER_WARN } from "../config/config.divisions.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { callerOf, withOwnerYes } from "../control/control.caller.ts";
-import { addDivision, assignAgents, removeDivision, setProjectDefault, unassignAgents, updateDivision } from "../divisions/divisions.service.ts";
+import { addDivision, assignAgents, defaultRoster, removeDivision, setProjectDefault, unassignAgents, updateDivision } from "../divisions/divisions.service.ts";
 import { DIVISION_TEMPLATES } from "../divisions/divisions.templates.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { readText } from "../install/install.target.ts";
-import { resolveRoles } from "../roles/roles.registry.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 
@@ -20,7 +19,7 @@ const USAGE = `Usage: claude-manager divisions [subcommand]
   divisions edit <name> [--purpose <text>] [--rules <text>] [--scope <text>]
                                               Change a division (empty text clears it)
   divisions rm <name>                         Delete a division and its manager file
-  divisions assign <name> <agent>             Add a pool agent or built-in (Explore...) to the roster; several names are allowed
+  divisions assign <name> <agent>             Add a pool agent or built-in (Explore...) to the roster ("default" too); several names are allowed
   divisions unassign <name> <agent>           Remove an agent from the roster; several names are allowed
   divisions default <name> [--project <dir>] [--force]
                                               Division used when a manager starts in that project (default: this directory);
@@ -38,8 +37,9 @@ async function save(build: ConfigBuild, message: string, opts: { forceAgentSetti
 }
 
 function list(config: Config): void {
-  const enabled = resolveRoles(config).filter((r) => r.name !== "manager");
-  console.log(`${DEFAULT_DIVISION_ID}  Default (implicit)  ${enabled.length} agents  agent: manager`);
+  const team = defaultRoster(config);
+  console.log(`${DEFAULT_DIVISION_ID}  Default  ${team.length} agents  agent: manager`);
+  console.log(`  roster: ${team.join(", ") || "(empty)"}`);
   for (const d of config.divisions?.list ?? []) {
     const note = d.roster.length > ROSTER_WARN ? "  [over the warning limit]" : "";
     console.log(`${d.id}  ${d.name}  ${d.roster.length}/${ROSTER_MAX} agents  agent: ${divisionAgentName(d.id)}${note}`);

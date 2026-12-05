@@ -10,15 +10,16 @@ import { fireRole } from "../roles/roles.service.ts";
 import type { Command } from "./command.types.ts";
 import { usageError } from "./command.usage.ts";
 
-const HIRE_USAGE = `Usage: claude-manager hire <ref> [--as <name>] [--yes]
+const HIRE_USAGE = `Usage: claude-manager hire <ref> [--as <name>] [--divisions <id,...>] [--yes]
 
   <ref> is plugin:agent or the path of an agent .md file in an "agents" folder.
-  Copies the agent into your team as a custom role you can edit.
+  Copies the agent into your pool as a custom role you can edit. It joins only the divisions you name.
   The original is not touched. hooks, mcpServers, permissionMode and unknown frontmatter keys are
   not copied; the preview lists them. Without --yes it shows the preview and asks (a terminal is required).
 
-  --as <name>   Local name (default: plugin:agent -> plugin-agent; -2, -3 when taken)
-  --yes         Hire without asking
+  --as <name>             Local name (default: plugin:agent -> plugin-agent; -2, -3 when taken)
+  --divisions <id,...>    Put it on these divisions' teams ("default" is the plain manager's); none = no team
+  --yes                   Hire without asking
 
 Example:
   claude-manager hire my-plugin:code-reviewer --yes`;
@@ -47,7 +48,7 @@ export const hireCommand: Command = {
   summary: "Copy a plugin or file agent into your team",
   usage: HIRE_USAGE,
   async run(args) {
-    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { as: { type: "string" }, yes: { type: "boolean", default: false } } });
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { as: { type: "string" }, divisions: { type: "string" }, yes: { type: "boolean", default: false } } });
     if (positionals.length !== 1) throw usageError("hire", "give exactly one <plugin:agent | path>", HIRE_USAGE);
     const ref = parseRef(positionals[0]);
     const preview = previewHire(await loadConfig(), ref, await requireUpstream(ref, await pluginAgents([])), values.as);
@@ -56,7 +57,7 @@ export const hireCommand: Command = {
       console.log("Cancelled, nothing changed.");
       return 1;
     }
-    const { build, done } = hireBuild(ref, values.as, () => pluginAgents([]));
+    const { build, done } = hireBuild(ref, values.as, () => pluginAgents([]), values.divisions?.split(",").filter(Boolean));
     const caller = callerOf();
     const { applied } = await withOwnerYes(caller, undefined, () => applyConfig(build, { caller }));
     console.log(`hired ${done.name}; re-applied ${applied} install(s)`);

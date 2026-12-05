@@ -14,7 +14,7 @@ export interface DivisionFile {
 const isAgentTool = (t: string) => t === "Agent" || t.startsWith("Agent(");
 
 /** A built-in subagent as a roster entry (the manager's `## Team` shows its description and model). */
-const builtinRole = (name: string): Role | undefined => {
+export const builtinRole = (name: string): Role | undefined => {
   const info = BUILTIN_AGENT_INFO[name];
   return info && { name, tier: "work", model: info.model, description: info.description, prompt: "", source: "preset" };
 };

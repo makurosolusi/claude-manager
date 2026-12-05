@@ -48,7 +48,7 @@ async function hire(body: Record<string, unknown>, ifMatch: string | null, calle
     return Response.json({ preview: previewHire(await loadConfig(), ref, await requireUpstream(ref, await pluginAgents([])), asName) });
   }
   if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
-  const { build, done } = hireBuild(ref, asName, () => pluginAgents([]));
+  const { build, done } = hireBuild(ref, asName, () => pluginAgents([]), body.divisions);
   const { applied, config, etag } = await applyConfig(build, { expectedEtag: ifMatch, caller });
   const name = done.name;
   const detail = await buildAgentDetail(config, name, agentUsage(db, agentUsageSince()), { cwd: process.cwd() });

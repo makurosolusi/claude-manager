@@ -141,7 +141,7 @@ describe("remove a division", () => {
     await hirePack();
     expect(await remove("review-team", false)).toEqual({ fired: [], kept: [] });
     const c = await loadConfig();
-    expect(c.divisions).toBeUndefined();
+    expect(c.divisions?.list).toEqual([]); // only Default's stored team is left
     expect(Object.keys(c.customRoles)).toEqual(["code-reviewer", "test-writer"]);
   });
 

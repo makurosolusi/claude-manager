@@ -58,7 +58,7 @@ export async function hire({ body, ifMatch, caller, deps }: WriteCtx): Promise<R
   const name = str(body.name, "name");
   const plan = await planHire(market, need(body.id, "id"), { version: str(body.version, "version"), as: name }, deps);
   if (dry) return Response.json({ preview: plan.preview });
-  const { build, done } = marketHireBuild(plan, name);
+  const { build, done } = marketHireBuild(plan, name, body.divisions);
   const { applied, etag } = await applyConfig(build, { expectedEtag: ifMatch!, caller });
   return Response.json({ name: done.name, applied, etag, dropped: done.mapped!.dropped, dropped_tools: done.mapped!.droppedTools }, { status: CREATED });
 }

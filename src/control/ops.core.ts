@@ -30,8 +30,8 @@ function agentBody(v: Values): Values {
 const AGENTS: Op[] = [
   { id: "agents.list", method: "GET", path: "/api/agents", text: agentsListText, summary: "Every agent: model, tools, usage, where it is installed" },
   { id: "agents.show", method: "GET", path: "/api/agents/:name", summary: "One agent with its prompt and defaults" },
-  { id: "agents.create", method: "POST", path: "/api/agents", summary: "Create an agent (tools none = all except Agent)", etag: AGENTS_ETAG,
-    fields: [text("name", { required: true, hint: "name" }), ...AGENT_FIELDS.map((f) => (f.name === "description" ? { ...f, required: true } : f))],
+  { id: "agents.create", method: "POST", path: "/api/agents", summary: "Create an agent (tools none = all except Agent; it joins only the --divisions given)", etag: AGENTS_ETAG,
+    fields: [text("name", { required: true, hint: "name" }), ...AGENT_FIELDS.map((f) => (f.name === "description" ? { ...f, required: true } : f)), { name: "divisions", type: "list", hint: "id,..." }],
     body: (v) => { const b = agentBody(v); return { tools: null, ...b, model: b.model ?? { tier: "work" } }; } },
   { id: "agents.edit", method: "PATCH", path: "/api/agents/:name", summary: "Change an agent; --reset all|field,... goes back to the default first", etag: AGENTS_ETAG,
     before: agentPath, body: agentBody,

@@ -5,6 +5,7 @@ import { callerOfRequest } from "./access.guard.ts";
 import { applyConfig,type ConfigBuild, StaleConfigError } from "../config/config.apply.ts";
 import type { Config } from "../config/config.store.ts";
 import { agentUsage } from "../db/agents.repository.ts";
+import { assignToDivisions } from "../divisions/divisions.service.ts";
 import { assertRoleName } from "../roles/roles.registry.ts";
 import { addRole, removeRole, updateRole } from "../roles/roles.service.ts";
 import { agentUsageSince, privateDetail } from "./agents.api.ts";
@@ -46,7 +47,10 @@ async function assertManagedName(config: Config, name: string, usage: UsageRow[]
 
 function buildFor(method: string, body: unknown, name: string | undefined, usage: UsageRow[]): ConfigBuild {
   return async (config, manifest) => {
-    if (method === "POST") return addRole(config, body as AgentInput);
+    if (method === "POST") {
+      const { divisions, ...input } = body as AgentInput & { divisions?: unknown };
+      return assignToDivisions(addRole(config, input), input.name, divisions);
+    }
     await assertManagedName(config, name!, usage);
     return method === "PATCH" ? updateRole(config, name!, body as AgentPatch, manifest) : removeRole(config, name!, manifest);
   };

@@ -2,6 +2,7 @@ import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
 import type { Config, RoleOrigin } from "../config/config.store.ts";
+import { assignToDivisions } from "../divisions/divisions.service.ts";
 import { ownValue } from "../roles/roles.registry.ts";
 import { addHiredRole, replaceHiredRole } from "../roles/roles.service.ts";
 import { sha256 } from "../storage/json.file.ts";
@@ -110,14 +111,17 @@ export async function requireUpstream(ref: UpstreamRef, plugins: PluginAgent[]):
   return text;
 }
 
-/** Config transform of a hire. The upstream is read under the lock, so the stored hash is of the text that was mapped; `done` is filled when it ran. */
-export function hireBuild(ref: UpstreamRef, asName: string | undefined, plugins: () => Promise<PluginAgent[]>): { build: ConfigBuild; done: { name: string; mapped?: HiredMapping } } {
+/**
+ * Config transform of a hire, also putting the agent on `divisions` (ids; none = no team). The upstream is read under the lock,
+ * so the stored hash is of the text that was mapped; `done` is filled when it ran.
+ */
+export function hireBuild(ref: UpstreamRef, asName: string | undefined, plugins: () => Promise<PluginAgent[]>, divisions?: unknown): { build: ConfigBuild; done: { name: string; mapped?: HiredMapping } } {
   const done: { name: string; mapped?: HiredMapping } = { name: "" };
   const build: ConfigBuild = async (config) => {
     const text = await requireUpstream(ref, await plugins());
     done.name = previewHire(config, ref, text, asName).name;
     done.mapped = mapUpstream(text);
-    return addHiredRole(config, done.name, done.mapped, originOf(ref, text));
+    return assignToDivisions(addHiredRole(config, done.name, done.mapped, originOf(ref, text)), done.name, divisions);
   };
   return { build, done };
 }
