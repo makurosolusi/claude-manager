@@ -1,7 +1,7 @@
 import { CircleCheck } from "lucide-react";
 import type { JobDone } from "@/components/job.form.tsx";
-import { NoticeBar } from "@/components/notice.bar.tsx";
 import { hostState } from "@/components/shell.status.tsx";
+import { Toast } from "@/components/toaster.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { browserTimeZone, fmtRun } from "@/lib/job.schedule.ts";
@@ -46,13 +46,11 @@ export function JobToast({ done, onClose, link = true }: { done: JobDone | null;
   const pending = state === "pending";
   const wait = pending ? null : state;
   return (
-    <div className="fixed inset-x-4 bottom-4 z-50 sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg">
-      <NoticeBar tone={done.warning || wait ? "warning" : pending ? "info" : "success"} onClose={onClose}>
+    <Toast tone={done.warning || wait ? "warning" : pending ? "info" : "success"} onClose={onClose}>
         <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />{pending ? `Run requested for job ${done.job.id}` : `Job ${done.job.id} ${wait ? WAIT_TITLE[wait] : TITLE[done.how]}`}</p>
         <p className="text-xs">{pending ? "Checking the host and the budget…" : doneText(done, wait)}</p>
         {done.warning && <p className="mt-1 text-xs">{done.warning}</p>}
         {link && <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={hashHref(`/jobs/${done.job.id}`)}>Open job</a>}
-      </NoticeBar>
-    </div>
+    </Toast>
   );
 }

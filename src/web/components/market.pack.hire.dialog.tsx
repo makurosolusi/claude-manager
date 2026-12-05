@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/managers.dialog.tsx";
-import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PlanBody } from "@/components/market.pack.plan.tsx";
+import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { PackHirePlanView } from "../../server/market.types.ts";
 import { toFailure } from "@/lib/agent.write.ts";
@@ -83,12 +83,10 @@ const TOAST_MS = 12_000;
 export function PackHiredNotice({ hired, onClose }: { hired: PackHired | null; onClose: () => void }) {
   if (!hired) return null;
   return (
-    <div className="fixed inset-x-4 bottom-4 z-50 sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg">
-      <NoticeBar tone={hired.warning ? "warning" : "success"} onClose={onClose} autoDismissMs={TOAST_MS}>
+    <Toast tone={hired.warning ? "warning" : "success"} onClose={onClose} autoDismissMs={TOAST_MS}>
         <p className="font-medium">Hired {hired.name}: {hired.hired} new, {hired.reused} reused</p>
         {hired.warning && <p className="text-xs">{hired.warning}</p>}
         <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={`#/divisions/${encodeURIComponent(hired.divisionId)}`}>Open division</a>
-      </NoticeBar>
-    </div>
+    </Toast>
   );
 }

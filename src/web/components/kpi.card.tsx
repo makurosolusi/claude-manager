@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, type LucideIcon } from "lucide-react";
+import { Spark } from "@/components/project.spark.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtDeltaPct } from "@/lib/format.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
@@ -66,6 +67,51 @@ export function KpiCard({ label, value, delta, hint, icon: Icon, tone }: KpiCard
           {hint && <p className="text-xs text-fg-subtle">{hint}</p>}
         </div>
       )}
+    </section>
+  );
+}
+
+/** One number in a StatStrip. */
+export interface StatItem {
+  label: string;
+  value: ReactNode;
+  /** Small muted line under the value ("2 working", "vs $8.20 last week"). */
+  hint?: ReactNode;
+  icon?: LucideIcon;
+  tone?: ToneKey;
+  /** Spend per day (USD) for a sparkline beside the value; hidden on screens narrower than 390 px. */
+  spark?: readonly number[];
+  /** Makes the stat a link. */
+  href?: string;
+}
+
+/** Props of a stat strip. */
+export interface StatStripProps {
+  items: readonly StatItem[];
+  /** Name of the strip for screen readers ("Spend this week"). */
+  label: string;
+}
+
+/** A compact row of stats (one bordered strip, cells split by rules); 2 per row on phones, all in one row from `sm`. */
+export function StatStrip({ items, label }: StatStripProps) {
+  return (
+    <section aria-label={label} className="grid grid-cols-2 overflow-hidden rounded-lg border bg-card sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none">
+      {items.map((s) => {
+        const body = (
+          <>
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.icon && <s.icon aria-hidden className="size-3.5 shrink-0" />}<span className="truncate">{s.label}</span></span>
+              <span className={cn("truncate text-xl leading-none font-semibold tracking-[-0.02em] tabular-nums", s.tone ? TONE_CLASSES[s.tone].text : "text-card-foreground")}>{s.value}</span>
+              {s.hint && <span className="truncate text-xs text-fg-subtle">{s.hint}</span>}
+            </span>
+            {s.spark && <Spark values={s.spark} label={`${s.label} per day`} width={56} height={24} className="shrink-0 max-[389px]:hidden" />}
+          </>
+        );
+        const cell = "-mt-px -ml-px flex min-w-0 items-end gap-2 border-t border-l p-3";
+        return s.href
+          ? <a key={s.label} href={s.href} className={cn(cell, "outline-hidden hover:bg-surface-hover/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring")}>{body}</a>
+          : <div key={s.label} className={cell}>{body}</div>;
+      })}
     </section>
   );
 }

@@ -7,7 +7,7 @@ import { sleepSpawnSettings, withSleepSettings } from "./host.sleep.ts";
 import { BY_TERMINAL } from "./approvals.ts";
 import { emit, type Exit } from "./chat.lines.ts";
 import { Ring } from "./chat.ring.ts";
-import { HOST_SESSION_ENV } from "./host.owned.ts";
+import { HOST_AGENT_ENV, HOST_SESSION_ENV } from "./host.owned.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { SHUTTING_DOWN_MESSAGE, STOPPED_MESSAGE, workerBusyMaxMs } from "./manager.lifecycle.ts";
 import { exitRecord, writeMcpConfig } from "./manager.spawn.ts";
@@ -81,7 +81,7 @@ export abstract class TerminalChildren extends TerminalLedger {
     const argv = ptyArgv({ id: rec.sessionId ?? rec.id, mode, agent: rec.agent, model: rec.model, mcpConfig, addDirs: this.d.addDirs?.(rec), settingsJson: JSON.stringify(settings), pluginDir: mod?.pluginDir, permissionMode: this.d.permissionMode?.(rec) });
     rmSync(termLedgerPath(rec.id), { force: true }); // a new child, a new ledger: earlier workers come from `carried`
     const bin = claudeArgv(this.d.claudeBin);
-    const env = withClaudeDir(bin[0]!, { ...withConnection(this.d.env ?? process.env), ...mod?.env, [HOST_SESSION_ENV]: rec.id });
+    const env = withClaudeDir(bin[0]!, { ...withConnection(this.d.env ?? process.env), ...mod?.env, [HOST_SESSION_ENV]: rec.id, [HOST_AGENT_ENV]: rec.agent });
     const pty = (this.d.ptySpawn ?? PtyProcess.spawn)([...bin, ...argv], { cwd: rec.cwd, env, cols: TERMINAL_COLS, rows: TERMINAL_ROWS });
     const carried = this.lastWorkers.get(rec.id) ?? this.newWorkers(rec.id);
     const workers = new TerminalWorkers({ managerId: rec.id, log: this.log, ...(this.d.findTranscript ? { transcriptOf: this.d.findTranscript } : {}) });

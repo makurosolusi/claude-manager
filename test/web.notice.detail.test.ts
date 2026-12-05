@@ -25,7 +25,7 @@ describe("What happened rows", () => {
 
   test("an old row without detail keeps its sentence and says details weren't recorded", () => {
     const old = row({ detail: null });
-    expect(actionSentence(old)).toBe("releaser deleted a folder");
+    expect(actionSentence(old)).toBe("Rex deleted a folder");
     expect(detailsText(old)).toContain(NOT_RECORDED);
     const html = renderToStaticMarkup(createElement(NoticeRow, { group: { row: old, count: 1, ids: ["r1"] } }));
     expect(html).toContain(NOT_RECORDED.replace("'", "&#x27;"));
@@ -43,9 +43,11 @@ describe("What happened rows", () => {
   });
 
   test("who: the agent's own name, the row as its role, and a plain phrase for an unknown agent", () => {
-    expect(whoOf(row())).toEqual({ name: "releaser", face: "releaser" });
+    expect(whoOf(row())).toEqual({ name: "Rex", face: "releaser" });
     expect(whoOf(row({ role: "unknown", detail: { agent: "general-purpose" } }))).toEqual({ name: "general-purpose", face: "general-purpose", role: "not in your agents" });
     expect(whoOf(row({ role: "unknown", detail: null })).name).toBe(UNKNOWN_AGENT);
+    expect(whoOf(row({ role: "manager", rule: "manager-change:managers.start", detail: { agent: "frontend-manager" } }))).toEqual({ name: "Max (frontend manager)", face: "manager" });
+    expect(whoOf(row({ role: "manager", rule: "manager-change:managers.start", detail: null })).name).toBe("A manager");
   });
 
   test("Open chat goes to the manager when there is one, else the session", () => {

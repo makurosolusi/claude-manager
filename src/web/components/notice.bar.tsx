@@ -20,7 +20,7 @@ export function NoticeBar({ tone, children, onClose, autoDismissMs }: Props) {
     if (!ms) return;
     const t = setTimeout(onClose, ms);
     return () => clearTimeout(t);
-  }, [ms, onClose, children]);
+  }, [ms, onClose]); // not `children`: new content must not keep a toast up forever
 
   const alert = tone === "danger";
   return (
