@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, parse, relative } from "node:path";
+import { join, parse, relative, sep } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
@@ -65,7 +65,7 @@ export function saveIntoProject(root: string, dir: string, rawName: string, byte
     const target = confine(root, relative(root, join(folder, candidate)), true);
     try {
       atomicWrite(target, bytes, { exclusive: true });
-      return { path: relative(root, target), name: candidate };
+      return { path: relative(root, target).split(sep).join("/"), name: candidate }; // the page's paths use `/`, as in workspace.files.ts
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw new CliError(`upload: cannot write ${candidate}: ${(err as NodeJS.ErrnoException).code ?? "unknown error"}`, 1, "server");
     }

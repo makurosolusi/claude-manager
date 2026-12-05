@@ -99,6 +99,8 @@ type FileResult = { added: number; bad: number; size: number; done: boolean } | 
 async function ingestFile(db: Database, path: string, cutoff: string): Promise<FileResult> {
   if (!existsSync(path)) return null;
   const st = statSync(path);
+  // Reading a directory throws on Unix but reads as empty on Windows (size 0): refuse it the same way everywhere.
+  if (!st.isFile()) throw new Error(`policy audit ingest ${path}: not a regular file`);
   const prev = db.query<{ size: number; mtime_ms: number; ino: number; offset: number }, [string]>(SQL.file).get(path);
   const mtime = Math.trunc(st.mtimeMs);
   if (prev && prev.size === st.size && prev.mtime_ms === mtime && prev.ino === st.ino) return { added: 0, bad: 0, size: st.size, done: prev.offset === st.size };
