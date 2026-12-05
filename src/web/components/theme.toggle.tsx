@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 
 /** localStorage key; the pre-paint script in index.html reads the same key. */
@@ -38,27 +39,31 @@ export function applyTheme(choice: ThemeChoice): void {
   }
 }
 
-/** Next choice in the mobile single-button cycle: system, light, dark, back to system. */
+/** Next choice in the theme button cycle: system, light, dark, back to system. */
 export function nextTheme(c: ThemeChoice): ThemeChoice {
   return OPTIONS[(OPTIONS.findIndex((o) => o.value === c) + 1) % OPTIONS.length]!.value;
 }
 
-/** System / light / dark control: a segmented group, or with `compact` one cycle button (rail and drawer). */
-export function ThemeToggle({ compact }: { compact?: boolean }) {
+/** System / light / dark: a segmented group (Settings), or with `compact` one icon button that cycles them, its tooltip naming the current and next theme (sidebar footer). */
+export function ThemeToggle({ compact, tooltipSide = "top" }: { compact?: boolean; tooltipSide?: "top" | "right" }) {
   const [choice, setChoice] = useState<ThemeChoice>(readTheme);
-  const current = OPTIONS.find((o) => o.value === choice)!;
   const set = (v: ThemeChoice) => { applyTheme(v); setChoice(v); };
-  if (compact) return (
-    <button
-      type="button"
-      aria-label={`Theme: ${current.label}. Activate to change`}
-      title={current.label}
-      onClick={() => set(nextTheme(choice))}
-      className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border text-muted-foreground max-lg:size-11 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-    >
-      <current.Icon aria-hidden className="size-4" />
-    </button>
-  );
+  if (compact) {
+    const current = OPTIONS.find((o) => o.value === choice)!;
+    const next = OPTIONS.find((o) => o.value === nextTheme(choice))!;
+    return (
+      <Tooltip side={tooltipSide} content={`${current.label} · click for ${next.label.toLowerCase()}`}>
+        <button
+          type="button"
+          aria-label={`Theme: ${current.label}. Activate for ${next.label}`}
+          onClick={() => set(next.value)}
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground max-lg:size-11 outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
+        >
+          <current.Icon aria-hidden className="size-4" />
+        </button>
+      </Tooltip>
+    );
+  }
   return (
     <div role="group" aria-label="Theme" className="inline-flex shrink-0 rounded-md border p-0.5">
       {OPTIONS.map(({ value, label, Icon }) => (

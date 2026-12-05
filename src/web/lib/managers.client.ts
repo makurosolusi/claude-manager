@@ -90,6 +90,8 @@ export const forget = (id: string) => call<{ forgotten: true }>("DELETE", `${BAS
 export const fetchTranscript = (id: string, before?: number | null, limit?: number) =>
   call<TranscriptPage>("GET", withQuery(`${BASE}/${enc(id)}/transcript`, { before: before ?? undefined, limit }));
 export const startHost = () => call("POST", `${BASE}/host`, {});
+/** Stops the managers host and starts it again (managers are suspended and resume on their next message). */
+export const restartHost = () => call<{ pid: number }>("POST", `${BASE}/host/restart`, {});
 /** Dismisses one host-level warning (`state-corrupt`, `orphans-stopped`); `dismissed: false` when it was already gone. */
 export const dismissHostWarning = (code: string) => call<{ dismissed: boolean }>("POST", `${BASE}/host/dismiss`, { code });
 /** Runs `claude update` on the binary the host uses and re-reads its version (this computer only). */

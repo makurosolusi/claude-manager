@@ -1,6 +1,6 @@
 import { CircleCheck } from "lucide-react";
 import type { JobDone } from "@/components/job.form.tsx";
-import { hostState } from "@/components/shell.status.tsx";
+import { hostState } from "@/lib/system.status.ts";
 import { Toast } from "@/components/toaster.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";

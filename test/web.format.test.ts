@@ -5,7 +5,7 @@ import { modelFamily, normalizeModel, tierOf, type Tiers } from "../src/web/lib/
 import { DEFAULT_RANGE, parseRange } from "../src/web/lib/range.ts";
 import { contextLevel } from "../src/web/lib/context.level.ts";
 import { nextSort } from "../src/web/components/data.table.tsx";
-import { syncState } from "../src/web/components/sync.indicator.tsx";
+import { syncState } from "../src/web/lib/system.status.ts";
 
 const NOW = new Date(2026, 10, 27, 12, 0, 0).getTime(); // local time so date labels don't depend on TZ
 const ago = (ms: number) => new Date(NOW - ms).toISOString();

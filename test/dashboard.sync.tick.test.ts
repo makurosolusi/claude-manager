@@ -86,3 +86,12 @@ test("a failed budget push is retried on the next tick", async () => {
   expect(await budgetTick(db, false, new Date(), deps)).toBeNull();
   expect(calls).toHaveLength(2);
 });
+
+test("a tick names the step it is on in `busy` (ingest first) and clears it when done", async () => {
+  const m = meta();
+  let during: SyncMeta["busy"];
+  await syncTick(db, m, true, async () => ((during = m.busy), quiet));
+  expect(during?.step).toBe("ingest");
+  expect(m.busy).toBeUndefined();
+  expect(m.synced_at).not.toBeNull();
+});

@@ -66,8 +66,11 @@ const HEALTH_LINKS: Record<string, HealthLink> = {
 export const withHealthLinks = (warnings: Warning[]): HealthItem[] =>
   warnings.map((w) => (HEALTH_LINKS[w.primaryAction.verb] ? { ...w, link: HEALTH_LINKS[w.primaryAction.verb] } : w));
 
-/** The host's own warnings from `ping` (corrupt state file, leftover processes); empty when it reports none. */
-export const hostHealthNow = async (): Promise<Warning[]> => (await hostCall<PingResult>({ verb: "ping", args: {} })).health ?? [];
+/** The host's own warnings from `ping` (corrupt state file, leftover processes; empty when none) and when it started. */
+export async function hostPingNow(): Promise<{ health: Warning[]; startedAt: string }> {
+  const r = await hostCall<PingResult>({ verb: "ping", args: {} });
+  return { health: r.health ?? [], startedAt: r.startedAt };
+}
 
 /** POST /api/managers/host/claude-update → host verb `claude.update`; in privacy mode no binary path leaves the dashboard. */
 export async function updateClaudeCode(): Promise<ClaudeUpdateResult> {

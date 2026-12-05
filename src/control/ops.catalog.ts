@@ -13,6 +13,7 @@ export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === i
 export interface Elsewhere { method: string; path: string; cli: string }
 export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/agents/hire", cli: "hire ref" },
+  { method: "POST", path: "/api/managers/host/restart", cli: "host restart" },
   { method: "POST", path: "/api/divisions", cli: "divisions add" },
   { method: "PATCH", path: "/api/divisions/:id", cli: "divisions edit" },
   { method: "DELETE", path: "/api/divisions/:id", cli: "divisions rm" },

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { readSidebar, SIDEBAR_KEY, writeSidebar } from "../src/web/lib/sidebar.prefs.ts";
-import { hostState } from "../src/web/components/shell.status.tsx";
+import { hostState } from "../src/web/lib/system.status.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 
 const g = globalThis as { localStorage?: unknown };
