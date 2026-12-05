@@ -111,7 +111,7 @@ async function audit(db: Database, url: URL): Promise<AuditResponse> {
     throw bad(reason(err).replace("--since", "since"));
   }
   const projects = listParam(url, "project")?.map(pathFilter);
-  const filter = { q, since, roles: listParam(url, "role"), decisions: listParam(url, "decision"), tools: listParam(url, "tool"), caps: listParam(url, "cap"), projects };
+  const filter = { q, since, roles: listParam(url, "role"), decisions: listParam(url, "decision"), tools: listParam(url, "tool"), caps: listParam(url, "cap"), projects, searchDetail: !isPrivacy() };
   const pq = { page: +page, pageSize: size(url) };
   const { items, total, facets } = auditPage(db, filter, pq);
   const shown = isPrivacy() ? { ...facets, project: facets.project.map((f) => ({ ...f, value: f.value.startsWith("/") ? privatePath(f.value) : f.value })) } : facets;

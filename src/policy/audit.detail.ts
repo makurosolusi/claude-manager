@@ -5,7 +5,7 @@ import { absDir } from "./policy.eval.paths.ts";
 import { shellCalls } from "./policy.shell.ts";
 import { deletesFolder } from "./policy.three.ts";
 import type { HookInput } from "./policy.types.ts";
-import { commandSummary } from "./secret.redact.ts";
+import { commandSummary, redactSecrets } from "./secret.redact.ts";
 
 // What one audit line says about the call beyond its decision (v3.13.0), at the level the owner chose (`logDetail`).
 // Hook fast path: node built-ins and the policy's own parsers only (no config store, no sqlite).
@@ -101,9 +101,10 @@ export function auditDetail(input: HookInput, row: string, level: LogDetail, env
   const full = level === "full";
   const target = path ? (full ? cut(shownPath(path, project, cwd)) : basename(path)) : name;
   const command = full && SHELL_TOOLS.includes(tool) && typeof ti.command === "string" ? commandSummary(ti.command, COMMAND_MAX) : undefined;
+  // A path can carry a secret too (`/tmp/token=…`, a URL host with a login): target and project are redacted like the command.
   const d: AuditDetail = {
-    project: project && (full ? cut(project) : basename(project)), agent: agent !== row ? agent : undefined, tool: tool || undefined,
-    manager: str(env.CLAUDE_MANAGER_HOST_SESSION), target: target || undefined, command: command || undefined,
+    project: project && redactSecrets(full ? cut(project) : basename(project)), agent: agent !== row ? agent : undefined, tool: tool || undefined,
+    manager: str(env.CLAUDE_MANAGER_HOST_SESSION), target: target ? redactSecrets(target) : undefined, command: command || undefined,
   };
   return Object.fromEntries(Object.entries(d).filter(([, v]) => v !== undefined)) as AuditDetail;
 }

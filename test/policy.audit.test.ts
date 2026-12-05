@@ -49,11 +49,11 @@ describe("migration 4", () => {
 describe("ingest", () => {
   test("keeps a line's detail (known keys, valid strings only) as JSON; no detail = NULL; a bad detail never drops the line", async () => {
     const db = openDb();
-    const detail = { project: "/p/claude-smart-model", target: "dist/qa", command: "API_KEY=abc123 rm -rf dist/qa", tool: "Bash", extra: "dropped", manager: 7 };
+    const detail = { project: "/p/claude-smart-model", target: "https://bob:hunter2@x.test/qa", command: "API_KEY=abc123 rm -rf dist/qa", tool: "Bash", extra: "dropped", manager: 7 };
     append(policyAuditPath(), ev({ ts: iso(3), detail }), ev({ ts: iso(2) }), ev({ ts: iso(1), detail: "nope" }));
     expect((await run(db)).added).toBe(3);
     const rows = auditPage(db, { since: "" }, page).items;
-    expect(rows.map((r) => r.detail && JSON.parse(r.detail))).toEqual([null, null, { project: "/p/claude-smart-model", tool: "Bash", target: "dist/qa", command: "API_KEY=*** rm -rf dist/qa" }]);
+    expect(rows.map((r) => r.detail && JSON.parse(r.detail))).toEqual([null, null, { project: "/p/claude-smart-model", tool: "Bash", target: "https://***@x.test/qa", command: "API_KEY=*** rm -rf dist/qa" }]);
   });
 
   test("search covers target and command; project filters and is a facet", async () => {

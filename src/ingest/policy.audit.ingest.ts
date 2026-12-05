@@ -55,15 +55,18 @@ const str = (v: unknown, required: boolean): string | null | undefined => {
   return v === undefined || v === null ? (required ? undefined : null) : undefined;
 };
 
+/** Detail fields that can carry a secret. */
+const REDACTED_KEYS: readonly string[] = ["command", "target", "project"];
+
 /**
  * The line's `detail` as stored JSON: known keys with valid strings only; null when absent or nothing is left. A bad detail
- * never drops the line. The command is redacted again: the hook already did, but the file is plain text anyone with the
- * owner's account could have appended to.
+ * never drops the line. The command, target and project are redacted again: the hook already did, but the file is plain
+ * text anyone with the owner's account could have appended to.
  */
 function toDetail(v: unknown): string | null {
   if (!v || typeof v !== "object" || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
-  const kept = DETAIL_KEYS.flatMap((k) => (str(o[k], false) ? [[k, k === "command" ? redactSecrets(o[k] as string) : o[k]]] : []));
+  const kept = DETAIL_KEYS.flatMap((k) => (str(o[k], false) ? [[k, REDACTED_KEYS.includes(k) ? redactSecrets(o[k] as string) : o[k]]] : []));
   return kept.length ? JSON.stringify(Object.fromEntries(kept)) : null;
 }
 

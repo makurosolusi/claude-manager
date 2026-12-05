@@ -20,8 +20,10 @@ export interface AuditRow {
 }
 
 export interface AuditFilter {
-  /** Case-insensitive substring over role, tool, rule and the detail (target and command). */
+  /** Case-insensitive substring over role, tool, rule and, unless `searchDetail` is false, the detail (target and command). */
   q?: string;
+  /** False in privacy mode: the stored detail is unmasked, so matching it would reveal what the page hides. Default true. */
+  searchDetail?: boolean;
   since?: string;
   roles?: string[];
   decisions?: string[];
@@ -43,7 +45,7 @@ const PROJECT = "json_extract(detail, '$.project')";
 
 function where(skip?: Dim) {
   const on = (d: Dim, c: string, p: string) => (d === skip ? "1" : IN(c, p));
-  return `ts >= $since AND ($q IS NULL OR instr(lower(role || ' ' || tool || ' ' || rule || ' ' || coalesce(detail, '')), lower($q)) > 0)
+  return `ts >= $since AND ($q IS NULL OR instr(lower(role || ' ' || tool || ' ' || rule || ' ' || CASE WHEN $searchDetail THEN coalesce(detail, '') ELSE '' END), lower($q)) > 0)
     AND ${on("role", "role", "roles")} AND ${on("decision", "decision", "decisions")}
     AND ${on("cap", "cap", "caps")} AND ${on("tool", "tool", "tools")} AND ${on("project", PROJECT, "projects")}`;
 }
@@ -52,6 +54,7 @@ function bind(f: AuditFilter): Params {
   return {
     since: f.since ?? "",
     q: f.q?.trim() || null,
+    searchDetail: f.searchDetail === false ? 0 : 1,
     roles: listParam(f.roles),
     decisions: listParam(f.decisions),
     caps: listParam(f.caps),

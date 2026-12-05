@@ -93,6 +93,7 @@ describe("GET /api/policy/audit", () => {
     expect(body.items.find((r) => r.role === "releaser")!.detail).toEqual(d);
     expect(body.items.find((r) => r.role === "coder")!.detail).toBeNull();
     expect((await get<AuditResponse>(`/api/policy/audit?project=${encodeURIComponent(project)}`)).body.total).toBe(1);
+    expect((await get<AuditResponse>("/api/policy/audit?q=opt%2Fbuild")).body.total).toBe(1);
     expect(body.facets.project).toEqual([{ value: project, count: 1 }]);
     setPrivacy(true);
     try {
@@ -101,6 +102,8 @@ describe("GET /api/policy/audit", () => {
       expect(masked.facets.project).toEqual([{ value: "~/work/app", count: 1 }]);
       expect(JSON.stringify(masked)).not.toContain(ctx.home);
       expect((await get<AuditResponse>("/api/policy/audit?project=~/work/app")).body.total).toBe(1);
+      // The stored detail is unmasked: privacy mode must not match on it (the HOME part, or the hidden /opt path).
+      for (const q of ["opt/build", "work/app", "dist/qa"]) expect((await get<AuditResponse>(`/api/policy/audit?q=${encodeURIComponent(q)}`)).body.total).toBe(0);
     } finally {
       setPrivacy(false);
     }

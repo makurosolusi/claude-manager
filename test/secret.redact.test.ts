@@ -23,7 +23,8 @@ describe("redactSecrets", () => {
     ["SECRET suffix", "CLIENT_SECRET=shh node app.js", "CLIENT_SECRET=***", "shh"],
     ["--password flag", "mysql --password s3cr3t -u root", "--password ***", "s3cr3t"],
     ["--api-key= flag", "tool --api-key=k3y-value run", "--api-key=***", "k3y-value"],
-    ["bearer header", 'curl -H "Authorization: Bearer abcdefgh12345678" x', "Bearer ***", "abcdefgh12345678"],
+    ["bearer header", 'curl -H "Authorization: Bearer abcdefgh12345678" x', "Authorization: ***", "abcdefgh12345678"],
+    ["bearer outside a header", "http x.test Bearer abcdefgh12345678", "Bearer ***", "abcdefgh12345678"],
     ["sk- key", `echo ${FAKE.sk}`, REDACTED, FAKE.sk],
     ["GitHub token", `gh auth login --with-token ${FAKE.ghp}`, REDACTED, FAKE.ghp],
     ["GitHub fine-grained token", `x ${FAKE.pat}`, REDACTED, FAKE.pat],
@@ -62,6 +63,54 @@ test("hex longer than a git SHA, or hex in a secret-named assignment or flag, is
   expect(redactSecrets(`docker pull app@sha256:${long}`)).toBe(`docker pull app@sha256:${REDACTED}`);
   expect(redactSecrets(`API_TOKEN=${sha} run`)).toBe("API_TOKEN=*** run");
   expect(redactSecrets(`deploy --token ${sha}`)).toBe("deploy --token ***");
+});
+
+describe("redactSecrets: review cases (P1)", () => {
+  const PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAabc\ndef123\n-----END RSA PRIVATE KEY-----";
+  const AWS_SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYzEXAMPLEKEY"; // test-only, the documented example shape
+  test.each([
+    ["JSON password", `curl -d '{"password":"pa ss1","user":"bob"}' x`, `"password":***`, "pa ss1"],
+    ["JSON api_key, spaced", `echo '{"api_key" : "k-123"}'`, `"api_key" : ***`, "k-123"],
+    ["JSON token, number", `x '{"token":12345}'`, `"token":***`, "12345"],
+    ["JSON secret, single quotes", `python -c "d={'secret': 'abc def'}"`, `'secret': ***`, "abc def"],
+    ["JSON authHeader", `x '{"authHeader":"h1"}'`, `"authHeader":***`, "h1"],
+    ["JSON cookie and session", `x '{"Cookie":"c1","session_id":"s1"}'`, `"session_id":***`, "c1"],
+    ["curl -u", "curl -u bob:hunter2 https://x", "-u ***", "hunter2"],
+    ["curl --user=", "curl --user=bob:hunter2 https://x", "--user=***", "hunter2"],
+    ["mysql -pVALUE", "mysql -u root -phunter2 db", "-p***", "hunter2"],
+    ["mariadb -p VALUE", "mariadb -h h -p hunter2", "-p ***", "hunter2"],
+    ["docker login -p", "docker login -u bob -p hunter2 registry", "-p ***", "hunter2"],
+    ["redis-cli -a", "redis-cli -h h -a hunter2 ping", "-a ***", "hunter2"],
+    ["--pass=", "openssl x --pass=hunter2", "--pass=***", "hunter2"],
+    ["--passphrase space", "gpg --passphrase hunter2 -d f", "--passphrase ***", "hunter2"],
+    ["Authorization header", `curl -H "Authorization: token abc def" x`, "Authorization: ***", "abc def"],
+    ["X-Api-Key header", `curl -H 'X-Api-Key: k1k2k3' x`, "X-Api-Key: ***", "k1k2k3"],
+    ["*-Token header", `curl -H "X-Csrf-Token: t0k" x`, "X-Csrf-Token: ***", "t0k"],
+    ["Cookie header", `curl -H "Cookie: sid=abc123" x`, "Cookie: ***", "sid=abc123"],
+    ["Set-Cookie header", `echo "Set-Cookie: sid=abc123; HttpOnly"`, "Set-Cookie: ***", "sid=abc123"],
+    ["PEM block", `echo "${PEM}" > k.pem`, "***", "MIIEowIBAAKCAQEAabc"],
+    ["cut-off PEM block", "echo -----BEGIN OPENSSH PRIVATE KEY----- b3BlbnNzaC1rZXk", "echo ***", "b3BlbnNzaC1rZXk"],
+    ["AWS secret key (base64 with /)", `aws configure set aws_secret_access_key ${AWS_SECRET}`, "***", AWS_SECRET],
+    ["base64 with + and =", "echo dGhpc0lzQVNlY3JldCt2YWx1ZTE5ODc= | base64 -d", "echo ***", "dGhpc0lzQVNlY3JldCt2YWx1ZTE5ODc="],
+    ["quoted assignment with spaces", 'PASSWORD="a b c" ./run', "PASSWORD=***", "a b c"],
+    ["escaped spaces", String.raw`PASSWORD=a\ b\ c ./run`, "PASSWORD=*** ./run", "b"],
+  ])("%s", (_name, input, shows, hidden) => {
+    const out = redactSecrets(input);
+    expect(out).toContain(shows);
+    expect(out).not.toContain(hidden);
+  });
+
+  test("leaves paths, ports and options of other programs alone", () => {
+    for (const cmd of [
+      "mkdir -p dist/qa && cp -p a b",
+      "docker run -p 8080:80 app",
+      "ssh -p 2222 host",
+      "ls /Users/Someone/Documents2/Project+Notes/v1",
+      "echo '{\"name\":\"app\",\"version\":\"1.2.3\"}'",
+      "curl -u bob https://x",
+      "git log --format=%H%n%an",
+    ]) expect(redactSecrets(cmd)).toBe(cmd);
+  });
 });
 
 describe("commandSummary", () => {

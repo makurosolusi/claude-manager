@@ -70,6 +70,12 @@ describe("auditDetail", () => {
     expect(d?.command).toHaveLength(COMMAND_MAX);
   });
 
+  test("target and project are redacted like the command", () => {
+    const d = auditDetail({ tool_name: "Read", tool_input: { file_path: join(project(), "TOKEN=abc123/x.txt") }, cwd: project() }, "coder", "full", { CLAUDE_PROJECT_DIR: project() });
+    expect(d?.target).toBe("TOKEN=***");
+    expect(JSON.stringify(d)).not.toContain("abc123");
+  });
+
   test("shownPath", () => {
     expect(shownPath(".", project(), project())).toBe(".");
     expect(shownPath("../other", project(), project())).toBe("~/work/other");
