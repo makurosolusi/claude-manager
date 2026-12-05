@@ -84,7 +84,7 @@ export const marketTokenView = (marketUrl: string): CredentialView => viewOf(rea
 /** The token of `market`, or a CliError ("no-token") telling the owner how to add one. */
 export function requireMarketToken(market: Pick<MarketEntry, "url" | "name">): MarketCredential {
   const c = readMarketCredential(market.url);
-  if (!c) throw new CliError(`no publish token for ${market.name}; add one with "claude-manager market token" or in Settings > Market`, 1, "invalid", "no-token");
+  if (!c) throw new CliError(`no publish token for ${market.name}; add the token from the market's Settings > Tokens first`, 1, "invalid", "no-token");
   return c;
 }
 
