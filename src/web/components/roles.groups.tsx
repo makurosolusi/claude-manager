@@ -3,8 +3,7 @@ import type { GroupSpec } from "@/components/group.rows.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { ModelBadge } from "@/components/model.badge.tsx";
 import { ReroutedCount } from "@/components/reroute.badge.tsx";
-import { RoleBadge } from "@/components/role.badge.tsx";
-import { AgentLink, NameReroute } from "@/components/roles.columns.tsx";
+import { AgentLink, NameReroute, RoleCell } from "@/components/roles.columns.tsx";
 import { ShareBar } from "@/components/share.bar.tsx";
 import { TierBadge } from "@/components/tier.badge.tsx";
 import type { RoleMeta } from "@/lib/color.tokens.ts";
@@ -25,7 +24,7 @@ export interface GroupCtx {
 
 function label(key: string, rows: TieredRow[], c: GroupCtx): ReactNode {
   const mark = <NameReroute count={sumRerouted(rows)} total={sumUsage(rows).requests} />;
-  if (c.view === "role") return <span className="inline-flex items-center gap-2"><RoleBadge role={key} roles={c.roles} />{mark}</span>;
+  if (c.view === "role") return <span className="inline-flex items-center gap-2"><RoleCell role={key} roles={c.roles} />{mark}</span>;
   if (c.view === "model") return <span className="inline-flex items-center gap-2"><ModelBadge model={key} />{mark}</span>;
   const tier = rows[0]!.tier;
   const model = tier === "other" ? undefined : c.tiers?.[tier];

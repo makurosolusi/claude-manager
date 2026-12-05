@@ -1,28 +1,39 @@
 import type { AgentUseResponse, AgentUseRow } from "../../server/agents.types.ts";
+import { BotIdentity } from "@/components/bot.identity.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { managerPersona } from "@/lib/bot.persona.ts";
 import { couldnt } from "@/lib/error.copy.ts";
-import { fmtProject, plural } from "@/lib/format.ts";
+import { fmtProject, fmtTime, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
 /** Sessions shown on a card before "and n more". */
 const CARD_USES = 2;
-const SHORT_ID = 8;
 const LINK = "block min-w-0 truncate rounded-sm underline-offset-2 outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:flex max-sm:min-h-11 max-sm:items-center";
 
 /** Recent uses: undefined while loading, or the error. */
 export interface UsesState { rows?: AgentUseRow[]; truncated?: boolean; error?: Error }
 
-/** Who started the agent: the session's main agent, or a plain session. */
-const by = (u: AgentUseRow) => (u.main_agent === u.agent ? "as the main agent" : u.main_agent ? `by ${u.main_agent}` : "by a plain session");
+/** Who started the agent: the session's main agent (its face and nickname), or a plain session. */
+function By({ use }: { use: AgentUseRow }) {
+  if (use.main_agent === use.agent) return <>as the main agent</>;
+  if (!use.main_agent) return <>by a plain session</>;
+  const mgr = use.main_agent === "manager" || use.main_agent.endsWith("-manager");
+  const team = mgr ? managerPersona(use.main_agent).division : null;
+  return <span className="inline-flex items-center gap-1 align-middle">by <BotIdentity name={mgr ? "manager" : use.main_agent} manager={mgr} size="sm" />{team && <span>({team} manager)</span>}</span>;
+}
+
+/** A session without a title, in words: "Untitled · shop-web · Nov 25". */
+export const untitled = (u: Pick<AgentUseRow, "project_cwd" | "last_ts">): string =>
+  ["Untitled", u.project_cwd ? fmtProject(u.project_cwd) : null, fmtTime(u.last_ts).split(",")[0]].filter(Boolean).join(" · ");
 
 function Use({ use }: { use: AgentUseRow }) {
   return (
     <li className="min-w-0">
-      <a href={hashHref(`/sessions/${encodeURIComponent(use.session_id)}`)} className={LINK} title={use.title ?? use.session_id}>{use.title ?? `Session ${use.session_id.slice(0, SHORT_ID)}`}</a>
+      <a href={hashHref(`/sessions/${encodeURIComponent(use.session_id)}`)} className={LINK} title={use.title ?? untitled(use)}>{use.title ?? untitled(use)}</a>
       <span className="block text-xs break-words text-muted-foreground">
-        {use.project_cwd ? <span title={use.project_cwd}>{fmtProject(use.project_cwd)}</span> : "Project not recorded"} · {by(use)} · {plural(use.runs, "run")} · <RelativeTime iso={use.last_ts} />
+        {use.project_cwd ? <span title={use.project_cwd}>{fmtProject(use.project_cwd)}</span> : "Project not recorded"} · <By use={use} /> · {plural(use.runs, "run")} · <RelativeTime iso={use.last_ts} />
       </span>
     </li>
   );

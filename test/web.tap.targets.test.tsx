@@ -6,9 +6,11 @@ import { AgentsTeamHeader } from "../src/web/components/agents.team.header.tsx";
 
 test("the team header's manager link is at least 44 px wide and tall on phones", () => {
   const row = { name: "manager", kind: "preset", tier: "think", status: "active", scopes: [], usage: { cost_usd: 0, unpriced: 0 } } as never;
-  const link = renderToStaticMarkup(<AgentsTeamHeader rows={[row]} />).match(/<a [^>]*href="[^"]*agents\/manager"[^>]*>/)?.[0] ?? "";
-  expect(link).toContain("max-sm:min-h-11");
-  expect(link).toContain("max-sm:min-w-11");
+  const html = renderToStaticMarkup(<AgentsTeamHeader rows={[row]} />);
+  expect(html).toMatch(/href="[^"]*agents\/manager"/);
+  // The BotIdentity wrapper sizes its link on phones.
+  expect(html).toContain("max-sm:[&amp;_a]:min-h-11");
+  expect(html).toContain("max-sm:[&amp;_a]:min-w-11");
 });
 
 test("the 'Open managers' banner link is 44 px tall on phones", async () => {

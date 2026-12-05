@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowUpCircle, LayoutGrid, List, Network, PackageOpen } from "lucide-react";
+import { ArrowDownUp, ArrowUpCircle, LayoutGrid, List, Network, PackageOpen } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { AgentRow, AgentsResponse } from "../../server/agents.types.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import { AGENT_HIDEABLE, agentColumns } from "@/components/agents.columns.tsx";
+import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { ClientTable, NoMatchState, type ClientGrouping } from "@/components/client.table.tsx";
 import type { Column } from "@/components/data.table.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
@@ -30,7 +31,8 @@ const KIND_LABEL: Record<string, string> = { preset: "claude-manager", custom: "
 const KINDS = ["preset", "custom", "external"], TIERS = ["think", "work", "basic", TIER_PINNED, TIER_NONE];
 const SCOPES = ["user", "project", "both", "none"], STATUSES = ["enabled", "disabled"];
 const opts = (vs: readonly string[]) => vs.map((value) => ({ value, label: KIND_LABEL[value] ?? (value === TIER_PINNED ? "Pinned" : value === "enabled" ? "On" : value === "disabled" ? "Off" : cap(value)), icon: Object.hasOwn(TIER_ICON, value) ? TIER_ICON[value as TierKey] : undefined }));
-const FIELD = "h-11 rounded-md border border-input bg-transparent px-2 text-sm text-foreground outline-hidden focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:h-8 dark:bg-input/30";
+/** Phones: the filter chip row scrolls sideways; its right edge fades so it is clear more chips follow. */
+const CHIPS_FADE = "max-sm:[&_.overflow-x-auto]:[mask-image:linear-gradient(to_right,#000_80%,transparent)] max-sm:[&_.overflow-x-auto]:pr-10";
 
 /** Sort choices of the grid (the list sorts from its column headers). */
 export const SORTS = [
@@ -138,13 +140,8 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
   const controls = (
     <div className="flex flex-wrap items-center gap-2">
       {!table && (
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          Sort
-          <select value={SORTS.some((s) => s.value === sortValue) ? sortValue : "name:asc"} className={FIELD}
-            onChange={(e) => { const [sort, dir] = e.target.value.split(":") as [string, "asc" | "desc"]; view.go({ sort, dir }); }}>
-            {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </select>
-        </label>
+        <ChoiceMenu label="Sort" showLabel icon={ArrowDownUp} value={SORTS.some((s) => s.value === sortValue) ? sortValue : "name:asc"} options={SORTS}
+          onChange={(v) => { const [sort, dir] = v.split(":") as [string, "asc" | "desc"]; view.go({ sort, dir }); }} />
       )}
       <div role="group" aria-label="Layout" className="flex rounded-md border p-0.5">
         <Button size="sm" className="h-7 max-sm:min-h-11" variant={table ? "ghost" : "secondary"} aria-pressed={!table} onClick={() => layout("grid")}><LayoutGrid aria-hidden />Grid</Button>
@@ -163,7 +160,7 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
   return (
     <>
       <div className="flex flex-col gap-2 lg:flex-row lg:items-start">
-        <div className="min-w-0 flex-1"><TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: search, label: "Search agents" }} facets={facets} onReset={view.reset} summary={error ? undefined : summary} /></div>
+        <div className={cn("min-w-0 flex-1", CHIPS_FADE)}><TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: search, label: "Search agents" }} facets={facets} onReset={view.reset} summary={error ? undefined : summary} /></div>
         {controls}
       </div>
       {failure && !result ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm"><AgentAvatar role="error" size={64} decorative />{failure.message}<Button size="sm" variant="outline" onClick={onRetry}>Try again</Button></div>

@@ -22,7 +22,10 @@ describe("DivisionCard", () => {
     expect(html).toMatch(/<a href="#\/divisions\/frontend" class="[^"]*after:absolute after:inset-0/);
     expect(html).toContain("Screens");
     expect(html).toContain("3 agents");
-    expect(html.match(/data-avatar=/g)).toHaveLength(3);
+    // The manager leads (linking to its profile), the three members follow as a face stack.
+    expect(html.match(/data-avatar=/g)).toHaveLength(4);
+    expect(html).toContain('href="#/agents/frontend-manager"');
+    expect(html).toContain('aria-label="Frontend team: Archie, Cody and Tess"');
   });
   test("actions live in the ⋯ menu only: no buttons on the card face", () => {
     const html = card(base);

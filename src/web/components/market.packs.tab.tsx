@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Layers, SearchX, UserPlus, Users } from "lucide-react";
 import type { PackCard, PackListView } from "../../server/market.types.ts";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { Err, SearchBox } from "@/components/market.browse.tsx";
 import { CardSkeleton, RiskBadge } from "@/components/market.card.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -17,7 +19,7 @@ export function PackCardView({ card, market, onHire }: { card: PackCard; market:
   return (
     <article className="group relative flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground transition-shadow focus-within:ring-2 focus-within:ring-ring hover:shadow-md">
       <div className="flex items-start gap-3">
-        <span aria-hidden className="flex size-13 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground"><Layers className="size-6" /></span>
+        <span className="relative shrink-0"><AgentAvatar role="manager" manager size={52} decorative /><span aria-hidden className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border bg-card text-muted-foreground"><Layers className="size-3.5" /></span></span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="truncate text-base font-semibold">
             <a href={hashHref(MARKET_PATH, { tab: "divisions", market, pack: card.id })} className="outline-hidden after:absolute after:inset-0 after:rounded-xl after:content-[''] max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{card.name}</a>
@@ -27,7 +29,7 @@ export function PackCardView({ card, market, onHire }: { card: PackCard; market:
       </div>
       <p className="line-clamp-2 min-h-10 text-sm text-muted-foreground">{card.purpose}</p>
       <div className="flex flex-wrap gap-1">
-        <ToneBadge icon={Users}>{card.members} agent{card.members === 1 ? "" : "s"}</ToneBadge>
+        <ToneBadge icon={Users}>Manager + {card.members} agent{card.members === 1 ? "" : "s"}</ToneBadge>
         <RiskBadge tools={card.tools} />
         {card.installed && <ToneBadge tone="success">Hired v{card.installed.version}</ToneBadge>}
       </div>
@@ -44,11 +46,7 @@ export function PackCardView({ card, market, onHire }: { card: PackCard; market:
 export function PackGrid({ items, q, market, onHire }: { items: PackCard[]; q: string; market: string; onHire?: (c: PackCard) => void }) {
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
-        <SearchX aria-hidden className="size-8 text-muted-foreground" />
-        <p className="font-medium">{q ? `No divisions match “${q}”` : "This market lists no divisions yet"}</p>
-        {q && <a className="inline-flex min-h-11 items-center text-sm underline" href={hashHref(MARKET_PATH, { tab: "divisions", market })}>Clear search</a>}
-      </div>
+      <EmptyState icon={SearchX} title={q ? `No divisions match “${q}”` : "This market lists no divisions yet"} action={q ? { label: "Clear search", href: hashHref(MARKET_PATH, { tab: "divisions", market }) } : undefined} />
     );
   }
   return <ul aria-label="Divisions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><PackCardView card={c} market={market} onHire={onHire} /></li>)}</ul>;

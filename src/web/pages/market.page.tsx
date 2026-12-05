@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, Compass, Layers, PackageCheck, Store } from "lucide-react";
+import { ChoiceMenu } from "@/components/choice.menu.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import type { AgentCard, DetailResponse, InstalledResponse, LocalMarketResponse, MarketsResponse, MarketView } from "../../server/market.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
@@ -82,6 +84,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
   let body: ReactNode;
   if (tab === "installed") body = installed.data ? <InstalledTab items={installed.data.items} markets={list} etag={etag} write={canWrite} onNotice={setNotice} onReload={reload} /> : installed.error ? <Err what="installed agents" error={installed.error} /> : <Loading />;
   else if (!markets.data) body = markets.error ? <Err what="markets" error={markets.error} /> : <Loading />;
+  else if (!market && tab === "divisions") body = <EmptyState icon={Layers} title="No market connected yet" line="Divisions from a market are ready-made teams: a manager and its agents, hired in one go. Connect a market to see them." action={{ label: "Connect a market", href: hashHref(MARKET_PATH) }} />;
   else if (!market) body = local.loading && !local.data ? <Loading /> : <MarketWelcome local={local.data ?? null} write={canWrite} etag={etag} onNotice={setNotice} onReload={reload} />;
   else if (tab === "divisions") {
     const pack = params.get("pack");
@@ -100,32 +103,30 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
         description="Agents from markets you trust. Every agent is signature-checked and previewed before you hire it."
         actions={<>
           {write === false && <ReadOnlyBadge />}
-          {list.length > 1 && (
-            <select aria-label="Market" className="h-9 rounded-md border border-input bg-transparent px-2 text-sm max-sm:min-h-11 dark:bg-input/30" value={market?.name}
-              onChange={(e) => { location.hash = withParams(route, { market: e.target.value, host: undefined, agent: undefined, section: undefined, q: undefined, category: undefined }); }}>
-              {list.map((m) => <option key={m.url} value={m.name}>{m.name}</option>)}
-            </select>
+          {list.length > 1 && market && (
+            <ChoiceMenu label="Market" icon={Store} value={market.name} options={list.map((m) => ({ value: m.name, label: m.name }))}
+              onChange={(name) => { location.hash = withParams(route, { market: name, host: undefined, agent: undefined, section: undefined, q: undefined, category: undefined }); }} />
           )}
           {list.length > 0 && <a href={settingsHref("market")} className="text-sm underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Manage markets</a>}
         </>}
+        tabs={
+          <nav aria-label="Market sections" className="flex border-b">
+            {MARKET_TABS.map((t) => {
+              const Icon = TAB_ICON[t.id];
+              const count = t.id === "installed" ? installed.data?.items.length : undefined;
+              return (
+                <a key={t.id} href={hashHref(MARKET_PATH, { tab: t.id === "browse" ? undefined : t.id, market: market?.name })} aria-current={t.id === tab ? "page" : undefined}
+                  className={`flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring ${t.id === tab ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                  <Icon aria-hidden className="size-4" />{t.label}
+                  {count !== undefined && count > 0 && <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{count}</span>}
+                  {t.id === "installed" && attention > 0 && <span className="size-2 rounded-full bg-tone-warning-fg" title="Needs attention"><span className="sr-only">{attention} need attention</span></span>}
+                </a>
+              );
+            })}
+          </nav>
+        }
       />
-      {!firstRun && (
-        <nav aria-label="Market sections" className="-mx-4 flex overflow-x-auto border-b px-4 sm:mx-0 sm:px-0">
-          {MARKET_TABS.map((t) => {
-            const Icon = TAB_ICON[t.id];
-            const count = t.id === "installed" ? installed.data?.items.length : undefined;
-            return (
-              <a key={t.id} href={hashHref(MARKET_PATH, { tab: t.id === "browse" ? undefined : t.id, market: market?.name })} aria-current={t.id === tab ? "page" : undefined}
-                className={`flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring ${t.id === tab ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-                <Icon aria-hidden className="size-4" />{t.label}
-                {count !== undefined && count > 0 && <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{count}</span>}
-                {t.id === "installed" && attention > 0 && <span className="size-2 rounded-full bg-tone-warning-fg" title="Needs attention"><span className="sr-only">{attention} need attention</span></span>}
-              </a>
-            );
-          })}
-        </nav>
-      )}
-      <AgentNotice notice={notice} onClose={() => setNotice(null)} />
+      <AgentNotice notice={notice} onClose={() => setNotice(null)} toast />
       {body}
       {canWrite && <HireDialog target={hiring} etag={etag} onClose={() => setHiring(null)} onHired={setHired} onNotice={setNotice} onReload={reload} />}
       {canWrite && <PackHireDialog target={hiringPack} etag={etag} onClose={() => setHiringPack(null)} onHired={setPackHired} onReload={reload} />}

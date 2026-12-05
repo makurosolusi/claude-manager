@@ -3,7 +3,10 @@ import { Ban, CircleCheck } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import type { Column } from "@/components/data.table.tsx";
 import { DivisionMenu, type MenuItem } from "@/components/division.controls.tsx";
+import { StatusPill } from "@/components/status.pill.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import type { LiveBot } from "@/lib/agents.live.ts";
+import { modelWords } from "@/lib/plain.words.ts";
 import { cn } from "@/lib/cn.ts";
 import { agentHref, modelChip, type Member } from "@/lib/divisions.team.ts";
 import { teamChip } from "@/lib/divisions.view.ts";
@@ -16,8 +19,14 @@ const CHECK = "size-4 shrink-0 cursor-pointer accent-foreground max-sm:size-5";
 /** On/Off badge in words and an icon (colour is never the only cue). */
 export const MemberState = ({ on }: { on: boolean }) => (on ? <ToneBadge tone="success" icon={CircleCheck}>On</ToneBadge> : <ToneBadge icon={Ban}>Off</ToneBadge>);
 
-/** Model or tier chip. */
-export const ModelChip = ({ m }: { m: Member }) => <span className="inline-flex h-5 items-center rounded-sm border px-1.5 font-mono text-xs whitespace-nowrap text-muted-foreground">{modelChip(m)}</span>;
+/** Model in plain words ("Everyday model", "Always opus"); a built-in says so. */
+export const ModelChip = ({ m }: { m: Member }) => <span className="text-xs whitespace-nowrap text-muted-foreground">{m.builtin && !m.model && !m.tier ? modelChip(m) : modelWords(m)}</span>;
+
+/** What a member is doing: live work (pill and task), Off when it can't run, else nothing (an idle bot needs no badge). */
+export function MemberNow({ m, live }: { m: Member; live?: LiveBot }) {
+  if (live && live.presence !== "offline") return <span className="flex min-w-0 flex-col items-center gap-1"><StatusPill status={live.presence} />{live.task && <span className="line-clamp-1 text-xs text-muted-foreground" title={live.task}>{live.task}</span>}</span>;
+  return m.on ? null : <MemberState on={false} />;
+}
 
 const TeamLabel = ({ label }: { label: string | null }) => (label ? <span className={cn("rounded-sm border px-1 text-xs", teamChip(label))}>{label} team</span> : null);
 
@@ -29,6 +38,8 @@ export const memberMenu = (m: Member, onRemove?: () => void): MenuItem[] => [
 
 interface CardProps {
   m: Member;
+  /** What it is doing now; absent = not live. */
+  live?: LiveBot;
   /** Present when editable: ticks the member for bulk actions. */
   selected?: boolean;
   onSelect?: () => void;
@@ -36,21 +47,24 @@ interface CardProps {
 }
 
 /** One member as a card: big bot face, name and nickname, tagline, model chip and state; the whole card opens the agent's page. */
-export function MemberCard({ m, selected, onSelect, onRemove }: CardProps) {
+export function MemberCard({ m, live, selected, onSelect, onRemove }: CardProps) {
   return (
     <article aria-label={m.name} data-off={m.on ? undefined : ""} className={cn("relative flex min-w-0 flex-col items-center gap-2 rounded-lg border bg-card p-4 pt-5 text-center hover:bg-surface-hover has-[:checked]:border-foreground", !m.on && "opacity-80")}>
       {onSelect && (
         <TapBox className="absolute top-3 left-3 z-10 max-sm:top-1 max-sm:left-1"><input type="checkbox" aria-label={`Select ${m.name}`} checked={!!selected} onChange={onSelect} className={CHECK} /></TapBox>
       )}
       <div className="absolute top-2 right-2 z-10"><DivisionMenu name={m.name} items={memberMenu(m, onRemove)} /></div>
-      <span className={cn("rounded-full bg-muted p-2", !m.on && "grayscale")}><AgentAvatar role={m.name} size={72} decorative /></span>
+      <span className={cn("relative rounded-full bg-muted p-2", !m.on && "grayscale", live?.presence === "working" && "ring-2 ring-tone-info ring-offset-2 ring-offset-card")}>
+        <AgentAvatar role={m.name} size={72} decorative />
+        {live?.presence === "working" && <span aria-hidden className="absolute -inset-1.5 rounded-full ring-2 ring-tone-info/40 motion-safe:animate-pulse motion-reduce:hidden" />}
+      </span>
       <h3 className="flex max-w-full flex-col items-center text-base font-semibold">
         {/* The stretched link makes the whole card clickable; the checkbox and menu sit above it. */}
         <a href={agentHref(m.name)} className={cn("truncate rounded-sm after:absolute after:inset-0 after:rounded-lg max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}>{m.nickname}</a>
         {m.nickname !== m.name && <code className="font-mono text-xs font-normal text-muted-foreground">{m.name}</code>}
       </h3>
       {m.job && <p title={m.job} className="line-clamp-2 text-[13px] text-muted-foreground">{m.job}</p>}
-      <div className="mt-auto flex flex-wrap justify-center gap-1.5 pt-1"><ModelChip m={m} /><MemberState on={m.on} /><TeamLabel label={m.label} /></div>
+      <div className="mt-auto flex flex-col items-center gap-1.5 pt-1"><MemberNow m={m} live={live} /><span className="flex flex-wrap justify-center gap-1.5"><ModelChip m={m} /><TeamLabel label={m.label} /></span></div>
     </article>
   );
 }

@@ -75,13 +75,13 @@ describe("division detail: route and tabs", () => {
 });
 
 describe("team tab", () => {
-  test("grid by default: a card per member linking to the agent page, with tagline, model chip and state", () => {
+  test("grid by default: a card per member linking to the agent page, with tagline, model in words and Off only when off", () => {
     const html = team(base, true);
     expect(html).toContain('href="#/agents/coder"');
     expect(html).toContain("after:absolute after:inset-0"); // the whole card is the link
     expect(html).toContain("Ships the smallest change that works, with tests.");
-    expect(html).toContain(">work</span>");
-    expect(html).toContain(">On</span>");
+    expect(html).toContain(">Everyday model</span>"); // the tier in plain words, not the raw "work" chip
+    expect(html).not.toContain(">On</span>"); // being on is normal: no badge
     expect(html).toContain(">Off</span>");
     expect(html).toContain('aria-label="Select coder"');
     expect(html).toContain('aria-label="More actions for coder"');

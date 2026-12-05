@@ -1,19 +1,23 @@
 import { useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { ArrowDownUp, Plus, Search, SearchX } from "lucide-react";
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
 import type { ManagersList } from "../../server/managers.types.ts";
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
+import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { DataTable } from "@/components/data.table.tsx";
 import { DivisionCard, divisionColumns, divisionHref, type DivisionRow } from "@/components/division.card.tsx";
 import { LayoutToggle, type MenuItem } from "@/components/division.controls.tsx";
 import { DivisionCreate } from "@/components/division.create.tsx";
 import { DivisionDeleteDialog } from "@/components/division.delete.tsx";
+import { DivisionPeek } from "@/components/division.peek.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { StartManagerDialog } from "@/components/division.start.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { useNotice, useWriteMode } from "@/lib/agent.write.ts";
+import { useLiveBots } from "@/lib/agents.live.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { divisionFailure, duplicateDivision } from "@/lib/divisions.client.ts";
 import { deleteWithText } from "@/lib/market.packs.ts";
@@ -27,7 +31,6 @@ export const DIVISIONS_PATH = "/divisions";
 const EMPTY = "No divisions yet. Split your team so each manager only uses the agents it needs.";
 /** Card grid: one column on phones, 300 px cards above. */
 const GRID = "grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(300px,1fr))]";
-const SELECT = "h-9 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11 dark:bg-input/30";
 
 /** Divisions: search, sort and Grid (default) or List of every team of agents (Default first); each opens its page or acts from its ⋯ menu. */
 export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
@@ -43,9 +46,11 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
   const [sort, setSort] = useState<DivisionSortKey>("name");
   const [starting, setStarting] = useState<DivisionView | null>(null);
   const [deleting, setDeleting] = useState<DivisionView | null>(null);
+  const [peek, setPeek] = useState<DivisionView | null>(null);
   const [busy, setBusy] = useState(false);
   const rows = managerRows(managers);
   const active = lastActiveByAgent(rows ?? []);
+  const live = useLiveBots(rows);
   const newButton = <Button onClick={() => setCreating(true)}><Plus aria-hidden />New division</Button>;
 
   const act = async (work: () => Promise<unknown>, ok?: string) => {
@@ -68,6 +73,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
   };
   const menuOf = (d: DivisionView): MenuItem[] => [
     { id: "open", label: "Open", href: divisionHref(d.id) },
+    { id: "peek", label: "Peek", onSelect: () => setPeek(d) },
     { id: "start", label: "Start manager", onSelect: () => setStarting(d) },
     ...(write === true ? [{ id: "duplicate", label: "Duplicate", disabled: busy, onSelect: () => void act(() => duplicateDivision(d, data!)) }] : []),
     ...(write === true && !d.implicit ? [{ id: "delete", label: "Delete…", destructive: true, disabled: busy, onSelect: () => setDeleting(d) }] : []),
@@ -81,18 +87,13 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
         description="Teams of agents. Each division has its own manager, who only hands work to its team."
         actions={write === true ? newButton : write === false ? <ReadOnlyBadge /> : undefined}
       />
-      <AgentNotice notice={notice} onClose={() => setNotice(null)} />
+      <AgentNotice notice={notice} onClose={() => setNotice(null)} toast />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-0 flex-1 basis-56">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input type="search" aria-label="Search divisions" placeholder="Search name or purpose…" value={q} onChange={(e) => setQ(e.target.value)} className="pl-8" />
         </div>
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          Sort
-          <select aria-label="Sort divisions" value={sort} onChange={(e) => setSort(e.target.value as DivisionSortKey)} className={SELECT}>
-            {DIVISION_SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-        </label>
+        <ChoiceMenu label="Sort" showLabel icon={ArrowDownUp} value={sort} options={DIVISION_SORTS.map((o) => ({ value: o.id, label: o.label }))} onChange={setSort} />
         <LayoutToggle value={layout} onChange={setLayout} />
       </div>
       {loading && !data && (
@@ -106,32 +107,27 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
       {data && (
         <>
           {shown.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 p-6 text-center text-sm text-muted-foreground">
-              <p>No division matches "{q}".</p>
-              <Button size="sm" variant="outline" onClick={() => setQ("")}>Clear search</Button>
-            </div>
+            <EmptyState icon={SearchX} title={`No division matches “${q}”`} line="Try another word from a name or purpose." action={{ label: "Clear search", onClick: () => setQ("") }} />
           ) : layout === "grid" ? (
             <ul aria-label="Divisions" className={GRID}>
-              {shown.map((d) => <li key={d.id} className="min-w-0"><DivisionCard division={d} limits={data.limits} running={rows ? runningFor(rows, d.agent) : undefined} menu={menuOf(d)} /></li>)}
+              {shown.map((d) => <li key={d.id} className="min-w-0"><DivisionCard division={d} limits={data.limits} running={rows ? runningFor(rows, d.agent) : undefined} menu={menuOf(d)} live={live} active={active.get(d.agent) ?? null} onPeek={() => setPeek(d)} /></li>)}
             </ul>
           ) : (
             <div className="rounded-lg border bg-card [--table-bg:var(--card)]">
               <DataTable<DivisionRow>
                 label="Divisions" columns={divisionColumns} rowKey={(r) => r.d.id} rowHref={(r) => divisionHref(r.d.id)}
-                rows={shown.map((d) => ({ d, running: rows ? runningFor(rows, d.agent) : undefined, active: active.get(d.agent) ?? null, menu: menuOf(d) }))}
+                rows={shown.map((d) => ({ d, running: rows ? runningFor(rows, d.agent) : undefined, active: active.get(d.agent) ?? null, menu: menuOf(d), live }))}
               />
             </div>
           )}
           {data.items.length === 1 && !q && (
-            <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-              <p>{EMPTY}</p>
-              {write === true && newButton}
-            </div>
+            <EmptyState bot="manager" title="Only the Default team so far" line={EMPTY} action={write === true ? { label: "New division", onClick: () => setCreating(true) } : undefined} />
           )}
           {write === true && <DivisionCreate open={creating} data={data} onClose={() => setCreating(false)} onReload={reload} />}
         </>
       )}
       {starting && <StartManagerDialog agent={starting.agent} divisionName={starting.name} projects={starting.projects} open onClose={() => setStarting(null)} />}
+      <DivisionPeek division={peek} live={live} onClose={() => setPeek(null)} onStart={(d) => { setPeek(null); setStarting(d); }} />
       <DivisionDeleteDialog name={deleting?.name ?? ""} fromPack={!!deleting?.pack} open={!!deleting} busy={busy} onCancel={() => setDeleting(null)} onConfirm={(fire) => void remove(fire)} />
     </div>
   );
