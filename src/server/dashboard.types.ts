@@ -20,11 +20,11 @@ export interface ProjectInsightsResponse { spark_since: string; items: ProjectIn
 export interface HiddenProjectsResponse { hidden: string[]; etag: string }
 /** `model` = most-used main-agent model (else most-used overall); `models` = distinct models used; `rerouted` = requests served by another model than requested. */
 export interface SessionRow extends Usage { id: string; title: string | null; project_cwd: string | null; git_branch: string | null; main_agent: string | null; first_ts: string | null; last_ts: string | null; agents: number; model: string | null; models: number; rerouted: number }
-/** Sort keys accepted by /api/sessions?sort=. */
 /** Max sessions returned by /api/live. */
 export const LIVE_LIMIT = 20;
 /** A session is live if its last entry is at most this many minutes old. */
 export const LIVE_WINDOW_MIN = 15;
+/** Sort keys accepted by /api/sessions?sort=. */
 export const SESSION_SORTS = ["last", "cost", "requests", "tokens", "agents"] as const;
 export type SessionSort = (typeof SESSION_SORTS)[number];
 export interface SessionQuery { sort: SessionSort; dir: "asc" | "desc"; q?: string }
