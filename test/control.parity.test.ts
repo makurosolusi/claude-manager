@@ -131,6 +131,7 @@ test("every destructive operation shows something before it runs", () => {
 /** GET paths in the source that no operation reads; each with why. */
 const READS_ELSEWHERE: Record<string, string> = {
   "/api/session": "the page's own write token", "/api/managers/ws": "the live socket", "/api/policy/sleep": "claude-manager sleep status (in policy.show)",
+  "/api/projects/insights": "dashboard only: sparklines and agents for the Projects cards; `claude-manager projects` lists the same projects",
 };
 test("every read route has an operation", async () => {
   const reads = new Set<string>();
