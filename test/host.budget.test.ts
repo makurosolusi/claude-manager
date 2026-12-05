@@ -296,5 +296,5 @@ test("budgetHealth: 'Paused by budget' with the budget page action, only for a b
     { code: "budget-paused", severity: "warn", message: "Paused by budget", primaryAction: { label: "Open budget", verb: "budget.page", args: {} } },
   ]);
   expect(budgetHealth({ exit: { ...exit, reason: "owner" } } as ManagerRecord)).toEqual([]);
-  expect(withHealthLinks(budgetHealth({ exit } as ManagerRecord))[0]).toMatchObject({ link: { href: "#/managers/budget" } });
+  expect(withHealthLinks(budgetHealth({ exit } as ManagerRecord))[0]).toMatchObject({ link: { href: "#/settings/budget" } });
 });

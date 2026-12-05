@@ -31,7 +31,6 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/workspace": { what: "Workspace: a claude.ai-like chat over Claude Code for any project", command: "managers list" },
   "/managers": { what: "Host managers: start, stop, rename, message", command: "managers list" },
   "/managers/needs-you": { page: "needs-you", what: "Approvals and permission requests", command: "managers approvals" },
-  "/managers/budget": { page: "budget", what: "Spend against the limits, routing", command: "budget" },
   "/managers/brain/:key": { page: "brain", what: "A project's notes and the global ones", command: "brain list", needs: "project folder", tabs: ["project", "global"] },
   "/managers/:id": { page: "manager", what: "One manager's chat, workers and health", command: "managers show", needs: "manager id or name", tabs: MANAGER_TABS },
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },
@@ -39,10 +38,16 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/faces": { what: "Bot faces: the 30 faces an agent can wear; copy a face ref or use one for an agent", command: "agents list" },
   "/divisions": { what: "Divisions: teams of agents, each with its own manager and roster", command: "divisions" },
   "/divisions/:id": { page: "division", what: "One division: start its manager, its team, project defaults, settings", command: "divisions", needs: "division id" },
-  "/market": { what: "Market: browse agents from markets you trust, hire, update and fire them", command: "market list", tabs: ["browse", "installed", "markets"] },
+  "/market": { what: "Market: browse agents from markets you trust, hire, update and fire them", command: "market list", tabs: ["browse", "installed"] },
   "/agents/:name": { page: "agent", what: "One agent and its form", command: "agents show", needs: "agent name", params: ["edit=1"] },
-  "/policy": { page: "protection", what: "Permission presets (Auto, Manual, Plan, ...), protection on or off, what happened, cells set by hand, sleep mode", command: "protect", params: ["view=what-happened", "view=advanced", "sleep=report"] },
-  "/claude": { what: "Claude Code settings, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
+  "/settings": { page: "settings", what: "Settings, General: theme, privacy, prompt storage, empty sessions, version and updates", command: "config list" },
+  "/settings/claude-code": { page: "claude", what: "Settings, Claude Code: connection, location, status line, settings.json, CLAUDE.md, skills, commands, plugins, MCP, hooks", command: "claude settings" },
+  "/settings/protection": { page: "protection", what: "Settings, Protection: permission presets (Auto, Manual, Plan, ...), protection on or off, cells set by hand, sleep mode", command: "protect", params: ["view=advanced", "sleep=report"] },
+  "/settings/budget": { page: "budget", what: "Settings, Budget: spend limits, routing, model tiers", command: "budget" },
+  "/settings/managers": { page: "settings-managers", what: "Settings, Managers: autopilot, limits, timeouts, crash resume, brain, notifications", command: "config list" },
+  "/settings/market": { page: "settings-market", what: "Settings, Market: the markets you trust", command: "market list" },
+  "/settings/access": { page: "settings-access", what: "Settings, Access: paired devices, dashboard address and port, allowed hosts and origins, terminal input", command: "config list" },
+  "/settings/service": { page: "settings-service", what: "Settings, Service: the background service that keeps the host and dashboard running", command: "service" },
   "/machine": { what: "Processes, disk use, cleanup, trash", command: "machine system" },
 };
 
@@ -57,9 +62,9 @@ export async function linkMap(): Promise<LinkRow[]> {
     const item = group?.items.find((i) => i.path === nav);
     if (item) return `${group!.label} > ${item.label}`;
     const off = OFF_NAV_PAGES.find((p) => p.path === path);
-    return off ? `Palette > ${off.label}` : "";
+    return off ? `Palette > ${off.label}` : path.startsWith("/settings") ? "Settings" : "";
   };
-  const tabs: Record<string, readonly string[]> = { "/claude": CLAUDE_TABS.map((t) => t.id), "/sessions/:id": SESSION_TABS };
+  const tabs: Record<string, readonly string[]> = { "/settings/claude-code": CLAUDE_TABS.map((t) => t.id), "/sessions/:id": SESSION_TABS };
   const paths = [...new Set([...NAV_GROUPS.flatMap((g) => g.items.map((i) => i.path)), ...Object.keys(PAGE_INFO)])];
   return paths.map((path) => {
     const info: Extra = PAGE_INFO[path] ?? { what: "", command: "" };
@@ -96,8 +101,8 @@ async function segment(db: Database, page: string, id: string): Promise<string> 
 export async function linkFor(db: Database, q: LinkQuery): Promise<string> {
   const rows = await linkMap();
   const singular: Record<string, string> = { sessions: "session", managers: "manager", agents: "agent", memory: "notes" };
-  // `activity` is the old name of Logs.
-  const name = ((q.page ?? "home").replace(/^#?\//, "") || "home").replace(/^activity$/, "logs");
+  // `activity` is the old name of Logs, `policy` of Protection.
+  const name = ((q.page ?? "home").replace(/^#?\//, "") || "home").replace(/^activity$/, "logs").replace(/^policy$/, "protection");
   // `open agents coder` reads as `open agent coder`.
   const row = rows.find((r) => r.page === (q.id !== undefined ? (singular[name] ?? name) : name)) ?? rows.find((r) => r.path.slice(1) === name);
   if (!row) throw bad(`no page "${q.page}"`);

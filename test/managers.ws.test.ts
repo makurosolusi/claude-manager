@@ -110,7 +110,7 @@ describe("managers WebSocket", () => {
     a.ws.send(JSON.stringify({ type: "subscribe", id: ID }));
     expect(await a.next("snapshot")).toEqual({ type: "snapshot", managerId: ID, events: [{ n: 0 }] });
     expect(await a.next("ev")).toEqual({ type: "ev", managerId: ID, ev: { n: 1 } });
-    expect(((await a.next("health")).health as { link?: unknown }[])[0]!.link).toEqual({ href: "#/policy" });
+    expect(((await a.next("health")).health as { link?: unknown }[])[0]!.link).toEqual({ href: "#/settings/protection" });
     const b = connect(port);
     await hello(b);
     b.ws.send(JSON.stringify({ type: "sub", id: ID }));

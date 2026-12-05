@@ -1,0 +1,89 @@
+import type { Database } from "bun:sqlite";
+import { assertEtag, configEtag } from "../config/config.apply.ts";
+import { configPath, loadConfig } from "../config/config.store.ts";
+import { readText } from "../install/install.target.ts";
+import type { ConfigChange, SettingRow } from "../control/config.change.ts";
+import type { Setting } from "../control/config.settings.ts";
+import type { Caller } from "../control/control.caller.ts";
+import { callerOfRequest } from "./access.guard.ts";
+import type { ApiModule } from "./api.routes.ts";
+import { isLocal } from "./claude.auth.api.ts";
+import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
+import { isPrivacy, maskPaths } from "./privacy.state.ts";
+import { checkWrite } from "./write.guard.ts";
+
+// GET /api/config -> every setting of the table in src/control/config.settings.ts with its value (works read-only).
+// PUT /api/config { key, value } or { key, reset: true }, with If-Match: one plain key of config.json, from this computer only.
+
+export const CONFIG_API_PATH = "/api/config";
+const FORBIDDEN = 403;
+const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
+
+/** One setting as the page may show it. `hidden`: its value holds a path and the request is not from this computer (value and default are then null). */
+export interface ConfigRowView extends SettingRow {
+  values?: readonly string[];
+  range?: readonly [number, number];
+  nullable: boolean;
+  /** Written by its own section (budget, tiers, sessions), not by PUT /api/config. */
+  op: boolean;
+  /** Only the owner on this computer sets it (a program to run): shown, never written here. */
+  ownerOnly: boolean;
+  hidden: boolean;
+}
+export interface ConfigView { settings: ConfigRowView[]; etag: string; local: boolean }
+export interface ConfigPutResult extends ConfigView { change: ConfigChange }
+
+// Loaded on first use: config.settings.ts imports dashboard.api.ts (the default port), which imports this module through api.routes.ts.
+const control = () => Promise.all([import("../control/config.change.ts"), import("../control/config.settings.ts")]);
+
+const holdsPath = (v: unknown): boolean => (typeof v === "string" ? v.includes("/") : Array.isArray(v) && v.some(holdsPath));
+const maskDeep = (v: unknown): unknown => (typeof v === "string" ? maskPaths(v) : Array.isArray(v) ? v.map(maskDeep) : v);
+
+function rowView(s: Setting, row: SettingRow, local: boolean): ConfigRowView {
+  const hidden = !local && (holdsPath(row.value) || holdsPath(row.default));
+  const show = (v: unknown) => (hidden ? null : isPrivacy() ? maskDeep(v) : v);
+  return {
+    ...row, value: show(row.value), default: show(row.default),
+    ...(s.values ? { values: s.values } : {}), ...(s.range ? { range: s.range } : {}),
+    nullable: s.nullable === true, op: s.op !== undefined, ownerOnly: s.ownerOnly === true, hidden,
+  };
+}
+
+async function view(local: boolean): Promise<ConfigView> {
+  const [config, text, [{ settingRow }, { SETTINGS }]] = await Promise.all([loadConfig(), readText(configPath()), control()]);
+  return { settings: SETTINGS.map((s) => rowView(s, settingRow(s, config), local)), etag: configEtag(text), local };
+}
+
+const isWrite = (method: string, p: string) => method === "PUT" && trim(p) === CONFIG_API_PATH;
+const isLocalReq = (req: Request | undefined, url: URL, port?: number) => isLocal(req?.headers.get("origin") ?? null, url, port);
+
+export const configModule: ApiModule = {
+  matches: (p) => trim(p) === CONFIG_API_PATH,
+  isWrite,
+  read: (_db, url, req, _session, port) => view(isLocalReq(req, url, port)).then((v) => Response.json(v, { headers: { "Cache-Control": "no-store" } }), (err) => errorResponse(err, `GET ${CONFIG_API_PATH}`)),
+  async write(req, db: Database, pathname, session, port) {
+    const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
+    if (!checked.ok) return checked.res;
+    // checkWrite also admits a paired phone's origin; some of these settings pick a program or an address.
+    if (!isLocalReq(req, new URL(req.url), port)) return Response.json({ error: "Change settings on the computer that runs claude-manager", code: "local-only" }, { status: FORBIDDEN });
+    const caller = callerOfRequest(req) ?? OWNER_PAGE;
+    if (caller.agent) return fail(FORBIDDEN, "An agent may not change settings through the dashboard; use `claude-manager config set` so the change is audited");
+    const body = checked.body as { key?: unknown; value?: unknown; reset?: unknown } | null;
+    if (typeof body?.key !== "string") return fail(STATUS.badRequest, "body must be { key, value } or { key, reset: true }");
+    const [{ changeSetting }, { findSetting }] = await control();
+    const s = findSetting(body.key);
+    if (!s) return fail(STATUS.notFound, `no setting "${body.key}"`);
+    if (s.op || s.ownerOnly) return fail(STATUS.conflict, `${s.key} is changed in its own section of Settings, not here`);
+    const reset = body.reset === true;
+    if (!reset && !("value" in body)) return fail(STATUS.badRequest, `${s.key}: send { value } or { reset: true }`);
+    const ifMatch = req.headers.get("if-match");
+    if (ifMatch === null) return fail(STATUS.noEtag, "If-Match header is required");
+    try {
+      await assertEtag(ifMatch); // 412 before the value is looked at
+      const change = await changeSetting(s.key, reset ? null : { value: body.value }, { db, caller, dryRun: false, expectedEtag: ifMatch });
+      return Response.json({ ...(await view(true)), change } satisfies ConfigPutResult, { headers: { "Cache-Control": "no-store" } });
+    } catch (err) {
+      return errorResponse(err, `PUT ${CONFIG_API_PATH} ${s.key}`);
+    }
+  },
+};
