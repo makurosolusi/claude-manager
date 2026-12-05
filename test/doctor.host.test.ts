@@ -9,6 +9,7 @@ import { serveHost } from "../src/host/host.socket.ts";
 import { vaultDir } from "../src/host/vault.ts";
 import { devicesPath, pair, pairCode } from "../src/server/devices.store.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const ID = "aaaaaaaa-0000-4000-8000-000000000001"; // test-only
 const LOCAL = {} as Config;
@@ -35,7 +36,7 @@ describe("doctor host section", () => {
     expect(await labels(LOCAL, false)).toEqual(["ok host running (pid 4242, 2 managers)"]);
   });
 
-  test("a socket that is not 0600 and a dir that is not 0700 FAIL", async () => {
+  posixOnly("file modes").test("a socket that is not 0600 and a dir that is not 0700 FAIL", async () => {
     serve();
     chmodSync(hostSockPath(), 0o644);
     chmodSync(hostDir(), 0o755);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { applyOps, archivedIn, brainProblems } from "../src/brain/brain.ops.ts";
@@ -8,6 +8,7 @@ import { brainDir, brainFile, brainQueueFile, brainRoot, checkBrainKey } from ".
 import { appendHistory, listBrains, readBrain, readHistory, readMeta, undo, weekStartOf, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
 import { BRAIN_CAPS, emptyBrain, type Brain, type BrainOp, type BrainSectionId } from "../src/brain/brain.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const NOW = "2026-11-28T10:00:00.000Z";
 const KEY = "-Users-bip-proj";
@@ -172,9 +173,9 @@ describe("store", () => {
     const w = writeBrain(KEY, next, v.etag);
     expect(w.sections.goal[0]!.text).toBe("ship it");
     expect(w.etag).not.toBe(v.etag);
-    expect(statSync(brainRoot()).mode & 0o777).toBe(0o700);
-    expect(statSync(brainDir(KEY)).mode & 0o777).toBe(0o700);
-    expect(statSync(brainFile(KEY)).mode & 0o777).toBe(0o600);
+    expectMode(brainRoot(), 0o700);
+    expectMode(brainDir(KEY), 0o700);
+    expectMode(brainFile(KEY), 0o600);
     expect(readdirSync(brainDir(KEY))).toEqual(["brain.md"]); // no tmp left behind
     let err: unknown;
     try {
@@ -200,7 +201,7 @@ describe("store", () => {
     writeFileSync(join(brainDir(KEY), "history.jsonl"), `${readFileSync(join(brainDir(KEY), "history.jsonl"), "utf8")}{"ts":"tor`);
     expect(readHistory(KEY).map((l) => l.ts)).toEqual(["t3", "t2", "t1"]);
     expect(readHistory(KEY, 2).map((l) => l.ts)).toEqual(["t3", "t2"]);
-    expect(statSync(join(brainDir(KEY), "history.jsonl")).mode & 0o777).toBe(0o600);
+    expectMode(join(brainDir(KEY), "history.jsonl"), 0o600);
   });
 
   test("undo applies the inverse as owner and can itself be undone", () => {
@@ -222,7 +223,7 @@ describe("store", () => {
   test("meta round trips; listBrains reports cwd and counts", () => {
     writeMeta(KEY, { version: 1, cwd: "/Users/bip/proj", offsets: { s1: 12 }, costWeek: { weekStart: "2026-11-23", usd: 0.06 } });
     expect(readMeta(KEY).offsets).toEqual({ s1: 12 });
-    expect(statSync(join(brainDir(KEY), "meta.json")).mode & 0o777).toBe(0o600);
+    expectMode(join(brainDir(KEY), "meta.json"), 0o600);
     expect(listBrains()).toEqual([]); // meta alone is not a brain
     const v = readBrain(KEY);
     writeBrain(KEY, applyOps(v, [add("goal", "g"), add("tasks", "t")], owner).brain, v.etag);

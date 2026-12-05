@@ -9,6 +9,7 @@ import { managedSettingsPaths } from "../policy/policy.managed.ts";
 import type { ClaudeProject } from "../server/claude.types.ts";
 import { displayPath } from "./disk.walk.ts";
 import { isClaude } from "./orphans.ts";
+import { winProcs } from "./process.list.win.ts";
 import { parseEtime } from "./process.scan.ts";
 
 // Retention R and the protected session set (PLAN/18 §7.1); recomputed at preview and again at run.
@@ -109,10 +110,13 @@ export function parseLiveClaude(out: string, now: number): LiveClaude[] {
 }
 
 /**
- * Running Claude Code processes from `ps` (own minimal env, 2 s timeout). Throws on any failure, so the caller fails
- * closed; an empty list is trusted only from a `ps` that succeeded.
+ * Running Claude Code processes from `ps` (own minimal env, 2 s timeout; Win32_Process on Windows). Throws on any
+ * failure, so the caller fails closed; an empty list is trusted only from a listing that succeeded.
  */
 export async function psClaude(now = Date.now()): Promise<LiveClaude[]> {
+  // Windows has no `ps`: Win32_Process, freshly listed (throws on failure, so the caller still fails closed). A claude
+  // whose start Windows did not report counts as started at 0, the oldest, so it protects the most.
+  if (process.platform === "win32") return winProcs({ fresh: true }).flatMap((p) => (isClaude(p.command) ? [{ argv: p.command, startMs: p.createdMs ?? 0 }] : []));
   const flag = process.platform === "linux" ? "-eo" : "-axo";
   const proc = Bun.spawn(["ps", flag, "etime=,command="], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: PS_TIMEOUT_MS, ...hidden() });
   const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);

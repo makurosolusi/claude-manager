@@ -1,4 +1,5 @@
 import pkg from "../package.json" with { type: "json" };
+import { isCompiledBinary } from "./update/compiled.binary.ts";
 import { CliError, formatError } from "./cli.error.ts";
 import type { Command } from "./commands/command.types.ts";
 
@@ -75,7 +76,9 @@ export async function run(argv: string[]): Promise<number> {
   }
 }
 
-if (import.meta.main) {
+// A Windows binary built with `splitting` (scripts/build.ts) reports import.meta.main false for this entry, so it ran
+// nothing and exited 0. Nothing in src imports this file, so in a compiled binary (not run by bun itself) it is the entry.
+if (import.meta.main || isCompiledBinary()) {
   try {
     process.exitCode = await run(Bun.argv.slice(2));
   } catch (err) {

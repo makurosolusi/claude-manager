@@ -62,7 +62,8 @@ export function privatePath(path: string): string {
 
 /** The path a `privatePath` name stands for; anything that is no such name is returned as is. A name that leads to no single folder is a 400: it must never be guessed. */
 export function pathOfId(id: string): string {
-  if (id === "~" || id.startsWith("~/")) return `${process.env.HOME || homedir()}${id.slice(1)}`;
+  const tilde = process.platform === "win32" ? /^~[\\/]/ : /^~\//; // displayPath shows `~\` on Windows only
+  if (id === "~" || tilde.test(id)) return `${process.env.HOME || homedir()}${id.slice(1)}`;
   if (!id.startsWith("[path")) return id;
   const path = outside.get(id);
   if (!path) throw new CliError(`no single folder is known as "${id}": reload the page and choose it again`);

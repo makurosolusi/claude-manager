@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { findGit, type Runner } from "../src/host/shadow.git.ts";
+import { findGit, GIT_MISSING_GUIDANCE, GIT_MISSING_GUIDANCE_WIN, type Runner } from "../src/host/shadow.git.ts";
 import { Projects } from "../src/host/shadow.project.ts";
 import { makeProject, put, setup } from "./shadow.helpers.ts";
 import { useTempHome } from "./test.home.ts";
@@ -94,7 +94,7 @@ describe("git missing", () => {
     const root = makeProject(home.home, "p", { "a.txt": "1\n" });
     const list = await verbs["changes.list"]!({ cwd: root }, {} as never);
     expect(list).toMatchObject({ available: false, reason: "git-missing" });
-    expect((list as { guidance: string }).guidance).toContain("xcode-select --install");
+    expect((list as { guidance: string }).guidance).toBe(process.platform === "win32" ? GIT_MISSING_GUIDANCE_WIN : GIT_MISSING_GUIDANCE); // per host platform
     expect(await verbs["changes.mark"]!({ cwd: root, id: "m", phase: "before" }, {} as never)).toEqual({ tracked: false });
     await expect(verbs["changes.undo"]!({ cwd: root, entryId: "x", by: "t" }, {} as never)).rejects.toMatchObject({ code: "git-missing", reason: "conflict" });
   });

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { XTERM_PATH, XTERM_URL, XTERM_VERSION } from "../src/server/assets.xterm.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
+import { exeSuffix } from "../src/install/live.binary.ts";
 
 const PORT = 5757; // test-only
 const NO_DB = null as unknown as Database; // test-only: the xterm route never touches the db
@@ -40,12 +41,12 @@ describe("compiled binary", () => {
   afterAll(() => rmSync(out, { recursive: true, force: true }));
 
   test("embeds xterm.mjs and serves it", async () => {
-    const bin = join(out, "claude-manager");
+    const bin = join(out, `claude-manager${exeSuffix()}`); // Bun adds .exe on Windows
     const build = Bun.spawnSync(["bun", "build", "--compile", join(import.meta.dir, "..", "src", "cli.ts"), "--outfile", bin], { cwd: join(import.meta.dir, "..") });
     expect(build.exitCode).toBe(0);
     expect(existsSync(bin)).toBe(true);
     const port = 20000 + Math.floor(Math.random() * 20000);
-    const proc = Bun.spawn([bin, "dashboard", "--port", String(port)], { env: { ...process.env, HOME: out, CLAUDE_MANAGER_HOME: out }, stdout: "ignore", stderr: "ignore" });
+    const proc = Bun.spawn([bin, "dashboard", "--port", String(port)], { env: { ...process.env, HOME: out, USERPROFILE: out, CLAUDE_MANAGER_HOME: out, CLAUDE_CONFIG_DIR: join(out, ".claude") }, stdout: "ignore", stderr: "ignore" });
     try {
       let res: Response | null = null;
       for (let i = 0; i < 50 && !res; i++) {
@@ -56,6 +57,7 @@ describe("compiled binary", () => {
       await expectXterm(res!);
     } finally {
       proc.kill();
+      await proc.exited; // Windows can't delete a running exe: afterAll's rm would fail with EPERM
     }
   }, 120_000);
 });

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { managersTick, resetStoppedNote } from "../src/commands/dashboard.managers.tick.ts";
@@ -16,6 +16,7 @@ import { HostDownCard } from "../src/web/components/workspace.states.tsx";
 import { shouldAutoStart } from "../src/web/lib/host.autostart.ts";
 import { ManagersApiError } from "../src/web/lib/managers.client.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 useTempHome();
 const noop = () => {};
@@ -70,7 +71,7 @@ describe("host stop marker", () => {
     expect(await hostCommand.run(["stop"])).toBe(0); // no host running here
     log.mockRestore();
     expect(isStoppedByOwner()).toBe(true);
-    expect(statSync(hostStoppedPath()).mode & 0o777).toBe(0o600);
+    expectMode(hostStoppedPath(), 0o600);
     expect(new Date(readFileSync(hostStoppedPath(), "utf8").trim()).toISOString()).toBe(readFileSync(hostStoppedPath(), "utf8").trim());
   });
 

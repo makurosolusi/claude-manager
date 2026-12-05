@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join, resolve } from "node:path";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { remindersModule as mod } from "../src/server/reminders.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
@@ -15,6 +16,7 @@ const RO: WriteSession = { readOnly: true, token: null };
 const db = undefined as never; // the module never touches the database
 const FUTURE = new Date(Date.now() + 86_400_000).toISOString();
 const PAST = new Date(Date.now() - 3_600_000).toISOString();
+const PROJ = resolve("/tmp/proj"); // D:\tmp\proj on Windows: the API stores an absolute path
 
 const get = async (path: string) => (await mod.read(db, new URL(`${BASE}${path}`)))!;
 const send = (method: string, path: string, body?: unknown, session = RW) =>
@@ -38,8 +40,8 @@ describe("reminders API", () => {
     expect(a.reminder).toMatchObject({ id: "r1", author: "owner", scope: "global", due: FUTURE, status: "open" });
     expect((await add({ text: "Later", at: "in 2h" })).reminder.due).toMatch(/^\d{4}-/);
     expect((await add({ text: "Soon", nextSession: true })).reminder.due).toBe("next-session");
-    const p = await json(send("POST", "/api/reminders", { text: "Here", at: FUTURE, global: false, project: "/tmp/proj" }));
-    expect(p.reminder).toMatchObject({ scope: "project", project: "/tmp/proj" });
+    const p = await json(send("POST", "/api/reminders", { text: "Here", at: FUTURE, global: false, project: PROJ }));
+    expect(p.reminder).toMatchObject({ scope: "project", project: PROJ });
   });
 
   test("400 with a clear message, 404 unknown, 403 read-only", async () => {
@@ -94,9 +96,9 @@ describe("reminders API", () => {
 
   test("PATCH moves a reminder to a project or to global, and refuses both at once", async () => {
     await add({ text: "where", at: FUTURE });
-    expect((await json(send("PATCH", "/api/reminders/r1", { project: "/tmp/proj" }))).reminder).toMatchObject({ scope: "project", project: "/tmp/proj", text: "where", due: FUTURE });
+    expect((await json(send("PATCH", "/api/reminders/r1", { project: PROJ }))).reminder).toMatchObject({ scope: "project", project: PROJ, text: "where", due: FUTURE });
     expect((await json(send("PATCH", "/api/reminders/r1", { global: true }))).reminder.scope).toBe("global");
-    expect((await json(send("PATCH", "/api/reminders/r1", { global: true, project: "/tmp/proj" }))).error).toContain("not both");
+    expect((await json(send("PATCH", "/api/reminders/r1", { global: true, project: PROJ }))).error).toContain("not both");
     expect((await send("PATCH", "/api/reminders/r1", { global: "yes" })).status).toBe(400);
     expect((await json(send("PATCH", "/api/reminders/r1", {}))).error).toContain("send text, at, status, global or project");
   });
@@ -106,28 +108,28 @@ describe("reminders API", () => {
     const stored = async () => (await listReminders()).items[0]!;
 
     test("an edit sending the reminder's own masked project keeps the real path", async () => {
-      await json(send("POST", "/api/reminders", { text: "here", at: FUTURE, global: false, project: "/tmp/proj" }));
+      await json(send("POST", "/api/reminders", { text: "here", at: FUTURE, global: false, project: PROJ }));
       await privately(async () => {
         const masked = (await json(get("/api/reminders"))).items[0].project;
-        expect(masked).toBe(privatePath("/tmp/proj"));
-        expect(masked).not.toBe("/tmp/proj");
+        expect(masked).toBe(privatePath(PROJ));
+        expect(masked).not.toBe(PROJ);
         expect((await json(send("PATCH", "/api/reminders/r1", { text: "here too", project: masked }))).reminder).toMatchObject({ text: "here too", scope: "project", project: masked });
       });
-      expect(await stored()).toMatchObject({ text: "here too", project: "/tmp/proj" });
+      expect(await stored()).toMatchObject({ text: "here too", project: PROJ });
     });
 
     test("add, and a PATCH that moves it, with the names the project picker sends", async () => {
       await privately(async () => {
-        const a = privatePath("/tmp/proj-a");
-        const b = privatePath("/tmp/proj-b");
+        const a = privatePath(resolve("/tmp/proj-a"));
+        const b = privatePath(resolve("/tmp/proj-b"));
         expect(a.startsWith("[path")).toBe(true);
         await json(send("POST", "/api/reminders", { text: "picked", at: FUTURE, project: a })); // the sheet's picker or the quick add filter
-        expect((await stored()).project).toBe("/tmp/proj-a");
+        expect((await stored()).project).toBe(resolve("/tmp/proj-a"));
         await json(send("PATCH", "/api/reminders/r1", { project: b }));
-        expect((await stored()).project).toBe("/tmp/proj-b");
+        expect((await stored()).project).toBe(resolve("/tmp/proj-b"));
         const home = await json(send("POST", "/api/reminders", { text: "home", at: FUTURE, project: "~/work/app" }));
-        expect(home.reminder.project).toBe("~/work/app"); // shown masked
-        expect((await stored()).project).toBe(`${process.env.HOME}/work/app`);
+        expect(home.reminder.project).toBe(join("~", "work", "app")); // shown masked
+        expect((await stored()).project).toBe(join(process.env.HOME!, "work", "app"));
       });
     });
 

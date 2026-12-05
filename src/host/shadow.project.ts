@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, parse } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { appDir } from "../app.paths.ts";
 import { checkCwd } from "./manager.spawn.ts";
@@ -18,7 +18,8 @@ export function rootOf(cwd: string): string {
   checkCwd(cwd);
   const real = realpathSync(cwd);
   const home = realpathSync(process.env.HOME || homedir());
-  if (real === "/" || real === home) throw new CliError("changes: the home folder and / are not projects");
+  // parse().root: "/" on Unix, a drive root (D:\) on Windows.
+  if (parse(real).root === real || real === home) throw new CliError("changes: the home folder and / are not projects");
   return real;
 }
 

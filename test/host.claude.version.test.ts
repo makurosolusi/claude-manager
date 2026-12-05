@@ -9,6 +9,7 @@ import { hostCall } from "../src/host/host.client.ts";
 import { startManagerHost, type DaemonHandle } from "../src/host/host.daemon.ts";
 import type { HostResult, ManagerRecord } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 // The `claude-outdated` banner must follow the real `claude --version`: a host started before `claude update` used to keep
 // the version it read at start. A fake `claude` in the temp HOME stands in; the real `claude update` never runs here.
@@ -39,10 +40,13 @@ esac
   return { bin, setVersion: (v) => writeFileSync(file, v) };
 }
 
+// The fake `claude` is a #!/bin/sh script; Windows runs no shebangs (its spawning is covered in windows.spawn.test.ts).
+const posix = posixOnly("the fake claude is a #!/bin/sh script");
+
 const NONE = () => join(home.home, "none"); // no native install to compare with
 const dirOf = (bin: string) => bin.slice(0, bin.lastIndexOf("/"));
 
-describe("updateClaude", () => {
+posix.describe("updateClaude", () => {
   test("runs update on the host's binary; the message names no path, the result carries it", async () => {
     const fake = fakeClaude("2.1.331", "2.1.335");
     const r = await updateClaude({ claudeBin: [fake.bin], before: "2.1.331", nativeBin: NONE(), run: runClaude });
@@ -90,7 +94,7 @@ describe("updateClaude", () => {
   });
 });
 
-describe("runClaude and versionOf", () => {
+posix.describe("runClaude and versionOf", () => {
   test("a hung child is SIGKILLed at the timeout and its pipes are not awaited", async () => {
     const dir = join(home.home, "hang");
     mkdirSync(dir, { recursive: true });
@@ -114,7 +118,7 @@ describe("runClaude and versionOf", () => {
   });
 });
 
-describe("HostClaudeVersion", () => {
+posix.describe("HostClaudeVersion", () => {
   const make = (over: Partial<ConstructorParameters<typeof HostClaudeVersion>[0]> = {}) => {
     const logs: string[] = [];
     const facts: HostFacts = { claudeVersion: "2.1.331", crashMaxResumes: 3 };
@@ -170,7 +174,7 @@ describe("HostClaudeVersion", () => {
   });
 });
 
-describe("host claude version", () => {
+posix.describe("host claude version", () => {
   /** Chats run the stream-json fake; every version read and `update` goes to the shell fake. */
   const boot = (bin: string, refreshMs: number) => {
     process.env.FAKE_CLAUDE_FIXTURE = "multi-turn";

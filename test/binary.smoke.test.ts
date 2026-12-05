@@ -12,14 +12,16 @@ let bin: string;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "cm-bin-"));
-  bin = join(dir, "claude-manager");
+  bin = join(dir, `claude-manager${process.platform === "win32" ? ".exe" : ""}`);
   await buildBinary(bin); // same path as `bun run build`, so the Tailwind plugin is included
 }, 60_000);
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 test("compiled binary prints version and help", () => {
-  expect(Bun.spawnSync([bin, "-v"]).stdout.toString().trim()).toBe(pkg.version);
+  const v = Bun.spawnSync([bin, "-v"]);
+  // Exit code and stderr in the comparison: a binary that fails to start says why instead of printing nothing.
+  expect({ code: v.exitCode, out: v.stdout.toString().trim(), err: v.stderr.toString().slice(0, 2000) }).toEqual({ code: 0, out: pkg.version, err: "" });
   expect(Bun.spawnSync([bin, "--help"]).stdout.toString()).toContain("Usage:");
 });
 
@@ -155,7 +157,7 @@ describe("compiled dashboard", () => {
       proc.kill("SIGINT");
       const code = await proc.exited;
       proc = undefined;
-      expect(code).toBe(0); // clean shutdown on Ctrl+C
+      expect(code).toBe(process.platform === "win32" ? 130 : 0); // clean shutdown on Ctrl+C; Windows: Bun terminates it with 128 + SIGINT
     }
     rmSync(home, { recursive: true, force: true });
   });

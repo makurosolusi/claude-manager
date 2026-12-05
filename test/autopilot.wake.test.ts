@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import { AutopilotWake, BOOT_WAKE_MS, COOLDOWN_MS, reminderWakeText } from "../src/host/autopilot.wake.ts";
 import { HOST_RESTART_NOTE } from "../src/host/crash.recovery.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
@@ -12,7 +13,7 @@ const T0 = Date.parse("2026-12-01T08:00:00.000Z"); // test-only clock
 
 function rec(id: string, o: Partial<ManagerRecord> = {}): ManagerRecord {
   return {
-    id, cwd: `/tmp/proj-${id}`, projectKey: `-tmp-proj-${id}`, brainKey: `-tmp-proj-${id}`, agent: "manager", mode: "chat", pinned: true,
+    id, cwd: resolve(`/tmp/proj-${id}`), projectKey: `-tmp-proj-${id}`, brainKey: `-tmp-proj-${id}`, agent: "manager", mode: "chat", pinned: true,
     status: "suspended", transcriptPath: null, createdAt: new Date(T0).toISOString(), lastEventAt: null, pid: null, exit: null, restarts: [], ...o,
   };
 }
@@ -63,7 +64,7 @@ describe("boot wake", () => {
     expect(s.live().map((t) => t.ms)).toEqual([BOOT_WAKE_MS]);
     await s.fire(BOOT_WAKE_MS);
     expect(s.woke).toEqual([{ id: "a", count: true }]);
-    expect(s.records).toEqual([{ kind: "recovered", project: "/tmp/proj-a", detail: "resumed manager a after a host restart" }]);
+    expect(s.records).toEqual([{ kind: "recovered", project: resolve("/tmp/proj-a"), detail: "resumed manager a after a host restart" }]);
   });
 
   test("a resume the resumer refuses (paused, terminal, loop) records nothing", async () => {
@@ -142,7 +143,7 @@ describe("missing transcript", () => {
     s.hooks.exit.forEach((h) => h(down(), first));
     await Bun.sleep(5);
     expect(s.fresh).toEqual([{ id: "a", first }]);
-    expect(s.records).toEqual([{ kind: "recovered", project: "/tmp/proj-a", detail: expect.stringContaining("its pending message was delivered") }]);
+    expect(s.records).toEqual([{ kind: "recovered", project: resolve("/tmp/proj-a"), detail: expect.stringContaining("its pending message was delivered") }]);
   });
 
   test("autopilot off, a terminal, a budget pause, a running child or another exit reason change nothing", async () => {
@@ -210,21 +211,21 @@ describe("reminder wake", () => {
   });
 
   test("a project reminder wakes its suspended pinned chat manager with an app turn; a global one wakes nobody", async () => {
-    const s = setup([rec("a"), rec("b", { pinned: false, cwd: "/tmp/proj-a" })]);
-    const r = due({ project: "/tmp/proj-a" });
+    const s = setup([rec("a"), rec("b", { pinned: false, cwd: resolve("/tmp/proj-a") })]);
+    const r = due({ project: resolve("/tmp/proj-a") });
     await s.wake.reminders([r, due({ id: "r2", scope: "global" })]);
     expect(s.sent).toEqual([{ id: "a", text: reminderWakeText(r), from: "app" }]);
     expect(s.sent[0]!.text).toBe("[claude-manager] Reminder r1 is due: ship it");
-    expect(s.records).toEqual([{ kind: "recovered", project: "/tmp/proj-a", detail: "woke manager a for due reminder r1" }]);
+    expect(s.records).toEqual([{ kind: "recovered", project: resolve("/tmp/proj-a"), detail: "woke manager a for due reminder r1" }]);
   });
 
   test("terminal-mode, running, budget-paused managers and autopilot off: no wake", async () => {
     const r = (p: string) => due({ project: p });
     const s = setup([rec("t", { mode: "terminal" }), rec("w", { status: "working", pid: 42 }), rec("p")], { paused: (id) => id === "p" });
-    await s.wake.reminders([r("/tmp/proj-t"), r("/tmp/proj-w"), r("/tmp/proj-p")]);
+    await s.wake.reminders([r(resolve("/tmp/proj-t")), r(resolve("/tmp/proj-w")), r(resolve("/tmp/proj-p"))]);
     expect(s.sent).toEqual([]);
     const off = setup([rec("a")], { on: false });
-    await off.wake.reminders([r("/tmp/proj-a")]);
+    await off.wake.reminders([r(resolve("/tmp/proj-a"))]);
     expect(off.sent).toEqual([]);
     expect([...s.records, ...off.records]).toEqual([]);
   });

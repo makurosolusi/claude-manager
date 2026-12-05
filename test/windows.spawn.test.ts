@@ -6,6 +6,7 @@ import { claudeKnownDirs, claudeNames, findClaudeBin } from "../src/claude/claud
 import { CHECK_TIMEOUT_EXIT, checkSpawn, runCheck } from "../src/host/job.runner.ts";
 import { LAUNCH_SCRIPT, launchSpec } from "../src/machine/launch.win.ts";
 import { hidden, ownGroup, signalGroup, taskkillArgv } from "../src/machine/process.group.ts";
+import { isWin, posixOnly } from "./test.platform.ts";
 
 // Windows spawning, run on any OS by injecting `platform` and fakes: the Claude resolver, group kill, shell checks and
 // spawn options. Runs on macOS and Linux; nothing here starts a Windows program.
@@ -88,12 +89,12 @@ describe("process groups", () => {
   });
 
   test("win32: taskkill not finding the pid falls back to the pid itself, false when it is gone", async () => {
-    const gone = Bun.spawn(["true"]);
+    const gone = Bun.spawn([process.execPath, "-e", ""]);
     await gone.exited; // a pid that just ended: nothing real is signalled
     expect(signalGroup(gone.pid, "SIGTERM", "win32", () => ({ exitCode: 128, stderr: "not found" }))).toBe(false);
   });
 
-  test("Unix signals the group and never runs taskkill", async () => {
+  posixOnly("process groups and signals").test("Unix signals the group and never runs taskkill", async () => {
     const child = Bun.spawn(["sleep", "30"], { ...ownGroup("darwin") });
     let ran = false;
     expect(signalGroup(child.pid, "SIGKILL", "darwin", () => ((ran = true), { exitCode: 0, stderr: "" }))).toBe(true);
@@ -125,7 +126,7 @@ describe("loop checks", () => {
 
   test("a check past its time limit is killed and reported as timed out", async () => {
     const t0 = Date.now();
-    expect((await runCheck("sleep 30", tmpdir(), 200)).exit).toBe(CHECK_TIMEOUT_EXIT);
+    expect((await runCheck(isWin ? "ping -n 31 127.0.0.1 >NUL" : "sleep 30", tmpdir(), 200)).exit).toBe(CHECK_TIMEOUT_EXIT);
     expect(Date.now() - t0).toBeLessThan(5000);
   });
 

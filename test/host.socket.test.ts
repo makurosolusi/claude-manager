@@ -7,9 +7,12 @@ import { relayTimeoutMs } from "../src/commands/hook.permission.ts";
 import { MANAGERS_RANGES } from "../src/config/config.managers.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "../src/host/chat.process.ts";
 import { HOST_CALL_TIMEOUT_MS, HOST_VERB_TIMEOUT_MS, HostCallError, HostDownError, hostCall, hostSubscribe } from "../src/host/host.client.ts";
+import { hostKeyPath, readHostKey } from "../src/host/host.key.ts";
+import { connectPipe } from "../src/host/host.pipe.ts";
 import { lineReader, MAX_LINE_BYTES } from "../src/host/host.socket.io.ts";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import type { HostEvent, HostWireMessage, ManagerRecord } from "../src/host/host.types.ts";
+import { expectMode, isWin, posixOnly, sockIn } from "./test.platform.ts";
 
 const root = mkdtempSync(join(tmpdir(), "hs-"));
 const stops: Array<() => void> = [];
@@ -20,7 +23,7 @@ afterAll(() => {
 
 let n = 0;
 function serve(handlers: HostHandlers) {
-  const path = join(root, `d${n++}`, "h.sock");
+  const path = sockIn(join(root, `d${n++}`), "h.sock");
   const server = serveHost({ handlers, path, log: () => {} });
   stops.push(() => server.stop());
   return path;
@@ -37,19 +40,10 @@ async function raw(path: string) {
     const n = Math.max(0, sock.write(rest));
     rest = rest.subarray(n);
   };
-  const sock = await Bun.connect({
-    unix: path,
-    socket: {
-      drain: () => flush(),
-      data: (() => {
-        const read = lineReader((l) => lines.push(JSON.parse(l)), 4 * MAX_LINE_BYTES);
-        return (_s: unknown, d: Uint8Array) => void read(d);
-      })(),
-      close() {
-        closed = true;
-      },
-    },
-  });
+  const read = lineReader((l) => lines.push(JSON.parse(l)), 4 * MAX_LINE_BYTES);
+  const socket = { drain: () => flush(), data: (_s: unknown, d: Uint8Array) => void read(d), close: () => void (closed = true) };
+  // The host's transport: a named pipe through node:net on Windows (host.pipe.ts), Bun's unix socket elsewhere.
+  const sock: { write(d: Uint8Array | string): number; end(): void } = isWin ? await connectPipe(path, socket, readHostKey(hostKeyPath(path))!) : await Bun.connect({ unix: path, socket });
   const until = async (pred: () => boolean, ms = 3000) => {
     const end = Date.now() + ms;
     while (!pred() && Date.now() < end) await Bun.sleep(10);
@@ -84,8 +78,8 @@ describe("lineReader", () => {
 describe("serveHost", () => {
   test("socket is 0600 in a 0700 dir; requests split across writes get replies in order", async () => {
     const path = serve({ ping, list: () => ({ managers: [] }) });
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(join(path, "..")).mode & 0o777).toBe(0o700);
+    expectMode(path, 0o600);
+    expectMode(join(path, ".."), 0o700);
     const c = await raw(path);
     c.sock.write('{"id":"1","verb":"pi');
     await Bun.sleep(20);
@@ -137,7 +131,7 @@ describe("serveHost", () => {
     c.sock.end();
   });
 
-  test("a leftover socket file is replaced", () => {
+  posixOnly("a Windows pipe leaves no file behind").test("a leftover socket file is replaced", () => {
     const dir = mkdtempSync(join(root, "stale-"));
     const path = join(dir, "h.sock");
     writeFileSync(path, "");
@@ -162,7 +156,7 @@ describe("hostCall", () => {
   });
 
   test("host down: missing socket, dead socket file and timeout all throw HostDownError with the cause", async () => {
-    const missing = await hostCall({ verb: "ping", args: {} }, { path: join(root, "none.sock") }).catch((e: unknown) => e);
+    const missing = await hostCall({ verb: "ping", args: {} }, { path: sockIn(root, "none.sock") }).catch((e: unknown) => e);
     expect(missing).toBeInstanceOf(HostDownError);
     expect((missing as Error).message).toContain("ENOENT");
     expect((missing as Error).cause).toBeDefined();
@@ -249,7 +243,7 @@ describe("hostSubscribe", () => {
 
   test("a host that is down reports HostDownError to onError", async () => {
     const errors: Error[] = [];
-    hostSubscribe("m1", () => {}, { path: join(root, "none2.sock"), onError: (e) => errors.push(e) });
+    hostSubscribe("m1", () => {}, { path: sockIn(root, "none2.sock"), onError: (e) => errors.push(e) });
     const end = Date.now() + 3000;
     while (!errors.length && Date.now() < end) await Bun.sleep(10);
     expect(errors[0]).toBeInstanceOf(HostDownError);

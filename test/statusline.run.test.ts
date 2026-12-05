@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
 import { isPrivacy, setPrivacy } from "../src/server/privacy.state.ts";
 import { FALLBACK } from "../src/statusline/statusline.render.ts";
 import { hookEnv } from "./hook.fixture.ts";
+import { exeSuffix } from "../src/install/live.binary.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { posixOnly } from "./test.platform.ts";
 
 // The compiled binary as Claude Code runs it.
 const RUNS = 40;
@@ -13,7 +16,10 @@ const STRICT = process.env.CM_PERF_STRICT === "1";
 const P95_LIMIT_MS = STRICT ? 100 : 250;
 let e: ReturnType<typeof hookEnv>;
 let bin: string;
-const INPUT = { session_id: "s1", model: { display_name: "Opus" }, workspace: { project_dir: "/w/shop" }, context_window: { used_percentage: 12 } };
+// Absolute on this machine: on Windows "/w/shop" resolves against the current drive, which differs between this process
+// and the binary it spawns.
+const SHOP = resolve("/w/shop");
+const INPUT = { session_id: "s1", model: { display_name: "Opus" }, workspace: { project_dir: SHOP }, context_window: { used_percentage: 12 } };
 
 async function run(stdin: string | "pipe", env: Record<string, string> = {}, command = [bin, "statusline"]) {
   const proc = Bun.spawn(command, { env: { ...e.env, COLUMNS: "160", ...env }, cwd: e.project, stdin: stdin === "pipe" ? "pipe" : new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
@@ -29,7 +35,7 @@ const put = (rel: string, v: unknown) => {
 
 beforeAll(async () => {
   e = hookEnv();
-  bin = join(e.root, "claude-manager");
+  bin = join(e.root, `claude-manager${exeSuffix()}`); // Bun adds .exe on Windows
   await buildBinary(bin);
 }, 180_000);
 // Tests share one build, never each other's files: they must pass in any order.
@@ -56,7 +62,7 @@ test("reads the small files, shows only what is true, writes nothing", async () 
   put("heartbeat/s1/torn.json", "{");
   put("run/dashboards/1.json", { pid: process.pid, port: 5999, startedAt: "x", agentSession: null });
   put("run/dashboards/2.json", "junk");
-  put(`brain/-w-shop/meta.json`, { lastCheckpointAt: new Date(Date.now() - 1000).toISOString() });
+  put(`brain/${projectKeyOf(SHOP)}/meta.json`, { lastCheckpointAt: new Date(Date.now() - 1000).toISOString() });
   const before = tree();
   const r = await run(JSON.stringify(INPUT));
   expect(Bun.stripANSI(r.out)).toMatch(/^Opus · shop · Sleep until \d\d:\d\d\nContext 12% █░+ · 1 worker · 2 need you · Notes saved\n$/);
@@ -73,7 +79,8 @@ test("reads the small files, shows only what is true, writes nothing", async () 
   expect((await run(JSON.stringify(INPUT))).out).toStartWith("Opus · shop\n");
 }, 60_000);
 
-test("the installed command line runs through a shell, in a path with spaces and quotes", async () => {
+// The /usr/bin/env form through /bin/sh; Windows wraps it in cmd.exe (hook.command.form.test.ts).
+posixOnly("the /usr/bin/env command line").test("the installed command line runs through a shell, in a path with spaces and quotes", async () => {
   const proc = Bun.spawnSync(["bun", "-e", `const m = await import(${JSON.stringify(join(import.meta.dir, "../src/statusline/statusline.service.ts"))}); console.log(m.ownStatusLine("/x y/o'k/claude-manager").command)`], { env: { ...e.env, CLAUDE_MANAGER_HOME: join(e.root, "none") }, cwd: e.project });
   expect(proc.stdout.toString().trim()).toBe(`/usr/bin/env -u BUN_BE_BUN -u BUN_OPTIONS '/x y/o'\\''k/claude-manager' statusline`);
   expect((await run(JSON.stringify(INPUT), {}, ["/bin/sh", "-c", `/usr/bin/env -u BUN_BE_BUN '${bin}' statusline`])).out).toContain("Opus");

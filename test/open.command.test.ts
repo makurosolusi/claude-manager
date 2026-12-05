@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { runOpen } from "../src/commands/open.command.ts";
 import { commands } from "../src/commands/commands.registry.ts";
@@ -93,7 +93,7 @@ test("records: session by a start of its id, manager by name, agent, brain by fo
   expect(await linkFor(db, { page: "manager", id: "4b0cf840" })).toBe(`#/managers/${MID}`);
   expect(await linkFor(db, { page: "agents", id: "coder", param: "edit=1" })).toBe("#/agents/coder?edit=1");
   expect(await linkFor(db, { page: "brain", id: "/w/app", tab: "global" })).toBe(`#/managers/brain/${projectKeyOf("/w/app")}?tab=global`);
-  expect(await linkFor(db, { page: "claude", tab: "memory", project: "/w/app" })).toBe("#/settings/claude-code?tab=memory&project=%2Fw%2Fapp");
+  expect(await linkFor(db, { page: "claude", tab: "memory", project: "/w/app" })).toBe(`#/settings/claude-code?tab=memory&project=${encodeURIComponent(resolve("/w/app"))}`);
   expect(await linkFor(db, { page: "policy", param: "sleep=report" })).toBe("#/settings/protection?sleep=report");
   expect(await linkFor(db, { page: "protection" })).toBe("#/settings/protection");
   expect(await linkFor(db, { page: "protection", param: "view=advanced" })).toBe("#/settings/protection?view=advanced");

@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { CliError } from "../cli.error.ts";
-import { isStale, message, readSnapshot, sameFile, sameOwner, tryCreate, type LockOwner, type LockSnapshot } from "./file.lock.owner.ts";
+import { deletePending, isStale, message, readSnapshot, sameFile, sameOwner, tryCreate, type LockOwner, type LockSnapshot } from "./file.lock.owner.ts";
 
 /** How long a writer waits for another process's lock before giving up with a conflict. */
 export const LOCK_TIMEOUT_MS = 10_000;
@@ -80,15 +80,26 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, opts: 
   // Monotonic, so a frozen or stepped wall clock (`setSystemTime`, NTP) can't make the wait unbounded.
   const deadline = performance.now() + timeoutMs;
   let delay = RETRY_MIN_MS;
-  while (!(await tryCreate(path, (owner = stamp())))) {
-    const current = await readSnapshot(path);
-    if (current === undefined) continue; // released between our create and read
-    if (isStale(current, staleMs) && (await breakLock(path, current, staleMs))) continue;
+  // The last Windows delete-pending EPERM (file.lock.owner.ts): waited on like a held lock, and the cause if it times out.
+  let pending: unknown = null;
+  const unlessPending = <V>(p: Promise<V>, gone: V): Promise<V> =>
+    p.catch((err: unknown) => {
+      if (!deletePending(err)) throw err;
+      pending = err;
+      return gone;
+    });
+  while (!(await unlessPending(tryCreate(path, (owner = stamp())), false))) {
+    const current = await unlessPending(readSnapshot(path), undefined);
+    if (current !== undefined && isStale(current, staleMs) && (await breakLock(path, current, staleMs))) continue;
     if (performance.now() >= deadline) {
-      const pid = current.owner?.pid ?? "unknown";
+      if (current === undefined && pending) {
+        throw new Error(`lock ${path}: ${message(pending)}; Windows was still deleting it after ${timeoutMs} ms`, { cause: pending });
+      }
+      const pid = current?.owner?.pid ?? "unknown";
       const ctx = `pid ${pid} holds ${path}; pid ${process.pid} waited ${timeoutMs} ms`;
       throw new CliError(`another claude-manager process is changing config (${ctx}); try again`, 1, "conflict");
     }
+    // `current` undefined: released between our create and read, or (Windows) still being deleted; waits like a held lock.
     await Bun.sleep(delay);
     delay = Math.min(delay * 2, RETRY_MAX_MS);
   }

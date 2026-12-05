@@ -34,9 +34,10 @@ export interface UsageReport {
 const EXIT_USAGE = 2;
 const SYNTAX = "Usage: claude-manager usage [--project <dir>] [--since <7d|24h|today|date>] [--by project|agent|model|day|session] [--json]";
 
-/** Recorded session directories that are `root` or under it. */
-const cwdsUnder = (db: Database, root: string): string[] =>
-  db.query<{ cwd: string }, { root: string }>("SELECT DISTINCT project_cwd AS cwd FROM sessions WHERE project_cwd = $root OR substr(project_cwd, 1, length($root) + 1) = $root || '/'").all({ root }).map((r) => r.cwd);
+/** Recorded session directories that are `root` or under it (Windows folders also nest with `\\`). */
+const UNDER = (sep: string) => `substr(project_cwd, 1, length($root) + 1) = $root || '${sep}'`;
+const CWDS_UNDER_SQL = `SELECT DISTINCT project_cwd AS cwd FROM sessions WHERE project_cwd = $root OR ${UNDER("/")}${process.platform === "win32" ? ` OR ${UNDER("\\")}` : ""}`;
+const cwdsUnder = (db: Database, root: string): string[] => db.query<{ cwd: string }, { root: string }>(CWDS_UNDER_SQL).all({ root }).map((r) => r.cwd);
 
 /** The full id of a session given by it or a unique start of it. */
 export function sessionId(db: Database, given: string): string {

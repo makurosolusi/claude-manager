@@ -8,6 +8,7 @@ import type { UiEvent } from "../src/host/chat.events.ts";
 import type { PermissionRequest } from "../src/host/chat.permission.ts";
 import { classifyExit, createLineSplitter } from "../src/host/chat.lines.ts";
 import { ChatProcess, type ChatTimeouts } from "../src/host/chat.process.ts";
+import { isWin, posixOnly, sleepArgv } from "./test.platform.ts";
 
 const FAKE = join(import.meta.dir, "fixtures", "fake-claude.ts");
 const SID = "11111111-2222-4333-8444-555555555555"; // test-only
@@ -176,6 +177,9 @@ describe("ChatProcess with fake-claude", () => {
   });
 });
 
+// Windows ends the child at the first step (taskkill /T /F): there is no SIGINT or SIGTERM a child could ignore.
+const posix = posixOnly("a child that ignores SIGINT or SIGTERM");
+
 describe("ChatProcess stop escalation", () => {
   // The fake always exits on stdin EOF, so a stand-in that ignores EOF (and optionally SIGINT, SIGTERM) drives escalation.
   const stubborn = (ignoreSigint: boolean, prelude = "") =>
@@ -194,7 +198,7 @@ describe("ChatProcess stop escalation", () => {
     }
   };
 
-  test("SIGTERM ignored too: SIGKILL after sigkillAfterMs more, and stop settles", async () => {
+  posix.test("SIGTERM ignored too: SIGKILL after sigkillAfterMs more, and stop settles", async () => {
     const cp = stubborn(true, IGNORE_TERM);
     await Bun.sleep(300);
     const began = Date.now();
@@ -204,7 +208,7 @@ describe("ChatProcess stop escalation", () => {
   });
 
   test("the stop signals the whole process group, so a tool subprocess dies with the child", async () => {
-    const cp = stubborn(true, `${IGNORE_TERM} const g = Bun.spawn(["sleep", "30"]); console.error("grandchild " + g.pid);`);
+    const cp = stubborn(true, `${IGNORE_TERM} const g = Bun.spawn(${JSON.stringify(sleepArgv(30))}); console.error("grandchild " + g.pid);`);
     await Bun.sleep(300);
     const exit = await cp.stop();
     const grandchild = Number(/grandchild (\d+)/.exec(exit.stderrTail)?.[1]);
@@ -219,12 +223,13 @@ describe("ChatProcess stop escalation", () => {
     const began = Date.now();
     const exit = await cp.stop();
     const took = Date.now() - began;
-    expect(exit).toMatchObject({ signal: "SIGINT", reason: "stopped", code: null });
+    // Windows: the SIGINT step is taskkill /T /F, so the child exits with code 1 and no signal.
+    expect(exit).toMatchObject(isWin ? { reason: "stopped", code: 1 } : { signal: "SIGINT", reason: "stopped", code: null });
     expect(took).toBeGreaterThanOrEqual(140);
     expect(took).toBeLessThan(290);
   });
 
-  test("SIGINT ignored too: SIGTERM after sigtermAfterMs more", async () => {
+  posix.test("SIGINT ignored too: SIGTERM after sigtermAfterMs more", async () => {
     const cp = stubborn(true);
     await Bun.sleep(300);
     const began = Date.now();

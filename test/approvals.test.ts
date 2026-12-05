@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { Approvals, awayDecision, timeoutMessage, toCliResult } from "../src/host/approvals.ts";
 import { appendApprovalAudit, AUDIT_LINE_MAX_BYTES, AUDIT_ROTATE_BYTES, type ApprovalAuditLine, renderAuditLine } from "../src/host/approvals.audit.ts";
 import type { PolicySnapshot } from "../src/policy/policy.types.ts";
+import { expectMode } from "./test.platform.ts";
 
 // test-only fixtures
 const NOW = new Date(2026, 10, 28, 23, 0);
@@ -178,7 +179,7 @@ describe("audit", () => {
       const path = join(dir, "host", "approvals.jsonl");
       const line: ApprovalAuditLine = { ts: "t", approval_id: "a", manager_id: "m", tool: "Bash", kind: "tool", decision: "allow", by: "loopback", latency_ms: 5 };
       expect(appendApprovalAudit(line, path)).toBeNull();
-      expect(statSync(path).mode & 0o777).toBe(0o600);
+      expectMode(path, 0o600);
       writeFileSync(path, "x".repeat(AUDIT_ROTATE_BYTES));
       expect(appendApprovalAudit(line, path)).toBeNull();
       expect(readFileSync(`${path}.1`, "utf8").length).toBe(AUDIT_ROTATE_BYTES);

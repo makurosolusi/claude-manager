@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
+import { exeSuffix } from "../src/install/live.binary.ts";
 
 const RUNS = 30;
 /** Spec §3 performance budget for one hook call on the compiled binary; asserted only with CM_PERF_STRICT=1. */
@@ -19,7 +20,7 @@ let e: ReturnType<typeof hookEnv>;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "cm-hookperf-"));
-  bin = join(dir, "claude-manager");
+  bin = join(dir, `claude-manager${exeSuffix()}`); // Bun adds .exe on Windows
   await buildBinary(bin);
   e = hookEnv();
 }, 120_000);

@@ -178,7 +178,7 @@ describe("grant event", () => {
     await Bun.sleep(100); // the append is fire and forget
     const ev = events();
     expect(ev).toHaveLength(1);
-    expect(ev[0]).toMatchObject({ kind: "grant.added", project: "/p/demo" });
+    expect(ev[0]).toMatchObject({ kind: "grant.added", project: resolve("/p/demo") }); // Windows: on the current drive
     expect(ev[0]!.text).toBe("Grant added: coder push for 30m");
   });
 });

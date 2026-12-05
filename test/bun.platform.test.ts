@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { expectMode, isWin, posixOnly } from "./test.platform.ts";
 
 const BUN = process.execPath;
 const root = mkdtempSync(join(tmpdir(), "bp-"));
@@ -56,15 +57,19 @@ describe("B1 detached spawn survives parent exit", () => {
     try {
       expect(pid).toBeGreaterThan(1);
       expect(alive(pid)).toBe(true);
-      expect(pgidOf(pid)).not.toBe(pgidOf(process.pid));
-      expect(pgidOf(pid)).toBe(pid); // detached => own session/group leader (setsid)
+      if (!isWin) {
+        // Process groups are Unix-only (`ps -o pgid` too); on Windows the survival above is the whole check.
+        expect(pgidOf(pid)).not.toBe(pgidOf(process.pid));
+        expect(pgidOf(pid)).toBe(pid); // detached => own session/group leader (setsid)
+      }
     } finally {
       process.kill(pid, "SIGKILL");
     }
   });
 });
 
-describe("B2 unix domain socket via Bun.listen", () => {
+// Windows hosts listen on a named pipe through node:net instead (host.pipe.ts): Bun.listen on AF_UNIX crashes Bun there.
+posixOnly("the host uses a named pipe on Windows").describe("B2 unix domain socket via Bun.listen", () => {
   const dir = join(root, "sock");
   const path = join(dir, "s.sock");
   const handlers = (echo: boolean) => ({
@@ -75,7 +80,7 @@ describe("B2 unix domain socket via Bun.listen", () => {
 
   test("stale socket file blocks listen; removing it allows listen; mode 0600 in 0700 dir; NDJSON round-trip", async () => {
     Bun.spawnSync(["mkdir", "-m", "700", dir]);
-    expect(statSync(dir).mode & 0o777).toBe(0o700);
+    expectMode(dir, 0o700);
 
     // Create a real stale socket: a child listens, then is SIGKILLed (no unlink on exit).
     const child = await script(
@@ -100,8 +105,8 @@ describe("B2 unix domain socket via Bun.listen", () => {
     const server = Bun.listen({ unix: path, socket: handlers(true) });
     cleanups.push(() => server.stop(true));
     chmodSync(path, 0o600);
-    expect(statSync(path).isSocket()).toBe(true);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
+    if (!isWin) expect(statSync(path).isSocket()).toBe(true); // Windows: stat of a socket fails with EACCES
+    expectMode(path, 0o600);
 
     // Client side: buffer chunks and split on "\n" (NDJSON framing).
     const lines: string[] = [];

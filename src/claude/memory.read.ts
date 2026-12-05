@@ -7,6 +7,7 @@ import type { MdEntry } from "../server/claude.types.ts";
 import { MAX_ANCESTOR_LEVELS } from "./claude.paths.ts";
 import { MANAGED_SETTINGS_DIRS } from "../policy/policy.managed.ts";
 import { isSecretPath } from "../policy/policy.eval.paths.ts";
+import { encodePath } from "../brain/brain.names.ts";
 import { displayPath } from "./path.display.ts";
 import { maskText } from "./secret.mask.ts";
 import { FileChangedError, FileUncheckedError, FileUnreadableError, readPinned, type Judge, type Pin } from "./pinned.read.ts";
@@ -264,8 +265,9 @@ export async function listMemoryFiles(cwd: string | null): Promise<MemoryFile[]>
     await l.add(imp.path, { kind: "import", name: basename(imp.path), scope: "project", depth: imp.depth });
   }
   if (cwd !== null) {
-    // Observed behaviour, not documented: auto memory lives at <config dir>/projects/<cwd with "/" as "-">/memory/MEMORY.md.
-    const memory = join(claudeDir(), "projects", cwd.replaceAll("/", "-"), "memory", "MEMORY.md");
+    // Observed behaviour, not documented: auto memory lives at <config dir>/projects/<encoded cwd>/memory/MEMORY.md, the
+    // folder name Claude Code gives the project (every non-alphanumeric character, `\` and `:` on Windows too, as "-").
+    const memory = join(claudeDir(), "projects", encodePath(cwd), "memory", "MEMORY.md");
     await l.add(memory, { kind: "memory", name: "MEMORY.md", scope: "user" });
   }
   return l.files;

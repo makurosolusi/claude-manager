@@ -1,9 +1,10 @@
 import { afterEach, beforeEach } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { removeTempDir } from "./test.home.ts";
 
 /**
  * `bun test` preload (bunfig.toml). Two guards against a test process that outlives its run:
@@ -27,6 +28,10 @@ export function watchdogVerdict(s: { startPpid: number; ppid: number; elapsedMs:
   return null;
 }
 
+// Windows: %TEMP% is often an 8.3 short path (C:\Users\RUNNER~1\...), and the policy treats any 8.3 segment as a
+// possible secret (policy.eval.paths.ts). The long form keeps every temp path the tests make an ordinary one.
+if (process.platform === "win32") process.env.TEMP = process.env.TMP = realpathSync.native(tmpdir());
+
 /** True when `path` lies under os.tmpdir() (symlinked or resolved: macOS /var is /private/var). */
 const inTmp = (path: string | undefined) => !!path && [tmpdir(), realpathSync(tmpdir())].some((r) => path.startsWith(r + sep));
 
@@ -38,7 +43,7 @@ if (!inTmp(process.env.CLAUDE_MANAGER_HOME)) {
   process.env.HOME = home;
   process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
   process.env.CLAUDE_MANAGER_HOME = join(home, ".claude-manager");
-  process.on("exit", () => rmSync(home, { recursive: true, force: true }));
+  process.on("exit", () => removeTempDir(home));
 }
 assertNotRealHome(appDir()); // fail the whole run at once rather than let one test reach the owner's live state
 assertNotRealHome(claudeDir());

@@ -63,7 +63,7 @@ describe("worktrees", () => {
     const folded = foldWorktrees([row(wt, "2026-12-04T00:00:00.000Z", 3), row(parent, "2026-12-01T00:00:00.000Z"), row(orphan, "2026-12-02T00:00:00.000Z", 2)]);
     expect(folded.map((r) => r.key)).toEqual(["-w-solo", parent]);
     expect(folded[1]!.worktrees!.map((w) => [w.key, w.name])).toEqual([[wt, "agent-a3105994ea50a4ec6"]]);
-    expect(folded[0]).toMatchObject({ counts: { tasks: 0 }, name: "w-solo", path: "/w-solo", missing: true, updatedAt: "2026-12-02T00:00:00.000Z" });
+    expect(folded[0]).toMatchObject({ counts: { tasks: 0 }, name: "w-solo", path: join("/", "w-solo"), missing: true, updatedAt: "2026-12-02T00:00:00.000Z" });
     expect(folded[0]!.worktrees![0]!.counts.tasks).toBe(2);
   });
 });

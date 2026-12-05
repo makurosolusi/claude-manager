@@ -11,6 +11,7 @@ import { addRole, setRoleModel } from "../src/roles/roles.service.ts";
 import type { AgentInput } from "../src/server/agents.types.ts";
 import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const quiet = async (argv: string[]) => {
@@ -49,8 +50,11 @@ async function expectManifestMatchesDisk() {
 
 const snapshot = (dir: string) => Object.fromEntries(readdirSync(dir).sort().map((f) => [f, readFileSync(join(dir, f), "utf8")]));
 
+// A read-only agents folder (chmod 555) makes the install fail; Windows ignores folder modes.
+const posix = posixOnly("forces a write failure with a read-only folder");
+
 describe("rollback across installs", () => {
-  test("second install fails: config, files and manifest of BOTH installs match the old config", async () => {
+  posix.test("second install fails: config, files and manifest of BOTH installs match the old config", async () => {
     await seedTwoInstalls();
     const config = readFileSync(configPath(), "utf8");
     const before = { user: snapshot(userAgents()), proj: snapshot(project().agentsDir) };
@@ -71,7 +75,7 @@ describe("rollback across installs", () => {
     expect(existsSync(join(project().agentsDir, "ui-ux.md"))).toBe(true);
   });
 
-  test("a mid-install failure records the files it wrote, so going back is not a conflict", async () => {
+  posix.test("a mid-install failure records the files it wrote, so going back is not a conflict", async () => {
     await seedTwoInstalls();
     const old = await loadConfig();
     const coder = join(project().agentsDir, "coder.md");

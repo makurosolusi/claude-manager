@@ -6,10 +6,19 @@ const base = { tiers: {}, roleModels: {}, customRoles: {}, disabledRoles: [], st
 const build = (cfg: Config, add: string[], remove: string[] = []) => hiddenBuild(add, remove)(cfg, {} as never) as Config;
 
 describe("normalizeHiddenPath", () => {
+  test("Windows: drive and UNC paths normalize with backslashes; drive-relative and drive roots are refused", () => {
+    expect(normalizeHiddenPath("C:\\work\\.\\app\\..\\api\\", "win32")).toBe("C:\\work\\api");
+    expect(normalizeHiddenPath("d:/work/app", "win32")).toBe("d:\\work\\app");
+    expect(normalizeHiddenPath("\\\\srv\\share\\app", "win32")).toBe("\\\\srv\\share\\app");
+    expect(() => normalizeHiddenPath("C:work", "win32")).toThrow("must be absolute");
+    expect(() => normalizeHiddenPath("C:\\", "win32")).toThrow("drive root");
+    expect(() => normalizeHiddenPath("C:\\work", "linux")).toThrow("must be absolute");
+  });
+
   test("resolves . and .., drops trailing slashes, keeps symlinks unresolved", () => {
-    expect(normalizeHiddenPath("/a/b/")).toBe("/a/b");
-    expect(normalizeHiddenPath("/a/./b/../c//")).toBe("/a/c");
-    expect(normalizeHiddenPath("//a")).toBe("/a");
+    expect(normalizeHiddenPath("/a/b/", "linux")).toBe("/a/b");
+    expect(normalizeHiddenPath("/a/./b/../c//", "linux")).toBe("/a/c");
+    expect(normalizeHiddenPath("//a", "linux")).toBe("/a"); // POSIX rules: on Windows `//a` starts a UNC path
   });
   test("rejects relative, root, NUL, over-long and non-string input", () => {
     for (const bad of ["a/b", "", "/", "//", "/a/..", "/..", "/a\0b", `/${"x".repeat(4096)}`, 5, null]) {
@@ -46,6 +55,11 @@ describe("isHidden", () => {
     expect(isHidden("/a/bc", ["/a/b"])).toBe(false);
     expect(isHidden("/a", ["/a/b"])).toBe(false);
     expect(isHidden("(unknown)", ["/a/b"])).toBe(false);
+  });
+  test("on Windows a folder nests with \\ too; on Unix a \\ is part of the name", () => {
+    expect(isHidden("C:\\w\\a\\sub", ["C:\\w\\a"], "win32")).toBe(true);
+    expect(isHidden("C:\\w\\ab", ["C:\\w\\a"], "win32")).toBe(false);
+    expect(isHidden("/w/a\\sub", ["/w/a"], "linux")).toBe(false);
   });
 });
 

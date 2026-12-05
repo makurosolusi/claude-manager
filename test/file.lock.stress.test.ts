@@ -32,8 +32,8 @@ test(`an empty stale lock broken by 3-8 processes at once is held by one at a ti
     const startAt = String(Date.now() + 400);
     const children = Array.from({ length: procs }, () =>
       Bun.spawn(["bun", WORKER, lock, log, startAt, String(HOLD_MS)], { stderr: "pipe" }));
-    const codes = await Promise.all(children.map((c) => c.exited));
-    expect(codes.every((c) => c === 0)).toBe(true);
+    const done = await Promise.all(children.map(async (c) => ({ code: await c.exited, err: (await new Response(c.stderr).text()).slice(0, 500) })));
+    expect(done.filter((d) => d.code !== 0)).toEqual([]); // a failing worker shows its stderr
     const text = readFileSync(log, "utf8");
     expect(text.split("\n").filter(Boolean).length).toBe(procs * 2);
     counts.push(maxHolders(text));

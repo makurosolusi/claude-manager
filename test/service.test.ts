@@ -7,13 +7,17 @@ import { parseLaunchctlPrint, parseSystemctlShow } from "../src/service/service.
 import { plistPath, renderPlist, renderUnit, serviceEnv, systemdUnitPath, unitWithClaudeDirs } from "../src/service/service.units.ts";
 import { fakeDeps, LAUNCHCTL_RUNNING, LAUNCHCTL_STOPPED, seedLiveBinary, SYSTEMCTL_RUNNING, SYSTEMCTL_STOPPED } from "./service.fake.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const PORT = 5757;
 const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
 const SECRET_ENV = { PATH: "/usr/bin", HOME: "/h", USER: "u", LANG: "en_US.UTF-8", TMPDIR: "/t", CLAUDE_MANAGER_HOME: "/h/.cm", ANTHROPIC_API_KEY: "sk-test-only", GITHUB_TOKEN: "ghp_test_only", AWS_SECRET_ACCESS_KEY: "x" }; // test-only
 
-describe("unit rendering", () => {
+// launchd/systemd units with POSIX PATHs; Windows has no service mode (service.manager.ts unsupportedMessage).
+const unix = posixOnly("launchd and systemd units; Windows has no service mode");
+
+unix.describe("unit rendering", () => {
   test("env is whitelisted and marks the process supervised", () => {
     expect(serviceEnv(SECRET_ENV)).toEqual({ PATH: "/usr/bin:/h/.local/bin:/h/.claude/local:/opt/homebrew/bin:/usr/local/bin", HOME: "/h", USER: "u", LANG: "en_US.UTF-8", TMPDIR: "/t", CLAUDE_MANAGER_HOME: "/h/.cm", CLAUDE_MANAGER_SUPERVISED: "1" });
   });
@@ -245,7 +249,7 @@ describe("operations (fake runner)", () => {
   });
 });
 
-describe("Claude Code's folders on the service PATH", () => {
+unix.describe("Claude Code's folders on the service PATH", () => {
   test("the plist names ~/.local/bin and the other install folders even when none exists yet", () => {
     const xml = renderPlist(serviceEnv({ PATH: "/usr/bin:/bin", HOME: "/h" }), ["/b", "dashboard"], "/l"); // test-only: a GUI app's bare PATH
     expect(xml).toContain("<key>PATH</key><string>/usr/bin:/bin:/h/.local/bin:/h/.claude/local:/opt/homebrew/bin:/usr/local/bin</string>");

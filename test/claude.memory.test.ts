@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { knownProjects } from "../src/claude/claude.projects.ts";
+import { listMemoryFiles } from "../src/claude/memory.read.ts";
 import { listSkills } from "../src/claude/md.catalog.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
@@ -10,6 +11,7 @@ import type { FileView, MdEntry } from "../src/server/claude.types.ts";
 import { claudeMemoryModule as mod } from "../src/server/claude.memory.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
+import { slash } from "./test.platform.ts";
 
 const home = useTempHome();
 const PORT = 5761;
@@ -42,7 +44,9 @@ const getJson = async <T>(path: string, project: string | null = cwd, extra = ""
   return { status: res.status, body: (await res.json()) as T };
 };
 const list = async (project: string | null = cwd) => (await getJson<MdEntry[]>("memory", project)).body;
-const names = (rows: MdEntry[]) => rows.filter((r) => r.scope !== "managed").map((r) => r.path_display);
+const names = (rows: MdEntry[]) => rows.filter((r) => r.scope !== "managed").map((r) => slash(r.path_display));
+/** Claude Code's projects/ folder name for a cwd, written out here (not the product's encodePath): every character but A-Z, a-z and 0-9 becomes "-". */
+const claudeFolder = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, "-");
 const view = async (id: string) => (await getJson<FileView>("file", cwd, `&id=${id}`)).body;
 const idOf = async (path: string) => (await list()).find((e) => e.path_display === path.replace(home.home, "~"))!.id;
 
@@ -64,10 +68,10 @@ describe("load order", () => {
     put(join(cwd, "CLAUDE.local.md"), "# local\n");
     put(join(cwd, ".claude", "rules", "x.md"), "rule\n");
     put(join(cwd, "notes", "n.md"), "# imported\n");
-    put(join(home.claude, "projects", cwd.replaceAll("/", "-"), "memory", "MEMORY.md"), "# memory\n");
+    put(join(home.claude, "projects", claudeFolder(cwd), "memory", "MEMORY.md"), "# memory\n");
     expect(names(await list())).toEqual([
       "~/.claude/CLAUDE.md", "~/.claude/rules/r.md", "~/CLAUDE.md", "~/proj/CLAUDE.md", "~/proj/.claude/CLAUDE.md",
-      "~/proj/CLAUDE.local.md", "~/proj/.claude/rules/x.md", "~/proj/notes/n.md", `~/.claude/projects/${cwd.replaceAll("/", "-")}/memory/MEMORY.md`,
+      "~/proj/CLAUDE.local.md", "~/proj/.claude/rules/x.md", "~/proj/notes/n.md", `~/.claude/projects/${claudeFolder(cwd)}/memory/MEMORY.md`,
     ]);
     const rows = await list();
     expect(rows.at(-1)!.kind).toBe("memory");
@@ -95,7 +99,7 @@ describe("imports", () => {
     put(join(cwd, "c.md"), "@CLAUDE.md and @c.md\n");
     const rows = await list();
     expect(rows.filter((r) => r.name === "c.md")).toHaveLength(1);
-    expect(rows.filter((r) => r.path_display === "~/proj/CLAUDE.md")).toHaveLength(1);
+    expect(rows.filter((r) => slash(r.path_display) === "~/proj/CLAUDE.md")).toHaveLength(1);
   });
 
   test("ignores @ in code spans and fences, and mentions without a path", async () => {
@@ -116,7 +120,7 @@ describe("AGENTS.md", () => {
 
 describe("PUT /memory", () => {
   test("creates a canonical file with etag none, backs up on the next edit and answers the new view", async () => {
-    const id = (await list()).find((r) => r.path_display === "~/proj/CLAUDE.md")!.id;
+    const id = (await list()).find((r) => slash(r.path_display) === "~/proj/CLAUDE.md")!.id;
     expect((await list()).find((r) => r.id === id)).toMatchObject({ editable: true, flags: ["missing"] });
     const first = await putReq({ id, text: "# hello\n" });
     expect(first.status).toBe(200);
@@ -206,20 +210,26 @@ describe("line counts and prose masking", () => {
     put(join(cwd, "CLAUDE.md"), "a\nb\nc\n");
     put(join(home.claude, "skills", "demo", "SKILL.md"), "---\ndescription: demo\n---\nbody");
     const rows = await list();
-    expect(rows.find((e) => e.path_display === "~/proj/CLAUDE.md")!.lines).toBe(3);
-    expect(rows.find((e) => e.path_display === "~/.claude/CLAUDE.md")!.lines).toBe(0); // canonical but missing
+    expect(rows.find((e) => slash(e.path_display) === "~/proj/CLAUDE.md")!.lines).toBe(3);
+    expect(rows.find((e) => slash(e.path_display) === "~/.claude/CLAUDE.md")!.lines).toBe(0); // canonical but missing
     const project = knownProjects(db).find((p) => p.cwd === cwd)!;
     expect((await listSkills(project)).find((s) => s.name === "demo")!.lines).toBe(4);
   });
 
   test("a git sha in prose does not mark a CLAUDE.md secret or read-only; a real key still does", async () => {
     put(join(cwd, "CLAUDE.md"), `# Notes\nFixed in commit ${SHA}, see session 123e4567-e89b-12d3-a456-426614174000.\n`);
-    let row = (await list()).find((e) => e.path_display === "~/proj/CLAUDE.md")!;
+    let row = (await list()).find((e) => slash(e.path_display) === "~/proj/CLAUDE.md")!;
     expect(row.flags).not.toContain("secret");
     expect(row.editable).toBe(true);
     put(join(cwd, "CLAUDE.md"), `# Notes\nkey ${SECRET}\n`);
-    row = (await list()).find((e) => e.path_display === "~/proj/CLAUDE.md")!;
+    row = (await list()).find((e) => slash(e.path_display) === "~/proj/CLAUDE.md")!;
     expect(row.flags).toContain("secret");
     expect(row.editable).toBe(false);
   });
+});
+
+test("auto memory is read from Claude Code's folder name: dots, underscores and separators all become -", async () => {
+  put(join(home.claude, "projects", "-u-my-proj-x", "memory", "MEMORY.md"), "# memory\n"); // as Claude Code names /u/my.proj_x
+  const rows = await listMemoryFiles("/u/my.proj_x");
+  expect(rows.filter((r) => r.entry.kind === "memory").map((r) => slash(r.entry.path_display))).toEqual(["~/.claude/projects/-u-my-proj-x/memory/MEMORY.md"]);
 });

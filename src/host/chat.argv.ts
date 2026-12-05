@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { PermissionMode } from "../policy/policy.types.ts";
 import { PERMISSION_ARGV } from "./chat.permission.ts";
@@ -38,7 +39,7 @@ export interface ChatArgvOptions {
 
 /** An absolute plugin dir, so the value can never be read as a flag. */
 export function checkPluginDir(v: string): void {
-  if (!v.startsWith("/") || v.includes("\0")) throw new CliError(`invalid plugin dir ${JSON.stringify(v)}: expected an absolute path`, 1, "invalid");
+  if (!isAbsolute(v) || v.includes("\0")) throw new CliError(`invalid plugin dir ${JSON.stringify(v)}: expected an absolute path`, 1, "invalid");
 }
 
 /** Agent and model names: no leading dash, so a value can never be read as a flag. */

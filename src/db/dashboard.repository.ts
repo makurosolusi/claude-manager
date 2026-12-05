@@ -39,7 +39,9 @@ export function paged<T>(db: Database, p: PageQuery, itemsSql: string, countSql:
 export type HiddenMode = "exclude" | "only" | "include";
 
 // A project is hidden when it equals a hidden entry or lies under one. substr/length compare literally, so `%` and `_` in a path are never wildcards.
-const IS_HIDDEN = `EXISTS (SELECT 1 FROM json_each($hidden) h WHERE ${KEY.project} = h.value OR substr(${KEY.project}, 1, length(h.value) + 1) = h.value || '/')`;
+// Windows folders also nest with `\` (isHidden in projects.hidden.ts); on Unix a `\` is part of a name.
+const UNDER_HIDDEN = (sep: string) => `substr(${KEY.project}, 1, length(h.value) + 1) = h.value || '${sep}'`;
+const IS_HIDDEN = `EXISTS (SELECT 1 FROM json_each($hidden) h WHERE ${KEY.project} = h.value OR ${UNDER_HIDDEN("/")}${process.platform === "win32" ? ` OR ${UNDER_HIDDEN("\\")}` : ""})`;
 // The hidden test sits in HAVING over `GROUP BY project`, so it runs once per project, not once per request row.
 const MODE_CLAUSE: Record<HiddenMode, string> = { exclude: `HAVING NOT ${IS_HIDDEN}`, only: `HAVING ${IS_HIDDEN}`, include: "" };
 /** One row per project in the filter window that passes `having`; the base of the count queries. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileView, resolveFile } from "../src/claude/file.resolve.ts";
 import { listSkills } from "../src/claude/md.catalog.ts";
@@ -11,8 +11,12 @@ import { claudeMemoryModule } from "../src/server/claude.memory.api.ts";
 import type { ClaudeProject } from "../src/server/claude.types.ts";
 import { get, makeProject, put, write } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode, isWin, posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
+// Windows can't rename over or unlink an open file, has no mkfifo, and judges a looked-up path rather than the
+// descriptor's (pinned.read.ts), so the swap-around-the-open cases are POSIX only.
+const swaps = posixOnly("file swaps around an open descriptor");
 const CHANGED = /file changed while reading; try again/;
 const MAX = 1000;
 const yes: Judge = () => true;
@@ -47,7 +51,7 @@ describe("readPinned", () => {
       beforeOpen: () => relink(f.link, dirname(f.secret)),
       afterOpen: () => relink(f.link, dirname(f.real)),
     }));
-    expect(seen).toEqual([readlinkReal(f.secret)]);
+    if (!isWin) expect(seen).toEqual([readlinkReal(f.secret)]); // Windows judges the looked-up path (pinned.read.ts); the ino check still refuses
   });
 
   test("a link that flips again while the judge runs changes nothing about what is judged", async () => {
@@ -62,10 +66,10 @@ describe("readPinned", () => {
       beforeOpen: () => relink(f.link, dirname(f.secret)),
       afterOpen: () => relink(f.link, dirname(f.real)),
     }));
-    expect(seen).toEqual([readlinkReal(f.secret)]);
+    if (!isWin) expect(seen).toEqual([readlinkReal(f.secret)]); // Windows judges the looked-up path (pinned.read.ts); the ino check still refuses
   });
 
-  test("a pipe, a deleted file and an editor's atomic save answer try again", async () => {
+  swaps.test("a pipe, a deleted file and an editor's atomic save answer try again", async () => {
     const f = linked();
     await refused(readPinned(f.path, MAX, yes, { afterOpen: () => unlinkSync(f.real) }));
     put(f.real, "v1");
@@ -151,7 +155,7 @@ describe("the Claude page's reads", () => {
   }
   const q = (cwd: string) => `project=${encodeURIComponent(cwd)}`;
 
-  test("A-B-A on a rule, an import, CLAUDE.md and a skill is refused", async () => {
+  swaps.test("A-B-A on a rule, an import, CLAUDE.md and a skill is refused", async () => {
     const { cwd, project, out } = setup();
     const inside = put(join(cwd, "inside.md"), "inside text\n");
     const paths = [join(cwd, "CLAUDE.md"), join(cwd, "imp.md"), join(cwd, ".claude", "rules", "r.md"), join(cwd, ".claude", "skills", "s", "SKILL.md")];
@@ -170,7 +174,7 @@ describe("the Claude page's reads", () => {
     }
   });
 
-  test("the save's read-before-write refuses the same swap and an atomic save, and writes nothing", async () => {
+  swaps.test("the save's read-before-write refuses the same swap and an atomic save, and writes nothing", async () => {
     const { cwd, out } = setup();
     const inside = put(join(cwd, "inside.md"), "inside text\n");
     const path = join(cwd, "CLAUDE.md");
@@ -181,7 +185,7 @@ describe("the Claude page's reads", () => {
     expect([readFileSync(inside, "utf8"), readFileSync(out, "utf8")]).toEqual(["editor\n", "outside text\n"]);
   });
 
-  test("the backup holds the bytes and mode that were read, not the file swapped in before it is written", async () => {
+  swaps.test("the backup holds the bytes and mode that were read, not the file swapped in before it is written", async () => {
     const { cwd } = setup();
     const bytes = Buffer.from([0x68, 0x69, 0xff, 0x0a]); // not UTF-8: the backup must stay byte-exact
     const inside = put(join(cwd, "inside.md"), "");
@@ -201,11 +205,11 @@ describe("the Claude page's reads", () => {
     expect(backups.length).toBeGreaterThan(0);
     for (const n of backups) {
       expect(readFileSync(join(dir, n)).equals(bytes)).toBe(true);
-      expect(statSync(join(dir, n)).mode & 0o777).toBe(0o600);
+      expectMode(join(dir, n), 0o600);
     }
   });
 
-  test("a file without read permission: listed with its flag, GET and PUT answer a clear 403, the rest still lists", async () => {
+  posixOnly("chmod 000 blocks a read").test("a file without read permission: listed with its flag, GET and PUT answer a clear 403, the rest still lists", async () => {
     if (process.getuid?.() === 0 || process.platform === "win32") return; // root reads a 000 file anyway
     const { db, cwd, project } = setup();
     const files = [put(join(cwd, "CLAUDE.md"), "a\n"), put(join(cwd, ".claude", "rules", "r.md"), "b\n"), put(join(cwd, ".claude", "skills", "s", "SKILL.md"), "c\n")];

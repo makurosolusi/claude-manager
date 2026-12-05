@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { USER_MESSAGE_MAX_BYTES } from "../src/host/chat.process.ts";
 import { WORKER_PROMPT_MAX_BYTES } from "../src/host/workers.carry.ts";
 import { WorkerRegistry, workersUnsafePath } from "../src/host/workers.registry.ts";
 import { agentCall, answered, bash, BG, MID, reg, result, T0 } from "./workers.registry.fixture.ts";
+import { expectMode } from "./test.platform.ts";
 
 describe("WorkerRegistry", () => {
   test("busy: only a confirmed running worker, and only within maxMs of its last task or worker event", () => {
@@ -85,8 +86,8 @@ describe("WorkerRegistry unsafe file on disk", () => {
     expect(existsSync(path)).toBe(false);
     r.onEvent(bash("a", "w1", "git reset --hard"));
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ unsafe: ["a"] });
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(join(home, "host", "workers")).mode & 0o777).toBe(0o700);
+    expectMode(path, 0o600);
+    expectMode(join(home, "host", "workers"), 0o700);
     r.onEvent(answered("a", "w1"));
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ unsafe: [] });
     r.dispose();

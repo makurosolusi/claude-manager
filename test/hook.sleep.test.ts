@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { hookEnv, makeSnapshot } from "./hook.fixture.ts";
+import { expectMode } from "./test.platform.ts";
 
 const CLI = join(import.meta.dir, "../src/cli.ts");
 const SINCE = "2026-11-28T01:00:00.000Z";
@@ -112,7 +113,7 @@ describe("hook sleep: Stop", () => {
     const text = readFileSync(file, "utf8");
     expect(text).toContain("first message");
     expect(text).toContain("second message");
-    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expectMode(file, 0o600);
   });
 
   test("bad session_id writes no file and prints nothing", async () => {

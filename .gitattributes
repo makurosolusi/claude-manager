@@ -1,0 +1,8 @@
+# LF everywhere, so Windows checkouts match the bytes tests and hashes expect.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.exe binary
+*.dll binary

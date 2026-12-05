@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { readOwned } from "../src/host/host.owned.ts";
@@ -8,6 +8,7 @@ import { WriterLocks } from "../src/host/host.writer.ts";
 import { mcpConfigPath } from "../src/host/manager.registry.ts";
 import { MIN, one, projectIn, regs, setup, T0 } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode, isWin, posixOnly } from "./test.platform.ts";
 
 afterEach(async () => {
   await Promise.all(regs.splice(0).map((r) => r.stopAll()));
@@ -22,7 +23,7 @@ describe("races, limits and shutdown", () => {
     const m = await s.reg.start({ cwd: project() });
     await Bun.sleep(300); // let bun install its handlers
     await s.reg.stopAll();
-    expect(await s.children[0]!.exited).toMatchObject({ signal: "SIGKILL", reason: "stopped" });
+    expect(await s.children[0]!.exited).toMatchObject({ signal: isWin ? null : "SIGKILL", reason: "stopped" }); // Windows terminates; no signals
     expect(one(s.reg, m.id)).toMatchObject({ status: "suspended", pid: null });
     await expect(s.reg.send(m.id, "late", "u-late")).rejects.toThrow("host is shutting down");
     expect(s.children).toHaveLength(1);
@@ -82,7 +83,8 @@ describe("races, limits and shutdown", () => {
     expect(second.reg.status("n-1").manager.note).toBe("check the last step");
   });
 
-  test("a record whose child outlived the previous host gets it killed at boot", async () => {
+  // Windows matches a leftover by its Win32_Process row (a claude program, created after the record): crash.recovery tests.
+  posixOnly("the leftover is found by the session id in its ps argv").test("a record whose child outlived the previous host gets it killed at boot", async () => {
     const id = "cccccccc-1111-4222-8333-444444444444"; // test-only
     const orphan = Bun.spawn(["bun", "-e", "setInterval(() => {}, 1000)", "claude", "--resume", id], { detached: true, stdout: "ignore" });
     await Bun.sleep(300);
@@ -116,8 +118,8 @@ describe("writer lock and MCP config", () => {
     const s = setup();
     const m = await s.reg.start({ cwd: project() });
     const path = mcpConfigPath(m.id);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(join(path, "..")).mode & 0o777).toBe(0o700);
+    expectMode(path, 0o600);
+    expectMode(join(path, ".."), 0o700);
     const cm = JSON.parse(readFileSync(path, "utf8")).mcpServers.cm;
     expect(cm.command).toBe(process.execPath);
     expect(cm.args.slice(-4)).toEqual(["mcp", "serve", "--manager", m.id]);

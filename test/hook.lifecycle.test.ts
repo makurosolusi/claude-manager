@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { handleLifecycle, isManagerSession, PRESERVE_INSTRUCTIONS, QUEUE_LINE_MAX_BYTES, type LifecycleEvent } from "../src/commands/hook.lifecycle.ts";
@@ -15,6 +15,7 @@ import { policyAuditFilePath } from "../src/policy/policy.paths.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const SID = "11111111-2222-4333-8444-555555555555";
@@ -95,7 +96,7 @@ describe("session-start", () => {
     expect(Object.keys(out)).toEqual(["hookSpecificOutput"]);
     expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart");
     expect(out.hookSpecificOutput.additionalContext).toContain("- Ship v0.6.1");
-    expect(out.hookSpecificOutput.additionalContext).toContain(`brain/${key}/brain.md`);
+    expect(out.hookSpecificOutput.additionalContext).toContain(join("brain", key, "brain.md"));
     expect(readMeta(key).injected).toBeUndefined();
   });
 
@@ -165,7 +166,8 @@ describe("resume capsule", () => {
   test("stays under 3000 characters, keeps the workers and is empty without content", () => {
     const b = emptyBrain();
     b.sections.tasks = Array.from({ length: 30 }, (_, n) => item(n + 1, `${n} ${"x".repeat(250)}`));
-    const out = capsule(b, new Map(Array.from({ length: 60 }, (_, n) => [`ag${n}`, beat("tool")])), Date.now());
+    const now = Date.now(); // one ts for all: the capsule sorts newest first, so ms ticks between beats would reorder them
+    const out = capsule(b, new Map(Array.from({ length: 60 }, (_, n) => [`ag${n}`, { ...beat("tool"), ts: now }])), now);
     expect(out.length).toBeLessThanOrEqual(CAPSULE_MAX);
     for (const s of ["- ag0 (coder)", "- 29 x", "/w/tree-a", " more)"]) expect(out).toContain(s);
     expect(capsule(emptyBrain(), new Map(), 0)).toBe("");
@@ -183,7 +185,7 @@ describe("queue lines", () => {
       transcript_path: `/p/.claude/projects/x/${SID}.jsonl`, trigger: "pre-compact", forced: true,
     });
     expect(Buffer.byteLength(readFileSync(brainQueueFile(), "utf8"))).toBeLessThan(QUEUE_LINE_MAX_BYTES);
-    expect(statSync(brainQueueFile()).mode & 0o777).toBe(0o600);
+    expectMode(brainQueueFile(), 0o600);
   });
 
   test("stop and session-end queue unforced lines for terminal sessions, appending", () => {

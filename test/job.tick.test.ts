@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import { readFileSync } from "node:fs";
 import { loadConfig } from "../src/config/config.store.ts";
 import { addDivision } from "../src/divisions/divisions.service.ts";
@@ -13,8 +14,8 @@ import { useTempHome } from "./test.home.ts";
 useTempHome();
 const T0 = new Date("2026-12-02T10:00:00.000Z");
 const at = (min: number) => new Date(T0.getTime() + min * 60_000);
-const sched = (project = "/work/a"): JobInput => ({ type: "schedule", agent: "researcher", project, brief: "summarise issues", schedule: { every: 15, tz: "UTC" } });
-const loopJob = (checkCmd: string): JobInput => ({ type: "loop", agent: "coder", project: "/work/a", brief: "fix tests", loop: { checkCmd, gapMin: 5 } });
+const sched = (project = resolve("/work/a")): JobInput => ({ type: "schedule", agent: "researcher", project, brief: "summarise issues", schedule: { every: 15, tz: "UTC" } });
+const loopJob = (checkCmd: string): JobInput => ({ type: "loop", agent: "coder", project: resolve("/work/a"), brief: "fix tests", loop: { checkCmd, gapMin: 5 } });
 const events = () => readFileSync(eventsPath(), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { kind: string });
 
 /** A registry that records what the tick asks of it; no child is ever spawned. */
@@ -55,7 +56,7 @@ describe("starting runs", () => {
     await createJob({ ...sched(), division: "frontend" }, "owner", T0);
     const h = harness();
     await h.tick(15, { loadConfig: async () => config });
-    expect(h.started).toEqual([{ cwd: "/work/a", separate: true, unattended: true, agent: "frontend-manager" }]);
+    expect(h.started).toEqual([{ cwd: resolve("/work/a"), separate: true, unattended: true, agent: "frontend-manager" }]);
     const bare = harness();
     await bare.tick(15);
     expect(bare.started).toHaveLength(0);
@@ -85,7 +86,7 @@ describe("starting runs", () => {
   });
 
   test("the third concurrent run waits for a free slot", async () => {
-    for (const p of ["/work/a", "/work/b", "/work/c"]) await createJob(sched(p), "owner", T0);
+    for (const p of [resolve("/work/a"), resolve("/work/b"), resolve("/work/c")]) await createJob(sched(p), "owner", T0);
     const h = harness();
     await h.tick(15);
     expect(h.sent).toHaveLength(2);

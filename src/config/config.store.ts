@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { appDir } from "../app.paths.ts";
 import { pickManagers, type ManagersSettings } from "./config.managers.ts";
@@ -103,7 +103,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(typeof saved.archiveEmptySessions === "boolean" ? { archiveEmptySessions: saved.archiveEmptySessions } : {}),
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
-    ...(typeof saved.claudePath === "string" && saved.claudePath.startsWith("/") ? { claudePath: saved.claudePath } : {}),
+    ...(typeof saved.claudePath === "string" && isAbsolute(saved.claudePath) ? { claudePath: saved.claudePath } : {}),
     ...(isLogDetail(saved.logDetail) ? { logDetail: saved.logDetail } : {}), // a bad hand-edit reads as the default; doctor warns
     ...pickManagers(saved), // raw; `managersSettings` validates
   };

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
+import { exeSuffix } from "../src/install/live.binary.ts";
 
 // Opt-in (BUILD_BINARY_TEST=1): compiles the binary, which takes a while, then proves Monaco is served from the embedded copy.
 describe.skipIf(!process.env.BUILD_BINARY_TEST)("compiled binary serves Monaco offline", () => {
@@ -13,7 +14,7 @@ describe.skipIf(!process.env.BUILD_BINARY_TEST)("compiled binary serves Monaco o
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), "cm-monaco-bin-"));
-    const bin = join(dir, "claude-manager");
+    const bin = join(dir, `claude-manager${exeSuffix()}`); // Bun adds .exe on Windows
     await buildBinary(bin);
     const s = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
     const port = s.port;

@@ -11,8 +11,9 @@ const noEnsure = async () => ({ started: false, pid: 1 });
 const b64 = (s: string | number[]) => Buffer.from(typeof s === "string" ? s : Uint8Array.from(s)).toString("base64");
 
 useTempHome();
-const stops: Array<() => void> = [];
-const reset = () => stops.splice(0).forEach((s) => s());
+const stops: Array<() => unknown> = [];
+/** Stops every fake host; awaited, since a Windows pipe frees its name only once it closed. */
+const reset = () => Promise.all(stops.splice(0).map((s) => s()));
 afterEach(reset);
 
 async function until(pred: () => boolean, ms = 3000) {
@@ -190,7 +191,7 @@ describe("attach", () => {
       expect(await done).toBe(code);
       expect(t.raw).toEqual([true, false]);
       expect(t.out() + t.err()).toContain(`terminal ended (${reason})`);
-      reset();
+      await reset();
     }
   });
 
@@ -204,20 +205,20 @@ describe("attach", () => {
     yes.h.input(Buffer.from([0x1d]));
     expect(await done).toBe(0);
 
-    reset();
+    await reset();
     const no = fakeHost({ mode: "chat" });
     const declined = fakeIO({ answers: ["n"] });
     expect(await run([], declined)).toBe(1);
     expect(no.verbs()).toEqual(["status"]);
 
-    reset();
+    await reset();
     const pipe = fakeHost({ mode: "chat" });
     const t = fakeIO({ canAsk: false });
     expect(await run([], t)).toBe(1);
     expect(t.err()).toContain(`claude-manager attach ${ID} --switch`);
     expect(pipe.verbs()).toEqual(["status"]);
 
-    reset();
+    await reset();
     const auto = fakeHost({ mode: "chat" });
     const sw = fakeIO({ canAsk: false });
     const swDone = run(["--switch"], sw);
@@ -235,7 +236,7 @@ describe("attach", () => {
     expect(host.verbs()).not.toContain("term.keyboard:true");
     expect(t.raw).toEqual([]);
 
-    reset();
+    await reset();
     const forced = fakeHost({ keyboard: "web" });
     const f = fakeIO();
     const done = run(["--take"], f);

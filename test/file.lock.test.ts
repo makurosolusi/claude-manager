@@ -4,8 +4,9 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { withFileLock } from "../src/storage/file.lock.ts";
-import { tryCreate } from "../src/storage/file.lock.owner.ts";
+import { deletePending, tryCreate } from "../src/storage/file.lock.owner.ts";
 import { useTempHome } from "./test.home.ts";
+import { sleepArgv } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const lockPath = () => join(ctx.app, "config.lock");
@@ -18,7 +19,7 @@ const foreign = (owner: { pid: number; hostname?: string; startedAt?: string }) 
 };
 /** A pid that is certainly dead: a child that already exited. */
 const deadPid = async () => {
-  const p = Bun.spawn(["true"]);
+  const p = Bun.spawn([process.execPath, "-e", ""]);
   await p.exited;
   return p.pid;
 };
@@ -26,8 +27,8 @@ const ageLock = (ms: number) => {
   const old = new Date(Date.now() - ms);
   utimesSync(lockPath(), old, old);
 };
-// test-only: pid 1 (launchd/init) is always alive and never ours.
-const LIVE_PID = 1;
+// test-only: pid 1 (launchd/init) is always alive and never ours; Windows has no pid 1, and our parent is alive too.
+const LIVE_PID = process.platform === "win32" ? process.ppid : 1;
 
 describe("withFileLock", () => {
   test("holds the lock while fn runs, writing pid/hostname/startedAt, and removes it after", async () => {
@@ -50,7 +51,7 @@ describe("withFileLock", () => {
   });
 
   test("never breaks a live same-host holder by age (e.g. stopped with Ctrl-Z), until it dies", async () => {
-    const holder = Bun.spawn(["sleep", "30"]);
+    const holder = Bun.spawn(sleepArgv(30));
     foreign({ pid: holder.pid, startedAt: new Date(Date.now() - 60_000).toISOString() });
     ageLock(60_000);
     const err = await withFileLock(lockPath(), async () => "ran", { timeoutMs: 150, staleMs: 500 }).catch((e: unknown) => e);
@@ -157,4 +158,12 @@ describe("tryCreate", () => {
     expect(await tryCreate(lockPath(), { ...theirs, pid: process.pid })).toBe(false);
     expect(JSON.parse(readFileSync(lockPath(), "utf8"))).toEqual(theirs);
   });
+});
+
+test("only a Windows EPERM, bare or wrapped by the lock helpers, reads as a delete in progress", () => {
+  const eperm = Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+  const wrapped = new Error("open lock x: operation not permitted", { cause: eperm });
+  expect([deletePending(eperm, "win32"), deletePending(wrapped, "win32")]).toEqual([true, true]);
+  expect([deletePending(eperm, "darwin"), deletePending(wrapped, "linux")]).toEqual([false, false]); // a Unix EPERM is a real error
+  expect(deletePending(Object.assign(new Error("busy"), { code: "EBUSY" }), "win32")).toBe(false);
 });

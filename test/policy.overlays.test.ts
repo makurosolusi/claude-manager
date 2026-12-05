@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
 import { assertDelegation, DEFAULT_DELEGATE_CAPS } from "../src/policy/policy.delegation.ts";
 import { nodePolicyFs } from "../src/policy/policy.eval.paths.ts";
 import { activeOverlays, delegationProblem, type Overlay, overlaysPath, readOverlays, updateOverlays, writeOverlays } from "../src/policy/policy.overlays.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 useTempHome();
 const NOW = new Date("2026-11-29T10:00:00.000Z"); // test-only
@@ -28,10 +29,10 @@ describe("activeOverlays", () => {
     expect(activeOverlays(nodePolicyFs, M1, NOW, scope).map((o) => o.id)).toEqual(["g"]);
   });
 
-  test("the file is 0600 and a malformed file reads as no overlay", () => {
+  test("the file is 0600 and a malformed file reads as no overlay", async () => {
     writeOverlays([ov()], NOW);
-    expect(statSync(overlaysPath()).mode & 0o777).toBe(0o600);
-    Bun.write(overlaysPath(), "{not json");
+    expectMode(overlaysPath(), 0o600);
+    await Bun.write(overlaysPath(), "{not json");
     expect(readOverlays(nodePolicyFs)).toEqual([]);
   });
 
@@ -42,12 +43,11 @@ describe("activeOverlays", () => {
   });
 
   test("updateOverlays makes the host dir 0700, also when nothing changes, and repairs a 0755 one", async () => {
-    const mode = () => statSync(dirname(overlaysPath())).mode & 0o777;
     await updateOverlays(nodePolicyFs, (l) => l, NOW);
-    expect(mode()).toBe(0o700);
+    expectMode(dirname(overlaysPath()), 0o700);
     chmodSync(dirname(overlaysPath()), 0o755);
     await updateOverlays(nodePolicyFs, (l) => l, NOW);
-    expect(mode()).toBe(0o700);
+    expectMode(dirname(overlaysPath()), 0o700);
   });
 
   test("r151: updateOverlays waits for another writer's lock, then reads its result", async () => {

@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { Server } from "bun";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { run } from "../src/cli.ts";
 import { allowlists } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
@@ -12,6 +12,7 @@ import {
 } from "../src/server/devices.store.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 useTempHome();
 // test-only values
@@ -123,7 +124,7 @@ describe("store", () => {
     expect(text).not.toContain(r.token);
     expect(text).not.toContain(code);
     expect(text).toContain(new Bun.CryptoHasher("sha256").update(r.token).digest("hex"));
-    expect(statSync(devicesPath()).mode & 0o777).toBe(0o600);
+    expectMode(devicesPath(), 0o600);
     expect(JSON.stringify(listDevices())).not.toContain("tokenHash");
   });
 

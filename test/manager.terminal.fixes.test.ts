@@ -7,6 +7,7 @@ import { BY_SHUTDOWN } from "../src/host/manager.terminal.ledger.ts";
 import { bracketedPaste, sanitizePaste, TERMINAL_QUIET_IDLE_MS } from "../src/host/manager.terminal.ts";
 import { MIN, T0, termSetup, type TermOpts } from "./manager.terminal.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { isWin } from "./test.platform.ts";
 
 // v0.6.2 review fixes of terminal-mode managers: held turns, paste sanitising, stuck status, exits, mode switch, pid.
 
@@ -82,7 +83,10 @@ describe("turns are never typed over the TUI", () => {
     const painted = Buffer.from(s.reg.terminal(m.id)!.snapshot().data, "base64").byteLength > 0;
     if (!painted) expect(s.rec(m.id).note).toBe("N");
     await s.until(() => s.typed().includes("\r"), "paste");
-    expect(s.typed()).toBe("\x03\x03\x1b[200~[claude-manager] N\n\nT\x1b[201~\r"); // the stop's two Ctrl-C reached the first TUI
+    // ConPTY turns Ctrl-C into a console event and parses the paste markers for a child that did not ask for VT input
+    // (this stand-in); Claude Code's raw mode asks for it. The text itself arrives the same.
+    if (isWin) expect(s.typed()).toEndWith("[claude-manager] N\n\nT\r");
+    else expect(s.typed()).toBe("\x03\x03\x1b[200~[claude-manager] N\n\nT\x1b[201~\r"); // the stop's two Ctrl-C reached the first TUI
     expect(s.rec(m.id).note).toBeUndefined();
   });
 });

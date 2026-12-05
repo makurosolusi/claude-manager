@@ -70,9 +70,9 @@ describe("privacy mode on the server", () => {
     for (const path of ["/api/agents", "/api/agents/coder"]) {
       const body = JSON.stringify(await get(path));
       expect(body).not.toContain(ctx.home);
-      expect(body).toContain("~/.claude/agents/coder.md");
+      expect(body).toContain(JSON.stringify(join("~", ".claude", "agents", "coder.md")).slice(1, -1)); // JSON-escaped `\` on Windows
     }
-    expect((await get<AgentDetail>("/api/agents/coder")).warnings[0]).toStartWith("~/.claude/agents/coder.md is not on disk");
+    expect((await get<AgentDetail>("/api/agents/coder")).warnings[0]).toStartWith(`${join("~", ".claude", "agents", "coder.md")} is not on disk`);
     setPrivacy(false);
     expect((await get<AgentDetail>("/api/agents/coder")).warnings[0]).toStartWith(join(ctx.claude, "agents", "coder.md"));
   });

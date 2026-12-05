@@ -17,24 +17,24 @@ import {
   writeState,
 } from "../src/policy/sleep.store.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const SINCE = "2026-11-28T23:10:00.000Z";
-const mode = (p: string) => statSync(p).mode & 0o777;
 
 describe("sleep.store", () => {
   test("stamp is filesystem safe and sleepDir is 0700", () => {
     expect(sinceStamp(SINCE)).toBe("2026-11-28T23-10-00Z");
     const dir = sleepDir(SINCE);
     expect(dir).toBe(join(ctx.app, "sleep", "2026-11-28T23-10-00Z"));
-    expect(mode(dir)).toBe(0o700);
+    expectMode(dir, 0o700);
     expect(() => sleepDir("../../etc")).toThrow("invalid sleep since time");
   });
 
   test("append writes a header and 0600 file", () => {
     expect(appendReport(SINCE, "sess-1", "hello")).toBe("written");
     const path = join(sleepDir(SINCE), "sess-1.md");
-    expect(mode(path)).toBe(0o600);
+    expectMode(path, 0o600);
     expect(readFileSync(path, "utf8")).toMatch(/\n## \d{4}-\d\d-\d\dT[\d:.]+Z\n\nhello\n$/);
   });
 
@@ -71,7 +71,7 @@ describe("sleep.store", () => {
     writeState(SINCE, "s1", { count: 3, lastHash: "abc" });
     expect(readState(SINCE, "s1")).toEqual({ count: 3, lastHash: "abc" });
     const dir = sleepDir(SINCE);
-    expect(mode(join(dir, "s1.state.json"))).toBe(0o600);
+    expectMode(join(dir, "s1.state.json"), 0o600);
     expect(readdirSync(dir).filter((n) => n.endsWith(".tmp"))).toEqual([]);
     writeFileSync(join(dir, "s2.state.json"), "{nope");
     expect(() => readState(SINCE, "s2")).toThrow("invalid state JSON");

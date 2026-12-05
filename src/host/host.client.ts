@@ -1,8 +1,9 @@
-import type { Socket } from "bun";
 import { MANAGERS_RANGES } from "../config/config.managers.ts";
 import { CLAUDE_UPDATE_TIMEOUT_MS } from "./claude.update.ts";
 import { SET_MODEL_ACK_MS, STOP_TASK_ACK_MS } from "./chat.process.ts";
 import { hostSockPath } from "./host.paths.ts";
+import { hostKeyPath, IDENTITY_FAILED, readHostKey } from "./host.key.ts";
+import { connectPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
 import { lineReader, socketWriter } from "./host.socket.io.ts";
 import type { HostCall, HostEvent, HostVerb, HostWireMessage, PingResult } from "./host.types.ts";
 
@@ -61,8 +62,19 @@ export interface CallOptions {
   path?: string;
 }
 
+/** A connection to the host: the unix socket, or on Windows the named pipe, after the key check (host.pipe.ts). */
+async function connectHost(path: string, socket: HostSockHandlers<undefined>): Promise<unknown> {
+  if (process.platform !== "win32") return Bun.connect({ unix: path, socket });
+  const key = readHostKey(hostKeyPath(path));
+  // No key: no host has started for this state dir. ENOENT, like a missing socket file, reads as "not running".
+  if (!key) throw Object.assign(new Error(`no host key at ${hostKeyPath(path)}`), { code: "ENOENT" });
+  return connectPipe(path, socket, key);
+}
+
 const connectFailed = (path: string, err: unknown) =>
-  new HostDownError(`claude-manager host is not running (${path}): ${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.message}`, { cause: err });
+  (err as Error)?.message?.startsWith(IDENTITY_FAILED) // a pipe whose owner can't prove the key: not ours, so not "not running"
+    ? new HostDownError(`claude-manager ${(err as Error).message} (${path})`, { cause: err })
+    : new HostDownError(`claude-manager host is not running (${path}): ${(err as NodeJS.ErrnoException)?.code ?? (err as Error)?.message}`, { cause: err });
 
 function parse(line: string): HostWireMessage {
   try {
@@ -79,7 +91,7 @@ export function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Pr
   const id = crypto.randomUUID();
   return new Promise<T>((resolve, reject) => {
     let settled = false;
-    let sock: Socket<undefined> | undefined;
+    let sock: HostSock<undefined> | undefined;
     const done = (fn: () => void) => {
       if (settled) return;
       settled = true;
@@ -102,23 +114,20 @@ export function hostCall<T = unknown>(req: HostCall, opts: CallOptions = {}): Pr
       if (msg.type !== "reply" || (msg.id !== id && msg.id !== null)) return;
       done(() => (msg.ok ? resolve(msg.result as T) : reject(new HostCallError(msg.error, msg.status, msg.code))));
     });
-    Bun.connect({
-      unix: path,
-      socket: {
-        open(s) {
-          sock = s;
-          writer = socketWriter(s);
-          writer.send({ id, verb: req.verb, args: req.args });
-        },
-        data(_s, chunk) {
-          if (!read(chunk)) done(() => reject(new Error(`host reply to "${req.verb}" is over the line limit`)));
-        },
-        drain() {
-          writer?.flush();
-        },
-        close() {
-          done(() => reject(new HostDownError(`claude-manager host closed the connection before answering "${req.verb}"`)));
-        },
+    connectHost(path, {
+      open(s) {
+        sock = s;
+        writer = socketWriter(s);
+        writer.send({ id, verb: req.verb, args: req.args });
+      },
+      data(_s, chunk) {
+        if (!read(chunk)) done(() => reject(new Error(`host reply to "${req.verb}" is over the line limit`)));
+      },
+      drain() {
+        writer?.flush();
+      },
+      close() {
+        done(() => reject(new HostDownError(`claude-manager host closed the connection before answering "${req.verb}"`)));
       },
     }).catch((err: unknown) => done(() => reject(connectFailed(path, err))));
   });
@@ -159,7 +168,7 @@ export function hostStream(req: HostCall, opts: StreamOptions): () => void {
   const path = opts.path ?? hostSockPath();
   const { onEvent } = opts;
   const onError = opts.onError ?? ((err: Error) => console.error(`host ${req.verb}: ${err.message}`));
-  let sock: Socket<undefined> | undefined;
+  let sock: HostSock<undefined> | undefined;
   let closed = false;
   const read = lineReader((line) => {
     let msg: HostWireMessage;
@@ -172,26 +181,23 @@ export function hostStream(req: HostCall, opts: StreamOptions): () => void {
     else if (!msg.ok) onError(new HostCallError(msg.error, msg.status, msg.code));
   });
   let writer: ReturnType<typeof socketWriter> | undefined;
-  Bun.connect({
-    unix: path,
-    socket: {
-      open(s) {
-        sock = s;
-        if (closed) return void s.end();
-        writer = socketWriter(s);
-        writer.send({ id: crypto.randomUUID(), verb: req.verb, args: req.args });
-      },
-      data(s, chunk) {
-        if (read(chunk)) return;
-        onError(new Error(`host event for "${req.verb}" is over the line limit`));
-        s.end();
-      },
-      drain() {
-        writer?.flush();
-      },
-      close() {
-        opts.onClose?.();
-      },
+  connectHost(path, {
+    open(s) {
+      sock = s;
+      if (closed) return void s.end();
+      writer = socketWriter(s);
+      writer.send({ id: crypto.randomUUID(), verb: req.verb, args: req.args });
+    },
+    data(s, chunk) {
+      if (read(chunk)) return;
+      onError(new Error(`host event for "${req.verb}" is over the line limit`));
+      s.end();
+    },
+    drain() {
+      writer?.flush();
+    },
+    close() {
+      opts.onClose?.();
     },
   }).catch((err: unknown) => onError(connectFailed(path, err)));
   return () => {

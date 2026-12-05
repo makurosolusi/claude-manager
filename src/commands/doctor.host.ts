@@ -19,8 +19,10 @@ const modeOf = (path: string): number | null => {
   return st ? st.mode & MODE_MASK : null;
 };
 
+/** POSIX modes of the host dir and socket. Windows has none to check (stat of a socket there even fails with EACCES). */
 function checkModes(): DoctorCheck[] {
   const out: DoctorCheck[] = [];
+  if (process.platform === "win32") return out;
   const dir = modeOf(hostDir());
   if (dir !== null && dir !== 0o700) out.push({ ok: false, label: `host dir ${hostDir()} is mode ${dir.toString(8)}, expected 700. ${fixRun(`chmod 700 ${hostDir()}`)}` });
   const sock = modeOf(hostSockPath());

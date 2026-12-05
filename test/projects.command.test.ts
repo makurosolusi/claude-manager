@@ -1,12 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, win32 } from "node:path";
 import { projectsCommand } from "../src/commands/projects.command.ts";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { useTempHome } from "./test.home.ts";
+import { isWin } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const PORT = 5757;
@@ -27,9 +28,10 @@ const config = () => readFileSync(configPath(), "utf8");
 describe("projects hide / unhide / list", () => {
   test("hide prints the resulting sorted list; unhide removes and an empty list drops the key", async () => {
     expect(await run("list", "--hidden")).toEqual(["(no hidden projects)"]);
-    expect(await run("hide", "/w/b", "/w/a/")).toEqual(["/w/a", "/w/b"]);
-    expect(await run("list", "--hidden")).toEqual(["/w/a", "/w/b"]);
-    expect(await run("unhide", "/w/a")).toEqual(["/w/b"]);
+    const [a, b] = [resolve("/w/a"), resolve("/w/b")]; // D:\w\a on Windows
+    expect(await run("hide", "/w/b", "/w/a/")).toEqual([a, b]);
+    expect(await run("list", "--hidden")).toEqual([a, b]);
+    expect(await run("unhide", "/w/a")).toEqual([b]);
     expect(await run("unhide", "/w/b")).toEqual(["(no hidden projects)"]);
     expect(JSON.parse(config())).not.toHaveProperty("hiddenProjects");
   });
@@ -51,7 +53,7 @@ describe("projects hide / unhide / list", () => {
     const text = config();
     await run("hide", "/w/a");
     expect(config()).toBe(text);
-    await expect(projectsCommand.run(["hide", "/"])).rejects.toThrow(/"\/"/);
+    await expect(projectsCommand.run(["hide", "/"])).rejects.toThrow(isWin ? /a drive root would hide every project/ : /"\/"/);
     await expect(projectsCommand.run(["hide"])).rejects.toThrow("projects hide: missing paths.\n\nUsage: claude-manager projects");
     await expect(projectsCommand.run(["nope"])).rejects.toThrow('projects: unknown subcommand "nope".');
     await expect(projectsCommand.run(["hide", "--hidden", "/w/a"])).rejects.toThrow(/--hidden/);
@@ -61,7 +63,7 @@ describe("projects hide / unhide / list", () => {
   test("list leaves hidden projects out and reports the count", async () => {
     const db: Database = openDb();
     const ts = new Date().toISOString();
-    for (const [i, cwd] of ["/w/a", "/w/a/sub", "/w/c"].entries()) {
+    for (const [i, cwd] of ["/w/a", "/w/a/sub", "/w/c"].map((p) => resolve(p)).entries()) {
       db.run("INSERT INTO sessions (id, project_cwd, first_ts, last_ts) VALUES (?, ?, ?, ?)", [`s${i}`, cwd, ts, ts]);
       db.run(
         `INSERT INTO requests (message_id, session_id, ts, model, input, cache_5m, cache_1h, cache_read, output, thinking, web_search, cost_usd, pricing_version, is_sidechain)
@@ -71,14 +73,16 @@ describe("projects hide / unhide / list", () => {
     }
     db.close();
     await run("hide", "/w/a");
-    expect(await run("list")).toEqual(["/w/c", '(2 hidden; run "claude-manager projects list --hidden")']);
+    expect(await run("list")).toEqual([resolve("/w/c"), '(2 hidden; run "claude-manager projects list --hidden")']);
   });
 });
 
 describe("CLI and API write the same config.json", () => {
   test("byte-identical for the same hide and unhide steps", async () => {
     const db = openDb();
-    const paths = ["/w/z/", "/w/a", "/w/a", "/w/m/x/../y"];
+    // The CLI resolves against the current drive on Windows; the API takes the absolute paths the page sends.
+    const abs = (p: string) => (isWin ? win32.resolve(p) + (p.endsWith("/") ? "\\" : "") : p);
+    const paths = ["/w/z/", "/w/a", "/w/a", "/w/m/x/../y"].map(abs);
     await run("hide", ...paths);
     await run("unhide", "/w/z");
     const viaCli = config();
@@ -88,7 +92,7 @@ describe("CLI and API write the same config.json", () => {
       const etag = (await ((await handleRequest(new Request(`${BASE}/api/projects/hidden`), db, PORT))!).json()).etag as string;
       return { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": etag };
     };
-    for (const body of [{ add: paths }, { remove: ["/w/z"] }]) {
+    for (const body of [{ add: paths }, { remove: [abs("/w/z")] }]) {
       const res = await handleRequest(new Request(`${BASE}/api/projects/hidden`, { method: "PUT", headers: await headers(), body: JSON.stringify(body) }), db, PORT, undefined, { readOnly: false, token: TOKEN });
       expect(res!.status).toBe(200);
     }

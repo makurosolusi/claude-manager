@@ -11,6 +11,7 @@ import { makeOpenModule, PRIVACY_ON } from "../src/server/workspace.open.api.ts"
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { BASE, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { isWin, posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const db = new Database(":memory:");
@@ -184,7 +185,7 @@ describe("review fixes", () => {
     expect((await browse(`?path=${encodeURIComponent(join(ctx.home, "cap"))}`)).body.truncated).toBe(true);
   });
 
-  test("create refuses parents inside system roots and ~/Library, but a temp folder works", async () => {
+  posixOnly("Unix system roots").test("create refuses parents inside system roots and ~/Library, but a temp folder works", async () => {
     for (const parent of ["/usr/share", "/usr/bin", "/etc", "/Library"]) {
       const r = await post("/api/workspace/create", { parent, name: "x" });
       expect([parent, r.status, r.body.code]).toEqual([parent, 400, "refused"]);
@@ -203,6 +204,7 @@ describe("review fixes", () => {
     expect(nameProblem("\u6f22".repeat(86))).toContain("255 bytes"); // 86 chars, 258 bytes
     expect(nameProblem("\u6f22".repeat(85))).toBeNull();
     for (const cf of ["a\u202eb", "a\u200bb", "a\ufeff"]) expect(nameProblem(cf)).toContain("invisible");
+    if (isWin) return; // Windows path limits differ (MAX_PATH, long-path opt-in); the OS limit part is Unix-only
     // Grow a real chain until the OS limit or 3900 bytes (Linux PATH_MAX 4096, macOS 1024); a 255 byte name then overflows either.
     let deep = realpathSync(ctx.home);
     while (deep.length < 3900) {
@@ -221,7 +223,7 @@ describe("review fixes", () => {
     expect([huge.status, huge.body.code]).toEqual([400, "bad-path"]);
   });
 
-  test("browse shows credential dot-dirs and system roots but refuses to enter them", async () => {
+  posixOnly("Unix system roots").test("browse shows credential dot-dirs and system roots but refuses to enter them", async () => {
     mkdir(".ssh", "keys");
     expect((await browse("?hidden=1")).body.entries.map((e: { name: string }) => e.name)).toContain(".ssh");
     const ssh = await browse(`?hidden=1&path=${encodeURIComponent("~/.ssh")}`);

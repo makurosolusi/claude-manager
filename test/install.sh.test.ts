@@ -1,20 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assetName } from "../src/update/update.service.ts";
+import { expectMode, posixOnly } from "./test.platform.ts";
+
+/** The whole file: install.sh is the macOS/Linux installer (Windows installs with install.ps1). */
+const unix = posixOnly("install.sh is the Unix installer; Windows uses install.ps1");
 
 const REPO = "test-owner/claude-manager"; // test-only
 const asset = assetName(); // the script picks the host's asset via uname
@@ -107,13 +99,13 @@ async function install(opts: Parameters<typeof spawnInstall>[0] = {}) {
 }
 
 for (const sh of shells) {
-  describe(`install.sh under ${sh}`, () => {
+  unix.describe(`install.sh under ${sh}`, () => {
     test("fresh install: steps, mode 755, PATH warning, next steps in order", async () => {
       serveOk();
       const r = await install({ sh });
       expect(r.code).toBe(0);
       expect(readFileSync(r.bin, "utf8")).toBe(BIN);
-      expect(statSync(r.bin).mode & 0o777).toBe(0o755);
+      expectMode(r.bin, 0o755);
       expect(r.err).toContain("is not in PATH");
       for (const s of ["Detecting platform", "Resolving version", "Installing claude-manager 1.2.3", "Downloading", "Verifying checksum", "Installing to"]) {
         expect(r.out).toContain(s);
@@ -148,7 +140,7 @@ for (const sh of shells) {
   });
 }
 
-test("latest is resolved once: asset and SHA256SUMS both come from that tag, never from latest/download", async () => {
+unix.test("latest is resolved once: asset and SHA256SUMS both come from that tag, never from latest/download", async () => {
   serveOk();
   const r = await install();
   expect(r.code).toBe(0);
@@ -158,7 +150,7 @@ test("latest is resolved once: asset and SHA256SUMS both come from that tag, nev
   expect(got(`/${REPO}/releases/download/v1.2.3/SHA256SUMS`)).toBe(true);
 });
 
-test("fails clearly when latest cannot be resolved", async () => {
+unix.test("fails clearly when latest cannot be resolved", async () => {
   latestTag = undefined;
   files = {};
   const r = await install();
@@ -166,7 +158,7 @@ test("fails clearly when latest cannot be resolved", async () => {
   expect(r.err).toContain("could not resolve the latest release");
 });
 
-test("--version and CLAUDE_MANAGER_VERSION pin the tag", async () => {
+unix.test("--version and CLAUDE_MANAGER_VERSION pin the tag", async () => {
   serve("download/v1.2.3", `${sha(BIN)} *${asset}\n`);
   expect((await install({ env: { CLAUDE_MANAGER_VERSION: "1.2.3" } })).code).toBe(0);
   rmSync(bindir, { recursive: true });
@@ -176,7 +168,7 @@ test("--version and CLAUDE_MANAGER_VERSION pin the tag", async () => {
   expect(seen.some((p) => p.endsWith("/releases/latest"))).toBe(false);
 });
 
-test("checksum mismatch fails, deletes the download and installs nothing", async () => {
+unix.test("checksum mismatch fails, deletes the download and installs nothing", async () => {
   serve("download/v1.2.3", `${sha("tampered")}  ${asset}\n`);
   const r = await install();
   expect(r.code).not.toBe(0);
@@ -185,7 +177,7 @@ test("checksum mismatch fails, deletes the download and installs nothing", async
   expect(readdirSync(bindir)).toEqual([]);
 });
 
-test("a missing release says 404, the URL and what to do", async () => {
+unix.test("a missing release says 404, the URL and what to do", async () => {
   files = {};
   const r = await install();
   expect(r.code).not.toBe(0);
@@ -198,7 +190,7 @@ test("a missing release says 404, the URL and what to do", async () => {
   expect(readdirSync(bindir)).toEqual([]);
 });
 
-test("a truncated payload fails the checksum and installs nothing", async () => {
+unix.test("a truncated payload fails the checksum and installs nothing", async () => {
   serveOk();
   cutShort = true;
   const r = await install();
@@ -207,7 +199,7 @@ test("a truncated payload fails the checksum and installs nothing", async () => 
   expect(readdirSync(bindir)).toEqual([]);
 });
 
-test("a connection cut mid-body is retried, then fails without installing", async () => {
+unix.test("a connection cut mid-body is retried, then fails without installing", async () => {
   let gets = 0;
   const raw = Bun.listen({
     hostname: "127.0.0.1",
@@ -236,7 +228,7 @@ test("a connection cut mid-body is retried, then fails without installing", asyn
   expect(readdirSync(bindir)).toEqual([]);
 });
 
-test("wget fallback installs when curl is absent", async () => {
+unix.test("wget fallback installs when curl is absent", async () => {
   const wget = Bun.which("wget");
   if (!wget) return; // skipped: no wget on this machine (the fallback is then untested)
   serveOk();
@@ -253,7 +245,7 @@ test("wget fallback installs when curl is absent", async () => {
   expect(readFileSync(r.bin, "utf8")).toBe(BIN);
 });
 
-test("no write permission: refuses before downloading", async () => {
+unix.test("no write permission: refuses before downloading", async () => {
   if (process.getuid?.() === 0) return; // root ignores modes
   serveOk();
   mkdirSync(bindir);
@@ -270,7 +262,7 @@ for (const [name, signal, group] of [
   ["Ctrl-C (SIGINT to the whole process group)", "SIGINT", true],
   ["SIGTERM to the shell only", "SIGTERM", false],
 ] as const) {
-  test(`${name} mid-download cleans up and stops curl`, async () => {
+  unix.test(`${name} mid-download cleans up and stops curl`, async () => {
     serveOk();
     hang = true;
     const proc = spawnInstall({ detached: true }); // its own session and group, like a terminal's foreground job
@@ -286,14 +278,14 @@ for (const [name, signal, group] of [
   });
 }
 
-test("piped output has no escape codes or carriage returns", async () => {
+unix.test("piped output has no escape codes or carriage returns", async () => {
   serveOk();
   const r = await install({ env: { TERM: "xterm-256color" } });
   expect(r.out + r.err).not.toContain(ESC);
   expect(r.out + r.err).not.toContain("\r");
 });
 
-test("--quiet and CLAUDE_MANAGER_QUIET=1 print nothing on success", async () => {
+unix.test("--quiet and CLAUDE_MANAGER_QUIET=1 print nothing on success", async () => {
   serveOk();
   const a = await install({ args: ["--quiet"] });
   expect(a.out).toBe("");
@@ -303,7 +295,7 @@ test("--quiet and CLAUDE_MANAGER_QUIET=1 print nothing on success", async () => 
   expect(b.code).toBe(0);
 });
 
-test("works piped into `sh -s -- --quiet` (the curl | sh form)", async () => {
+unix.test("works piped into `sh -s -- --quiet` (the curl | sh form)", async () => {
   serveOk();
   const proc = Bun.spawn(["sh", "-s", "--", "--quiet"], {
     stdin: Bun.file("install.sh"),
@@ -315,7 +307,7 @@ test("works piped into `sh -s -- --quiet` (the curl | sh form)", async () => {
   expect(readFileSync(join(bindir, "claude-manager"), "utf8")).toBe(BIN);
 });
 
-test("--help prints usage and does nothing else; an unknown option fails", async () => {
+unix.test("--help prints usage and does nothing else; an unknown option fails", async () => {
   const h = await install({ args: ["--help"] });
   expect(h.code).toBe(0);
   expect(h.out).toContain("--version");
@@ -325,7 +317,7 @@ test("--help prints usage and does nothing else; an unknown option fails", async
   expect(u.err).toContain("unknown option");
 });
 
-test("a truncated script runs nothing", async () => {
+unix.test("a truncated script runs nothing", async () => {
   const lines = readFileSync("install.sh", "utf8").split("\n");
   const cuts = [lines.length - 2, Math.floor(lines.length / 2), 40, 12]; // all but `main "$@"`, mid-function, early
   for (const n of cuts) {
@@ -338,7 +330,7 @@ test("a truncated script runs nothing", async () => {
   expect(existsSync(bindir)).toBe(false);
 });
 
-describe("an existing claude-manager at the destination", () => {
+unix.describe("an existing claude-manager at the destination", () => {
   test("a symlink to the live binary is replaced by the file, with a clear hooks warning first in the next steps", async () => {
     serveOk();
     const live = join(dir, "live", "claude-manager");
@@ -406,7 +398,7 @@ describe("an existing claude-manager at the destination", () => {
   });
 });
 
-describe("unsupported platforms (uname stubbed on PATH)", () => {
+unix.describe("unsupported platforms (uname stubbed on PATH)", () => {
   function stub(name: string, body: string) {
     const d = join(dir, "stubs");
     mkdirSync(d, { recursive: true });
@@ -440,7 +432,7 @@ describe("unsupported platforms (uname stubbed on PATH)", () => {
   });
 });
 
-describe("failure wording and unknown sizes", () => {
+unix.describe("failure wording and unknown sizes", () => {
   test("a version that does not exist ends non-zero and names the release", async () => {
     files = {};
     const r = await install({ args: ["--version", "9.9.9"] });

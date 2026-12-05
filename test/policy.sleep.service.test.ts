@@ -17,6 +17,7 @@ import {
 import { disablePolicy } from "./policy.eval.fixture.ts";
 import { SLEEP_DEFAULT_CONTINUES } from "../src/policy/policy.sleep.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const HOUR = 3_600_000;
@@ -164,7 +165,8 @@ describe("compile", () => {
     expect(on.extraHooks!.every((x) => !("matcher" in x.group) || x.event === "PreToolUse")).toBe(true);
   });
 
-  test("sleep groups use the main hook's binary resolution: compiled binary → exec form `hook sleep`", () => {
+  // The /usr/bin/env exec form; Windows wraps the hook in cmd.exe instead (hook.command.form.test.ts).
+  posixOnly("the /usr/bin/env hook form").test("sleep groups use the main hook's binary resolution: compiled binary → exec form `hook sleep`", () => {
     const form = { command: "/usr/bin/env", args: ["-u", "BUN_BE_BUN", "-u", "BUN_OPTIONS", "/opt/cm/claude-manager", "hook", "sleep"] };
     expect(hookCommand("/opt/cm/claude-manager", false, SLEEP_HOOK_ARGS)).toEqual(form);
     const h = { type: "command" as const, ...form, timeout: 5 };

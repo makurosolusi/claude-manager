@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { buildAgents } from "../src/agents/agents.catalog.ts";
 import { parseRef } from "../src/agents/agents.upstream.ts";
 import { run } from "../src/cli.ts";
@@ -87,7 +87,7 @@ describe("upstream tracking", () => {
 describe("parseRef", () => {
   test("plugin:agent and paths; anything else is refused", () => {
     expect(parseRef("p:a")).toEqual({ source: "plugin", ref: "p:a" });
-    expect(parseRef("/x/agents/a.md")).toEqual({ source: "file", ref: "/x/agents/a.md" });
+    expect(parseRef("/x/agents/a.md")).toEqual({ source: "file", ref: resolve("/x/agents/a.md") }); // Windows: on the current drive
     expect(() => parseRef("agents/a.md")).toThrow("neither plugin:agent nor a path");
     expect(() => parseRef("nonsense")).toThrow("plugin:agent");
     expect(() => parseRef(undefined)).toThrow("ref:");

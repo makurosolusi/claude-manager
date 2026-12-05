@@ -1,3 +1,4 @@
+import { devNull } from "node:os";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +19,7 @@ import { disablePolicy } from "./policy.eval.fixture.ts";
 import { policySnapshotPath as compiledPolicyPath } from "../src/policy/policy.paths.ts";
 import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
+import { isWin } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const userSettings = () => join(ctx.claude, "settings.json");
@@ -101,7 +103,8 @@ describe("pure transforms", () => {
   });
 
   test("hook command: compiled binary vs running from source (refused without the dev opt-in, hardened with it)", async () => {
-    expect(hookCommand("/opt/bin/claude-manager")).toEqual({ command: "/usr/bin/env", args: ["-u", "BUN_BE_BUN", "-u", "BUN_OPTIONS", "/opt/bin/claude-manager", "hook", "pre-tool-use"] });
+    // Windows wraps the binary in cmd.exe instead of /usr/bin/env (hook.command.form.test.ts).
+    if (!isWin) expect(hookCommand("/opt/bin/claude-manager")).toEqual({ command: "/usr/bin/env", args: ["-u", "BUN_BE_BUN", "-u", "BUN_OPTIONS", "/opt/bin/claude-manager", "hook", "pre-tool-use"] });
     expect(hookCommand("/opt/bin/claude-manager", false, ["mcp", "serve"])).toEqual({ command: "/opt/bin/claude-manager", args: ["mcp", "serve"] }); // not a hook
     const saved = { node: process.env.NODE_ENV, dev: process.env[DEV_POLICY_ENV] };
     delete process.env.NODE_ENV;
@@ -110,7 +113,7 @@ describe("pure transforms", () => {
       expect(await reasonOf(() => hookCommand("/usr/local/bin/bun"))).toEqual({ reason: "conflict", message: SOURCE_HOOK_ERROR });
       const dev = hookCommand("/usr/local/bin/bun", true);
       expect(dev.command).toBe("/usr/local/bin/bun");
-      expect(dev.args).toEqual(["--config=/dev/null", "--no-env-file", join(import.meta.dir, "..", "src", "cli.ts"), "hook", "pre-tool-use"]);
+      expect(dev.args).toEqual([`--config=${devNull}`, "--no-env-file", join(import.meta.dir, "..", "src", "cli.ts"), "hook", "pre-tool-use"]);
       process.env[DEV_POLICY_ENV] = "1";
       expect(hookCommand("/usr/local/bin/bun").args).toEqual(dev.args);
     } finally {
@@ -180,7 +183,8 @@ describe("applyPolicy", () => {
     expect(existsSync(compiledPolicyPath())).toBe(false);
   });
 
-  test.skipIf(process.getuid?.() === 0)("write failure (read-only settings dir) rolls everything back", async () => {
+  // chmod 555 makes nothing read-only on Windows, so the write failure cannot be set up there.
+  test.skipIf(process.getuid?.() === 0 || isWin)("write failure (read-only settings dir) rolls everything back", async () => {
     await installUser();
     const files = [configPath(), userSettings(), compiledPolicyPath(), join(ctx.app, "manifest.json")];
     const before = files.map(read);

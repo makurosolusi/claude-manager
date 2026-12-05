@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: "Windows: test files to run, space-separated (empty: the whole suite)"
+        required: false
+        default: ""
 
 # Read-only: CI never publishes anything.
 permissions:
@@ -11,7 +17,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Never on main: a cancelled main run would skip that push's secret scan.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -48,3 +55,48 @@ jobs:
           "$RUNNER_TEMP/gl/gitleaks" git --redact --no-banner --log-opts="$range" .
 
       - run: bun run build bun-linux-x64
+
+  # Windows 11 (arm64) and Windows Server (x64), each in 4 shards: tests, plus typecheck and the compiled exe in shard 1.
+  # Off main, a workflow_dispatch `files` input, or a `CI-Files: test/a.test.ts test/b.test.ts` trailer in the head
+  # commit's message, runs only those files (scripts/test.shard.ts).
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        shard: [1, 2, 3, 4]
+        include:
+          - os: windows-latest
+            target: bun-windows-x64
+          - os: windows-11-arm
+            target: bun-windows-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CI_FILES: ${{ github.event.inputs.files }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ matrix.os }}-${{ hashFiles('bun.lock') }}
+
+      - run: bun install --frozen-lockfile
+      # Off main only: a push to main always runs the whole suite. A dispatch `files` input wins over the trailer.
+      - name: Files from a CI-Files commit trailer
+        if: github.ref != 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          $line = (git log -1 --format=%B | Where-Object { $_ -match '^CI-Files:' } | Select-Object -Last 1)
+          if ($line -and -not $env:CI_FILES) { "CI_FILES=$(($line -replace '^CI-Files:', '').Trim())" >> $env:GITHUB_ENV }
+      - if: matrix.shard == 1
+        run: bun run typecheck
+      # Built before the tests: test/windows.smoke.test.ts runs this exe.
+      - if: matrix.shard == 1
+        run: bun run build ${{ matrix.target }} --out dist/qa/claude-manager.exe
+      - run: bun scripts/test.shard.ts ${{ matrix.shard }} 4

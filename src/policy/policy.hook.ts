@@ -1,3 +1,4 @@
+import { devNull } from "node:os";
 import { basename, resolve } from "node:path";
 import { wrapHook } from "../install/hook.command.form.ts";
 import { liveExecPath } from "../install/live.binary.ts";
@@ -24,7 +25,7 @@ export const SOURCE_HOOK_ERROR =
  * Bun flags for a dev hook: Claude Code runs hooks in the project dir, and bun would load that dir's `bunfig.toml`
  * (`preload` runs code) and `.env`, which workers can edit. The compiled binary disables both at build time.
  */
-const DEV_BUN_FLAGS = ["--config=/dev/null", "--no-env-file"];
+const DEV_BUN_FLAGS = [`--config=${devNull}`, "--no-env-file"];
 
 const isBun = (execPath: string) => /^bun(?:\.exe)?$/i.test(basename(execPath));
 /** Dev opt-in: the `--dev-hook` flag or the env var; tests set the env var in `useTempHome`. */
@@ -40,7 +41,7 @@ export const canApplyHook = (): boolean => hookSource() === "binary" || devHookA
  * Hook command for the running process (§2.4), always absolute and exec form (no shell, no PATH lookup).
  * Compiled binary: `/usr/bin/env -u … <live binary> hook pre-tool-use`, on Windows `cmd.exe /d /s /v:off /c set … "<live binary>" hook pre-tool-use`
  * (or `<binary>` before the first install; hook.command.form.ts). From source: 409 unless the dev opt-in (`devHook` = `--dev-hook`), then
- * `<bun> --config=/dev/null --no-env-file <abs src/cli.ts> hook pre-tool-use`. Doctor reports a source hook as FAIL:
+ * `<bun> --config=<os.devNull> --no-env-file <abs src/cli.ts> hook pre-tool-use`. Doctor reports a source hook as FAIL:
  * whoever can edit the checkout can change its decisions.
  */
 export function hookCommand(execPath = process.execPath, devHook = false, tail: readonly string[] = HOOK_ARGS): { command: string; args: string[] } {

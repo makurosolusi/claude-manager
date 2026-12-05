@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { budgetStatePath, HostBudget } from "../src/host/host.budget.ts";
 import type { BudgetState, ManagerRecord } from "../src/host/host.types.ts";
 import type { ModState } from "../src/mod/mod.state.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 // H2: the last pushed budget state survives a host restart, so a restart never lifts a pause.
 
@@ -30,7 +31,7 @@ test("a pause survives a restart: the new instance gates and its first mod write
   const path = join(home.app, "host", "budget.json");
   host(path).budget.apply(PAUSED);
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(PAUSED);
-  expect(statSync(path).mode & 0o777).toBe(0o600);
+  expectMode(path, 0o600);
 
   const after = host(path); // the restarted host
   expect(after.budget.current()).toEqual(PAUSED);

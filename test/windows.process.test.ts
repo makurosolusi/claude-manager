@@ -5,12 +5,13 @@ import { managedClaudeMd } from "../src/claude/memory.read.ts";
 import { isOurLeftover, reapOrphans, rebuildFromOwned } from "../src/host/crash.recovery.ts";
 import { mcpConfigPath } from "../src/host/manager.spawn.ts";
 import { isHostProcess } from "../src/host/host.ensure.ts";
-import { hostSockPath, WIN_SOCK_PATH_MAX } from "../src/host/host.paths.ts";
+import { hostSockPath } from "../src/host/host.paths.ts";
 import { gitMissingGuidance } from "../src/host/shadow.git.ts";
 import { listWinProcs, parseWinProcs, resetWinProcCache, WIN_PROC_ARGV, WIN_PROC_CACHE_MS, winProcess, winProcs } from "../src/machine/process.list.win.ts";
 import { cwdsOf } from "../src/managers/live.claudes.scan.ts";
 import { unsupportedMessage } from "../src/service/service.manager.ts";
 import { useTempHome } from "./test.home.ts";
+import { sleepArgv } from "./test.platform.ts";
 
 // The Windows process table and the host's use of it, run on any OS with a fake PowerShell.
 
@@ -76,16 +77,13 @@ describe("host files on Windows", () => {
     expect(isHostProcess(5000, "win32", ok(JSON.stringify({ ProcessId: 5000, ParentProcessId: 1, CommandLine: HOST_CMD })))).toBe(true);
   });
 
-  test("a long host dir moves the socket to the per-user temp folder under a short, stable name", () => {
-    const env = { LOCALAPPDATA: "C:\\Users\\o\\AppData\\Local" }; // test-only
-    const short = "C:\\Users\\o\\.claude-manager\\host";
-    expect(hostSockPath("win32", short, env)).toBe(`${short}${process.platform === "win32" ? "\\" : "/"}host.sock`);
-    const long = `C:\\Users\\${"x".repeat(90)}\\.claude-manager\\host`;
-    const moved = hostSockPath("win32", long, env);
-    expect(moved).toMatch(/^C:\\Users\\o\\AppData\\Local\\Temp\\cm-[0-9a-f]{12}\.sock$/);
-    expect(Buffer.byteLength(moved)).toBeLessThanOrEqual(WIN_SOCK_PATH_MAX);
-    expect(hostSockPath("win32", long, env)).toBe(moved);
-    expect(hostSockPath("darwin", long, env)).toBe(join(long, "host.sock")); // Unix unchanged
+  test("Windows uses a named pipe unique to the host dir (any case); Unix keeps host.sock in it", () => {
+    const dir = "C:\\Users\\o\\.claude-manager\\host"; // test-only
+    const pipe = hostSockPath("win32", dir);
+    expect(pipe).toMatch(/^\\\\\.\\pipe\\claude-manager-[0-9a-f]{12}$/);
+    expect(hostSockPath("win32", dir.toUpperCase())).toBe(pipe);
+    expect(hostSockPath("win32", "C:\\Users\\other\\.claude-manager\\host")).not.toBe(pipe);
+    expect(hostSockPath("darwin", "/Users/o/.claude-manager/host")).toBe(join("/Users/o/.claude-manager/host", "host.sock"));
   });
 });
 
@@ -95,7 +93,7 @@ describe("crash recovery on Windows", () => {
     mkdirSync(dir, { recursive: true });
     for (const id of ["a", "b"]) writeFileSync(join(dir, `${id}.jsonl`), `${JSON.stringify({ type: "user", cwd: "C:\\work" })}\n`);
     const ours = (id: string) => `claude.exe --resume ${id} --mcp-config ${mcpConfigPath(id)}`; // a bare name: isClaude reads paths with the runtime path rules
-    const before = Date.now() - 60_000; // started before this host process: test-only
+    const before = Date.now() - process.uptime() * 1000 - 60_000; // started before this host (test) process: test-only
     const scan = () => [
       { pid: 101, ppid: 9999, command: ours("a"), createdMs: before }, // its host 9999 is gone
       { pid: 102, ppid: 9998, command: "claude.exe --resume b", createdMs: before }, // parent gone, but no marker: the owner's own
@@ -119,9 +117,9 @@ describe("crash recovery on Windows", () => {
   });
 
   test("the boot reap on Windows leaves an owner's claude --resume alone and kills only our marked child", async () => {
-    const mine = Bun.spawn(["sleep", "30"]); // test-only stand-ins, both spawned here
-    const owners = Bun.spawn(["sleep", "30"]);
-    const created = Date.now() - 60_000;
+    const mine = Bun.spawn(sleepArgv(30)); // test-only stand-ins, both spawned here
+    const owners = Bun.spawn(sleepArgv(30));
+    const created = Date.now() - process.uptime() * 1000 - 60_000; // before this host (test) process started
     const rows = new Map([
       [mine.pid, { command: `claude.exe --resume m1 --mcp-config ${mcpConfigPath("m1")}`, createdMs: created }],
       [owners.pid, { command: "claude.exe --resume m2", createdMs: created }],

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { KILL_GRACE_MS, killTargets, type KillOpts } from "../src/machine/process.kill.ts";
 import type { ProcClass, ProcRow } from "../src/server/machine.types.ts";
+import { isWin, posixOnly } from "./test.platform.ts";
 
 // Every signal here goes to a fake, except the two tests that spawn their own child and signal only that pid.
 const STARTED = "2026-11-29T10:00:00.000Z";
@@ -114,9 +115,9 @@ describe("killTargets with a real child (the only processes these tests signal)"
     const { child, startedAt, scan } = await spawnChild("console.log('ready'); setTimeout(() => {}, 60000)");
     const out = await killTargets([{ pid: child.pid, startedAt }], { scan, sleep: async () => void (await child.exited), log: () => {} });
     expect(out[0]!.outcome).toBe("stopped");
-    expect(child.signalCode).toBe("SIGTERM");
+    expect(child.signalCode).toBe(isWin ? null : "SIGTERM"); // Windows has no signals: the child is terminated
   });
-  test("a child that ignores SIGTERM is killed with SIGKILL", async () => {
+  posixOnly("a child cannot ignore a Windows terminate").test("a child that ignores SIGTERM is killed with SIGKILL", async () => {
     const { child, startedAt, scan } = await spawnChild("process.on('SIGTERM', () => {}); console.log('ready'); setTimeout(() => {}, 60000)");
     const out = await killTargets([{ pid: child.pid, startedAt }], { scan, sleep: () => Bun.sleep(200), log: () => {} });
     expect(out[0]!.outcome).toBe("killed");

@@ -11,7 +11,6 @@ const EXEC_MODE = 0o755;
 /** Release asset names per platform; scripts/build.ts names the Windows builds claude-manager-windows-<arch>.exe. */
 const PLATFORMS: Record<string, string> = { darwin: "darwin", linux: "linux", win32: "windows" };
 const ARCHES: Record<string, string> = { x64: "x64", arm64: "arm64" };
-const BUN_RUNTIMES = new Set(["bun", "bun.exe"]);
 
 /** Where releases are fetched from; defaults come from update.config.ts. */
 export interface ReleaseSource {
@@ -49,10 +48,7 @@ export function assetName(platform: string = process.platform, arch: string = pr
   return `${BIN}-${os}-${cpu}${exeSuffix(platform)}`;
 }
 
-/** True when running as a compiled binary rather than `bun src/cli.ts`. */
-export function isCompiledBinary(execPath: string = process.execPath): boolean {
-  return !BUN_RUNTIMES.has(basename(execPath).toLowerCase());
-}
+export { isCompiledBinary } from "./compiled.binary.ts";
 
 /** Streams the body into `path` while hashing it, reporting progress; returns the sha256 hex. Total is null without a Content-Length. */
 async function download(res: Response, path: string, ui?: UpdateProgress): Promise<string> {

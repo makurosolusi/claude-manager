@@ -13,6 +13,7 @@ import { DEV_POLICY_ENV, HOOK_MATCHER } from "../src/policy/policy.hook.ts";
 import pkg from "../package.json" with { type: "json" };
 import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
+import { isWin, posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const settingsOf = () => join(ctx.claude, "settings.json");
@@ -106,7 +107,7 @@ test("hook binary path gone fails", async () => {
   expect(c?.ok).toBe(false);
 });
 
-test("hook binary not executable fails", async () => {
+posixOnly("the exec bit").test("hook binary not executable fails", async () => {
   const s = await setup();
   chmodSync(s.bin, 0o644);
   expect((await run(s)).find((x) => x.label.includes("not executable"))?.ok).toBe(false);
@@ -115,15 +116,15 @@ test("hook binary not executable fails", async () => {
 test("Windows (injected): no exec bit there, so an existing .exe is runnable and anything else is not", async () => {
   const s = await setup();
   chmodSync(s.bin, 0o644);
-  expect(runnableProblem(s.bin)).toBe("is not executable");
+  if (!isWin) expect(runnableProblem(s.bin)).toBe("is not executable"); // the exec bit: POSIX only
   expect(runnableProblem("C:\\x\\claude-manager.EXE", "win32")).toBeUndefined();
-  expect(runnableProblem(s.bin, "win32")).toBe("is not a .exe");
+  expect(runnableProblem(s.bin.replace(/\.exe$/i, ""), "win32")).toBe("is not a .exe");
 });
 
 test("a hook on the live binary is ok; one on any other binary (a dist build) warns with the install fix", async () => {
   const s = await setup();
   expect((await run(s))[0]).toEqual({ ok: true, label: expect.stringContaining("live binary") });
-  const dist = join(ctx.home, "repo", "dist", "claude-manager");
+  const dist = join(ctx.home, "repo", "dist", `claude-manager${isWin ? ".exe" : ""}`);
   write(dist, "#!/bin/sh\n");
   chmodSync(dist, 0o755);
   const group = hookGroup(dist);

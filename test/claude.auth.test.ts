@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { authStatus, resetAuthCache, STATUS_TTL_MS, type StatusRun } from "../src/claude/claude.auth.ts";
 import { cancelLogin, loginView, LoginRefused, resetLogin, signInUrl, startLogin, type LoginChild } from "../src/claude/claude.auth.login.ts";
 import { saveConnection } from "../src/claude/connection.store.ts";
 import { useTempHome } from "./test.home.ts";
+import { scriptBin } from "./test.platform.ts";
 
 useTempHome();
 const EMAIL = "owner@example.test"; // test-only
@@ -168,8 +169,7 @@ describe("login lifecycle", () => {
 
 describe("real login child", () => {
   test("cancel ends the child and clears the pending SIGKILL timer", async () => {
-    const bin = join(mkdtempSync(join(tmpdir(), "cm-login-")), "claude");
-    writeFileSync(bin, "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+    const bin = await scriptBin(join(mkdtempSync(join(tmpdir(), "cm-login-")), "claude"), "await Bun.sleep(30_000);\n");
     const graceTimers: unknown[] = [];
     const cleared: unknown[] = [];
     const realSet = globalThis.setTimeout;
@@ -189,7 +189,7 @@ describe("real login child", () => {
     } finally {
       set.mockRestore();
       clear.mockRestore();
-      rmSync(dirname(bin), { recursive: true, force: true });
+      rmSync(dirname(bin), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); // Windows: the killed child may hold its exe briefly
     }
-  });
+  }, 60_000); // Windows compiles the stub
 });

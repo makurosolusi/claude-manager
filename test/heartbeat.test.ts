@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { agentCli } from "../src/policy/policy.cli.command.ts";
-import { existsSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   BEAT_SWEEP_MS, beatKey, beatSessions, beatWaitMs, hookBeat, readBeats, STALE_AFTER_MS, STALL_AFTER_MS, workerHealth, writeBeat, type Beat,
 } from "../src/policy/heartbeat.ts";
 import { stallText } from "../src/host/workers.text.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const T = 1_000_000_000_000; // test-only fixed clock
@@ -77,8 +78,8 @@ describe("writeBeat / readBeats", () => {
   test("creates dir 0700 and file 0600, then reads back by agent id", () => {
     writeBeat("s1", "a1", beat());
     writeBeat("s1", "a2", beat({ ev: "stop" }));
-    expect(statSync(dirOf("s1")).mode & 0o777).toBe(0o700);
-    expect(statSync(join(dirOf("s1"), "a1.json")).mode & 0o777).toBe(0o600);
+    expectMode(dirOf("s1"), 0o700);
+    expectMode(join(dirOf("s1"), "a1.json"), 0o600);
     const beats = readBeats("s1");
     expect([...beats.keys()].sort()).toEqual(["a1", "a2"]);
     expect(beats.get("a2")?.ev).toBe("stop");

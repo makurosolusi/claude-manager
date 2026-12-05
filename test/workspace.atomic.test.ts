@@ -5,6 +5,7 @@ import { atomicWrite } from "../src/server/workspace.atomic.ts";
 import { applyOp, writeText } from "../src/server/workspace.files.ts";
 import { saveIntoProject } from "../src/server/workspace.upload.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode, posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const project = () => {
@@ -22,11 +23,11 @@ describe("atomic writes", () => {
     chmodSync(join(root, "run.sh"), 0o755);
     writeText(root, "run.sh", "new", "*");
     expect(readFileSync(join(root, "run.sh"), "utf8")).toBe("new");
-    expect(statSync(join(root, "run.sh")).mode & 0o777).toBe(0o755);
+    expectMode(join(root, "run.sh"), 0o755);
     expect(leftovers(root)).toEqual([]);
   });
 
-  test("a failed write leaves the old content and removes its temp file", () => {
+  posixOnly("chmod 555").test("a failed write leaves the old content and removes its temp file", () => {
     const root = project();
     writeFileSync(join(root, "a.txt"), "old");
     chmodSync(root, 0o555); // the temp file cannot be created
@@ -72,6 +73,6 @@ describe("atomic writes", () => {
     const root = project();
     applyOp(root, { op: "create", path: "n.txt", text: "hi" });
     expect(readFileSync(join(root, "n.txt"), "utf8")).toBe("hi");
-    expect(statSync(join(root, "n.txt")).mode & 0o777).toBe(0o644 & ~process.umask());
+    expectMode(join(root, "n.txt"), 0o644 & ~process.umask());
   });
 });

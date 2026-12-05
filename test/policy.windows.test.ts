@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { win32 } from "node:path";
+import { hostSockPath } from "../src/host/host.paths.ts";
 import { isSecretPath } from "../src/policy/policy.eval.paths.ts";
 import { baseName, shellCalls, type Dialect } from "../src/policy/policy.shell.ts";
 import { changesProtection, deletesFolder, isProtectionFile } from "../src/policy/policy.three.ts";
@@ -110,6 +111,15 @@ describe("policy.three on Windows", () => {
     const ch = (s: string) => changesProtection({ argv: s.split(" "), raw: [], ins: [], outs: [] }, false, "C:\\w");
     expect(ch("nc -U C:\\Users\\x\\.claude-manager\\host\\host.sock")).toBe(true);
     expect(ch("bun C:\\repo\\src\\cli.ts protect off")).toBe(true);
+  });
+
+  test("the host's named pipe, in full, by folder or by its bare name", () => {
+    const ch = (s: string) => changesProtection({ argv: s.split(" "), raw: [], ins: [], outs: [] }, false, "C:\\w");
+    const pipe = hostSockPath("win32", "C:\\Users\\x\\.claude-manager\\host");
+    expect(ch(`node -e x ${pipe}`)).toBe(true);
+    expect(ch(`pwsh [System.IO.Pipes.NamedPipeClientStream]::new('.','${pipe.slice(9)}')`)).toBe(true);
+    expect(ch("bun x.ts \\\\.\\pipe\\claude-manager-*")).toBe(true);
+    expect(ch("git checkout claude-manager-fix")).toBe(false);
   });
 
   test("Windows spellings of secret files", () => {

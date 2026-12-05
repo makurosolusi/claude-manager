@@ -33,7 +33,7 @@ describe.skipIf(process.platform !== "win32")("the Windows hook form, compiled a
     marker = join(root, "marker");
     pre = join(project, "pre.ts");
     env = { PATH: process.env.PATH ?? "", SystemRoot: process.env.SystemRoot ?? "C:\\Windows", HOME: home, USERPROFILE: home, CLAUDE_MANAGER_HOME: app, CLAUDE_PROJECT_DIR: project };
-    attack = { BUN_OPTIONS: `--preload ${pre}`, BUN_BE_BUN: "1" };
+    attack = { BUN_OPTIONS: `--preload ${pre.replaceAll("\\", "/")}`, BUN_BE_BUN: "1" }; // BUN_OPTIONS reads `\` as an escape
     mkdirSync(join(app, "bin"), { recursive: true });
     mkdirSync(project, { recursive: true });
     writeFileSync(pre, `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");\n`);
@@ -60,7 +60,8 @@ describe.skipIf(process.platform !== "win32")("the Windows hook form, compiled a
   }
 
   test("the fixture does attack the plain form", () => {
-    expect(call({ command: bin, args: TAIL }, attack).ran).toBe(true);
+    const r = call({ command: bin, args: TAIL }, attack);
+    expect(r, JSON.stringify(r)).toMatchObject({ ran: true }); // the message shows what the plain form did instead
   });
 
   test("the installed form: exit 0, the decision is deny, the preload never ran", () => {

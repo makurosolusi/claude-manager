@@ -1,8 +1,10 @@
 import { chmodSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Socket, UnixSocketListener } from "bun";
+import type { UnixSocketListener } from "bun";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { hostSockPath } from "./host.paths.ts";
+import { checkKeyAcl, hostKeyPath, writeHostKey } from "./host.key.ts";
+import { listenPipe, type HostSock, type HostSockHandlers } from "./host.pipe.ts";
 import { lineReader, MAX_LINE_BYTES, OUTBOX_MAX_BYTES, socketWriter } from "./host.socket.io.ts";
 import { HOST_VERBS, type HostArgs, type HostEvent, type HostResult, type HostVerb, type HostWireMessage } from "./host.types.ts";
 
@@ -42,22 +44,37 @@ export interface ServeOptions {
 }
 
 /**
+ * Windows: a fresh host key for the pipe at `path`, written atomically, then refused unless only the owner, SYSTEM and
+ * Administrators can read it (host.key.ts). serveHost runs after the live-host probe, so a running host's key is never
+ * replaced.
+ */
+function verifiedHostKey(path: string): Buffer {
+  const keyPath = hostKeyPath(path);
+  const key = writeHostKey(keyPath);
+  checkKeyAcl(keyPath);
+  return key;
+}
+
+/**
  * Listens on the unix socket (0600, parent dir 0700) and answers NDJSON requests `{ id, verb, args }` with
  * `{ type: "reply", id, ok, result | status+error }`. Malformed JSON and unknown verbs get an error reply; an oversize
  * line gets a 413 reply and the connection is closed. Handlers validate their own args (same-user trust, PLAN/10 §12).
  */
-export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
+export function serveHost(opts: ServeOptions): { stop(): void | Promise<void>; path: string; ready: Promise<void> } {
   const path = opts.path ?? hostSockPath();
   const log = opts.log ?? ((l: string) => console.error(l));
   const problem = sockPathProblem(path);
   if (problem) throw new Error(problem);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  chmodSync(dirname(path), 0o700);
+  const win = process.platform === "win32"; // a named pipe there: no directory, no file mode (host.pipe.ts)
+  if (!win) {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    chmodSync(dirname(path), 0o700);
+  }
 
   const reply = (c: Conn, msg: HostWireMessage) => c.writer.send(msg);
   const fail = (c: Conn, id: string | null, status: number, error: string, code?: string) => reply(c, { type: "reply", id, ok: false, status, error, ...(code ? { code } : {}) });
 
-  async function handle(s: Socket<Conn>, line: string) {
+  async function handle(s: HostSock<Conn>, line: string) {
     const c = s.data;
     let req: { id?: unknown; verb?: unknown; args?: unknown };
     try {
@@ -94,37 +111,35 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
     }
   }
 
-  const listen = (): UnixSocketListener<Conn> =>
-    Bun.listen<Conn>({
-      unix: path,
-      socket: {
-        open(s) {
-          s.data = { writer: socketWriter(s), read: lineReader((line) => void handle(s, line)), closers: [], dead: false };
-        },
-        data(s, chunk) {
-          if (s.data.dead || s.data.read(chunk)) return;
-          fail(s.data, null, 413, `line over ${MAX_LINE_BYTES} bytes; closing the connection`);
-          s.data.dead = true;
-          s.end();
-        },
-        drain(s) {
-          s.data.writer.flush();
-        },
-        close(s) {
-          s.data.dead = true;
-          for (const fn of s.data.closers.splice(0)) {
-            try {
-              fn();
-            } catch (err) {
-              log(`host socket: close handler failed: ${(err as Error).message}`);
-            }
-          }
-        },
-        error(_s, err) {
-          log(`host socket: connection error: ${err.message}`);
-        },
-      },
-    });
+  const socket: HostSockHandlers<Conn> = {
+    open(s) {
+      s.data = { writer: socketWriter(s), read: lineReader((line) => void handle(s, line)), closers: [], dead: false };
+    },
+    data(s, chunk) {
+      if (s.data.dead || s.data.read(chunk)) return;
+      fail(s.data, null, 413, `line over ${MAX_LINE_BYTES} bytes; closing the connection`);
+      s.data.dead = true;
+      s.end();
+    },
+    drain(s) {
+      s.data.writer.flush();
+    },
+    close(s) {
+      s.data.dead = true;
+      for (const fn of s.data.closers.splice(0)) {
+        try {
+          fn();
+        } catch (err) {
+          log(`host socket: close handler failed: ${(err as Error).message}`);
+        }
+      }
+    },
+    error(_s, err) {
+      log(`host socket: connection error: ${err.message}`);
+    },
+  };
+  if (win) return { path, ...listenPipe(path, socket, { key: verifiedHostKey(path), onReject: log }) };
+  const listen = (): UnixSocketListener<Conn> => Bun.listen<Conn>({ unix: path, socket });
 
   let server: UnixSocketListener<Conn>;
   try {
@@ -146,5 +161,6 @@ export function serveHost(opts: ServeOptions): { stop(): void; path: string } {
       server.stop(true);
       rmSync(path, { force: true });
     },
+    ready: Promise.resolve(),
   };
 }

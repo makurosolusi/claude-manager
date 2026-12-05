@@ -12,6 +12,7 @@ import type { MachineScanner } from "../src/server/machine.scanner.ts";
 import type { KillResult } from "../src/server/machine.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
+import { slash } from "./test.platform.ts";
 
 const home = useTempHome();
 const PORT = 5757;
@@ -205,7 +206,7 @@ describe("no absolute HOME in answers (real services, temp HOME)", () => {
     const preview = await send(mod, "POST", "/cleanup/preview", { item: "debug-logs" });
     expect(preview.status).toBe(200);
     const pv = (await preview.clone().json()) as { count: number; sample: string[] };
-    expect(pv).toMatchObject({ count: 1, sample: ["~/.claude/debug/old.txt"] });
+    expect({ ...pv, sample: pv.sample.map(slash) }).toMatchObject({ count: 1, sample: ["~/.claude/debug/old.txt"] });
     texts.push(await preview.text());
     for (const t of texts) for (const h of new Set([home.home, realpathSync(home.home)])) expect(t).not.toContain(h);
     usageJob.reset();

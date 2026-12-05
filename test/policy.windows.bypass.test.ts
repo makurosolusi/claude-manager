@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync } from "node:fs";
-import { join, win32 } from "node:path";
+import { join, sep, win32 } from "node:path";
 import { shellCalls, type Dialect } from "../src/policy/policy.shell.ts";
 import { changesProtection, isProtectionFile } from "../src/policy/policy.three.ts";
 import { confine, resolveRoot } from "../src/server/workspace.path.ts";
@@ -143,7 +143,7 @@ describe("confine on win32: nothing leaves the root", () => {
   });
   test.each(["..\u2216x", "..\uFF3C..\uFF3Cx", "..\u29F5x", "\uFF0E\uFF0E\\x"])("Unicode lookalike %j stays a name inside the root", (rel) => {
     const out = confine(root, rel, false, "win32");
-    expect(out.startsWith(`${root}/`)).toBe(true);
+    expect(out.startsWith(`${root}${sep}`)).toBe(true);
   });
 });
 

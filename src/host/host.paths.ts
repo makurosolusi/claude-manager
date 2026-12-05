@@ -1,22 +1,23 @@
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, win32 } from "node:path";
+import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 
 /** Host files live here (PLAN/10 §4.2), dir 0700. */
 export const hostDir = () => join(appDir(), "host");
-/** Longest socket path kept next to the other host files on Windows (sun_path is 108 bytes there, with margin). */
-export const WIN_SOCK_PATH_MAX = 100;
 /**
- * The host socket. On Windows a long profile path would pass the socket path limit, so a too-long one moves to the
- * per-user temp folder under a short name unique to this host dir.
+ * The host socket: `host.sock` in the host dir; on Windows the named pipe `\\.\pipe\claude-manager-<hash>`, unique to
+ * this host dir (so to the user and the state dir; Windows paths are case-insensitive). host.pipe.ts says why.
  */
-export function hostSockPath(platform: string = process.platform, dir: string = hostDir(), env: NodeJS.ProcessEnv = process.env): string {
-  const near = join(dir, "host.sock");
-  if (platform !== "win32" || Buffer.byteLength(near) <= WIN_SOCK_PATH_MAX) return near;
-  const temp = env.LOCALAPPDATA ? win32.join(env.LOCALAPPDATA, "Temp") : tmpdir();
-  return win32.join(temp, `cm-${createHash("sha256").update(dir).digest("hex").slice(0, 12)}.sock`);
+export function hostSockPath(platform: string = process.platform, dir: string = hostDir()): string {
+  if (platform !== "win32") return join(dir, "host.sock");
+  return `\\\\.\\pipe\\${HOST_PIPE_PREFIX}${createHash("sha256").update(dir.toLowerCase()).digest("hex").slice(0, 12)}`;
+}
+/** Start of the host pipe's name; the policy (policy.three.ts) refuses commands that name it. */
+export const HOST_PIPE_PREFIX = "claude-manager-";
+/** Removes a leftover socket file; a Windows pipe vanishes with its host, so there is nothing to remove. */
+export function removeHostSock(path: string = hostSockPath()): void {
+  if (process.platform !== "win32") rmSync(path, { force: true });
 }
 export const hostPidPath = () => join(hostDir(), "host.pid");
 export const hostStatePath = () => join(hostDir(), "state.json");

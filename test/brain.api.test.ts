@@ -10,6 +10,7 @@ import { API_MODULES } from "../src/server/api.routes.ts";
 import { type BrainHostCaller, makeBrainModule } from "../src/server/brain.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
+import { slash } from "./test.platform.ts";
 
 const home = useTempHome();
 afterEach(() => setPrivacy(false));
@@ -161,7 +162,7 @@ describe("Memory page reads", () => {
     expect(items[0]!.worktrees!.map((w) => [w.name, w.counts.tasks])).toEqual([["agent-a1", 1]]);
     setPrivacy(true);
     const hidden = (await (await get(mod, "/api/brain")).json()) as { items: BrainListRow[] };
-    expect(hidden.items[0]).toMatchObject({ name: "code/bun-pm-dashboard", path: "~/code/bun-pm-dashboard" });
+    expect({ ...hidden.items[0], path: slash(hidden.items[0]!.path ?? "") }).toMatchObject({ name: "code/bun-pm-dashboard", path: "~/code/bun-pm-dashboard" });
     expect(JSON.stringify(hidden)).not.toContain(home.home);
     const id = hidden.items[0]!.key;
     expect(id).toMatch(/^h[0-9a-f]{16}$/);

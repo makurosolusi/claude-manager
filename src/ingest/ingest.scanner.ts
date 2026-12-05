@@ -26,7 +26,7 @@ export async function listLogFiles(root: string, now = Date.now()): Promise<LogF
   const watch = (dir: string) => dirs.has(dir) || dirs.set(dir, mtimeOf(dir));
   const files: LogFile[] = [];
   for await (const rel of new Bun.Glob("**/*.jsonl").scan({ cwd: root, onlyFiles: true })) {
-    const parts = rel.split("/");
+    const parts = rel.split(process.platform === "win32" ? /[\\/]/ : "/"); // Bun.Glob yields `\` on Windows; on Unix `\` is a name character
     const path = join(root, rel);
     if (parts.length === 2) {
       files.push({ path, sessionId: basename(rel, ".jsonl"), agentId: null });

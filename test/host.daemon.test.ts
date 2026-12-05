@@ -13,6 +13,7 @@ import type { HandlerContext } from "../src/host/host.socket.ts";
 import { emptyState, flushState, loadState, loadStateOrRecover, readPid, saveStateDebounced, writeStarts } from "../src/host/host.state.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode, isWin } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const REPO = join(import.meta.dir, "..");
@@ -51,8 +52,8 @@ describe("host daemon (in process)", () => {
     const d = await runDaemon({ onShutdown: () => {} });
     try {
       expect(readPid()).toBe(process.pid);
-      expect(statSync(hostSockPath()).mode & 0o777).toBe(0o600);
-      expect(statSync(join(ctx.app, "host")).mode & 0o777).toBe(0o700);
+      expectMode(hostSockPath(), 0o600);
+      expectMode(join(ctx.app, "host"), 0o700);
       const second = await runDaemon().catch((e: unknown) => e);
       expect(second).toBeInstanceOf(CliError);
       expect((second as CliError).message).toContain(`already running (pid ${process.pid})`);
@@ -121,18 +122,20 @@ describe("host daemon (in process)", () => {
 
   test("stale pid and socket files from a dead host are cleaned up", async () => {
     ensureHostDir();
+    // A Windows host pipe leaves no file behind, so only the pid file is stale there.
+    const staleSock = () => void (isWin || writeFileSync(hostSockPath(), ""));
     writeFileSync(hostPidPath(), `${await deadPid()}\n`);
-    writeFileSync(hostSockPath(), "");
+    staleSock();
     const down = await ensureHost({ allowStart: false }).catch((e: unknown) => e);
     expect(down).toBeInstanceOf(HostDownError);
     expect(existsSync(hostPidPath())).toBe(false);
-    expect(existsSync(hostSockPath())).toBe(false);
+    if (!isWin) expect(existsSync(hostSockPath())).toBe(false);
 
     writeFileSync(hostPidPath(), `${await deadPid()}\n`);
-    writeFileSync(hostSockPath(), "");
+    staleSock();
     const d = await runDaemon();
     expect(readPid()).toBe(process.pid);
-    expect(statSync(hostSockPath()).isSocket()).toBe(true);
+    if (!isWin) expect(statSync(hostSockPath()).isSocket()).toBe(true); // Windows: stat of a socket fails with EACCES
     await d.shutdown("test");
   });
 
@@ -207,7 +210,7 @@ describe("host state", () => {
     saveStateDebounced(state, 20);
     expect(existsSync(hostStatePath())).toBe(false);
     await Bun.sleep(80);
-    expect(statSync(hostStatePath()).mode & 0o777).toBe(0o600);
+    expectMode(hostStatePath(), 0o600);
     expect(loadState()).toEqual(state);
     saveStateDebounced({ ...state, pins: {} }, 10_000);
     flushState();
@@ -239,7 +242,7 @@ describe("host state", () => {
     expect(state).toEqual({ version: 1, managers: rebuilt, pins: {} });
     expect(corrupt).toBe("state.json.corrupt-2026-11-28T10-00-00-000Z");
     expect(existsSync(hostStatePath())).toBe(false);
-    expect(statSync(join(hostStatePath(), "..", corrupt!)).mode & 0o777).toBe(0o600);
+    expectMode(join(hostStatePath(), "..", corrupt!), 0o600);
     expect(loadStateOrRecover(() => rebuilt)).toEqual({ state: emptyState(), corrupt: null }); // missing is just empty
   });
 });

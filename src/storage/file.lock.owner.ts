@@ -39,6 +39,13 @@ export function parseOwner(text: string): LockOwner | null {
   return valid ? (o as LockOwner) : null;
 }
 
+/**
+ * Windows answers EPERM for a file another process is deleting (delete pending) until its last handle closes: for a lock
+ * that is a lock going away. withFileLock waits for it like for a held lock, and reports the EPERM if it outlasts the wait.
+ */
+export const deletePending = (err: unknown, platform: string = process.platform): boolean =>
+  platform === "win32" && (code(err) ?? code((err as Error | undefined)?.cause)) === "EPERM"; // tryCreate/readSnapshot wrap it
+
 /** undefined = no lock file. */
 export async function readSnapshot(path: string): Promise<LockSnapshot | undefined> {
   let h: FileHandle;

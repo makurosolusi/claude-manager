@@ -10,6 +10,7 @@ import { parseLiveClaude, type LiveClaude } from "../src/machine/cleanup.protect
 import { machineLockPath } from "../src/machine/trash.store.ts";
 import type { CleanupId } from "../src/server/machine.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { slash, posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const DAY = 86_400_000;
@@ -37,7 +38,7 @@ function deps(over: CleanupDeps = {}, live: LiveClaude[] = []): CleanupDeps {
   return { projects: () => [], managed: () => [join(ctx.home, "managed", "managed-settings.json")], liveClaude: async () => live, ...over };
 }
 const preview = (item: CleanupId, n?: number, d = deps()) => previewCleanup(item, n, d);
-const names = (sample: string[]) => sample.map((s) => s.split("/").pop()).sort();
+const names = (sample: string[]) => sample.map((s) => s.split(/[\\/]/).pop()).sort();
 async function reason(p: Promise<unknown>): Promise<string> {
   try {
     await p;
@@ -62,7 +63,7 @@ describe("catalogue selectors", () => {
     expect(r.retentionDays).toBe(30);
     expect(r.olderThanDays).toBe(30);
     expect(names(r.sample)).toEqual([S1, `${S1}.jsonl`, `${S3}.jsonl.orphaned-1`]);
-    expect(r.sample.every((s) => s.startsWith("~/"))).toBe(true);
+    expect(r.sample.every((s) => slash(s).startsWith("~/"))).toBe(true);
     const r1 = await preview("transcripts", 2);
     expect(r1.count).toBe(4);
     expect(r1.sample.some((s) => s.includes("memory"))).toBe(false);
@@ -172,7 +173,7 @@ describe("protection", () => {
     expect(r.protectedSkipped).toBe(1);
   });
 
-  test("a dir whose walk is partial is never selected", async () => {
+  posixOnly("chmod 000").test("a dir whose walk is partial is never selected", async () => {
     put(c("plans", "whole", "f"), 40);
     put(c("plans", "locked", "inner", "f"), 40);
     for (const d of [c("plans", "whole"), c("plans", "locked", "inner"), c("plans", "locked")]) age(d, 40);
@@ -239,7 +240,7 @@ describe("retention R", () => {
     const d = deps({ projects: () => [p] });
     for (const id of ["transcripts", "file-history", "plans", "paste-cache", "session-env"] as const) {
       const r = await previewCleanup(id, undefined, d);
-      expect(r.blocked).toBe("Can't tell Claude Code's retention period: ~/proj/.claude/settings.json doesn't parse. Fix it first.");
+      expect(slash(r.blocked ?? "")).toBe("Can't tell Claude Code's retention period: ~/proj/.claude/settings.json doesn't parse. Fix it first.");
       expect(r.retentionDays).toBeNull();
       expect(r.count).toBe(0);
     }
@@ -354,7 +355,7 @@ describe("plans and runs", () => {
     for (const n of ["a", "b"]) put(c("plans", n), 40);
     const r = await preview("plans");
     const sweep = async (from: string, to: string) => {
-      if (from.endsWith("/b")) rmSync(from);
+      if (/[\\/]b$/.test(from)) rmSync(from);
       await rename(from, to);
     };
     const out = await runCleanup(r.planId, deps({ rename: sweep }));

@@ -13,7 +13,7 @@ import { scanLiveClaudes } from "../managers/live.claudes.scan.ts";
 import { outsideSessions, type AgentEntry, type OutsideSession } from "../managers/outside.sessions.ts";
 import { readBeats, validBeatId, workerHealth } from "../policy/heartbeat.ts";
 import { contextWindow } from "./context.window.ts";
-import { LIVE_LIMIT, LIVE_WINDOW_MIN } from "./dashboard.api.ts";
+import { LIVE_LIMIT, LIVE_WINDOW_MIN } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
 import type { Warning } from "../host/health.ts";
 import type { HostCall, PingResult } from "../host/host.types.ts";

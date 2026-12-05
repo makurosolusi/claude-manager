@@ -123,6 +123,7 @@ export async function runDaemon(input: DaemonOptions | (() => DaemonOptions | Pr
       },
     };
     server = serveHost({ handlers, path: hostSockPath(), log: hostLog });
+    await server.ready; // a Windows pipe reports a name already in use here, not by throwing
     writePid(process.pid);
   });
   hostLog(`started pid ${process.pid} (v${pkg.version})`);

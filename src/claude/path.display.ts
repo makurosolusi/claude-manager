@@ -5,10 +5,11 @@ import { homedir } from "node:os";
 const home = () => process.env.HOME || homedir();
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** `path` with a leading HOME replaced by `~`; `/Users/bobby` is not under `/Users/bob`. */
-export function displayPath(path: string): string {
+/** `path` with a leading HOME replaced by `~`; `/Users/bobby` is not under `/Users/bob`. On Windows a `\` after HOME counts too. */
+export function displayPath(path: string, platform: string = process.platform): string {
   const h = home();
-  return h && h !== "/" && (path === h || path.startsWith(`${h}/`)) ? `~${path.slice(h.length)}` : path;
+  const under = path.startsWith(`${h}/`) || (platform === "win32" && path.startsWith(`${h}\\`));
+  return h && h !== "/" && (path === h || under) ? `~${path.slice(h.length)}` : path;
 }
 
 /** Every HOME in `text` that sits at a path boundary (not followed by a path character other than `/`) becomes `~`. */
