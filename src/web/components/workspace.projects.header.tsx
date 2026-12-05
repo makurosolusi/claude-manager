@@ -93,7 +93,7 @@ export function ProjectsHeader(p: HeaderProps) {
   return (
     <div className="flex h-11 flex-none items-center gap-0.5 px-2 max-lg:h-14 max-lg:pr-14">
       {p.onCollapse
-        ? <Tooltip side="bottom" content={tip("Collapse projects", "⌘\\")}><button type="button" onClick={p.onCollapse} aria-label="Collapse projects" aria-keyshortcuts="Meta+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button></Tooltip>
+        ? <Tooltip side="bottom" content={tip("Collapse projects", "⌘⇧\\")}><button type="button" onClick={p.onCollapse} aria-label="Collapse projects" aria-keyshortcuts="Meta+Shift+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button></Tooltip>
         : null}
       <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold text-muted-foreground max-sm:sr-only">Projects</h2><span aria-hidden className="flex-1 sm:hidden" />
       <Inbox items={p.attention} now={p.now} onOpen={p.onOpenItem} />

@@ -32,8 +32,8 @@ export function ProjectsStrip({ model, selected, onOpen, onExpand, onInbox }: { 
   const colorOf = new Map(model.groups.flatMap((g) => g.projects.map((p) => [p.root.id, g.group ? SWATCH[g.group.color] : undefined] as const)));
   return (
     <nav aria-label="Projects" className="flex h-full w-[52px] flex-none flex-col items-center gap-1 border-r py-2">
-      <Tooltip side="right" content={<span className="flex items-center gap-2">Expand projects<kbd className="font-sans text-muted-foreground">⌘\</kbd></span>}>
-        <button type="button" onClick={onExpand} aria-label="Expand projects" aria-keyshortcuts="Meta+\" className={cn(TILE, "text-muted-foreground")}><ChevronsRight aria-hidden className="size-4" /></button>
+      <Tooltip side="right" content={<span className="flex items-center gap-2">Expand projects<kbd className="font-sans text-muted-foreground">⌘⇧\</kbd></span>}>
+        <button type="button" onClick={onExpand} aria-label="Expand projects" aria-keyshortcuts="Meta+Shift+\" className={cn(TILE, "text-muted-foreground")}><ChevronsRight aria-hidden className="size-4" /></button>
       </Tooltip>
       <Tooltip side="right" content="Needs your attention">
         <button type="button" onClick={onInbox} aria-label={`Attention: ${model.attention.length}`} className={cn(TILE, "text-muted-foreground")}>

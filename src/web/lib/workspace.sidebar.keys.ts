@@ -1,4 +1,5 @@
-// Global shortcuts of the projects sidebar: ⌘P (Ctrl+P) finds a project, ⌘\ collapses the pane, ⌘1–9 jumps to the Nth
+// Global shortcuts of the projects sidebar: ⌘P (Ctrl+P) finds a project, ⌘⇧\ collapses the pane (⌘\ alone is the app
+// sidebar's, see shell.routes.ts), ⌘1–9 jumps to the Nth
 // visible project (where the browser lets the page have it, as in the app), and with focus in the sidebar or on the page
 // body ⌥1–9 jumps and ⌥N opens the next chat that needs you. ⌥ combinations type characters on a Mac (German [ ] | { },
 // UK £, dead keys), so they are never taken from a text field, from elsewhere on the page or while composing.
@@ -20,12 +21,14 @@ export function placeOf(t: TargetLike, body: unknown): KeyPlace {
 
 /** The sidebar action for a keydown, or null. `e.code` is used for digits and N: ⌥ changes `e.key` on a Mac (⌥1 types ¡). */
 export function sidebarKey(e: KeyLike, place: KeyPlace): SidebarKey | null {
-  if (e.isComposing || e.shiftKey) return null;
+  if (e.isComposing) return null;
   const mod = e.metaKey || e.ctrlKey;
+  // `code`: with Shift, `key` reads "|" on most layouts.
+  if (mod && e.shiftKey && !e.altKey && e.code === "Backslash") return { kind: "collapse" };
+  if (e.shiftKey) return null;
   const digit = /^Digit([1-9])$/.exec(e.code);
   if (mod && !e.altKey) {
     if (e.key.toLowerCase() === "p") return { kind: "find" };
-    if (e.key === "\\") return { kind: "collapse" };
     return digit ? { kind: "jump", n: Number(digit[1]) } : null;
   }
   if (!e.altKey || mod || place.editable || !place.inSidebar) return null;

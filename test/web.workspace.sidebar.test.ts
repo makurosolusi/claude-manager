@@ -201,7 +201,10 @@ describe("sidebar rendering and keys", () => {
     const k = (o: Partial<KeyboardEvent>) => sidebarKey({ key: "", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, ...o }, { editable: false, inSidebar: true });
     expect(k({ key: "p", metaKey: true })).toEqual({ kind: "find" });
     expect(k({ key: "P", ctrlKey: true })).toEqual({ kind: "find" });
-    expect(k({ key: "\\", metaKey: true })).toEqual({ kind: "collapse" });
+    expect(k({ key: "|", code: "Backslash", metaKey: true, shiftKey: true })).toEqual({ kind: "collapse" });
+    expect(k({ key: "|", code: "Backslash", ctrlKey: true, shiftKey: true })).toEqual({ kind: "collapse" });
+    expect(k({ key: "\\", code: "Backslash", metaKey: true })).toBeNull(); // ⌘\ alone is the app sidebar's (shell.routes.ts)
+    expect(k({ key: "\\", code: "Backslash", ctrlKey: true })).toBeNull();
     expect(k({ key: "¡", code: "Digit1", altKey: true })).toEqual({ kind: "jump", n: 1 });
     expect(k({ key: "9", code: "Digit9", metaKey: true })).toEqual({ kind: "jump", n: 9 });
     expect(k({ key: "˜", code: "KeyN", altKey: true })).toEqual({ kind: "next-needs" });
