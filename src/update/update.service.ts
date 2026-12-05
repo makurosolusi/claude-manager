@@ -1,13 +1,15 @@
-import { chmodSync, closeSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, openSync, rmSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { CliError } from "../cli.error.ts";
-import { probeVersion } from "../install/live.binary.ts";
+import { replaceExecutable } from "../install/exec.replace.ts";
+import { exeSuffix, probeVersion } from "../install/live.binary.ts";
 import { mb, type UpdateProgress } from "./update.progress.ts";
 import { GITHUB_API, GITHUB_DOWNLOAD, RELEASE_REPO, releaseUrlProblem, SUMS_ASSET } from "./update.config.ts";
 
 const BIN = "claude-manager";
 const EXEC_MODE = 0o755;
-const PLATFORMS: Record<string, string> = { darwin: "darwin", linux: "linux" };
+/** Release asset names per platform; scripts/build.ts names the Windows builds claude-manager-windows-<arch>.exe. */
+const PLATFORMS: Record<string, string> = { darwin: "darwin", linux: "linux", win32: "windows" };
 const ARCHES: Record<string, string> = { x64: "x64", arm64: "arm64" };
 const BUN_RUNTIMES = new Set(["bun", "bun.exe"]);
 
@@ -39,12 +41,12 @@ export function releaseVersion(tag: string): string | undefined {
   return m ? `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}` : undefined;
 }
 
-/** Release asset name for a platform/arch, e.g. claude-manager-darwin-arm64. */
+/** Release asset name for a platform/arch, e.g. claude-manager-darwin-arm64 or claude-manager-windows-x64.exe. */
 export function assetName(platform: string = process.platform, arch: string = process.arch): string {
   const os = PLATFORMS[platform];
   const cpu = ARCHES[arch];
-  if (!os || !cpu) throw new CliError(`no release binary for ${platform}-${arch}; supported: darwin/linux on x64/arm64`);
-  return `${BIN}-${os}-${cpu}`;
+  if (!os || !cpu) throw new CliError(`no release binary for ${platform}-${arch}; supported: darwin/linux/win32 on x64/arm64`);
+  return `${BIN}-${os}-${cpu}${exeSuffix(platform)}`;
 }
 
 /** True when running as a compiled binary rather than `bun src/cli.ts`. */
@@ -139,7 +141,7 @@ export async function downloadVerified(tag: string, asset: string, path: string,
 /** Downloads `asset` of release `tag`, verifies its sha256, checks `--version` prints `tag`, then atomically replaces `target`. */
 export async function installRelease(tag: string, target: string, asset: string, src: ReleaseSource = defaultSource(), ui?: UpdateProgress): Promise<void> {
   // Same directory as the target so rename() stays on one filesystem and is atomic.
-  const tmp = join(dirname(target), `.${basename(target)}.update-${process.pid}`);
+  const tmp = join(dirname(target), `.${basename(target)}.update-${process.pid}${exeSuffix()}`);
   try {
     await downloadVerified(tag, asset, tmp, src, ui);
     ui?.step("Installing…");
@@ -147,7 +149,7 @@ export async function installRelease(tag: string, target: string, asset: string,
     // Run it before it replaces anything: a release that can't start (wrong arch, broken build) must leave the old binary.
     const version = await probeVersion(tmp);
     if (compareVersions(version, tag) !== 0) throw new Error(`${asset} reports version ${version}, not ${tag}`);
-    renameSync(tmp, target);
+    replaceExecutable(tmp, target);
   } catch (err) {
     rmSync(tmp, { force: true });
     if (err instanceof CliError) throw err;

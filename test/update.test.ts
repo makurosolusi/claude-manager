@@ -99,9 +99,12 @@ describe("assetName / isCompiledBinary", () => {
     expect(assetName("darwin", "x64")).toBe("claude-manager-darwin-x64");
     expect(assetName("linux", "x64")).toBe("claude-manager-linux-x64");
     expect(assetName("linux", "arm64")).toBe("claude-manager-linux-arm64");
+    expect(assetName("win32", "x64")).toBe("claude-manager-windows-x64.exe");
+    expect(assetName("win32", "arm64")).toBe("claude-manager-windows-arm64.exe");
   });
   test("unsupported platform/arch throws", () => {
-    expect(() => assetName("win32", "x64")).toThrow("no release binary for win32-x64");
+    expect(() => assetName("win32", "ia32")).toThrow("no release binary for win32-ia32");
+    expect(() => assetName("freebsd", "x64")).toThrow("no release binary for freebsd-x64");
     expect(() => assetName("linux", "ia32")).toThrow("no release binary for linux-ia32");
   });
   test("bun runtime is not a compiled binary", () => {

@@ -31,7 +31,7 @@ export const updateCommand: Command = {
   usage: `Usage: claude-manager update [--check] [--no-link] [--yes]
 
 Downloads the latest GitHub release for this OS/arch, verifies its SHA256
-checksum, replaces the running binary in place (macOS and Linux), then has the
+checksum, replaces the running binary in place, then has the
 new binary go live: promote it, recompile the policy snapshot and restart a
 running host, and refresh the PATH link to the live binary. Refused while sleep mode is on.
 
@@ -52,9 +52,6 @@ Options:
     // The app owns its own copy: replacing the binary under it would leave the app and the command on different versions.
     await assertUpdatableHere(values.check!);
     if (!values.check) {
-      if (process.platform === "win32") {
-        throw new CliError("self-update is not supported on Windows (experimental build); download the new .exe from the releases page manually");
-      }
       if (!isCompiledBinary()) throw new CliError('running from source; update with "git pull" instead');
     }
 

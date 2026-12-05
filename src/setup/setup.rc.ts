@@ -7,9 +7,11 @@ export const RC_MARK = "# claude-manager: lets Terminal find the claude-manager 
 
 /**
  * The profile Terminal reads for an interactive login shell: zsh -> ~/.zshrc; bash -> ~/.bash_profile when it exists,
- * else ~/.profile (bash reads only the first of them); undefined for any other shell.
+ * else ~/.profile (bash reads only the first of them); undefined for any other shell, and on Windows, where the
+ * live binary's folder goes on the user PATH instead (live.link.ts, win.user.path.ts).
  */
-export function rcFile(shell: string | undefined = process.env.SHELL): string | undefined {
+export function rcFile(shell: string | undefined = process.env.SHELL, platform: string = process.platform): string | undefined {
+  if (platform === "win32") return undefined;
   const name = shell ? basename(shell) : "zsh"; // macOS default shell
   if (name === "zsh") return join(home(), ".zshrc");
   if (name === "bash") return existsSync(join(home(), ".bash_profile")) ? join(home(), ".bash_profile") : join(home(), ".profile");

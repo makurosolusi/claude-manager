@@ -78,7 +78,7 @@ detect_platform() {
     Linux) os=linux ;;
     MINGW* | MSYS* | CYGWIN*)
       fail "this installer does not support Windows ($uname_s)" \
-        "Download claude-manager-windows-x64.exe from https://github.com/$REPO/releases/latest (experimental, no self-update)."
+        "In PowerShell run: irm https://github.com/$REPO/releases/latest/download/install.ps1 | iex"
       ;;
     *) fail "unsupported OS $uname_s" "claude-manager supports macOS and Linux." ;;
   esac

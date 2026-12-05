@@ -26,11 +26,13 @@ export const inAppBundle = (path: string) => path.includes(BUNDLE_SEGMENT);
 /**
  * Where `claude` is: the shared resolver (custom path, CLAUDE_MANAGER_CLAUDE_BIN, PATH, the installers' usual folders),
  * else the login shell's answer (as a Terminal window would give, e.g. a version manager's folder). Never throws: a shell
- * that fails to start reads as "not asked".
+ * that fails to start reads as "not asked". Windows has no login shell to ask (no /bin/zsh, and SHELL is unset), so the
+ * resolver's answer is the whole answer there.
  */
-export async function findClaude(shell: string | undefined = process.env.SHELL): Promise<string | undefined> {
+export async function findClaude(shell: string | undefined = process.env.SHELL, platform: string = process.platform): Promise<string | undefined> {
   const r = resolveClaudeBin(true);
   if (r.found || r.source === "config") return r.found ? r.path : undefined; // a broken custom path is not replaced by another install
+  if (platform === "win32") return undefined;
   try {
     const proc = Bun.spawn([shell || "/bin/zsh", "-l", "-c", "command -v claude"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: FIND_TIMEOUT_MS });
     const out = await new Response(proc.stdout).text();
