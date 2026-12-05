@@ -176,6 +176,22 @@ test("findClaude falls back to ~/.local/bin/claude and ~/.claude/local/claude wh
   }
 });
 
+test("findClaude on Windows (injected) asks no login shell: the resolver's answer is the whole answer", async () => {
+  const path = process.env.PATH;
+  process.env.PATH = "/usr/bin:/bin"; // test-only: no claude on PATH
+  const marker = join(ctx.home, "shell-ran");
+  const shell = join(ctx.home, "fake-shell");
+  writeFileSync(shell, `#!/bin/sh\n: > ${JSON.stringify(marker)}\necho /opt/claude/bin/claude\n`, { mode: 0o755 }); // test-only
+  try {
+    expect(await findClaude(shell, "darwin")).toBe("/opt/claude/bin/claude"); // the fake shell does answer elsewhere
+    rmSync(marker);
+    expect(await findClaude(shell, "win32")).toBeUndefined();
+    expect(existsSync(marker)).toBe(false);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
 async function findsUnderTempHome() {
   expect(await findClaude("/usr/bin/false")).toBeUndefined();
   const local = join(ctx.home, ".local", "bin", "claude");
