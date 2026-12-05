@@ -205,9 +205,9 @@ With an identity only, the app is signed but not notarized. See [docs/native.md]
 
 ## Requirements
 
-- **OS:** macOS and Linux, x64 or arm64. The Windows build (`claude-manager-windows-x64.exe`) is experimental. It has no install script and no self-update, and `service` does not run there.
+- **OS:** macOS, Linux, and Windows 10 (1809 or later) or Windows 11, x64 or arm64. On Windows, install with `irm https://github.com/makurosolusi/claude-manager/releases/latest/download/install.ps1 | iex` in PowerShell; no admin rights needed. There is no `service` on Windows yet, and the native Windows app is coming in a later release. See [docs/install.md](docs/install.md#windows).
 - **Claude Code:** the `claude` CLI, on your `PATH` or in its usual install folder (`~/.local/bin`, Homebrew, ...); otherwise set its location in Settings, Claude Code or with `claude-manager config set claudePath <path>` ([details](docs/configuration.md#finding-claude-code)). Managers need version 2.1.332 or newer (the tested version). `claude-manager doctor` warns on older versions.
-- **Install script:** `curl`, and `sha256sum` or `shasum`.
+- **Install script:** `curl`, and `sha256sum` or `shasum` (Windows: PowerShell 5.1, which ships with Windows).
 - **Dashboard:** a modern web browser.
 - **Development:** Bun 1.4.2.
 

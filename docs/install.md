@@ -22,10 +22,34 @@ Behavior:
 - It shows what it replaces (`Updating 2.2.0 -> 2.3.1`) and stops with "already up to date" before downloading when the installed version matches. `--force` reinstalls.
 - It checks write permission and free space first, downloads into a temp directory next to the destination, verifies the checksum, then renames the file into place. The temp directory is removed on failure, Ctrl-C and `SIGTERM`. A checksum mismatch deletes the download and installs nothing. Without `sha256sum` or `shasum` it refuses to install.
 - Transient network errors are retried three times and a partial download is resumed. It honors `HTTPS_PROXY`. It uses `curl`, or `wget` when curl is missing.
-- It refuses unsupported systems with the reason: Windows (Git Bash), musl Linux (Alpine) and unknown architectures. On an Intel shell under Rosetta it installs the native arm64 build.
+- It refuses unsupported systems with the reason: Windows (use [`install.ps1`](#windows)), musl Linux (Alpine) and unknown architectures. On an Intel shell under Rosetta it installs the native arm64 build.
 - It never uses `sudo`, never edits shell profiles and never runs `claude-manager install` for you. It ends with the next steps: a PATH line when needed, `claude-manager install` and `claude-manager doctor`.
 - If `<dir>/claude-manager` is a link to the live binary (`claude-manager install` creates it), the script replaces the link with the downloaded file and warns that hooks keep running the old version until you run `claude-manager install`, which relinks it. "Already up to date" compares with the version behind the link.
 - A file at the destination that does not print a version is left alone unless you pass `--force`. A directory is never replaced.
+
+## Windows
+
+Needs Windows 10 1809 or later, or Windows 11 (x64 or arm64), and [Claude Code](configuration.md#finding-claude-code). [Git for Windows](https://git-scm.com/downloads/win) is recommended: without it Undo is off, and the status line runs under PowerShell. No admin rights are needed. In PowerShell:
+
+```powershell
+irm https://github.com/makurosolusi/claude-manager/releases/latest/download/install.ps1 | iex
+```
+
+For a fixed version, save `install.ps1` and run `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Version 2.3.1` (or set `CLAUDE_MANAGER_VERSION`; `CLAUDE_MANAGER_REPO` picks another `owner/name`).
+
+The script downloads `claude-manager-windows-x64.exe` or `-arm64.exe` for the machine's own architecture, checks it against `SHA256SUMS`, then runs `claude-manager.exe install`. That copies the binary to `%USERPROFILE%\.claude-manager\bin\claude-manager.exe`, adds that folder to your user PATH and installs the hooks. Open a new terminal afterwards, then run `claude-manager doctor`.
+
+To install by hand, download the `.exe` and `SHA256SUMS` from the Releases page, then:
+
+```powershell
+(Get-FileHash .\claude-manager-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
+Select-String 'claude-manager-windows-x64.exe' .\SHA256SUMS
+.\claude-manager-windows-x64.exe install
+```
+
+The two hashes must match. `uninstall` takes the folder off your PATH again.
+
+The builds are not signed yet, so SmartScreen may stop a downloaded `.exe`: choose **More info**, then **Run anyway**. The native Windows app is coming in a later release.
 
 ## Manual install
 
@@ -41,7 +65,7 @@ If the shell prints `Permission denied`, the file is not executable. Run `chmod 
 
 ## The live hook binary
 
-`install` and `update` also put `claude-manager` on your PATH: they link `~/.local/bin/claude-manager` (or `$CLAUDE_MANAGER_INSTALL_DIR`) to the live copy, so the terminal, the hooks and agents all run one binary. This is how a local build (`./dist/claude-manager install`) becomes available from any terminal. If the directory is not on PATH, they print a line to add to your shell profile (they never edit it). An existing `claude-manager` there that is a link or an `install.sh` copy is replaced by the link; anything else is left alone with a warning. `--no-link` skips it, `uninstall` removes the link only when it points at the live copy, and Windows is skipped. `install.sh` still installs the release binary into that directory, and the next `claude-manager install` swaps it for the link.
+`install` and `update` also put `claude-manager` on your PATH: they link `~/.local/bin/claude-manager` (or `$CLAUDE_MANAGER_INSTALL_DIR`) to the live copy, so the terminal, the hooks and agents all run one binary. This is how a local build (`./dist/claude-manager install`) becomes available from any terminal. If the directory is not on PATH, they print a line to add to your shell profile (they never edit it). An existing `claude-manager` there that is a link or an `install.sh` copy is replaced by the link; anything else is left alone with a warning. `--no-link` skips it, `uninstall` removes the link only when it points at the live copy. On Windows there is no link (it needs Developer Mode); the folder is on your user PATH instead, see [Windows](#windows). `install.sh` still installs the release binary into that directory, and the next `claude-manager install` swaps it for the link.
 
 Hooks run a private copy at `~/.claude-manager/bin/claude-manager`, which only `install` and `update` replace, so a dev build cannot change the live hook. `doctor` warns when the hook points elsewhere, and `install` repoints it.
 
@@ -59,7 +83,7 @@ claude-manager update                 # download, verify SHA256, replace the bin
 
 `update` verifies the SHA256 checksum, then refreshes the live copy. `install` and `update` promote the binary, recompile the policy snapshot and restart the host and an installed [service](service.md). Both refuse while sleep mode is on. Run `claude-manager doctor` afterwards; it flags a hook that points elsewhere and a snapshot compiled by another version. Run `claude-manager install` once to fix either.
 
-The Windows binary has no self-update. Download the new `.exe` from the Releases page.
+On Windows, `update` moves the running `.exe` aside as `claude-manager.exe.old-<number>` and puts the new one in place. Old copies are deleted on the next update, or when no process uses them.
 
 ## Uninstall
 

@@ -52,6 +52,8 @@ Every part of claude-manager (chats and managers, the connection test, sign-in, 
 3. `PATH`;
 4. the usual install folders: `~/.local/bin` (the official installer), `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`, and `$npm_config_prefix/bin` when that is set.
 
+On Windows the same order applies, with `claude.exe` (any `PATHEXT` extension) in these folders: `%USERPROFILE%\.local\bin` (the native installer), `%LOCALAPPDATA%\Microsoft\WinGet\Links`, `%APPDATA%\npm` and `%npm_config_prefix%`. npm's `claude.cmd` can't be started without a shell: claude-manager uses the `claude.exe` next to it (or in its `node_modules\@anthropic-ai\claude-code\bin`) when there is one, and otherwise reports it as not found. Install the native one (`irm https://claude.ai/install.ps1 | iex`) or set `claudePath` to its `claude.exe`.
+
 A set `claudePath` or `CLAUDE_MANAGER_CLAUDE_BIN` is final: when nothing runs there, Claude Code reads as not found rather than another install being used. The answer is reused for 5 seconds at most, so a Claude Code installed later is picked up by the running host without a restart. Chats get the absolute path, with its folder on their `PATH` (first for the install folders above, last for any other folder).
 
 The service (`service install`) writes these folders into its `PATH` even when they do not exist yet, since an app opened from the Dock passes only `/usr/bin:/bin:/usr/sbin:/sbin`. `setup repair` (run by the app at every launch) appends the missing ones to the PATH of a service written without them and reloads it; the rest of that service's environment is kept as it was.

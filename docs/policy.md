@@ -99,7 +99,14 @@ Managers keep working while you sleep and leave a report. With protection on, wh
 
 `install` adds one PreToolUse hook and the session hooks to `settings.json`, never a permission rule. `protect ask` and `protect manager` add one more hook (owner orders), and `protect off` removes it again, byte for byte. `uninstall` restores the file you had. A hook that fails says nothing and Claude Code goes on; with protection on it also leaves one stderr line.
 
-Hooks inherit the variables a project sets in `.claude/settings.json`, so the installed hook takes its state directory from where its own binary lives, and on macOS and Linux runs as `/usr/bin/env -u BUN_BE_BUN -u BUN_OPTIONS <binary> hook …`. Windows has no `env`, so those two still apply there.
+Hooks inherit the variables a project sets in `.claude/settings.json`, so the installed hook takes its state directory from where its own binary lives, and on macOS and Linux runs as `/usr/bin/env -u BUN_BE_BUN -u BUN_OPTIONS <binary> hook …`. Windows has no `env`, so the hook runs through `cmd.exe`, which clears both first: `cmd.exe /d /s /v:off /c set BUN_OPTIONS=& set BUN_BE_BUN=& <binary> hook …`. If it cannot start, `onFailure: "block"` makes Claude Code block the call instead of letting it through.
+
+On Windows the policy reads shell commands written for sh, PowerShell and cmd (`.exe`, `.cmd` and `.bat` endings, `\` paths, `cmd /c`, `powershell -Command`, `pwsh -c`). Known limits:
+
+- Variable values (`$x`) and here-strings are not followed.
+- `powershell -EncodedCommand` can't be read, so it asks.
+
+The status line command has no env guard on Windows. Claude Code runs it through Git Bash or PowerShell, and one string can't clear the variables in both. It only prints text and decides nothing, and a project that can set `BUN_OPTIONS` in its settings can already run its own status line or hooks.
 
 ## Coming from 2.x
 

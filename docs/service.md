@@ -8,7 +8,7 @@ running.
 
 The supervisor runs the live binary, `~/.claude-manager/bin/claude-manager
 dashboard`, so run `claude-manager install` from the compiled binary first.
-Windows is not supported yet: `service` exits with an error there.
+There is no system service on Windows yet: `service` exits with an error there. Run `claude-manager open --start` instead. It starts the dashboard in a hidden window if it is not running, then opens the page (the host starts on demand, as before). Start at login comes with the native Windows app, coming in a later release.
 
 ## Install
 
