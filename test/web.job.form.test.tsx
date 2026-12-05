@@ -2,11 +2,12 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { JobsEmpty } from "../src/web/components/job.empty.tsx";
+import { runWait } from "../src/web/components/job.toast.tsx";
 import { stepValue } from "../src/web/components/job.form.limits.tsx";
 import { WhenSection } from "../src/web/components/job.form.when.tsx";
 import { filterOptions } from "../src/web/components/job.picker.tsx";
 import { projectOptions } from "../src/web/components/job.form.what.tsx";
-import { blockedReason, EMPTY_FORM, formOf, isDirty, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
+import { blockedReason, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, loadDraft, saveDraft, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
 import { fmtRun, nextRuns, parseCron, scheduleOf, scheduleSummary } from "../src/web/lib/job.schedule.ts";
 
 const TZ = "Asia/Jakarta"; // UTC+7, no DST
@@ -172,4 +173,65 @@ test("Edit fills the form from the job: the closest preset, the caps and the day
   const back = jobBody(f, TZ, NOW) as { schedule: unknown };
   expect(validateForm(f)).toEqual({});
   expect(back.schedule).toEqual({ at: "09:00", days: [1, 2, 3, 4, 5], tz: TZ });
+});
+
+test("close requests reach only the form that is open: X, then a reopen, does not close or prompt the new form", () => {
+  const relay = closeRelay();
+  const log: string[] = [];
+  const sheetClose = () => log.push("closed");
+  // Open, clean form: X closes at once.
+  let detach = relay.attach(() => sheetClose());
+  relay.request(sheetClose);
+  detach();
+  expect(log).toEqual(["closed"]);
+  // Reopen: nothing happens until the owner asks again (the old request does not replay).
+  detach = relay.attach(() => log.push("prompt"));
+  expect(log).toEqual(["closed"]);
+  relay.request(sheetClose);
+  expect(log).toEqual(["closed", "prompt"]);
+  // A stale detach from the first form never removes the second form's handler.
+  const stale = relay.attach(() => log.push("first"));
+  relay.attach(() => log.push("second"));
+  stale();
+  relay.request(sheetClose);
+  expect(log.at(-1)).toBe("second");
+  detach();
+});
+
+test("an edit sends the schedule and zone only when When changed, and the expiry when changed or lapsed", () => {
+  const start = form({ preset: "weekdays", at: "09:00", expiresDays: "5" });
+  const live = { status: "active" as const, expiresAt: new Date(NOW + 5 * 86_400_000).toISOString() };
+  const words = editBody({ ...start, brief: "new words" }, start, live, TZ, NOW);
+  expect(words.brief).toBe("new words");
+  expect(words).not.toHaveProperty("schedule");
+  expect(words).not.toHaveProperty("type");
+  expect(words).not.toHaveProperty("expiresAt");
+  expect(editBody({ ...start, at: "10:00" }, start, live, TZ, NOW).schedule).toEqual({ at: "10:00", days: [1, 2, 3, 4, 5], tz: TZ });
+  expect(editBody({ ...start, expiresDays: "9" }, start, live, TZ, NOW).expiresAt).toBe(new Date(NOW + 9 * 86_400_000).toISOString());
+  const expired = { status: "expired" as const, expiresAt: new Date(NOW - 1000).toISOString() };
+  expect(editBody(start, start, expired, TZ, NOW).expiresAt).toBe(new Date(NOW + 5 * 86_400_000).toISOString());
+});
+
+test("the draft never keeps the check command", () => {
+  const mem = new Map<string, string>();
+  const g = globalThis as { sessionStorage?: unknown };
+  const had = g.sessionStorage;
+  g.sessionStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
+  try {
+    saveDraft(form({ type: "loop", checkCmd: "secret-tool --token x" }));
+    expect([...mem.values()].join()).not.toContain("secret-tool");
+    expect(loadDraft()).toMatchObject({ type: "loop", checkCmd: "", brief: "Review open PRs" });
+  } finally {
+    g.sessionStorage = had;
+  }
+});
+
+test("Run now says when it has to wait: host down, budget paused, or the job's own daily limit", () => {
+  const job = { spentToday: 0, caps: { maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 2 } };
+  expect(runWait("up", "ok", job)).toBeNull();
+  expect(runWait("down", "ok", job)).toBe("host");
+  expect(runWait("stopped", undefined, job)).toBe("host");
+  expect(runWait("up", "paused", job)).toBe("budget");
+  expect(runWait("up", "runaway", job)).toBe("budget");
+  expect(runWait("up", "warn", { ...job, spentToday: 1 })).toBe("cap");
 });

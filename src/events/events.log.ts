@@ -27,6 +27,7 @@ export const EVENT_TEMPLATES = {
   "job.paused": "Job {detail} paused",
   "job.expired": "Job {detail} expired",
   "job.done": "Job {detail} done",
+  "job.run-now": "Job {detail} set to run now",
   "market.update": "Market update: {detail}",
   "market.revoked": "Market revoked: {detail}",
 } as const;

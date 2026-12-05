@@ -136,7 +136,7 @@ async function run(args: string[]): Promise<number> {
     case "edit": {
       const id = idOf(pos[0]);
       const j = await editJob(id, patchOf(await getJob(id), v), by);
-      said(`edited ${j.id} (${statusLabel(j)})${j.status === "paused" && j.createdBy !== "owner" ? `; the owner turns it on with: claude-manager jobs resume ${j.id}` : ""}`);
+      said(`edited ${j.id} (${statusLabel(j)})${j.needsOk ? `; the owner turns it on with: claude-manager jobs resume ${j.id}` : ""}`);
       return 0;
     }
     case "run": said(`${(await runJobNow(idOf(pos[0]), by)).id} runs on the host's next tick (within a minute)`); return 0;

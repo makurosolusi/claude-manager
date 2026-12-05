@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
-import { blockedReason, clearDraft, EMPTY_FORM, formOf, isDirty, jobBody, LIMITS, loadDraft, saveDraft, serverField, validateForm, type FieldErrors, type FieldKey, type JobForm } from "@/lib/job.form.model.ts";
+import { blockedReason, clearDraft, closeRelay, editBody, EMPTY_FORM, formOf, isDirty, jobBody, LIMITS, loadDraft, saveDraft, serverField, validateForm, type CloseRelay, type FieldErrors, type FieldKey, type JobForm } from "@/lib/job.form.model.ts";
 import { browserTimeZone } from "@/lib/job.schedule.ts";
 import { jobAction, JOBS_PATH, writeJob, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
@@ -30,10 +30,11 @@ export const startForm = (initial?: Partial<JobForm>): JobForm => (initial ? { .
 
 /** How a sheet ended: the job, what happened, and a warning when "run now" did not take after the create. */
 export interface JobDone { job: JobView; how: "created" | "started" | "edited"; warning?: string }
-interface FormProps { initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void; closeAsk: number }
+interface FormProps { initial?: Partial<JobForm>; editing?: JobView; usedProjects: readonly string[]; onDone: (d: JobDone) => void; onClose: () => void; relay: CloseRelay }
 
-function Form({ initial, editing, usedProjects, onDone, onClose, closeAsk }: FormProps) {
-  const start = useMemo(() => (editing ? formOf(editing) : { ...EMPTY_FORM, ...initial }), [initial, editing]);
+function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormProps) {
+  // Fixed for this opening: a refetched job (the detail page polls) must not move the baseline under the owner's edits.
+  const [start] = useState(() => (editing ? formOf(editing) : { ...EMPTY_FORM, ...initial }));
   const [f, setF] = useState<JobForm>(() => (editing ? start : startForm(initial)));
   const [touched, setTouched] = useState<ReadonlySet<FieldKey>>(new Set());
   const [submitted, setSubmitted] = useState(false);
@@ -62,8 +63,10 @@ function Form({ initial, editing, usedProjects, onDone, onClose, closeAsk }: For
   const errors: FieldErrors = { ...Object.fromEntries(Object.entries(all).filter(([k]) => submitted || touched.has(k as FieldKey))), ...server };
   const dirty = isDirty(f, start);
   useEffect(() => { if (dirty && !editing) saveDraft(f); }, [f, dirty, editing]);
-  // The sheet's X, Esc and backdrop bump `closeAsk`: close at once when clean, else confirm.
-  useEffect(() => { if (closeAsk) (dirty ? setAsking(true) : onClose()); }, [closeAsk]);
+  // The sheet's X, Esc and backdrop come here while this form is open: close at once when clean, else confirm.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  useEffect(() => relay.attach(() => (dirtyRef.current ? setAsking(true) : onClose())), [relay, onClose]);
 
   const set = <K extends keyof JobForm>(k: K, v: JobForm[K]) => {
     setF((x) => ({ ...x, [k]: v }));
@@ -79,12 +82,8 @@ function Form({ initial, editing, usedProjects, onDone, onClose, closeAsk }: For
   };
 
   const save = async (): Promise<JobDone> => {
-    const body = jobBody(f, tz);
-    if (editing) {
-      if (f.expiresDays === start.expiresDays) delete body.expiresAt; // untouched: keep the exact expiry
-      return { job: (await writeJob("PATCH", `${JOBS_PATH}/${editing.id}`, body)).job, how: "edited" };
-    }
-    const { job } = await writeJob("POST", JOBS_PATH, body);
+    if (editing) return { job: (await writeJob("PATCH", `${JOBS_PATH}/${editing.id}`, editBody(f, start, editing, tz))).job, how: "edited" };
+    const { job } = await writeJob("POST", JOBS_PATH, jobBody(f, tz));
     clearDraft();
     if (!runNow.current) return { job, how: "created" };
     try {
@@ -121,7 +120,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, closeAsk }: For
       <form ref={formRef} noValidate onSubmit={(e) => void submit(e)} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
           <WhatSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} submitHint={editing ? "saves your changes" : "creates the job"} />
-          <WhenSection f={f} set={set} errors={errors} tz={tz} now={now} />
+          <WhenSection f={f} set={set} errors={errors} tz={tz} now={now} editing={!!editing} />
           <LimitsSection f={f} set={set} errors={errors} open={limitsOpen} onToggle={setLimitsOpen} />
         </div>
         <footer className="flex shrink-0 flex-col gap-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
@@ -146,11 +145,11 @@ interface Props { open: boolean; initial?: Partial<JobForm>; editing?: JobView; 
 
 /** The job sheet: New job (from scratch, an example or an agent), or Edit job with `editing`. A new job's draft is kept for the tab; a changed form asks before it is dropped. */
 export function JobSheet({ open, initial, editing, usedProjects, onDone, onClose }: Props) {
-  const [closeAsk, setCloseAsk] = useState(0);
+  const relay = useMemo(closeRelay, []);
   return (
-    <Sheet open={open} title={editing ? `Edit job ${editing.id}` : "New job"} onClose={() => setCloseAsk((n) => n + 1)}
+    <Sheet open={open} title={editing ? `Edit job ${editing.id}` : "New job"} onClose={() => relay.request(onClose)}
       description={editing ? "Changes apply from the next run; a new schedule moves the next run." : "An agent that runs on its own, on a schedule or in a loop, within limits you set."}>
-      <Form initial={initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} closeAsk={closeAsk} />
+      <Form initial={initial} editing={editing} usedProjects={usedProjects} onDone={onDone} onClose={onClose} relay={relay} />
     </Sheet>
   );
 }

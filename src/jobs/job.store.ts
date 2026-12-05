@@ -84,28 +84,32 @@ export async function listJobs(f: JobFilter = {}): Promise<JobPage> {
 export async function editJob(id: string, patch: JobPatch, by: JobActor, now: Date = new Date()): Promise<Job> {
   return mutate((d) => {
     const i = d.items.indexOf(find(d, id));
-    d.items[i] = applyEdit(d.items[i]!, patch, by, now);
+    const last = d.items[i]!.lastRunId ? getRun(d.items[i]!.lastRunId!) : undefined;
+    d.items[i] = applyEdit(d.items[i]!, patch, by, now, last?.status === "running");
     return { result: { ...d.items[i]! } };
   });
 }
 
 /**
  * Owner-only: makes an active job due now, so the host's next tick starts it through the usual path (runs at once, daily
- * spend, budget pause and failure count all apply). Refused while its last run is still open or its runs are used up.
+ * spend, budget pause and failure count all apply); event `job.run-now`. Refused while its last run is still open or its
+ * runs are used up. A host that is down starts it when it comes back (the boot rebase keeps this due time).
  */
 export async function runJobNow(id: string, by: JobActor, now: Date = new Date()): Promise<Job> {
   checkActor(by);
   if (by !== "owner") fail(`${by} cannot run job ${id} now: only the owner starts a run by hand`);
-  return mutate((d) => {
+  const j = await mutate((d) => {
     const x = find(d, id);
     if (x.status !== "active") fail(`job ${id} is ${x.status}; ${x.status === "paused" ? "resume it first" : "only an active job can run"}`);
     const open = x.lastRunId ? getRun(x.lastRunId) : undefined;
     // A conflict (409), not bad input: the same request works once the open run is closed.
     if (open?.status === "running") throw new CliError(`job ${id} is already running (run ${open.n}, started ${open.startedAt}); wait for it to finish`, 1, "conflict");
     if (x.runs >= x.caps.maxRuns) fail(`job ${id} has used its ${x.caps.maxRuns} runs; raise max runs first`);
-    Object.assign(x, { nextDueAt: now.toISOString(), updatedAt: now.toISOString() });
+    Object.assign(x, { nextDueAt: now.toISOString(), runNowAt: now.toISOString(), updatedAt: now.toISOString() });
     return { result: { ...x } };
   });
+  await note("job.run-now", j, now);
+  return j;
 }
 
 /** Pauses an active job. Anyone may pause (the safe direction); `reason` is "owner" unless the host pauses it. */
@@ -115,6 +119,7 @@ export async function pauseJob(id: string, by: JobActor, reason: PauseReason = "
     const x = find(d, id);
     if (x.status !== "active") fail(`job ${id} is ${x.status}; only an active job can be paused`);
     Object.assign(x, { status: "paused", pauseReason: reason, updatedAt: now.toISOString() });
+    delete x.runNowAt; // a paused job's Run now is void: resume starts it on its own timing
     return { result: { ...x } };
   });
   await note("job.paused", j, now, ` (${reason})`);
@@ -131,6 +136,7 @@ export async function resumeJob(id: string, by: JobActor, now: Date = new Date()
     if (Date.parse(x.expiresAt) <= now.getTime()) fail(`job ${id} has expired; extend it first`);
     Object.assign(x, { status: "active", failStreak: 0, nextDueAt: dueFrom(x, now), updatedAt: now.toISOString(), approvedAt: x.approvedAt ?? now.toISOString() });
     delete x.pauseReason;
+    delete x.needsOk;
     return { result: { ...x } };
   });
 }
@@ -194,6 +200,7 @@ export async function startRun(jobId: string, managerId: string, now: Date = new
     if (j.runs >= j.caps.maxRuns) fail(`job ${jobId} has used its ${j.caps.maxRuns} runs`);
     const run: JobRun = { id: `r${d.nextRunId++}`, jobId, n: ++j.runs, managerId, startedAt: now.toISOString(), status: "running" };
     Object.assign(j, { lastRunId: run.id, updatedAt: run.startedAt });
+    delete j.runNowAt;
     if (j.schedule) j.nextDueAt = nextDue(j.schedule, now).toISOString();
     else delete j.nextDueAt;
     await appendRun(run);
@@ -270,7 +277,8 @@ export async function recordCheck(runId: string, check: { exit: number; ms: numb
 /** Host boot: a job that came due while the host was down waits for its next slot instead of firing at once (no catch-up). */
 export async function rebaseDue(now: Date = new Date()): Promise<number> {
   return mutate((d) => {
-    const late = d.items.filter((j) => j.status === "active" && j.nextDueAt !== undefined && Date.parse(j.nextDueAt) <= now.getTime());
+    // A job the owner set to run now keeps that: it is a request, not a missed slot.
+    const late = d.items.filter((j) => j.status === "active" && !j.runNowAt && j.nextDueAt !== undefined && Date.parse(j.nextDueAt) <= now.getTime());
     for (const j of late) j.nextDueAt = (j.schedule ? nextDue(j.schedule, now) : nextLoopDue(now, j.loop!.gapMin)).toISOString();
     return { save: late.length > 0, result: late.length };
   });

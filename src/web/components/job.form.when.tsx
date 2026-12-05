@@ -42,10 +42,10 @@ function Preview({ f, tz, now, error }: { f: JobForm; tz: string; now: number; e
   );
 }
 
-interface Props { f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]) => void; errors: FieldErrors; tz: string; now: number }
+interface Props { f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]) => void; errors: FieldErrors; tz: string; now: number; editing?: boolean }
 
 /** Section 2: Schedule (presets or a cron line) or Loop, with a summary and the next run times always in view. */
-export function WhenSection({ f, set, errors, tz, now }: Props) {
+export function WhenSection({ f, set, errors, tz, now, editing }: Props) {
   const toggleDay = (d: number) => set("days", f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d].sort((a, b) => a - b));
   const timed = f.preset === "daily" || f.preset === "weekdays" || f.preset === "weekly";
   const whenErr = { id: fieldIds("job-when").error, text: errors.when };
@@ -103,7 +103,7 @@ export function WhenSection({ f, set, errors, tz, now }: Props) {
             </span>
           </Field>
           <p className="flex items-start gap-2 rounded-md border bg-muted/40 p-3 text-sm"><Repeat aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            The first run starts as soon as you create the job, then every {f.gap || "?"} min after the previous one ends{f.checkCmd.trim() ? <>, until <code className="font-mono">{f.checkCmd.trim()}</code> passes</> : ""}.</p>
+            {editing ? "Each run starts" : "The first run starts as soon as you create the job, then each one"} {f.gap || "?"} min after the previous one ends{f.checkCmd.trim() ? <>, until <code className="font-mono">{f.checkCmd.trim()}</code> passes</> : ""}.</p>
         </>
       )}
     </Section>

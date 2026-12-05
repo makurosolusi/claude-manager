@@ -100,34 +100,53 @@ export function buildJob(input: JobInput, by: JobActor, id: string, now: Date): 
 /** What an edit may change: any create field; absent ones keep the job's value (caps merge per field). */
 export type JobPatch = Partial<JobInput>;
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 /**
  * The job after `patch`, validated exactly like a create (same caps, ceilings and owner-only check command). Counters,
  * history and the author stay. A manager edits only a job it wrote, and the edit waits for the owner's OK again, like a
- * job it creates. An owner's edit keeps the status; an active schedule's next run is worked out again from `now`.
+ * job it creates; an owner's check command on that job stays as it was, in the same project. An owner's edit keeps the
+ * status (an expired job given a future expiry comes back paused, as with extend). An active job keeps its next run and
+ * a pending Run now while its timing is unchanged; a changed schedule works the next run out from `now`. `running` = the
+ * job's last run is still open: a job that becomes a loop then waits for that run's report instead of firing at once.
  */
-export function applyEdit(j: Job, patch: JobPatch, by: JobActor, now: Date): Job {
+export function applyEdit(j: Job, patch: JobPatch, by: JobActor, now: Date, running = false): Job {
   checkActor(by);
-  if (by !== "owner" && j.createdBy !== by) fail(`${by} cannot edit job ${j.id}: it was written by ${j.createdBy}`);
+  const owner = by === "owner";
+  if (!owner && j.createdBy !== by) fail(`${by} cannot edit job ${j.id}: it was written by ${j.createdBy}`);
   if (j.status === "done") fail(`job ${j.id} is done; add a new job instead`);
   const type = patch.type ?? j.type;
+  const project = patch.project ?? j.project;
+  let loop = patch.loop ?? j.loop;
+  // The owner's check command is not the manager's to write: it is kept (not re-validated as the manager's), never moved.
+  const keptCmd = !owner && type === "loop" && j.loop?.checkCmd && patch.loop?.checkCmd === undefined ? j.loop.checkCmd : undefined;
+  if (keptCmd) {
+    if (projectRootOf(String(project).trim()) !== j.project) fail(`${by} cannot move job ${j.id} to another project: its check command is the owner's`);
+    loop = { gapMin: loop?.gapMin };
+  }
   const input: JobInput = {
-    type, agent: patch.agent ?? j.agent, project: patch.project ?? j.project, division: patch.division ?? j.division, brief: patch.brief ?? j.brief,
-    ...(type === "schedule" ? { schedule: patch.schedule ?? j.schedule } : { loop: patch.loop ?? j.loop }),
+    type, agent: patch.agent ?? j.agent, project, division: patch.division ?? j.division, brief: patch.brief ?? j.brief,
+    ...(type === "schedule" ? { schedule: patch.schedule ?? j.schedule } : { loop }),
     caps: { ...j.caps, ...patch.caps }, expiresAt: patch.expiresAt ?? j.expiresAt,
   };
   const next = buildJob(input, by, j.id, now);
+  if (keptCmd) next.loop = { ...next.loop!, checkCmd: keptCmd };
   if (next.caps.maxRuns <= j.runs) fail(`caps.maxRuns is ${next.caps.maxRuns} but job ${j.id} has already run ${j.runs} times; set at least ${j.runs + 1}`);
-  const owner = by === "owner";
-  const status = owner ? j.status : "paused";
+  const renewed = j.status === "expired" && Date.parse(next.expiresAt) > now.getTime();
+  const status = !owner || renewed ? "paused" : j.status;
+  const pauseReason = !owner || renewed ? "owner" : j.pauseReason;
   const out: Job = {
     ...next, status, runs: j.runs, failStreak: j.failStreak, createdBy: j.createdBy, createdAt: j.createdAt, updatedAt: now.toISOString(),
     ...(j.lastRunId ? { lastRunId: j.lastRunId } : {}), ...(j.lastResult ? { lastResult: j.lastResult } : {}),
-    ...(owner && j.approvedAt ? { approvedAt: j.approvedAt } : {}),
-    ...(owner ? (j.pauseReason ? { pauseReason: j.pauseReason } : {}) : { pauseReason: "owner" as const }),
+    ...(owner && j.approvedAt ? { approvedAt: j.approvedAt } : {}), ...(owner ? {} : { needsOk: true as const }),
+    ...(pauseReason ? { pauseReason } : {}),
   };
   delete out.nextDueAt;
-  // A loop keeps its pending slot (none while a run is open: the report sets it); a job that just became a loop starts now.
-  const due = status !== "active" ? undefined : out.schedule ? nextDue(out.schedule, now).toISOString() : j.type === "loop" ? j.nextDueAt : now.toISOString();
-  if (due) out.nextDueAt = due;
-  return out;
+  delete out.runNowAt;
+  if (status !== "active") return out;
+  const timingSame = j.type === type && same(j.schedule, out.schedule) && same(j.loop?.gapMin, out.loop?.gapMin);
+  if (timingSame) return { ...out, ...(j.nextDueAt ? { nextDueAt: j.nextDueAt } : {}), ...(j.runNowAt ? { runNowAt: j.runNowAt } : {}) };
+  // A loop's next run is set by the open run's report; a fresh loop starts now; a schedule's next slot is from now.
+  const due = out.schedule ? nextDue(out.schedule, now).toISOString() : running ? undefined : j.type === "loop" ? j.nextDueAt : now.toISOString();
+  return due ? { ...out, nextDueAt: due } : out;
 }

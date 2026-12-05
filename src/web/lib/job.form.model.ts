@@ -120,6 +120,33 @@ export function formOf(j: Job, now: number = Date.now()): JobForm {
   };
 }
 
+const WHEN_FIELDS: readonly (keyof JobForm)[] = ["type", "preset", "at", "hours", "days", "cron", "checkCmd", "gap"];
+/** True when the When section differs from where the form started: an edit sends the schedule (and the zone) only then. */
+export const whenChanged = (f: JobForm, start: JobForm): boolean => WHEN_FIELDS.some((k) => JSON.stringify(f[k]) !== JSON.stringify(start[k]));
+
+/**
+ * The PATCH body of an edit: the When part only when it changed (so the job keeps its zone, cadence and a pending Run
+ * now), and the expiry only when it changed or the job has run out (so an expired job is renewed by saving it).
+ */
+export function editBody(f: JobForm, start: JobForm, job: Pick<Job, "status" | "expiresAt">, tz: string, now: number = Date.now()): Record<string, unknown> {
+  const body = jobBody(f, tz, now);
+  if (!whenChanged(f, start)) { delete body.type; delete body.schedule; delete body.loop; }
+  const lapsed = job.status === "expired" || Date.parse(job.expiresAt) <= now;
+  if (f.expiresDays === start.expiresDays && !lapsed) delete body.expiresAt;
+  return body;
+}
+
+/** Routes the sheet's close requests (X, Esc, backdrop) to the open form, which may confirm first; with no form attached they close at once. */
+export function closeRelay() {
+  let handler: (() => void) | null = null;
+  return {
+    /** The open form's handler; returns the detach for its unmount. */
+    attach(fn: () => void): () => void { handler = fn; return () => { if (handler === fn) handler = null; }; },
+    request(fallback: () => void): void { (handler ?? fallback)(); },
+  };
+}
+export type CloseRelay = ReturnType<typeof closeRelay>;
+
 /** True when `f` differs from where the form started. */
 export const isDirty = (f: JobForm, start: JobForm): boolean => JSON.stringify(f) !== JSON.stringify(start);
 
@@ -136,7 +163,8 @@ export function loadDraft(): JobForm | null {
     return null;
   }
 }
-export const saveDraft = (f: JobForm): void => store()?.setItem(DRAFT_KEY, JSON.stringify(f));
+/** Keeps the unsent form for this tab, without the check command: a shell command is not left in browser storage. */
+export const saveDraft = (f: JobForm): void => store()?.setItem(DRAFT_KEY, JSON.stringify({ ...f, checkCmd: "" }));
 export const clearDraft = (): void => store()?.removeItem(DRAFT_KEY);
 
 /** Brief starters shown as chips. */
