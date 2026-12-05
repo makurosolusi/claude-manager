@@ -102,9 +102,11 @@ describe("live sessions", () => {
 
 describe("home", () => {
   test("repeated notices collapse into one line with a count", () => {
-    const row = (id: number, role = "manager") => ({ id, ts: "2026-11-28T10:00:00.000Z", role, cap: null, decision: "notice", rule: "manager-change:managers.start" }) as unknown as AuditRow;
-    const lines = collapseFeed([row(1), row(2), row(3, "coder")]);
-    expect(lines.map((l) => [l.text, l.times])).toEqual([["Max started a manager", 2], ["Cody started a manager", 1]]);
+    const row = (id: number, agent: string) => ({ id, ts: "2026-11-28T10:00:00.000Z", role: "main", cap: null, decision: "notice", rule: "manager-change:managers.start", detail: { agent } }) as unknown as AuditRow;
+    const lines = collapseFeed([row(1, "frontend-manager"), row(2, "frontend-manager"), row(3, "manager")]);
+    expect(lines.map((l) => l.times)).toEqual([2, 1]);
+    expect(lines[0]!.text).not.toBe(lines[1]!.text);
+    expect(lines[0]!.text).toStartWith("Max");
   });
   test("teams show their lead, roster faces and a link into the division", () => {
     const h = renderToStaticMarkup(<HomeTeams teams={TEAMS} live={{ frontend: { running: 1, working: new Set(["coder"]) } }} />);

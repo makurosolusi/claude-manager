@@ -1,6 +1,6 @@
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { botName } from "@/lib/bot.persona.ts";
+import { botName, managerPersona } from "@/lib/bot.persona.ts";
 
 // Who a manager is, as people see it: the persona of its division's manager role (Max for Default), never a path or a session id.
 
@@ -27,7 +27,8 @@ export function managerFace(agent: string, project: string | null, teams: readon
   const isManager = role === "manager" || agent.endsWith(SUFFIX) || !!team;
   const teamName = team ? (team.implicit ? "Default" : team.name) : division ?? (agent === "manager" ? "Default" : null);
   const what = isManager ? `${teamName && teamName !== "Default" ? `${teamName} manager` : "Manager"}` : "Main agent";
-  return { role, nickname: botName(role), line: project ? `${what} · ${project}` : what, team };
+  const nickname = team ? botName(team.manager) : isManager ? managerPersona(agent).nickname : botName(agent);
+  return { role, nickname, line: project ? `${what} · ${project}` : what, team };
 }
 
 /** Every division (Default first in the API's order), for faces, rosters and colours; empty until loaded. */
