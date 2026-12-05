@@ -16,7 +16,7 @@ const badge = (state: PublishedBadge["state"]): PublishedBadge => ({ kind: "agen
 const preview = (over: Partial<AgentPreview> = {}): AgentPreview => ({
   market: "https://m.example", local: "test-writer", slug: "test-writer", id: null, action: "create", version: "1.0.0", agentMd: "---\nname: test-writer\n---\nWrite tests.\n",
   listing: { title: "Test writer", summary: "s", category: "general", tags: [], license: "MIT" }, changelog: "", lint: { ok: true, error: null, issues: [], reviewReasons: [], quality: 70 },
-  scrub: [], ok: true, previewSha: "x", tools: ["Read"], tier: "work", ...over,
+  scrub: [], ok: true, previewSha: "x", tools: ["Read"], tier: "work", linking: false, remoteStatus: null, ...over,
 });
 const market = (token: MarketView["token"]): MarketView => ({ name: "Acme", url: "https://m.example", host: "m.example", keyId: "k", fingerprint: "AB", addedAt: "2026-01-01T00:00:00Z", fetchedAt: null, agents: 1, token });
 

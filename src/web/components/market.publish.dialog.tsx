@@ -6,7 +6,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { ApiWriteError } from "@/lib/api.write.ts";
-import { confirmPublish, dryRun, outcomeOf, waitText, type Preview, type PublishForm, type PublishResult, type PublishTarget } from "@/lib/market.publish.ts";
+import { confirmPublish, dryRun, listingHref, outcomeOf, waitText, type Preview, type PublishForm, type PublishResult, type PublishTarget } from "@/lib/market.publish.ts";
 
 interface Props { open: boolean; target: PublishTarget; markets: MarketView[]; onClose: () => void; onDone: () => void }
 type Step = { at: "form" } | { at: "review"; preview: Preview; previous: string | null } | { at: "result"; result: PublishResult; preview: Preview };
@@ -27,15 +27,17 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
   const [form, setForm] = useState<PublishForm>({ ...EMPTY, market: markets[0]?.url });
   const [step, setStep] = useState<Step>({ at: "form" });
   const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof PublishForm) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const what = target.kind === "agent" ? target.local : `division ${target.local}`;
 
-  async function check() {
+  async function check(linkTo = link) {
     setBusy(true);
     setError(null);
+    setLink(linkTo);
     try {
-      const r = await dryRun(target, form);
+      const r = await dryRun(target, form, linkTo);
       setStep({ at: "review", preview: r.preview, previous: r.previous ?? null });
     } catch (err) {
       setError(errText(err));
@@ -43,7 +45,7 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
       setBusy(false);
     }
   }
-  async function publish(preview: Preview, link = false) {
+  async function publish(preview: Preview) {
     setBusy(true);
     setError(null);
     try {
@@ -60,6 +62,7 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
   const close = () => {
     setStep({ at: "form" });
     setError(null);
+    setLink(false);
     onClose();
   };
 
@@ -85,7 +88,7 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
           </form>
         )}
         {step.at === "review" && (isPack(step.preview) ? <PackReview p={step.preview} /> : <AgentReview p={step.preview} previous={step.previous} />)}
-        {step.at === "result" && <Result result={step.result} base={`${form.market ?? markets[0]?.url ?? ""}/${target.kind === "agent" ? "agents" : "packs"}`} />}
+        {step.at === "result" && <Result result={step.result} href={(id) => listingHref(form.market ?? markets[0]?.url ?? "", target.kind, id)} />}
         {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       </div>
       {step.at === "form" && footer(<><Button variant="outline" onClick={close}>Cancel</Button><Button type="submit" form="publish-form" disabled={busy}>{busy ? "Checking…" : "Check"}</Button></>)}
@@ -96,7 +99,7 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
         </Button>
       </>)}
       {step.at === "result" && footer(<>
-        {outcomeOf(step.result).link && <Button variant="outline" onClick={() => void publish(step.preview, true)} disabled={busy}>Link to existing</Button>}
+        {outcomeOf(step.result).link && <Button variant="outline" onClick={() => void check(true)} disabled={busy}>Link to existing</Button>}
         <Button onClick={close}>Done</Button>
       </>)}
     </SidePanel>
@@ -104,7 +107,7 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
 }
 
 /** The outcome, with a link to the listing on the market's site once there is one. */
-function Result({ result, base }: { result: PublishResult; base: string }) {
+function Result({ result, href }: { result: PublishResult; href: (id: string) => string }) {
   const o = outcomeOf(result);
   const market = "id" in result && result.outcome !== "slug_taken" ? result.id : null;
   return (
@@ -112,7 +115,7 @@ function Result({ result, base }: { result: PublishResult; base: string }) {
       <ToneBadge tone={o.tone} className="w-fit">{result.outcome.replace("_", " ")}</ToneBadge>
       <p>{o.text}</p>
       {o.wait ? <p className="text-tone-warning-fg">Try again in {waitText(o.wait)}.</p> : null}
-      {market && <a href={`${base}/${market}`} target="_blank" rel="noreferrer" className="w-fit underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open {market} on the market</a>}
+      {market && <a href={href(market)} target="_blank" rel="noreferrer" className="w-fit underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Open {market} on the market</a>}
     </div>
   );
 }

@@ -2,11 +2,10 @@ import { CliError } from "../cli.error.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { requireMarketToken, type MarketCredential } from "./market.credentials.ts";
-import { assertAgentId } from "./market.error.ts";
-import { isApiCode, marketAuthed, MarketApiError } from "./market.post.ts";
+import { asPublishError, marketAuthed, MarketApiError } from "./market.post.ts";
 import { DEFAULT_CATEGORY, notIncludedReason, renderAgentDraft } from "./market.publish.render.ts";
 import { describeRefusals, refuses, scrubAll, type MachineNames, type ScrubFinding } from "./market.publish.scrub.ts";
-import { asPublishError, assertUploadable, previewDraft, readRemoteAgent, reviewStatus, uploadPreview, type AgentPreview, type PublishOptions } from "./market.publish.ts";
+import { agentIdOf, assertUploadable, previewDraft, readRemoteAgent, reviewStatus, uploadPreview, type AgentPreview, type PublishOptions } from "./market.publish.ts";
 import { findPublished, isUnchanged, nextVersion, savePublished } from "./market.published.ts";
 import type { MarketDeps, MarketEntry } from "./market.types.ts";
 
@@ -64,6 +63,7 @@ export async function previewPackPublish(market: MarketEntry, divisionId: string
   const config = await loadConfig();
   const division = config.divisions?.list.find((d) => d.id === divisionId);
   if (!division) throw new CliError(`no division "${divisionId}"`, 1, "not_found");
+  if (division.pack) throw new CliError(`division "${divisionId}" was hired from a market pack (${division.pack.ref}); publishing other authors' divisions is not supported`, 1, "invalid", "not-publishable");
   const slug = opts.slug ?? division.id;
   if (slug.length > PACK_SLUG_MAX) throw new CliError(`slug: at most ${PACK_SLUG_MAX} characters`);
   const notIncluded: PackPreview["notIncluded"] = [];
@@ -77,7 +77,7 @@ export async function previewPackPublish(market: MarketEntry, divisionId: string
   if (members.length > PACK_MEMBERS_MAX) throw new CliError(`division "${divisionId}": a pack holds at most ${PACK_MEMBERS_MAX} agents (has ${members.length})`);
   const warnings = division.manager !== "manager" ? [`the custom manager "${division.manager}" is not carried; the pack uses the standard manager`] : [];
   const rules = division.rules ?? "";
-  const scrub = scrubAll({ "division.name": division.name, "division.purpose": division.purpose, "division.rules": rules }, who);
+  const scrub = scrubAll({ "division.name": division.name, "division.purpose": division.purpose, "division.rules": rules, "pack.category": opts.category ?? "", "pack.tags": (opts.tags ?? []).join(", ") }, who);
   const link = findPublished(market.url, "pack", divisionId);
   const unchanged = isUnchanged(link, packSha({ name: division.name, purpose: division.purpose, rules, members }, opts));
   const action: PackAction = !link ? "create" : unchanged ? "unchanged" : "update";
@@ -109,7 +109,7 @@ async function stillInReview(market: MarketEntry, cred: MarketCredential, m: Age
   if (!remote) throw new CliError(`${m.local}: ${link.id} is no longer on ${market.name}`, 1, "conflict");
   if (remote.review === "rejected") throw new CliError(`${m.local}: ${link.id}@${remote.latestVersion} was rejected in review; change it and publish again`, 1, "conflict", "review-rejected");
   const status = reviewStatus(remote);
-  if (status !== "review") savePublished({ ...link, status, at: (deps.now?.() ?? new Date()).toISOString() });
+  if (status !== "review") await savePublished({ ...link, status, at: (deps.now?.() ?? new Date()).toISOString() });
   return status === "review";
 }
 
@@ -122,7 +122,7 @@ async function uploadPack(market: MarketEntry, cred: MarketCredential, p: PackPr
   const waiting: string[] = [];
   for (const m of p.members) {
     try {
-      const r = await uploadPreview(market, cred, m, { link: opts.link }, deps);
+      const r = await uploadPreview(market, cred, m, deps);
       if (r.outcome === "slug_taken") return { outcome: "slug_taken", member: m.local, slug: r.slug };
       if (r.outcome === "published") published.push(m.local);
       if ((r.outcome === "published" && r.status === "review") || (r.outcome === "unchanged" && (await stillInReview(market, cred, m, deps)))) waiting.push(m.local);
@@ -142,13 +142,12 @@ async function uploadPack(market: MarketEntry, cred: MarketCredential, p: PackPr
     ...(p.action === "create" || opts.category ? { category: opts.category ?? DEFAULT_CATEGORY } : {}), ...(opts.tags ? { tags: opts.tags } : {}) };
   try {
     const { json } = await marketAuthed(market.url, "/v1/packs", { token: cred.token, body, deps });
-    const id = assertAgentId((json as { id?: unknown } | undefined)?.id);
-    savePublished({ kind: "pack", market: market.url, local: p.divisionId, id, version: p.version, sha256: packSha(p, opts), status: "listed", members: p.members.map((m) => m.local), at: (deps.now?.() ?? new Date()).toISOString() });
+    const id = agentIdOf((json as { id?: unknown } | undefined)?.id);
+    await savePublished({ kind: "pack", market: market.url, local: p.divisionId, id, version: p.version, sha256: packSha(p, opts), status: "listed", members: p.members.map((m) => m.local), at: (deps.now?.() ?? new Date()).toISOString() });
     return { outcome: "published", id, version: p.version, members: published };
   } catch (err) {
     const limited = rateLimited(err, published);
     if (limited) return limited;
-    if (isApiCode(err, "version_exists")) throw new CliError(`division ${p.divisionId}: ${market.name} already has pack version ${p.version}; publish with a higher version (major)`, 1, "conflict", "version-exists");
     throw asPublishError(err, `publish division ${p.divisionId} to ${market.name}`);
   }
 }

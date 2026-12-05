@@ -96,6 +96,7 @@ describe("publish one agent", () => {
     expect(findPublished(MARKET_URL, "agent", "test-writer")).toBeUndefined();
 
     const linked = await publish({ link: true });
+    expect(linked.preview).toMatchObject({ action: "update", id: "ana/test-writer", linking: true, version: "2.3.1" }); // the dry run shows what really goes up
     expect(linked.result).toMatchObject({ outcome: "published", id: "ana/test-writer", version: "2.3.1" });
     expect(findPublished(MARKET_URL, "agent", "test-writer")).toMatchObject({ version: "2.3.1", status: "listed" });
   });
@@ -103,7 +104,9 @@ describe("publish one agent", () => {
   test("linking to a hand-built copy with the same file saves the link and uploads nothing", async () => {
     const { agentMd } = await previewAgentPublish(pinned(), "test-writer", {}, deps());
     market.seed("test-writer", [{ version: "1.4.0", agentMd, review: null }]);
-    expect((await publish({ link: true })).result).toEqual({ outcome: "unchanged", id: "ana/test-writer", version: "1.4.0" });
+    const linked = await publish({ link: true });
+    expect(linked.preview).toMatchObject({ action: "unchanged", linking: true, version: "1.4.0" });
+    expect(linked.result).toEqual({ outcome: "unchanged", id: "ana/test-writer", version: "1.4.0" });
     expect(market.agents.get("test-writer")).toHaveLength(1);
     expect((await publish()).preview.action).toBe("unchanged");
   });
@@ -128,6 +131,35 @@ describe("publish one agent", () => {
     await setRole({ prompt: "v2" });
     market.limitNext = 1;
     await expect(publish()).rejects.toMatchObject({ code: "rate-limited", message: expect.stringContaining("try again in 180s") });
+  });
+
+  test("linking keeps the tools/tier rule against the market's file: new tools bump minor", async () => {
+    market.seed("test-writer", [{ version: "2.3.0", agentMd: "---\nname: test-writer\ndescription: \"Writes focused unit tests. Use when a change needs tests.\"\nmodel: sonnet\ntools: Read\n---\nOld prompt.\n", review: null }]);
+    expect((await publish({ link: true })).preview.version).toBe("2.4.0");
+  });
+
+  test("a mixed-case handle: create, the link is saved lowercased, a rerun reports unchanged", async () => {
+    fake = fakeMarket();
+    market = authorMarket(fake, "AnaDev");
+    saveMarketToken(MARKET_URL, TOKEN, "AnaDev");
+    expect((await publish()).result).toMatchObject({ outcome: "published", id: "anadev/test-writer", version: "1.0.0" });
+    expect(findPublished(MARKET_URL, "agent", "test-writer")).toMatchObject({ id: "anadev/test-writer", version: "1.0.0" });
+    expect((await publish()).result).toEqual({ outcome: "unchanged", id: "anadev/test-writer", version: "1.0.0" });
+    await setRole({ prompt: "v2" });
+    expect((await publish()).result).toMatchObject({ outcome: "published", id: "anadev/test-writer", version: "1.0.1" });
+  });
+
+  test("a mixed-case handle links to its existing agent", async () => {
+    fake = fakeMarket();
+    market = authorMarket(fake, "AnaDev");
+    saveMarketToken(MARKET_URL, TOKEN, "AnaDev");
+    market.seed("test-writer", [{ version: "1.0.0", agentMd: "old", review: null }]);
+    expect((await publish({ link: true })).result).toMatchObject({ outcome: "published", id: "anadev/test-writer", version: "1.0.1" });
+  });
+
+  test("tags and category are scrubbed too", async () => {
+    const p = await previewAgentPublish(pinned(), "test-writer", { tags: ["ana@example.com"] }, deps());
+    expect(p.scrub.map((f) => `${f.where}:${f.rule}`)).toEqual(["listing.tags:email"]);
   });
 
   test("a preset is refused", async () => {

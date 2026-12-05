@@ -101,6 +101,11 @@ describe("publish a division as a pack", () => {
     await expect(previewPackPublish(pinned(), "nope", {}, deps())).rejects.toMatchObject({ reason: "not_found" });
   });
 
+  test("a division hired from a market pack is not publishable", async () => {
+    await setup({ pack: { ref: "market.example.com/bob/qa", version: "1.0.0", hiredAt: "2026-01-01T00:00:00Z", hired: [] } });
+    await expect(previewPackPublish(pinned(), "qa", {}, deps())).rejects.toMatchObject({ reason: "invalid", code: "not-publishable" });
+  });
+
   test("a change after the dry run is a 409", async () => {
     const p = await previewPackPublish(pinned(), "qa", {}, deps());
     await setup({ rules: "Changed." });

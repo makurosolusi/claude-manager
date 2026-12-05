@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { statSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { addMarketEntry, removeMarketEntry } from "../src/market/market.config.ts";
 import { connectMarketToken, credentialsPath, marketTokenView, readMarketCredential, removeMarketToken, saveMarketToken } from "../src/market/market.credentials.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
@@ -18,6 +19,18 @@ describe("market credentials", () => {
     if (process.platform !== "win32") expect(statSync(credentialsPath()).mode & 0o777).toBe(0o600);
     expect(readMarketCredential(MARKET_URL)?.token).toBe(TOKEN);
     expect(marketTokenView("https://other.example.com")).toEqual({ set: false, last4: null, handle: null });
+  });
+
+  test("the file is written through a fresh 0600 temp file: a symlink at its path is replaced, never written through", () => {
+    if (process.platform === "win32") return;
+    const outside = join(ctx.home, "outside.txt");
+    writeFileSync(outside, "{}");
+    mkdirSync(ctx.app, { recursive: true });
+    symlinkSync(outside, credentialsPath());
+    saveMarketToken(MARKET_URL, TOKEN);
+    expect(readFileSync(outside, "utf8")).toBe("{}");
+    expect(lstatSync(credentialsPath()).isSymbolicLink()).toBe(false);
+    expect(statSync(credentialsPath()).mode & 0o777).toBe(0o600);
   });
 
   test("a short token shows no tail; spaces or an empty value are refused", () => {

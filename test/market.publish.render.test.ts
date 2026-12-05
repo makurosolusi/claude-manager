@@ -92,17 +92,22 @@ describe("published links and the version rule", () => {
     expect(() => bumpVersion("x", "patch")).toThrow("not semver");
   });
 
-  test("links are saved per market, kind and local name; the hash tells unchanged", () => {
+  test("links are saved per market, kind and local name; the hash tells unchanged", async () => {
     const sha = uploadSha("agent text");
-    savePublished({ kind: "agent", market: `${MARKET_URL}/`, local: "a", id: "ana/a", version: "1.0.0", sha256: sha, status: "listed", at: "2026-12-06T00:00:00Z" });
-    savePublished({ kind: "pack", market: MARKET_URL, local: "a", id: "ana/a", version: "1.0.0", sha256: "x", status: "listed", at: "2026-12-06T00:00:00Z" });
+    await savePublished({ kind: "agent", market: `${MARKET_URL}/`, local: "a", id: "ana/a", version: "1.0.0", sha256: sha, status: "listed", at: "2026-12-06T00:00:00Z" });
+    await savePublished({ kind: "pack", market: MARKET_URL, local: "a", id: "ana/a", version: "1.0.0", sha256: "x", status: "listed", at: "2026-12-06T00:00:00Z" });
     const link = findPublished(MARKET_URL, "agent", "a");
     expect(link?.market).toBe(MARKET_URL);
     expect(isUnchanged(link, sha)).toBe(true);
     expect(isUnchanged(link, uploadSha("other"))).toBe(false);
     expect(isUnchanged({ ...link!, sha256: "" }, "")).toBe(false);
-    savePublished({ ...link!, version: "1.0.1" });
+    await savePublished({ ...link!, version: "1.0.1" });
     expect(findPublished(MARKET_URL, "agent", "a")?.version).toBe("1.0.1");
     expect(findPublished(MARKET_URL, "pack", "a")?.sha256).toBe("x");
+  });
+
+  test("concurrent saves keep every link (the read-modify-write is locked)", async () => {
+    await Promise.all(Array.from({ length: 8 }, (_, i) => savePublished({ kind: "agent", market: MARKET_URL, local: `a${i}`, id: `ana/a${i}`, version: "1.0.0", sha256: "x", status: "listed", at: "2026-12-06T00:00:00Z" })));
+    expect(Array.from({ length: 8 }, (_, i) => findPublished(MARKET_URL, "agent", `a${i}`)?.id)).toEqual(Array.from({ length: 8 }, (_, i) => `ana/a${i}`));
   });
 });

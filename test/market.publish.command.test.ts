@@ -37,17 +37,29 @@ describe("market token", () => {
     expect(await v.token(["clear"], {}, out)).toEqual({ removed: true });
   });
 
-  test("a token on the command line is refused before anything is read or sent", async () => {
-    const log = console.log;
-    console.log = () => {};
+  test("a token on the command line is refused, never repeated, before anything is read or sent", async () => {
+    const printed: string[] = [];
+    const [log, err] = [console.log, console.error];
+    console.log = console.error = (...a: unknown[]) => void printed.push(a.join(" "));
+    const errors: string[] = [];
     try {
-      await expect(marketCommand.run(["token", "set", MARKET_URL, TOKEN])).rejects.toThrow("never taken from the command line");
-      await expect(marketCommand.run(["token", "set", `--token=${TOKEN}`])).rejects.toThrow();
+      for (const args of [["token", "set", TOKEN], ["token", "set", MARKET_URL, TOKEN], ["token", "set", "--market", TOKEN], ["token", "clear", TOKEN], ["token", "set", `--token=${TOKEN}`]]) {
+        const e = (await Promise.resolve().then(() => marketCommand.run(args)).catch((x: Error) => x)) as Error;
+        expect(e).toBeInstanceOf(Error);
+        errors.push(e.message);
+      }
     } finally {
-      console.log = log;
+      [console.log, console.error] = [log, err];
     }
+    expect(errors.slice(0, 4)).toEqual(Array(4).fill("Unknown market. The token is read from stdin; don't pass it as an argument."));
+    expect([...errors, ...printed].join("\n")).not.toContain(TOKEN);
     expect(fake.calls).toEqual([]);
     expect(readMarketCredential(MARKET_URL)).toBeUndefined();
+  });
+
+  test("a known market named on the command line is fine", async () => {
+    const { v, out } = verbs();
+    expect(await v.token(["set", "Agent Market (fixture)"], {}, out)).toMatchObject({ token: { set: true } });
   });
 
   test("an agent session may not set the token or publish; a dry run is allowed", async () => {
@@ -96,6 +108,13 @@ describe("market publish", () => {
     await expect(v.publish([], {}, out)).rejects.toThrow("give one <agent> or --division");
     await expect(v.publish(["a"], { division: "qa" }, out)).rejects.toThrow("give one <agent> or --division");
     await expect(v.publish(["test-writer"], { bump: "minor" }, out)).rejects.toThrow("--bump");
+  });
+
+  test("a division hired from a pack is refused", async () => {
+    const c = await loadConfig();
+    await saveConfig({ ...c, divisions: { list: [{ id: "qa", name: "QA", purpose: "p", manager: "manager", roster: ["test-writer"], pack: { ref: "market.example.com/bob/qa", version: "1.0.0", hiredAt: "2026-01-01T00:00:00Z", hired: [] } }] } });
+    const { v, out } = verbs();
+    await expect(v.publish([], { division: "qa", "dry-run": true }, out)).rejects.toMatchObject({ code: "not-publishable" });
   });
 
   test("slug taken says how to link", async () => {

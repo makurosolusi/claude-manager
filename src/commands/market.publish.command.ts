@@ -6,6 +6,7 @@ import { previewPackPublish, publishDivision, type PackPreview, type PackPublish
 import { previewAgentPublish, publishAgent, type AgentPreview, type AgentPublishResult } from "../market/market.publish.ts";
 import type { MarketDeps } from "../market/market.types.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
+import { findMarket } from "../market/market.config.ts";
 import { pickMarket } from "../server/market.read.api.ts";
 import { readStdin } from "./hook.stdin.ts";
 
@@ -23,6 +24,7 @@ type Out = (line: string) => void;
 export interface PublishDeps { market?: MarketDeps; readToken?: () => Promise<string>; ask?: ((q: string) => boolean) | null }
 
 const TOKEN_MAX_BYTES = 4096;
+export const UNKNOWN_MARKET = "Unknown market. The token is read from stdin; don't pass it as an argument.";
 
 /** Reads a line without echo on a terminal; else the whole of stdin. */
 async function readTokenDefault(): Promise<string> {
@@ -106,9 +108,13 @@ export function publishVerbs(deps: PublishDeps = {}) {
     async token(pos: string[], v: PublishValues, out: Out): Promise<unknown> {
       const [action, wanted, ...extra] = pos;
       if (action !== "set" && action !== "clear") throw new CliError("market token: give set or clear");
-      if (extra.length) throw new CliError("the token is never taken from the command line; pipe it in or type it at the prompt");
       ownerOnly(callerOf(), "set the market publish token");
-      const market = await marketOf(wanted ?? v.market);
+      const markets = (await loadConfig()).markets ?? [];
+      const named = wanted ?? v.market;
+      // A word that names no market may be a pasted token: it is refused without being repeated anywhere.
+      const found = named === undefined ? undefined : findMarket(markets, named);
+      if (extra.length || (named !== undefined && !found)) throw new CliError(UNKNOWN_MARKET);
+      const market = found ?? pickMarket(markets, null);
       if (action === "clear") {
         const removed = removeMarketToken(market.url);
         out(removed ? `forgot the publish token for ${market.name}` : `no publish token saved for ${market.name}`);

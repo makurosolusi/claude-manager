@@ -6,7 +6,8 @@ import { addMarketEntry } from "../src/market/market.config.ts";
 import { readMarketCredential, saveMarketToken } from "../src/market/market.credentials.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { makeMarketModule } from "../src/server/market.api.ts";
-import { makeMarketPublishModule, PUBLISHED_TTL_MS } from "../src/server/market.publish.api.ts";
+import { makeMarketPublishModule } from "../src/server/market.publish.api.ts";
+import { PUBLISHED_TTL_MS } from "../src/server/market.published.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { fakeMarket, json, MARKET_URL, pinned, type FakeMarket } from "./market.fixture.ts";
 import { authorMarket, HANDLE, TOKEN, type AuthorState } from "./market.publish.fixture.ts";
@@ -83,6 +84,13 @@ describe("POST /api/market/publish", () => {
     expect(fake.calls).toEqual([]);
   });
 
+  test("a division hired from a pack is refused with not-publishable", async () => {
+    const c = await loadConfig();
+    await saveConfig({ ...c, divisions: { list: [{ id: "qa", name: "QA", purpose: "Find bugs", manager: "manager", roster: ["test-writer"], pack: { ref: "market.example.com/bob/qa", version: "1.0.0", hiredAt: "2026-01-01T00:00:00Z", hired: [] } }] } });
+    const r = await send("POST", "/api/market/publish", { division: "qa", dryRun: true });
+    expect([r.status, r.body.code]).toEqual([400, "not-publishable"]);
+  });
+
   test("a division: pending review comes back as an outcome", async () => {
     const c = await loadConfig();
     await saveConfig({ ...c, divisions: { list: [{ id: "qa", name: "QA", purpose: "Find bugs", manager: "manager", roster: ["test-writer"] }] } });
@@ -102,7 +110,7 @@ describe("token", () => {
     expect(put.text).not.toContain(TOKEN);
     expect(readMarketCredential(MARKET_URL)?.token).toBe(TOKEN);
     const bad = await send("PUT", "/api/market/token", { token: "amk_wrong_token_value" });
-    expect(bad.status).toBe(409);
+    expect([bad.status, bad.body.code]).toEqual([400, "token-refused"]);
     expect(bad.text).not.toContain("amk_wrong_token_value");
     expect(readMarketCredential(MARKET_URL)?.token).toBe(TOKEN);
     expect((await send("DELETE", "/api/market/token", {})).body).toEqual({ removed: true, token: { set: false, last4: null, handle: null } });
@@ -132,7 +140,7 @@ describe("GET /api/market/published", () => {
     fake.override["GET /v1/me/packs"] = json({ items: [] });
     const first = await get("/api/market/published");
     expect(first.body).toMatchObject({ market: MARKET_URL, stale: false, token: { set: true } });
-    expect(first.body.items).toEqual([{ kind: "agent", local: "test-writer", id: "ana/test-writer", version: "1.0.0", state: "published", latestVersion: "1.0.0", url: `${MARKET_URL}/agents/ana/test-writer` }]);
+    expect(first.body.items).toEqual([{ kind: "agent", local: "test-writer", id: "ana/test-writer", version: "1.0.0", state: "published", latestVersion: "1.0.0", url: `${MARKET_URL}/market/ana/test-writer` }]);
     expect(first.text).not.toContain(TOKEN);
 
     const c = await loadConfig();
@@ -156,6 +164,24 @@ describe("GET /api/market/published", () => {
     await publishOnce();
     fake.override["GET /v1/me/agents"] = meAgents(null);
     expect((await get("/api/market/published")).body.items[0].state).toBe("published");
+  });
+
+  test("an id left out of a full page (50) is not called missing", async () => {
+    await publishOnce();
+    fake.override["GET /v1/me/agents"] = json({ items: Array.from({ length: 50 }, (_, i) => ({ id: `ana/other-${i}`, latestVersion: "1.0.0", versions: [] })) });
+    fake.override["GET /v1/me/packs"] = json({ items: [] });
+    expect((await get("/api/market/published")).body.items[0]).toMatchObject({ state: "published", latestVersion: null });
+  });
+
+  test("setting or removing the token drops the cached market list", async () => {
+    await publishOnce();
+    fake.override["GET /v1/me/agents"] = meAgents(null);
+    fake.override["GET /v1/me/packs"] = json({ items: [] });
+    await get("/api/market/published");
+    await send("DELETE", "/api/market/token", {});
+    expect((await get("/api/market/published")).body.items[0].latestVersion).toBeNull(); // no token: the market is not asked
+    await send("PUT", "/api/market/token", { token: TOKEN });
+    expect((await get("/api/market/published")).body.items[0].latestVersion).toBe("1.0.0");
   });
 
   test("an unreachable market leaves local badges and says stale", async () => {

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { atomicWrite } from "../server/workspace.atomic.ts";
+import { withFileLock } from "../storage/file.lock.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { normalizeMarketUrl } from "./market.fetch.ts";
 
@@ -64,18 +65,20 @@ export function findPublished(marketUrl: string, kind: PublishedKind, local: str
   return load().links.find((l) => same(l, market, kind, local));
 }
 
-/** Saves (or replaces) the link of `link.market/kind/local`. */
-export function savePublished(link: PublishedLink): PublishedLink {
+/** Saves (or replaces) the link of `link.market/kind/local`; the read-modify-write holds a file lock, so two runs never drop each other's link. */
+export async function savePublished(link: PublishedLink): Promise<PublishedLink> {
   const clean = { ...link, market: normalizeMarketUrl(link.market) };
-  const links = load().links.filter((l) => !same(l, clean.market, clean.kind, clean.local));
   const path = publishedPath();
   assertTestWriteSafe(path);
   mkdirSync(dirname(path), { recursive: true });
-  try {
-    atomicWrite(path, new TextEncoder().encode(`${JSON.stringify({ links: [...links, clean] }, null, 2)}\n`));
-  } catch (err) {
-    throw new Error(`write ${path}: ${(err as Error).message}`, { cause: err });
-  }
+  await withFileLock(`${path}.lock`, async () => {
+    const links = load().links.filter((l) => !same(l, clean.market, clean.kind, clean.local));
+    try {
+      atomicWrite(path, new TextEncoder().encode(`${JSON.stringify({ links: [...links, clean] }, null, 2)}\n`));
+    } catch (err) {
+      throw new Error(`write ${path}: ${(err as Error).message}`, { cause: err });
+    }
+  });
   return clean;
 }
 

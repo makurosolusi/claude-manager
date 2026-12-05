@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isApiCode, marketAuthed, MarketApiError, retryAfterSec } from "../src/market/market.post.ts";
+import { asPublishError, isApiCode, marketAuthed, MarketApiError, retryAfterSec } from "../src/market/market.post.ts";
 import { MarketError } from "../src/market/market.types.ts";
 import { fakeMarket, json, MARKET_URL } from "./market.fixture.ts";
 import { TOKEN } from "./market.publish.fixture.ts";
@@ -52,6 +52,18 @@ describe("marketAuthed", () => {
     fake.override["GET /v1/me"] = () => { throw new TypeError("connection refused"); };
     const err = (await marketAuthed(MARKET_URL, "/v1/me", { token: TOKEN, deps: { fetchFn: fake.fetchFn } }).catch((e) => e)) as MarketError;
     expect([err.code, err.message.includes(TOKEN)]).toEqual(["network", false]);
+  });
+
+  test("publish errors: a refused token and a rate limit keep their codes; market codes get a local code and a hint", () => {
+    const e = (status: number, code?: string) => asPublishError(new MarketApiError("POST m/v1/x: HTTP", status, code, undefined, status === 429 ? 60 : undefined), "publish x") as { code?: string; reason: string; message: string };
+    expect(e(401, "unauthorized")).toMatchObject({ code: "token-refused", reason: "invalid" });
+    expect(e(403, "insufficient_scope")).toMatchObject({ code: "token-refused" });
+    expect(e(429)).toMatchObject({ code: "rate-limited", message: expect.stringContaining("try again in 60s") });
+    expect(e(409, "slug_reserved")).toMatchObject({ code: "slug-reserved", reason: "conflict", message: expect.stringContaining("choose another name") });
+    expect(e(409, "version_not_higher")).toMatchObject({ code: "version-not-higher" });
+    expect(e(400, "bad_field")).toMatchObject({ code: "bad_field", reason: "invalid" });
+    const plain = new Error("x");
+    expect(asPublishError(plain, "w")).toBe(plain);
   });
 
   test("Retry-After as seconds or a date", () => {

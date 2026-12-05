@@ -8,7 +8,7 @@ import { installId, readCatalogue } from "../market/market.cache.ts";
 import { findMarket, listMarkets } from "../market/market.config.ts";
 import { marketGetJson } from "../market/market.fetch.ts";
 import { isEdited, marketInstalls, type MarketInstall } from "../market/market.installed.ts";
-import { marketTokenOf } from "./market.publish.api.ts";
+import { marketTokenOf } from "./market.published.api.ts";
 import { fingerprint, revocationFor } from "../market/market.verify.ts";
 import { MarketError, type MarketDeps, type MarketEntry } from "../market/market.types.ts";
 import type {

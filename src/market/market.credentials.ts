@@ -1,11 +1,9 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
-import { atomicWrite } from "../server/workspace.atomic.ts";
-import { asCliError } from "./market.error.ts";
 import { normalizeMarketUrl } from "./market.fetch.ts";
-import { marketAuthed } from "./market.post.ts";
+import { asPublishError, marketAuthed } from "./market.post.ts";
 import type { MarketDeps, MarketEntry } from "./market.types.ts";
 
 // One agent-market publish token per market, in <appDir>/market-credentials.json (0600; a guarded secret path, see
@@ -51,15 +49,28 @@ function load(): CredentialFile {
   }
 }
 
+/**
+ * Writes the file through a fresh temp file created exclusively with mode 0600 (`wx`: an existing path, symlink included,
+ * is refused rather than followed), then renamed over the target (a symlink there is replaced, never written through).
+ */
 function save(file: CredentialFile): void {
   const path = credentialsPath();
   assertTestWriteSafe(path);
   if (!Object.keys(file).length) return rmSync(path, { force: true });
   mkdirSync(dirname(path), { recursive: true, mode: DIR_MODE });
+  const tmp = `${path}.${process.pid}.${crypto.randomUUID()}.tmp`;
   try {
-    atomicWrite(path, new TextEncoder().encode(`${JSON.stringify(file, null, 2)}\n`), { mode: FILE_MODE });
-    chmodSync(path, FILE_MODE); // an existing file keeps its mode in atomicWrite; this makes 0600 certain
+    const fd = openSync(tmp, "wx", FILE_MODE);
+    try {
+      writeSync(fd, `${JSON.stringify(file, null, 2)}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    chmodSync(tmp, FILE_MODE); // the umask can only narrow the create mode; this makes 0600 certain
+    renameSync(tmp, path);
   } catch (err) {
+    rmSync(tmp, { force: true });
     throw new Error(`write ${path}: ${(err as Error).message}`, { cause: err });
   }
 }
@@ -110,7 +121,7 @@ export function removeMarketToken(marketUrl: string): boolean {
 export async function connectMarketToken(market: MarketEntry, raw: string, deps: MarketDeps = {}): Promise<CredentialView> {
   const token = parseMarketToken(raw);
   const { json } = await marketAuthed(market.url, "/v1/me", { token, deps }).catch((err) => {
-    throw asCliError(err);
+    throw asPublishError(err, `check the token on ${market.name}`);
   });
   const handle = (json as { handle?: unknown } | undefined)?.handle;
   if (typeof handle !== "string" || !handle) throw new CliError(`${market.name}: /v1/me returned no handle`, 1, "conflict");

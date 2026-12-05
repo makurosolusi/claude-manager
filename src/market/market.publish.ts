@@ -3,10 +3,11 @@ import { loadConfig, type Config } from "../config/config.store.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { readMarketCredential, requireMarketToken, type MarketCredential } from "./market.credentials.ts";
 import { assertAgentId } from "./market.error.ts";
-import { isApiCode, marketAuthed, MarketApiError } from "./market.post.ts";
+import { mapUpstream } from "../agents/agents.hire.ts";
+import { asPublishError, isApiCode, marketAuthed, MarketApiError } from "./market.post.ts";
 import { describeRefusals, refuses, scrubAll, type MachineNames, type ScrubFinding } from "./market.publish.scrub.ts";
 import { renderAgentDraft, type AgentDraft, type Listing, type ListingInput } from "./market.publish.render.ts";
-import { bumpVersion, findPublished, isUnchanged, nextVersion, savePublished, uploadSha, type PublishedLink } from "./market.published.ts";
+import { findPublished, isUnchanged, nextVersion, savePublished, uploadSha, type PublishedLink } from "./market.published.ts";
 import { MarketError, type MarketDeps, type MarketEntry } from "./market.types.ts";
 
 // Publishing one local agent: lint -> dry run (exact payload, scrub, market lint) -> the owner confirms the previewSha
@@ -35,8 +36,12 @@ export interface AgentPreview {
   market: string;
   local: string;
   slug: string;
-  /** "author/slug" when linked already. */
+  /** "author/slug" when linked already, or when `linking` to the owner's existing agent. */
   id: string | null;
+  /** The owner asked to link and has an agent of this slug on the market that no saved link points to yet. */
+  linking: boolean;
+  /** Review state of the linked agent on the market (adopted as is when the file is the same). */
+  remoteStatus: PublishedLink["status"] | null;
   action: AgentAction;
   version: string;
   agentMd: string;
@@ -61,16 +66,6 @@ export type AgentPublishResult =
 /** The owner's agent as the market holds it (GET /v1/me/agents/{id}); null when it has no version yet. */
 export interface RemoteAgent { latestVersion: string; agentMd: string; review: string | null; status: string }
 
-/** A market refusal as a CliError the API and CLI can show; `code` lets a UI act on it. Anything else passes through. */
-export function asPublishError(err: unknown, what: string): unknown {
-  if (!(err instanceof MarketError)) return err;
-  const msg = `${what}: ${err.message}`;
-  if (!(err instanceof MarketApiError)) return new CliError(msg, 1, err.code === "bad-url" ? "invalid" : "conflict");
-  if (err.status === 401 || err.status === 403) return new CliError(`${msg} (check the publish token)`, 1, "invalid", "token-refused");
-  if (err.status === 429) return new CliError(`${msg}${err.retryAfterSec ? `; try again in ${err.retryAfterSec}s` : ""}`, 1, "conflict", "rate-limited");
-  return new CliError(msg, 1, err.status === 400 ? "invalid" : err.status === 404 ? "not_found" : "conflict", err.apiCode);
-}
-
 /** The market's lint of `agentMd` (POST /v1/publish/lint: no rate limit, nothing stored). */
 export async function lintRemote(market: MarketEntry, token: string, agentMd: string, license: string, deps: MarketDeps = {}): Promise<LintView> {
   const { json } = await marketAuthed(market.url, "/v1/publish/lint", { token, body: { agentMd, meta: { license } }, deps });
@@ -93,6 +88,12 @@ export async function readRemoteAgent(market: MarketEntry, token: string, id: st
   }
 }
 
+/** `author/slug` with the handle lowercased, as agent-market compares and lists it (handles are case-insensitive there). */
+export function agentIdOf(raw: unknown): string {
+  const [handle = "", ...rest] = typeof raw === "string" ? raw.split("/") : [];
+  return assertAgentId([handle.toLowerCase(), ...rest].join("/"));
+}
+
 /** The account handle of the saved token: stored with it, else read from /v1/me. */
 async function handleOf(market: MarketEntry, cred: MarketCredential, deps: MarketDeps): Promise<string> {
   if (cred.handle) return cred.handle;
@@ -101,19 +102,45 @@ async function handleOf(market: MarketEntry, cred: MarketCredential, deps: Marke
   return handle;
 }
 
-/** Builds the dry run of `draft` against the saved link: action, version, scrub and (with a token) the market's lint. */
+/** The owner's existing agent of this slug, for a link the owner asked for; null when none (or no token to ask with). */
+async function linkTarget(market: MarketEntry, draft: AgentDraft, deps: MarketDeps): Promise<{ id: string; remote: RemoteAgent | null } | null> {
+  const cred = readMarketCredential(market.url);
+  if (!cred) return null;
+  const id = agentIdOf(`${await handleOf(market, cred, deps)}/${draft.slug}`);
+  return { id, remote: await readRemoteAgent(market, cred.token, id, deps) };
+}
+
+/** Tools and tier of a file the market holds, for the version rule; undefined parts when it does not parse. */
+function shapeOf(agentMd: string): { tools?: string[]; tier?: string } {
+  try {
+    const m = mapUpstream(agentMd);
+    return { tools: m.tools ?? undefined, tier: m.tier };
+  } catch {
+    return {}; // a file this side cannot read: no tools or tier to compare, so the change counts as a patch
+  }
+}
+
+/**
+ * Builds the dry run of `draft` against the saved link, or (with `link`) the owner's existing agent of the same slug:
+ * action, the version that will really go up, scrub and (with a token) the market's lint. `previewSha` covers all of it.
+ */
 export async function previewDraft(market: MarketEntry, draft: AgentDraft, opts: PublishOptions = {}, deps: MarketDeps = {}, who?: MachineNames): Promise<AgentPreview> {
-  const link = findPublished(market.url, "agent", draft.local);
-  const unchanged = isUnchanged(link, uploadSha(draft.agentMd));
-  const action: AgentAction = !link ? "create" : unchanged ? "unchanged" : "update";
-  const version = unchanged ? link!.version : nextVersion(link, { tools: draft.tools, tier: draft.tier }, opts.major);
+  const saved = findPublished(market.url, "agent", draft.local);
+  const target = !saved && opts.link ? await linkTarget(market, draft, deps).catch((e) => { throw asPublishError(e, `link ${draft.local}`); }) : null;
+  const remote = target?.remote ?? null;
+  const prev = saved ?? (remote ? { version: remote.latestVersion, ...shapeOf(remote.agentMd) } : undefined);
+  const unchanged = saved ? isUnchanged(saved, uploadSha(draft.agentMd)) : remote?.agentMd === draft.agentMd;
+  const action: AgentAction = !prev ? "create" : unchanged ? "unchanged" : "update";
+  const version = unchanged ? prev!.version : nextVersion(prev, { tools: draft.tools, tier: draft.tier }, opts.major);
   const changelog = (opts.changelog ?? (action === "create" ? "First release" : "")).slice(0, 2000);
-  const scrub = scrubAll({ "agent.md": draft.agentMd, "listing.title": draft.listing.title, "listing.summary": draft.listing.summary, changelog }, who);
+  const { title, summary, category, tags } = draft.listing;
+  const scrub = scrubAll({ "agent.md": draft.agentMd, "listing.title": title, "listing.summary": summary, "listing.category": category, "listing.tags": tags.join(", "), changelog }, who);
   const token = readMarketCredential(market.url)?.token;
   const lint = token && action !== "unchanged" ? await lintRemote(market, token, draft.agentMd, draft.listing.license, deps).catch((e) => { throw asPublishError(e, `lint ${draft.local}`); }) : null;
-  const id = link?.id ?? null;
-  const payload = { market: market.url, local: draft.local, slug: draft.slug, id, action, version, agentMd: draft.agentMd, listing: draft.listing, changelog };
-  return { ...payload, lint, scrub, ok: !refuses(scrub) && lint?.ok !== false, previewSha: sha256(JSON.stringify(payload)), tools: draft.tools, tier: draft.tier };
+  const id = saved?.id ?? (remote ? target!.id : null);
+  const linking = !saved && remote !== null;
+  const payload = { market: market.url, local: draft.local, slug: draft.slug, id, linking, action, version, agentMd: draft.agentMd, listing: draft.listing, changelog };
+  return { ...payload, lint, scrub, ok: !refuses(scrub) && lint?.ok !== false, previewSha: sha256(JSON.stringify(payload)), tools: draft.tools, tier: draft.tier, remoteStatus: remote ? reviewStatus(remote) : null };
 }
 
 /** The dry run of publishing the local agent `local` to `market`. */
@@ -137,14 +164,14 @@ export const reviewStatus = (r: RemoteAgent): PublishedLink["status"] => (r.revi
 const linkOf = (p: AgentPreview, id: string, version: string, status: PublishedLink["status"], sha: string, now: Date): PublishedLink =>
   ({ kind: "agent", market: p.market, local: p.local, id, version, sha256: sha, status, tools: p.tools, tier: p.tier, at: now.toISOString() });
 
-/** Creates the listing, or on `slug_taken` with `link` returns the owner's existing id; null means "slug taken, not linked". */
-async function createOrLink(market: MarketEntry, cred: MarketCredential, p: AgentPreview, link: boolean, deps: MarketDeps): Promise<{ id: string; linked: boolean } | null> {
+/** Creates the listing; null means the owner already has this slug (offer a link). */
+async function create(market: MarketEntry, cred: MarketCredential, p: AgentPreview, deps: MarketDeps): Promise<string | null> {
   try {
     const { json } = await marketAuthed(market.url, "/v1/agents", { token: cred.token, body: { slug: p.slug, ...p.listing }, deps });
-    return { id: assertAgentId((json as { id?: unknown } | undefined)?.id), linked: false };
+    return agentIdOf((json as { id?: unknown } | undefined)?.id);
   } catch (err) {
-    if (!isApiCode(err, "slug_taken")) throw err;
-    return link ? { id: `${await handleOf(market, cred, deps)}/${p.slug}`, linked: true } : null;
+    if (isApiCode(err, "slug_taken")) return null;
+    throw err;
   }
 }
 
@@ -152,43 +179,38 @@ async function createOrLink(market: MarketEntry, cred: MarketCredential, p: Agen
  * Uploads a checked preview (no previewSha check: the caller did it, or the division flow covers it with its own).
  * Saves the link after every success; a version the market already has is read back and adopted when it is ours.
  */
-export async function uploadPreview(market: MarketEntry, cred: MarketCredential, p: AgentPreview, opts: PublishOptions, deps: MarketDeps = {}): Promise<AgentPublishResult> {
+export async function uploadPreview(market: MarketEntry, cred: MarketCredential, p: AgentPreview, deps: MarketDeps = {}): Promise<AgentPublishResult> {
   assertUploadable(p);
   const now = deps.now?.() ?? new Date();
   const sha = uploadSha(p.agentMd);
-  if (p.action === "unchanged") return { outcome: "unchanged", id: p.id!, version: p.version };
-  let id = p.id;
-  let version = p.version;
-  if (!id) {
-    const made = await createOrLink(market, cred, p, opts.link === true, deps);
-    if (!made) return { outcome: "slug_taken", slug: p.slug, id: cred.handle ? `${cred.handle}/${p.slug}` : null };
-    id = made.id;
-    // Linking absorbs an agent made by hand on the market: the same file is adopted, a different one goes up on top.
-    const remote = made.linked ? await readRemoteAgent(market, cred.token, id, deps) : null;
-    if (remote?.agentMd === p.agentMd) {
-      savePublished(linkOf(p, id, remote.latestVersion, reviewStatus(remote), sha, now));
-      return { outcome: "unchanged", id, version: remote.latestVersion };
-    }
-    if (remote) version = bumpVersion(remote.latestVersion, opts.major ? "major" : "patch");
-    savePublished(linkOf(p, id, remote?.latestVersion ?? "0.0.0", "listed", "", now)); // linked even if the version below fails
+  if (p.action === "unchanged") {
+    // Linking to an identical file made by hand on the market: adopt it, nothing goes up.
+    if (p.linking) await savePublished(linkOf(p, p.id!, p.version, p.remoteStatus ?? "listed", sha, now));
+    return { outcome: "unchanged", id: p.id!, version: p.version };
   }
+  let id = p.id;
+  if (!id) {
+    id = await create(market, cred, p, deps);
+    if (!id) return { outcome: "slug_taken", slug: p.slug, id: cred.handle ? agentIdOf(`${cred.handle}/${p.slug}`) : null };
+  }
+  if (p.linking) await savePublished(linkOf(p, id, "0.0.0", "listed", "", now)); // linked even if the version below fails
   try {
-    const { json } = await marketAuthed(market.url, `/v1/agents/${id}/versions`, { token: cred.token, body: { agentMd: p.agentMd, version, changelog: p.changelog, meta: { license: p.listing.license } }, deps });
+    const { json } = await marketAuthed(market.url, `/v1/agents/${id}/versions`, { token: cred.token, body: { agentMd: p.agentMd, version: p.version, changelog: p.changelog, meta: { license: p.listing.license } }, deps });
     const o = (json ?? {}) as { status?: unknown; warnings?: unknown };
     const status = o.status === "review" ? "review" : "listed";
-    savePublished(linkOf(p, id, version, status, sha, now));
+    await savePublished(linkOf(p, id, p.version, status, sha, now));
     const warnings = Array.isArray(o.warnings) ? o.warnings.map((w) => (typeof w === "string" ? w : String((w as { message?: unknown })?.message ?? ""))).filter(Boolean) : [];
-    return { outcome: "published", id, version, status, warnings };
+    return { outcome: "published", id, version: p.version, status, warnings };
   } catch (err) {
-    if (!isApiCode(err, "version_exists")) throw err;
+    if (!isApiCode(err, "version_exists") && !isApiCode(err, "version_not_higher")) throw err;
     const remote = await readRemoteAgent(market, cred.token, id, deps);
     if (remote?.agentMd === p.agentMd) {
       const status = reviewStatus(remote);
-      savePublished(linkOf(p, id, remote.latestVersion, status, sha, now));
+      await savePublished(linkOf(p, id, remote.latestVersion, status, sha, now));
       return { outcome: "published", id, version: remote.latestVersion, status, warnings: [] };
     }
-    if (remote) savePublished(linkOf(p, id, remote.latestVersion, "listed", "", now)); // the next dry run bumps past it
-    throw new CliError(`${p.local}: ${market.name} already has ${id}@${version}${remote ? ` (latest ${remote.latestVersion})` : ""}; review the new dry run and publish again`, 1, "conflict", "version-exists");
+    if (remote) await savePublished(linkOf(p, id, remote.latestVersion, "listed", "", now)); // the next dry run bumps past it
+    throw asPublishError(err, `${p.local}: ${id}@${p.version}${remote ? ` (market latest ${remote.latestVersion})` : ""}`);
   }
 }
 
@@ -201,7 +223,7 @@ export async function publishAgent(market: MarketEntry, local: string, opts: Pub
   const p = await previewAgentPublish(market, local, opts, deps);
   if (p.previewSha !== opts.previewSha) throw new CliError(`${local}: changed since the dry run; review it again`, 1, "conflict", "preview-changed");
   try {
-    return await uploadPreview(market, cred, p, opts, deps);
+    return await uploadPreview(market, cred, p, deps);
   } catch (err) {
     throw asPublishError(err, `publish ${local} to ${market.name}`);
   }

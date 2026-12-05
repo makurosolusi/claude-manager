@@ -1,3 +1,4 @@
+import { CliError } from "../cli.error.ts";
 import { FETCH_TIMEOUT_MS, normalizeMarketUrl, readCapped, SIZE_CAPS } from "./market.fetch.ts";
 import { MarketError, type MarketDeps } from "./market.types.ts";
 
@@ -94,3 +95,26 @@ export async function marketAuthed(base: string, path: string, opts: AuthedOptio
 
 /** True when `err` is a market refusal with this API code. */
 export const isApiCode = (err: unknown, code: string): err is MarketApiError => err instanceof MarketApiError && err.apiCode === code;
+
+/** Market codes with a stable local code and the hint the owner needs. */
+const API_CODES: Record<string, { code: string; hint: string }> = {
+  slug_taken: { code: "slug-taken", hint: "you already have an agent of that name; publish with link to update it" },
+  slug_reserved: { code: "slug-reserved", hint: "the name belongs to an agent you deleted and is reserved for a while; choose another name" },
+  version_exists: { code: "version-exists", hint: "that version is already on the market; review the new dry run and publish again" },
+  version_not_higher: { code: "version-not-higher", hint: "the market has a higher version; publish with a major bump or link to the existing agent" },
+};
+
+/**
+ * A market refusal as a CliError the API and CLI can show; `code` lets a UI act on it. Checked before any generic mapping, so
+ * a refused token stays "token-refused" and a rate limit keeps its wait. Anything else passes through.
+ */
+export function asPublishError(err: unknown, what: string): unknown {
+  if (!(err instanceof MarketError)) return err;
+  const msg = `${what}: ${err.message}`;
+  if (!(err instanceof MarketApiError)) return new CliError(msg, 1, err.code === "bad-url" ? "invalid" : "conflict");
+  if (err.status === 401 || err.status === 403) return new CliError(`${msg} (check the publish token)`, 1, "invalid", "token-refused");
+  if (err.status === 429) return new CliError(`${msg}${err.retryAfterSec ? `; try again in ${err.retryAfterSec}s` : ""}`, 1, "conflict", "rate-limited");
+  const known = err.apiCode ? API_CODES[err.apiCode] : undefined;
+  if (known) return new CliError(`${msg}; ${known.hint}`, 1, "conflict", known.code);
+  return new CliError(msg, 1, err.status === 400 ? "invalid" : err.status === 404 ? "not_found" : "conflict", err.apiCode);
+}
