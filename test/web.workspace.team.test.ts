@@ -58,6 +58,11 @@ describe("team view data", () => {
     expect(teamOf("claude", items)).toBeUndefined();
   });
 
+  test("botsOf: Default shows its stored roster only, not every pool agent", () => {
+    const dflt = division({ id: "default", name: "Default", agent: "manager", implicit: true, roster: ["analyst"] });
+    expect(botsOf(dflt, pool, [], {}).map((b) => b.name)).toEqual(["analyst"]);
+  });
+
   test("botsOf: roster order, live state with the running worker, real model and spend, extra worker types appended", () => {
     const workers = [worker({}), worker({ taskId: "t0", status: "completed", startedAt: "2026-12-04T09:00:00.000Z" }), worker({ taskId: "t2", type: "general-purpose", status: "failed", toolUseId: "tu2" })];
     const spend = spendByType({ agents: [{ agent_type: "researcher", cost_usd: 0.25, models: ["claude-sonnet-4-6"] }, { agent_type: "researcher", cost_usd: 0.05, models: ["claude-sonnet-4-6"] }, { agent_type: null, cost_usd: 9, models: [] }] as never });

@@ -3,6 +3,7 @@ import type { DivisionsResponse, DivisionView } from "../../server/divisions.typ
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { rosterPlan } from "@/lib/agents.facets.ts";
+import { defaultFirst } from "@/lib/divisions.view.ts";
 import { plural } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
@@ -18,10 +19,10 @@ export const membership = (d: Pick<DivisionView, "roster">, names: readonly stri
 
 interface BodyProps { divisions: readonly DivisionView[]; names: readonly string[]; want: ReadonlyMap<string, boolean>; onToggle: (id: string, on: boolean) => void }
 
-/** Checkbox list of the explicit divisions with their size; Default holds every enabled agent and is not listed. */
+/** Checkbox list of every division (Default first) with its size. */
 export function DivisionChecklist({ divisions, names, want, onToggle }: BodyProps) {
-  const list = divisions.filter((d) => !d.implicit);
-  if (!list.length) return <p>No divisions yet. <a href="#/divisions" className="underline underline-offset-2">Create a division</a> first; Default already holds every enabled agent.</p>;
+  const list = defaultFirst(divisions);
+  if (!list.length) return <p>No divisions yet. <a href="#/divisions" className="underline underline-offset-2">Create a division</a> first.</p>;
   return (
     <ul aria-label="Divisions" className="flex max-h-72 flex-col gap-1 overflow-y-auto">
       {list.map((d) => {

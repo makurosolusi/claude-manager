@@ -2,17 +2,20 @@ import { useEffect, useId, useRef, useState } from "react";
 import { LoaderCircle, RotateCcw, Save, TriangleAlert } from "lucide-react";
 import type { Tier } from "../../config/config.store.ts";
 import type { AgentDetail, AgentWriteResult } from "../../server/agents.types.ts";
+import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { FaceField } from "@/components/agent.form.face.tsx";
 import { EffortFields, ModelFields } from "@/components/agent.form.model.tsx";
 import { ResetMark } from "@/components/agent.form.reset.tsx";
 import { TextFields } from "@/components/agent.form.text.tsx";
 import { ToolFields } from "@/components/agent.form.tools.tsx";
+import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "@/components/market.hire.flow.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
   customizedOf, emptyForm, fromDefaults, fromDetail, isDirty, resetFields, toInput, toPatch, validate, type FormErrors, type FormState, type ResettableField,
 } from "@/lib/agent.form.ts";
 import { appliedText, holdNotice, toFailure, useFrozenEtag, type WriteFailure } from "@/lib/agent.write.ts";
+import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
@@ -44,6 +47,9 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [failure, setFailure] = useState<WriteFailure | null>(null);
+  // Teams a new agent joins; none ticked = installed only, listed under Available.
+  const [picked, setPicked] = useState<string[]>([]);
+  const teams = useApi<DivisionsResponse>(isCreate ? "/api/divisions" : null);
   const [serverField, setServerField] = useState<{ field: keyof FormErrors; text: string } | null>(null);
   const banner = useRef<HTMLDivElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -78,7 +84,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
     setSaving(true); setFailure(null); setServerField(null);
     try {
       const res = isCreate
-        ? await sendJson<AgentWriteResult>("POST", "/api/agents", toInput(cur), etag)
+        ? await sendJson<AgentWriteResult>("POST", "/api/agents", { ...toInput(cur), ...divisionsBody(picked) }, etag)
         : await sendJson<AgentWriteResult>("PATCH", `/api/agents/${encodeURIComponent(agent.name)}`, toPatch(initial, cur, kind), etag);
       holdNotice({ tone: "success", text: appliedText("Saved", res.agent.name, res.applied), live: true }, `/agents/${encodeURIComponent(res.agent.name)}`);
       setDone(true);
@@ -108,6 +114,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
           {!isCreate && <EffortFields state={cur} set={set} hasDefault={!!base?.effort} mark={mark("effort", "effort")} />}
           <ToolFields state={cur} set={set} knownTools={knownTools} error={shown("tools") ?? shown("blocked")} mcpError={shown("mcp")} onTouch={() => { touch("tools"); touch("mcp"); touch("blocked"); }}
             showBlocked={!isCreate} toolsMark={mark("tools", "tools")} blockedMark={mark("blocked", "blocked tools")} />
+          {isCreate && <div className="text-sm"><DivisionChoice divisions={teams.error ?? (teams.data ? pickableDivisions(teams.data.items) : null)} picked={picked} onChange={setPicked} /></div>}
           {isPreset && (
             <label className="inline-flex items-center gap-2 text-sm">
               <input type="checkbox" checked={cur.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="accent-primary" />Enabled
@@ -119,7 +126,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
         {base && customized.length > 0 && <Button type="button" variant="ghost" onClick={() => set(resetFields(cur, base))} className="mr-auto max-sm:min-h-11"><RotateCcw aria-hidden />Reset all to default</Button>}
         <Button type="button" variant="outline" onClick={() => guard(back)} className="max-sm:min-h-11">Cancel</Button>
         <Button type="submit" disabled={saving || invalid || (!isCreate && !dirty)} className="max-sm:min-h-11">
-          {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? "Saving…" : "Save"}
+          {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? "Saving…" : isCreate ? installLabel(picked) : "Save"}
         </Button>
       </div>
       <ConfirmDialog open={pending !== null} title="Discard unsaved changes?" body="Your edits haven't been saved and will be lost." confirmLabel="Discard" cancelLabel="Keep editing" destructive onConfirm={confirmDiscard} onCancel={keepEditing} />

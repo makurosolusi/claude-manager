@@ -31,7 +31,7 @@ import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/age
 import { divisionIdsOf, marketByName, runAgents, type AgentsCtx } from "@/lib/agents.facets.ts";
 import { builtinInsight } from "@/lib/agents.insight.ts";
 import { useBudget } from "@/lib/smart.client.ts";
-import { AGENT_TABS, hiredAsMap, routedText, agentTab, MAX_COMPARE, openTab, parseCompare, tabTotals, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
+import { AGENT_TABS, type AgentTab, hiredAsMap, routedText, agentTab, MAX_COMPARE, openTab, parseCompare, tabTotals, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { plural } from "@/lib/format.ts";
@@ -71,28 +71,30 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const [editing, setEditing] = useState<{ tier: Tier; preselect?: string } | null>(null);
   const [tierSaved, setTierSaved] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
-  const tab = openTab(params, data?.items ?? [], parseTableQuery(params, AGENTS_SPEC));
+  const divisions = useMemo(() => divisionsApi.data?.items ?? [], [divisionsApi.data]);
+  const onTeam = useMemo(() => teamNames(divisions), [divisions]);
+  // Tabs follow the rosters, so the list waits for both answers.
+  const items = divisionsApi.data && data?.items;
+  const tab = openTab(params, items ?? [], parseTableQuery(params, AGENTS_SPEC), onTeam);
   useEffect(() => setSelected([]), [tab]);
   const view = useAgentsView(params, tab);
   const hiredAs = useMemo(() => hiredAsMap(data?.items ?? []), [data]);
-  // Available lists what you could still hire or add: an original you already hired shows in My team as its copy.
-  const rows = useMemo(() => data?.items.filter((r) => agentTab(r) === tab && !(tab === "available" && hiredAs.has(r.name))), [data, tab, hiredAs]);
-  // Privacy mode withholds every agent outside the team: no count, rather than a false zero.
-  const counts = data && Object.fromEntries(AGENT_TABS.filter((t) => t.id === "team" || (t.id !== "usage" && privacy === false)).map((t) => [t.id, data.items.filter((r) => agentTab(r) === t.id && !(t.id === "available" && hiredAs.has(r.name))).length]));
+  // Available lists what you could still hire or add: an original you already hired shows as its copy. Privacy mode keeps only pool rows.
+  const inTab = (r: AgentRow, t: AgentTab) => agentTab(r, onTeam) === t && !(t === "available" && (hiredAs.has(r.name) || (privacy !== false && r.kind === "external")));
+  const rows = useMemo(() => items?.filter((r) => inTab(r, tab)), [items, tab, hiredAs, onTeam, privacy]);
+  const counts = items && Object.fromEntries(AGENT_TABS.filter((t) => t.id !== "usage").map((t) => [t.id, items.filter((r) => inTab(r, t.id)).length]));
   const uses = useMemo(() => use.data && usesByAgent(use.data.items), [use.data]);
   const usesOf = (name: string) => ({ rows: uses && (uses.get(name) ?? []), truncated: use.data?.truncated, error: use.error });
   const market = useMemo(() => marketByName((marketApi.data ?? NO_MARKET).items), [marketApi.data]);
-  const divisions = useMemo(() => divisionsApi.data?.items.filter((d) => !d.implicit) ?? [], [divisionsApi.data]);
   const ctx: AgentsCtx = useMemo(() => ({ market, divisions }), [market, divisions]);
   const taken = useMemo(() => new Set(data?.items.map((r) => r.name)), [data]);
   const { ops, dialogs } = useAgentOps({ etag: data?.etag, taken, market, onNotice: setNotice, onReload: () => { setSelected([]); reload(); } });
   const compare = parseCompare(params);
   const setCompare = (names: string[]) => { location.hash = withParams({ path: AGENTS_PATH, params }, { tab, compare: names.join(",") || undefined }); };
   const totals = tabTotals(rows ?? []);
-  const hidden = privacy && tab !== "team";
   const about = AGENT_TABS.find((t) => t.id === tab)!;
-  const summary = data && !hidden && <>{plural(totals.count, "agent")} · {plural(totals.requests, "request")} · est. <CostCell usd={totals.cost} unpriced={totals.unpriced} /> in this tab, last 30 days{data.truncated ? " · list truncated" : ""}</>;
-  const empty = hidden ? PRIVACY_HIDDEN : tab === "team" ? <TeamEmpty /> : <>Nothing new to hire here. Install a plugin that has agents, add one to a project's <code className="font-mono">.claude/agents</code> folder, or <a href="#/market" className="underline underline-offset-2">browse the market</a>.</>;
+  const summary = data && <>{plural(totals.count, "agent")} · {plural(totals.requests, "request")} · est. <CostCell usd={totals.cost} unpriced={totals.unpriced} /> in this tab, last 30 days{data.truncated ? " · list truncated" : ""}</>;
+  const empty = tab === "team" ? <TeamEmpty /> : privacy !== false ? PRIVACY_HIDDEN : <>Nothing new to hire here. Install a plugin that has agents, add one to a project's <code className="font-mono">.claude/agents</code> folder, or <a href="#/market" className="underline underline-offset-2">browse the market</a>.</>;
   const shown = useMemo(() => (rows ? runAgents(rows, { ...view.state, page: 1, size: Number.MAX_SAFE_INTEGER }, ctx, false).filtered : []), [rows, JSON.stringify(view.state), ctx]);
   const selectable = tab === "team" && write === true;
   const pick = (name: string, on: boolean) => setSelected((s) => (on ? [...s, name] : s.filter((n) => n !== name)));
@@ -141,12 +143,12 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
       : tab === "usage" ? <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} path={AGENTS_PATH} />
       : <>
           {data && <AgentsCompare names={compare} items={data.items} write={write === true} usesOf={usesOf} onRemove={(n) => setCompare(toggleCompare(compare, n))} onClear={() => setCompare([])} />}
-          {tab === "team" && data && data.items.some((r) => r.kind !== "external") && <AgentsTeamHeader rows={data.items.filter((r) => r.kind !== "external")} />}
+          {tab === "team" && rows?.length ? <AgentsTeamHeader rows={rows} /> : null}
           {tab === "available" && data && <AgentsInsight insight={builtinInsight(data.items)} write={write === true} onNotice={setNotice} />}
           <AgentsBulkBar rows={data?.items.filter((r) => selected.includes(r.name)) ?? []} shown={shown} ops={ops} onSelect={setSelected} />
           <AgentsList tab={tab} params={params} view={view} rows={rows} data={data} ctx={ctx} divisions={divisions} roles={roles} policy={policy} empty={empty} summary={summary}
-            card={card} select={selectable ? select : undefined} menu={menu} loading={loading} stale={stale} error={error} onRetry={reload} />
-          {tab === "team" && <AgentsHierarchy items={data?.items.filter((r) => r.kind !== "external") ?? []} tiers={tiersApi.data} tiersError={tiersApi.error} onRetry={reload} write={write === true} onEdit={(t, preselect) => setEditing({ tier: t, preselect })} />}
+            card={card} select={selectable ? select : undefined} menu={menu} loading={loading || divisionsApi.loading} stale={stale} error={error ?? divisionsApi.error} onRetry={reload} />
+          {tab === "team" && <AgentsHierarchy items={rows ?? []} tiers={tiersApi.data} tiersError={tiersApi.error} onRetry={reload} write={write === true} onEdit={(t, preselect) => setEditing({ tier: t, preselect })} />}
         </>}
       {dialogs}
     </div>

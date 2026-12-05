@@ -60,10 +60,11 @@ describe("facets and sort", () => {
     expect(run("update=yes").filtered.map((r) => r.name)).toEqual(["acme-lint", "pentester"]);
     expect(run("source=preset").counts.source!.get("market")).toBe(1);
   });
-  test("division is many-valued: an agent in two divisions matches either; Default is never a value", () => {
+  test("division is many-valued: an agent in two divisions matches either; Default is a value like any other", () => {
     expect(run("division=security").filtered.map((r) => r.name)).toEqual(["coder", "pentester"]);
     expect(run("division=frontend&division=security").filtered.map((r) => r.name)).toEqual(["coder", "pentester", "ui-copy"]);
-    expect([...run("").counts.division!]).toEqual([["frontend", 2], ["security", 2]]);
+    expect([...run("").counts.division!]).toEqual([["default", 2], ["frontend", 2], ["security", 2]]);
+    expect(run("division=default").filtered.map((r) => r.name)).toEqual(["coder", "ui-copy"]);
     expect(run("source=preset").counts.division!.get("security")).toBe(1);
   });
   test("sort by recent use puts used agents first; search still applies", () => {
@@ -133,18 +134,21 @@ describe("add to division", () => {
     expect(membership(divisions[2]!, ["coder", "ui-copy"])).toBe("some");
     expect(rosterPlan(["coder", "ui-copy"], divisions, new Map())).toEqual([]);
   });
-  test("ticking assigns the missing ones, unticking unassigns; Default is never changed", () => {
-    const plan = rosterPlan(["coder", "ui-copy"], divisions, new Map([["security", true], ["frontend", false], ["default", false]]));
+  test("ticking assigns the missing ones, unticking unassigns; Default changes like any division", () => {
+    const plan = rosterPlan(["coder", "ui-copy"], divisions, new Map([["security", true], ["frontend", false]]));
     expect(plan).toEqual([{ id: "frontend", assign: [], unassign: ["coder", "ui-copy"] }, { id: "security", assign: ["ui-copy"], unassign: [] }]);
+    expect(rosterPlan(["coder"], divisions, new Map([["default", false]]))).toEqual([{ id: "default", assign: [], unassign: ["coder"] }]);
     expect(undoOf(plan)).toEqual([{ id: "frontend", assign: ["coder", "ui-copy"], unassign: [] }, { id: "security", assign: [], unassign: ["ui-copy"] }]);
     expect(rosterText(plan, divisions)).toBe("Added ui-copy to Security · Removed 2 agents from Frontend.");
   });
-  test("the checklist lists explicit divisions with their size and ticks full membership", () => {
-    const out = html(<DivisionChecklist divisions={divisions} names={["coder"]} want={new Map()} onToggle={() => {}} />);
-    expect(out).not.toContain(">Default<");
-    expect(out.match(/checked=""/g)).toHaveLength(2);
+  test("the checklist lists every division, Default first, with its size and ticks full membership", () => {
+    const out = html(<DivisionChecklist divisions={[divisions[1]!, divisions[2]!, divisions[0]!]} names={["coder"]} want={new Map()} onToggle={() => {}} />);
+    expect(out.indexOf(">Default<")).toBeGreaterThan(-1);
+    expect(out.indexOf(">Default<")).toBeLessThan(out.indexOf(">Frontend<"));
+    expect(out.match(/checked=""/g)).toHaveLength(3);
     expect(out).toContain("2 agents");
-    expect(html(<DivisionChecklist divisions={[divisions[0]!]} names={["coder"]} want={new Map()} onToggle={() => {}} />)).toContain("Create a division");
+    expect(out).not.toContain("every enabled agent");
+    expect(html(<DivisionChecklist divisions={[]} names={["coder"]} want={new Map()} onToggle={() => {}} />)).toContain("Create a division");
   });
   test("the overview panel lists divisions with a remove button that unassigns with Undo", () => {
     const { ops } = recordOps();

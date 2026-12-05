@@ -40,6 +40,9 @@ export const iconKeyOf = (d: { icon?: string | null; template?: string | null })
 export const iconOf = (d: { icon?: string | null; template?: string | null }): LucideIcon => DIVISION_ICONS[iconKeyOf(d)]!.icon;
 export const colorOf = (d: { color?: string | null }): string => (DIVISION_COLORS[d.color ?? ""] ?? DIVISION_COLORS.slate!).cls;
 
+/** Default first, then the other divisions in the order the API sends them. */
+export const defaultFirst = <T extends Pick<DivisionView, "implicit">>(divisions: readonly T[]): T[] => [...divisions].sort((a, b) => Number(b.implicit) - Number(a.implicit));
+
 /** "1 agent", "6 agents". */
 export const agentsText = (n: number): string => `${n} agent${n === 1 ? "" : "s"}`;
 
@@ -87,8 +90,8 @@ export const STALE_TEXT = "Could not save. Divisions changed in another tab or t
 /** Warning shown with the approved-scope field: red-team agents get no work without one. */
 export const SCOPE_WARNING = "Red-team agents get no work until you write an approved scope here: what they may test, when, and with which techniques. The manager quotes it in every brief to a red agent.";
 
-/** Copy of the Default division, which follows the pool and cannot be edited here. */
-export const DEFAULT_NOTE = "Default always includes every enabled agent. Turn agents on or off on the Agents page.";
+/** Note on Default's Team tab (its purpose already says it is the plain manager's team): new agents do not join on their own. */
+export const DEFAULT_NOTE = "Agents you create or install join no team until you add them here or to a division.";
 
 /** Editable fields of a division's Settings tab. */
 export interface DivisionDraft { name: string; purpose: string; icon: string; color: string; scope: string }

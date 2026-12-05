@@ -85,6 +85,7 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
   // The shell re-renders the page on every hash change, so the query is read straight from the hash.
   const tab = tabOf(parseHash(location.hash).params, d.implicit);
   const tabHref = (t: DivisionTab | string) => hashHref(path, { tab: t === "overview" ? undefined : t });
+  // Default's team is edited like any other; it has no Settings and cannot be deleted.
   const editable = write === true && !d.implicit;
   const rows = managerRows(managers);
   const duplicate = async () => {
@@ -115,7 +116,7 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
         onDuplicate={() => void duplicate()} onDelete={() => setDeleting(true)} />
       <AgentNotice notice={notice} onClose={() => setNotice(null)} />
       {tab === "overview" && <DivisionOverview division={d} limits={data.limits} managers={rows} tabHref={tabHref} />}
-      {tab === "team" && <DivisionTeam division={d} data={data} editable={editable} busy={busy} onWrite={onWrite} />}
+      {tab === "team" && <DivisionTeam division={d} data={data} editable={write === true} busy={busy} onWrite={onWrite} />}
       {tab === "projects" && <DivisionProjects division={d} editable={write === true} busy={busy} onWrite={onWrite} />}
       {tab === "settings" && (editable
         ? <DivisionSettings key={d.id} division={d} otherNames={data.items.filter((x) => x.id !== d.id).map((x) => x.name)} busy={busy} onWrite={onWrite} onDelete={() => setDeleting(true)} />
