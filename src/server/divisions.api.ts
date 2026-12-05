@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import type { Database } from "bun:sqlite";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { applyConfig, configEtag, StaleConfigError } from "../config/config.apply.ts";
@@ -98,7 +99,7 @@ function change(method: string, id: string | undefined, sub: string | undefined,
     if (sub === "/projects") {
       const folder = (k: "add" | "remove") => {
         const v = body[k];
-        if (v !== undefined && (typeof v !== "string" || !v.startsWith("/"))) throw new CliError(`${k} must be an absolute project folder`);
+        if (v !== undefined && (typeof v !== "string" || !isAbsolute(v))) throw new CliError(`${k} must be an absolute project folder`);
         return v as string | undefined;
       };
       const add = folder("add"), remove = folder("remove");

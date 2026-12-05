@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { addOpenedFolder, openedFolders } from "../claude/projects.opened.ts";
 import { bunRunner, findGit, type GitProbe, type Runner } from "../host/shadow.git.ts";
 import { FileError } from "./workspace.files.ts";
 import { nameProblem } from "./workspace.name.ts";
-import { inside, rootProblem, SENSITIVE_HOME_DIRS, SYSTEM_ROOTS } from "./workspace.path.ts";
+import { inSensitiveDir, inside, rootProblem, systemRoots } from "./workspace.path.ts";
 
 // The folder picker behind Open folder… and New project… in a plain browser: list sub-folders, open one as a project,
 // create one. Only paths the owner typed or clicked are touched; nothing is created outside the picked parent.
@@ -30,12 +30,12 @@ const homeDir = () => process.env.HOME || homedir();
 const realOr = (p: string) => { try { return realpathSync(p); } catch { return p; } }; // a missing root still compares by its own name
 const errno = (err: unknown) => (err as NodeJS.ErrnoException).code;
 
-/** `~` and `~/x` to the home folder; anything else must already be absolute. */
+/** `~`, `~/x` and `~\\x` to the home folder; anything else must already be absolute. */
 export function expandPath(input: string): string {
   const p = input.trim();
   if (p.includes("\0")) throw new FileError("path: contains a NUL byte", HTTP.badRequest);
-  const out = p === "~" ? homeDir() : p.startsWith("~/") ? join(homeDir(), p.slice(2)) : p;
-  if (!isAbsolute(out)) throw new FileError(`path: "${p}" must start with / or ~`, HTTP.badRequest);
+  const out = p === "~" ? homeDir() : /^~[\\/]/.test(p) ? join(homeDir(), p.slice(2)) : p;
+  if (!isAbsolute(out)) throw new FileError(`path: "${p}" must be absolute or start with ~`, HTTP.badRequest);
   return out;
 }
 
@@ -66,8 +66,8 @@ function folderOf(path: string): string | null {
 
 /** Why the contents of a real folder are off limits (inside a system root but not a temp area, or a credential dot-dir of home), or null. */
 function offLimits(real: string, home: string): string | null {
-  if (SYSTEM_ROOTS.some((r) => inside(r, real) || inside(realOr(r), real)) && !TEMP_AREAS.some((t) => inside(t, real))) return "system folders can't be opened or browsed";
-  if (inside(home, real) && real !== home && SENSITIVE_HOME_DIRS.includes(relative(home, real).split(sep)[0]!)) return "folders that hold credentials or settings can't be opened or browsed";
+  if (systemRoots().some((r) => inside(r, real) || inside(realOr(r), real)) && !TEMP_AREAS.some((t) => inside(t, real))) return "system folders can't be opened or browsed";
+  if (inSensitiveDir(home, real)) return "folders that hold credentials or settings can't be opened or browsed";
   return null;
 }
 
@@ -99,7 +99,7 @@ export function listFolders(input: string | null, hidden: boolean): FolderListin
   }
   const places = [{ name: "Home", path: home }, ...PLACES.map((n) => ({ name: n, path: join(home, n) })).filter((p) => folderOf(p.path) !== null)];
   const recent = openedFolders().filter((f) => existsSync(f.path)).slice(0, RECENT_PLACES).map((f) => ({ name: basename(f.path), path: f.path }));
-  return { path, parent: path === sep ? null : dirname(path), home, entries, truncated, places, recent };
+  return { path, parent: dirname(path) === path ? null : dirname(path), home, entries, truncated, places, recent }; // "/" or "C:\\"
 }
 
 /** Saves a folder the owner picked as a project; refuses what `rootProblem` refuses. */

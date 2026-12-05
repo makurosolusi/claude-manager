@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
@@ -95,7 +96,7 @@ function auditDetailView(raw: string | null): AuditDetail | null {
     throw new Error(`policy audit: stored detail is not JSON (${reason(err)})`, { cause: err });
   }
   if (!isPrivacy()) return d;
-  return { ...d, ...(d.project ? { project: d.project.startsWith("/") ? privatePath(d.project) : d.project } : {}),
+  return { ...d, ...(d.project ? { project: isAbsolute(d.project) ? privatePath(d.project) : d.project } : {}),
     ...(d.target ? { target: maskPaths(d.target) } : {}), ...(d.command ? { command: maskPaths(d.command) } : {}) };
 }
 
@@ -114,7 +115,7 @@ async function audit(db: Database, url: URL): Promise<AuditResponse> {
   const filter = { q, since, roles: listParam(url, "role"), decisions: listParam(url, "decision"), tools: listParam(url, "tool"), caps: listParam(url, "cap"), projects, searchDetail: !isPrivacy() };
   const pq = { page: +page, pageSize: size(url) };
   const { items, total, facets } = auditPage(db, filter, pq);
-  const shown = isPrivacy() ? { ...facets, project: facets.project.map((f) => ({ ...f, value: f.value.startsWith("/") ? privatePath(f.value) : f.value })) } : facets;
+  const shown = isPrivacy() ? { ...facets, project: facets.project.map((f) => ({ ...f, value: isAbsolute(f.value) ? privatePath(f.value) : f.value })) } : facets;
   const rows = items.map(({ agent_id: _a, detail, ...row }): AuditRow => ({ ...row, detail: auditDetailView(detail) }));
   return { items: rows, total, page: pq.page, size: pq.pageSize, facets: shown, logDetail: logDetailOf(await loadConfig()) };
 }

@@ -1,16 +1,29 @@
 import { lstatSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import nodePath, { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { CliError } from "../cli.error.ts";
 
 // Path confinement for the workspace file APIs (PLAN/workspace decision 7): every path is a relative path under the real
 // path of a known project folder. Pure functions over the filesystem; the caller supplies the known project folders.
 
 const GIT_DIR = ".git";
-/** System folders that cannot be a project themselves (their subfolders can: /tmp/x, /var/folders/...). */
-export const SYSTEM_ROOTS = ["/etc", "/usr", "/bin", "/sbin", "/var", "/private", "/System", "/Library", "/opt", "/tmp"];
-/** First segment under HOME that holds credentials or tool config: never a project, nor anything inside. */
-export const SENSITIVE_HOME_DIRS = [".ssh", ".aws", ".gnupg", ".config", ".claude", ".claude-manager", ".kube", ".docker"];
+const POSIX_ROOTS = ["/etc", "/usr", "/bin", "/sbin", "/var", "/private", "/System", "/Library", "/opt", "/tmp"];
+/** First segment under HOME that holds credentials or tool config: never a project, nor anything inside (any case). */
+export const SENSITIVE_HOME_DIRS = [".ssh", ".aws", ".gnupg", ".config", ".claude", ".claude-manager", ".kube", ".docker", "AppData"];
+/** Windows device names, reserved in every folder and with any extension (`nul.txt` is NUL). */
+const DEVICE_RE = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(?:\s*\..*)?$/i;
+type PathApi = typeof nodePath;
+const pathOf = (platform: string): PathApi => (platform === "win32" ? nodePath.win32 : nodePath.posix);
+
+/**
+ * System folders that cannot be a project themselves (their subfolders can: /tmp/x, /var/folders/...). On Windows, from
+ * the environment: %SystemRoot%, %ProgramFiles%, %ProgramFiles(x86)%, %ProgramData%. Drive roots are refused separately.
+ */
+export function systemRoots(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (platform !== "win32") return POSIX_ROOTS;
+  const drive = env.SystemDrive || "C:";
+  return [env.SystemRoot || `${drive}\\Windows`, env.ProgramFiles || `${drive}\\Program Files`, env["ProgramFiles(x86)"] || `${drive}\\Program Files (x86)`, env.ProgramData || `${drive}\\ProgramData`];
+}
 
 const bad = (message: string) => new CliError(message, 1, "invalid");
 const homeDir = () => process.env.HOME || homedir();
@@ -32,22 +45,39 @@ const present = (p: string): boolean => {
     throw new CliError(`cannot stat ${p}: ${(err as Error).message}`);
   }
 };
-/** True when `p` is `root` or below it. */
-export const inside = (root: string, p: string) => {
-  const rel = relative(root, p);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)); // "..foo" is a name, not a parent
+/** True when `p` is `root` or below it (`P` = the platform's path module; win32 compares without case). */
+export const inside = (root: string, p: string, P: PathApi = nodePath) => {
+  const rel = P.relative(root, p);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${P.sep}`) && !P.isAbsolute(rel)); // "..foo" is a name, not a parent
 };
 
-/** Why `path` cannot be a project folder (missing, not a folder, "/", the home folder or a parent of it, a system root, a sensitive dot-dir of home), or null when it can. */
+/**
+ * True when `real` is a credential dir of `home` or inside one. The temp folder is exempt when it lives in one (Windows:
+ * %LOCALAPPDATA%\Temp), so its subfolders can still be projects.
+ */
+export function inSensitiveDir(home: string, real: string, P: PathApi = nodePath, tmp = tmpdir()): boolean {
+  if (!inside(home, real, P) || P.relative(home, real) === "") return false;
+  if (inside(home, tmp, P) && inside(tmp, real, P) && P.relative(tmp, real) !== "") return false;
+  const first = P.relative(home, real).split(/[\\/]/)[0]!.toLowerCase();
+  return SENSITIVE_HOME_DIRS.some((d) => d.toLowerCase() === first);
+}
+
+/** Why the real folder `real` can't be a project by its name alone (a drive or "/" root, home or a parent of it, a system root, a credential dir), or null. */
+export function namedRootProblem(real: string, home: string | null, platform: string = process.platform, env: NodeJS.ProcessEnv = process.env, tmp = tmpdir()): string | null {
+  const P = pathOf(platform);
+  const same = (a: string, b: string) => P.relative(a, b) === "";
+  if (P.parse(real).root === real || (home !== null && inside(real, home, P))) return "the home folder, its parents and / are not projects";
+  if (systemRoots(platform, env).some((r) => same(r, real) || same(realOrNull(r) ?? r, real))) return "system folders are not projects";
+  if (home !== null && inSensitiveDir(home, real, P, tmp)) return "folders that hold credentials or settings are not projects";
+  return null;
+}
+
+/** Why `path` cannot be a project folder (missing, not a folder, or what `namedRootProblem` refuses), or null when it can. */
 export function rootProblem(path: string): string | null {
   const real = realOrNull(path);
   if (real === null) return "the project folder no longer exists";
   if (!statSync(real).isDirectory()) return "the project is not a folder";
-  const home = realOrNull(homeDir());
-  if (real === sep || (home !== null && inside(real, home))) return "the home folder, its parents and / are not projects";
-  if (SYSTEM_ROOTS.some((r) => real === r || real === realOrNull(r))) return "system folders are not projects";
-  if (home !== null && inside(home, real) && SENSITIVE_HOME_DIRS.includes(relative(home, real).split(sep)[0]!)) return "folders that hold credentials or settings are not projects";
-  return null;
+  return namedRootProblem(real, realOrNull(homeDir()));
 }
 
 /** The real path of `cwd` when it is one of `known` project folders; refuses home, "/", files and anything unknown. */
@@ -62,12 +92,30 @@ export function resolveRoot(cwd: string, known: readonly string[]): string {
 export const touchesGit = (rel: string) => rel.split(/[\\/]+/).some((s) => s.toLowerCase() === GIT_DIR);
 
 /**
- * Absolute path of `rel` inside `root` (a real path from resolveRoot). Refuses NUL, absolute paths, `..`, and a final path
- * whose real location (or that of its nearest existing parent) is outside the root, so a symlink cannot lead out.
- * `write` also refuses anything inside `.git`.
+ * Why Windows would read `rel` as something other than the plain relative path it looks like, or null: UNC and `\\?\`
+ * paths, `:` (alternate data streams `a.txt:x`, drive-relative `C:foo`), a trailing dot or space (`.git.` is `.git`),
+ * device names (`NUL`, `com1.txt`); for a write also 8.3 short names (`GIT~1` is `.git`).
  */
-export function confine(root: string, rel: string, write: boolean): string {
+export function windowsNameProblem(rel: string, write: boolean): string | null {
+  if (/^[\\/]{2}/.test(rel)) return "UNC and \\\\?\\ paths are not allowed";
+  for (const s of rel.split(/[\\/]+/)) {
+    if (s.includes(":")) return `"${s}": ":" is not allowed (alternate data streams, drive-relative paths)`;
+    if (s !== "." && s !== ".." && /[. ]$/.test(s)) return `"${s}": a name can't end with a dot or a space`;
+    if (DEVICE_RE.test(s)) return `"${s}" is a reserved device name`;
+    if (write && /~\d/.test(s)) return `"${s}" looks like a short (8.3) name`;
+  }
+  return null;
+}
+
+/**
+ * Absolute path of `rel` inside `root` (a real path from resolveRoot). Refuses NUL, absolute paths, `..`, Windows names
+ * that mean something else (`windowsNameProblem`, on win32), and a final path whose real location (or that of its nearest
+ * existing parent) is outside the root, so a symlink cannot lead out. `write` also refuses anything inside `.git`.
+ */
+export function confine(root: string, rel: string, write: boolean, platform: string = process.platform): string {
   if (rel.includes("\0")) throw bad("path: contains a NUL byte");
+  const winProblem = platform === "win32" ? windowsNameProblem(rel, write) : null;
+  if (winProblem) throw bad(`path: ${winProblem}`);
   if (isAbsolute(rel) || rel.startsWith("~")) throw bad("path: must be relative to the project folder");
   if (rel.split(/[\\/]+/).includes("..")) throw bad("path: \"..\" is not allowed");
   if (write && touchesGit(rel)) throw bad("path: writing into .git is not allowed");

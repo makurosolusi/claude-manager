@@ -51,3 +51,29 @@ describe("describeProject", () => {
     expect(d("/Users/mellow/app")).toMatchObject({ kind: "other", path_display: "/Users/mellow/app" });
   });
 });
+
+describe("describeProject on Windows paths", () => {
+  // test-only: a synthetic Windows layout.
+  const win: PathEnv = { home: "C:\\Users\\me", tmpDirs: ["C:\\Users\\me\\AppData\\Local\\Temp"] };
+  const w = (cwd: string) => describeProject(cwd, win);
+
+  test("~ shortening, name and parent, any case and either slash", () => {
+    expect(w("C:\\Users\\me\\work\\web")).toEqual({ path_display: "~\\work\\web", name: "web", parent: "~\\work", kind: "project", repo: null });
+    expect(w("c:/users/ME/code\\")).toMatchObject({ path_display: "~/code", name: "code", parent: "~", kind: "project" });
+    expect(w("C:\\Users\\me\\")).toMatchObject({ kind: "home", path_display: "~", parent: "C:\\Users" });
+  });
+
+  test("drive roots are home kind; outside home is other or temp", () => {
+    expect(w("C:\\")).toMatchObject({ kind: "home", name: "C:\\" });
+    expect(w("D:")).toMatchObject({ kind: "home" });
+    expect(w("D:\\src\\app")).toMatchObject({ kind: "other", name: "app", parent: "D:\\src" });
+    expect(w("D:\\app")).toMatchObject({ parent: "D:\\" });
+    expect(w("C:\\Users\\me\\AppData\\Local\\Temp\\x").kind).toBe("project"); // home wins over temp
+    expect(describeProject("C:\\Temp\\x", { ...win, tmpDirs: ["C:\\Temp"] }).kind).toBe("temp");
+    expect(w("C:\\Users\\mellow\\app")).toMatchObject({ kind: "other", path_display: "C:\\Users\\mellow\\app" });
+  });
+
+  test("worktrees resolve their repo", () => {
+    expect(w("C:\\Users\\me\\api\\.claude\\worktrees\\t1")).toMatchObject({ kind: "worktree", repo: "~\\api", name: "t1" });
+  });
+});

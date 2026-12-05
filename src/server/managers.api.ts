@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
@@ -81,7 +82,7 @@ function workspaceFlag(body: Record<string, unknown>): { workspace?: true } {
 /** POST /api/managers body → `start` args; `cwd` defaults to the dashboard's git root. */
 function startArgs(body: Record<string, unknown>) {
   const cwd = body.cwd === undefined ? gitRoot() : pathOfId(str(body, "cwd"));
-  if (!cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
+  if (!isAbsolute(cwd)) throw new CliError("cwd: must be an absolute path");
   const agent = body.agent === undefined ? undefined : str(body, "agent");
   if (agent !== undefined && !AGENT_RE.test(agent)) throw new CliError("agent: use 1-64 letters, digits, _ . : or -");
   const division = body.division === undefined ? undefined : str(body, "division");
@@ -97,7 +98,7 @@ function continueArgs(body: Record<string, unknown>) {
   if (!isSafeSessionId(sessionId)) throw new CliError("sessionId: must be a UUID");
   if (body.mode !== "resume" && body.mode !== "fork") throw new CliError("mode: use one of resume, fork");
   const cwd = body.cwd === undefined ? undefined : pathOfId(str(body, "cwd"));
-  if (cwd !== undefined && !cwd.startsWith("/")) throw new CliError("cwd: must be an absolute path");
+  if (cwd !== undefined && !isAbsolute(cwd)) throw new CliError("cwd: must be an absolute path");
   const agent = body.agent === undefined ? undefined : str(body, "agent");
   return { sessionId, mode: body.mode as "resume" | "fork", ...(cwd ? { cwd } : {}), ...(agent ? { agent } : {}), ...workspaceFlag(body) };
 }

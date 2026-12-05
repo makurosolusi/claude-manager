@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import nodePath, { isAbsolute, join, relative, resolve } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { isSecretPath } from "./policy.eval.paths.ts";
 import { baseName, type Call } from "./policy.shell.ts";
@@ -35,26 +35,36 @@ export function pushes({ argv: [head = "", ...args] }: Call): boolean {
   return Object.hasOwn(PUBLISHES, name) && PUBLISHES[name]!(args);
 }
 
-/** `rm` with a recursive flag (PowerShell: `Remove-Item -Recurse`). */
+/** PowerShell's `Remove-Item` and its aliases, and cmd's `rd`/`rmdir`/`del`/`erase`. */
+const WIN_REMOVE = new Set(["remove-item", "ri", "del", "erase", "rd", "rmdir"]);
+
+/** `rm` with a recursive flag; `Remove-Item -Recurse` (any prefix, any alias); cmd `rd /s`, `del /s`. */
 export function deletesFolder({ argv: [head = "", ...args] }: Call): boolean {
-  if (/^remove-item$/i.test(head)) return args.some((w) => /^-r(?:ecurse)?$/i.test(w));
-  return baseName(head) === "rm" && args.some((w) => w === "--recursive" || /^-[a-zA-Z]*[rR]/.test(w));
+  const name = baseName(head);
+  if (WIN_REMOVE.has(name)) return args.some((w) => /^\/s$/i.test(w) || (/^-r/i.test(w) && "-recurse".startsWith(w.toLowerCase())));
+  return name === "rm" && args.some((w) => w === "--recursive" || /^-[a-zA-Z]*[rR]/.test(w));
 }
 
 /** Programs whose plain words are files they read or write. */
 const FILE_PROGRAMS = new Set([
   "cat", "less", "more", "head", "tail", "bat", "nl", "tac", "strings", "xxd", "od", "hexdump", "base64", "cp", "mv", "scp", "rsync", "tee",
-  "source", ".", "diff", "open", "vim", "vi", "nano", "sort", "cut", "Get-Content",
+  "source", ".", "diff", "open", "vim", "vi", "nano", "sort", "cut", "get-content", "gc", "type", "select-string", "sls", "copy-item", "cpi",
+  "copy", "import-csv", "ipcsv", "findstr",
 ]);
+/** PowerShell's `-Param:value`: the value. */
+const paramValue = (w: string) => w.replace(/^-\w+:(?=.)/, "");
+/** A .NET static call (`[IO.File]::ReadAllText`): its arguments are files. */
+const STATIC_CALL_RE = /^\[[\w.]+\]::\w+$/;
 /** Same, after a first word that is a pattern or a program, unless `-e`/`-f` gave it. */
 const PATTERN_PROGRAMS = new Set(["grep", "egrep", "fgrep", "rg", "sed", "awk", "jq", "yq"]);
 
 /** The files a call reads or writes, as it names them. */
 function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): string[] {
   const name = baseName(head);
-  const words = plainArgs(args);
+  const words = plainArgs(args.map(paramValue));
   let files: string[] = [];
   if (FILE_PROGRAMS.has(name)) files = words;
+  else if (STATIC_CALL_RE.test(head)) files = args.flatMap((w) => w.split(","));
   else if (PATTERN_PROGRAMS.has(name)) files = args.some((w) => w === "-e" || w === "-f") ? words : words.slice(1);
   else if (name === "curl") files = args.flatMap((w, i) => [/(?:^|=)@(.+)$/.exec(w.replace(/^-[dF]/, ""))?.[1] ?? "", /^(?:-T|--upload-file)$/.test(args[i - 1] ?? "") ? w : ""]);
   return [...files, ...ins, ...outs].filter(Boolean);
@@ -65,11 +75,31 @@ export const touchesSecret = (call: Call): boolean => fileOperands(call).some(is
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything else are free. */
 const STATE = ["config.json", "policy.compiled.json", "host", "orders"];
-/** True when `path` (absolute, `~`, `$HOME` or relative to `cwd`) is one of the files that hold the protection. */
-export function isProtectionFile(path: string, cwd: string | undefined, home = process.env.HOME || homedir()): boolean {
-  const p = path.replace(/^(?:~|\$HOME|\$\{HOME\})(?=$|\/)/, home);
-  const rel = relative(appDir(), isAbsolute(p) ? resolve(p) : join(cwd ?? "/", p));
-  return STATE.includes(rel.split(/[\\/]/)[0]!);
+/** How a command names the home folder: `~`, `$HOME`, cmd's `%USERPROFILE%`, PowerShell's `$env:USERPROFILE`. */
+const HOME_RE = /^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%|%HOMEDRIVE%%HOMEPATH%|\$\{?env:(?:USERPROFILE|HOME)\}?)(?=$|[\\/])/i;
+
+/** A path as Windows opens it: `\\?\C:\`, `\\host\c$\` and Git Bash's `/c/` are `C:\`; `:stream` and trailing dots or spaces dropped. */
+function windowsSpelling(path: string): string {
+  const drive = path.replace(/^[\\/]{2}[?.][\\/](?=[a-z]:)/i, "").replace(/^[\\/]{2}[^\\/]+[\\/]([a-z])\$(?=[\\/]|$)/i, "$1:").replace(/^\/([a-z])(?=\/|$)/i, "$1:");
+  return drive.split(/[\\/]/).map((s, n) => (n === 0 && /^[a-z]:$/i.test(s) ? s : s.replace(/:.*$/, "").replace(/(?<=[^.])[. ]+$/, ""))).join("\\");
+}
+
+/**
+ * True when `path` (absolute, home-relative or relative to `cwd`) is one of the files that hold the protection, or the
+ * state folder itself. Names compare without case (Windows and macOS disks ignore it), Windows spellings of the same file
+ * count, and so does an 8.3 short name under home (`CLAUDE~1`) or a path through a variable that names the state folder.
+ * `p` is the platform's path module (win32: `\`, `C:`); `dir` the state folder.
+ */
+export function isProtectionFile(path: string, cwd: string | undefined, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): boolean {
+  const raw = paramValue(path).replace(HOME_RE, home);
+  const abs = p.sep === "\\" ? windowsSpelling(raw) : raw.split("/").map((s) => s.replace(/(?<=[^.])[. ]+$/, "")).join("/");
+  const segments = abs.split(/[\\/]/).map((s) => s.toLowerCase());
+  if (/[$%]/.test(abs) && segments.includes(p.basename(dir).toLowerCase())) return true; // `$env:X\..\.claude-manager`: unresolved, but it names the folder
+  const full = p.isAbsolute(abs) ? p.resolve(abs) : p.join(cwd ?? p.sep, abs);
+  const fromHome = p.relative(home, full);
+  if (p.sep === "\\" && !fromHome.startsWith("..") && !p.isAbsolute(fromHome) && fromHome.split(/[\\/]/).some((s) => /~\d/.test(s))) return true;
+  const rel = p.relative(dir, full);
+  return rel === "" || STATE.includes(rel.split(/[\\/]/)[0]!.toLowerCase());
 }
 
 const READERS = new Set(["cat", "less", "more", "head", "tail", "bat", "ls", "stat", "wc", "file", "grep", "egrep", "rg", "jq", "diff", "du", "find", "cd", "echo", "printf", "git"]);
@@ -94,12 +124,19 @@ function callsApi(name: string, argv: string[]): boolean {
   return HTTP_PROGRAM_RE.test(name) && argv.some((w) => API_RE.test(w) && /[:('"`]/.test(w)) && (argv.some((w) => METHOD_RE.test(w)) || (/^h|^x/.test(name) && argv.some((w) => /^[\w-]+:?=/.test(w))));
 }
 /** The host's socket, which takes the owner's answers and messages; named as a path, inside a longer word, or from its folder. */
-const SOCKET_RE = /host\/host\.sock\b|(?:^|[:=])host\.sock$/;
+const SOCKET_RE = /host[\\/]host\.sock\b|(?:^|[:=])host\.sock$/i;
+
+/** The CLI's name as a command word: `claude-manager`, its 8.3 name `CLAUDE~1`, or spelled around cmd's `%x%` (which may be empty). */
+const isCliName = (word: string) => /^claude(?:-manager|~\d+)$/.test(baseName(word.replace(/%[^%]*%/g, "")));
+/** Programs that bind a name, alias, variable or new process to a word; given the CLI's name, the next step is unreadable. */
+const BINDERS = new Set(["set-alias", "sal", "new-alias", "nal", "alias", "set", "setx", "set-variable", "sv", "new-variable", "nv", "start-process", "saps"]);
+/** Programs that move, rename or link a folder: given the state folder or a parent of it, the protection moves away. */
+const MOVERS = new Set(["mv", "move", "move-item", "mi", "ren", "rename", "rename-item", "rni", "mklink", "new-item", "ni", "ln", "junction"]);
 
 /** A `claude-manager` (or `bun src/cli.ts`) call that changes the protection; everything else the CLI does is free. */
 function changesByCli(argv: string[], worker: boolean): boolean {
-  const viaBun = baseName(argv[0] ?? "") === "bun" && /(?:^|\/)src\/cli\.ts$/.test(argv[1] ?? "");
-  if (!viaBun && baseName(argv[0] ?? "") !== "claude-manager") return false;
+  const viaBun = baseName(argv[0] ?? "") === "bun" && /(?:^|[\\/])src[\\/]cli\.ts$/i.test(argv[1] ?? "");
+  if (!viaBun && !isCliName(argv[0] ?? "")) return false;
   const [cmd, ...args] = argv.slice(viaBun ? 2 : 1);
   if (args.some((w) => HELP.includes(w))) return false;
   if (cmd === "protect") return plainArgs(args).length > 0;
@@ -111,13 +148,25 @@ function changesByCli(argv: string[], worker: boolean): boolean {
   return cmd === "grant" && worker && args[0] !== "list"; // a main session's grant is its job
 }
 
-/** A call that changes this protection: its CLI, its state files, the dashboard's policy API. */
+/** True when `word` names the state folder or a folder that contains it (home, a drive root). */
+function holdsState(word: string, cwd: string | undefined, home = process.env.HOME || homedir()): boolean {
+  if (!/[\\/~]|^\.\.?$/.test(word)) return false; // a bare new name (`ren x cm-old`)
+  const abs = paramValue(word).replace(HOME_RE, home);
+  const rel = relative(isAbsolute(abs) ? resolve(abs) : join(cwd ?? "/", abs), appDir());
+  return !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/** A call that changes this protection: its CLI, its state files, the dashboard's policy API; or code it can't read. */
 export function changesProtection(call: Call, worker: boolean, cwd: string | undefined): boolean {
   const { argv, outs } = call;
+  if (call.opaque) return true; // `powershell -EncodedCommand …` may do anything: ask
   const name = baseName(argv[0] ?? "");
   if (changesByCli(argv, worker)) return true;
   if (outs.some((p) => isProtectionFile(p, cwd))) return true;
   if (callsApi(name, argv)) return true;
+  // `Set-Alias cm claude-manager`, `set x=claude-manager`, `$c='claude-manager'`: the call that follows can't be read.
+  if ((BINDERS.has(name) || /^\$[\w:]+=/.test(argv[0] ?? "")) && argv.some((w) => isCliName(w.replace(/^\$?[\w:]+=/, "")))) return true;
+  if (MOVERS.has(name) && argv.slice(1).some((w) => holdsState(w, cwd))) return true;
   if (name === "cp") return isProtectionFile(argv.at(-1)!, cwd);
   const reads = READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));
   return !reads && argv.slice(1).some((w) => SOCKET_RE.test(w) || isProtectionFile(w, cwd));
