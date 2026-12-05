@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/win-ci]
   pull_request:
 
 # Read-only: CI never publishes anything.
@@ -48,3 +48,30 @@ jobs:
           "$RUNNER_TEMP/gl/gitleaks" git --redact --no-banner --log-opts="$range" .
 
       - run: bun run build bun-linux-x64
+
+  # Windows 11 (arm64) and Windows Server (x64): tests, typecheck, the compiled exe and its smoke test.
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: bun-windows-x64
+          - os: windows-11-arm
+            target: bun-windows-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      # Built before the tests: test/windows.smoke.test.ts runs this exe.
+      - run: bun run build ${{ matrix.target }} --out dist/qa/claude-manager.exe
+      - run: bun test
