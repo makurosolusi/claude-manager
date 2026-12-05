@@ -23,6 +23,7 @@ import { marketModule } from "./market.api.ts";
 import { isManagersPath, isManagersWriteRoute, routeManagersRead, routeManagersWrite } from "./managers.api.ts";
 import { modeModule } from "./managers.mode.api.ts";
 import { switchModule } from "./managers.switch.api.ts";
+import { teamSpendModule } from "./team.spend.api.ts";
 import { isPolicyPath, routePolicyRead } from "./policy.api.ts";
 import { presetsModule } from "./presets.api.ts";
 import { privacyModule } from "./privacy.api.ts";
@@ -78,6 +79,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   divisionsModule, // /api/divisions and /api/divisions/:id[/roster] (own prefix, no overlap)
   marketModule, // /api/market/* (no overlap)
   agentUseModule, // /api/agent-use (exact path, read-only)
+  teamSpendModule, // /api/usage/teams (exact path, read-only)
   decisionsModule, ///api/decisions (exact path, read-only)
   remindersModule, // /api/reminders (own prefix, no overlap)
   jobsModule, // /api/jobs (own prefix, no overlap)
