@@ -74,17 +74,4 @@ jobs:
       - run: bun run typecheck
       # Built before the tests: test/windows.smoke.test.ts runs this exe.
       - run: bun run build ${{ matrix.target }} --out dist/qa/claude-manager.exe
-      # TEMP(win-ci): socket crash probe and a suite run that skips the two files that crash Bun; removed before merge.
-      - continue-on-error: true
-        run: |
-          foreach ($m in "clientend-stopforce","stopforce","stopsoft","push-clientend-stopforce","push-stopforce","clientend-stopforce-relisten","clientend","push-clientend") {
-            bun scripts/diag-win/sock.ts $m 2>&1 | Select-Object -Last 3
-            Write-Output "== $m exit=$LASTEXITCODE"
-          }
-          foreach ($t in "term.subscribe over the socket","an error reply goes to onError") {
-            bun test test/host.term.verbs.test.ts -t "$t" 2>&1 | Select-Object -Last 6
-            Write-Output "== term.verbs [$t] exit=$LASTEXITCODE"
-          }
-      - run: |
-          $files = Get-ChildItem test -Filter *.test.ts* | Where-Object { $_.Name -notin @("host.term.verbs.test.ts","brain.owner.test.ts") } | ForEach-Object { "test/$($_.Name)" }
-          bun test @files
+      - run: bun test

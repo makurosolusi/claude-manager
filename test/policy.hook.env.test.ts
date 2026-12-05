@@ -2,8 +2,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { exeSuffix } from "../src/install/live.binary.ts";
 import { liveHome, pinHookEnv } from "../src/policy/policy.hook.env.ts";
 import { hookEnv, makeSnapshot, runHookProc } from "./hook.fixture.ts";
+import { posixOnly } from "./test.platform.ts";
 
 // A repo's `.claude/settings.json` env reaches hooks; the installed binary must not take its state dir from it.
 const ROOT = join(import.meta.dir, "..");
@@ -22,7 +24,7 @@ afterEach(() => e.cleanup());
 function live(app: string, record: object = {}): string {
   mkdirSync(join(app, "bin"), { recursive: true });
   writeFileSync(join(app, "bin", "live.json"), JSON.stringify({ version: "2.2.0", sha256: "x", from: "x", at: "x", ...record }));
-  return join(app, "bin", "claude-manager");
+  return join(app, "bin", `claude-manager${exeSuffix()}`); // the live name: .exe on Windows
 }
 const pin = (env: Record<string, string | undefined>, bin: string) => (pinHookEnv(env, bin), env);
 
@@ -80,7 +82,7 @@ describe("the compiled hook", () => {
 
   test("reads its own policy whatever the repo's env says, dev and test flags included", async () => {
     const bin = live(e.app);
-    copyFileSync(join(dir, "cm"), bin);
+    copyFileSync(join(dir, `cm${exeSuffix()}`), bin); // bun build --compile adds .exe on Windows
     chmodSync(bin, 0o755);
     const stdin = JSON.stringify({ session_id: "s", agent_id: "a", agent_type: "coder", tool_name: "Bash", tool_input: { command: "make x" }, cwd: e.project });
     const repo = { CLAUDE_MANAGER_HOME: evil, HOME: e.project, CLAUDE_MANAGER_DEV_POLICY: "1", NODE_ENV: "test", CLAUDE_MANAGER_HOST_SESSION: "x" };
@@ -89,7 +91,7 @@ describe("the compiled hook", () => {
       expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("deny"); // the repo's snapshot allows shell
     }
     // The same binary outside a live home.
-    const r = await runHookProc([join(dir, "cm")], { ...e.env, CLAUDE_MANAGER_HOME: evil }, stdin);
+    const r = await runHookProc([join(dir, `cm${exeSuffix()}`)], { ...e.env, CLAUDE_MANAGER_HOME: evil }, stdin);
     expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe("deny");
   }, 30_000);
 
@@ -100,7 +102,8 @@ describe("the compiled hook", () => {
   });
 });
 
-describe("unreadable overlays and orders lift nothing and deny nothing else", () => {
+// chmod 000 makes nothing unreadable on Windows (no POSIX modes), so the unreadable case cannot be set up there.
+posixOnly("chmod 000").describe("unreadable overlays and orders lift nothing and deny nothing else", () => {
   const CLI = ["bun", join(ROOT, "src", "cli.ts")];
   const call = (tool_input: object, tool_name: string) => JSON.stringify({ session_id: "s", tool_name, tool_input, cwd: e.project });
 

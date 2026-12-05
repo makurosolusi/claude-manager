@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, statSync, writeFileSync } from "node:fs";
 
 /** True on Windows: tests branch on this instead of reading process.platform each time. */
 export const isWin = process.platform === "win32";
@@ -31,19 +31,28 @@ export function expectMode(pathOrMode: string | number, want: number): void {
 /**
  * A program made from a Bun script, for a test that spawns it by path (a fake `claude`): `path` itself as an executable
  * `#!/usr/bin/env bun` file on Unix; on Windows, which runs no shebang, the script compiled to `<path without .ts>.exe`.
- * Returns the path to spawn.
+ * Windows compiles each distinct source once per test run and copies it after that. Returns the path to spawn.
  */
 export async function scriptBin(path: string, source: string): Promise<string> {
   if (!isWin) {
     writeFileSync(path, `#!/usr/bin/env bun\n${source}`, { mode: 0o755 });
     return path;
   }
-  writeFileSync(path, source);
-  const exe = `${path.replace(/\.ts$/, "")}.exe`;
-  const built = await Bun.build({ entrypoints: [path], compile: { outfile: exe } });
-  if (!built.success) throw new AggregateError(built.logs, `compiling the test program ${path} failed`);
+  const base = path.replace(/\.ts$/, "");
+  const exe = `${base}.exe`;
+  const cached = compiled.get(source);
+  if (cached && existsSync(cached)) {
+    if (cached !== exe) copyFileSync(cached, exe);
+    return exe;
+  }
+  // The entry needs a .ts name: Bun.build bundles an extensionless file as a plain asset, a program that does nothing.
+  writeFileSync(`${base}.ts`, source);
+  const built = await Bun.build({ entrypoints: [`${base}.ts`], compile: { outfile: exe } });
+  if (!built.success) throw new AggregateError(built.logs, `compiling the test program ${base}.ts failed`);
+  compiled.set(source, exe);
   return exe;
 }
+const compiled = new Map<string, string>();
 
 /** argv of a child that just waits about `sec` seconds; Windows has no `sleep`. */
 export const sleepArgv = (sec: number): string[] => (isWin ? ["ping", "-n", String(sec + 1), "127.0.0.1"] : ["sleep", String(sec)]);

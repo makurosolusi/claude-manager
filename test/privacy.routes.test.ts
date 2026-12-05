@@ -91,12 +91,12 @@ for (const op of OPS.filter((o) => o.method === "GET" && o.id !== "service.show"
 
 test("ids sent in privacy mode come back: project filters, hidden list and the project param resolve them", async () => {
   const items = ((await (await get("/api/projects")).json()) as { items: { project: string }[] }).items.map((p) => p.project);
-  expect(items).toContain("~/code/app");
+  expect(items).toContain(join("~", "code", "app")); // displayPath keeps the host separator
   expect(new Set(items).size).toBe(items.length);
   for (const p of items) {
     const r = (await (await get(`/api/sessions?project=${encodeURIComponent(p)}&archived=include`)).json()) as { total: number; items: { project_cwd: string }[] };
     expect(r.total).toBeGreaterThan(0);
     expect(r.items.every((s) => s.project_cwd === p)).toBe(true);
   }
-  expect((await get(`/api/claude/settings?project=${encodeURIComponent("~/code/app")}`)).status).toBe(200);
+  expect((await get(`/api/claude/settings?project=${encodeURIComponent(join("~", "code", "app"))}`)).status).toBe(200);
 });

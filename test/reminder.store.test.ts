@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { appendEvent, eventsPath } from "../src/events/events.log.ts";
 import {
   addReminder, canChange, doneReminder, editReminder, listReminders, markNextSession, removeReminder, reminderHistory, snoozeReminder, sweepDue,
@@ -126,7 +127,7 @@ describe("sweepDue", () => {
     expect(await sweepDue(at(90))).toEqual([]);
     const ev = events();
     expect(ev).toHaveLength(1);
-    expect(ev[0]).toMatchObject({ kind: "reminder.due", project: "/work/a" });
+    expect(ev[0]).toMatchObject({ kind: "reminder.due", project: resolve("/work/a") });
     expect(ev[0].text).toContain("ship it");
     expect(reminderHistory({ id: r.id }).items[0]).toMatchObject({ op: "due", by: "system" });
   });
@@ -141,7 +142,7 @@ describe("sweepDue", () => {
     await add("global", { scope: "global", project: undefined });
     const results = await Promise.all([sweepDue(at(100)), sweepDue(at(100)), sweepDue(at(100))]);
     expect(results.flat()).toHaveLength(2);
-    expect(events().map((e) => e.project).sort()).toEqual(["/work/a", null]);
+    expect(events().map((e) => e.project).sort()).toEqual([resolve("/work/a"), null]);
   });
 
   test("snoozed reminders fire at their new time", async () => {
@@ -157,9 +158,9 @@ describe("markNextSession", () => {
     await add("here", { due: "next-session" });
     await add("elsewhere", { due: "next-session", project: "/work/b" });
     await add("everywhere", { due: "next-session", scope: "global", project: undefined });
-    expect((await markNextSession("/work/a", at(5))).map((r) => r.text)).toEqual(["here", "everywhere"]);
+    expect((await markNextSession(resolve("/work/a"), at(5))).map((r) => r.text)).toEqual(["here", "everywhere"]);
     expect((await sweepDue(at(5))).map((r) => r.text)).toEqual(["here", "everywhere"]);
-    expect((await markNextSession("/work/a", at(6)))).toEqual([]);
+    expect((await markNextSession(resolve("/work/a"), at(6)))).toEqual([]);
     await appendEvent("sleep.on", null, "", at(7)); // events log is shared and still appendable
   });
 });

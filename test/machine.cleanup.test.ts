@@ -37,7 +37,7 @@ function deps(over: CleanupDeps = {}, live: LiveClaude[] = []): CleanupDeps {
   return { projects: () => [], managed: () => [join(ctx.home, "managed", "managed-settings.json")], liveClaude: async () => live, ...over };
 }
 const preview = (item: CleanupId, n?: number, d = deps()) => previewCleanup(item, n, d);
-const names = (sample: string[]) => sample.map((s) => s.split("/").pop()).sort();
+const names = (sample: string[]) => sample.map((s) => s.split(/[\\/]/).pop()).sort();
 async function reason(p: Promise<unknown>): Promise<string> {
   try {
     await p;

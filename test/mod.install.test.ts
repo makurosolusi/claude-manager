@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkMod, installMod, MOD_SHA256, modPluginDir, modRootDir, modSpawnExtras, verifyMod } from "../src/mod/mod.install.ts";
 import { HOOKS_JSON, PLUGIN_JSON, REGISTER_JS } from "../src/mod/mod.manifest.ts";
 import { modStatePath } from "../src/mod/mod.state.ts";
 import { useTempHome } from "./test.home.ts";
+import { expectMode, posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const TIERS = { basic: "claude-haiku-5-5", work: "claude-sonnet-5-5", think: "claude-opus-5-5" }; // test-only
-const mode = (p: string) => statSync(p).mode & 0o777;
 const file = (rel: string) => join(modPluginDir(), rel);
 const version = (v: string) => async () => `${v} (Claude Code)\n`;
 
@@ -19,8 +19,8 @@ describe("installMod", () => {
     expect(readFileSync(file(".claude-plugin/plugin.json"), "utf8")).toBe(PLUGIN_JSON);
     expect(readFileSync(file("hooks/hooks.json"), "utf8")).toBe(HOOKS_JSON);
     expect(readFileSync(file("hooks/register.js"), "utf8")).toBe(REGISTER_JS);
-    for (const rel of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.js"]) expect(mode(file(rel))).toBe(0o600);
-    for (const d of [modRootDir(), modPluginDir(), file(".claude-plugin"), file("hooks")]) expect(mode(d)).toBe(0o700);
+    for (const rel of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.js"]) expectMode(file(rel), 0o600);
+    for (const d of [modRootDir(), modPluginDir(), file(".claude-plugin"), file("hooks")]) expectMode(d, 0o700);
     expect(JSON.parse(readFileSync(join(modRootDir(), "install.json"), "utf8")).sha256).toBe(sha256);
     expect(sha256).toBe(MOD_SHA256);
     expect(checkMod()).toBeNull();
@@ -56,16 +56,16 @@ describe("verifyMod", () => {
     expect(readFileSync(file("hooks/register.js"), "utf8")).toBe(REGISTER_JS);
   });
 
-  test("loosened modes are detected and fixed", () => {
+  posixOnly("file modes").test("loosened modes are detected and fixed", () => {
     installMod();
     chmodSync(file("hooks/hooks.json"), 0o644);
     expect(checkMod()).toContain("want 600");
     expect(verifyMod(() => {}).ok).toBe(true);
-    expect(mode(file("hooks/hooks.json"))).toBe(0o600);
+    expectMode(file("hooks/hooks.json"), 0o600);
     chmodSync(file("hooks"), 0o755);
     expect(checkMod()).toContain("want 700");
     expect(verifyMod(() => {}).ok).toBe(true);
-    expect(mode(file("hooks"))).toBe(0o700);
+    expectMode(file("hooks"), 0o700);
   });
 
   test("a reinstall that can't verify is not ok", () => {
