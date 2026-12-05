@@ -44,8 +44,9 @@ describe("permission relay", () => {
   });
 
   test("host down, an error reply or a timeout throw (the hook prints nothing); odd answers never allow", async () => {
-    const down = sockIn(mkdtempSync(join(tmpdir(), "hp-")), "none.sock");
-    roots.push(join(down, ".."));
+    const downDir = mkdtempSync(join(tmpdir(), "hp-"));
+    roots.push(downDir);
+    const down = sockIn(downDir, "none.sock");
     await expect(handlePermission(INPUT, ENV, 2000, hostCall, down)).rejects.toThrow("not running");
     const err = fakeHost(() => {
       throw new Error("boom");

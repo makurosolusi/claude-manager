@@ -21,10 +21,9 @@ afterEach(() => {
 const HOST = 5000; // test-only pids
 const mgr = (id: string, pid: number | null) => ({ id, pid, cwd: "/tmp/x", restarts: [] });
 const markerPath = () => join(hostDir(), "unanswered.json");
-const servers: { stop: (closeActive?: boolean) => void }[] = [];
-afterEach(() => {
-  for (const s of servers.splice(0)) s.stop(true);
-});
+const servers: { stop: (closeActive?: boolean) => unknown }[] = [];
+// Awaited: a Windows pipe frees its name only once closed, and the next test listens on the same one.
+afterEach(async () => void (await Promise.all(servers.splice(0).map((s) => s.stop(true)))));
 
 /** A process whose command line reads like the host's ("… host serve"); host.pid names it and the marker says it was already seen silent 2 min ago. */
 function silentHost(): Bun.Subprocess {
@@ -48,7 +47,10 @@ function fakeHost(delayMs: number, ignore = 0) {
     },
   };
   // The host's transport: a named pipe on Windows (host.pipe.ts).
-  servers.push(isWin ? listenPipe(hostSockPath(), socket) : Bun.listen({ unix: hostSockPath(), socket }));
+  if (!isWin) return void servers.push(Bun.listen({ unix: hostSockPath(), socket }));
+  const pipe = listenPipe(hostSockPath(), socket);
+  servers.push(pipe);
+  return pipe.ready;
 }
 
 /** ensureHost, killing any host it might have spawned so a failing test leaves nothing running. */
@@ -112,7 +114,7 @@ describe("wedged host", () => {
 
   test("a slow but alive host that answers the last 8 s ping is never killed; the marker goes", async () => {
     const p = silentHost();
-    fakeHost(1500); // misses both 1 s probes, answers the patient one
+    await fakeHost(1500); // misses both 1 s probes, answers the patient one
     expect(await ensure()).toEqual({ started: false, pid: 4242 });
     expect(pidAlive(p.pid)).toBe(true);
     expect(existsSync(markerPath())).toBe(false);
@@ -121,7 +123,7 @@ describe("wedged host", () => {
 
   test("a host answering the in-lock ping clears the marker", async () => {
     const p = silentHost();
-    fakeHost(0, 1); // the first probe (outside the lock) gets nothing, the in-lock one an answer
+    await fakeHost(0, 1); // the first probe (outside the lock) gets nothing, the in-lock one an answer
     expect(await ensure()).toEqual({ started: false, pid: 4242 });
     expect(pidAlive(p.pid)).toBe(true);
     expect(existsSync(markerPath())).toBe(false);

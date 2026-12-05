@@ -8,7 +8,7 @@ import { loadManifest } from "../src/install/install.manifest.ts";
 import { unwrapHook } from "../src/install/hook.command.form.ts";
 import { install } from "../src/install/install.service.ts";
 import { resolveTarget } from "../src/install/install.target.ts";
-import { liveBinPath, liveExecPath, liveInfo, promoteBinary } from "../src/install/live.binary.ts";
+import { exeSuffix, liveBinPath, liveExecPath, liveInfo, promoteBinary } from "../src/install/live.binary.ts";
 import { hookCommand, hookGroup, sleepHooks } from "../src/policy/policy.hook.ts";
 import { useTempHome } from "./test.home.ts";
 import { expectMode, scriptBin } from "./test.platform.ts";
@@ -69,7 +69,7 @@ test("promotion refuses a binary whose --version fails or prints no version, and
   await expect(promoteBinary(await standIn("crash", "1.0.1", 1))).rejects.toThrow(/exited 1/);
   await expect(promoteBinary(await standIn("junk", "hello"))).rejects.toThrow(/not a version/);
   expect(readFileSync(liveBinPath(), "utf8")).toBe(live);
-  expect(readdirSync(join(ctx.app, "bin")).sort()).toEqual(["claude-manager", "live.json"]);
+  expect(readdirSync(join(ctx.app, "bin")).sort()).toEqual([`claude-manager${exeSuffix()}`, "live.json"]);
 });
 
 test("an existing bin dir with a loose mode is tightened to 0700", async () => {

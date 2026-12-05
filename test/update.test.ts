@@ -6,7 +6,7 @@ import pkg from "../package.json" with { type: "json" };
 import { releaseUrlProblem } from "../src/update/update.config.ts";
 import { createProgress } from "../src/update/update.progress.ts";
 import { assetName, compareVersions, fetchLatestTag, installRelease, isCompiledBinary, type ReleaseSource } from "../src/update/update.service.ts";
-import { expectMode } from "./test.platform.ts";
+import { expectMode, posixOnly } from "./test.platform.ts";
 
 process.env.CLAUDE_MANAGER_UPDATE_TEST = "1"; // test-only: lets the fake release server on loopback http be used
 const REPO = "test-owner/claude-manager"; // test-only
@@ -115,6 +115,10 @@ describe("assetName / isCompiledBinary", () => {
   });
 });
 
+// The stand-in releases are #!/bin/sh scripts, which Windows cannot run; the Windows swap itself (replaceExecutable,
+// --version probe) runs on compiled stand-ins in live.binary.test.ts.
+const shRelease = posixOnly("#!/bin/sh stand-in releases").test;
+
 describe("release download", () => {
   let dir: string;
   let target: string;
@@ -130,7 +134,7 @@ describe("release download", () => {
     expect(await fetchLatestTag(src)).toBe(NEW_TAG);
   });
 
-  test("reports steps and a bar while downloading", async () => {
+  shRelease("reports steps and a bar while downloading", async () => {
     publish(NEW_TAG);
     let out = "";
     const ui = createProgress({ write: (s) => (out += s) }, true, false, () => 0);
@@ -174,14 +178,14 @@ describe("release download", () => {
     await expect(p).rejects.toThrow(`GET ${base}${latestPath} failed: HTTP 404`);
   });
 
-  test("installs verified binary atomically with mode 755", async () => {
+  shRelease("installs verified binary atomically with mode 755", async () => {
     publish(NEW_TAG);
     await installRelease(NEW_TAG, target, ASSET, src);
     expect(readFileSync(target, "utf8")).toBe(NEW_BIN);
     expectMode(target, 0o755);
   });
 
-  test("a verified download that does not run, or reports another version, never replaces the target", async () => {
+  shRelease("a verified download that does not run, or reports another version, never replaces the target", async () => {
     for (const bin of ["#!/bin/sh\nexit 3\n", "#!/bin/sh\necho 98.0.0\n"]) {
       publish(NEW_TAG, `${sha(bin)}  ${ASSET}\n`, bin);
       await expect(installRelease(NEW_TAG, target, ASSET, src)).rejects.toThrow("the old binary was kept");

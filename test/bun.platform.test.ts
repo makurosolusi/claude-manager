@@ -57,8 +57,11 @@ describe("B1 detached spawn survives parent exit", () => {
     try {
       expect(pid).toBeGreaterThan(1);
       expect(alive(pid)).toBe(true);
-      expect(pgidOf(pid)).not.toBe(pgidOf(process.pid));
-      expect(pgidOf(pid)).toBe(pid); // detached => own session/group leader (setsid)
+      if (!isWin) {
+        // Process groups are Unix-only (`ps -o pgid` too); on Windows the survival above is the whole check.
+        expect(pgidOf(pid)).not.toBe(pgidOf(process.pid));
+        expect(pgidOf(pid)).toBe(pid); // detached => own session/group leader (setsid)
+      }
     } finally {
       process.kill(pid, "SIGKILL");
     }

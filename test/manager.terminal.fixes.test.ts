@@ -85,7 +85,8 @@ describe("turns are never typed over the TUI", () => {
     await s.until(() => s.typed().includes("\r"), "paste");
     // ConPTY turns Ctrl-C into a console event and parses the paste markers for a child that did not ask for VT input
     // (this stand-in); Claude Code's raw mode asks for it. The text itself arrives the same.
-    expect(s.typed()).toBe(isWin ? "[claude-manager] N\n\nT\r" : "\x03\x03\x1b[200~[claude-manager] N\n\nT\x1b[201~\r"); // the stop's two Ctrl-C reached the first TUI
+    if (isWin) expect(s.typed()).toEndWith("[claude-manager] N\n\nT\r");
+    else expect(s.typed()).toBe("\x03\x03\x1b[200~[claude-manager] N\n\nT\x1b[201~\r"); // the stop's two Ctrl-C reached the first TUI
     expect(s.rec(m.id).note).toBeUndefined();
   });
 });

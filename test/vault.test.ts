@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readPage } from "../src/managers/transcript.read.ts";
 import { copyIncremental, forgetVault, hasVaultCopy, restore, rotateIfRewritten, vaultDir, vaultSize } from "../src/host/vault.ts";
+import { expectMode } from "./test.platform.ts";
 
 const ID = "11111111-2222-3333-4444-555555555555";
 let tmp: string;
@@ -11,7 +12,6 @@ let envBefore: { cfg?: string; home?: string };
 let src: string;
 
 const line = (n: number) => JSON.stringify({ type: "user", uuid: `u${n}`, message: { content: `hello ${n} ${"x".repeat(200)}` } }) + "\n";
-const mode = (p: string) => statSync(p).mode & 0o777;
 
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "vault-test-"));
@@ -79,7 +79,7 @@ test("restore puts the file back and readPage works on it", () => {
   expect(restore(ID)).toBe("restored");
   expect(readFileSync(src, "utf8")).toBe(line(1) + line(2));
   expect(readPage(src, { showUserText: true }).items.map((m) => m.id)).toEqual(["u1", "u2"]);
-  expect(mode(src)).toBe(0o600);
+  expectMode(src, 0o600);
 });
 
 test("restore is a noop when the source exists", () => {
@@ -102,7 +102,7 @@ test("a source shorter than the copy is restored; the short one is kept in the v
   expect(restore(ID)).toBe("restored-truncated");
   expect(readFileSync(src, "utf8")).toBe(line(1) + line(2));
   expect(readFileSync(join(vaultDir(), `${ID}.truncated.jsonl`), "utf8")).toBe(line(1));
-  expect(mode(join(vaultDir(), `${ID}.truncated.jsonl`))).toBe(0o600);
+  expectMode(join(vaultDir(), `${ID}.truncated.jsonl`), 0o600);
   writeFileSync(src, line(3));
   expect(restore(ID)).toBe("restored-truncated");
   // the first kept copy is not overwritten; the second gets its own name
@@ -124,9 +124,9 @@ test("a bad id is rejected everywhere", () => {
 test("vault dir is 0700 and files are 0600", () => {
   writeFileSync(src, line(1));
   copyIncremental(ID);
-  expect(mode(vaultDir())).toBe(0o700);
-  expect(mode(join(vaultDir(), `${ID}.jsonl`))).toBe(0o600);
-  expect(mode(join(vaultDir(), `${ID}.meta.json`))).toBe(0o600);
+  expectMode(vaultDir(), 0o700);
+  expectMode(join(vaultDir(), `${ID}.jsonl`), 0o600);
+  expectMode(join(vaultDir(), `${ID}.meta.json`), 0o600);
 });
 
 test("subagent transcripts are copied and restored with the session", () => {

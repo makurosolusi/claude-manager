@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { confine, resolveRoot, rootProblem, SENSITIVE_HOME_DIRS } from "../src/server/workspace.path.ts";
 import { useTempHome } from "./test.home.ts";
+import { isWin } from "./test.platform.ts";
 
 const ctx = useTempHome();
 
@@ -24,7 +26,7 @@ describe("resolveRoot", () => {
 
   test("returns the real path of a known project", () => {
     const { cwd, root } = project();
-    expect(root.endsWith("/code/proj")).toBe(true);
+    expect(root.endsWith(join("code", "proj"))).toBe(true);
     expect(resolveRoot(cwd, [cwd])).toBe(root);
   });
 });
@@ -38,7 +40,7 @@ describe("rootProblem", () => {
   });
 
   test("allows a folder inside /tmp and one inside the home folder", () => {
-    const dir = mkdtempSync(join("/tmp", "cm-root-"));
+    const dir = mkdtempSync(join(isWin ? tmpdir() : "/tmp", "cm-root-")); // Windows has no /tmp; its temp folder is under the home
     try {
       expect(rootProblem(dir)).toBeNull();
     } finally {

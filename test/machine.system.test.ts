@@ -73,8 +73,8 @@ describe("groupDisks", () => {
     const s = (path: string, mount?: string) => ({ root: "temp" as const, path, key: path, totalBytes: 1, freeBytes: 1, ...(mount ? { mount } : {}) });
     const labels = groupDisks([s("/var/folders/ab/xyz/T"), s("/private/tmp", "/System/Volumes/Data")]).map((d) => d.mount);
     expect(labels).toEqual(["T", "Data"]);
-    const shared = groupDisks([{ ...s("/var/folders/ab/xyz/T"), key: "v" }, { ...s(`${useHome.home}/.claude`), key: "v" }]);
-    expect(shared[0]!.mount).toBe("~/.claude"); // a ~ path beats a shorter temp basename
+    const shared = groupDisks([{ ...s("/var/folders/ab/xyz/T"), key: "v" }, { ...s(join(useHome.home, ".claude")), key: "v" }]);
+    expect(shared[0]!.mount).toBe(join("~", ".claude")); // a ~ path beats a shorter temp basename
   });
 });
 

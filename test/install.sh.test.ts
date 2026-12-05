@@ -262,7 +262,7 @@ for (const [name, signal, group] of [
   ["Ctrl-C (SIGINT to the whole process group)", "SIGINT", true],
   ["SIGTERM to the shell only", "SIGTERM", false],
 ] as const) {
-  test(`${name} mid-download cleans up and stops curl`, async () => {
+  unix.test(`${name} mid-download cleans up and stops curl`, async () => {
     serveOk();
     hang = true;
     const proc = spawnInstall({ detached: true }); // its own session and group, like a terminal's foreground job

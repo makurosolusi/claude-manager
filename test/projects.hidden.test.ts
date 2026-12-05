@@ -56,6 +56,11 @@ describe("isHidden", () => {
     expect(isHidden("/a", ["/a/b"])).toBe(false);
     expect(isHidden("(unknown)", ["/a/b"])).toBe(false);
   });
+  test("on Windows a folder nests with \\ too; on Unix a \\ is part of the name", () => {
+    expect(isHidden("C:\\w\\a\\sub", ["C:\\w\\a"], "win32")).toBe(true);
+    expect(isHidden("C:\\w\\ab", ["C:\\w\\a"], "win32")).toBe(false);
+    expect(isHidden("/w/a\\sub", ["/w/a"], "linux")).toBe(false);
+  });
 });
 
 describe("addHidden / removeHidden", () => {

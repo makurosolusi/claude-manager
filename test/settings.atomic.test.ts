@@ -3,7 +3,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeSettingsAtomic } from "../src/install/settings.atomic.ts";
-import { expectMode } from "./test.platform.ts";
+import { expectMode, posixOnly } from "./test.platform.ts";
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -43,7 +43,7 @@ test("a symlink stays a link: the write lands in its target, beside it", async (
   expect(readdirSync(join(dir, "real"))).toEqual(["settings.json"]);
 });
 
-test("a crash before the rename (the tmp file cannot be written) leaves the old file whole", async () => {
+posixOnly("chmod 500").test("a crash before the rename (the tmp file cannot be written) leaves the old file whole", async () => {
   const dir = scratch();
   const path = join(dir, "settings.json");
   const original = JSON.stringify({ big: "x".repeat(100_000) });

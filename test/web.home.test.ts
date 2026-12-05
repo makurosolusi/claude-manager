@@ -143,7 +143,7 @@ describe("manager cards and feed", () => {
 test("only Logs marks notices as seen", async () => {
   const src = new Bun.Glob("**/*.tsx").scan(`${import.meta.dir}/../src/web`);
   const users: string[] = [];
-  for await (const f of src) if (/<WhatHappened[^>]*\sseen\b/.test(await Bun.file(`${import.meta.dir}/../src/web/${f}`).text())) users.push(f);
+  for await (const f of src) if (/<WhatHappened[^>]*\sseen\b/.test(await Bun.file(`${import.meta.dir}/../src/web/${f}`).text())) users.push(f.replaceAll("\\", "/")); // Bun.Glob yields `\` on Windows
   expect(users).toEqual(["pages/logs.page.tsx"]);
 });
 

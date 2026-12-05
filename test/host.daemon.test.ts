@@ -122,15 +122,17 @@ describe("host daemon (in process)", () => {
 
   test("stale pid and socket files from a dead host are cleaned up", async () => {
     ensureHostDir();
+    // A Windows host pipe leaves no file behind, so only the pid file is stale there.
+    const staleSock = () => void (isWin || writeFileSync(hostSockPath(), ""));
     writeFileSync(hostPidPath(), `${await deadPid()}\n`);
-    writeFileSync(hostSockPath(), "");
+    staleSock();
     const down = await ensureHost({ allowStart: false }).catch((e: unknown) => e);
     expect(down).toBeInstanceOf(HostDownError);
     expect(existsSync(hostPidPath())).toBe(false);
-    expect(existsSync(hostSockPath())).toBe(false);
+    if (!isWin) expect(existsSync(hostSockPath())).toBe(false);
 
     writeFileSync(hostPidPath(), `${await deadPid()}\n`);
-    writeFileSync(hostSockPath(), "");
+    staleSock();
     const d = await runDaemon();
     expect(readPid()).toBe(process.pid);
     if (!isWin) expect(statSync(hostSockPath()).isSocket()).toBe(true); // Windows: stat of a socket fails with EACCES
