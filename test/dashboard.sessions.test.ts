@@ -94,9 +94,9 @@ describe("sessions filters", () => {
       expect(res.status).toBe(400);
       expect(await res.json()).toEqual({ error: msg });
     }
-    const by = call("/api/sessions/groups?by=role");
+    const by = call("/api/sessions/groups?by=agent");
     expect(by.status).toBe(400);
-    expect(((await by.json()) as { error: string }).error).toBe('invalid by "role": use one of project, family, status');
+    expect(((await by.json()) as { error: string }).error).toBe('invalid by "agent": use one of project, role, family, status');
     expect(call("/api/sessions/groups").status).toBe(400);
   });
 

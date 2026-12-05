@@ -39,7 +39,7 @@ export const DELTA_MIN_BASELINE = { cost: 1, requests: 50, sessions: 5 } as cons
 /** A change beyond this percentage is shown as the previous value instead. */
 export const DELTA_MAX_PCT = 500;
 
-function countDelta(cur: number, prev: number, min: number, label: (n: number) => string): DeltaResult {
+export function countDelta(cur: number, prev: number, min: number, label: (n: number) => string): DeltaResult {
   if (prev === 0) return { value: null, isNew: cur > 0 };
   const pct = fmtDelta(cur, prev);
   if (prev < min || pct === null || Math.abs(pct) > DELTA_MAX_PCT) return { value: null, prevLabel: label(prev), trend: cur >= prev ? "up" : "down" };

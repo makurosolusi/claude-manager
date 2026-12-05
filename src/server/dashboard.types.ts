@@ -29,7 +29,7 @@ export const FAMILIES = ["opus", "sonnet", "haiku", "fable", "other"] as const;
 export const SESSION_STATUSES = ["live", "idle", "ended"] as const;
 /** Minutes since `last_ts` up to which a session is live / idle; older = ended. */
 export const SESSION_STATUS_MIN = { live: 5, idle: 15 } as const;
-export const SESSION_GROUPS = ["project", "family", "status"] as const;
+export const SESSION_GROUPS = ["project", "role", "family", "status"] as const;
 export const REQUEST_GROUPS = ["agent", "family", "stop"] as const;
 /** Upper bound of rows a groups endpoint returns. */
 export const MAX_GROUPS = 100;
@@ -41,8 +41,20 @@ export const ARCHIVED_MODES = ["exclude", "only", "include"] as const;
 export type ArchivedMode = (typeof ARCHIVED_MODES)[number];
 /** Why a session counts as archived: archived by hand, or empty (0 requests) while `archiveEmptySessions` is on. */
 export type ArchivedReason = "manual" | "empty";
-/** A /api/sessions row: SessionRow plus its archive state. */
-export interface SessionListRow extends SessionRow { archived: boolean; archived_reason: ArchivedReason | null }
+/** One model's share of a session's requests. */
+export interface ModelShare { model: string; requests: number }
+/** Where a list row's title came from: Claude's own title, the first prompt, or role, project and first tool. */
+export type TitleSource = "claude" | "prompt" | "derived";
+/** A /api/sessions row: SessionRow plus its archive state, title source, top worker roles (most runs first) and model mix. */
+export interface SessionListRow extends SessionRow { archived: boolean; archived_reason: ArchivedReason | null; title_source: TitleSource; workers: string[]; mix: ModelShare[] }
+/** Totals of the matching sessions: whole-session usage, and how many are live now. */
+export interface SessionTotals { sessions: number; requests: number; cost_usd: number; unpriced: number; live: number }
+/** Matching sessions per local day of `last_ts` ("YYYY-MM-DD"). */
+export interface DayTotal { key: string; count: number; cost_usd: number; unpriced: number }
+/** Most day rows /api/sessions/summary returns. */
+export const MAX_DAYS = 400;
+/** GET /api/sessions/summary: the range's totals, the same-length window before it (null for all time), the most expensive session and per-day totals. */
+export interface SessionsSummary { current: SessionTotals; prev: SessionTotals | null; biggest: SessionListRow | null; days: DayTotal[] }
 /** `archived_count`: archived sessions in the range and filters, whatever the `archived` mode. */
 export type SessionsResponse = Page<SessionListRow> & { facets?: SessionFacets; archived_count: number };
 /** PUT /api/sessions/archive body. */

@@ -23,7 +23,7 @@ function withDb<T>(fn: (db: ReturnType<typeof openDb>) => T): T {
 
 function list(archived: boolean, archiveEmpty: boolean): void {
   withDb((db) => {
-    const page = sessionsPage(db, { since: ALL_TIME, archived: archived ? "only" : "exclude", archiveEmpty }, { page: 1, pageSize: LIST_LIMIT });
+    const page = sessionsPage(db, { since: ALL_TIME, archived: archived ? "only" : "exclude", archiveEmpty }, { page: 1, pageSize: LIST_LIMIT }, undefined, undefined, { extras: false }); // the CLI prints id, time and title: no per-row lookups
     for (const s of page.items) console.log([s.id, s.last_ts ?? "-", s.archived_reason ?? "", s.title ?? ""].filter(Boolean).join("  "));
     if (!page.items.length) console.log(archived ? "(no archived sessions)" : "(no sessions)");
     if (page.total > page.items.length) console.log(`... and ${page.total - page.items.length} more (see the dashboard)`);

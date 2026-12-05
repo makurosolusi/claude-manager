@@ -24,8 +24,8 @@ export const SESSIONS_SPEC: TableSpec = {
   facets: { project: "free", family: FAMILIES, role: "free", status: SESSION_STATUSES },
 };
 
-/** Table state plus `archived`: list only archived sessions (`archived=only`); the default view excludes them. */
-export type SessionsState = TableState & { archived: boolean };
+/** Table state plus `archived` (list only archived sessions, `archived=only`) and `open`: the session shown in the side panel (`open=<id>`). */
+export type SessionsState = TableState & { archived: boolean; open?: string };
 
 /** Only sort the Day grouping allows: days are runs of consecutive rows, so any other order would scatter and repeat them. */
 export const DAY_SORT = "last";
@@ -36,14 +36,14 @@ export const DAY_SORT_HINT = "Sorted by last active while grouped by day";
 export function parseSessionsQuery(params: URLSearchParams): SessionsState {
   const s = parseTableQuery(params, SESSIONS_SPEC);
   const group = SESSIONS_SPEC.groups.includes(params.get("group") ?? "") ? s.group : DEFAULT_SESSIONS_GROUP;
-  return { ...s, group, sort: group === DAY_GROUP ? DAY_SORT : s.sort, archived: params.get("archived") === "only" };
+  return { ...s, group, sort: group === DAY_GROUP ? DAY_SORT : s.sort, archived: params.get("archived") === "only", open: params.get("open") || undefined };
 }
 
 /** Like `patchTable`, keeping `archived` unless the patch sets it. Picking another sort while grouped by day switches grouping off; choosing "day" resets the sort. */
 export function patchSessions(s: SessionsState, patch: Partial<SessionsState>): SessionsState {
   const leaveDay = s.group === DAY_GROUP && patch.group === undefined && patch.sort !== undefined && patch.sort !== DAY_SORT;
   const next = patchTable(s, leaveDay ? { ...patch, group: NO_GROUP } : patch);
-  return { ...next, sort: next.group === DAY_GROUP ? DAY_SORT : next.sort, archived: patch.archived ?? s.archived };
+  return { ...next, sort: next.group === DAY_GROUP ? DAY_SORT : next.sort, archived: patch.archived ?? s.archived, open: "open" in patch ? patch.open : s.open };
 }
 
 /** True when the server aggregates the groups (project/family/status); "none" and "day" list plain rows. */
@@ -61,6 +61,12 @@ export function sessionsApi(since: string, s: TableState & { archived?: boolean 
   return { path: "/api/sessions", query: { ...q, sort: s.sort, dir: s.dir, page: o.only ? 1 : s.page, pageSize: o.size ?? s.size, facets: o.facets ? 1 : undefined } };
 }
 
+/** `/api/sessions/summary` for the same filters (no sort or page); `tz` = the viewer's UTC offset in minutes, for the day totals. */
+export function summaryApi(since: string, s: SessionsState, range: Range | undefined, tz: number): { path: string; query: Query } {
+  const { query } = sessionsApi(since, s, { range, groups: true });
+  return { path: "/api/sessions/summary", query: { ...query, by: undefined, tz } };
+}
+
 /** Same as `sessionsApi` as one URL string (the key of `useApiMany` results). */
 export function sessionsApiPath(since: string, s: TableState, o: Parameters<typeof sessionsApi>[2] = {}): string {
   const { path, query } = sessionsApi(since, s, o);
@@ -68,10 +74,13 @@ export function sessionsApiPath(since: string, s: TableState, o: Parameters<type
 }
 
 /** Hash link for table state + range; defaults are left out so URLs stay short. */
-export function sessionsHref(s: TableState & { archived?: boolean }, range: Range): string {
+export function sessionsHref(s: TableState & { archived?: boolean; open?: string }, range: Range): string {
   const group = s.group === DEFAULT_SESSIONS_GROUP ? undefined : s.group; // "none" must stay explicit: absent means the default
-  return hashHref(SESSIONS_PATH, { range: range === DEFAULT_RANGE ? undefined : range, ...tableParams(s, SESSIONS_SPEC), group, archived: s.archived ? "only" : undefined });
+  return hashHref(SESSIONS_PATH, { range: range === DEFAULT_RANGE ? undefined : range, ...tableParams(s, SESSIONS_SPEC), group, archived: s.archived ? "only" : undefined, open: s.open });
 }
+
+/** The same view with session `id` in the side panel (undefined closes it); page and everything else are kept. */
+export const panelHref = (s: SessionsState, id: string | undefined, range: Range): string => sessionsHref({ ...s, open: id }, range);
 
 /** Subtitle count: "—" on error so a stale total from the last good fetch is never shown. */
 export function sessionsCountLabel(total: number | undefined, failed: boolean): string {

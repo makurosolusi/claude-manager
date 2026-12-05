@@ -110,8 +110,9 @@ describe("first QA round", () => {
     expect(html).toContain('aria-label="Message via manager: coder: Fix it"');
   });
   test("Sessions: the columns that pushed the titles out wait for a wide screen", () => {
-    const wide = sessionColumns(NOW).filter((c) => c.hideBelow === "wide").map((c) => c.id);
-    expect(wide).toEqual(["cache", "started", "duration"]);
+    const actions = { busy: null, resume: async () => {}, copy: async () => {}, notice: null };
+    const wide = sessionColumns({ now: NOW, reason: false, periodCost: 0, periodSessions: 0, actions, canWrite: true, onArchive: noop }).filter((c) => c.hideBelow === "wide").map((c) => c.id);
+    expect(wide).toEqual(["requests", "tokens"]);
   });
   test("phone targets: inputs, and the whole padded label of a row checkbox", () => {
     expect(renderToStaticMarkup(createElement(Input, {}))).toContain("max-sm:min-h-11");

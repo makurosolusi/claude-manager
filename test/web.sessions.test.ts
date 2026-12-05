@@ -13,7 +13,7 @@ test("empty params parse to defaults: last active, newest first, grouped by day,
 });
 
 test("unknown facet values and groups are dropped", () => {
-  const s = parse("family=opus&family=gpt&status=live&group=role&sort=bogus");
+  const s = parse("family=opus&family=gpt&status=live&group=agent&sort=bogus");
   expect(s.filters.family).toEqual(["opus"]);
   expect(s.filters.status).toEqual(["live"]);
   expect(s.group).toBe("day");

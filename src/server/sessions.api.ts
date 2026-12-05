@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { applyConfig, assertEtag, configEtag, type ConfigBuild } from "../config/config.apply.ts";
-import { archivesEmpty, configPath, loadConfig, loadConfigSync } from "../config/config.store.ts";
+import { archivesEmpty, configPath, loadConfig } from "../config/config.store.ts";
 import { archiveSessions, assertIdCount, forgetSessions, NotArchivedError, sessionIds, unarchiveSessions } from "../db/sessions.archive.repository.ts";
 import { sessionFacets, sessionGroups, sessionsPage } from "../db/sessions.repository.ts";
 import { withWriteLock } from "../ingest/ingest.lock.ts";
@@ -10,7 +10,8 @@ import { pageQuery, sessionFilter, sessionGroupBy, sessionQuery, wantsFacets } f
 import type { ArchiveResult, SessionGroups, SessionSettingsResponse, SessionsResponse } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
-import { privatePath, privateSession } from "./privacy.state.ts";
+import { privatePath } from "./privacy.state.ts";
+import { configured, listRow } from "./sessions.rows.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ARCHIVE_PATH = "/api/sessions/archive";
@@ -25,22 +26,15 @@ export const isSessionsPath = (pathname: string) => Object.hasOwn(WRITE_METHOD, 
 /** True for PUT archive, POST forget and PATCH settings. */
 export const isSessionsWriteRoute = (method: string, pathname: string) => WRITE_METHOD[trim(pathname)] === method;
 
-/** Effective `archiveEmptySessions`; a broken config.json is the server's fault (500), not the request's. */
-function configuredArchiveEmpty(): boolean {
-  try {
-    return archivesEmpty(loadConfigSync());
-  } catch (err) {
-    if (err instanceof CliError) throw new HttpError(STATUS.internal, err.message);
-    throw err;
-  }
-}
+const configuredArchiveEmpty = () => configured().archiveEmpty;
 
 /** GET /api/sessions: filtered in SQL by `?archived=exclude|only|include` (default exclude), with the archived count. */
 export function sessionsResponse(db: Database, url: URL, now = Date.now()): SessionsResponse {
-  const f = sessionFilter(url, configuredArchiveEmpty());
+  const { archiveEmpty, storePromptText } = configured();
+  const f = sessionFilter(url, archiveEmpty);
   const q = sessionQuery(url);
-  const found = sessionsPage(db, f, pageQuery(url), q, now);
-  const page = { ...found, items: found.items.map(privateSession) };
+  const found = sessionsPage(db, f, pageQuery(url), q, now, { titles: storePromptText });
+  const page = { ...found, items: found.items.map((r) => listRow(r, storePromptText)) };
   if (!wantsFacets(url)) return page;
   const facets = sessionFacets(db, f, q.q, now);
   return { ...page, facets: { ...facets, project: facets.project.map((p) => ({ ...p, value: privatePath(p.value) })) } };
