@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sidebar footer:** engine and sync status are now one System card. Click it for details and actions: Restart engine, Sync now, Logs and Machine. The theme is one button that cycles System, Light and Dark.
 
 ### Fixed
+- Sort and group menus (Divisions, Agents, Market) no longer open by themselves at the top-left when a page loads.
+- Division cards, team rows and team chips drop the coloured left border; a small colour dot marks the division instead.
 
 - **"Sync stalled" false alarms:** the warning showed during normal, slower sync runs. It now shows "Syncing…", and only says "Stalled" when one step has been stuck for a minute or more (five for reading transcripts). It also names the stuck step.
 
