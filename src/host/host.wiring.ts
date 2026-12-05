@@ -72,6 +72,8 @@ export interface ManagerHostOptions {
   loadInstalls?: () => Promise<InstallRecord[]>;
   /** test-only: replaces the mod state file write. */
   writeModState?: (s: ModState) => void;
+  /** test-only: replaces SHUTDOWN_STOP_TIMEOUT_MS. */
+  shutdownTimeoutMs?: number;
 }
 
 /** The smart-settings warnings last logged by `modBase`; the same set is not logged again on every write. */
@@ -260,18 +262,24 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     handlers: { ...dispatch, ...policy, ...brain.handlers(), "health.dismiss": dismiss, "claude.update": () => claude.update() },
     managers: () => reg.list(),
     health: () => hostWarnings,
-    onStopping: () => void (shuttingDown = true),
-    // Closing first: the children stopped below must start no crash resume and no exit checkpoint. The brain's timers
-    // go last, once no exit can queue anything.
-    onShutdown: async () => {
+    // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
+    // and a checkpoint in flight is killed, so nothing the stop has to wait for is started while it runs.
+    onStopping: () => {
+      shuttingDown = true;
       for (const t of timers) clearInterval(t);
       claude.dispose();
       resumer.dispose();
       wake.dispose();
       brain.beginClose();
+    },
+    onShutdown: async () => {
       approvals.dispose();
       await reg.stopAll();
-      brain.dispose();
     },
+    onForceStop: async () => {
+      brain.beginClose();
+      await reg.killAll();
+    },
+    ...(o.shutdownTimeoutMs === undefined ? {} : { shutdownTimeoutMs: o.shutdownTimeoutMs }),
   };
 }

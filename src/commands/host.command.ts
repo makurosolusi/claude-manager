@@ -2,7 +2,8 @@ import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
 import { hostCall, pingHost } from "../host/host.client.ts";
 import { startManagerHost } from "../host/host.daemon.ts";
-import { ensureHost, HOST_STOP_WAIT_MS, markStoppedByOwner, restartHost, waitHostExit } from "../host/host.ensure.ts";
+import { ensureHost, markStoppedByOwner } from "../host/host.ensure.ts";
+import { HOST_STOP_WAIT_MS, restartHost, waitHostExit } from "../host/host.restart.ts";
 import { restartServiceIfInstalled } from "../service/service.manager.ts";
 import { pidAlive } from "../storage/file.lock.owner.ts";
 import { hostLog } from "../host/host.state.ts";
@@ -120,16 +121,23 @@ export function guardProcess(shutdown: (why: string) => Promise<void>, log: (lin
   return { state, onRejection, onException, remove };
 }
 
-/** Foreground daemon; SIGTERM/SIGINT stop it gracefully. Exit 1 when it stopped on repeated uncaught exceptions. */
+/**
+ * Foreground daemon; SIGTERM/SIGINT stop it gracefully. A signal while it is already stopping (a second signal, or one
+ * after a `shutdown` request) stops it at once: children killed, state saved, exit 1. Once stopped the process exits
+ * (1 after repeated uncaught exceptions), so nothing left running can keep it alive after host.pid is gone.
+ */
 async function serve(): Promise<number> {
   const daemon = await startManagerHost();
   const guard = guardProcess((why) => daemon.shutdown(why));
-  const onSignal = (sig: NodeJS.Signals) => void daemon.shutdown(sig).catch((err: unknown) => console.error(`host shutdown: ${(err as Error).message}`));
-  process.once("SIGTERM", onSignal);
-  process.once("SIGINT", onSignal);
+  const onSignal = (sig: NodeJS.Signals) => {
+    if (daemon.stopping()) return void daemon.forceStop(`${sig} while stopping`).finally(() => process.exit(1));
+    void daemon.shutdown(sig).catch((err: unknown) => console.error(`host shutdown: ${(err as Error).message}`));
+  };
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
   await daemon.closed;
   guard.remove();
-  return guard.state.fatal ? 1 : 0;
+  process.exit(guard.state.fatal ? 1 : 0);
 }
 
 export const hostCommand: Command = {

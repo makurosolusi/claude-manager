@@ -106,9 +106,14 @@ export class HostBrain {
     this.drainTimer = setInterval(() => this.drain(), QUEUE_DRAIN_INTERVAL_MS);
   }
 
-  /** Call before the host stops its children: `onExit` checkpoints are skipped from now on. */
+  /**
+   * The host is stopping: no checkpoint starts from now on (exit, turn end, hook queue), the drain and retry timers
+   * stop and a model run in flight is killed. Queue lines not drained yet stay on disk for the next host. Idempotent.
+   */
   beginClose(): void {
     this.closing = true;
+    this.dispose();
+    this.checkpointer.close();
   }
 
   dispose(): void {
@@ -122,6 +127,7 @@ export class HostBrain {
    * file is deleted only after its lines were handed to the checkpointer, so a failure leaves them for the next drain.
    */
   drain(): number {
+    if (this.closing) return 0;
     let queued = 0;
     try {
       drainQueue((lines) => {

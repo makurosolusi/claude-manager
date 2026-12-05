@@ -1,5 +1,7 @@
 import type { PermissionMode } from "../policy/policy.types.ts";
 import { CliError } from "../cli.error.ts";
+import { signalGroup } from "../machine/process.group.ts";
+import { within } from "./chat.lines.ts";
 import { imageBlocks } from "./chat.attachments.ts";
 import { chatArgv } from "./chat.argv.ts";
 import { MANAGER_NAME_MAX, type ExitReason, type ManagerRecord, type ManagerStatus } from "./host.types.ts";
@@ -226,6 +228,16 @@ export class ManagerRegistry extends RegistrySwitch {
     const done = await Promise.allSettled(ids.map((id) => this.locks.withWriter(id, () => this.stopLocked(id, "owner"))));
     done.forEach((r, i) => r.status === "rejected" && this.log(`stopping manager ${ids[i]} at shutdown failed: ${msg(r.reason)}`));
     for (const id of ids) this.saveWorkers(id);
+  }
+
+  /** Forced stop: SIGKILL to every child's group (Windows: taskkill /T), up to `waitMs` for their exits to be recorded, then workers saved. */
+  async killAll(waitMs = 2000): Promise<void> {
+    this.closing = true;
+    const exits: Promise<unknown>[] = [];
+    for (const [id, l] of this.live) this.guard(id, "killing the chat child", () => (signalGroup(l.child.pid, "SIGKILL"), exits.push(l.child.stop())));
+    for (const [id, t] of this.terms) this.guard(id, "killing the terminal child", () => (signalGroup(t.pty.pid, "SIGKILL"), exits.push(t.pty.stop())));
+    await within(Promise.allSettled(exits), waitMs);
+    for (const m of this.state.managers) this.saveWorkers(m.id);
   }
 
   /** Stops the child if any, then removes the record, its pin, its owned.json entry and its MCP config. */
