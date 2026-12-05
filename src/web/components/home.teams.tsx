@@ -2,7 +2,7 @@ import type { DivisionView } from "../../server/divisions.types.ts";
 import { FaceStack } from "@/components/face.stack.tsx";
 import { managerRole } from "@/components/managers.persona.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { botName } from "@/lib/bot.persona.ts";
+import { botIcon, botName } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -21,7 +21,7 @@ export function HomeTeams({ teams, live }: { teams: readonly DivisionView[]; liv
           const Icon = iconOf(d);
           const l = live[d.id] ?? { running: 0, working: new Set<string>() };
           const name = d.implicit ? "Default" : d.name;
-          const lead = botName(managerRole(d.agent, teams));
+          const lead = d.implicit ? botName(managerRole(d.agent, teams)) : botName(d.agent);
           return (
             <li key={d.id}>
               <div className="group relative flex h-full min-w-0 flex-col gap-3 rounded-xl border bg-card p-3 text-card-foreground hover:bg-surface-hover/40 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-solid has-[a:focus-visible]:outline-ring">
@@ -33,7 +33,7 @@ export function HomeTeams({ teams, live }: { teams: readonly DivisionView[]; liv
                   </span>
                 </span>
                 <span className="relative z-10 flex w-fit items-center gap-2">
-                  <AgentAvatar role={managerRole(d.agent, teams)} manager size={28} decorative className={cn("rounded-full", l.running > 0 ? "ring-2 ring-tone-success" : "opacity-70")} />
+                  <AgentAvatar role={managerRole(d.agent, teams)} icon={botIcon(d.agent)} manager size={28} decorative className={cn("rounded-full", l.running > 0 ? "ring-2 ring-tone-success" : "opacity-70")} />
                   <span aria-hidden className="h-4 w-px bg-border" />
                   <FaceStack bots={d.roster.map((r) => ({ name: r, presence: l.working.has(r) ? "working" as const : "idle" as const }))} label={`${name} team`} size={24} max={5} live={l.working.size > 0} />
                 </span>

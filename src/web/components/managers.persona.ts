@@ -1,7 +1,7 @@
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
 import { useEffect, useState } from "react";
 import { getJson } from "@/lib/api.client.ts";
-import { botName, managerPersona } from "@/lib/bot.persona.ts";
+import { botIcon, botName, isDivisionManager, managerPersona } from "@/lib/bot.persona.ts";
 import { projectLabel } from "@/lib/managers.list.ts";
 
 // Who a manager is, as people see it: the persona of its division's manager role (Max for Default), never a path or a session id.
@@ -28,8 +28,8 @@ export function managerRole(agent: string, teams: readonly DivisionView[] = []):
   return agent === "manager" || agent.endsWith(SUFFIX) ? "manager" : agent;
 }
 
-/** A manager's face role, nickname and muted line ("Frontend manager · shop-web"). */
-export interface ManagerFace { role: string; nickname: string; line: string; team?: DivisionView }
+/** A manager's face role, nickname, muted line ("Frontend manager · shop-web") and its own face (`icon`, a division manager's). */
+export interface ManagerFace { role: string; nickname: string; line: string; team?: DivisionView; icon: string | null }
 
 /** Face, nickname and line for a manager agent; `division` is the row's division name when the list is not loaded yet. */
 export function managerFace(agent: string, project: string | null, teams: readonly DivisionView[] = [], division?: string | null): ManagerFace {
@@ -39,8 +39,10 @@ export function managerFace(agent: string, project: string | null, teams: readon
   const teamName = team ? (team.implicit ? "Default" : team.name) : division ?? (agent === "manager" ? "Default" : null);
   const what = isManager ? `${teamName && teamName !== "Default" ? `${teamName} manager` : "Manager"}` : "Main agent";
   if (project && MASKED.test(project)) project = null;
-  const nickname = team ? botName(team.manager) : isManager ? managerPersona(agent).nickname : botName(agent);
-  return { role, nickname, line: project ? `${what} · ${project}` : what, team };
+  // A division's manager goes by its own persona (name and face), so pass its agent name as the face role (BotIdentity and botIcon know it).
+  const own = isDivisionManager(agent);
+  const nickname = own ? managerPersona(agent).nickname : team ? botName(team.manager) : isManager ? managerPersona(agent).nickname : botName(agent);
+  return { role: own ? agent : role, nickname, line: project ? `${what} · ${project}` : what, team, icon: own ? botIcon(agent) : null };
 }
 
 /** How long one `/api/divisions` answer serves every caller that asks for the same tick (header, Team tab, peek…). */

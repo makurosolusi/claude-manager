@@ -10,6 +10,7 @@ import { notInTable, plainSessions } from "../src/web/components/live.outside.ts
 import { ManagerList } from "../src/web/components/managers.list.tsx";
 import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
 import { managerFace, managerRole, teamOf } from "../src/web/components/managers.persona.ts";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { ManagerProfile } from "../src/web/components/managers.profile.tsx";
 import { SummaryStrip } from "../src/web/components/managers.summary.tsx";
 import { ViewSwitch } from "../src/web/components/managers.switch.tsx";
@@ -31,7 +32,10 @@ const noop = () => {};
 
 describe("manager persona", () => {
   test("a division manager wears its division's manager persona, never its role id or a path", () => {
-    expect(managerFace("frontend-manager", "shop-web", TEAMS)).toMatchObject({ role: "manager", nickname: "Max", line: "Frontend manager · shop-web" });
+    const fe = managerPersona("frontend-manager");
+    expect(managerFace("frontend-manager", "shop-web", TEAMS)).toMatchObject({ role: "frontend-manager", nickname: fe.nickname, icon: fe.icon, line: "Frontend manager · shop-web" });
+    expect(fe.nickname).not.toBe("Max"); // a division manager has its own name and face
+    expect(managerFace("manager", "billing", TEAMS).icon).toBeNull();
     expect(managerFace("manager", "billing", TEAMS)).toMatchObject({ nickname: "Max", line: "Manager · billing" });
     expect(managerFace("frontend-manager", "shop-web", [], "Frontend").line).toBe("Frontend manager · shop-web"); // before the list loads
     expect(managerRole("data-manager", [team("data", { manager: "researcher" })])).toBe("researcher");
@@ -71,7 +75,7 @@ describe("peek panel", () => {
   const [row] = rows([rec("shop", { agent: "frontend-manager", division: "Frontend", status: "working" })]);
   test("who it is, who works for it, its team with presence, and the way in", () => {
     const h = renderToStaticMarkup(<ManagerPeek row={row!} teams={TEAMS} workers={[worker()]} onClose={noop} />);
-    for (const s of ["Max", "Frontend manager · shop", "Working now", "Fix checkout", "Team", "Tess", "See the team", 'href="#/divisions/frontend"', "Open Max", "Open in Workspace"]) expect(h).toContain(s);
+    for (const s of [managerPersona("frontend").nickname, "Frontend manager · shop", "Working now", "Fix checkout", "Team", "Tess", "See the team", 'href="#/divisions/frontend"', `Open ${managerPersona("frontend").nickname}`, "Open in Workspace"]) expect(h).toContain(s);
     expect(h).toMatch(/Cody<span class="sr-only">, Working</); // the roster lights up who works for it
   });
   test("closed without a row", () => {
@@ -106,17 +110,18 @@ describe("home", () => {
     const lines = collapseFeed([row(1, "frontend-manager"), row(2, "frontend-manager"), row(3, "manager")]);
     expect(lines.map((l) => l.times)).toEqual([2, 1]);
     expect(lines[0]!.text).not.toBe(lines[1]!.text);
-    expect(lines[0]!.text).toStartWith("Max");
+    expect(lines[0]!.text).toStartWith(managerPersona("frontend").nickname);
   });
   test("teams show their lead, roster faces and a link into the division", () => {
     const h = renderToStaticMarkup(<HomeTeams teams={TEAMS} live={{ frontend: { running: 1, working: new Set(["coder"]) } }} />);
-    for (const s of ["Your teams", "Default", "Frontend", "Max is running", "Max leads · not running", 'href="#/divisions/frontend"', "Frontend team: Cody and Tess"]) expect(h).toContain(s);
+    for (const s of ["Your teams", "Default", "Frontend", `${managerPersona("frontend").nickname} is running`, "Max leads · not running", 'href="#/divisions/frontend"', "Frontend team: Cody and Tess"]) expect(h).toContain(s);
   });
 });
 
 describe("division manager profile", () => {
   test("a division's manager has a read-only profile: persona, purpose, roster and the division link", () => {
     const h = renderToStaticMarkup(<ManagerProfile team={TEAMS[1]!} teams={TEAMS} tick={0} />);
-    for (const s of ["<h1", ">Max<", "Frontend manager", "UI work", "Who Max can hand work to", "Cody", "Tess", 'href="#/divisions/frontend"', "Max is not running"]) expect(h).toContain(s);
+    const fe = managerPersona("frontend").nickname;
+    for (const s of ["<h1", `>${fe}<`, "Frontend manager", "UI work", `Who ${fe} can hand work to`, "Cody", "Tess", 'href="#/divisions/frontend"', `${fe} is not running`]) expect(h).toContain(s);
   });
 });

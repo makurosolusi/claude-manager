@@ -2,6 +2,7 @@ import type { Totals } from "../../server/dashboard.types.ts";
 import type { AuditRow } from "../../server/policy.types.ts";
 import { Activity, MessagesSquare, Wallet } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { botIcon } from "@/lib/bot.persona.ts";
 import { StatStrip } from "@/components/kpi.card.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { NOTHING_YET } from "@/components/protection.notices.tsx";
@@ -41,7 +42,7 @@ export function HomeFeed({ feed }: { feed: Pick<ApiState<{ items: AuditRow[] }>,
         <ul className="flex flex-col divide-y">
           {items.map(({ row: r, text, times }) => (
             <li key={r.id} className="flex items-center gap-3 py-2 text-sm first:pt-0 last:pb-0">
-              <AgentAvatar role={r.role} manager={r.role === "main"} size={24} decorative />
+              <AgentAvatar role={r.role} icon={botIcon(r.role)} manager={r.role === "main"} size={24} decorative />
               <span className="min-w-0 flex-1 break-words">{text}{times > 1 && <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">×{times}</span>}</span>
               <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={r.ts} /></span>
             </li>

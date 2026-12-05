@@ -3,7 +3,7 @@ import type { AuditDetail, AuditRow, LogDetail } from "../../server/policy.types
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { botName } from "@/lib/bot.persona.ts";
+import { botName, isDivisionManager } from "@/lib/bot.persona.ts";
 import { agentLabel, CAP_PLAIN, changeWho, noticeText } from "@/lib/protection.text.ts";
 
 // "What happened" rows in plain words (v3.13.0): who, what on which target, the outcome and the rule behind it.
@@ -23,7 +23,7 @@ export const UNKNOWN_AGENT = "An agent claude-manager didn't recognise";
 /** Who did it: the persona nickname of the agent's own name when recorded, else of the policy row; `role` is the row when it differs. */
 export function whoOf(r: Pick<AuditRow, "role" | "detail"> & { rule?: string }): { name: string; face: string; role?: string } {
   const own = r.detail?.agent;
-  if (r.rule?.startsWith("manager-change:")) return { name: changeWho(own), face: "manager" };
+  if (r.rule?.startsWith("manager-change:")) return { name: changeWho(own), face: own && isDivisionManager(own) ? own : "manager" };
   if (own) return { name: botName(own), face: own, ...(own !== r.role ? { role: r.role === "unknown" ? "not in your agents" : agentLabel(r.role) } : {}) };
   return { name: r.role === "unknown" ? UNKNOWN_AGENT : r.role === "main" ? agentLabel(r.role) : botName(r.role), face: r.role };
 }

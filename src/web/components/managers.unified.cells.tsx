@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
-import { presenceOf, type Presence } from "@/lib/bot.persona.ts";
+import { botIcon, presenceOf, type Presence } from "@/lib/bot.persona.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -39,7 +39,7 @@ const RING: Record<Presence, string> = { idle: "ring-tone-success", working: "ri
 /** A manager's 44px face with its presence ring (pulsing while working, still with reduced motion), for page headers. */
 export const FaceRing = ({ role, presence }: { role: string; presence: Presence }) => (
   <span className="relative inline-flex shrink-0">
-    <AgentAvatar role={role} manager size={44} decorative className={cn("rounded-full ring-2 ring-offset-2 ring-offset-background", RING[presence])} />
+    <AgentAvatar role={role} icon={botIcon(role)} manager size={44} decorative className={cn("rounded-full ring-2 ring-offset-2 ring-offset-background", RING[presence])} />
     {presence === "working" && <span aria-hidden className="absolute -inset-1 rounded-full ring-2 ring-tone-info/50 motion-safe:animate-pulse motion-reduce:hidden" />}
   </span>
 );
