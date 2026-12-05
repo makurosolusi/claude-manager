@@ -46,5 +46,5 @@ describe("install.ps1", () => {
     const cmd = "$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($env:PS1_PATH, [ref]$null, [ref]$e); $e.Count";
     const r = Bun.spawnSync([pwsh!, "-NoProfile", "-NonInteractive", "-Command", cmd], { env: { ...process.env, PS1_PATH: path }, timeout: 30_000 });
     expect(r.stdout.toString().trim()).toBe("0");
-  });
+  }, 60_000); // cold pwsh start on CI runners exceeds bun's 5 s default; keep above the spawn's 30 s timeout
 });
