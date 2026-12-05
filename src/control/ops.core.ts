@@ -71,6 +71,7 @@ const FILTERS: Field[] = [...RANGE, text("q", { hint: "text" }), { name: "family
 const SESSIONS: Op[] = [
   { id: "sessions.list", method: "GET", path: "/api/sessions", summary: "Sessions with usage", fields: [...FILTERS, text("sort", { values: SESSION_SORTS }), text("dir", { values: ["asc", "desc"], hint: "asc|desc" }), ...PAGE] },
   { id: "sessions.groups", method: "GET", path: "/api/sessions/groups", summary: "Sessions grouped", fields: [text("by", { required: true, values: SESSION_GROUPS }), ...FILTERS] },
+  { id: "sessions.summary", method: "GET", path: "/api/sessions/summary", summary: "Sessions totals vs the previous window, the biggest session and per-day totals", fields: [...FILTERS, text("tz", { hint: "minutes east of UTC" })] },
   { id: "sessions.show", method: "GET", path: "/api/sessions/:id", summary: "One session: agents, models, tools, context" },
   { id: "sessions.requests", method: "GET", path: "/api/sessions/:id/requests", summary: "A session's requests", fields: PAGE },
   { id: "sessions.request-groups", method: "GET", path: "/api/sessions/:id/requests/groups", summary: "A session's requests grouped", fields: [text("by", { required: true, values: ["agent", "family", "stop"] })] },

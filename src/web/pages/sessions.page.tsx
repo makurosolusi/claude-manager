@@ -48,6 +48,9 @@ function facetOptions(id: (typeof SESSION_FACET_IDS)[number], counts: { value: s
   }));
 }
 
+/** How often the summary strip and day totals refetch at most. */
+const SUMMARY_REFRESH_MS = 30_000;
+
 /** Keys of the list: j/k move the active row, Enter opens it in the side panel (Esc closes the panel; "/" searches, see SearchField). */
 function useListKeys(ids: readonly string[], onOpen: (id: string) => void) {
   const [active, setActive] = useState<string | null>(null);
@@ -96,8 +99,11 @@ export function SessionsPage({ since, range, dataVersion, params, roles }: PageP
   // Grouped: the list call only supplies facets + total, so ask for one row.
   const listReq = sessionsApi(since, state, { facets: true, size: grouped ? 1 : undefined, range });
   const list = useApi<SessionsResponse>(listReq.path, listReq.query, tick);
+  // The strip is not shown in the archived view, and refreshes on its own clock, not on every live-data tick.
+  const [sumClock, setSumClock] = useState(0);
+  useEffect(() => { const t = setInterval(() => setSumClock((n) => n + 1), SUMMARY_REFRESH_MS); return () => clearInterval(t); }, []);
   const sumReq = summaryApi(since, state, range, -new Date(now).getTimezoneOffset());
-  const summary = useApi<SessionsSummary>(sumReq.path, sumReq.query, tick);
+  const summary = useApi<SessionsSummary>(state.archived ? null : sumReq.path, sumReq.query, sumClock + retry + writes);
   const groupsReq = grouped ? sessionsApi(since, state, { groups: true, range }) : undefined;
   const openRefs: GroupRef[] = open.map((key) => ({ by: state.group, key }));
   const groupsApi = useApi<SessionGroups>(groupsReq?.path ?? null, groupsReq?.query, tick);

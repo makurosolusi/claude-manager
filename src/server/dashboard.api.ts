@@ -5,7 +5,8 @@ import { costByDayModel, prevFilter, totals, usageBy, type StatsFilter } from ".
 import { contextWindow } from "./context.window.ts";
 import { filter, HTTP, HttpError, pageQuery } from "./dashboard.params.ts";
 import type { ApiError, DashboardMeta, LiveSession, Overview } from "./dashboard.types.ts";
-import { sessionGroupsResponse, sessionsResponse, sessionsSummaryResponse } from "./sessions.api.ts";
+import { sessionGroupsResponse, sessionsResponse } from "./sessions.api.ts";
+import { sessionsSummaryResponse } from "./sessions.summary.api.ts";
 import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
 import { MONACO_PREFIX, serveMonaco } from "./monaco.assets.ts";
 import { XTERM_PATH, xtermResponse } from "./assets.xterm.ts";

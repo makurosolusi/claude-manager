@@ -1,17 +1,17 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { applyConfig, assertEtag, configEtag, type ConfigBuild } from "../config/config.apply.ts";
-import { archivesEmpty, configPath, loadConfig, loadConfigSync } from "../config/config.store.ts";
+import { archivesEmpty, configPath, loadConfig } from "../config/config.store.ts";
 import { archiveSessions, assertIdCount, forgetSessions, NotArchivedError, sessionIds, unarchiveSessions } from "../db/sessions.archive.repository.ts";
-import { sessionDays, sessionFacets, sessionGroups, sessionsPage, sessionTotals, type SessionPageRow } from "../db/sessions.repository.ts";
+import { sessionFacets, sessionGroups, sessionsPage } from "../db/sessions.repository.ts";
 import { withWriteLock } from "../ingest/ingest.lock.ts";
 import { readText } from "../install/install.target.ts";
 import { pageQuery, sessionFilter, sessionGroupBy, sessionQuery, wantsFacets } from "./dashboard.params.ts";
-import type { ArchiveResult, SessionGroups, SessionListRow, SessionSettingsResponse, SessionsResponse, SessionsSummary } from "./dashboard.types.ts";
+import type { ArchiveResult, SessionGroups, SessionSettingsResponse, SessionsResponse } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
-import { maskTitle, privatePath, privateSession } from "./privacy.state.ts";
-import { deriveTitle } from "./session.title.ts";
+import { privatePath } from "./privacy.state.ts";
+import { configured, listRow } from "./sessions.rows.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
 
 const ARCHIVE_PATH = "/api/sessions/archive";
@@ -26,63 +26,18 @@ export const isSessionsPath = (pathname: string) => Object.hasOwn(WRITE_METHOD, 
 /** True for PUT archive, POST forget and PATCH settings. */
 export const isSessionsWriteRoute = (method: string, pathname: string) => WRITE_METHOD[trim(pathname)] === method;
 
-/** Effective `archiveEmptySessions` and `storePromptText`; a broken config.json is the server's fault (500), not the request's. */
-function configured(): { archiveEmpty: boolean; storePromptText: boolean } {
-  try {
-    const config = loadConfigSync();
-    return { archiveEmpty: archivesEmpty(config), storePromptText: config.storePromptText };
-  } catch (err) {
-    if (err instanceof CliError) throw new HttpError(STATUS.internal, err.message);
-    throw err;
-  }
-}
 const configuredArchiveEmpty = () => configured().archiveEmpty;
-
-/** A page row as the page may see it: paths masked first, then the title derived from what is left, so privacy mode never shows a folder or path the row hides. */
-function listRow({ first_prompt, first_tool, ...row }: SessionPageRow, storePromptText: boolean): SessionListRow {
-  const shown = privateSession(row);
-  // The prompt is masked before deriveTitle cuts it, so a path is never cut mid-way where the mask could no longer see it.
-  const { title, title_source } = deriveTitle({ ...shown, first_prompt: maskTitle(first_prompt), first_tool }, storePromptText);
-  return { ...shown, title: maskTitle(title), title_source };
-}
 
 /** GET /api/sessions: filtered in SQL by `?archived=exclude|only|include` (default exclude), with the archived count. */
 export function sessionsResponse(db: Database, url: URL, now = Date.now()): SessionsResponse {
   const { archiveEmpty, storePromptText } = configured();
   const f = sessionFilter(url, archiveEmpty);
   const q = sessionQuery(url);
-  const found = sessionsPage(db, f, pageQuery(url), q, now);
+  const found = sessionsPage(db, f, pageQuery(url), q, now, { titles: storePromptText });
   const page = { ...found, items: found.items.map((r) => listRow(r, storePromptText)) };
   if (!wantsFacets(url)) return page;
   const facets = sessionFacets(db, f, q.q, now);
   return { ...page, facets: { ...facets, project: facets.project.map((p) => ({ ...p, value: privatePath(p.value) })) } };
-}
-
-/** Biggest the viewer's UTC offset can be, in minutes (UTC+14). */
-const MAX_TZ_MINUTES = 14 * 60;
-
-/** `?tz=` (minutes east of UTC, as `-new Date().getTimezoneOffset()`); 0 when absent. */
-function tzParam(url: URL): number {
-  const raw = url.searchParams.get("tz");
-  const tz = Number(raw ?? 0);
-  if (!Number.isInteger(tz) || Math.abs(tz) > MAX_TZ_MINUTES) throw new HttpError(STATUS.badRequest, `invalid tz "${raw}": use whole minutes between -${MAX_TZ_MINUTES} and ${MAX_TZ_MINUTES}`);
-  return tz;
-}
-
-/** GET /api/sessions/summary: totals with the same filters as the list, the previous same-length window, the most expensive session and true per-day totals. */
-export function sessionsSummaryResponse(db: Database, url: URL, now = Date.now()): SessionsSummary {
-  const { archiveEmpty, storePromptText } = configured();
-  const f = sessionFilter(url, archiveEmpty);
-  const { q } = sessionQuery(url);
-  const since = Date.parse(f.since);
-  const prev = since > 0 ? sessionTotals(db, { ...f, since: new Date(since - (now - since)).toISOString(), until: f.since }, q, now) : null;
-  const top = sessionsPage(db, f, { page: 1, pageSize: 1 }, { sort: "cost", dir: "desc", q }, now).items[0];
-  return {
-    current: sessionTotals(db, f, q, now),
-    prev,
-    biggest: top && top.cost_usd > 0 ? listRow(top, storePromptText) : null,
-    days: sessionDays(db, f, q, tzParam(url), now),
-  };
 }
 
 /** GET /api/sessions/groups: same filters (archived included) as the list. */

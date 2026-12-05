@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
+import { sessionsPage } from "../src/db/sessions.repository.ts";
 import { handleApi } from "../src/server/dashboard.api.ts";
 import type { SessionGroups, SessionsResponse, SessionsSummary } from "../src/server/dashboard.types.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
@@ -62,6 +63,11 @@ describe("deriveTitle", () => {
     expect(t.endsWith("…")).toBe(true);
     expect(deriveTitle({ ...raw, first_prompt: "<system-reminder></system-reminder>" }, true).title_source).toBe("derived");
   });
+  test("the cut never splits an emoji into a lone surrogate", () => {
+    const t = deriveTitle({ ...raw, first_prompt: "😀".repeat(200) }, true).title;
+    expect(Array.from(t).length).toBe(TITLE_CHARS);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t)).toBe(false);
+  });
 });
 
 describe("GET /api/sessions titles, team and mix", () => {
@@ -94,7 +100,37 @@ describe("GET /api/sessions titles, team and mix", () => {
   });
 });
 
+describe("row lookups", () => {
+  const ALL = "1970-01-01T00:00:00.000Z";
+  test("the prompt is read capped, and only for untitled rows when titles are asked for", () => {
+    session("t", { title: "Named", prompt: "ignored" });
+    session("u", { prompt: "y".repeat(5000) });
+    const items = sessionsPage(db, { since: ALL }, { page: 1, pageSize: 10 }, undefined, now, { titles: true }).items;
+    const by = Object.fromEntries(items.map((r) => [r.id, r]));
+    expect(by.t!.first_prompt).toBeNull();
+    expect(by.u!.first_prompt!.length).toBe(400);
+    expect(sessionsPage(db, { since: ALL }, { page: 1, pageSize: 10 }, undefined, now).items.every((r) => r.first_prompt === null)).toBe(true);
+  });
+  test("the CLI list skips every per-row lookup", () => {
+    session("a", { prompt: "hi", tool: "Bash", workers: ["coder"] });
+    const [r] = sessionsPage(db, { since: ALL }, { page: 1, pageSize: 10 }, undefined, now, { extras: false }).items;
+    expect([r!.first_prompt, r!.first_tool, r!.workers, r!.mix]).toEqual([null, null, [], []]);
+  });
+  test("a deep-linked session gets the same derived title from the detail endpoint", async () => {
+    session("a", { prompt: "Ship the onboarding flow" });
+    session("b", { agent: "coder", tool: "Edit" });
+    expect((await get<{ session: { title: string } }>("/api/sessions/a")).session.title).toBe("Ship the onboarding flow");
+    expect((await get<{ session: { title: string } }>("/api/sessions/b")).session.title).toBe("Coder in web · Edit");
+    writeConfig({ storePromptText: false });
+    expect((await get<{ session: { title: string } }>("/api/sessions/a")).session.title).toBe("Main in web");
+  });
+});
+
 describe("GET /api/sessions/summary", () => {
+  test("no spend means no biggest session", async () => {
+    session("free", { costs: [0] });
+    expect((await get<SessionsSummary>("/api/sessions/summary?since=1970-01-01")).biggest).toBeNull();
+  });
   test("totals, live, previous window, biggest session and true day totals", async () => {
     session("big", { costs: [60, 40], prompt: "Migrate the billing service" });
     session("small", { costs: [5], ago: 30 });

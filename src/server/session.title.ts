@@ -8,10 +8,11 @@ const DEFAULT_ROLE = "main";
 /** Raw inputs of a row's title, as the sessions query returns them. */
 export interface TitleInputs { title: string | null; first_prompt: string | null; first_tool: string | null; main_agent: string | null; project_cwd: string | null }
 
-/** First prompt as one line: markup tags (slash-command wrappers, reminders) dropped, whitespace collapsed, capped at TITLE_CHARS. */
+/** First prompt as one line: markup tags (slash-command wrappers, reminders) dropped, whitespace collapsed, capped at TITLE_CHARS characters. */
 function promptLine(text: string | null): string {
   const line = (text ?? "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  return line.length > TITLE_CHARS ? `${line.slice(0, TITLE_CHARS - 1).trimEnd()}…` : line;
+  const chars = Array.from(line); // code points, so an emoji or other astral character is never split in half
+  return chars.length > TITLE_CHARS ? `${chars.slice(0, TITLE_CHARS - 1).join("").trimEnd()}…` : line;
 }
 
 /** Last folder of a project path ("web" for "/home/a/acme/web"). */

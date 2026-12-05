@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SessionListRow } from "../src/server/dashboard.types.ts";
 import { costShare, isOutlier, mixNote, OUTLIER_MIN_SESSIONS, sessionsCsv, stepRow } from "../src/web/lib/sessions.view.ts";
 import { panelHref, parseSessionsQuery, patchSessions, sessionsHref, summaryApi } from "../src/web/lib/sessions.query.ts";
-import { daySpecs } from "../src/web/pages/sessions.groups.tsx";
+import { daySpecs, GroupLabel, ROLE_SHARE } from "../src/web/pages/sessions.groups.tsx";
 import type { DayGroup } from "../src/web/lib/sessions.day.ts";
 
 // test-only rows
@@ -43,6 +43,16 @@ test("CSV export quotes, escapes and defuses formulas", () => {
   expect(lines[0]).toBe("id,title,project,role,model,requests,input,output,cache_read,cache_write,cost_usd,first_ts,last_ts,archived");
   expect(csv).toContain('"Say ""hi"", then\nleave"');
   expect(lines.at(-1)).toBe("s2,'=HYPERLINK(1),/w/web,coder,claude-opus-5-5,10,1,2,3,4,1.5,,,true");
+  const more = sessionsCsv([row({ title: "\tcmd", cost_usd: -2 }), row({ title: "\rcmd" })]).split("\r\n");
+  expect(more[1]).toStartWith("s1,'\tcmd,");
+  expect(more[1]).toContain(",-2,"); // numbers are data, never prefixed
+  expect(more[2]).toStartWith('s1,"\'\rcmd"');
+});
+
+test("role group headers say their totals are the role's share", () => {
+  const html = renderToStaticMarkup(<GroupLabel by="role" value="coder" />);
+  expect(html).toContain(ROLE_SHARE.replace("'", "&#x27;"));
+  expect(html).toContain("coder");
 });
 
 describe("URL state", () => {

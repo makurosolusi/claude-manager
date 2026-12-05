@@ -30,10 +30,10 @@ export function stepRow(count: number, at: number, key: "j" | "k"): number {
 
 const CSV_COLUMNS = ["id", "title", "project", "role", "model", "requests", "input", "output", "cache_read", "cache_write", "cost_usd", "first_ts", "last_ts", "archived"] as const;
 
-/** One CSV field: quoted when it holds a comma, quote or line break; a leading = + - @ is prefixed with ' so spreadsheets never run it as a formula. */
+/** One CSV field: quoted when it holds a comma, quote or line break; a leading = + - @ tab or CR is prefixed with ' so spreadsheets never run it as a formula (OWASP CSV injection). */
 function field(v: unknown): string {
   let s = v === null || v === undefined ? "" : String(v);
-  if (/^[=+\-@]/.test(s)) s = `'${s}`;
+  if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 

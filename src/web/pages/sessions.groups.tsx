@@ -15,6 +15,9 @@ import { sessionsApiPath, type GroupRef } from "@/lib/sessions.query.ts";
 import { GROUP_PREVIEW_ROWS, type TableState } from "@/lib/table.query.ts";
 
 const NO_PROJECT = "No project";
+/** Role group header note: its totals cover that role's requests, while each row shows its whole session. */
+export const ROLE_SHARE = "this role's share";
+const ROLE_SHARE_HINT = "Totals count only this role's requests. Each row shows its whole session, so a session can appear under several roles.";
 
 /** GroupSpecs for the Day grouping: one expanded-by-default group per local day of the page's rows. The header reads
  * "Today · 3 sessions · $12.40" from the true day totals (`totals`, whole filtered range); when the page holds only some of
@@ -47,7 +50,8 @@ export function daySpecs(days: DayGroup<SessionListRow>[], c: { collapsed: reado
 export function GroupLabel({ by, value }: { by: string; value: string }) {
   if (by === "family") return <ToneBadge hue={FAMILY_CLASSES[value as ModelFamily]} icon={FAMILY_ICON[value as ModelFamily]}>{FAMILY_LABEL[value as ModelFamily] ?? value}</ToneBadge>;
   if (by === "status") return <ToneBadge tone={STATUS_TONE[value as SessionStatus]} icon={STATUS_ICON[value as SessionStatus]}>{value.charAt(0).toUpperCase() + value.slice(1)}</ToneBadge>;
-  if (by === "role") return <span className="inline-flex min-w-0 items-center gap-1.5"><AgentAvatar role={value} size={18} decorative />{value}</span>;
+  // A session sits in every role it used, and the header totals are that role's requests only, so the header says so.
+  if (by === "role") return <span className="inline-flex min-w-0 items-center gap-1.5" title={ROLE_SHARE_HINT}><AgentAvatar role={value} size={18} decorative />{value}<span className="text-xs font-normal text-muted-foreground">· {ROLE_SHARE}</span></span>;
   const Icon = UI_ICON.project;
   return <span className="inline-flex min-w-0 items-center gap-1.5"><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{value ? fmtProject(value) : NO_PROJECT}</span>;
 }
