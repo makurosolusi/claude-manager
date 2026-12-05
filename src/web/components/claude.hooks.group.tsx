@@ -6,7 +6,7 @@ import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { basenameArgs } from "@/lib/claude.text.ts";
 import { matchesQuery } from "@/lib/claude.params.ts";
-import { hashHref } from "@/lib/hash.route.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 
 export const MANAGED_TITLE = "Managed by claude-manager";
 export const ALL_TOOLS = "All tools";
@@ -76,7 +76,7 @@ export function ManagedHooks({ hooks }: { hooks: HookRow[] }) {
     <details className="rounded-md border p-3">
       <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium md:min-h-0">{MANAGED_TITLE} ({hooks.length})</summary>
       <div className="mt-2 flex flex-col gap-2">
-        <a href={hashHref("/policy")} className="w-fit rounded-sm text-sm underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:py-3">Change on the Policy page</a>
+        <a href={settingsHref("protection")} className="w-fit rounded-sm text-sm underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:py-3">Change in Protection settings</a>
         <ClaudeList heading="h4" label={MANAGED_TITLE} items={items} />
       </div>
     </details>

@@ -20,15 +20,15 @@ import { DivisionsPage } from "@/pages/divisions.page.tsx";
 import { DivisionDetailPage } from "@/pages/division-detail.page.tsx";
 import { RolesPage } from "@/pages/roles.page.tsx";
 import { LivePage } from "@/pages/live.page.tsx";
-import { PolicyPage } from "@/pages/policy.page.tsx";
 import { NeedsYouPage } from "@/pages/managers.needs.page.tsx";
 import { BrainPage } from "@/pages/brain.page.tsx";
-import { BudgetPage } from "@/pages/budget.page.tsx";
-import { ClaudePage } from "@/pages/claude.page.tsx";
 import { MachinePage } from "@/pages/machine.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 import { WorkspacePage } from "@/pages/workspace.page.tsx";
+import { SettingsPage } from "@/pages/settings.page.tsx";
+import { isSettingsSection } from "@/lib/settings.registry.ts";
+import { settingsRedirect, SettingsRedirect, SETTINGS_PATH } from "@/lib/settings.routes.ts";
 
 /** Everything a page gets from the shell except the URL params, which come from the route. */
 export type PageCtx = Omit<PageProps, "params">;
@@ -53,6 +53,8 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   const memoryKey = path.match(/^\/memory\/(.+)$/)?.[1];
   const managerId = path.match(/^\/managers\/(.+)$/)?.[1];
   const divisionId = path.match(/^\/divisions\/(.+)$/)?.[1];
+  const section = path === SETTINGS_PATH ? "general" : path.match(/^\/settings\/([^/]+)$/)?.[1];
+  const moved = settingsRedirect(path, params);
 
   let page;
   if (sessionId) page = <SessionDetailPage id={decodeURIComponent(sessionId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
@@ -61,8 +63,10 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/sessions") page = <SessionsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (agentName) page = <AgentDetailPage name={decodeURIComponent(agentName)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/agents") page = <AgentsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  // The Logs rule comes first: `#/policy/activity|decisions` must not land in Settings.
   else if (OLD_POLICY_LOGS.test(path)) page = <ActivityRedirect params={policyLogsParams(path, params)} />;
-  else if (path === "/policy" || path.startsWith("/policy/")) page = <PolicyPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
+  else if (moved) page = <SettingsRedirect to={moved} />;
+  else if (section && isSettingsSection(section)) page = <SettingsPage section={section} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (divisionId) page = <DivisionDetailPage id={decodeURIComponent(divisionId)} dataVersion={dataVersion} />;
   else if (path === "/divisions") page = <DivisionsPage dataVersion={dataVersion} />;
   else if (path === "/faces") page = <FacesPage dataVersion={dataVersion} />;
@@ -71,11 +75,9 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (path === "/roles") page = <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers") page = <ManagersPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/managers/needs-you") page = <NeedsYouPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/managers/budget") page = <BudgetPage />;
   else if (brainKey) page = <BrainPage key={brainKey} brainKey={decodeURIComponent(brainKey)} params={params} />;
   else if (managerId) page = <ManagerSessionPage id={decodeURIComponent(managerId)} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (path === "/live") page =<LivePage range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
-  else if (path === "/claude") page = <ClaudePage params={params} />;
   else if (path === "/machine") page = <MachinePage />;
   else if (path.startsWith("/activity")) page = <ActivityRedirect params={params} />;
   else if (path === "/logs") page = <LogsPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;

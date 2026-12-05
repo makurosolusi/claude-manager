@@ -6,6 +6,7 @@ import type { Ask } from "@/components/managers.dialogs.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { managerHash } from "@/lib/continue.session.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import type { HomeDetail } from "@/lib/home.workers.ts";
@@ -32,6 +33,9 @@ export interface CardProps {
   ctl: RowCtl;
   ask: Ask;
 }
+
+/** Where Open goes: the manager's chat in Workspace, or its own page for a terminal manager (Workspace cannot type to a terminal). */
+export const openHref = (m: Pick<ManagerRow, "id" | "cwd" | "mode">): string => (m.mode === "terminal" ? managerHash(m.id) : workspaceHref(m.cwd, m.id));
 
 /** One manager on Home: what it does, who works for it, its last message, today's cost, and Open / Stop / Resume. */
 export function HomeCard({ m, name, detail, activity, health, spentUsd, canWrite, ctl, ask }: CardProps) {
@@ -68,7 +72,7 @@ export function HomeCard({ m, name, detail, activity, health, spentUsd, canWrite
         {spentUsd === undefined ? "—" : `est. ${fmtUsd(spentUsd)}`} today · <RelativeTime iso={m.lastEventAt ?? m.createdAt} />
       </p>
       <div className="mt-auto flex flex-wrap gap-2">
-        <a href={managerHash(m.id)} aria-label={`Open ${name}`} className={buttonVariants({ size: "sm", variant: "outline" })}>Open</a>
+        <a href={openHref(m)} aria-label={`Open ${name}`} className={buttonVariants({ size: "sm", variant: "outline" })}>Open</a>
         {canWrite && (a.primary === "resume" || a.primary === "restore") && (
           <Button size="sm" variant="outline" disabled={busy} aria-label={`${ACTION_LABEL[a.primary]} ${name}`} onClick={() => ctl.resume(m, a.primary === "restore" ? "vault" : "resume")}>{busy ? "Working…" : ACTION_LABEL[a.primary]}</Button>
         )}

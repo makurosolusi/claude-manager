@@ -1,5 +1,6 @@
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import { plural } from "./format.ts";
+import { settingsHref } from "./settings.routes.ts";
 // policy.sleep.ts pulls in node modules, so the browser keeps its own clock format; the constants file is node-free.
 import { HOUR_MS, SLEEP_DEFAULT_HOURS } from "../../policy/policy.sleep.constants.ts";
 
@@ -19,7 +20,7 @@ export interface SleepBanner {
   hint?: string;
 }
 export const SLEEP_HINT = "Run: claude-manager sleep off";
-export const SLEEP_REPORT_HREF = "#/policy?sleep=report";
+export const SLEEP_REPORT_HREF = settingsHref("protection", { sleep: "report" });
 
 /** Sleep banner (PLAN/09 §6.1); null when no sleep is current or recent. */
 export function sleepBanner(p: PolicyResponse | null, readOnly: boolean): SleepBanner | null {
@@ -27,7 +28,7 @@ export function sleepBanner(p: PolicyResponse | null, readOnly: boolean): SleepB
   if (!s) return null;
   const roHint = readOnly ? { cta: null, hint: SLEEP_HINT } : null;
   if (s.state === "asleep") {
-    return { tone: "info", text: `Sleeping until ${clockOf(s.until)}. Agents keep working; anything that would ask you is saved for the morning report.`, cta: { label: "Wake now", action: "wake", href: "#/policy" }, ...roHint };
+    return { tone: "info", text: `Sleeping until ${clockOf(s.until)}. Agents keep working; anything that would ask you is saved for the morning report.`, cta: { label: "Wake now", action: "wake", href: settingsHref("protection") }, ...roHint };
   }
   if (s.state === "expired") return { tone: "warning", text: "Sleep time is over, but agents still can't ask you until you wake.", cta: { label: "Wake now", action: "finish" }, ...roHint };
   const { decisions: d, queued: q } = s.counts;

@@ -17,6 +17,7 @@ import { rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge } from "@/lib/native.bridge.ts";
 import { plural } from "@/lib/format.ts";
 import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
 import { clearTitle, removeChats, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
@@ -103,7 +104,7 @@ function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSi
   const body = <><span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} /><span className="min-w-0 flex-1 truncate">{s.text}</span></>;
   return s.sheet && onSignIn
     ? <button type="button" onClick={onSignIn} className={cn(ROW, "text-xs text-foreground")}>{body}</button>
-    : <a href={hashHref("/claude", {})} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
+    : <a href={settingsHref("claude-code")} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
 }
 
 /** Runs a rail action, then reads Recents again. Also after a failure: chats stopped before the error did change. */

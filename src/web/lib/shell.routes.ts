@@ -20,19 +20,18 @@ export const NAV_GROUPS: NavGroup[] = [
     { path: "/jobs", label: "Jobs", icon: NAV_ICON.jobs },
     { path: "/memory", label: "Memory", icon: NAV_ICON.memory },
   ] },
-  { id: "protection", label: "Protection", items: [
-    { path: "/policy", label: "Protection", icon: NAV_ICON.policy },
-  ] },
   { id: "analytics", label: "Analytics", items: [
     { path: "/analytics", label: "Usage", icon: NAV_ICON.overview },
     { path: "/projects", label: "Projects", icon: NAV_ICON.projects },
     { path: "/sessions", label: "Sessions", icon: NAV_ICON.sessions },
   ] },
   { id: "system", label: "System", items: [
-    { path: "/claude", label: "Claude", icon: NAV_ICON.claude },
     { path: "/machine", label: "Machine", icon: NAV_ICON.machine },
   ] },
 ];
+
+/** Settings: pinned in the sidebar footer and the drawer, outside the groups. */
+export const SETTINGS_NAV: NavItem = { path: "/settings", label: "Settings", icon: NAV_ICON.settings };
 
 /** Routed pages kept out of the sidebar on purpose (reached from the agent form and the palette); they keep their title. */
 export const OFF_NAV_PAGES = [{ path: "/faces", label: "Bot faces" }];
@@ -44,11 +43,12 @@ export function activeNav(path: string): string | undefined {
   if (path === "/") return "/";
   if (under(path, "/live")) return "/managers";
   if (path === "/roles") return "/agents";
+  if (under(path, SETTINGS_NAV.path)) return SETTINGS_NAV.path;
   return NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path !== "/" && under(path, i.path))?.path;
 }
 
 /** Pages whose data is filtered by the time range; the top bar shows the picker only there. */
-const RANGE_PATHS = ["/analytics", "/projects", "/sessions", "/roles", "/policy"];
+const RANGE_PATHS = ["/analytics", "/projects", "/sessions", "/roles"];
 /** The Agents page filters its usage tab by range too; Logs only on its notices source (the others are not time-filtered). */
 export const showRange = (path: string, params?: URLSearchParams): boolean =>
   RANGE_PATHS.includes(path) || (path === "/agents" && params?.get("tab") === "usage")
@@ -65,9 +65,8 @@ export function crumbs(path: string): Crumb[] {
   if (agent) return [{ label: "Agents", path: "/agents" }, { label: agent }];
   const division = sub("/divisions");
   if (division) return [{ label: "Divisions", path: "/divisions" }, { label: division }];
-  if (sub("/policy")) return crumbs("/policy");
+  if (sub(SETTINGS_NAV.path)) return crumbs(SETTINGS_NAV.path);
   if (path === "/managers/needs-you") return [MANAGERS, { label: "Needs you" }];
-  if (path === "/managers/budget") return [MANAGERS, { label: "Budget" }];
   if (path.startsWith("/managers/brain/")) return [MANAGERS, { label: "Brain" }];
   const manager = sub("/managers");
   if (manager) return [MANAGERS, { label: manager }];
@@ -77,6 +76,15 @@ export function crumbs(path: string): Crumb[] {
   if (job) return [{ label: "Jobs", path: "/jobs" }, { label: job }];
   const memory = sub("/memory");
   if (memory) return [{ label: "Memory", path: "/memory" }, { label: memory === "_global" ? "Global" : "Notes" }];
-  const item = [...NAV_GROUPS.flatMap((g) => g.items), ...OFF_NAV_PAGES].find((i) => i.path === path);
+  const item = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_NAV, ...OFF_NAV_PAGES].find((i) => i.path === path);
   return [{ label: item?.label ?? "Not found" }];
+}
+
+type KeyLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">;
+type TargetLike = { tagName?: string; isContentEditable?: boolean } | null;
+/** App-wide shortcut a key press means: ⌘, / Ctrl+, opens Settings, ⌘\ / Ctrl+\ toggles the sidebar. Never inside a text field (its own keys win). */
+export function shellShortcut(e: KeyLike, target: TargetLike): "settings" | "sidebar" | null {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return null;
+  if (target?.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "")) return null;
+  return e.key === "," ? "settings" : e.key === "\\" ? "sidebar" : null;
 }

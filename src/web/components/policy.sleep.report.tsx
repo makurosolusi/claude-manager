@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { fmtInt } from "@/lib/format.ts";
 import { fetchSleepReport } from "@/lib/policy.write.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import type { SleepReport } from "../../server/policy.types.ts";
 
 type State = { report: SleepReport } | { error: string } | null;
@@ -22,7 +23,7 @@ export function SleepReportView({ since, refresh }: { since: string; refresh: un
     <div className="flex flex-col gap-3 border-t pt-3" aria-label="Sleep report">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-medium">Sleep report</h3>
-        <a href="#/policy" className={buttonVariants({ variant: "outline", size: "sm" })}>Close report</a>
+        <a href={settingsHref("protection")} className={buttonVariants({ variant: "outline", size: "sm" })}>Close report</a>
       </div>
       {!state && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
       {state && "error" in state && <p role="alert" className="text-sm text-tone-danger-fg">{state.error}</p>}

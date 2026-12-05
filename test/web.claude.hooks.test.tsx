@@ -42,8 +42,8 @@ describe("hooks tab list", () => {
     const out = list(false);
     expect(out).toContain(`${MANAGED_TITLE} (1)`);
     expect(out).toMatch(/<details(?![^>]*\bopen\b)/);
-    expect(out).toContain("Change on the Policy page");
-    expect(out).toContain('href="#/policy"');
+    expect(out).toContain("Change in Protection settings");
+    expect(out).toContain('href="#/settings/protection"');
     const managedOnly = list(false, [ours]);
     expect(managedOnly).not.toContain("More actions for");
     expect(managedOnly).not.toContain("<h3");

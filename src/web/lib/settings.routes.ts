@@ -1,0 +1,33 @@
+import { useEffect } from "react";
+import { hashHref, type ParamValue } from "./hash.route.ts";
+
+/** `#/settings` opens the General section; `#/settings/<id>` opens another. */
+export const SETTINGS_PATH = "/settings";
+
+/** Hash link to Settings, or to one of its sections (`?focus=<entryId>` scrolls to an entry). */
+export const settingsHref = (section?: string, params: Record<string, ParamValue> = {}): string =>
+  hashHref(section ? `${SETTINGS_PATH}/${section}` : SETTINGS_PATH, params);
+
+const withParams = (section: string, params: URLSearchParams, drop?: string): string => {
+  const p = new URLSearchParams(params);
+  if (drop) p.delete(drop);
+  return `#${SETTINGS_PATH}/${section}${p.size ? `?${p}` : ""}`;
+};
+
+/**
+ * Where an old address lives in Settings now, params kept; null when `path` is not an old settings address.
+ * `#/policy/activity|decisions` go to Logs instead: app.routes.tsx matches them before this.
+ */
+export function settingsRedirect(path: string, params: URLSearchParams): string | null {
+  if (path === "/policy" || path.startsWith("/policy/")) return withParams("protection", params);
+  if (path === "/managers/budget") return withParams("budget", params);
+  if (path === "/claude") return withParams("claude-code", params);
+  if (path === "/market" && params.get("tab") === "markets") return withParams("market", params, "tab");
+  return null;
+}
+
+/** Replaces an old address with its Settings one, so Back skips the old entry. */
+export function SettingsRedirect({ to }: { to: string }) {
+  useEffect(() => { location.replace(to); }, [to]);
+  return null;
+}

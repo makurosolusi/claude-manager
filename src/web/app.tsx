@@ -1,15 +1,15 @@
-import { useCallback, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { CommandPalette } from "@/components/command.palette.tsx";
 import { COST_NOTE } from "@/components/cost.cell.tsx";
-import { DevicesDialog } from "@/components/devices.dialog.tsx";
 import { Drawer } from "@/components/shell.drawer.tsx";
 import { Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
-import { useWriteMode } from "@/lib/agent.write.ts";
 import { bindNote } from "@/lib/app.bind.ts";
 import { useHashRoute } from "@/lib/hash.route.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
+import { shellShortcut } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
@@ -25,20 +25,27 @@ export function App() {
   const { tiers, roles } = meta ?? {};
   const sidebar = useSidebar();
   const [menu, setMenu] = useState(false);
-  const [devices, setDevices] = useState(false);
   const [palette, dispatchPalette] = useReducer(paletteReducer, PALETTE_INIT);
   const closeMenu = useCallback(() => setMenu(false), []);
-  const canWrite = useWriteMode() === true;
   const shownMeta = withPollError(meta, error);
-  const onDevices = canWrite ? () => setDevices(true) : undefined;
   // The Workspace is an app of its own: icon-only sidebar, no top bar or footer, and it owns the whole height.
   const full = path === "/workspace";
+  const canToggle = sidebar.canToggle && !full;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const hit = shellShortcut(e, e.target as HTMLElement | null);
+      if (hit === "settings") { e.preventDefault(); location.hash = settingsHref(); }
+      else if (hit === "sidebar" && canToggle) { e.preventDefault(); sidebar.toggle(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [canToggle, sidebar.toggle]);
 
   return (
     <div className="flex min-h-dvh">
       <a href="#main" className="sr-only z-40 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring">Skip to content</a>
-      <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={sidebar.canToggle && !full} onToggle={sidebar.toggle} meta={shownMeta} onDevices={onDevices} />
-      <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onDevices={onDevices} />
+      <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} />
+      <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} />
       <div className={full ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={() => dispatchPalette({ type: "open" })} />}
         <main id="main" tabIndex={-1} className={full ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
@@ -52,7 +59,6 @@ export function App() {
         </footer>}
       </div>
       <CommandPalette state={palette} dispatch={dispatchPalette} />
-      <DevicesDialog open={devices} onClose={() => setDevices(false)} canWrite={canWrite} />
     </div>
   );
 }

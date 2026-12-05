@@ -11,6 +11,7 @@ import { ManagersApiError } from "@/lib/managers.client.ts";
 import { fmtDuration } from "@/lib/format.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 
 export const RUN_HINT = "claude-manager run";
 /** Collapsed text for an item that left the pending list without an answer from this page. */
@@ -79,7 +80,7 @@ export function BlockedRow({ tool }: { tool: string }) {
   return (
     <p role="status" className="flex items-center gap-2 rounded-lg border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
       <ShieldBan aria-hidden className="size-4 shrink-0" />
-      <span className="min-w-0 break-words">Blocked by Protection: {tool} is not allowed here. <a href="#/policy" className="underline underline-offset-2">Review rules</a></span>
+      <span className="min-w-0 break-words">Blocked by Protection: {tool} is not allowed here. <a href={settingsHref("protection")} className="underline underline-offset-2">Review rules</a></span>
     </p>
   );
 }
