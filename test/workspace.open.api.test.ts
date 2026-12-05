@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openedFolders } from "../src/claude/projects.opened.ts";
 import { findGit } from "../src/host/shadow.git.ts";
@@ -145,7 +145,7 @@ describe("POST /api/workspace/create", () => {
     } finally {
       delete process.env.GIT_DIR;
     }
-    expect(env).toMatchObject({ GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" });
+    expect(env).toMatchObject({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
     expect(env?.GIT_DIR).toBeUndefined();
   });
 

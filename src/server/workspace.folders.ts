@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, statSync, type Dirent } from "node:fs";
-import { devNull, homedir } from "node:os";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { addOpenedFolder, openedFolders } from "../claude/projects.opened.ts";
 import { bunRunner, findGit, type GitProbe, type Runner } from "../host/shadow.git.ts";
@@ -119,7 +119,7 @@ async function gitInit(dir: string, deps: GitDeps): Promise<{ git: GitOutcome; n
   if (!bin) return { git: "missing", note: "git is not installed, so the folder has no repository. On macOS run: xcode-select --install" };
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("GIT_")) env[k] = v; // no inherited repo or index
-  Object.assign(env, { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" });
+  Object.assign(env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
   const r = await (deps.run ?? bunRunner)([bin, "init", "--quiet"], { env, cwd: dir });
   if (r.code === 0) return { git: "initialized" };
   console.warn(`workspace: git init in ${dir} exited ${r.code}`);
