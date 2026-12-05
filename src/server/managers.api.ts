@@ -11,9 +11,10 @@ import { HostDownError } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
+import { beginRestart, refuseRestart, restartStatus } from "./host.restart.api.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
-import { dismissHostWarning, updateClaudeCode, hostErrorResponse, hostHealthNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
+import { dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
 import type { DivisionChoices, ManagerRow, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
 import { checkWrite, type WriteSession } from "./write.guard.ts";
@@ -27,7 +28,9 @@ export const MANAGERS_WS_PATH = `${BASE}/ws`;
 const HOST_PATH = `${BASE}/host`;
 const DISMISS_PATH = `${HOST_PATH}/dismiss`;
 const CLAUDE_UPDATE_PATH = `${HOST_PATH}/claude-update`;
+const RESTART_PATH = `${HOST_PATH}/restart`;
 const FORBIDDEN = 403;
+const HTTP_ACCEPTED = 202;
 const OUTSIDE_PATH = `${BASE}/outside`;
 const CONTINUE_PATH = `${BASE}/continue`;
 /** Same shape as the hook's agent_type check; the host validates again before it reaches argv. */
@@ -39,7 +42,7 @@ export const isManagersPath = (p: string) => trim(p) === BASE || trim(p).startsW
 
 export function isManagersWriteRoute(method: string, pathname: string): boolean {
   const path = trim(pathname);
-  if (path === BASE || path === HOST_PATH || path === DISMISS_PATH || path === CLAUDE_UPDATE_PATH || path === CONTINUE_PATH) return method === "POST";
+  if (path === BASE || path === HOST_PATH || path === DISMISS_PATH || path === CLAUDE_UPDATE_PATH || path === RESTART_PATH || path === CONTINUE_PATH) return method === "POST";
   return isIdWriteRoute(method, path);
 }
 
@@ -48,12 +51,13 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
   const path = trim(url.pathname);
   try {
     if (path === OUTSIDE_PATH) return Response.json({ items: await outsideNow(db) });
+    if (path === RESTART_PATH) return Response.json(restartStatus(), { headers: { "Cache-Control": "no-store" } });
     if (path === BASE) {
-      const [{ managers }, others, config, hostHealth] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostHealthNow()]);
+      const [{ managers }, others, config, ping] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostPingNow()]);
       const now = Date.now();
       const divisionOf = new Map((config.divisions?.list ?? []).map((d) => [divisionAgentName(d.id), d.name]));
       const rows = managers.map((m) => ({ ...privateRecord(m), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now), ...(divisionOf.has(m.agent) ? { division: divisionOf.get(m.agent) } : {}) }));
-      return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth, ...stoppedFlag() } satisfies ManagersList);
+      return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth: ping.health, hostStartedAt: ping.startedAt, ...stoppedFlag() } satisfies ManagersList);
     }
     if (path === DIVISIONS_PATH) return Response.json(await divisionChoices(url.searchParams.get("cwd")));
     const idRes = await routeIdRead(path, url);
@@ -128,6 +132,8 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
   const path = trim(pathname);
   try {
     if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true, explicit: true }));
+    // Restart suspends every manager (each resumes on its next message): answered 202 at once, GET the same path for the outcome.
+    if (path === RESTART_PATH) return refuseRestart(req, port) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
     if (req.method === "DELETE") return Response.json(await call({ verb: "forget", args: { managerId: idPath(path)!.id } }));
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");

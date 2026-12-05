@@ -60,7 +60,7 @@ export function Drawer({ open, onClose, path, range, meta }: Props) {
             </button>
           </div>
           <NavGroups path={path} range={range} tall tick={navTick(meta)} />
-          <SidebarFooter meta={meta}><SettingsLink path={path} range={range} tall /></SidebarFooter>
+          <SidebarFooter meta={meta} tall><SettingsLink path={path} range={range} tall /></SidebarFooter>
         </div>
       )}
     </dialog>

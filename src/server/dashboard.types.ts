@@ -73,7 +73,9 @@ export interface TimelineItem extends Usage { uuid: string; ts: string; source: 
 export interface RoleRow extends Usage { role: string; model: string; rerouted: number }
 export interface LiveSession { id: string; title: string | null; project_cwd: string | null; model: string; last_ts: string; context_used: number; context_window: number; context_left_pct: number; cost_usd: number }
 /** Background sync state of the running dashboard. */
-export interface SyncMeta { synced_at: string | null; changed_at: string | null; error: string | null; /** Non-fatal sync notes (e.g. the policy audit was not ingested); empty when clean. */ warnings: string[]; interval_ms: number; /** Set by /api/meta: privacy mode is on and the server withholds machine details (see privacy.state.ts). */ privacy?: boolean }
+/** Step of the background sync tick: ingest transcripts, end an expired sleep, keep the managers engine up, push the budget. */
+export type SyncStep = "ingest" | "sleep" | "engine" | "budget";
+export interface SyncMeta { synced_at: string | null; changed_at: string | null; error: string | null; /** The step a tick is on and when that step began; absent between ticks. A step that runs long holds up the next ingest. `age_ms`: how long it has run, measured by the server when /api/meta answered. */ busy?: { step: SyncStep; since: string; age_ms?: number }; /** Server-measured ms since `synced_at` when /api/meta answered (no client clock involved). */ synced_age_ms?: number; /** Client only: when the page received this meta (its own clock), to age the server's numbers between polls. */ received_at?: number; /** Non-fatal sync notes (e.g. the policy audit was not ingested); empty when clean. */ warnings: string[]; interval_ms: number; /** Set by /api/meta: privacy mode is on and the server withholds machine details (see privacy.state.ts). */ privacy?: boolean }
 /** /api/meta body: sync state, configured model ID per tier, and the role roster. */
 export type DashboardMeta = SyncMeta & { tiers: Record<Tier, string>; roles: MetaRole[] };
 /** A resolved role: preset vs custom decides how the web renders its badge. */

@@ -16,26 +16,28 @@ import { activeNav, NAV_GROUPS, SETTINGS_NAV, type NavItem } from "@/lib/shell.r
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-function NavLink({ item, active, range, rail, tall, tick = 0 }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; tick?: number }) {
+function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0 }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number }) {
   const badge = rail ? "absolute top-1 right-1.5" : "ml-auto";
   const link = (
     <a
       href={item.path === "/workspace" ? (active ? location.hash : workspaceNavHref({ range: rangeParam(range) })) : hashHref(item.path, { range: rangeParam(range) })}
       aria-current={active ? "page" : undefined}
+      aria-keyshortcuts={hint ? "Meta+, Control+," : undefined}
       className={cn(
-        "relative flex w-full items-center gap-2.5 text-[13px]", tall ? "min-h-11" : "h-9", rail ? "justify-center" : "px-3", FOCUS,
+        "relative flex w-full items-center gap-2.5 text-[13px]", tall ? "min-h-11" : dense && !rail ? "h-8 rounded-md" : "h-9", rail ? "justify-center" : "px-3", FOCUS,
         active ? "bg-surface-hover font-medium text-foreground before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:bg-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
       )}
     >
       <item.icon aria-hidden className="size-4 shrink-0" />
       <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
+      {hint && !rail && <kbd aria-hidden className="ml-auto max-lg:hidden font-sans text-[11px] text-fg-subtle">{hint}</kbd>}
       {item.badge === "needs" && <NeedsBadge className={badge} />}
       {item.badge === "notices" && <NoticesBadge tick={tick} className={badge} />}
       {item.badge === "reminders" && <DueBadge tick={tick} className={badge} />}
     </a>
   );
   // Rail: the label is sr-only, so show it in a tooltip on hover and keyboard focus.
-  return rail ? <Tooltip side="right" className="w-full" content={item.label}>{link}</Tooltip> : link;
+  return rail ? <Tooltip side="right" className="w-full" content={hint ? `${item.label} (${hint})` : item.label}>{link}</Tooltip> : link;
 }
 
 /** Refresh tick of the nav counts: changes when the server saw new data. */
@@ -61,9 +63,9 @@ export function NavGroups({ path, range, rail, tall, tick }: { path: string; ran
   );
 }
 
-/** The pinned Settings link, for the sidebar and drawer footers. */
+/** The pinned Settings link with its ⌘, / Ctrl+, hint, for the sidebar and drawer footers (32px rows; 44px with `tall`). */
 export const SettingsLink = ({ path, range, rail, tall }: { path: string; range: Range; rail?: boolean; tall?: boolean }) =>
-  <NavLink item={SETTINGS_NAV} active={activeNav(path) === SETTINGS_NAV.path} range={range} rail={rail} tall={tall} />;
+  <NavLink item={SETTINGS_NAV} active={activeNav(path) === SETTINGS_NAV.path} range={range} rail={rail} tall={tall} dense={!tall} hint={isMac() ? "⌘," : "Ctrl+,"} />;
 
 interface Props { path: string; range: Range; rail: boolean; canToggle: boolean; onToggle: () => void; meta: SyncMeta | undefined }
 

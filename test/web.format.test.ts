@@ -5,7 +5,7 @@ import { modelFamily, normalizeModel, tierOf, type Tiers } from "../src/web/lib/
 import { DEFAULT_RANGE, parseRange } from "../src/web/lib/range.ts";
 import { contextLevel } from "../src/web/lib/context.level.ts";
 import { nextSort } from "../src/web/components/data.table.tsx";
-import { syncState } from "../src/web/components/sync.indicator.tsx";
+import { syncState } from "../src/web/lib/system.status.ts";
 
 const NOW = new Date(2026, 10, 27, 12, 0, 0).getTime(); // local time so date labels don't depend on TZ
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -97,7 +97,8 @@ test("syncState: connecting, ok, stalled, failed", () => {
   const meta = { synced_at: ago(10 * S), changed_at: null, error: null, warnings: [], interval_ms: 5 * S };
   expect(syncState(undefined, NOW)).toBe("connecting");
   expect(syncState(meta, NOW)).toBe("ok");
-  expect(syncState({ ...meta, synced_at: ago(16 * S) }, NOW)).toBe("stalled");
+  expect(syncState({ ...meta, synced_at: ago(16 * S) }, NOW)).toBe("ok"); // late, but under a minute with nothing running
+  expect(syncState({ ...meta, synced_at: ago(61 * S) }, NOW)).toBe("stalled");
   expect(syncState({ ...meta, error: "disk full" }, NOW)).toBe("failed");
 });
 
