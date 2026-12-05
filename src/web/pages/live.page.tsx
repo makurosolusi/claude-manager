@@ -6,8 +6,11 @@ import { FAMILIES, SESSION_STATUSES, SESSION_STATUS_MIN } from "../../server/das
 import { ClientTable, type ClientGrouping } from "@/components/client.table.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { LIVE_HIDEABLE, liveColumns } from "@/components/live.columns.tsx";
-import { LiveOutside } from "@/components/live.outside.tsx";
-import { ViewSwitch } from "@/components/managers.switch.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { ContinueCell, LiveOutside, useOutside } from "@/components/live.outside.tsx";
+import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
+import { StatusPill } from "@/components/status.pill.tsx";
+import type { Column } from "@/components/data.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { fmtProject, plural } from "@/lib/format.ts";
@@ -16,7 +19,8 @@ import { FAMILY_ICON, LEVEL_ICON, NAV_ICON, STATUS_ICON, UI_ICON } from "@/lib/i
 import { GROUP_LEVEL, GROUP_PROJECT, LEVEL_LABEL, LIVE_PATH, LIVE_SPEC, levelOf, liveTableOptions } from "@/lib/live.table.ts";
 import { FAMILY_LABEL } from "@/lib/model.tier.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
-import { STATUS_TONE, LEVEL_TONE } from "@/lib/status.level.ts";
+import { STATUS_TONE, LEVEL_TONE, sessionStatus } from "@/lib/status.level.ts";
+import type { Presence } from "@/lib/bot.persona.ts";
 import { runClientTable } from "@/lib/table.client.ts";
 import { NO_GROUP } from "@/lib/table.query.ts";
 import { facetOptions, useTableView } from "@/lib/use.table.view.ts";
@@ -24,6 +28,8 @@ import type { ContextLevel } from "@/lib/context.level.ts";
 
 const STATUS_LABEL = { live: "Live", idle: "Idle", ended: "Ended" } as const;
 const LEVEL_NAME = { ok: "OK", warn: "Warning", danger: "Critical" } as const;
+/** A session's status colour in the one vocabulary the Managers pages use (idle is calm, never amber); the words stay the facet's (Live, Idle, Ended). */
+const PRESENCE_OF: Record<(typeof SESSION_STATUSES)[number], Presence> = { live: "working", idle: "idle", ended: "offline" };
 const LEVELS: ContextLevel[] = ["ok", "warn", "danger"];
 const LEVEL_ORDER = Object.fromEntries(LEVELS.map((l, i) => [l, i]));
 
@@ -52,7 +58,13 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
 
   const opts = useMemo(() => liveTableOptions(now), [now]);
   const result = useMemo(() => (data ? runClientTable(data, state, opts) : undefined), [data, opts, JSON.stringify(state)]);
-  const columns = useMemo(() => liveColumns(now), [now]);
+  const outside = useOutside(dataVersion + retry);
+  const hasOutside = outside.rows.length > 0;
+  const columns = useMemo<Column<LiveSession>[]>(() => [
+    ...liveColumns(now).map((c) => (c.id === "status" ? { ...c, cell: (s: LiveSession) => { const st = sessionStatus(s.last_ts, now); return <StatusPill status={PRESENCE_OF[st]} pending={STATUS_LABEL[st]} variant="dot" />; } } : c)),
+    ...(hasOutside ? [{ id: "continue", header: <span className="sr-only">Actions</span>, cell: (s: LiveSession) => <ContinueCell id={s.id} outside={outside} />, align: "right" as const, hideable: false, hideBelow: "sm" as const, width: "w-48" }] : []),
+  ], [now, hasOutside, outside.cont.busyId, outside.canWrite, outside.rows]);
+  const tableIds = useMemo(() => new Set((data ?? []).map((s) => s.id)), [data]);
   const set = (id: string) => (next: string[]) => view.go({ filters: { ...state.filters, [id]: next } });
 
   const facets = [
@@ -64,26 +76,27 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
 
   return (
     <div className="flex flex-col gap-4">
-      <ViewSwitch active="live" />
-      <PageHeader title="Live" icon={NAV_ICON.live} description={`Active in the last ${SESSION_STATUS_MIN.idle} minutes`} />
-      <ClientTable
-        label="Live sessions"
-        noun="sessions"
-        empty={<span className="inline-flex flex-col items-center gap-2"><Radio aria-hidden className="size-5" />No active sessions in the last {SESSION_STATUS_MIN.idle} minutes.</span>}
-        view={view}
-        columns={columns}
-        facets={facets}
-        searchPlaceholder="Search title, id or project…"
-        grouping={state.group === GROUP_LEVEL ? levelGrouping : grouping}
-        result={result}
-        summary={error ? undefined : `${plural(n, "active session")}`}
-        rowKey={(s) => s.id}
-        rowHref={(s) => hashHref(`/sessions/${encodeURIComponent(s.id)}`)}
-        loading={loading}
-        error={error && new Error(`Couldn't load live sessions. ${error.message}`)}
-        onRetry={() => setRetry((x) => x + 1)}
-      />
-      <LiveOutside tick={dataVersion + retry} />
+      <PageHeader title="Live sessions" icon={NAV_ICON.live} description={`Claude sessions active in the last ${SESSION_STATUS_MIN.idle} minutes. Continue one in the dashboard to chat with it from any device.`} tabs={<ViewSwitch active="live" />} />
+      <div id={`${VIEW_TABS}-panel-live`} role="tabpanel" aria-labelledby={`${VIEW_TABS}-tab-live`} className="flex flex-col gap-4">
+        <ClientTable
+          label="Live sessions"
+          noun="sessions"
+          empty={<EmptyState icon={Radio} title="No live sessions" line={`Nothing ran in the last ${SESSION_STATUS_MIN.idle} minutes. Sessions show here while Claude works.`} size="compact" />}
+          view={view}
+          columns={columns}
+          facets={facets}
+          searchPlaceholder="Search title, id or project…"
+          grouping={state.group === GROUP_LEVEL ? levelGrouping : grouping}
+          result={result}
+          summary={error ? undefined : `${plural(n, "active session")}`}
+          rowKey={(s) => s.id}
+          rowHref={(s) => hashHref(`/sessions/${encodeURIComponent(s.id)}`)}
+          loading={loading}
+          error={error && new Error(`Couldn't load live sessions. ${error.message}`)}
+          onRetry={() => setRetry((x) => x + 1)}
+        />
+        <LiveOutside outside={outside} tableIds={tableIds} />
+      </div>
     </div>
   );
 }

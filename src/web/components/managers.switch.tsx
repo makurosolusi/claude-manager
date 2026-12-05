@@ -1,28 +1,33 @@
-import { cn } from "@/lib/cn.ts";
+import { useEffect } from "react";
+import { PageTabs } from "@/components/page.header.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 
 const TABS = [
   { id: "managers", label: "Managers", path: "/managers" },
   { id: "live", label: "Live sessions", path: "/live" },
 ] as const;
+type View = (typeof TABS)[number]["id"];
 
-/** Segmented switch shared by Managers and Live sessions (both live in the same nav slot). */
-export function ViewSwitch({ active }: { active: (typeof TABS)[number]["id"] }) {
-  return (
-    <nav aria-label="Managers and live sessions" className="inline-flex self-start rounded-lg border bg-muted p-0.5">
-      {TABS.map((t) => (
-        <a
-          key={t.id}
-          href={hashHref(t.path)}
-          aria-current={t.id === active ? "page" : undefined}
-          className={cn(
-            "inline-flex min-h-11 items-center rounded-md px-3 text-sm font-medium outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-8",
-            t.id === active ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {t.label}
-        </a>
-      ))}
-    </nav>
-  );
+/** Id prefix of the Managers / Live sessions tabs; the page body carries `${VIEW_TABS}-panel-<id>`. */
+export const VIEW_TABS = "managers-view";
+
+// Each tab is its own route, so the page (and the focused tab) remounts on a switch; remember which tab to focus again.
+let refocus: View | null = null;
+
+/** The tab to focus after a switch to `active` (once), else null. */
+export function takeRefocus(active: View): View | null {
+  const hit = refocus === active ? active : null;
+  refocus = null;
+  return hit;
+}
+
+/** Managers and Live sessions as page tabs under the header (both live in the same nav slot); focus stays on the tab across the route change. */
+export function ViewSwitch({ active }: { active: View }) {
+  useEffect(() => { if (takeRefocus(active)) document.getElementById(`${VIEW_TABS}-tab-${active}`)?.focus(); }, [active]);
+  const go = (id: View) => {
+    if (id === active) return;
+    refocus = id;
+    location.hash = hashHref(TABS.find((t) => t.id === id)!.path);
+  };
+  return <PageTabs tabs={TABS} value={active} onChange={go} label="Managers and live sessions" idBase={VIEW_TABS} />;
 }

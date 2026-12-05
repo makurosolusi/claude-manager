@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { Users } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { WorkerRow, isBad, resultText, stopAllText } from "@/components/manager.session.worker.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { plural } from "@/lib/format.ts";
@@ -79,7 +81,7 @@ export function LiveWorkers({ managerId, workers, readOnly, onWorkers, onMessage
     );
   };
 
-  if (list.length === 0) return <p className="p-4 text-sm text-muted-foreground">No workers yet. They show here when the manager delegates.</p>;
+  if (list.length === 0) return <EmptyState icon={Users} title="No workers yet" line="They show here, live, when the manager hands out work." size="compact" />;
   return (
     <>
       {!readOnly && (

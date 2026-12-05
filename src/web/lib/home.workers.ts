@@ -28,8 +28,12 @@ export function createThrottle(fn: () => void, ms = WORKER_MIN_GAP_MS) {
   };
 }
 
-/** Workers of each manager, refetched on its events; for a terminal manager also its last message, every 10 s. */
-export function useHomeDetail(socket: ManagersSocket, managers: readonly ManagerRow[]): Record<string, HomeDetail> {
+/** Terminal managers whose last message is polled: none with `workersOnly` (the Managers page shows no messages). */
+export const polledTerminals = (rows: readonly (readonly [id: string, mode: string])[], workersOnly = false): string[] =>
+  workersOnly ? [] : rows.filter(([, mode]) => mode === "terminal").map(([id]) => id);
+
+/** Workers of each manager, refetched on its events; for a terminal manager also its last message, every 10 s (unless `workersOnly`). */
+export function useHomeDetail(socket: ManagersSocket, managers: readonly ManagerRow[], opts: { workersOnly?: boolean } = {}): Record<string, HomeDetail> {
   const [detail, setDetail] = useState<Record<string, HomeDetail>>({});
   const key = managers.map((m) => `${m.id}:${m.mode}`).join(",");
   useEffect(() => {
@@ -43,7 +47,7 @@ export function useHomeDetail(socket: ManagersSocket, managers: readonly Manager
       socket.on("snapshot", poke),
       socket.on("ev", (f: { managerId: string; ev: { type?: string } }) => { if (WORKER_EVENTS.includes(f.ev?.type ?? "")) poke(f); }),
     ];
-    const terminals = rows.filter(([, mode]) => mode === "terminal").map(([id]) => id);
+    const terminals = polledTerminals(rows, opts.workersOnly);
     const loadTerminals = () => Promise.all(terminals.map(async (id) => {
       pokes.get(id)!.poke();
       try {
@@ -55,6 +59,6 @@ export function useHomeDetail(socket: ManagersSocket, managers: readonly Manager
     }));
     const stop = terminals.length ? (void loadTerminals(), startVisiblePoll(loadTerminals, TERMINAL_POLL_MS)) : () => {};
     return () => { live = false; stop(); offs.forEach((off) => off()); pokes.forEach((p) => p.cancel()); };
-  }, [socket, key]);
+  }, [socket, key, opts.workersOnly]);
   return detail;
 }

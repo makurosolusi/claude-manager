@@ -1,20 +1,9 @@
-import { Bot, CircleAlert, CircleCheck, CirclePause, CircleSlash, LoaderCircle, TriangleAlert, type LucideIcon } from "lucide-react";
-import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import type { Reason } from "@/lib/managers.reason.ts";
-import type { RowStatus, StatusKey } from "@/lib/managers.status.ts";
-
-const ICON: Record<StatusKey, LucideIcon> = {
-  starting: LoaderCircle, working: LoaderCircle, needs_you: CircleAlert, idle: CircleCheck, stuck: TriangleAlert, sleeping: CirclePause,
-  stopped: CircleSlash, paused: CirclePause, crashed: TriangleAlert, "crash-loop": TriangleAlert, ended: CircleSlash, "folder-missing": TriangleAlert,
-};
-
-/** Status as a tone badge: icon + text, colour is never the only cue. */
-export const StatusBadge = ({ s }: { s: RowStatus }) => <ToneBadge tone={s.tone} icon={ICON[s.key] ?? Bot}>{s.label}</ToneBadge>;
 
 const REASON_TONE = { danger: TONE_CLASSES.danger.text, warning: TONE_CLASSES.warning.text, muted: "text-muted-foreground" } as const;
 
