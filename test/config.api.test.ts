@@ -176,3 +176,14 @@ test("notifyCommand is set from this computer (200) and refused for an agent (40
   expect((await put({ key: "notifyCommand", value: ["sh", "-c", "x"] }, { actor: "manager:abc" })).status).toBe(403);
   expect(saved().notifyCommand).toEqual(["notify-send", "done"]);
 });
+
+test("a request relayed by a proxy on a loopback bind is not local, even with a loopback peer and a forged Origin", async () => {
+  const etag = (await get()).etag;
+  const req = new Request(`${BASE}/api/config`, { method: "PUT", headers: { origin: BASE, "x-forwarded-for": "203.0.113.9", "x-cm-token": TOKEN, "content-type": "application/json", "if-match": etag }, body: JSON.stringify({ key: "logDetail", value: "off" }) });
+  checkAccess(req, "127.0.0.1", RW.access!, () => true); // the peer is loopback: the proxy's own connection
+  expect((await handleRequest(req, db, PORT, undefined, RW))!.status).toBe(403);
+  expect(existsSync(configPath())).toBe(false);
+  const marked = new Request(`${BASE}/api/config`, { method: "PUT", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": etag }, body: JSON.stringify({ key: "logDetail", value: "basic" }) });
+  markActor(marked, "owner-app", { agent: false, id: null, by: "owner-app" });
+  expect((await handleRequest(marked, db, PORT, undefined, RW))!.status).toBe(200); // in-process calls still pass
+});

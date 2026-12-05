@@ -14,6 +14,7 @@ export function exposureWarning(key: string, change: SettingChange, current: unk
       ? `${to.trim()} listens on every network interface: the dashboard will be reachable from other devices on your network. They must pair first.`
       : `The dashboard will listen on ${to.trim()} and will be reachable from other devices on your network. They must pair first.`;
   }
+  if (key === "terminalInput" && to === "paired") return "Paired devices will be able to type into your terminal managers from other devices.";
   if (ALLOW_KEYS.includes(key)) {
     const before = new Set(asList(current));
     const added = asList(to).filter((x) => !before.has(x));

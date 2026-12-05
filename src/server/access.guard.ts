@@ -14,7 +14,7 @@ export const PAIR_API = "/api/devices/pair";
 const UNPAIRED_OK = [PAIR_PAGE, PAIR_API];
 const LOOPBACK_IPS = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
 /** Any of these means a proxy relayed the request, so a loopback peer is not the owner's own browser. */
-const PROXY_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host", "via"];
+export const PROXY_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip", "x-forwarded-host", "via"];
 const WILDCARD_BINDS =["0.0.0.0", "::"];
 const HTTP = { found: 302, unauthorized: 401, forbidden: 403 } as const;
 

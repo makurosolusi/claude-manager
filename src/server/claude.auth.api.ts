@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { authStatus, type StatusDeps } from "../claude/claude.auth.ts";
 import { cancelLogin, loginView, LoginRefused, startLogin, type LoginDeps } from "../claude/claude.auth.login.ts";
 import type { AuthView } from "../claude/claude.auth.types.ts";
-import { callerOfRequest, requestInfo } from "./access.guard.ts";
+import { callerOfRequest, PROXY_HEADERS, requestInfo } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, STATUS, trim } from "./policy.api.ts";
 import { checkWrite, LOCAL_HOSTS } from "./write.guard.ts";
@@ -19,11 +19,12 @@ const WRITE_PATHS = [LOGIN_PATH, CANCEL_PATH];
 
 /**
  * True for a request from the computer running claude-manager: its Origin (or, same-origin GETs send none, its Host) is loopback
- * AND the connection itself came from loopback (a client may forge both headers) or the request was built in this process.
+ * AND the connection itself came from loopback without proxy headers (a client may forge both headers), or the request was built in this process.
  */
 export const isLocal = (req: Request | undefined, url: URL, port?: number): boolean => {
   try {
-    if (req && !requestInfo(req).loopback && !callerOfRequest(req)) return false;
+    // A proxy header means a reverse proxy on this host may be relaying a remote client, so the peer proves nothing.
+    if (req && !callerOfRequest(req) && (!requestInfo(req).loopback || PROXY_HEADERS.some((h) => req.headers.has(h)))) return false;
     const origin = req?.headers.get("origin");
     const u = origin ? new URL(origin) : url;
     return u.protocol === "http:" && LOCAL_HOSTS.includes(u.hostname) && (port === undefined || u.port === String(port));
