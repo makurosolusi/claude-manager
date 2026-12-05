@@ -5,6 +5,9 @@ import { Drawer } from "@/components/shell.drawer.tsx";
 import { Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
 import { bindNote } from "@/lib/app.bind.ts";
+import { useApi } from "@/lib/api.client.ts";
+import { setDivisionOrder } from "@/lib/division.persona.ts";
+import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { useHashRoute } from "@/lib/hash.route.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
@@ -28,6 +31,9 @@ export function App() {
   const [palette, dispatchPalette] = useReducer(paletteReducer, PALETTE_INIT);
   const closeMenu = useCallback(() => setMenu(false), []);
   const shownMeta = withPollError(meta, error);
+  // Division managers' nicknames and faces depend on which divisions exist; set the order before any page renders a manager.
+  const divisions = useApi<DivisionsResponse>("/api/divisions", {}, dataVersion).data?.items;
+  if (divisions) setDivisionOrder(divisions.filter((d) => !d.implicit).map((d) => d.id));
   // The Workspace is an app of its own: icon-only sidebar, no top bar or footer, and it owns the whole height.
   const full = path === "/workspace";
   const canToggle = sidebar.canToggle && !full;

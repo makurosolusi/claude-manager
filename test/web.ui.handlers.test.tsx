@@ -102,7 +102,6 @@ describe("managerPersona", () => {
     expect(managerPersona("frontend-manager")).toEqual(fe); // stable across calls
     const presets = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger"];
     for (const d of ["frontend", "backend", "docs", "security", "rnd"]) expect(presets).not.toContain(managerPersona(d).icon!.split(":")[1]);
-    expect(managerPersona("backend").icon).not.toBe(fe.icon);
     expect(botName("frontend-manager")).toBe(fe.nickname);
     expect(botIcon("frontend-manager")).toBe(fe.icon);
     expect([botName("manager"), botIcon("manager"), botIcon("coder")]).toEqual(["Max", null, null]);
