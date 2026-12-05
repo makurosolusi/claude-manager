@@ -84,7 +84,7 @@ describe("session header", () => {
   test("header tap targets are 44px on phones; the Stop confirm is closed until clicked", () => {
     const html = header({ status: "working" });
     expect(html).toMatch(/<button[^>]*(?:aria-label="Rename manager"[^>]*max-sm:size-11|max-sm:size-11[^>]*aria-label="Rename manager")/);
-    expect(html).toMatch(/<a href="[^"]*agents"[^>]*inline-flex[^>]*max-sm:min-h-11/);
+    expect(html).toMatch(/<a href="#\/agents\/manager"[^>]*inline-flex[^>]*max-sm:min-h-11/);
     expect(html).toMatch(/<dialog(?![^>]*open)[^>]*>(?:(?!<\/dialog>).)*Stop this manager\?/);
   });
 
@@ -112,12 +112,15 @@ describe("session header", () => {
     expect(html).not.toContain("Pin manager");
   });
 
-  test("it names the mode with a tooltip and the role with a link to Agents; no Role default chip or budget strip", () => {
+  test("it is titled by the persona, names the mode with a tooltip and links the manager's profile; no budget strip", () => {
     const html = header({}, { smart: { budget: { level: "ok" }, onModel: noop } });
+    expect(html).toMatch(/<h1[^>]*><span class="truncate">Max<\/span>/);
+    expect(html).toContain("Manager · ");
     expect(html).toContain("Runs in: Chat");
     expect(html).toContain("Chat: you talk to it on this page.");
-    expect(html).toContain("Role: manager (preset)");
-    expect(html).toContain('href="#/agents"');
+    expect(html).toContain("Max&#x27;s profile");
+    expect(html).toContain('href="#/agents/manager"');
+    expect(html).not.toContain("Role: manager");
     expect(html).not.toContain("budget");
   });
 

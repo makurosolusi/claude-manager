@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, Bot, GitBranch } from "lucide-react";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { BotIdentity } from "@/components/bot.identity.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { botName } from "@/lib/bot.persona.ts";
 import { fmtRelative, fmtTime } from "@/lib/format.ts";
 import { useNow } from "@/lib/now.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -74,12 +75,12 @@ export function WorkerRow({ worker: w, readOnly, busy, note, onAct, onMessage }:
   const [confirm, setConfirm] = useState(false);
   const live = w.status === "running" || w.status === "paused";
   const canResume = w.status === "paused" || (w.status === "stopped" && (w.by === "owner" || w.by === "host"));
-  const who = w.description ? `${w.type}: ${w.description}` : w.type; // several workers share a role
+  const nick = botName(w.type);
+  const who = w.description ? `${nick}: ${w.description}` : nick; // several workers share a role
   return (
     <li className="flex min-w-0 flex-col gap-1 px-4 py-3">
       <span className="flex items-center gap-2 text-sm font-medium">
-        <AgentAvatar role={w.type} size={20} decorative />
-        <span className="truncate">{w.type}</span>
+        <BotIdentity name={w.type} line={nick === w.type ? undefined : w.type} presence={w.status === "running" ? "working" : w.status === "paused" ? "waiting" : undefined} />
         <span className="ml-auto flex shrink-0 gap-1">
           {w.unsafe && live && <ToneBadge tone="warning" icon={GitBranch}>in git op</ToneBadge>}
           {/* An ended worker (stopped, completed, failed) is history: plain text, no badge. */}

@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { AutopilotPopover } from "@/components/managers.autopilot.tsx";
 import { NewManagerDialog } from "@/components/managers.new.dialog.tsx";
 import { ManagersView } from "@/components/managers.view.tsx";
-import { ViewSwitch } from "@/components/managers.switch.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useContinue } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { useHomeDetail } from "@/lib/home.workers.ts";
 import { shouldAutoStart, startHostThen } from "@/lib/host.autostart.ts";
 import { dismissHostWarning, ManagersApiError, startHost } from "@/lib/managers.client.ts";
+import { sortManagers } from "@/lib/managers.list.ts";
 import { useManagersLive } from "@/lib/managers.live.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useBudget, useBudgetCtl } from "@/lib/smart.client.ts";
@@ -17,7 +18,11 @@ const open = (id: string) => { location.hash = hashHref(`/managers/${encodeURICo
 
 /** `#/managers`: the managers on this machine, live. Writes (start, continue, row actions) need an editable dashboard. */
 export function ManagersPage({ since, range }: PageProps) {
-  const live = useManagersLive(useManagersSocket());
+  const socket = useManagersSocket();
+  const live = useManagersLive(socket);
+  // Workers of every running host manager, refetched on its events: the faces in rows, the summary and the peek.
+  const detail = useHomeDetail(socket, sortManagers(live.data?.managers ?? []).filter((m) => m.status !== "suspended" && m.status !== "exited"), { workersOnly: true });
+  const workersOf = Object.fromEntries(Object.entries(detail).map(([id, d]) => [id, d.workers]));
   const inbox = useInbox();
   const deviceNames = useDeviceNames();
   const write = useWriteStatus();
@@ -63,7 +68,6 @@ export function ManagersPage({ since, range }: PageProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <ViewSwitch active="managers" />
       <ManagersView
         live={live}
         approvals={inbox.approvals}
@@ -83,6 +87,7 @@ export function ManagersPage({ since, range }: PageProps) {
         onDismiss={onDismiss}
         budget={budget}
         spent={spend.view?.state.perManager}
+        workersOf={workersOf}
         settings={<AutopilotPopover readOnly={write.status !== "write"} />}
       />
       <NewManagerDialog open={dialog === "new" && canWrite} onClose={() => setDialog(null)} managers={live.data?.managers ?? []} since={since} range={range} onStarted={(m) => open(m.id)} />

@@ -106,8 +106,8 @@ describe("plain words", () => {
 describe("first QA round", () => {
   test("each worker's buttons say which worker", () => {
     const html = renderToStaticMarkup(createElement(WorkerRow, { worker: worker(), readOnly: false, busy: false, note: undefined, onAct: noop, onMessage: noop }));
-    for (const verb of ["Pause", "Stop"]) expect(html).toContain(`aria-label="${verb} coder: Fix it"`);
-    expect(html).toContain('aria-label="Message via manager: coder: Fix it"');
+    for (const verb of ["Pause", "Stop"]) expect(html).toContain(`aria-label="${verb} Cody: Fix it"`);
+    expect(html).toContain('aria-label="Message via manager: Cody: Fix it"');
   });
   test("Sessions: the columns that pushed the titles out wait for a wide screen", () => {
     const actions = { busy: null, resume: async () => {}, copy: async () => {}, notice: null };

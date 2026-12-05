@@ -1,8 +1,8 @@
-import { Bot, CircleCheck, type LucideIcon, Server, ServerOff, WifiOff, Wallet } from "lucide-react";
-import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Bot, CircleCheck, type LucideIcon, Users, Wallet } from "lucide-react";
+import { FaceStack, type StackBot } from "@/components/face.stack.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { LIST_POLL_MS } from "@/lib/managers.live.ts";
@@ -10,11 +10,6 @@ import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, OVERRIDE_LABEL, spentText
 import type { AttentionItem } from "@/lib/managers.attention.ts";
 
 export type HostState = "running" | "reconnecting" | "stopped";
-const HOST: Record<HostState, { label: string; tone: ToneKey; icon: LucideIcon }> = {
-  running: { label: "Running", tone: "success", icon: Server },
-  reconnecting: { label: "Reconnecting", tone: "warning", icon: WifiOff },
-  stopped: { label: "Stopped", tone: "danger", icon: ServerOff },
-};
 const LINK = "inline-flex min-h-11 items-center rounded-sm underline-offset-2 outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-0";
 
 const Cell = ({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: React.ReactNode }) => (
@@ -50,6 +45,8 @@ interface Props {
   running?: number;
   /** Today's spend of the running managers, shown when there is no budget bar. */
   costUsd?: number;
+  /** Workers running now across every manager (faces in the "Working now" cell); the host's own state lives in the sidebar. */
+  working?: readonly StackBot[];
 }
 
 /** "Live · refreshes every 10 s" while the host answers; "Live updates paused" otherwise. */
@@ -63,9 +60,8 @@ function LiveNote({ host }: { host: HostState }) {
   );
 }
 
-/** One card: managers running now, what needs the owner (each item links to it), today's budget and the host state. */
-export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd }: Props) {
-  const h = HOST[host];
+/** One card: managers running now, the bots working right now, today's budget and what needs the owner (each item links to it). */
+export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd, working = [] }: Props) {
   return (
     <section aria-label="Summary" className={cn("grid gap-px overflow-hidden rounded-lg border bg-border text-card-foreground", running === undefined ? "md:grid-cols-3" : "grid-cols-2 lg:grid-cols-4")}>
       {running !== undefined && (
@@ -82,7 +78,11 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
           </span>
         )}
       </Cell>
-      <Cell title="Host" icon={Server}><span><ToneBadge tone={h.tone} icon={h.icon}>{h.label}</ToneBadge></span></Cell>
+      <Cell title="Working now" icon={Users}>
+        {working.length
+          ? <span className="flex items-center gap-2"><FaceStack bots={working} label="Working now" live size={28} max={5} /><span className="text-sm font-medium tabular-nums">{working.length}</span></span>
+          : <span className="text-sm text-muted-foreground">No bots working</span>}
+      </Cell>
       <Cell title="Needs attention" icon={CircleCheck}>
         {attention.length === 0
           ? <span className="flex items-center gap-1.5 text-sm"><CircleCheck aria-hidden className={cn("size-4", TONE_CLASSES.success.text)} />Nothing needs you</span>

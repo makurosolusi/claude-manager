@@ -91,8 +91,11 @@ export function useRowActions(reload: () => void): RowCtl {
       if (r && r.id !== m.id) open(r.id);
     }, null, "Resuming…");
 
+  // Stable: the notice toast's auto-dismiss timer restarts whenever its onClose changes.
+  const clear = useCallback(() => setNotice(null), []);
+
   return {
-    busyId, pending, notice, clear: () => setNotice(null),
+    busyId, pending, notice, clear,
     stop: (m) => void go(m.id, "stop the manager", () => stop(m.id), { tone: "success", text: "Stopped", action: { label: "Resume", run: () => resume(m) } }, "Stopping…"),
     resume,
     forget: (m) => void go(m.id, "forget the manager", () => forget(m.id), { tone: "success", text: "Manager forgotten" }, "Forgetting…"),

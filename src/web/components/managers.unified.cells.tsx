@@ -1,11 +1,16 @@
 import { Ellipsis, MessageSquare, SquareTerminal } from "lucide-react";
+import type { DivisionView } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { BotIdentity } from "@/components/bot.identity.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
+import { managerFace } from "@/components/managers.persona.ts";
+import { StatusPill } from "@/components/status.pill.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
-import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { presenceOf, type Presence } from "@/lib/bot.persona.ts";
+import { colorOf, iconOf } from "@/lib/divisions.view.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { OtherRow } from "@/lib/managers.attention.ts";
@@ -18,33 +23,40 @@ export const SOURCE_TIP: Record<Source, string> = {
 };
 export const ITEM = "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
 
-/** Avatar, project name and its `~` path. */
-export const ProjectCell = ({ r }: { r: UnifiedRow }) => (
-  <span className="flex min-w-0 items-center gap-2">
-    <AgentAvatar role={r.agent} size={24} manager decorative />
-    <span className="flex min-w-0 flex-col">
-      <span className="truncate font-medium">{r.name}</span>
-      {r.path && <span className="truncate font-mono text-xs text-muted-foreground" title={r.cwd ?? undefined}>{r.path}</span>}
+/** The manager as a bot: face, persona nickname and "Frontend manager · shop-web" (the folder path only in the tooltip), with a presence ring. */
+export function ManagerCell({ r, teams, size = "md" }: { r: UnifiedRow; teams: readonly DivisionView[]; size?: "md" | "lg" }) {
+  const f = managerFace(r.agent, r.name, teams, r.division);
+  return (
+    <span className="flex min-w-0" title={r.path || undefined}>
+      <BotIdentity name={f.role} manager line={f.line} size={size} presence={presenceOf(r.status.key)} />
     </span>
+  );
+}
+
+/** Ring colour around a manager's big face per presence (the colours BotIdentity uses). */
+const RING: Record<Presence, string> = { idle: "ring-tone-success", working: "ring-tone-info", waiting: "ring-tone-warning", offline: "ring-border" };
+
+/** A manager's 44px face with its presence ring (pulsing while working, still with reduced motion), for page headers. */
+export const FaceRing = ({ role, presence }: { role: string; presence: Presence }) => (
+  <span className="relative inline-flex shrink-0">
+    <AgentAvatar role={role} manager size={44} decorative className={cn("rounded-full ring-2 ring-offset-2 ring-offset-background", RING[presence])} />
+    {presence === "working" && <span aria-hidden className="absolute -inset-1 rounded-full ring-2 ring-tone-info/50 motion-safe:animate-pulse motion-reduce:hidden" />}
   </span>
 );
 
-/** Division chip ("Default" for the built-in manager) and the agent it runs as. */
-export const DivisionCell = ({ r }: { r: UnifiedRow }) => (
-  <span className="flex min-w-0 flex-col items-start gap-0.5">
-    {r.division ? <span className="inline-flex h-5 max-w-full items-center truncate rounded-full border bg-muted px-2 text-xs font-medium">{r.division}</span> : <span className="text-xs text-muted-foreground">No division</span>}
-    <span className="max-w-full truncate font-mono text-xs text-muted-foreground">{r.agent}</span>
-  </span>
-);
+/** Division chip in the division's colour and icon ("Default" for the built-in manager); "—" for a custom main agent. */
+export function TeamChip({ name, team, className }: { name: string | null; team?: DivisionView; className?: string }) {
+  if (!name) return <span className="text-xs text-muted-foreground">—</span>;
+  const Icon = team ? iconOf(team) : null;
+  return (
+    <span className={cn("inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-full border px-2 text-xs font-medium", team ? colorOf(team) : "bg-muted", className)}>
+      {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}<span className="truncate">{name}</span>
+    </span>
+  );
+}
 
-/** A coloured dot (pulsing while working) and the label; the label carries the meaning, colour only repeats it. */
-/** Status dot and label; `pending` ("Stopping…") replaces the label while a row action runs. */
-export const StatusDot = ({ r, pending }: { r: UnifiedRow; pending?: string }) => (
-  <span className="inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap">
-    <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[r.status.tone].dot, r.status.key === "working" && "motion-safe:animate-pulse")} />
-    {pending ?? r.status.label}
-  </span>
-);
+/** Status in the one vocabulary (StatusPill); `pending` ("Stopping…") replaces the label while a row action runs. */
+export const StatusDot = ({ r, pending }: { r: Pick<UnifiedRow, "status">; pending?: string }) => <StatusPill status={r.status} pending={pending} variant="dot" />;
 
 /** "Dashboard chat" or "Terminal", with what that means. */
 export function SourceBadge({ source }: { source: Source }) {

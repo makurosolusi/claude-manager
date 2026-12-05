@@ -2,10 +2,15 @@ import { useState, type ReactNode } from "react";
 import { Bot, Plus } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
+import type { WorkerView } from "../../host/workers.types.ts";
 import { FailurePanel, type Failure } from "@/components/managers.failure.tsx";
 import { type Asking, type Ask, RowDialogs, RowNoticeBar } from "@/components/managers.dialogs.tsx";
 import { HostHealthStrip } from "@/components/managers.host.health.tsx";
 import { NeedsYouStrip } from "@/components/managers.needs.tsx";
+import { liveWorkers } from "@/components/managers.list.tsx";
+import { ManagerPeek } from "@/components/managers.peek.tsx";
+import { useTeams } from "@/components/managers.persona.ts";
+import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
 import { RunningSection, SavedSection } from "@/components/managers.sections.tsx";
 import { EmptyManagers, HostDownPanel, ListSkeleton, ReadOnlyHint, ReconnectBanner } from "@/components/managers.states.tsx";
 import { SummaryStrip, type HostState } from "@/components/managers.summary.tsx";
@@ -19,7 +24,7 @@ import { attentionItems, type OtherRow } from "@/lib/managers.attention.ts";
 import { homeFromCwds, sortManagers } from "@/lib/managers.list.ts";
 import type { ManagersLive } from "@/lib/managers.live.ts";
 import { useRowActions } from "@/lib/managers.row.use.ts";
-import { costToday, unifiedRows } from "@/lib/managers.unified.ts";
+import { costToday, unifiedRows, type UnifiedRow } from "@/lib/managers.unified.ts";
 import { useNow } from "@/lib/now.ts";
 import { useSelfWork } from "@/lib/selfwork.ts";
 
@@ -50,6 +55,8 @@ export interface ManagersViewState {
   spent?: BudgetState["perManager"];
   /** Secondary header controls (the Autopilot settings popover), left of New manager. */
   settings?: ReactNode;
+  /** Workers per host manager id (faces in rows, the summary and the peek); absent = counts only. */
+  workersOf?: Record<string, readonly WorkerView[] | undefined>;
 }
 
 const hostOf = (s: ManagersViewState["live"]): HostState => (s.error ? "stopped" : !s.connected ? "reconnecting" : "running");
@@ -60,6 +67,8 @@ export function ManagersView(p: ManagersViewState) {
   const now = useNow();
   const ctl = useRowActions(live.reload);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
+  const teams = useTeams();
   const ask: Ask = (kind, m, workers = 0) => setAsking({ kind, m, workers });
   const rows = sortManagers(live.data?.managers ?? []);
   const others = (live.data?.others ?? []) as OtherRow[];
@@ -69,7 +78,10 @@ export function ManagersView(p: ManagersViewState) {
   const attention = attentionItems(p.approvals, p.requests, rows, others, now);
   const home = homeFromCwds([...rows.map((m) => m.cwd), ...others.flatMap((o) => (o.cwd ? [o.cwd] : []))]);
   const { running, saved } = unifiedRows({ managers: rows, others, now, home, summaries: live.summaries, spent: p.spent });
-  const list = { canWrite, ctl, ask, health: live.health, selfWork, busyId: p.busyId, onContinue: p.onContinue };
+  const list = { canWrite, ctl, ask, health: live.health, selfWork, busyId: p.busyId, onContinue: p.onContinue, teams, workersOf: p.workersOf, onPeek: (r: UnifiedRow) => setPeek(r.key) };
+  const peeked = [...running, ...saved].find((r) => r.key === peek) ?? null;
+  const working = running.flatMap((r) => (r.m ? liveWorkers(p.workersOf?.[r.m.id] as WorkerView[] | undefined) : []))
+    .filter((w) => w.status === "running").map((w) => ({ name: w.type, presence: "working" as const }));
   const failed = p.otherFail ? others.find((o) => o.sessionId === p.otherFail!.sessionId) : undefined;
 
   return (
@@ -79,37 +91,41 @@ export function ManagersView(p: ManagersViewState) {
         icon={Bot}
         description="Managers plan work and hand it to workers. Your main Claude session is one too."
         actions={<>{p.settings}{canWrite && <Button onClick={p.onNew} className="hidden md:inline-flex"><Plus aria-hidden />New manager</Button>}</>}
+        tabs={<ViewSwitch active="managers" />}
       />
-      {p.readOnly && <ReadOnlyHint />}
-      {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
-      {/* Spend comes from the database, so the budget shows even while the host is down. */}
-      {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} {...(live.data && !hostDown ? { running: running.length, costUsd: costToday(running) } : {})} />}
-      {!live.connected && !live.error && <ReconnectBanner />}
-      {hostDown && (!p.idle || byOwner) && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} stoppedByOwner={byOwner} />}
-      {hostDown && p.idle && !byOwner && (
-        <>
-          {p.startError && <p role="alert" className="text-sm text-tone-danger-fg">{p.startError}</p>}
-          <EmptyManagers canWrite={canWrite} onNew={p.onNew} />
-        </>
-      )}
-      {live.error && !hostDown && (
-        <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load managers. {live.error.message.replace(/\.$/, "")}. <Button size="xs" variant="outline" onClick={live.reload} className="max-sm:min-h-11">Try again</Button></p>
-      )}
-      {live.loading && <ListSkeleton />}
-      {live.data && !hostDown && (
-        <>
-          <HostHealthStrip warnings={live.data.hostHealth ?? []} canWrite={canWrite} onDismiss={p.onDismiss} />
-          <NeedsYouStrip approvals={p.approvals} requests={p.requests} managers={rows} deviceNames={p.deviceNames} canWrite={canWrite} onAnswered={p.onAnswered} />
-          {p.otherFail && <FailurePanel fail={p.otherFail} busy={p.busyId !== null} onSuspend={(id) => failed && p.onContinue(failed, { suspend: id })} onFork={failed && (() => p.onContinue(failed, { forceFork: true }))} />}
-          {rows.length === 0 && running.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : (
-            <>
-              <RunningSection {...list} rows={running} />
-              <SavedSection {...list} rows={saved} />
-            </>
-          )}
-        </>
-      )}
+      <div id={`${VIEW_TABS}-panel-managers`} role="tabpanel" aria-labelledby={`${VIEW_TABS}-tab-managers`} className="flex flex-col gap-4">
+        {p.readOnly && <ReadOnlyHint />}
+        {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
+        {/* Spend comes from the database, so the budget shows even while the host is down. */}
+        {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} {...(live.data && !hostDown ? { running: running.length, costUsd: costToday(running) } : {})} />}
+        {!live.connected && !live.error && <ReconnectBanner />}
+        {hostDown && (!p.idle || byOwner) && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} stoppedByOwner={byOwner} />}
+        {hostDown && p.idle && !byOwner && (
+          <>
+            {p.startError && <p role="alert" className="text-sm text-tone-danger-fg">{p.startError}</p>}
+            <EmptyManagers canWrite={canWrite} onNew={p.onNew} />
+          </>
+        )}
+        {live.error && !hostDown && (
+          <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load managers. {live.error.message.replace(/\.$/, "")}. <Button size="xs" variant="outline" onClick={live.reload} className="max-sm:min-h-11">Try again</Button></p>
+        )}
+        {live.loading && <ListSkeleton />}
+        {live.data && !hostDown && (
+          <>
+            <HostHealthStrip warnings={live.data.hostHealth ?? []} canWrite={canWrite} onDismiss={p.onDismiss} />
+            <NeedsYouStrip approvals={p.approvals} requests={p.requests} managers={rows} deviceNames={p.deviceNames} canWrite={canWrite} onAnswered={p.onAnswered} />
+            {p.otherFail && <FailurePanel fail={p.otherFail} busy={p.busyId !== null} onSuspend={(id) => failed && p.onContinue(failed, { suspend: id })} onFork={failed && (() => p.onContinue(failed, { forceFork: true }))} />}
+            {rows.length === 0 && running.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : (
+              <>
+                <RunningSection {...list} rows={running} />
+                <SavedSection {...list} rows={saved} />
+              </>
+            )}
+          </>
+        )}
+      </div>
       {canWrite && <RowDialogs asking={asking} ctl={ctl} onClose={() => setAsking(null)} />}
+      <ManagerPeek row={peeked} teams={teams} workers={peeked?.m ? p.workersOf?.[peeked.m.id] : undefined} onClose={() => setPeek(null)} />
       {canWrite && (
         <Button onClick={p.onNew} aria-label="New manager" className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 h-12 rounded-full px-5 shadow-lg md:hidden"><Plus aria-hidden />New manager</Button>
       )}
