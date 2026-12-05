@@ -107,9 +107,21 @@ test("Windows (injected platform) puts the live folder on the user PATH instead 
   expect(await linkLive({ dir, platform: "win32", pathEnv: "", userPath })).toEqual([`Added ${bin} to your user PATH. Open a new terminal to run claude-manager.`]);
   expect(await linkLive({ dir, platform: "win32", pathEnv: bin, userPath })).toEqual([]); // already there and in this shell
   expect(await linkLive({ dir, platform: "win32", pathEnv: "", userPath })).toEqual([`${bin} is on your user PATH; open a new terminal to run claude-manager.`]);
-  expect(await unlinkLiveWindows(userPath)).toBe(false);
+  expect(await unlinkLiveWindows(userPath)).toBeNull();
   expect(calls).toEqual([`add ${bin}`, `add ${bin}`, `add ${bin}`, `remove ${bin}`]);
   expect(existsSync(dir)).toBe(false); // no link folder on Windows
+});
+
+test("Windows (injected platform): a PowerShell failure is a warning with context, never a failed install", async () => {
+  const userPath = async () => {
+    throw new Error("powershell exited 1: blocked by policy");
+  };
+  const lines = await linkLive({ platform: "win32", pathEnv: "", userPath });
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toStartWith(`Warning: could not add ${dirname(liveBinPath("win32"))} to your user PATH (powershell exited 1: blocked by policy)`);
+  // Uninstall too: a warning line, never a throw, so --purge-data still runs.
+  expect(await unlinkLiveWindows(userPath)).toStartWith(`Warning: could not remove ${dirname(liveBinPath("win32"))} from your user PATH (powershell exited 1`);
+  expect(await unlinkLiveWindows(async () => true)).toBe(`Removed ${dirname(liveBinPath("win32"))} from your user PATH`);
 });
 
 test("unlink removes only a symlink to the live binary", async () => {

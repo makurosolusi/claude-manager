@@ -26,6 +26,12 @@ const LOCAL_SETTINGS = "settings.local.json";
 const isOurHook = (h: Hook) => h?.args?.slice(-2).join(" ") === "hook pre-tool-use";
 const hooksOf = (g: unknown) => ((g as { hooks?: Hook[] })?.hooks ?? []).filter(Boolean);
 
+/** Why an existing `bin` can't run as a program, or undefined: Windows has no exec bit and runs a program by its `.exe` name. */
+export function runnableProblem(bin: string, platform: string = process.platform): string | undefined {
+  if (platform === "win32") return /\.exe$/i.test(bin) ? undefined : "is not a .exe";
+  return statSync(bin).mode & 0o111 ? undefined : "is not executable";
+}
+
 function checkHook(rec: PolicyRecord, settings: Settings): DoctorCheck {
   const groups = (getKey(settings, "hooks.PreToolUse") as unknown[] | undefined) ?? [];
   const exact = rec.hook ? groups.find((g) => Bun.deepEquals(g, rec.hook!.group)) : undefined;
@@ -39,7 +45,8 @@ function checkHook(rec: PolicyRecord, settings: Settings): DoctorCheck {
   const src = hook.args?.find((a) => /\.[cm]?[jt]s$/.test(a));
   const missing = [bin, ...(src ? [src] : [])].find((p) => !existsSync(p));
   if (missing) return { ok: false, label: `policy hook points at ${missing}, which no longer exists (binary moved?). ${fix}` };
-  if (!(statSync(bin).mode & 0o111)) return { ok: false, label: `policy hook binary ${bin} is not executable. ${fix}` };
+  const notRunnable = runnableProblem(bin);
+  if (notRunnable) return { ok: false, label: `policy hook binary ${bin} ${notRunnable}. ${fix}` };
   if (src || /^bun(?:\.exe)?$/i.test(basename(bin))) {
     const label = "policy hook runs from a source checkout; agents can change its decisions. Re-apply it from the installed binary";
     // FAIL unless this process has the dev opt-in (the developer chose it; the dashboard would otherwise always show drift).

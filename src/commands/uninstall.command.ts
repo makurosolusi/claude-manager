@@ -43,7 +43,8 @@ export async function runUninstall(args: string[], deps: { env?: NodeJS.ProcessE
     if (await removeServiceIfInstalled()) console.log("Removed the dashboard service");
     // The PATH link goes with the last install; a file in that spot that is not our link is never touched.
     if (unlinkLive()) console.log("Removed the claude-manager link from PATH");
-    if (process.platform === "win32" && (await unlinkLiveWindows())) console.log("Removed claude-manager's folder from your user PATH");
+    const pathLine = process.platform === "win32" ? await unlinkLiveWindows() : null; // never throws: --purge-data still runs
+    if (pathLine) console.log(pathLine);
   }
   if (values["purge-data"] && !values["dry-run"]) {
     const remaining = Object.keys((await loadManifest()).installs);

@@ -3,37 +3,59 @@ import { basename, dirname, join } from "node:path";
 
 /** Prefix of the name a replaced Windows executable is moved aside to: `<target>.old-<ms>`. */
 const OLD_TAG = ".old-";
-/** Windows refuses to delete a running .exe; those copies are swept on a later replace. */
+/** Windows refuses to delete a running .exe (EBUSY or EPERM); those copies are swept on a later replace. */
 const BUSY = new Set(["EBUSY", "EPERM", "EACCES"]);
 
-/** Deletes the `<target>.old-*` copies left by earlier replaces; one still running stays for next time. */
-function sweepOld(target: string): void {
+/**
+ * Deletes the `<target>.old-*` copies left by earlier replaces. Best effort: a copy still running stays for next time,
+ * and any other failure is logged, never thrown, because the replace itself has already happened or not yet started.
+ */
+function sweepOld(target: string, warn: (msg: string) => void): void {
   const dir = dirname(target);
   const prefix = `${basename(target)}${OLD_TAG}`;
-  for (const name of readdirSync(dir).filter((n) => n.startsWith(prefix))) {
+  let names: string[];
+  try {
+    names = readdirSync(dir).filter((n) => n.startsWith(prefix));
+  } catch (err) {
+    return warn(`could not list ${dir} for old copies of ${basename(target)}: ${(err as Error).message}`);
+  }
+  for (const name of names) {
     try {
       rmSync(join(dir, name), { force: true });
     } catch (err) {
-      if (!BUSY.has((err as NodeJS.ErrnoException).code ?? "")) throw new Error(`remove the old executable ${join(dir, name)}: ${(err as Error).message}`, { cause: err });
+      if (!BUSY.has((err as NodeJS.ErrnoException).code ?? "")) warn(`could not remove the old executable ${join(dir, name)}: ${(err as Error).message}`);
     }
   }
 }
 
+/** Test seams: where warnings go (stderr) and the rename used (renameSync). */
+export interface ReplaceIo { warn?: (msg: string) => void; rename?: (from: string, to: string) => void }
+
 /**
  * Atomically puts `tmp` in place of `target` (same folder). POSIX: one rename, a running copy keeps its inode.
  * Windows can't rename over a running .exe, but can rename the running file aside (spike S3), so the old file moves to
- * `<target>.old-<ms>` first; on failure it is moved back.
+ * `<target>.old-<ms>` and the new one goes in right after (nothing else runs between the two renames); on failure the
+ * old file is moved back, and an error names both causes if that fails too.
  */
-export function replaceExecutable(tmp: string, target: string, platform: string = process.platform): void {
-  if (platform !== "win32") return renameSync(tmp, target);
-  sweepOld(target);
+export function replaceExecutable(tmp: string, target: string, platform: string = process.platform, io: ReplaceIo = {}): void {
+  const warn = io.warn ?? ((msg: string) => console.error(`warning: ${msg}`));
+  const rename = io.rename ?? renameSync;
+  if (platform !== "win32") return rename(tmp, target);
+  sweepOld(target, warn);
   const old = existsSync(target) ? `${target}${OLD_TAG}${Date.now()}` : undefined;
-  if (old) renameSync(target, old);
+  if (old) rename(target, old);
   try {
-    renameSync(tmp, target);
+    rename(tmp, target);
   } catch (err) {
-    if (old) renameSync(old, target);
-    throw new Error(`replace ${target} with ${tmp}: ${(err as Error).message}`, { cause: err });
+    const cause = `replace ${target} with ${tmp}: ${(err as Error).message}`;
+    if (old) {
+      try {
+        rename(old, target);
+      } catch (back) {
+        throw new AggregateError([err, back], `${cause}; moving the old executable back from ${old} also failed: ${(back as Error).message}`);
+      }
+    }
+    throw new Error(cause, { cause: err });
   }
-  if (old) sweepOld(target); // gone now unless it is still running
+  if (old) sweepOld(target, warn); // gone now unless it is still running
 }

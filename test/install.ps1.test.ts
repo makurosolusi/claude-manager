@@ -33,8 +33,12 @@ describe("install.ps1", () => {
     expect(code).toContain("'ARM64' { return 'arm64' }");
   });
 
-  test("runs nothing until its last line, so a truncated download does nothing", () => {
-    expect(script.trimEnd().split("\n").at(-1)).toBe("Install-ClaudeManager $Version");
+  test("one script block: nothing leaks into an iex caller, and a truncated download is a parse error", () => {
+    const lines = script.trimEnd().split("\n");
+    expect(lines.at(-1)).toBe("} @args");
+    expect(lines.at(-2)).toBe("Install-ClaudeManager $Version");
+    const first = code.split("\n").find((l) => l.trim() !== "");
+    expect(first).toBe("& {"); // no statement (preference, variable, function) outside the block
   });
 
   test.skipIf(!pwsh)("parses without errors in PowerShell (skipped: pwsh is not installed here)", () => {

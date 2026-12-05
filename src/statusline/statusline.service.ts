@@ -38,8 +38,12 @@ function shellWord(word: string, platform: string): string {
 
 /**
  * The value written to `statusLine`. It names no style: the command reads that, so changing it needs no settings write.
- * Windows gets no env guard: one string can't clear variables in both Git Bash and PowerShell, and the status line
- * only prints (it decides nothing, unlike the policy hook).
+ * Windows gets no env guard (a known gap). The setting takes only a shell string, run by Git Bash or else PowerShell,
+ * and the hook's `cmd /d /s /v:off /c set BUN_OPTIONS=& … "<exe>" statusline` can't be one string for both: an
+ * unquoted `&` ends the command in bash and is a parse error in PowerShell 5.1; single-quoting it works in both, but Git
+ * Bash then rewrites `/d`, `/s` and `/c` into drive paths (MSYS path conversion) and escapes the inner `"` as `\"`,
+ * which cmd can't read. The cost is small: the status line only prints and decides nothing, and a project that can set
+ * BUN_OPTIONS in its settings can already run its own status line or hooks there.
  */
 export function ownStatusLine(execPath?: string, platform: string = process.platform): Record<string, unknown> {
   const plain = hookCommand(execPath, false, ["statusline"]);

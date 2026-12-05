@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkPolicy } from "../src/commands/doctor.policy.ts";
+import { checkPolicy, runnableProblem } from "../src/commands/doctor.policy.ts";
 import { checkSleep } from "../src/commands/doctor.sleep.ts";
 import { type Config, loadConfig } from "../src/config/config.store.ts";
 import { clockOf } from "../src/policy/policy.sleep.ts";
@@ -110,6 +110,14 @@ test("hook binary not executable fails", async () => {
   const s = await setup();
   chmodSync(s.bin, 0o644);
   expect((await run(s)).find((x) => x.label.includes("not executable"))?.ok).toBe(false);
+});
+
+test("Windows (injected): no exec bit there, so an existing .exe is runnable and anything else is not", async () => {
+  const s = await setup();
+  chmodSync(s.bin, 0o644);
+  expect(runnableProblem(s.bin)).toBe("is not executable");
+  expect(runnableProblem("C:\\x\\claude-manager.EXE", "win32")).toBeUndefined();
+  expect(runnableProblem(s.bin, "win32")).toBe("is not a .exe");
 });
 
 test("a hook on the live binary is ok; one on any other binary (a dist build) warns with the install fix", async () => {

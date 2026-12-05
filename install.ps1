@@ -12,14 +12,15 @@
 
   Env: CLAUDE_MANAGER_VERSION (default latest), CLAUDE_MANAGER_REPO (owner/name).
 #>
+# All of it runs inside one script block, so "irm | iex" leaves no variable, function or preference behind in the
+# caller's session, and a truncated download (no closing brace) is a parse error that runs nothing.
+& {
 [CmdletBinding()]
 param(
   [string]$Version = $env:CLAUDE_MANAGER_VERSION
 )
 
 $ErrorActionPreference = 'Stop'
-
-# Everything lives in functions and the last line calls Install-ClaudeManager, so a truncated download runs nothing.
 
 $DefaultRepo = 'makurosolusi/claude-manager'
 $ReleaseHost = 'https://github.com'
@@ -103,3 +104,4 @@ function Install-ClaudeManager([string]$Ver) {
 }
 
 Install-ClaudeManager $Version
+} @args

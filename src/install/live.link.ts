@@ -73,7 +73,13 @@ export async function linkLive(opts: LinkOptions = {}): Promise<string[]> {
   if ((opts.platform ?? process.platform) === "win32") {
     // No symlink (it needs Developer Mode): the live binary's folder goes on the user PATH instead (win.user.path.ts).
     const bin = dirname(liveBinPath("win32"));
-    const added = await (opts.userPath ?? editUserPath)(bin, "add");
+    let added: boolean;
+    try {
+      added = await (opts.userPath ?? editUserPath)(bin, "add");
+    } catch (err) {
+      // PATH is a convenience: install has already done its real work, so this is a warning with the manual fix.
+      return [`Warning: could not add ${bin} to your user PATH (${(err as Error).message}). Add it yourself: Settings > System > About > Advanced system settings > Environment Variables.`];
+    }
     const reachable = onPath(bin, opts.pathEnv ?? process.env.PATH ?? "");
     return added ? [`Added ${bin} to your user PATH. Open a new terminal to run claude-manager.`] : reachable ? [] : [`${bin} is on your user PATH; open a new terminal to run claude-manager.`];
   }
@@ -101,8 +107,18 @@ export async function linkLive(opts: LinkOptions = {}): Promise<string[]> {
   return lines;
 }
 
-/** Windows: takes the live binary's folder off the user PATH; true when it was there. */
-export const unlinkLiveWindows = (userPath: LinkOptions["userPath"] = editUserPath): Promise<boolean> => userPath(dirname(liveBinPath("win32")), "remove");
+/**
+ * Windows: takes the live binary's folder off the user PATH. Never throws: a failure is a warning, so uninstall (and its
+ * --purge-data) goes on. Returns the line to print, or null when the folder was not there.
+ */
+export async function unlinkLiveWindows(userPath: LinkOptions["userPath"] = editUserPath): Promise<string | null> {
+  const bin = dirname(liveBinPath("win32"));
+  try {
+    return (await userPath!(bin, "remove")) ? `Removed ${bin} from your user PATH` : null;
+  } catch (err) {
+    return `Warning: could not remove ${bin} from your user PATH (${(err as Error).message}). Remove it yourself in Environment Variables.`;
+  }
+}
 
 /** Removes `<dir>/claude-manager` only when it is a symlink to the live binary; true when it did. */
 export function unlinkLive(path: string = linkPath()): boolean {

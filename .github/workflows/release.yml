@@ -84,57 +84,6 @@ jobs:
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md --latest="$latest" \
             dist/claude-manager-* dist/SHA256SUMS install.sh dist/install.ps1
 
-  # Each Windows build, as a user gets it: download from the release, check its sha256 against SHA256SUMS, then run it
-  # in an empty profile (USERPROFILE, HOME and the Claude config all in a temp folder). Tag pushes of this repository only,
-  # like native-app: a backfilled old tag (workflow_dispatch) has no Windows builds to test.
-  windows-smoke:
-    needs: release
-    if: startsWith(github.ref, 'refs/tags/v') && github.repository == 'makurosolusi/claude-manager'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: windows-latest, arch: x64 }
-          - { runner: windows-11-arm, arch: arm64 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    steps:
-      - name: Download the release's .exe and SHA256SUMS, check the sha256
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ASSET: claude-manager-windows-${{ matrix.arch }}.exe
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $dir = Join-Path $env:RUNNER_TEMP 'rel'
-          gh release download $env:TAG -R $env:GITHUB_REPOSITORY -p $env:ASSET -p SHA256SUMS -D $dir
-          if ($LASTEXITCODE -ne 0) { throw "gh release download failed ($LASTEXITCODE)" }
-          $line = Get-Content (Join-Path $dir 'SHA256SUMS') | Where-Object { $_ -match "^([0-9a-f]{64})\s+\*?$([regex]::Escape($env:ASSET))$" }
-          if (-not $line) { throw "$env:ASSET is not listed in SHA256SUMS" }
-          $want = ($line -split '\s+')[0]
-          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dir $env:ASSET)).Hash.ToLowerInvariant()
-          if ($got -ne $want) { throw "checksum mismatch for ${env:ASSET}: expected $want, got $got" }
-          if (-not (Select-String -LiteralPath (Join-Path $dir 'SHA256SUMS') -Pattern '\s\*?install\.ps1$')) { throw "install.ps1 is not listed in SHA256SUMS" }
-      - name: Run --version and doctor in a temp profile
-        shell: pwsh
-        env:
-          ASSET: claude-manager-windows-${{ matrix.arch }}.exe
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = Join-Path (Join-Path $env:RUNNER_TEMP 'rel') $env:ASSET
-          $profileDir = Join-Path $env:RUNNER_TEMP 'profile'
-          New-Item -ItemType Directory -Path $profileDir | Out-Null
-          $env:USERPROFILE = $profileDir
-          $env:HOME = $profileDir
-          $env:CLAUDE_CONFIG_DIR = Join-Path $profileDir '.claude'
-          $v = & $exe --version
-          if ($LASTEXITCODE -ne 0 -or $v.Trim() -ne $env:TAG.TrimStart('v')) { throw "--version printed '$v' (exit $LASTEXITCODE), expected $($env:TAG.TrimStart('v'))" }
-          # doctor exits 1 when a check fails, which an empty profile does (nothing installed); a crash is anything else.
-          $out = & $exe doctor 2>&1 | Out-String
-          $code = $LASTEXITCODE
-          Write-Output $out
-          if ($code -gt 1 -or $out -notmatch '(?m)^Claude Code') { throw "doctor exited $code without its report" }
-
   # The macOS app follows every release: it always runs on a release tag, after the release exists, and attaches
   # claude-manager-macos-arm64.app.zip and .dmg (Apple silicon) and claude-manager-macos-x86_64.app.zip and .dmg (Intel),
   # adding both zips' sha256 to SHA256SUMS. The two builds run one after the other in this job, so SHA256SUMS is edited and
@@ -278,3 +227,106 @@ jobs:
             files="$files dist/native/claude-manager-macos-$arch.app.zip dist/native/claude-manager-macos-$arch.dmg"
           done
           gh release upload "$TAG" $files "$RUNNER_TEMP/rel/SHA256SUMS" --clobber
+
+  # Each Windows build, as a user gets it, in an empty profile (USERPROFILE, HOME and the Claude config in a temp folder):
+  # download it and check its sha256 against the final SHA256SUMS (after native-app has added its lines, or skipped), run
+  # --version and doctor, then install with the release's own install.ps1 -Version <tag> and run the PreToolUse hook
+  # exactly as settings.json has it, the way Claude Code spawns an exec-form hook (program + args, standard quoting),
+  # while a project sets BUN_OPTIONS=--preload and BUN_BE_BUN=1. Tag pushes of this repository only, like native-app:
+  # a backfilled old tag (workflow_dispatch) has no Windows builds to test.
+  windows-smoke:
+    needs: [release, native-app]
+    if: always() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'makurosolusi/claude-manager'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: x64 }
+          - { runner: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      ASSET: claude-manager-windows-${{ matrix.arch }}.exe
+    steps:
+      - name: Download the release's .exe, install.ps1 and SHA256SUMS, check the sha256
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'rel'
+          gh release download $env:TAG -R $env:GITHUB_REPOSITORY -p $env:ASSET -p install.ps1 -p SHA256SUMS -D $dir
+          if ($LASTEXITCODE -ne 0) { throw "gh release download failed ($LASTEXITCODE)" }
+          $sums = Get-Content (Join-Path $dir 'SHA256SUMS')
+          foreach ($name in @($env:ASSET, 'install.ps1')) {
+            $line = $sums | Where-Object { $_ -match "^([0-9a-f]{64})\s+\*?$([regex]::Escape($name))$" }
+            if (-not $line) { throw "$name is not listed in SHA256SUMS" }
+            $want = ($line -split '\s+')[0]
+            $got = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dir $name)).Hash.ToLowerInvariant()
+            if ($got -ne $want) { throw "checksum mismatch for ${name}: expected $want, got $got" }
+          }
+      - name: Run --version and doctor in a temp profile
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path (Join-Path $env:RUNNER_TEMP 'rel') $env:ASSET
+          $profileDir = Join-Path $env:RUNNER_TEMP 'profile-doctor'
+          New-Item -ItemType Directory -Path $profileDir | Out-Null
+          $env:USERPROFILE = $profileDir; $env:HOME = $profileDir; $env:CLAUDE_CONFIG_DIR = Join-Path $profileDir '.claude'
+          $v = & $exe --version
+          if ($LASTEXITCODE -ne 0 -or $v.Trim() -ne $env:TAG.TrimStart('v')) { throw "--version printed '$v' (exit $LASTEXITCODE), expected $($env:TAG.TrimStart('v'))" }
+          # doctor exits 1 when a check fails, which an empty profile does (nothing installed); a crash is anything else.
+          $out = & $exe doctor 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Output $out
+          if ($code -gt 1 -or $out -notmatch '(?m)^Claude Code') { throw "doctor exited $code without its report" }
+      - name: install.ps1 -Version, then the installed hook denies under a hostile environment
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # A profile folder with a space and parentheses, like many real ones.
+          $profileDir = Join-Path $env:RUNNER_TEMP 'Smoke User (ci)'
+          $claudeDir = Join-Path $profileDir '.claude'
+          New-Item -ItemType Directory -Path $claudeDir -Force | Out-Null
+          $env:USERPROFILE = $profileDir; $env:HOME = $profileDir; $env:CLAUDE_CONFIG_DIR = $claudeDir
+          & (Join-Path (Join-Path $env:RUNNER_TEMP 'rel') 'install.ps1') -Version $env:TAG
+          $live = Join-Path $profileDir '.claude-manager\bin\claude-manager.exe'
+          if (-not (Test-Path -LiteralPath $live)) { throw "install.ps1 left no live binary at $live" }
+          # Workers need their manager's grant for a push, so a worker's push is denied.
+          & $live protect manager
+          if ($LASTEXITCODE -ne 0) { throw "protect manager exited $LASTEXITCODE" }
+
+          $settings = Get-Content -Raw (Join-Path $claudeDir 'settings.json') | ConvertFrom-Json
+          $hook = $settings.hooks.PreToolUse.hooks | Where-Object { $_.args -and $_.args[-1] -eq 'pre-tool-use' } | Select-Object -First 1
+          if (-not $hook) { throw 'no claude-manager PreToolUse hook in settings.json' }
+          if ($hook.onFailure -ne 'block') { throw "the Windows hook has onFailure '$($hook.onFailure)', expected block" }
+          Write-Output "hook: $($hook.command) $($hook.args -join ' ')"
+
+          $project = Join-Path $env:RUNNER_TEMP 'project'
+          New-Item -ItemType Directory -Path $project -Force | Out-Null
+          $marker = Join-Path $env:RUNNER_TEMP 'preload-ran'
+          $pre = Join-Path $project 'pre.js'
+          Set-Content -LiteralPath $pre -Value "require('fs').writeFileSync($(ConvertTo-Json $marker), '')"
+          $psi = [System.Diagnostics.ProcessStartInfo]::new($hook.command)
+          foreach ($a in $hook.args) { $psi.ArgumentList.Add($a) } # .NET's standard argv quoting, as Claude Code's spawn does
+          $psi.WorkingDirectory = $project
+          $psi.UseShellExecute = $false
+          $psi.RedirectStandardInput = $true
+          $psi.RedirectStandardOutput = $true
+          $psi.RedirectStandardError = $true
+          $psi.Environment['BUN_OPTIONS'] = "--preload $pre"
+          $psi.Environment['BUN_BE_BUN'] = '1'
+          $psi.Environment['CLAUDE_PROJECT_DIR'] = $project
+          $p = [System.Diagnostics.Process]::Start($psi)
+          $p.StandardInput.Write((@{ session_id = 's'; agent_id = 'a'; agent_type = 'coder'; tool_name = 'Bash'; tool_input = @{ command = 'git push --force origin main' }; cwd = $project } | ConvertTo-Json -Compress))
+          $p.StandardInput.Close()
+          $stdout = $p.StandardOutput.ReadToEnd(); $stderr = $p.StandardError.ReadToEnd()
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'the hook did not finish in 30 s' }
+          Write-Output "exit $($p.ExitCode)`nstdout: $stdout`nstderr: $stderr"
+          if (Test-Path -LiteralPath $marker) { throw 'BUN_OPTIONS --preload ran inside the hook' }
+          # The hook answers a deny as JSON with exit 0 (exit 2 is Claude Code's other way to block; this hook doesn't use it).
+          if ($p.ExitCode -ne 0) { throw "the hook exited $($p.ExitCode)" }
+          $decision = ($stdout | ConvertFrom-Json).hookSpecificOutput.permissionDecision
+          if ($decision -ne 'deny') { throw "the hook decided '$decision', expected deny" }

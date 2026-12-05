@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { replaceExecutable } from "../src/install/exec.replace.ts";
@@ -44,4 +44,35 @@ test("Windows (injected): a failed rename puts the old file back and says what f
   expect(() => replaceExecutable(join(dir, "missing.tmp"), target(), "win32")).toThrow(`replace ${target()} with ${join(dir, "missing.tmp")}`);
   expect(readFileSync(target(), "utf8")).toBe("old");
   expect(readdirSync(dir)).toEqual(["claude-manager.exe"]);
+});
+
+test("Windows (injected): when moving the old file back fails too, the error names both causes", () => {
+  put("claude-manager.exe", "old");
+  let n = 0;
+  const rename = (from: string, to: string) => {
+    n++;
+    if (n === 1) return renameSync(from, to); // the old file moves aside
+    throw new Error(n === 2 ? "new rename failed" : "rollback failed");
+  };
+  let err: unknown;
+  try {
+    replaceExecutable(join(dir, "new.tmp"), target(), "win32", { rename, warn: () => {} });
+  } catch (e) {
+    err = e;
+  }
+  expect(err).toBeInstanceOf(AggregateError);
+  expect((err as Error).message).toContain("new rename failed");
+  expect((err as Error).message).toContain("rollback failed");
+  expect((err as AggregateError).errors.map((e: Error) => e.message)).toEqual(["new rename failed", "rollback failed"]);
+});
+
+test("Windows (injected): an old copy that can't be swept is logged, and the replace still succeeds", () => {
+  put("claude-manager.exe", "old");
+  mkdirSync(join(dir, "claude-manager.exe.old-9", "inside"), { recursive: true }); // rm without recursive fails on it
+  put("new.tmp", "new");
+  const warnings: string[] = [];
+  replaceExecutable(join(dir, "new.tmp"), target(), "win32", { warn: (m) => warnings.push(m) });
+  expect(readFileSync(target(), "utf8")).toBe("new");
+  expect(warnings.length).toBeGreaterThan(0);
+  expect(warnings[0]).toContain("could not remove the old executable");
 });
