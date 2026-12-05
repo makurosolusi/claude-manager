@@ -117,7 +117,30 @@ describe("divisions --brief", () => {
 
   test("a refused switch prints why and still exits 0", async () => {
     const out = await brief(["backend"], async () => { throw new CliError("an agent you set yourself is there; use --force"); });
-    expect(out).toMatchObject({ code: 0, text: "claude-manager switch backend: an agent you set yourself is there; use --force\n" });
+    expect(out).toMatchObject({ code: 0, text: "claude-manager divisions --brief: an agent you set yourself is there; use --force\n" });
+  });
+
+  test("the switch options parse like switch: --manager abc backend switches backend", async () => {
+    const out = await brief(["--manager", "abc", "backend"]);
+    expect(out.switched).toEqual([["--manager", "abc", "backend"]]);
+  });
+
+  test("bad options, shell characters and any other failure print a message and exit 0", async () => {
+    for (const [args, says] of [[["--bogus", "backend"], "--bogus"], [["--manager"], "--manager"], [["backend;rm", "-rf"], "shell characters"]] as const) {
+      const out = await brief([...args]);
+      expect(out.code).toBe(0);
+      expect(out.switched).toEqual([]);
+      expect(out.text).toStartWith("claude-manager divisions --brief: ");
+      expect(out.text).toContain(says);
+    }
+  });
+
+  test("a corrupt config.json prints the error and exits 0", async () => {
+    mkdirSync(ctx.app, { recursive: true });
+    writeFileSync(join(ctx.app, "config.json"), "{ not json");
+    let text = "";
+    expect(await runBrief([], { project: "/w/shop", out: (t) => void (text += t) })).toBe(0);
+    expect(text).toStartWith("claude-manager divisions --brief: ");
   });
 });
 

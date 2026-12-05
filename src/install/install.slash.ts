@@ -8,6 +8,12 @@ import { type OwnedFileOp, type OwnedFileRecord, planOwnedFile, planRemoveOwnedF
 // whole command, so `divisions --brief` always exits 0 and `allowed-tools` pre-approves exactly that command. It runs in
 // bash where there is one (Git Bash on Windows), else in PowerShell. No hook, setting or command can switch a running
 // session's agent: the switch command prints the /restart line (divisions.terminal.ts).
+//
+// $ARGUMENTS reaches the shell exactly as the owner typed it: no quoting. Only the owner types a slash command (Claude can't
+// invoke it: disable-model-invocation), so this is the owner's own input, not an attack path. With permission checks on,
+// Claude Code splits a compound line (`a; b`) and the extra command doesn't match `allowed-tools`, so the command aborts;
+// with permissions bypassed nothing splits it and the shell runs all of it, as it would at the owner's own prompt.
+// `divisions --brief` also refuses an argument with shell characters left in it, but that is a clear message, not a guard.
 
 export const SLASH_NAME = "division";
 /** The arguments the command runs; `divisions --brief` exits 0 whatever happens. */

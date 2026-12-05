@@ -1,5 +1,6 @@
+import { parseArgs } from "node:util";
 import { CliError } from "../cli.error.ts";
-import { runSwitch } from "../commands/switch.command.ts";
+import { runSwitch, SWITCH_OPTIONS } from "../commands/switch.command.ts";
 import { DEFAULT_DIVISION_ID, divisionAgentName } from "../config/config.divisions.ts";
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { switchTarget } from "../host/manager.switch.ts";
@@ -38,28 +39,34 @@ export interface BriefDeps {
   switch?: (args: string[]) => Promise<number>;
 }
 
+/** Shell syntax no division name has: what is left of it means the typed text was not just a name. */
+const SHELL_CHARS = /[;&|`$<>(){}\[\]\\"'*?!#~\r\n]/;
+
 /** Lists the divisions, or switches to `args` and prints the result; an unknown name lists the valid ones. Always 0. */
 export async function runBrief(args: string[], d: BriefDeps = {}): Promise<number> {
   const out = d.out ?? ((t: string) => console.log(t.replace(/\n$/, "")));
+  try {
+    await brief(args, d, out);
+  } catch (err) {
+    // Any failure, ours or not: a non-zero exit would abort /division and hide this message.
+    out(`claude-manager divisions --brief: ${err instanceof Error ? err.message : String(err)}\n`);
+  }
+  return 0;
+}
+
+async function brief(args: string[], d: BriefDeps, out: (text: string) => void): Promise<void> {
+  const bad = args.find((a) => SHELL_CHARS.test(a));
+  if (bad !== undefined) throw new CliError(`"${bad}" has shell characters; a division name has none. Run /division with no argument to list them`);
+  const { positionals } = parseArgs({ args, options: SWITCH_OPTIONS, allowPositionals: true });
   const config = await (d.loadConfig ?? loadConfig)();
   const project = d.project ?? (process.env.CLAUDE_PROJECT_DIR || projectRootOf(process.cwd()));
-  const name = args.filter((a) => !a.startsWith("-")).join(" ").trim();
-  if (!name) {
-    out(`${briefList(config, project)}\n`);
-    return 0;
-  }
+  const name = positionals.join(" ").trim();
+  if (!name) return out(`${briefList(config, project)}\n`);
   try {
     switchTarget(config, name);
   } catch (err) {
     if (!(err instanceof CliError)) throw err;
-    out(`Unknown division "${name}". Divisions:\n${briefList(config, project)}\n`);
-    return 0;
+    return out(`Unknown division "${name}". Divisions:\n${briefList(config, project)}\n`);
   }
-  try {
-    return await (d.switch ?? runSwitch)(args);
-  } catch (err) {
-    if (!(err instanceof CliError)) throw err;
-    out(`claude-manager switch ${name}: ${err.message}\n`);
-    return 0;
-  }
+  await (d.switch ?? runSwitch)(args);
 }
