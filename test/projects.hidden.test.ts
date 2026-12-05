@@ -6,6 +6,15 @@ const base = { tiers: {}, roleModels: {}, customRoles: {}, disabledRoles: [], st
 const build = (cfg: Config, add: string[], remove: string[] = []) => hiddenBuild(add, remove)(cfg, {} as never) as Config;
 
 describe("normalizeHiddenPath", () => {
+  test("Windows: drive and UNC paths normalize with backslashes; drive-relative and drive roots are refused", () => {
+    expect(normalizeHiddenPath("C:\\work\\.\\app\\..\\api\\", "win32")).toBe("C:\\work\\api");
+    expect(normalizeHiddenPath("d:/work/app", "win32")).toBe("d:\\work\\app");
+    expect(normalizeHiddenPath("\\\\srv\\share\\app", "win32")).toBe("\\\\srv\\share\\app");
+    expect(() => normalizeHiddenPath("C:work", "win32")).toThrow("must be absolute");
+    expect(() => normalizeHiddenPath("C:\\", "win32")).toThrow("drive root");
+    expect(() => normalizeHiddenPath("C:\\work", "linux")).toThrow("must be absolute");
+  });
+
   test("resolves . and .., drops trailing slashes, keeps symlinks unresolved", () => {
     expect(normalizeHiddenPath("/a/b/")).toBe("/a/b");
     expect(normalizeHiddenPath("/a/./b/../c//")).toBe("/a/c");

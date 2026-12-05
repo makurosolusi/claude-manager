@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { posix, win32 } from "node:path";
 import { CliError } from "../cli.error.ts";
 import type { ConfigBuild } from "../config/config.apply.ts";
 import type { Config } from "../config/config.store.ts";
@@ -9,12 +9,23 @@ export const MAX_HIDDEN_PROJECTS = 500;
 /** Longest accepted path, in characters (PATH_MAX). */
 export const MAX_HIDDEN_PATH_CHARS = 4096;
 
-/** Lexically normalizes an absolute path (resolves `.`/`..`, drops the trailing slash; no realpath); 400-style CliError when it is unusable. */
-export function normalizeHiddenPath(raw: unknown): string {
+/** A Windows absolute path: a drive (`C:\\…`) or a UNC share (`\\\\server\\share\\…`); never drive-relative `C:x`. */
+const WIN_ABSOLUTE = /^(?:[a-z]:[\\/]|[\\/]{2}[^\\/])/i;
+
+/**
+ * Lexically normalizes an absolute path (resolves `.`/`..`, drops the trailing separator; no realpath); 400-style
+ * CliError when it is unusable. Windows also takes a drive or UNC path, normalized with `\\`; a drive root is refused like "/".
+ */
+export function normalizeHiddenPath(raw: unknown, platform: string = process.platform): string {
   if (typeof raw !== "string") throw new CliError("project path must be a string");
   const label = JSON.stringify(raw.length > 80 ? `${raw.slice(0, 80)}…` : raw);
   if (raw.includes("\0")) throw new CliError(`invalid project path ${label}: contains a NUL character`);
   if (raw.length > MAX_HIDDEN_PATH_CHARS) throw new CliError(`invalid project path ${label}: longer than ${MAX_HIDDEN_PATH_CHARS} characters`);
+  if (platform === "win32" && WIN_ABSOLUTE.test(raw)) {
+    const out = win32.normalize(raw).replace(/\\+$/, "");
+    if (/^[a-z]:$/i.test(out)) throw new CliError(`invalid project path ${label}: a drive root would hide every project on it`);
+    return out;
+  }
   if (!raw.startsWith("/")) throw new CliError(`invalid project path ${label}: must be absolute`);
   const out = posix.normalize(raw).replace(/\/+$/, "");
   if (out === "") throw new CliError(`invalid project path ${label}: "/" would hide every project`);
@@ -72,14 +83,14 @@ export function assertHiddenList(list: unknown): asserts list is string[] {
 
 /** Sorted, deduplicated list with `paths` added; throws past MAX_HIDDEN_PROJECTS. */
 export function addHidden(list: readonly string[], paths: readonly string[]): string[] {
-  const next = sortedUnique([...list, ...paths.map(normalizeHiddenPath)]);
+  const next = sortedUnique([...list, ...paths.map((p) => normalizeHiddenPath(p))]);
   if (next.length > MAX_HIDDEN_PROJECTS) throw new CliError(`cannot hide more than ${MAX_HIDDEN_PROJECTS} projects`);
   return next;
 }
 
 /** Sorted list without the exact entries in `paths` (a path under a hidden ancestor stays hidden). */
 export function removeHidden(list: readonly string[], paths: readonly string[]): string[] {
-  const gone = new Set(paths.map(normalizeHiddenPath));
+  const gone = new Set(paths.map((p) => normalizeHiddenPath(p)));
   return sortedUnique(list.filter((h) => !gone.has(h)));
 }
 
