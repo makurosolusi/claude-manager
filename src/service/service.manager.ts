@@ -47,7 +47,9 @@ const tccPath = () => join(appDir(), "run", "service.tcc.json");
 const quote = (a: string) => `'${a.replace(/'/g, "'\\''")}'`;
 
 export const unsupportedMessage = (platform: string) =>
-  `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
+  platform === "win32"
+    ? `Service mode is not used on Windows. Turn on "Start at login" in the claude-manager app, or start the dashboard with: claude-manager open --start`
+    : `Service mode is not supported on ${platform} yet. Run "claude-manager dashboard" in a terminal instead.`;
 export const tccMessage = () =>
   `macOS blocked access to ~/Documents: grant Full Disk Access to ${liveBinPath()} (System Settings > Privacy & Security), or move repos.`;
 export const lingerMessage = (user: string) =>

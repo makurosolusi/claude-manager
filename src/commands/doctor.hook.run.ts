@@ -1,3 +1,4 @@
+import { hidden } from "../machine/process.group.ts";
 import type { PolicyRecord } from "../install/install.manifest.ts";
 import { HOOK_ARGS } from "../policy/policy.hook.ts";
 import { load } from "./doctor.policy.settings.ts";
@@ -25,7 +26,7 @@ function commands(settings: unknown): { command: string; args: string[] }[] {
 /** Null when the command runs cleanly, else what it did instead. */
 async function problem(h: { command: string; args: string[] }, timeoutMs: number): Promise<string | null> {
   try {
-    const proc = Bun.spawn([h.command, ...h.args], { stdin: new Blob([INPUT]), stdout: "pipe", stderr: "pipe", env: process.env, timeout: timeoutMs });
+    const proc = Bun.spawn([h.command, ...h.args], { stdin: new Blob([INPUT]), stdout: "pipe", stderr: "pipe", env: process.env, timeout: timeoutMs, ...hidden() });
     const code = await proc.exited;
     if (proc.signalCode) return `was stopped by ${proc.signalCode}`;
     return code === 0 ? null : `exits ${code}`;

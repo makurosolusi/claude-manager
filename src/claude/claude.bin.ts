@@ -1,5 +1,6 @@
+import { hidden } from "../machine/process.group.ts";
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { home } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
@@ -16,13 +17,33 @@ export const CLAUDE_BIN_ENV = "CLAUDE_MANAGER_CLAUDE_BIN";
 export const CLAUDE_BIN_CACHE_MS = 5000;
 
 export type ClaudeSource = "config" | "env" | "path" | "known";
-/** `path` is what to spawn; `found` is false when nothing executable is there (spawning it then fails with ENOENT). */
-export interface ClaudeBin { path: string; source: ClaudeSource | null; found: boolean }
+/**
+ * `path` is what to spawn; `found` is false when nothing executable is there (spawning it then fails with ENOENT).
+ * `hint` says how to fix a miss caused by an npm `.cmd` launcher on Windows.
+ */
+export interface ClaudeBin { path: string; source: ClaudeSource | null; found: boolean; hint?: string }
 
-/** Folders Claude Code installers use, whether or not they exist yet: the official installer, the older local one, Homebrew, npm. */
-export function claudeKnownDirs(env: NodeJS.ProcessEnv = process.env, h: string = home()): string[] {
+const pathApi = (platform: string) => (platform === "win32" ? win32 : posix);
+
+/**
+ * Folders Claude Code installers use, whether or not they exist yet. Unix: the official installer, the older local one,
+ * Homebrew, npm. Windows: the native installer (%USERPROFILE%\.local\bin), WinGet's links, npm's global folder.
+ */
+export function claudeKnownDirs(env: NodeJS.ProcessEnv = process.env, h: string = home(), platform: string = process.platform): string[] {
+  if (platform === "win32") {
+    const p = win32.join;
+    const dirs = [p(h, ".local", "bin"), env.LOCALAPPDATA && p(env.LOCALAPPDATA, "Microsoft", "WinGet", "Links"), env.APPDATA && p(env.APPDATA, "npm"), env.npm_config_prefix];
+    return [...new Set(dirs.filter((d): d is string => !!d))];
+  }
   const npm = env.npm_config_prefix ? [join(env.npm_config_prefix, "bin")] : [];
   return [...new Set([join(h, ".local", "bin"), join(h, ".claude", "local"), "/opt/homebrew/bin", "/usr/local/bin", ...npm])];
+}
+
+/** File names `claude` may have: the bare name on Unix; on Windows one per PATHEXT extension, in PATHEXT order. */
+export function claudeNames(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (platform !== "win32") return [DEFAULT_CLAUDE_BIN];
+  const exts = (env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").map((e) => e.trim().toLowerCase()).filter((e) => e.startsWith("."));
+  return [...new Set(exts)].map((e) => DEFAULT_CLAUDE_BIN + e);
 }
 
 /** True for a regular file this process may execute. */
@@ -36,25 +57,65 @@ export function isExecutable(path: string): boolean {
   }
 }
 
-const onPath = (name: string, pathEnv: string): string | null => {
-  for (const dir of pathEnv.split(delimiter)) if (dir && isExecutable(join(dir, name))) return join(dir, name);
+/** A Windows batch launcher (npm's `claude.cmd`): it can't be spawned without a shell. */
+export const isBatchShim = (path: string): boolean => /\.(cmd|bat)$/i.test(path);
+/** Why a batch launcher is refused, and the fix. */
+export const shimHint = (path: string): string =>
+  `${path} is a .cmd launcher, which claude-manager can't start without a shell. Install Claude Code with the native installer (irm https://claude.ai/install.ps1 | iex), or set the path of its claude.exe`;
+
+/** The native binary an npm `claude.cmd` launches: a sibling claude.exe, or the npm package's bin\claude.exe. */
+export function nativeForShim(shim: string, exists: (p: string) => boolean = isExecutable): string | null {
+  const dir = win32.dirname(shim);
+  return [win32.join(dir, "claude.exe"), win32.join(dir, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")].find(exists) ?? null;
+}
+
+interface Probe { platform: string; env: NodeJS.ProcessEnv; exists: (p: string) => boolean; shims: string[] }
+
+/** PATH's folders; on Windows a folder may be written in quotes ("C:\\Program Files\\x"), which are not part of it. */
+const pathDirs = (q: Probe): string[] =>
+  (q.env.PATH ?? "").split(pathApi(q.platform).delimiter).map((d) => (q.platform === "win32" ? d.trim().replace(/^"(.*)"$/, "$1") : d));
+
+/** The names to try for `base`: as given, or on Windows with each PATHEXT extension when it has none. */
+const namesFor = (base: string, q: Probe): string[] =>
+  (q.platform === "win32" && !win32.extname(base) ? claudeNames(q.platform, q.env).map((n) => base + n.slice(DEFAULT_CLAUDE_BIN.length)) : [base]);
+
+/** The first usable `claude` in `dirs`; a batch launcher is swapped for its native binary, or skipped and remembered. */
+function firstIn(dirs: string[], q: Probe, base: string = DEFAULT_CLAUDE_BIN): string | null {
+  const P = pathApi(q.platform);
+  for (const dir of dirs) {
+    if (!dir) continue;
+    for (const name of namesFor(base, q)) {
+      const cand = P.join(dir, name);
+      if (!q.exists(cand)) continue;
+      if (q.platform !== "win32" || !isBatchShim(cand)) return cand;
+      const native = nativeForShim(cand, q.exists);
+      if (native) return native;
+      q.shims.push(cand);
+    }
+  }
   return null;
-};
+}
 
 /** One uncached resolution. Order: config `claudePath`, CLAUDE_MANAGER_CLAUDE_BIN, PATH, then the known install folders. */
-export function findClaudeBin(o: { claudePath?: string | null; env?: NodeJS.ProcessEnv; home?: string } = {}): ClaudeBin {
-  const env = o.env ?? process.env;
+export function findClaudeBin(o: { claudePath?: string | null; env?: NodeJS.ProcessEnv; home?: string; platform?: string; exists?: (p: string) => boolean } = {}): ClaudeBin {
+  const q: Probe = { platform: o.platform ?? process.platform, env: o.env ?? process.env, exists: o.exists ?? isExecutable, shims: [] };
+  const win = q.platform === "win32";
   // An explicit choice is final: a broken one is reported as not found, never silently swapped for another install.
-  if (o.claudePath) return { path: o.claudePath, source: "config", found: isExecutable(o.claudePath) };
-  const given = env[CLAUDE_BIN_ENV];
+  const explicit = (path: string, source: ClaudeSource): ClaudeBin =>
+    win && isBatchShim(path) ? { path, source, found: false, hint: shimHint(path) } : { path, source, found: q.exists(path) };
+  if (o.claudePath) return explicit(o.claudePath, "config");
+  const given = q.env[CLAUDE_BIN_ENV];
   if (given) {
-    const path = given.includes("/") ? given : onPath(given, env.PATH ?? "") ?? given;
-    return { path, source: "env", found: isExecutable(path) };
+    const isPath = win ? /[\\/]/.test(given) : given.includes("/");
+    if (isPath) return explicit(given, "env");
+    const named = firstIn(pathDirs(q), q, given);
+    return named ? { path: named, source: "env", found: true } : { path: given, source: "env", found: false, ...(q.shims[0] ? { hint: shimHint(q.shims[0]) } : {}) };
   }
-  const fromPath = onPath(DEFAULT_CLAUDE_BIN, env.PATH ?? "");
+  const fromPath = firstIn(pathDirs(q), q);
   if (fromPath) return { path: fromPath, source: "path", found: true };
-  const known = claudeKnownDirs(env, o.home ?? home()).map((d) => join(d, DEFAULT_CLAUDE_BIN)).find(isExecutable);
-  return known ? { path: known, source: "known", found: true } : { path: DEFAULT_CLAUDE_BIN, source: null, found: false };
+  const known = firstIn(claudeKnownDirs(q.env, o.home ?? home(), q.platform), q);
+  if (known) return { path: known, source: "known", found: true };
+  return { path: DEFAULT_CLAUDE_BIN, source: null, found: false, ...(q.shims[0] ? { hint: shimHint(q.shims[0]) } : {}) };
 }
 
 /** config.json's `claudePath`; a malformed file must not stop Claude Code from being found, so it reads as "not set". */
@@ -110,11 +171,12 @@ const CHECK_TIMEOUT_MS = 10_000;
  * a failed check throws a CliError ("invalid") that says which; a spawn failure throws an Error with its cause.
  */
 export async function checkClaudeBin(path: string): Promise<string> {
-  if (!isAbsolute(path)) throw new CliError(`${path}: give the full path, starting with /`);
+  if (!isAbsolute(path)) throw new CliError(`${path}: give the full path (an absolute path)`);
+  if (process.platform === "win32" && isBatchShim(path)) throw new CliError(shimHint(path));
   if (!isExecutable(path)) throw new CliError(`${path}: no program there (missing, a folder, or not executable)`);
   let out: string;
   try {
-    const proc = Bun.spawn([path, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: CHECK_TIMEOUT_MS });
+    const proc = Bun.spawn([path, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: CHECK_TIMEOUT_MS, ...hidden() });
     const [stdout, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
     out = code === 0 ? stdout : "";
   } catch (err) {

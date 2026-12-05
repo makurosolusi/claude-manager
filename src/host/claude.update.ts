@@ -1,3 +1,4 @@
+import { hidden } from "../machine/process.group.ts";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
@@ -25,7 +26,7 @@ export type ClaudeRun = (argv: string[], timeoutMs: number, signal?: AbortSignal
 export const runClaude: ClaudeRun = async (argv, timeoutMs, signal) => {
   let proc: Bun.Subprocess<"ignore", "pipe", "pipe">;
   try {
-    proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", ...hidden() });
   } catch (err) {
     throw new Error(`spawn ${argv.join(" ")}: ${(err as Error).message}`, { cause: err });
   }

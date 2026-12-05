@@ -1,3 +1,4 @@
+import { hidden } from "../machine/process.group.ts";
 import type { Subprocess, Terminal } from "bun";
 import { classifyExit, emit, signalGroup, spawnFailure, within, type Exit } from "./chat.lines.ts";
 
@@ -120,6 +121,7 @@ export class PtyProcess {
       proc = Bun.spawn(cmd, {
         cwd: opts.cwd,
         env: { ...opts.env, TERM: PTY_TERM_NAME },
+        ...hidden(),
         terminal: {
           cols: opts.cols, rows: opts.rows, name: PTY_TERM_NAME,
           data: (_t, d) => this.onOutput(d),

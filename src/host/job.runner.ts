@@ -1,4 +1,5 @@
 import { CliError } from "../cli.error.ts";
+import { signalGroup } from "../machine/process.group.ts";
 import type { Config } from "../config/config.store.ts";
 import { finishRun, startRun } from "../jobs/job.store.ts";
 import type { Job, JobRun } from "../jobs/job.types.ts";
@@ -78,12 +79,26 @@ export async function endSession(d: JobRunnerDeps, id: string, now: boolean): Pr
   }
 }
 
+/**
+ * How a checkCmd is run: `sh -c`, or on Windows `cmd.exe /d /s /c "<cmd>"` passed verbatim (cmd does not understand the
+ * \" escaping a quoted argument would get; /s strips exactly the outer quotes added here). cmd /c reads one line only, so
+ * the lines of a multi-line command are joined with `&`: run in order, the last one's exit code wins, as with sh.
+ */
+export function checkSpawn(cmd: string, platform: string = process.platform): { argv: string[]; opts: { windowsHide?: true; windowsVerbatimArguments?: true } } {
+  const oneLine = () => cmd.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(" & ");
+  return platform === "win32"
+    ? { argv: ["cmd.exe", "/d", "/s", "/c", `"${oneLine()}"`], opts: { windowsHide: true, windowsVerbatimArguments: true } }
+    : { argv: ["sh", "-c", cmd], opts: {} };
+}
+
 /** Runs a loop's checkCmd in the project (shell, 120 s limit); only the exit code and duration are kept. */
 export async function runCheck(cmd: string, cwd: string, timeoutMs = CHECK_TIMEOUT_MS): Promise<{ exit: number; ms: number }> {
   const t0 = Date.now();
-  const proc = Bun.spawn(["sh", "-c", cmd], { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  const { argv, opts } = checkSpawn(cmd);
+  const proc = Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore", ...opts });
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; proc.kill("SIGKILL"); }, timeoutMs);
+  // The whole tree on Windows (taskkill /T): cmd's children would outlive cmd. Unix: sh shares the host's group, so this ends sh.
+  const timer = setTimeout(() => { timedOut = true; signalGroup(proc.pid, "SIGKILL"); }, timeoutMs);
   try {
     const code = await proc.exited;
     return { exit: timedOut ? CHECK_TIMEOUT_EXIT : code, ms: Date.now() - t0 };

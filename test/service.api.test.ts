@@ -41,10 +41,10 @@ describe("/api/service", () => {
     const { m } = mod(fakeDeps({ platform: "win32" }).deps);
     const body = await (await m.read(db, new URL(`${BASE}/api/service`)))!.json();
     expect(body).toMatchObject({ supported: false, installed: false, running: false });
-    expect(body.message).toContain("not supported on win32 yet");
+    expect(body.message).toContain("Start at login");
     const res = await post(m, "install");
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toContain("not supported");
+    expect((await res.json()).error).toContain("not used on Windows");
   });
 
   test("read-only mode refuses every write with 403", async () => {

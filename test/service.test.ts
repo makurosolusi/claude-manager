@@ -287,11 +287,11 @@ describe("Claude Code's folders on the service PATH", () => {
 });
 
 describe("command", () => {
-  test("Windows says not supported yet and exits non-zero", async () => {
+  test("Windows points to start-at-login or open --start and exits non-zero", async () => {
     const err = spyOn(console, "error").mockImplementation(() => {});
     const { deps, fake } = fakeDeps({ platform: "win32" });
     expect(await runService(["install"], deps)).toBe(1);
-    expect(err.mock.calls[0]![0]).toContain("Service mode is not supported on win32 yet");
+    expect(err.mock.calls[0]![0]).toContain("claude-manager open --start");
     expect(fake.calls).toEqual([]);
     err.mockRestore();
   });

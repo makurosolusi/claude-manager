@@ -1,10 +1,23 @@
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { join, win32 } from "node:path";
 import { appDir } from "../app.paths.ts";
 
 /** Host files live here (PLAN/10 §4.2), dir 0700. */
 export const hostDir = () => join(appDir(), "host");
-export const hostSockPath = () => join(hostDir(), "host.sock");
+/** Longest socket path kept next to the other host files on Windows (sun_path is 108 bytes there, with margin). */
+export const WIN_SOCK_PATH_MAX = 100;
+/**
+ * The host socket. On Windows a long profile path would pass the socket path limit, so a too-long one moves to the
+ * per-user temp folder under a short name unique to this host dir.
+ */
+export function hostSockPath(platform: string = process.platform, dir: string = hostDir(), env: NodeJS.ProcessEnv = process.env): string {
+  const near = join(dir, "host.sock");
+  if (platform !== "win32" || Buffer.byteLength(near) <= WIN_SOCK_PATH_MAX) return near;
+  const temp = env.LOCALAPPDATA ? win32.join(env.LOCALAPPDATA, "Temp") : tmpdir();
+  return win32.join(temp, `cm-${createHash("sha256").update(dir).digest("hex").slice(0, 12)}.sock`);
+}
 export const hostPidPath = () => join(hostDir(), "host.pid");
 export const hostStatePath = () => join(hostDir(), "state.json");
 export const hostLogPath = () => join(hostDir(), "host.log");

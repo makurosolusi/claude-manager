@@ -1,3 +1,4 @@
+import { hidden } from "../machine/process.group.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../config/config.store.ts";
@@ -36,7 +37,7 @@ export function claudeVersionOnce(bin: string | null = foundClaude()): ClaudeVer
 
 /** stdout of `<bin> --version`, or "" when it exits non-zero (it ran, but printed no version). */
 async function spawnVersion(bin: string): Promise<string> {
-  const proc = Bun.spawn([bin, "--version"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: CLAUDE_VERSION_TIMEOUT_MS });
+  const proc = Bun.spawn([bin, "--version"], { stdout: "pipe", stderr: "ignore", stdin: "ignore", timeout: CLAUDE_VERSION_TIMEOUT_MS, ...hidden() });
   const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   return code === 0 ? out.trim() : "";
 }

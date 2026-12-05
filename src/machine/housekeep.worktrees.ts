@@ -1,3 +1,4 @@
+import { hidden } from "./process.group.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -13,7 +14,7 @@ export interface WorktreeResult { removed: number; kept: number; bytes: number; 
 
 interface Git { code: number; out: string }
 function git(cwd: string, args: string[]): Git {
-  const p = Bun.spawnSync(["git", "--no-optional-locks", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawnSync(["git", "--no-optional-locks", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", ...hidden() });
   return { code: p.exitCode ?? 1, out: `${p.stdout.toString()}${p.stderr.toString()}`.trim() };
 }
 
@@ -42,7 +43,7 @@ function hasIgnoredFiles(wt: string): boolean {
 }
 
 const sizeBytes = (p: string): number => {
-  const p2 = Bun.spawnSync(["du", "-sk", p], { stdout: "pipe", stderr: "ignore" });
+  const p2 = Bun.spawnSync(["du", "-sk", p], { stdout: "pipe", stderr: "ignore", ...hidden() });
   return (Number.parseInt(p2.stdout.toString(), 10) || 0) * 1024;
 };
 

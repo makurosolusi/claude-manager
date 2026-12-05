@@ -1,6 +1,11 @@
 import type { Subprocess } from "bun";
 import { existsSync } from "node:fs";
+import { DEFAULT_CLAUDE_BIN, resolveClaudeBin } from "../claude/claude.bin.ts";
 import { CliError } from "../cli.error.ts";
+import { ownGroup } from "../machine/process.group.ts";
+
+/** Re-exported: chat and PTY children stop through it. */
+export { signalGroup } from "../machine/process.group.ts";
 
 // Helpers of the chat child: spawning, subscriber fan-out, stdout line splitting, exit classification, group signals
 // and timeouts.
@@ -15,7 +20,9 @@ const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
  * fault, so it is a 409 with the same message instead of a 500.
  */
 export function spawnFailure(what: "chat" | "pty", cmd: string[], cwd: string, err: unknown): Error {
-  const text = `${what}: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}`;
+  // The bare name means the resolver found nothing; its hint (an npm .cmd launcher on Windows) says how to fix that.
+  const hint = errCode(err) === "ENOENT" && cmd[0] === DEFAULT_CLAUDE_BIN ? resolveClaudeBin().hint : undefined;
+  const text = `${what}: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}${hint ? `. ${hint}` : ""}`;
   // The folder exists, so the missing thing is the binary: the UI offers "install Claude Code" from this code.
   return errCode(err) === "ENOENT" ? new CliError(text, 1, "conflict", existsSync(cwd) ? CLAUDE_MISSING : undefined) : new Error(text);
 }
@@ -23,8 +30,8 @@ export function spawnFailure(what: "chat" | "pty", cmd: string[], cwd: string, e
 /** Starts the child with piped stdio in its own process group; a spawn failure throws with the binary and cwd. */
 export function spawnChild(cmd: string[], cwd: string, env: Record<string, string | undefined>): Subprocess<"pipe", "pipe", "pipe"> {
   try {
-    // detached: its own process group, so a stop reaches the tools it started, and the host's terminal signals don't.
-    return Bun.spawn(cmd, { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe", detached: true });
+    // Its own process group (Unix), so a stop reaches the tools it started, and the host's terminal signals don't.
+    return Bun.spawn(cmd, { cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe", ...ownGroup() });
   } catch (err) {
     throw spawnFailure("chat", cmd, cwd, err);
   }
@@ -38,26 +45,6 @@ export function emit<A extends unknown[]>(cbs: Set<(...a: A) => void>, ...args: 
     } catch (err) {
       console.error(`chat: a subscriber threw: ${msg(err)}`);
     }
-  }
-}
-
-/**
- * Sends `sig` to the process group `pid` leads (chat children spawn detached, so their tool subprocesses share it),
- * falling back to `pid` alone. False when neither exists any more; other failures are logged.
- */
-export function signalGroup(pid: number, sig: NodeJS.Signals): boolean {
-  try {
-    process.kill(-pid, sig);
-    return true;
-  } catch (err) {
-    if (errCode(err) !== "ESRCH" && errCode(err) !== "EPERM") console.error(`chat: ${sig} to process group ${pid} failed: ${msg(err)}`);
-  }
-  try {
-    process.kill(pid, sig);
-    return true;
-  } catch (err) {
-    if (errCode(err) !== "ESRCH") console.error(`chat: ${sig} to pid ${pid} failed: ${msg(err)}`);
-    return false;
   }
 }
 

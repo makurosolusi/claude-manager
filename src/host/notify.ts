@@ -1,3 +1,4 @@
+import { hidden } from "../machine/process.group.ts";
 import { sweepDue } from "../reminders/reminder.store.ts";
 import type { Reminder } from "../reminders/reminder.types.ts";
 
@@ -35,6 +36,7 @@ export async function runNotify(
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",
+      ...hidden(),
     });
     let timedOut = false;
     timer = setTimeout(() => { timedOut = true; proc.kill("SIGKILL"); }, timeoutMs);

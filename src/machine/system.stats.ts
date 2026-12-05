@@ -1,3 +1,4 @@
+import { hidden } from "./process.group.ts";
 import { stat, statfs as fsStatfs } from "node:fs/promises";
 import { cpus, homedir, loadavg, tmpdir, totalmem } from "node:os";
 import { basename, dirname } from "node:path";
@@ -27,7 +28,7 @@ export const SYSTEM_CACHE_MS = 2000;
 
 /** Default runner: minimal env (PATH, LC_ALL=C), 2 s timeout. */
 export const spawnRunner: Runner = async (argv) => {
-  const proc = Bun.spawn(argv, { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: SPAWN_TIMEOUT_MS });
+  const proc = Bun.spawn(argv, { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: SPAWN_TIMEOUT_MS, ...hidden() });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) throw new Error(proc.signalCode ? `killed by ${proc.signalCode} (timeout ${SPAWN_TIMEOUT_MS}ms)` : `exit ${code}: ${err.trim().slice(0, 200)}`);
   return out;
