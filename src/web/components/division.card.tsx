@@ -8,7 +8,7 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { LiveBot } from "@/lib/agents.live.ts";
 import { cn } from "@/lib/cn.ts";
-import { accentEdge, accentTile } from "@/lib/division.accent.ts";
+import { accentTile } from "@/lib/division.accent.ts";
 import { agentsText, iconOf } from "@/lib/divisions.view.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -58,7 +58,7 @@ export function DivisionCard({ division: d, limits, running, menu = [], live, ac
   const Icon = iconOf(d);
   const bots = rosterBots(d, live);
   return (
-    <article aria-label={d.name} className={cn("relative flex h-full min-w-0 flex-col gap-3 rounded-xl border border-l-4 bg-card p-4 transition-colors hover:bg-surface-hover", accentEdge(d))}>
+    <article aria-label={d.name} className={cn("relative flex h-full min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-surface-hover")}>
       <div className="flex items-start gap-3">
         <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", accentTile(d))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">

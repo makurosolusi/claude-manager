@@ -100,7 +100,7 @@ export function ChoiceMenu<T extends string>({ label, value, options, onChange, 
           const items = [...el.querySelectorAll<HTMLElement>(ITEM)];
           focusItem(items, Math.max(0, items.findIndex((i) => i.getAttribute("aria-checked") === "true")));
         }}
-        className="fixed inset-auto m-0 flex min-w-48 max-w-[calc(100vw-1rem)] flex-col overflow-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+        className="fixed inset-auto m-0 min-w-48 max-w-[calc(100vw-1rem)] overflow-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
         {options.map((o) => (
           <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === value} tabIndex={o.value === value ? 0 : -1} className={ROW} onClick={(e) => pick(o.value, e)}>
             <span className="flex-1">{o.label}</span>

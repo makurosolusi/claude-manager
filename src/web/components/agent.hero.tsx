@@ -10,7 +10,7 @@ import { divisionIdsOf } from "@/lib/agents.facets.ts";
 import { liveLine, useLiveBots } from "@/lib/agents.live.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { personaFor } from "@/lib/bot.persona.ts";
-import { accentEdge } from "@/lib/division.accent.ts";
+import { accentDot } from "@/lib/division.accent.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { sourceBadge } from "@/lib/agents.facets.ts";
 import { hiredDetail, purposeText } from "@/lib/agents.owner.ts";
@@ -30,7 +30,7 @@ function Face({ name, icon, roles }: { name: string; icon?: string; roles?: read
   );
 }
 
-const CHIP = "inline-flex min-h-6 items-center rounded-full border border-l-4 px-2 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
+const CHIP = "inline-flex min-h-6 items-center gap-1.5 rounded-full border px-2 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
 
 /** Sticky header of the agent page: face, "Nickname · role" h1, tagline, one status (live work first), the teams it is on, and the actions slot (Edit and "⋯"). Model and effort live on their tab. */
 export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles?: readonly RoleMeta[]; actions?: ReactNode }) {
@@ -59,7 +59,7 @@ export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles
           {on.length > 0 && (
             <ul aria-label="On teams" className="flex flex-wrap items-center gap-1.5">
               <li className="text-xs text-muted-foreground">On teams</li>
-              {on.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={cn(CHIP, accentEdge(d))}>{d.name}</a></li>)}
+              {on.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}><span aria-hidden className={cn("size-2 shrink-0 rounded-full", accentDot(d))} />{d.name}</a></li>)}
             </ul>
           )}
           {hired && <p className="text-xs break-words text-muted-foreground">{hired}</p>}
