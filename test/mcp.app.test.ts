@@ -76,7 +76,7 @@ test("usage defaults to the manager's project and equals the command's numbers",
 });
 
 test("open_link gives the address or the map, and opens nothing", async () => {
-  expect((await call("open_link", { page: "claude", tab: "memory" })).json).toEqual({ url: "http://127.0.0.1:5757/#/claude?tab=memory", running: false, start: "claude-manager dashboard" });
+  expect((await call("open_link", { page: "claude", tab: "memory" })).json).toEqual({ url: "http://127.0.0.1:5757/#/settings/claude-code?tab=memory", running: false, start: "claude-manager dashboard" });
   expect((await call("open_link", {})).json.length).toBeGreaterThan(10);
   expect(await call("open_link", { page: "nope" })).toMatchObject({ error: true });
 });

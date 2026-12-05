@@ -90,10 +90,10 @@ test("records: session by a start of its id, manager by name, agent, brain by fo
   expect(await linkFor(db, { page: "manager", id: "4b0cf840" })).toBe(`#/managers/${MID}`);
   expect(await linkFor(db, { page: "agents", id: "coder", param: "edit=1" })).toBe("#/agents/coder?edit=1");
   expect(await linkFor(db, { page: "brain", id: "/w/app", tab: "global" })).toBe(`#/managers/brain/${projectKeyOf("/w/app")}?tab=global`);
-  expect(await linkFor(db, { page: "claude", tab: "memory", project: "/w/app" })).toBe("#/claude?tab=memory&project=%2Fw%2Fapp");
-  expect(await linkFor(db, { page: "policy", param: "sleep=report" })).toBe("#/policy?sleep=report");
-  expect(await linkFor(db, { page: "protection" })).toBe("#/policy");
-  expect(await linkFor(db, { page: "protection", param: "view=what-happened" })).toBe("#/policy?view=what-happened");
+  expect(await linkFor(db, { page: "claude", tab: "memory", project: "/w/app" })).toBe("#/settings/claude-code?tab=memory&project=%2Fw%2Fapp");
+  expect(await linkFor(db, { page: "policy", param: "sleep=report" })).toBe("#/settings/protection?sleep=report");
+  expect(await linkFor(db, { page: "protection" })).toBe("#/settings/protection");
+  expect(await linkFor(db, { page: "protection", param: "view=advanced" })).toBe("#/settings/protection?view=advanced");
   const link = await linkFor(db, { page: "manager", id: "night shift", tab: "rules" });
   expect([link, tabOf(link), tabOf(`#/managers/${MID}`)]).toEqual([`#/managers/${MID}?tab=rules`, "rules", null]);
 });
@@ -117,10 +117,10 @@ test("nothing is started without --start: the address is printed with how to sta
   let started = 0;
   const r = await cli(["policy"], false, opened, async () => void started++);
   expect([r.code, opened, started]).toEqual([0, [], 0]);
-  expect(r.text).toContain("http://127.0.0.1:5757/#/policy");
+  expect(r.text).toContain("http://127.0.0.1:5757/#/settings/protection");
   expect(r.text).toContain("claude-manager dashboard");
   expect(await cli(["policy", "--start"], false, opened, async () => void started++)).toMatchObject({ code: 0 });
-  expect([opened, started]).toEqual([["http://127.0.0.1:5799/#/policy"], 1]);
+  expect([opened, started]).toEqual([["http://127.0.0.1:5799/#/settings/protection"], 1]);
 });
 
 test("--list and --json have a stable shape; wrong usage exits 2", async () => {

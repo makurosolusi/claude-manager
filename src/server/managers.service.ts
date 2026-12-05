@@ -56,10 +56,10 @@ export function hostErrorResponse(err: unknown, what: string): Response {
 
 /** Health verbs the host can't run; the UI shows a link or a CLI hint instead (§7.5). Nothing is run from here. */
 const HEALTH_LINKS: Record<string, HealthLink> = {
-  "policy.enable": { href: "#/policy" },
-  "settings.managed": { href: "#/policy" },
+  "policy.enable": { href: "#/settings/protection" },
+  "settings.managed": { href: "#/settings/protection" },
   "claude.update": { cli: "claude update" },
-  "budget.page": { href: "#/managers/budget" },
+  "budget.page": { href: "#/settings/budget" },
 };
 
 /** Adds `link` to warnings whose primary action is not a host verb. */

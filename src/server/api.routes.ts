@@ -12,6 +12,7 @@ import { claudeConnectionModule } from "./claude.connection.api.ts";
 import { claudeExtModule } from "./claude.ext.api.ts";
 import { claudeMemoryModule } from "./claude.memory.api.ts";
 import { claudePluginsModule } from "./claude.plugins.api.ts";
+import { configModule } from "./config.api.ts";
 import { claudeSettingsModule } from "./claude.settings.api.ts";
 import { divisionsModule } from "./divisions.api.ts";
 import { decisionsModule } from "./decisions.api.ts";
@@ -37,6 +38,7 @@ import { serviceModule } from "./service.api.ts";
 import { autopilotModule } from "./autopilot.api.ts";
 import { smartModule } from "./smart.api.ts";
 import { statusLineModule } from "./statusline.api.ts";
+import { updateModule } from "./update.api.ts";
 import { workersModule } from "./workers.api.ts";
 import { workspaceModule } from "./workspace.api.ts";
 import { changesModule } from "./workspace.changes.api.ts";
@@ -98,6 +100,8 @@ export const API_MODULES: readonly ApiModule[] = ([
   statusLineModule, // /api/statusline (exact path)
   { matches: isDevicesPath, isWrite: isDevicesWriteRoute, read: (_db, url) => routeDevicesRead(url), write: (req, _db, p, s, port) => routeDevicesWrite(req, p, s, port) },
   autopilotModule, // /api/autopilot (exact path)
+  configModule, // /api/config (exact path)
+  updateModule, // /api/update (exact path, read-only)
   workspaceModule, // /api/workspace/{roots,upload,history} (exact paths, no overlap)
   filesModule, // /api/workspace/files/* (own prefix, no overlap)
   changesModule, // /api/workspace/changes{,/diff,/undo} (exact paths)
