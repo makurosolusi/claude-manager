@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
 import { HowItWorks, TeamHero } from "@/components/workspace.hero.tsx";
 import { TeamStarters } from "@/components/workspace.starters.tsx";
-import { COMPOSER_ID, focusComposer, WorkspaceComposer } from "@/components/workspace.composer.tsx";
+import { COMPOSER_ID, focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { CapCard, HostDownCard, ProblemCard } from "@/components/workspace.states.tsx";
 import { ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
@@ -26,7 +26,7 @@ const TITLE_MAX = 60;
 const HANDOVER_MS = 3000;
 const HANDOVER_STEP_MS = 50;
 
-interface Props { root: WorkspaceRoot; agent: AgentKey; readOnly: boolean; insert?: { text: string; n: number }; onAgent: (key: AgentKey) => void; onChat: () => void; onBrowse?: () => void; /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */ onSignIn?: (retry: () => void) => void }
+interface Props { root: WorkspaceRoot; agent: AgentKey; readOnly: boolean; insert?: ComposerInsert; onAgent: (key: AgentKey) => void; onChat: () => void; onBrowse?: () => void; /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */ onSignIn?: (retry: () => void) => void }
 
 /** The empty Workspace: the team that will work (switchable), the composer and starters from the team's roles. The chat is only started by the first message. */
 export function NewChat({ root, agent, readOnly, insert, onAgent, onChat, onBrowse, onSignIn }: Props) {

@@ -8,8 +8,11 @@ import { FILE_MAX_BYTES, uploadFile } from "@/lib/workspace.attach.ts";
 
 const MB = 1024 * 1024;
 
-/** What the owner is being asked: a name for something new, a new name, or a yes before deleting. */
-export type Ask = { kind: "file" | "folder"; dir: string } | { kind: "rename"; item: TreeItem } | { kind: "delete"; item: TreeItem };
+/** What the owner is being asked: a name for something new, a new name, or a yes before deleting one item or a selection. */
+export type Ask = { kind: "file" | "folder"; dir: string } | { kind: "rename"; item: TreeItem } | { kind: "delete"; items: TreeItem[] };
+
+/** The items to delete: an item inside a folder that is also being deleted goes with it. */
+export const topLevel = (items: readonly TreeItem[]): TreeItem[] => items.filter((i) => !items.some((o) => o !== i && o.kind === "dir" && i.path.startsWith(`${o.path}/`)));
 
 /** A small native dialog with one text field; the error stays inside it so the owner can fix the name and retry. */
 function NameDialog({ title, label, initial, confirmLabel, error, busy, onSubmit, onCancel }: { title: string; label: string; initial: string; confirmLabel: string; error: string | null; busy: boolean; onSubmit: (name: string) => void; onCancel: () => void }) {
@@ -97,9 +100,21 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
   };
   const confirmDelete = () => {
     if (ask?.kind !== "delete") return;
-    const { path } = ask.item;
-    void run(baseName(path), () => fileOp(root, { op: "delete", path, confirm: true }), () => { refresh(parentOf(path)); onDeleted(path); });
+    const items = topLevel(ask.items);
+    // One at a time; each finished delete updates the tree at once, so a later failure leaves the tree true to disk.
+    void run(baseName(items[0]?.path ?? ""), async () => {
+      let tracked = true;
+      for (const { path } of items) {
+        const r = await fileOp(root, { op: "delete", path, confirm: true }).catch((e: unknown) => { throw new Error(`Could not delete ${path}: ${whyFailed(e)}`); });
+        tracked &&= r.tracked !== false;
+        refresh(parentOf(path));
+        onDeleted(path);
+      }
+      return { tracked };
+    }, () => {});
   };
+  const del = ask?.kind === "delete" ? ask.items : [];
+  const one = del.length === 1 ? del[0] : undefined;
 
   const dialogs = (
     <>
@@ -116,9 +131,9 @@ export function useTreeOps({ root, refresh, expand, onOpenFile, onRenamed, onDel
       <ConfirmDialog
         open={ask?.kind === "delete"}
         destructive
-        title={ask?.kind === "delete" ? `Delete "${ask.item.name}"?` : "Delete"}
+        title={one ? `Delete "${one.name}"?` : del.length ? `Delete ${del.length} items?` : "Delete"}
         body={<>
-          {ask?.kind === "delete" && ask.item.kind === "dir" ? "This deletes the folder and everything inside it." : "This deletes the file."} If Claude's Undo history is on, you can bring it back from the Changes tab.
+          {one ? (one.kind === "dir" ? "This deletes the folder and everything inside it." : "This deletes the file.") : "This deletes the selected files, and everything inside the selected folders."} If Claude's Undo history is on, you can bring it back from the Changes tab.
           {error && <span role="alert" className="mt-2 block text-tone-danger-fg">{error}</span>}
         </>}
         confirmLabel="Delete" busy={busy} onConfirm={confirmDelete} onCancel={close}

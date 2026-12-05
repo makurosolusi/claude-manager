@@ -11,7 +11,7 @@ import { useManagerSession } from "@/components/manager.session.state.tsx";
 import { ChatThread, isEmptyChat } from "@/components/workspace.chat.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
-import { focusComposer, WorkspaceComposer } from "@/components/workspace.composer.tsx";
+import { focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { HeaderSlot } from "@/components/workspace.header.tsx";
 import { ContextMeter, TeamBadge, WorkingFaces } from "@/components/workspace.team.tsx";
@@ -48,7 +48,7 @@ function Gone({ root }: { root: WorkspaceRoot | undefined }) {
 
 interface Props {
   id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[]; changes: ChangesState; onOpenChanges: (entryId: string) => void;
-  insert?: { text: string; n: number }; onBrowse?: () => void;
+  insert?: ComposerInsert; onBrowse?: () => void;
   /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */
   onSignIn?: (retry: () => void) => void;
 }

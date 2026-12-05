@@ -2,6 +2,7 @@ import type { KeyboardEvent } from "react";
 import { X } from "lucide-react";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { baseName } from "@/lib/workspace.files.ts";
+import { canDragMentions, setMentionDrag } from "@/lib/workspace.mention.ts";
 
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring focus-visible:-outline-offset-2";
 /** DOM id of a file tab and of its pane. */
@@ -21,6 +22,7 @@ interface Props {
 /** Open-file tabs above the editor: icon, name, a dot while unsaved (the close × on hover); arrows move, Delete closes, middle-click closes. */
 export function EditorTabs({ idBase, files, active, dirty, onSelect, onClose }: Props) {
   if (files.length === 0) return null;
+  const draggable = canDragMentions();
   const onKey = (e: KeyboardEvent) => {
     const i = files.indexOf(active ?? "");
     const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? files.length - 1 : null;
@@ -41,6 +43,7 @@ export function EditorTabs({ idBase, files, active, dirty, onSelect, onClose }: 
             {on && <span aria-hidden className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
             <button
               id={fileTabId(idBase, i)} type="button" role="tab" aria-selected={on} aria-controls={`${fileTabId(idBase, i)}-pane`} tabIndex={on ? 0 : -1} title={p}
+              draggable={draggable} onDragStart={(e) => setMentionDrag(e.dataTransfer, [{ path: p, kind: "file" }])}
               onClick={() => onSelect(p)} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose(p); } }}
               className={`flex h-full min-w-0 items-center gap-1.5 pr-1 pl-3 text-[13px] ${on ? "text-foreground" : "text-muted-foreground"} ${FOCUS}`}
             >

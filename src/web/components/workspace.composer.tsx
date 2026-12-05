@@ -4,11 +4,16 @@ import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
+import { MentionChips, MentionDropZone, useMentionDrop, useMentions } from "@/components/workspace.mention.chips.tsx";
 import { SlashMenu, slashOptionId } from "@/components/workspace.slash.tsx";
 import { MESSAGE_MAX } from "@/components/manager.chat.composer.tsx";
 import { textWithFiles, type useAttachments } from "@/lib/workspace.attach.ts";
 import { filterSlash, slashItems, slashQuery, slashStep, type SlashItem } from "@/lib/workspace.slash.ts";
 import type { ChatMeta } from "@/lib/workspace.meta.ts";
+import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
+
+/** From the Files panel: `text` goes in at the cursor (one `@path` mention), `items` become chips (a selection); `n` changes on every one. */
+export type ComposerInsert = { n: number } & ({ text: string } | { items: Mention[] });
 
 /** DOM id of the message box: focus returns here after an answer, a pick or a Stop. */
 export const COMPOSER_ID = "workspace-composer";
@@ -66,8 +71,7 @@ interface Props {
   attach: ReturnType<typeof useAttachments>;
   /** A starter picked elsewhere: replaces the text; `n` changes on every pick. */
   fill?: { text: string; n: number };
-  /** Text to put at the cursor (an `@path` mention from the Files panel); `n` changes on every insert. */
-  insert?: { text: string; n: number };
+  insert?: ComposerInsert;
   /** Chips row (agent, model, mode). */
   chips?: ReactNode;
   placeholder: string;
@@ -90,6 +94,8 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
   const file = useRef<HTMLInputElement>(null);
   const listId = useId();
   const over = useDropFiles((files) => void attach.add(files));
+  const mentions = useMentions();
+  const drag = useMentionDrop(mentions.add);
 
   const query = dismissed ? null : slashQuery(text);
   const matches = query === null ? [] : filterSlash(slashItems(meta), query);
@@ -113,6 +119,7 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
     const el = ref.current;
     if (!insert || !el || insert.n === inserted.current) return;
     inserted.current = insert.n;
+    if ("items" in insert) { mentions.add(insert.items); requestAnimationFrame(() => el.focus()); return; }
     const at = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? at;
     // A space before the mention unless the cursor is at the start or already after whitespace.
@@ -134,15 +141,17 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
     return () => document.removeEventListener("keydown", onKey);
   }, [working, onStop]);
 
-  const tooLong = text.length > MESSAGE_MAX;
-  const canSend = !working && !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (text.trim() !== "" || attach.items.some((a) => a.status === "done"));
+  const sent = withMentions(text, mentions.items);
+  const tooLong = sent.length > MESSAGE_MAX;
+  const canSend = !working && !starting && !blockedReason && !attach.uploading && !attach.failed && !tooLong && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
   const submit = () => {
     if (text.trim() === "/clear") { setText(""); onNewChat(); return; }
     if (!canSend) return;
     const done = attach.items.filter((a) => a.status === "done");
-    onSend(textWithFiles(text, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id! })));
+    onSend(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map((a) => ({ id: a.id! })));
     setText("");
     attach.clear();
+    mentions.clear();
   };
   const pick = (it: SlashItem) => {
     if (it.name === "clear") { setText(""); onNewChat(); return; }
@@ -176,8 +185,10 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
           <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">Drop files to add to chat</p>
         </div>
       )}
+      <MentionDropZone {...drag} />
       {menu && <SlashMenu listId={listId} items={matches} active={Math.min(active, Math.max(matches.length - 1, 0))} onPick={pick} onHover={setActive} />}
-      <div className="group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none">
+      <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
+        <MentionChips items={mentions.items} onRemove={mentions.remove} />
         <AttachmentChips items={attach.items} onRemove={attach.remove} />
         <textarea
           id={COMPOSER_ID}
@@ -224,11 +235,11 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
           )}
         </div>
       </div>
-      {!(attach.notice || tooLong || blockedReason || attach.failed) && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
+      {!(attach.notice || mentions.notice || tooLong || blockedReason || attach.failed) && <p aria-hidden className="pointer-events-none absolute right-3 -bottom-5 hidden text-[11px] text-fg-subtle opacity-0 transition-opacity group-focus-within/wrap:opacity-100 motion-reduce:transition-none [@media(pointer:fine)]:block">
         <kbd className="font-sans">Enter</kbd> to send · <kbd className="font-sans">Shift Enter</kbd> for a new line
       </p>}
-      {(attach.notice || tooLong || blockedReason || attach.failed) && (
-        <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? blockedReason ?? FAILED_UPLOAD_NOTICE}</p>
+      {(attach.notice || mentions.notice || tooLong || blockedReason || attach.failed) && (
+        <p role="alert" className="mt-1.5 px-2 text-xs text-tone-danger-fg">{tooLong ? `Message is too long (max ${MESSAGE_MAX.toLocaleString()} characters).` : attach.notice ?? mentions.notice ?? blockedReason ?? FAILED_UPLOAD_NOTICE}</p>
       )}
     </div>
   );
