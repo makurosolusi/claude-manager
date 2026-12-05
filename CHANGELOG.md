@@ -4,6 +4,43 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.14.0] - 2026-12-06
+
+### Added
+
+- **Every manager and bot looks like itself everywhere.** Each manager and bot has one face and one nickname on every page. Each division's manager now has its own name and face (Default stays Max), so teams are easy to tell apart.
+- **Home** leads with your managers and their bots, showing who is working right now, and a "Your teams" strip.
+- **Managers:**
+  - Click a row to peek at it in a side panel.
+  - The manager page is titled by the manager's name, with a live team roster.
+  - Each division manager has a profile page.
+  - Sessions started outside the dashboard sit in the same Live table, with Continue.
+- **Agents and Divisions:**
+  - Cards show who is working.
+  - Divisions show their members as a face stack in their own colour.
+  - Agents and divisions have quick peek panels.
+- **Usage** shows spend by team: each manager with its top bots, and "Outside teams" for everything else.
+- **⌘K** finds bots, managers and divisions by name. The top bar shows who is working.
+- **Logs** read as plain sentences that name the right manager, for example "Hazel (frontend manager) started a manager".
+
+### Changed
+
+- **Shared look:**
+  - Notices use one toast style, with at most three at a time; they stay clear of bottom action bars.
+  - Empty pages share one style.
+  - Plain menus replace the browser's dropdowns.
+  - Grid/list choices and tabs are kept in the page address.
+- **The sidebar has five groups.**
+
+### Fixed
+
+- **Restarting the engine** (for example during an update) could leave the old engine running alongside the new one. It could also start a new Claude summary during shutdown, spending tokens, and ignore the stop signal.
+  - The engine now stops within 20 seconds and starts no new work while stopping.
+  - A restart waits for the old engine to exit before starting a new one.
+  - A memory summary that was still waiting when the engine stopped runs the next time that session is active.
+- **Privacy mode** now also hides division project folders.
+- **Machine and ⌘K** show Windows project names correctly.
+
 ## [3.13.1] - 2026-12-05
 
 ### Added
