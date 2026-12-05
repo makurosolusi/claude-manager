@@ -33,7 +33,7 @@ describe.skipIf(process.platform !== "win32")("the Windows hook form, compiled a
     marker = join(root, "marker");
     pre = join(project, "pre.ts");
     env = { PATH: process.env.PATH ?? "", SystemRoot: process.env.SystemRoot ?? "C:\\Windows", HOME: home, USERPROFILE: home, CLAUDE_MANAGER_HOME: app, CLAUDE_PROJECT_DIR: project };
-    attack = { BUN_OPTIONS: `--preload ${pre}`, BUN_BE_BUN: "1" };
+    attack = { BUN_OPTIONS: `--preload ${pre.replaceAll("\\", "/")}`, BUN_BE_BUN: "1" }; // BUN_OPTIONS reads `\` as an escape
     mkdirSync(join(app, "bin"), { recursive: true });
     mkdirSync(project, { recursive: true });
     writeFileSync(pre, `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");\n`);

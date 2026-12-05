@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HostDownError } from "../src/host/host.client.ts";
-import { ensureHost, HOST_WEDGED_MS, stopWedgedHost, wedgedLongEnough, type WedgeDeps } from "../src/host/host.ensure.ts";
+import { ensureHost, HOST_WEDGED_MS, isHostProcess, stopWedgedHost, wedgedLongEnough, type WedgeDeps } from "../src/host/host.ensure.ts";
 import { ensureHostDir, hostDir, hostPidPath, hostSockPath, hostStatePath } from "../src/host/host.paths.ts";
 import { listenPipe } from "../src/host/host.pipe.ts";
 import { pidAlive } from "../src/storage/file.lock.owner.ts";
@@ -116,6 +116,8 @@ describe("wedged host", () => {
   test("a slow but alive host that answers the last 8 s ping is never killed; the marker goes", async () => {
     const p = silentHost();
     await fakeHost(1500); // misses both 1 s probes, answers the patient one
+    await Bun.sleep(200); // the child is listed once it started
+    expect({ alive: pidAlive(p.pid), host: isHostProcess(p.pid) }).toEqual({ alive: true, host: true }); // the fixture passes for a host
     expect(await ensure()).toEqual({ started: false, pid: 4242 });
     expect(pidAlive(p.pid)).toBe(true);
     expect(existsSync(markerPath())).toBe(false);

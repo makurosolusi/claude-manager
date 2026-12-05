@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { buildBinary } from "../scripts/build.ts";
 import { isPrivacy, setPrivacy } from "../src/server/privacy.state.ts";
 import { FALLBACK } from "../src/statusline/statusline.render.ts";
@@ -16,7 +16,10 @@ const STRICT = process.env.CM_PERF_STRICT === "1";
 const P95_LIMIT_MS = STRICT ? 100 : 250;
 let e: ReturnType<typeof hookEnv>;
 let bin: string;
-const INPUT = { session_id: "s1", model: { display_name: "Opus" }, workspace: { project_dir: "/w/shop" }, context_window: { used_percentage: 12 } };
+// Absolute on this machine: on Windows "/w/shop" resolves against the current drive, which differs between this process
+// and the binary it spawns.
+const SHOP = resolve("/w/shop");
+const INPUT = { session_id: "s1", model: { display_name: "Opus" }, workspace: { project_dir: SHOP }, context_window: { used_percentage: 12 } };
 
 async function run(stdin: string | "pipe", env: Record<string, string> = {}, command = [bin, "statusline"]) {
   const proc = Bun.spawn(command, { env: { ...e.env, COLUMNS: "160", ...env }, cwd: e.project, stdin: stdin === "pipe" ? "pipe" : new Blob([stdin]), stdout: "pipe", stderr: "pipe" });
@@ -59,7 +62,7 @@ test("reads the small files, shows only what is true, writes nothing", async () 
   put("heartbeat/s1/torn.json", "{");
   put("run/dashboards/1.json", { pid: process.pid, port: 5999, startedAt: "x", agentSession: null });
   put("run/dashboards/2.json", "junk");
-  put(`brain/${projectKeyOf("/w/shop")}/meta.json`, { lastCheckpointAt: new Date(Date.now() - 1000).toISOString() });
+  put(`brain/${projectKeyOf(SHOP)}/meta.json`, { lastCheckpointAt: new Date(Date.now() - 1000).toISOString() });
   const before = tree();
   const r = await run(JSON.stringify(INPUT));
   expect(Bun.stripANSI(r.out)).toMatch(/^Opus · shop · Sleep until \d\d:\d\d\nContext 12% █░+ · 1 worker · 2 need you · Notes saved\n$/);
