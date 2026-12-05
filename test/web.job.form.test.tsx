@@ -1,0 +1,159 @@
+import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { JobsEmpty } from "../src/web/components/job.empty.tsx";
+import { stepValue } from "../src/web/components/job.form.limits.tsx";
+import { WhenSection } from "../src/web/components/job.form.when.tsx";
+import { filterOptions } from "../src/web/components/job.picker.tsx";
+import { projectOptions } from "../src/web/components/job.form.what.tsx";
+import { blockedReason, EMPTY_FORM, isDirty, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
+import { fmtRun, nextRuns, parseCron, scheduleOf, scheduleSummary } from "../src/web/lib/job.schedule.ts";
+
+const TZ = "Asia/Jakarta"; // UTC+7, no DST
+// Friday 4 Dec 2026, 10:00 in Jakarta.
+const NOW = Date.parse("2026-12-04T03:00:00.000Z");
+const form = (over: Partial<JobForm> = {}): JobForm => ({ ...EMPTY_FORM, agent: "reviewer", project: "/work/app", brief: "Review open PRs", ...over });
+
+test("presets turn into the schedule the API takes", () => {
+  expect(scheduleOf(form({ preset: "daily", at: "07:30" }))).toEqual({ schedule: { at: "07:30" } });
+  expect(scheduleOf(form({ preset: "weekdays", at: "09:00" }))).toEqual({ schedule: { at: "09:00", days: [1, 2, 3, 4, 5] } });
+  expect(scheduleOf(form({ preset: "weekly", days: [5, 1] }))).toEqual({ schedule: { at: "09:00", days: [1, 5] } });
+  expect(scheduleOf(form({ preset: "weekly", days: [0, 1, 2, 3, 4, 5, 6] }))).toEqual({ schedule: { at: "09:00" } });
+  expect(scheduleOf(form({ preset: "hourly", hours: "3" }))).toEqual({ schedule: { every: 180 } });
+  expect(scheduleOf(form({ preset: "weekly", days: [] }))).toEqual({ error: "Pick at least one day." });
+  expect(scheduleOf(form({ preset: "hourly", hours: "0" }))).toHaveProperty("error");
+  expect(scheduleOf(form({ preset: "hourly", hours: "1.5" }))).toHaveProperty("error");
+  expect(scheduleOf(form({ preset: "daily", at: "" }))).toEqual({ error: "Pick a time, such as 09:00." });
+});
+
+test("custom cron: the supported subset parses, the rest says why it cannot run", () => {
+  expect(parseCron("30 9 * * 1-5")).toEqual({ schedule: { at: "09:30", days: [1, 2, 3, 4, 5] } });
+  expect(parseCron("0 18 * * fri-mon")).toEqual({ schedule: { at: "18:00", days: [0, 1, 5, 6] } });
+  expect(parseCron("5 7 * * 0,7")).toEqual({ schedule: { at: "07:05", days: [0] } });
+  expect(parseCron("0 8 * * *")).toEqual({ schedule: { at: "08:00" } });
+  expect(parseCron(" */30  * * * * ")).toEqual({ schedule: { every: 30 } });
+  expect(parseCron("0 */2 * * *")).toEqual({ schedule: { every: 120 } });
+  expect(parseCron("0 * * * *")).toEqual({ schedule: { every: 60 } });
+  const err = (e: string) => { const r = parseCron(e); return "error" in r ? r.error : "parsed"; };
+  expect(err("*/5 * * * *")).toContain("at most every 15 minutes");
+  expect(err("0 9 * *")).toContain("5 fields");
+  expect(err("")).toContain("got 0");
+  expect(err("0 9 1 * *")).toContain("Day of month and month must be *");
+  expect(err("61 9 * * *")).toContain("Minute must be 0-59");
+  expect(err("0 9-17 * * *")).toContain("hour 0-23");
+  expect(err("0 9 * * funday")).toContain("Weekday must be");
+  expect(err("0 9 * * 1-2-3")).toContain("Weekday must be");
+  expect(scheduleOf(form({ preset: "custom", cron: "  " }))).toHaveProperty("error");
+});
+
+test("the summary reads as a sentence in the owner's zone", () => {
+  expect(scheduleSummary({ at: "09:00", days: [1, 2, 3, 4, 5] }, TZ)).toBe("Runs every weekday at 09:00, your time (Asia/Jakarta).");
+  expect(scheduleSummary({ at: "09:00" }, TZ)).toBe("Runs every day at 09:00, your time (Asia/Jakarta).");
+  expect(scheduleSummary({ at: "10:00", days: [0, 6] }, TZ)).toBe("Runs every weekend day at 10:00, your time (Asia/Jakarta).");
+  expect(scheduleSummary({ at: "10:00", days: [1] }, TZ)).toBe("Runs every Monday at 10:00, your time (Asia/Jakarta).");
+  expect(scheduleSummary({ at: "10:00", days: [1, 3, 5] }, TZ)).toBe("Runs every Mon, Wed and Fri at 10:00, your time (Asia/Jakarta).");
+  expect(scheduleSummary({ every: 60 }, TZ)).toBe("Runs every hour, counted from when the job is created.");
+  expect(scheduleSummary({ every: 180 }, TZ)).toBe("Runs every 3 hours, counted from when the job is created.");
+  expect(scheduleSummary({ every: 45 }, TZ)).toBe("Runs every 45 minutes, counted from when the job is created.");
+});
+
+test("the next three runs follow the host's maths: weekdays skip the weekend, intervals add up", () => {
+  const at = (s: Parameters<typeof nextRuns>[0]) => nextRuns(s, TZ, new Date(NOW)).map((d) => fmtRun(d, TZ));
+  // Friday 10:00 now: 09:00 has passed today, so Monday, Tuesday, Wednesday.
+  expect(at({ at: "09:00", days: [1, 2, 3, 4, 5] })).toEqual(["Mon 7 Dec, 09:00", "Tue 8 Dec, 09:00", "Wed 9 Dec, 09:00"]);
+  expect(at({ at: "11:00" })).toEqual(["Fri 4 Dec, 11:00", "Sat 5 Dec, 11:00", "Sun 6 Dec, 11:00"]);
+  expect(at({ every: 90 })).toEqual(["Fri 4 Dec, 11:30", "Fri 4 Dec, 13:00", "Fri 4 Dec, 14:30"]);
+  expect(nextRuns({ at: "09:00" }, "UTC", new Date(NOW), 5)).toHaveLength(5);
+});
+
+test("validation names every bad field; Create says the first reason", () => {
+  expect(validateForm(form())).toEqual({});
+  const e = validateForm({ ...EMPTY_FORM, preset: "custom", cron: "bad", maxRuns: "0", usdPerDay: "", failPause: "2.5" });
+  expect(Object.keys(e)).toEqual(["agent", "project", "brief", "when", "maxRuns", "usdPerDay", "failPause"]);
+  expect(e.maxRuns).toBe("From 1 to 500 runs.");
+  expect(e.usdPerDay).toBe("Enter a number from 0.01 to 100.");
+  expect(e.failPause).toBe("Use a whole number.");
+  expect(blockedReason(e)).toBe("Choose an agent.");
+  expect(blockedReason({ when: "x" })).toBe("Fix the schedule.");
+  expect(blockedReason({})).toBeNull();
+  expect(validateForm(form({ brief: "x".repeat(2001) })).brief).toContain("2001 of 2000");
+  expect(validateForm(form({ type: "loop", gap: "0" })).gap).toContain("at least 1");
+  // A loop ignores a broken schedule draft.
+  expect(validateForm(form({ type: "loop", preset: "custom", cron: "nope" }))).toEqual({});
+  expect(limitError("expiresDays", "91")).toBe("From 1 to 90 days.");
+  expect(limitError("usdPerDay", "2.5")).toBeNull();
+});
+
+test("the body carries the browser's zone, the loop, the caps and the expiry", () => {
+  const b = jobBody(form({ preset: "weekdays", at: "08:30", brief: "  b  " }), TZ, NOW) as Record<string, unknown>;
+  expect(b.schedule).toEqual({ at: "08:30", days: [1, 2, 3, 4, 5], tz: TZ });
+  expect(b.brief).toBe("b");
+  expect(b.caps).toEqual({ maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 2 });
+  expect(b.expiresAt).toBe(new Date(NOW + 7 * 86_400_000).toISOString());
+  const loop = jobBody(form({ type: "loop", checkCmd: " bun test ", gap: "10" }), TZ, NOW) as Record<string, unknown>;
+  expect(loop.loop).toEqual({ checkCmd: "bun test", gapMin: 10 });
+  expect(loop.schedule).toBeUndefined();
+  expect((jobBody(form({ type: "loop" }), TZ, NOW) as Record<string, unknown>).loop).toEqual({ gapMin: 5 });
+  expect((jobBody(form({ preset: "custom", cron: "*/20 * * * *" }), TZ, NOW) as Record<string, unknown>).schedule).toEqual({ every: 20, tz: TZ });
+});
+
+test("server messages land on the field they name", () => {
+  expect(serverField("caps.maxRuns is 600; the maximum is 500")).toBe("maxRuns");
+  expect(serverField("caps.usdPerDay must be above 0; got 0")).toBe("usdPerDay");
+  expect(serverField("schedule.every must be a whole number of at least 15 minutes; got 5")).toBe("when");
+  expect(serverField("a schedule job needs a schedule")).toBe("when");
+  expect(serverField("brief is required")).toBe("brief");
+  expect(serverField("loop.checkCmd is owner-only: ...")).toBe("checkCmd");
+  expect(serverField("expiresAt is more than 90 days away")).toBe("expiresDays");
+  expect(serverField("agent must be an agent name; got \"\"")).toBe("agent");
+  expect(serverField("Could not change the job: disk full")).toBeNull();
+});
+
+test("limits: one-line summary, worst-case cost, and steppers that clamp", () => {
+  expect(limitsSummary(EMPTY_FORM)).toBe("20 runs · 30 min/run · $1/day · pause after 2 failures");
+  expect(limitsSummary({ ...EMPTY_FORM, failPause: "1" })).toContain("pause after 1 failure");
+  expect(worstCase(EMPTY_FORM)).toBe(7);
+  expect(worstCase({ ...EMPTY_FORM, usdPerDay: "" })).toBeNull();
+  const usd = { min: 0.01, max: 100, step: 0.5 };
+  expect(stepValue("1", 1, usd)).toBe("1.5");
+  expect(stepValue("0.4", -1, usd)).toBe("0.01");
+  expect(stepValue("99.9", 1, usd)).toBe("100");
+  expect(stepValue("", 1, { min: 1, max: 500, step: 1 })).toBe("1");
+  expect(stepValue("30", 1, { min: 1, max: 240, step: 5 })).toBe("35");
+});
+
+test("dirty only when something changed from the start", () => {
+  expect(isDirty(EMPTY_FORM, EMPTY_FORM)).toBe(false);
+  expect(isDirty({ ...EMPTY_FORM, brief: "x" }, EMPTY_FORM)).toBe(true);
+  expect(isDirty({ ...EMPTY_FORM, days: [1] }, { ...EMPTY_FORM })).toBe(false);
+});
+
+test("pickers: projects your jobs use come first, search matches every word", () => {
+  const p = (name: string) => ({ cwd: `/w/${name}`, path_display: `~/w/${name}`, name, manager: false, root: `/w/${name}` });
+  const opts = projectOptions([p("a"), p("b"), p("c"), p("d"), p("e"), p("f")], ["/w/e"]);
+  expect(opts.map((o) => o.label)).toEqual(["e", "a", "b", "c", "d", "f"]);
+  expect(opts.map((o) => o.group)).toEqual(["Recent", "Recent", "Recent", "Recent", "Recent", "All projects"]);
+  expect(filterOptions(opts, "w/ C").map((o) => o.label)).toEqual(["c"]);
+  expect(filterOptions(opts, "")).toHaveLength(6);
+});
+
+test("When shows the summary and next runs, or the cron error inline", () => {
+  const html = (f: JobForm, errors = {}) => renderToStaticMarkup(createElement(WhenSection, { f, set: () => {}, errors, tz: TZ, now: NOW }));
+  const ok = html(form());
+  expect(ok).toContain("Runs every weekday at 09:00, your time (Asia/Jakarta).");
+  expect(ok).toContain("Mon 7 Dec, 09:00");
+  expect(ok).toContain('role="radiogroup"');
+  const bad = html(form({ preset: "custom", cron: "*/5 * * * *" }), { when: "Runs at most every 15 minutes; */5 is too often." });
+  expect(bad).toContain("too often");
+  expect(bad).toContain('aria-invalid="true"');
+  expect(bad).not.toContain("Next runs");
+  expect(html(form({ type: "loop" }))).toContain("the loop stops only at its max runs");
+});
+
+test("the empty state invites a first job with two examples", () => {
+  const html = renderToStaticMarkup(createElement(JobsEmpty, { canWrite: true, onStart: () => {} }));
+  expect(html).toContain("Create your first job");
+  expect(html).toContain("Morning PR review");
+  expect(html).toContain("Fix until the tests pass");
+  expect(renderToStaticMarkup(createElement(JobsEmpty, { canWrite: false, onStart: () => {} }))).not.toContain("<button");
+});

@@ -52,14 +52,14 @@ export function JobStatus({ j, canWrite, onAct }: { j: JobView; canWrite: boolea
   );
 }
 
-/** Columns of the jobs table; `onAct` and `canWrite` feed the status cell and the row menu. */
-export function jobColumns(canWrite: boolean, onAct: (a: JobAction, j: JobView) => void): Column<JobView>[] {
+/** Columns of the jobs table; `onAct` and `canWrite` feed the status cell and the row menu; `highlight` marks a just-created job. */
+export function jobColumns(canWrite: boolean, onAct: (a: JobAction, j: JobView) => void, highlight?: string | null): Column<JobView>[] {
   return [
     { id: "job", header: "Job", primary: true, fill: true, hideable: false, cell: (j) => (
-      <span className="flex min-w-0 items-center gap-2">
+      <span className={cn("flex min-w-0 items-center gap-2 rounded-md", j.id === highlight && "-m-1 bg-tone-success-bg p-1 ring-2 ring-tone-success-border")}>
         <AgentAvatar role={j.agent} size={28} decorative />
         <span className="flex min-w-0 flex-col">
-          <span className="truncate font-medium">{j.agent}</span>
+          <span className="flex items-center gap-1.5 truncate font-medium">{j.agent}{j.id === highlight && <ToneBadge tone="success">New</ToneBadge>}</span>
           <span className="truncate text-xs text-muted-foreground" title={j.brief}>{kindLabel(j)}</span>
         </span>
       </span>
