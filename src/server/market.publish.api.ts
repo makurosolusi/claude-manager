@@ -5,7 +5,7 @@ import { asCliError } from "../market/market.error.ts";
 import { marketAuthed } from "../market/market.post.ts";
 import { previewPackPublish, publishDivision, type PackPublishOptions } from "../market/market.publish.pack.ts";
 import { renderAgentDraft } from "../market/market.publish.render.ts";
-import { asPublishError, previewAgentPublish, publishAgent, type PublishOptions } from "../market/market.publish.ts";
+import { asPublishError, previewAgentPublish, publishAgent, readRemoteAgent, type PublishOptions } from "../market/market.publish.ts";
 import { listPublished, uploadSha, type PublishedLink } from "../market/market.published.ts";
 import type { MarketDeps, MarketEntry } from "../market/market.types.ts";
 import { ownerOnly } from "../policy/policy.owner.ts";
@@ -81,12 +81,22 @@ async function publish(body: Body, deps: MarketDeps): Promise<Response> {
   const common = { major: bool(body.major, "major"), link: bool(body.link, "link"), changelog: str(body.changelog, "changelog"), license: str(body.license, "license"), slug: str(body.slug, "slug") };
   if (agent) {
     const opts: PublishOptions = { ...common, title: str(body.title, "title"), summary: str(body.summary, "summary"), category: str(body.category, "category"), tags: tags(body.tags) };
-    if (dry) return Response.json({ preview: await previewAgentPublish(market, agent, opts, deps) });
+    if (dry) {
+      const preview = await previewAgentPublish(market, agent, opts, deps);
+      return Response.json({ preview, previous: await previousFile(market, preview.id, deps) });
+    }
     return Response.json({ result: await publishAgent(market, agent, { ...opts, previewSha: previewSha! }, deps) });
   }
   const opts: PackPublishOptions = { ...common, category: str(body.category, "category"), tags: tags(body.tags) };
   if (dry) return Response.json({ preview: await previewPackPublish(market, division!, opts, deps) });
   return Response.json({ result: await publishDivision(market, division!, { ...opts, previewSha: previewSha! }, deps) });
+}
+
+/** The agent.md the market holds for `id` (the last publish, for the page's diff); null when unknown or unreadable. */
+async function previousFile(market: MarketEntry, id: string | null, deps: MarketDeps): Promise<string | null> {
+  const token = readMarketCredential(market.url)?.token;
+  if (!id || !token) return null;
+  return readRemoteAgent(market, token, id, deps).then((r) => r?.agentMd ?? null, () => null); // the diff is a help, not a gate
 }
 
 interface RemoteItem { id: string; latestVersion: string | null; review: string | null }
@@ -110,7 +120,10 @@ export function makePublishedReads(deps: MarketDeps) {
     const market = pickMarket(config.markets ?? [], url.searchParams.get("market"));
     let stale = false;
     let hit = cache.get(market.url);
-    if (!hit || now() - hit.at > PUBLISHED_TTL_MS) {
+    const links = listPublished().filter((l) => l.market === market.url);
+    // A publish since the last read (here, or the CLI) makes the cached remote list out of date: it would call the new link missing.
+    const newest = Math.max(0, ...links.map((l) => Date.parse(l.at) || 0));
+    if (!hit || now() - hit.at > PUBLISHED_TTL_MS || hit.at < newest) {
       try {
         hit = { at: now(), items: await remoteItems(market, deps) };
         cache.set(market.url, hit);
@@ -119,7 +132,7 @@ export function makePublishedReads(deps: MarketDeps) {
       }
     }
     const remote = hit?.items ?? null;
-    const items = listPublished().filter((l) => l.market === market.url).map((l): PublishedBadge => {
+    const items = links.map((l): PublishedBadge => {
       const r = remote?.find((x) => x.id.toLowerCase() === l.id.toLowerCase());
       let current: string | null = null;
       if (l.kind === "agent") {

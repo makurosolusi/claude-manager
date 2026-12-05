@@ -148,6 +148,16 @@ describe("GET /api/market/published", () => {
     expect((await get("/api/market/published")).body.items[0].state).toBe("missing");
   });
 
+  test("a publish after the last read refreshes the cached list instead of calling the new link missing", async () => {
+    fake.override["GET /v1/me/agents"] = json({ items: [] });
+    fake.override["GET /v1/me/packs"] = json({ items: [] });
+    expect((await get("/api/market/published")).body.items).toEqual([]);
+    clock += 1000;
+    await publishOnce();
+    fake.override["GET /v1/me/agents"] = meAgents(null);
+    expect((await get("/api/market/published")).body.items[0].state).toBe("published");
+  });
+
   test("an unreachable market leaves local badges and says stale", async () => {
     await publishOnce();
     fake.override["GET /v1/me/agents"] = () => { throw new TypeError("offline"); };
