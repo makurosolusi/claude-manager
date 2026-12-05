@@ -73,7 +73,7 @@ export async function lintRemote(market: MarketEntry, token: string, agentMd: st
   return { ok: o.ok === true, error: o.error ?? null, issues: Array.isArray(o.issues) ? o.issues : [], reviewReasons: Array.isArray(o.reviewReasons) ? o.reviewReasons : [], quality: typeof o.quality === "number" ? o.quality : null };
 }
 
-/** Reads the owner's own agent back, review state included; null on 404 (no such agent, or no version yet). */
+/** Reads the owner's own agent back, review state included; null when there is no such agent, version "0.0.0" when it has none yet. */
 export async function readRemoteAgent(market: MarketEntry, token: string, id: string, deps: MarketDeps = {}): Promise<RemoteAgent | null> {
   assertAgentId(id);
   try {
@@ -83,6 +83,8 @@ export async function readRemoteAgent(market: MarketEntry, token: string, id: st
     if (typeof v !== "string" || typeof o.agentMd !== "string") throw new MarketError("bad-response", `${new URL(market.url).host}/v1/me/agents/${id}: no version or agentMd`);
     return { latestVersion: v, agentMd: o.agentMd, review: typeof o.review === "string" ? o.review : null, status: typeof o.status === "string" ? o.status : "" };
   } catch (err) {
+    // A listing created here whose first version never went up (my.agents.api.ts answers 404 "has no version yet"): a link at 0.0.0.
+    if (err instanceof MarketApiError && err.status === 404 && /no version yet/.test(err.message)) return { latestVersion: "0.0.0", agentMd: "", review: null, status: "draft" };
     if (err instanceof MarketApiError && err.status === 404) return null;
     throw err;
   }
@@ -193,7 +195,9 @@ export async function uploadPreview(market: MarketEntry, cred: MarketCredential,
     id = await create(market, cred, p, deps);
     if (!id) return { outcome: "slug_taken", slug: p.slug, id: cred.handle ? agentIdOf(`${cred.handle}/${p.slug}`) : null };
   }
-  if (p.linking) await savePublished(linkOf(p, id, "0.0.0", "listed", "", now)); // linked even if the version below fails
+  // Linked before the version goes up: if it fails (rate limit, network, lint), the rerun posts onto this listing
+  // instead of creating it again and hitting slug_taken.
+  if (p.linking || !p.id) await savePublished(linkOf(p, id, "0.0.0", "listed", "", now));
   try {
     const { json } = await marketAuthed(market.url, `/v1/agents/${id}/versions`, { token: cred.token, body: { agentMd: p.agentMd, version: p.version, changelog: p.changelog, meta: { license: p.listing.license } }, deps });
     const o = (json ?? {}) as { status?: unknown; warnings?: unknown };

@@ -83,11 +83,17 @@ export function makeMarketPublishModule(deps: MarketDeps = {}): ApiModule {
   const published = makePublishedReads(deps);
   async function token(req: Request, body: Body): Promise<Response> {
     const market = pickMarket((await loadConfig()).markets ?? [], str(body.market, "market") ?? null);
-    published.clear(); // the market's answer depends on the token
-    if (req.method === "DELETE") return Response.json({ removed: removeMarketToken(market.url), token: marketTokenOf(market.url) });
+    // The market's answer depends on the token: the cache is dropped once the change is made. A `market token set` in a
+    // terminal is another process; this cache then refreshes on its 60 s age.
+    if (req.method === "DELETE") {
+      const removed = removeMarketToken(market.url);
+      published.clear();
+      return Response.json({ removed, token: marketTokenOf(market.url) });
+    }
     const raw = str(body.token, "token");
     if (!raw) throw new CliError("token: required");
     await connectMarketToken(market, raw, deps);
+    published.clear();
     return Response.json({ token: marketTokenOf(market.url) });
   }
   return {

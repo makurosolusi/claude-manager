@@ -162,6 +162,25 @@ describe("publish one agent", () => {
     expect(p.scrub.map((f) => `${f.where}:${f.rule}`)).toEqual(["listing.tags:email"]);
   });
 
+  test("create succeeds, the version upload gets a 429: the link is kept and the rerun uploads 1.0.0 onto it", async () => {
+    const create = fake.override["POST /v1/agents"] as (u: URL, i?: RequestInit) => Response;
+    fake.override["POST /v1/agents"] = (u, i) => { const r = create(u, i); market.limitNext = 1; return r; }; // the create passes, the version after it is limited
+    await expect(publish()).rejects.toMatchObject({ code: "rate-limited" });
+    expect(findPublished(MARKET_URL, "agent", "test-writer")).toMatchObject({ id: "ana/test-writer", version: "0.0.0", sha256: "" });
+    const again = await publish();
+    expect(again.preview).toMatchObject({ action: "update", id: "ana/test-writer", version: "1.0.0" });
+    expect(again.result).toMatchObject({ outcome: "published", id: "ana/test-writer", version: "1.0.0" });
+    expect(fake.calls.filter((c) => c.key === "POST /v1/agents")).toHaveLength(1);
+  });
+
+  test("a listing with no version yet and no local link: --link links it at 0.0.0 and uploads 1.0.0", async () => {
+    market.seed("test-writer", []);
+    expect((await publish()).result).toMatchObject({ outcome: "slug_taken" });
+    const linked = await publish({ link: true });
+    expect(linked.preview).toMatchObject({ action: "update", linking: true, id: "ana/test-writer", version: "1.0.0" });
+    expect(linked.result).toMatchObject({ outcome: "published", version: "1.0.0" });
+  });
+
   test("a preset is refused", async () => {
     await expect(previewAgentPublish(pinned(), "manager", {}, deps())).rejects.toMatchObject({ code: "not-publishable" });
   });
