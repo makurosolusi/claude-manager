@@ -37,9 +37,9 @@ test("proofs are bound to the key, the side and the nonce", () => {
 test("the key's ACL may name only the owner, SYSTEM and Administrators", () => {
   expect(aclProblem([USER, "S-1-5-18", "S-1-5-32-544"], USER)).toBeNull();
   expect(aclProblem([USER, "S-1-1-0", "S-1-5-32-545"], USER)).toBe("it is also readable by S-1-1-0, S-1-5-32-545");
-  expect(() => checkKeyAcl("k", ok({ user: USER, sids: [USER, "S-1-5-18"] }))).not.toThrow();
-  expect(() => checkKeyAcl("k", ok({ user: USER, sids: [USER, "S-1-5-11"] }))).toThrow("host key k: it is also readable by S-1-5-11");
-  expect(() => checkKeyAcl("k", ok({ user: USER, sids: [] }))).toThrow("gave no owner or entries");
+  expect(() => checkKeyAcl("k", ok({ user: USER, sids: `${USER},S-1-5-18` }))).not.toThrow();
+  expect(() => checkKeyAcl("k", ok({ user: USER, sids: `${USER},S-1-5-11` }))).toThrow("host key k: it is also readable by S-1-5-11");
+  expect(() => checkKeyAcl("k", ok({ user: USER, sids: "" }))).toThrow("gave no owner or entries");
   expect(() => checkKeyAcl("k", () => ({ exitCode: 1, stdout: "", stderr: "denied" }))).toThrow("Get-Acl exited 1: denied");
 });
 

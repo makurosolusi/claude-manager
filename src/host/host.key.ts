@@ -19,7 +19,7 @@ const ACL_TIMEOUT_MS = 15_000;
 const ACL_SCRIPT = "$a = Get-Acl -LiteralPath $env:CM_KEY_PATH; $u = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
   + "$s = @($a.Access | Where-Object { $_.AccessControlType -eq 'Allow' } | ForEach-Object { $r = $_.IdentityReference; "
   + "try { $r.Translate([Security.Principal.SecurityIdentifier]).Value } catch { $r.Value } }); "
-  + "ConvertTo-Json -Compress -InputObject @{ user = $u; sids = $s }";
+  + "ConvertTo-Json -Compress -InputObject @{ user = $u; sids = ($s -join ',') }"; // a joined string: Windows PowerShell 5.1 wraps arrays as {value, Count}
 
 /** The key file of the host on pipe `pipePath`, one per pipe name so test hosts in one state dir don't share it. */
 export const hostKeyPath = (pipePath: string, dir: string = hostDir()): string => join(dir, `${win32.basename(pipePath)}.key`);
@@ -75,7 +75,7 @@ export function checkKeyAcl(path: string, run: AclRun = runSync): void {
   } catch (err) {
     throw new Error(`check host key ${path}: Get-Acl output is not JSON: ${(err as Error).message}`, { cause: err });
   }
-  const sids = Array.isArray(acl.sids) ? acl.sids.map(String) : [];
+  const sids = typeof acl.sids === "string" ? acl.sids.split(",").filter(Boolean) : [];
   if (typeof acl.user !== "string" || !sids.length) throw new Error(`check host key ${path}: Get-Acl gave no owner or entries`);
   const problem = aclProblem(sids, acl.user);
   if (problem) throw new Error(`host key ${path}: ${problem}; keep the state folder private to you (CLAUDE_MANAGER_HOME) and start again`);

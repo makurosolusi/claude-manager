@@ -139,12 +139,13 @@ export function listenPipe<T>(path: string, h: HostSockHandlers<T>, o: { key: Bu
   // retried for a short while before it counts as another host's.
   const ready = new Promise<void>((resolve, reject) => {
     const deadline = Date.now() + PIPE_BUSY_RETRY_MS;
+    server.once("listening", () => resolve()); // once, not per attempt: a retry must not pile up listeners
     const attempt = () => {
       server.once("error", (err: NodeJS.ErrnoException) => {
         if (err.code === "EADDRINUSE" && Date.now() < deadline) return void setTimeout(attempt, PIPE_RETRY_STEP_MS);
         reject(new Error(`listen on host pipe ${path}: ${err.message}`, { cause: err }));
       });
-      server.listen(path, () => resolve());
+      server.listen(path);
     };
     attempt();
   });
