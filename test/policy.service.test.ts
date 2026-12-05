@@ -1,3 +1,4 @@
+import { devNull } from "node:os";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -110,7 +111,7 @@ describe("pure transforms", () => {
       expect(await reasonOf(() => hookCommand("/usr/local/bin/bun"))).toEqual({ reason: "conflict", message: SOURCE_HOOK_ERROR });
       const dev = hookCommand("/usr/local/bin/bun", true);
       expect(dev.command).toBe("/usr/local/bin/bun");
-      expect(dev.args).toEqual(["--config=/dev/null", "--no-env-file", join(import.meta.dir, "..", "src", "cli.ts"), "hook", "pre-tool-use"]);
+      expect(dev.args).toEqual([`--config=${devNull}`, "--no-env-file", join(import.meta.dir, "..", "src", "cli.ts"), "hook", "pre-tool-use"]);
       process.env[DEV_POLICY_ENV] = "1";
       expect(hookCommand("/usr/local/bin/bun").args).toEqual(dev.args);
     } finally {

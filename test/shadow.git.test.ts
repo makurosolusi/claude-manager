@@ -1,3 +1,4 @@
+import { devNull } from "node:os";
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -7,7 +8,7 @@ import { Projects } from "../src/host/shadow.project.ts";
 import { makeProject, put, setup } from "./shadow.helpers.ts";
 import { useTempHome } from "./test.home.ts";
 
-const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+const GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1" };
 const git = (cwd: string, ...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, env: GIT_ENV }).stdout.toString().trim();
 const objectCount = (dir: string) => readdirSync(join(dir, ".git", "objects"), { recursive: true }).length;
 
