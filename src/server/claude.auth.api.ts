@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { authStatus, type StatusDeps } from "../claude/claude.auth.ts";
 import { cancelLogin, loginView, LoginRefused, startLogin, type LoginDeps } from "../claude/claude.auth.login.ts";
 import type { AuthView } from "../claude/claude.auth.types.ts";
+import { callerOfRequest, requestInfo } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, STATUS, trim } from "./policy.api.ts";
 import { checkWrite, LOCAL_HOSTS } from "./write.guard.ts";
@@ -16,9 +17,14 @@ const ACCEPTED = 202;
 const FORBIDDEN = 403;
 const WRITE_PATHS = [LOGIN_PATH, CANCEL_PATH];
 
-/** True for a request from the computer running claude-manager: its Origin (or, same-origin GETs send none, its Host) is loopback. */
-export const isLocal = (origin: string | null, url: URL, port?: number): boolean => {
+/**
+ * True for a request from the computer running claude-manager: its Origin (or, same-origin GETs send none, its Host) is loopback
+ * AND the connection itself came from loopback (a client may forge both headers) or the request was built in this process.
+ */
+export const isLocal = (req: Request | undefined, url: URL, port?: number): boolean => {
   try {
+    if (req && !requestInfo(req).loopback && !callerOfRequest(req)) return false;
+    const origin = req?.headers.get("origin");
     const u = origin ? new URL(origin) : url;
     return u.protocol === "http:" && LOCAL_HOSTS.includes(u.hostname) && (port === undefined || u.port === String(port));
   } catch {
@@ -39,14 +45,14 @@ export function makeClaudeAuthModule(deps: { status?: StatusDeps; login?: LoginD
     matches: (p) => [AUTH_PATH, ...WRITE_PATHS].includes(trim(p)),
     isWrite,
     read: (_db: Database, url: URL, req?: Request, _session?, port?: number) =>
-      trim(url.pathname) !== AUTH_PATH ? undefined : view(isLocal(req?.headers.get("origin") ?? null, url, port)).then((v) => Response.json(v), (err) => errorResponse(err, `GET ${AUTH_PATH}`)),
+      trim(url.pathname) !== AUTH_PATH ? undefined : view(isLocal(req, url, port)).then((v) => Response.json(v), (err) => errorResponse(err, `GET ${AUTH_PATH}`)),
     async write(req, _db, pathname, session, port) {
       const checked = await checkWrite(req, { ...session, port, isWriteRoute: isWrite(req.method, pathname) });
       if (!checked.ok) return checked.res;
       const path = trim(pathname);
       try {
         // checkWrite also admits a paired phone's origin; the browser and its localhost callback live on this computer.
-        if (!isLocal(req.headers.get("origin"), new URL(req.url), port)) return reply("Sign in on the computer that runs claude-manager", "local-only", FORBIDDEN);
+        if (!isLocal(req, new URL(req.url), port)) return reply("Sign in on the computer that runs claude-manager", "local-only", FORBIDDEN);
         if (path === CANCEL_PATH) {
           cancelLogin();
           return Response.json(await view(true));

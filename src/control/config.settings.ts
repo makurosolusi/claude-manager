@@ -41,7 +41,7 @@ const MANAGER_KEYS: Record<keyof ManagersSettings, Omit<Setting, "key" | "defaul
   dashboardHost: { type: "text", summary: "Address the dashboard binds (0.0.0.0 = every interface; phones must pair)", applies: ON_DASHBOARD },
   allowedHosts: { type: "list", summary: "Extra Host names the dashboard answers to (a proxy's name)", applies: ON_DASHBOARD },
   allowedOrigins: { type: "list", summary: "Extra origins that may write", applies: ON_DASHBOARD },
-  notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = off)", applies: ON_HOST },
+  notifyCommand: { type: "list", nullable: true, summary: "Program and arguments run for a notification (none = off)", applies: ON_HOST, ownerOnly: "the dashboard" },
   autopilot: { type: "bool", summary: "Managers recover by themselves and clean up after agents", applies: "now" },
   terminalInput: { type: "text", values: ["loopback", "paired"], summary: "Who may type into a terminal manager: this computer, or paired devices too", applies: ON_DASHBOARD },
 };

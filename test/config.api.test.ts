@@ -1,11 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
-import { markActor } from "../src/server/access.guard.ts";
+import { checkAccess, markActor } from "../src/server/access.guard.ts";
 import type { ConfigPutResult, ConfigView } from "../src/server/config.api.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
@@ -99,7 +99,7 @@ test("a path-valued setting is hidden from a phone and masked in privacy mode", 
   expect(JSON.stringify(row(await get(), "notifyCommand").value)).not.toContain("someone");
 });
 
-test("the update check compares versions, caches a good answer and never caches a failure", async () => {
+test("the update check compares versions, caches a good answer for an hour and a failure for a minute, shares one request and limits fresh to once a minute", async () => {
   clearUpdateCache();
   const [major, minor, patch] = pkg.version.split(".").map(Number) as [number, number, number];
   let calls = 0;
@@ -109,12 +109,26 @@ test("the update check compares versions, caches a good answer and never caches 
   expect(first.url).toContain(`/releases/tag/v${major}.${minor}.${patch + 1}`);
   await updateView(false, newer, 1000);
   expect(calls).toBe(1);
-  await updateView(true, newer, 2000);
+  await updateView(true, newer, 2000); // fresh within a minute of the last check: from the cache
+  expect(calls).toBe(1);
+  await updateView(true, newer, 61_000);
   expect(calls).toBe(2);
   clearUpdateCache();
-  const failed = await updateView(false, async () => { throw new Error("HTTP 503"); }, 0);
+  let fails = 0;
+  const down = async (): Promise<never> => { fails++; throw new Error("HTTP 503"); };
+  const failed = await updateView(false, down, 0);
   expect(failed).toMatchObject({ latest: null, newer: false, url: null, error: expect.stringContaining("HTTP 503") });
-  expect((await updateView(false, async () => ({ tag: "v0.0.1", body: "", sizes: {} }), 0)).newer).toBe(false);
+  await updateView(false, down, 30_000);
+  await updateView(true, down, 30_000);
+  expect(fails).toBe(1); // a failure is cached for a minute, fresh included
+  await updateView(false, down, 61_000);
+  expect(fails).toBe(2);
+  clearUpdateCache();
+  let slow = 0;
+  const gate = async () => (slow++, await Bun.sleep(20), { tag: "v0.0.1", body: "", sizes: {} });
+  const both = await Promise.all([updateView(false, gate, 0), updateView(true, gate, 0)]);
+  expect(slow).toBe(1);
+  expect(both[0]).toBe(both[1]);
 });
 
 test("logDetail is owner-only for agents but the owner may set it from this computer", async () => {
@@ -124,4 +138,41 @@ test("logDetail is owner-only for agents but the owner may set it from this comp
   const agent = await put({ key: "logDetail", value: "off" }, { actor: "manager:abc" });
   expect(agent.status).toBe(403);
   expect(saved().logDetail).toBe("basic");
+});
+
+// A paired device on the LAN: the connection comes from a non-loopback address, whatever its Origin and Host headers say.
+const PEER = "192.168.1.20";
+const fromPeer = (req: Request): Request => { checkAccess(req, PEER, RW.access!, () => true); return req; };
+
+test("a paired LAN device that forges a loopback Origin is refused: PUT /api/config and PUT /api/claude/binary", async () => {
+  const etag = (await get()).etag;
+  const forged = (path: string, body: unknown) => fromPeer(new Request(`${BASE}${path}`, { method: "PUT", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json", "if-match": etag }, body: JSON.stringify(body) }));
+  const cfg = (await handleRequest(forged("/api/config", { key: "logDetail", value: "off" }), db, PORT, undefined, RW))!;
+  expect([cfg.status, ((await cfg.json()) as { code?: string }).code]).toEqual([403, "local-only"]);
+  expect(existsSync(configPath())).toBe(false); // nothing was written
+  const bin = (await handleRequest(forged("/api/claude/binary", { path: "/bin/echo" }), db, PORT, undefined, RW))!;
+  expect(bin.status).toBe(403);
+});
+
+test("a GET from a remote peer with a forged Host is not local: values that name a program or a path are hidden", async () => {
+  seed({ notifyCommand: ["/usr/bin/notify", "x"], terminalInput: "paired", dashboardPort: 6000 });
+  const req = fromPeer(new Request(`${BASE}/api/config`, { headers: { origin: BASE, host: `127.0.0.1:${PORT}` } }));
+  const v = (await (await handleRequest(req, db, PORT, undefined, RW))!.json()) as ConfigView;
+  expect(v.local).toBe(false);
+  for (const key of ["notifyCommand", "terminalInput", "logDetail", "claudePath"]) expect(row(v, key)).toMatchObject({ hidden: true, value: null, default: null });
+  expect(row(v, "dashboardPort").value).toBe(6000);
+});
+
+test("on this computer notifyCommand and terminalInput show, unless privacy mode is on", async () => {
+  seed({ notifyCommand: ["/usr/bin/notify"], terminalInput: "paired" });
+  expect(row(await get(), "notifyCommand")).toMatchObject({ hidden: false, value: ["/usr/bin/notify"] });
+  setPrivacy(true);
+  for (const key of ["notifyCommand", "terminalInput"]) expect(row(await get(), key)).toMatchObject({ hidden: true, value: null });
+});
+
+test("notifyCommand is set from this computer (200) and refused for an agent (403)", async () => {
+  expect((await put({ key: "notifyCommand", value: ["notify-send", "done"] })).status).toBe(200);
+  expect(saved().notifyCommand).toEqual(["notify-send", "done"]);
+  expect((await put({ key: "notifyCommand", value: ["sh", "-c", "x"] }, { actor: "manager:abc" })).status).toBe(403);
+  expect(saved().notifyCommand).toEqual(["notify-send", "done"]);
 });

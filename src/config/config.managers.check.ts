@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { Config } from "./config.store.ts";
 import {
   MANAGERS_DEFAULTS, MANAGERS_RANGES, MAX_ALLOWED_HOSTS, MAX_ALLOWED_ORIGINS, type ManagersSettings, type TerminalInput,
@@ -10,6 +11,18 @@ const TERMINAL_INPUTS: readonly unknown[] = ["loopback", "paired"] satisfies Ter
 type NumKey = keyof typeof MANAGERS_RANGES;
 
 const isStr = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+const HOSTNAME_RE = /^(?=.{1,253}$)[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*$/;
+/** A DNS name or an IP address, nothing else: no scheme, path, space or wildcard. `[::1]` and `name:port` are taken for allowed Host names. */
+export function isHostName(v: string, withPort = false): boolean {
+  let h = v;
+  if (withPort) {
+    const m = v.match(/^(\[[^\]]+\]|[^:]+)(?::(\d{1,5}))?$/);
+    if (!m) return false;
+    h = m[1]!.replace(/^\[|\]$/g, "");
+    if (m[2] !== undefined && Number(m[2]) > 65_535) return false;
+  }
+  return isIP(h) !== 0 || HOSTNAME_RE.test(h);
+}
 const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr);
 
 /** Resolves every managers key from config: out-of-range numbers clamp, anything else invalid falls back to the default; never throws. */
@@ -32,11 +45,11 @@ export function managersSettings(config: Partial<Config>): { settings: ManagersS
   const autopilot = raw.autopilot;
   if (autopilot !== undefined) typeof autopilot === "boolean" ? (settings.autopilot = autopilot) : bad("autopilot", "must be a boolean");
   const host = raw.dashboardHost;
-  if (host !== undefined) isStr(host) ? (settings.dashboardHost = host.trim()) : bad("dashboardHost", "must be a non-empty string");
+  if (host !== undefined) isStr(host) && isHostName(host.trim()) ? (settings.dashboardHost = host.trim()) : bad("dashboardHost", "must be a host name or an IP address");
   const hosts = raw.allowedHosts;
   if (hosts !== undefined) {
-    if (isStrList(hosts) && hosts.length <= MAX_ALLOWED_HOSTS) settings.allowedHosts = hosts.map((h) => h.trim());
-    else bad("allowedHosts", `must be an array of at most ${MAX_ALLOWED_HOSTS} non-empty strings`);
+    if (isStrList(hosts) && hosts.length <= MAX_ALLOWED_HOSTS && hosts.every((h) => isHostName(h.trim(), true))) settings.allowedHosts = hosts.map((h) => h.trim());
+    else bad("allowedHosts", `must be an array of at most ${MAX_ALLOWED_HOSTS} host names or IP addresses (name or name:port)`);
   }
   const origins = raw.allowedOrigins;
   if (origins !== undefined) {

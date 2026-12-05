@@ -1,10 +1,12 @@
 import { useId, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
 import { CHECK_BOX, SELECT } from "@/components/budget.panel.tsx";
+import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { cn } from "@/lib/cn.ts";
 import { appliesNote, draftOf, parseDraft, putSetting, sameValue, type ConfigRowView, type SettingChange } from "@/lib/settings.client.ts";
+import { exposureWarning } from "@/lib/settings.exposure.ts";
 import type { SettingEntry } from "@/lib/settings.registry.ts";
 import { failureOf, type SaveFailure } from "@/lib/smart.client.ts";
 
@@ -53,6 +55,7 @@ export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Prop
   const [failure, setFailure] = useState<SaveFailure | null>(null);
   const [draft, setDraft] = useState(() => draftOf(row));
   const [invalid, setInvalid] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<{ change: SettingChange; text: string } | null>(null);
   const locked = !canChange || row.hidden === true;
   const off = locked || busy;
 
@@ -68,11 +71,16 @@ export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Prop
       onSaved(); // success shows the saved value, a 412 the current one
     }
   };
+  /** A change that opens the dashboard to other devices is saved only after the owner confirms. */
+  const request = (change: SettingChange) => {
+    const text = exposureWarning(row.key, change, row.value);
+    if (text) setConfirming({ change, text }); else void save(change);
+  };
   const submit = () => {
     const parsed = parseDraft(row, draft);
     if ("error" in parsed) { setInvalid(parsed.error); return; }
     setInvalid(null);
-    void save(parsed);
+    request(parsed);
   };
 
   let control: ReactNode;
@@ -86,7 +94,7 @@ export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Prop
     );
   } else if (row.values) {
     control = (
-      <select aria-label={entry.label} value={String(row.value ?? "")} disabled={off} className={SELECT} onChange={(e) => void save({ value: e.target.value })}>
+      <select aria-label={entry.label} value={String(row.value ?? "")} disabled={off} className={SELECT} onChange={(e) => request({ value: e.target.value })}>
         {row.values.map((v) => <option key={v} value={v}>{v}</option>)}
       </select>
     );
@@ -124,6 +132,8 @@ export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Prop
   );
   return (
     <SettingBlock entry={entry} note={note}>
+      <ConfirmDialog open={confirming !== null} title="Make the dashboard reachable from other devices?" body={confirming?.text} confirmLabel="Allow" busy={busy}
+        onCancel={() => { setConfirming(null); setDraft(draftOf(row)); }} onConfirm={() => { const c = confirming; setConfirming(null); if (c) void save(c.change); }} />
       <div className="flex flex-wrap items-center gap-2 sm:justify-end">
         {control}
         {canReset && (

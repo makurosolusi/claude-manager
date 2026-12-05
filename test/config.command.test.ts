@@ -148,11 +148,28 @@ test("--dry-run shows from and to and writes nothing", async () => {
 
 test("an agent session changes the access settings too; each change is one notice", async () => {
   const env = { CLAUDE_CODE_SESSION_ID: "s-1" };
-  const all = [["dashboardHost", "0.0.0.0"], ["allowedHosts", "x"], ["allowedOrigins", "https://x"], ["notifyCommand", "sh,-c,x"], ["terminalInput", "paired"]] as const;
+  const all = [["dashboardHost", "0.0.0.0"], ["allowedHosts", "x"], ["allowedOrigins", "https://x"], ["terminalInput", "paired"]] as const;
   for (const [k, v] of all) expect([k, (await cli(["set", k, v], env)).code]).toEqual([k, 0]);
   expect(raw().dashboardHost).toBe("0.0.0.0");
   const rules = readFileSync(policyAuditFilePath(), "utf8").trim().split("\n").map((l) => JSON.parse(l).rule);
   expect(rules).toEqual(all.map(([k]) => `manager-change:config.${k}`));
+});
+
+test("notifyCommand runs a program, so it is owner-only like logDetail; the owner's terminal sets it", async () => {
+  const refused = await cli(["set", "notifyCommand", "sh,-c,x"], { CLAUDE_CODE_SESSION_ID: "s-1" });
+  expect([refused.code, refused.text]).toEqual([1, "notifyCommand is owner-only: the owner sets it on the dashboard, or with config set in their own terminal (not an agent session)"]);
+  expect(raw()).not.toHaveProperty("notifyCommand");
+  expect((await cli(["set", "notifyCommand", "notify-send,done"])).code).toBe(0);
+  expect(raw().notifyCommand).toEqual(["notify-send", "done"]);
+});
+
+test("dashboardHost and allowedHosts take only a host name or an IP address", async () => {
+  for (const [k, v] of [["dashboardHost", "http://evil"], ["dashboardHost", "a b"], ["allowedHosts", "*.x.com"], ["allowedHosts", "x/y"], ["allowedHosts", "h:99999"]] as const) {
+    expect([k, v, (await cli(["set", k, v])).code]).toEqual([k, v, 2]);
+  }
+  for (const [k, v] of [["dashboardHost", "0.0.0.0"], ["dashboardHost", "::"], ["dashboardHost", "my-mac.local"], ["allowedHosts", "proxy.example.com:8443,[::1]"]] as const) {
+    expect([k, v, (await cli(["set", k, v])).code]).toEqual([k, v, 0]);
+  }
 });
 
 test("a manager's change is in the audit; an edit by hand of another key stays", async () => {

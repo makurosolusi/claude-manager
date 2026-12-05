@@ -20,7 +20,7 @@ manager, agent or brain page also takes which one (id or its start, name, or pro
 
 Options:
   --tab <tab>           A tab of the page, e.g. open claude --tab memory
-  --show <name=value>   A view of the page, e.g. open protection --show view=what-happened
+  --show <name=value>   A view of the page, e.g. open protection --show view=advanced
   --project <dir>       Filter the page to a project
   --print               Only print the address; open nothing
   --start               Start the dashboard first when it is not running

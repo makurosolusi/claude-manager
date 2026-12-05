@@ -99,11 +99,12 @@ describe("sidebar", () => {
     expect(html).not.toContain(">Collapse<");
   });
 
-  test("collapsed: the same spot expands it, and the logo makes room", () => {
+  test("collapsed: the logo stays as a Home link above the expand button", () => {
     const html = side(true);
     expect(html).toMatch(/aria-label="Expand sidebar" aria-expanded="false"/);
     expect(html.indexOf('aria-label="Expand sidebar"')).toBeLessThan(html.indexOf('aria-label="Main"'));
-    expect(html).not.toContain('title="claude-manager"');
+    expect(html).toContain('aria-label="claude-manager, Home"');
+    expect(html.indexOf('aria-label="claude-manager, Home"')).toBeLessThan(html.indexOf('aria-label="Expand sidebar"'));
   });
 
   test("too narrow to expand: the logo, no toggle", () => {

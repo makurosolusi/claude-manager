@@ -20,7 +20,7 @@ const FORBIDDEN = 403;
 const OWN_ENDPOINT_KEY = "claudePath";
 const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
 
-/** One setting as the page may show it. `hidden`: its value holds a path and the request is not from this computer (value and default are then null). */
+/** One setting as the page may show it. `hidden`: its value is a path or names a program (notifyCommand, terminalInput, owner-only keys) and the request is not from this computer, or privacy mode is on (value and default are then null). */
 export interface ConfigRowView extends SettingRow {
   values?: readonly string[];
   range?: readonly [number, number];
@@ -40,8 +40,12 @@ const control = () => Promise.all([import("../control/config.change.ts"), import
 const holdsPath = (v: unknown): boolean => (typeof v === "string" ? v.includes("/") : Array.isArray(v) && v.some(holdsPath));
 const maskDeep = (v: unknown): unknown => (typeof v === "string" ? maskPaths(v) : Array.isArray(v) ? v.map(maskDeep) : v);
 
+// Keys that name a program or who may type into a terminal: only this computer sees them, and privacy mode hides them too.
+const SENSITIVE_KEYS: ReadonlySet<string> = new Set(["notifyCommand", "terminalInput"]);
+
 function rowView(s: Setting, row: SettingRow, local: boolean): ConfigRowView {
-  const hidden = !local && (holdsPath(row.value) || holdsPath(row.default));
+  const sensitive = s.ownerOnly !== undefined || SENSITIVE_KEYS.has(s.key);
+  const hidden = (!local && (sensitive || holdsPath(row.value) || holdsPath(row.default))) || (isPrivacy() && sensitive);
   const show = (v: unknown) => (hidden ? null : isPrivacy() ? maskDeep(v) : v);
   return {
     ...row, value: show(row.value), default: show(row.default),
@@ -56,7 +60,7 @@ async function view(local: boolean): Promise<ConfigView> {
 }
 
 const isWrite = (method: string, p: string) => method === "PUT" && trim(p) === CONFIG_API_PATH;
-const isLocalReq = (req: Request | undefined, url: URL, port?: number) => isLocal(req?.headers.get("origin") ?? null, url, port);
+const isLocalReq = (req: Request | undefined, url: URL, port?: number) => isLocal(req, url, port);
 
 export const configModule: ApiModule = {
   matches: (p) => trim(p) === CONFIG_API_PATH,
