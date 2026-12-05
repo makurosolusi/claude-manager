@@ -4,7 +4,7 @@ import { CliError } from "../cli.error.ts";
 import { appDir } from "../app.paths.ts";
 import { pickManagers, type ManagersSettings } from "./config.managers.ts";
 import { sanitizeHidden } from "../projects/projects.hidden.ts";
-import { DEFAULT_LOG_DETAIL, LOG_DETAILS, type LogDetail } from "../policy/audit.detail.ts";
+import { DEFAULT_LOG_DETAIL, isLogDetail, type LogDetail } from "../policy/audit.detail.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
 import { writeJson } from "../storage/json.file.ts";
 import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
@@ -104,7 +104,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
     ...(typeof saved.claudePath === "string" && saved.claudePath.startsWith("/") ? { claudePath: saved.claudePath } : {}),
-    ...(LOG_DETAILS.includes(saved.logDetail as LogDetail) ? { logDetail: saved.logDetail } : {}),
+    ...(isLogDetail(saved.logDetail) ? { logDetail: saved.logDetail } : {}), // a bad hand-edit reads as the default; doctor warns
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }

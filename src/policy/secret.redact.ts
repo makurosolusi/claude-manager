@@ -19,12 +19,16 @@ const PATTERNS: [RegExp, string][] = [
   [/\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})/g, REDACTED],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, REDACTED],
 ];
-/** A run of 32+ token characters with a letter and a digit and no separator: a key, hash or random id. Paths (`/`), kebab and dotted names are not. */
+/** A run of 32+ token characters with a letter and a digit and no separator: a key or random id. Paths (`/`), kebab and dotted names are not. */
 const LONG_RANDOM = /(?<![A-Za-z0-9_+/=-])(?=[A-Za-z0-9_+=]*[0-9])(?=[A-Za-z0-9_+=]*[A-Za-z])[A-Za-z0-9_+=]{32,}(?![A-Za-z0-9_+/=-])/g;
+
+/** Hex of at most 40 characters (a git SHA-1, full or short) is kept: commands name commits. Longer hex, or hex in a secret-named assignment or flag, is still masked. */
+const HEX_KEEP_MAX = 40;
+const isGitHash = (s: string) => s.length <= HEX_KEEP_MAX && /^[0-9a-f]+$/i.test(s);
 
 /** `text` with credentials replaced by `***`: URL logins, secret-named assignments and flags, bearer values, known token shapes and long random strings. */
 export function redactSecrets(text: string): string {
-  return PATTERNS.reduce((t, [re, to]) => t.replace(re, to), text).replace(LONG_RANDOM, REDACTED);
+  return PATTERNS.reduce((t, [re, to]) => t.replace(re, to), text).replace(LONG_RANDOM, (m) => (isGitHash(m) ? m : REDACTED));
 }
 
 /** Longest input the redactor reads; a longer command is cut first, so its cost stays bounded. */

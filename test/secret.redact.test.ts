@@ -50,8 +50,18 @@ describe("redactSecrets", () => {
       "git log --author=bip --oneline -5",
       "echo PATH=$PATH",
       "docker run -e NODE_ENV=production app:1.2.3",
+      "git checkout 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
+      "git show 1A2B3C4D5E6F7A8B9C0D1E2F3A4B5C6D7E8F9A0B --stat",
     ]) expect(redactSecrets(cmd)).toBe(cmd);
   });
+});
+
+test("hex longer than a git SHA, or hex in a secret-named assignment or flag, is still masked", () => {
+  const sha = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b";
+  const long = `${sha}1a2b3c4d5e6f7a8b9c0d1e2f`;
+  expect(redactSecrets(`docker pull app@sha256:${long}`)).toBe(`docker pull app@sha256:${REDACTED}`);
+  expect(redactSecrets(`API_TOKEN=${sha} run`)).toBe("API_TOKEN=*** run");
+  expect(redactSecrets(`deploy --token ${sha}`)).toBe("deploy --token ***");
 });
 
 describe("commandSummary", () => {

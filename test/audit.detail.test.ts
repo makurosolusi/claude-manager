@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { auditDetail, COMMAND_MAX, readLogDetail, shownPath } from "../src/policy/audit.detail.ts";
+import { checkLogDetail } from "../src/commands/doctor.policy.ts";
+import { loadConfig, logDetailOf } from "../src/config/config.store.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -22,11 +24,15 @@ describe("readLogDetail", () => {
     write(JSON.stringify({ logDetail: "basic" }));
     expect(readLogDetail()).toBe("basic");
   });
-  test("an unknown value or a broken file records nothing more (off)", () => {
+  test("an unknown value or a broken file reads as the default, as the page reads it; doctor warns about the value", async () => {
     write(JSON.stringify({ logDetail: "everything" }));
-    expect(readLogDetail()).toBe("off");
+    expect(readLogDetail()).toBe("full");
+    expect(logDetailOf(await loadConfig())).toBe("full");
+    expect(await checkLogDetail()).toEqual([{ ok: "warn", label: expect.stringContaining('logDetail "everything" in config.json is not full, basic, off') }]);
+    write(JSON.stringify({ logDetail: "basic" }));
+    expect(await checkLogDetail()).toEqual([]);
     write("{not json");
-    expect(readLogDetail()).toBe("off");
+    expect(readLogDetail()).toBe("full");
   });
 });
 

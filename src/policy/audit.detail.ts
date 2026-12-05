@@ -37,16 +37,21 @@ export interface AuditDetail {
 }
 export const DETAIL_KEYS: readonly (keyof AuditDetail)[] = ["project", "agent", "tool", "manager", "target", "command"];
 
-/** `logDetail` from config.json, read directly (the hook can't load the config store). Unreadable or unknown = "off": never record more than asked. */
+/** True for a value `logDetail` may take. */
+export const isLogDetail = (v: unknown): v is LogDetail => LOG_DETAILS.some((l) => l === v);
+
+/**
+ * `logDetail` from config.json, read directly (the hook can't load the config store). Missing, unknown or unreadable =
+ * the default, as the config store reads it, so the hook and the page always agree; `doctor` warns about a bad value.
+ */
 export function readLogDetail(path = join(appDir(), "config.json")): LogDetail {
   let raw: unknown;
   try {
     raw = (JSON.parse(readFileSync(path, "utf8")) as { logDetail?: unknown }).logDetail;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "ENOENT" ? DEFAULT_LOG_DETAIL : "off";
+  } catch {
+    return DEFAULT_LOG_DETAIL; // missing or torn file: the page reads the same default (doctor reports a broken config)
   }
-  if (raw === undefined) return DEFAULT_LOG_DETAIL;
-  return LOG_DETAILS.find((l) => l === raw) ?? "off";
+  return isLogDetail(raw) ? raw : DEFAULT_LOG_DETAIL;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
