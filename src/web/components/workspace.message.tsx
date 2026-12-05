@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Brain, Check, ChevronRight, Copy, LoaderCircle, RotateCcw } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { renderMarkdown } from "@/components/claude.md.preview.tsx";
+import { Markdown } from "@/components/claude.md.preview.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import type { ToolCall } from "@/lib/managers.model.ts";
@@ -13,7 +13,7 @@ const COPIED_MS = 1500;
 /** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). */
 export const Prose = ({ text, caret = false }: { text: string; caret?: boolean }) => (
   <div className="flex min-w-0 flex-col gap-3 text-[15px] leading-[1.7] break-words [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0">
-    {renderMarkdown(text)}
+    <Markdown text={text} />
     {caret && <p className="-mt-3"><StreamCaret /></p>}
   </div>
 );

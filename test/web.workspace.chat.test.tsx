@@ -119,8 +119,8 @@ describe("activity strip state from events", () => {
     const live = renderToStaticMarkup(<ActivityStrip speaker={max} live mood={a.mood} label={a.label} bots={a.bots} />);
     expect(live).toContain("Waiting on 1 bot");
     expect(live).toContain('aria-label="Cody, Editing files. Show its card"');
-    expect(live).toContain('aria-live="polite"');
-    const done = renderToStaticMarkup(<ActivityStrip speaker={max} live={false} mood="done" label="Done" bots={[]} summary="3 bots · 4m 12s · $0.38" />);
+    expect(live).not.toContain("aria-live"); // the page's LiveAnnouncer is the one voice
+    const done = renderToStaticMarkup(<ActivityStrip speaker={max} live={false} mood="done" label="Done" bots={[]} summary="3 bots · 4m 12s · $0.38" outcome="done" />);
     expect(done).toContain("3 bots · 4m 12s · $0.38");
     expect(renderToStaticMarkup(<ActivityStrip speaker={max} live={false} mood="done" label="Done" bots={[]} />)).toBe("");
   });
@@ -173,7 +173,7 @@ describe("recap and footer", () => {
     expect(spanOf(4_000, [worker({ endedAt: "2026-12-05T10:01:00.000Z" })])).toBe(60_000);
     expect(spanOf(4_000, [worker({})])).toBe(4_000);
     // The owner's turn and the turn a bot's hand-back started both count toward the reply.
-    expect(totalsOf([{ afterId: "m1", costUsd: 0.06, durationMs: 6_000 }, { afterId: "m3", costUsd: 0.29, durationMs: 9_000 }, { afterId: "x", costUsd: 1, durationMs: 1 }], ["m1", "m2", "m3"])).toEqual({ ms: 15_000, costUsd: 0.35 });
+    expect(totalsOf([{ afterId: "m1", costUsd: 0.06, durationMs: 6_000 }, { afterId: "m3", costUsd: 0.29, durationMs: 9_000 }, { afterId: "x", costUsd: 1, durationMs: 1 }], ["m1", "m2", "m3"])).toEqual({ ms: 15_000, costUsd: 0.35, isError: false });
     expect(totalsOf([], ["m1"])).toEqual({});
     expect(toolTally([agent("a", "coder", ""), { id: "b", name: "Task", input: {}, status: "done" }, { id: "c", name: "Read", input: {}, status: "done" }])).toEqual([{ name: "Agent", count: 2 }, { name: "Read", count: 1 }]);
   });

@@ -6,8 +6,10 @@ import type { DivisionView, PoolAgent } from "../../server/divisions.types.ts";
 
 const kindOf = (p: PoolAgent | undefined) => (p?.kind === "builtin" ? "external" : p?.kind);
 
-/** The persona of an agent as the pool knows it: a preset's own, else a generic one whose nickname is the name. */
-export const personaFor = (name: string, pool: readonly PoolAgent[] = []): Persona => personaOf(name, kindOf(pool.find((x) => x.name === name)));
+type Kind = Parameters<typeof personaOf>[1];
+/** The persona of an agent, from the pool or its known kind: a preset's own, else a generic one whose nickname is the name. */
+export const personaFor = (name: string, from: readonly PoolAgent[] | Kind = []): Persona =>
+  personaOf(name, typeof from === "string" || from === undefined ? from : kindOf(from.find((x) => x.name === name)));
 
 /** Who answers a chat: the face role, the nickname and where it sits ("Manager · Default"). Plain Claude is just "Claude". */
 export interface Speaker { role: string; nickname: string; title: string; team?: string; manager: boolean }

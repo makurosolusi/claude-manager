@@ -12,7 +12,7 @@ import { ActivityStrip } from "@/components/workspace.activity.tsx";
 import { ChatThread, isEmptyChat, type Crew } from "@/components/workspace.chat.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { AgentChip, ModeChip, ModelChip } from "@/components/workspace.chips.tsx";
-import { focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { Greeting, Starters } from "@/components/workspace.empty.tsx";
 import { HeaderSlot } from "@/components/workspace.header.tsx";
 import { ContextMeter, TeamBadge } from "@/components/workspace.team.tsx";
@@ -30,9 +30,11 @@ import { setPermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts
 import { useChatMeta } from "@/lib/workspace.meta.ts";
 import { agentKeyOf, classifyProblem, pausedNote, rememberModel, usageNote, type AgentKey } from "@/lib/workspace.model.ts";
 import { useWorkspaceSend } from "@/lib/workspace.send.ts";
+import { mentionCandidates } from "@/lib/workspace.mention.ts";
+import { useKnownPaths } from "@/lib/workspace.mention.known.ts";
 import { speakerOf } from "@/lib/workspace.persona.ts";
 import { botsOf, teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
-import { activityOf, botNamesOf, callsOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
+import { activityOf, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
 import { SEND_TO_TEAM } from "@/lib/workspace.hero.ts";
 
 const CRASH_REASONS = ["crash", "crash-loop", "crash-unsafe", "startup-failed"];
@@ -72,11 +74,13 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const scroll = useStickToEnd();
   // Plain Claude has no team; a manager or division chat reads its division and the bots' spend.
   const teamData = useTeamData(s.manager?.sessionId ?? s.manager?.id, !!s.manager && s.manager.agent !== "claude");
-  const [fill, setFill] = useState<{ text: string; n: number }>();
+  const [fill, setFill] = useState<ComposerFill>();
   const [mode, setMode] = useState<string | null>(null);
   // The host's own `mode` event is the truth once it arrives.
   useEffect(() => { setMode(null); }, [meta.permissionMode]);
   const [modeError, setModeError] = useState<string | null>(null);
+  // The owner pressed Stop on the turn now ending: it ends as "Stopped", not as a green "Done". Cleared by the next send.
+  const [stopped, setStopped] = useState(false);
   const [modeNote, setModeNote] = useState<string | null>(null);
   const requests = inbox.requests.filter((r) => r.managerId === id);
   const history = showsHistory({ ready: s.load.state === "ready", hasTranscript: !!s.manager?.transcriptPath, messages: s.view.chat.messages.length, earlier: act.earlier });
@@ -86,6 +90,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const before = useRef(waiting);
   // An answered card takes the focus with it: put it back where the owner types.
   useEffect(() => { if (before.current > 0 && waiting === 0) focusComposer(); before.current = waiting; }, [waiting]);
+
+  // Bare @names (Makefile, @scope/pkg) become chips only once the project shows they exist.
+  const said = [...s.view.chat.messages.filter((x) => x.role === "user").map((x) => x.text), ...act.earlier.items.filter((x) => x.role === "user").map((x) => x.text), ...out.pending.map((p) => p.text)];
+  const known = useKnownPaths(root?.id, said.flatMap(mentionCandidates), changes.entries.flatMap((e) => e.files.map((f) => f.path)));
 
   if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
   if (s.load.state === "not-found" || s.load.state === "outside") return <Gone root={root} />;
@@ -111,11 +119,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const activity = activityOf(working, s.view.workerViews, turnWorkers, pool);
   const live = working || workingNow(s.view.workerViews).length > 0;
   const totals = lastReply ? totalsOf(s.view.footers, lastReply.ids) : {};
+  const outcome = outcomeOf(totals, stopped, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
   const summary = team && totals.ms !== undefined ? summaryOf(botNamesOf(lastCalls).length, spanOf(totals.ms, turnWorkers), totals.costUsd) : undefined;
-  const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
+  const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true }));
   const crew: Crew = {
-    speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: meta.model ?? m.model ?? undefined, mood: live ? activity.mood : "done",
-    entries: changes.entries, spend: teamData.spend, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined,
+    speaker, pool, roster: team?.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled) ?? [], model: meta.model ?? m.model ?? undefined, mood: live ? activity.mood : outcome ?? undefined,
+    entries: changes.entries, spend: teamData.spend, known, onOpenFile, onOpenChanges, onAsk: team ? ask : undefined,
   };
   const changeMode = (next: Parameters<typeof setPermissionMode>[1]) => {
     setModeError(null);
@@ -129,7 +138,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <LiveAnnouncer working={working} />
+      <LiveAnnouncer name={speaker.nickname} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome }} />
       <HeaderSlot>
         {team && <TeamBadge team={team} speaker={speaker} bots={botsOf(team, pool, s.view.workerViews, teamData.spend)} managerId={id} workers={s.view.workerViews} readOnly={readOnly} onWorkers={s.setWorkers} />}
         <ContextMeter usedPct={chat.contextPct} costUsd={chat.costUsd} />
@@ -138,7 +147,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
       <div ref={scroll.ref} onScroll={scroll.onScroll} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
         <div className={`${COLUMN} py-6`}>
           {empty ? (!startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters onPick={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} /></div>)
-            : <ChatThread crew={crew} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => out.send(t)} />}
+            : <ChatThread crew={crew} running={!crashed && chat.turn === "running"} footer={(uuid) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} />} view={s.view} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} pending={out.pending} onDismissPending={out.dismiss} after={after} onRetry={readOnly || m.status === "exited" ? undefined : (t) => { setStopped(false); out.send(t); }} />}
           {startup && <ProblemCard readOnly={readOnly} problem={startup} detail={m.exit?.detail ?? "Claude could not start."} onRetry={() => act.actions.recover("resume")} onSignIn={onSignIn && (() => onSignIn(() => act.actions.recover("resume")))} />}
         </div>
       </div>
@@ -152,12 +161,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {usage && <UsageStrip text={usage} />}
           {(act.error || modeError) && <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => { act.clearError(); setModeError(null); }}>Dismiss</Button>}>{act.error ?? modeError}</Strip>}
           <PinnedCards {...cards} planId={planMessageId(chat.messages)} />
-          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={activity.bots} summary={summary} />}
+          {team && <ActivityStrip speaker={speaker} live={live} mood={activity.mood} label={activity.label} bots={activity.bots} summary={summary} outcome={outcome} />}
           {readOnly && <ApprovalReadOnlyHint />}
           <WorkspaceComposer
-            onSend={(t, images) => out.send(t, images)}
+            onSend={(t, images) => { setStopped(false); out.send(t, images); }}
             working={working}
-            onStop={act.actions.interrupt}
+            onStop={() => { setStopped(true); act.actions.interrupt(); }}
             onNewChat={() => { location.hash = workspaceHref(root?.id); }}
             meta={meta}
             attach={attach}

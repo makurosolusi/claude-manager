@@ -35,10 +35,11 @@ function todoList(calls: readonly ToolCall[]): PlanItem[] | null {
 function taskList(calls: readonly ToolCall[]): PlanItem[] | null {
   if (!calls.some((c) => c.name === "TaskCreate")) return null;
   const items = new Map<string, PlanItem>();
+  let created = 0; // a counter, not the map size: a deleted task must not hand its number to the next one
   for (const c of calls) {
     const i = rec(c.input);
     if (c.name === "TaskCreate") {
-      const id = String(items.size + 1);
+      const id = String(++created);
       items.set(id, { id, text: str(i.subject) || str(i.description) || `Task ${id}`, status: "pending" });
     } else if (c.name === "TaskUpdate") {
       const id = str(i.taskId);

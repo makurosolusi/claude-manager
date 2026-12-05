@@ -43,8 +43,25 @@ export function attributionOf(speaker: Speaker, bots: readonly string[], pool: r
 export const workersOf = (calls: readonly ToolCall[], workers: readonly WorkerView[] | null): WorkerView[] =>
   (workers ?? []).filter((w) => w.toolUseId && calls.some((c) => c.id === w.toolUseId));
 
-/** What the manager is doing, as its face and the strip show it. */
-export type Mood = "planning" | "waiting" | "checking" | "done";
+/** How a turn ended: finished, stopped by the owner, or ended in an error. */
+export type Outcome = "done" | "stopped" | "failed";
+/** What the manager is doing (or how its last turn ended), as its face and the strip show it. */
+export type Mood = "planning" | "waiting" | "checking" | Outcome;
+
+/** How the last turn ended; null when this page did not see it end (a reload), so nothing claims it went well. */
+export function outcomeOf(t: { ms?: number; isError?: boolean }, stopped: boolean, errored: boolean): Outcome | null {
+  if (stopped) return "stopped";
+  if (t.isError || errored) return "failed";
+  return t.ms === undefined ? null : "done";
+}
+
+/** What the screen reader hears: the turn starting, the first "Waiting on N bots" of it, and how it ended; null for nothing. */
+export interface TurnSignal { live: boolean; waiting: number; outcome: Outcome | null }
+export function announcement(name: string, prev: TurnSignal, next: TurnSignal, waited: boolean): string | null {
+  if (next.live && !prev.live) return `${name} is working`;
+  if (!next.live && prev.live) return next.outcome === "stopped" ? `${name} stopped` : next.outcome === "failed" ? `${name} ran into a problem` : `${name} finished`;
+  return next.live && next.waiting > 0 && !waited ? `Waiting on ${plural(next.waiting, "bot")}` : null;
+}
 
 /** A bot at work, as the strip shows it. */
 export interface ActiveBot { taskId: string; name: string; nickname: string; step: string; since: string; toolUseId?: string }
@@ -120,8 +137,8 @@ export function toolTally(calls: readonly ToolCall[]): { name: string; count: nu
 export const followUp = (bot: string): string => `Ask the ${bot} agent to follow up on your last answer: `;
 
 /** A reply's turns added up (a team reply often ends in more than one turn: the owner's, then one per bot handing back). */
-export function totalsOf(footers: readonly { afterId: string | null; costUsd: number; durationMs: number }[], ids: readonly string[]): { ms?: number; costUsd?: number } {
+export function totalsOf(footers: readonly { afterId: string | null; costUsd: number; durationMs: number; isError?: boolean }[], ids: readonly string[]): { ms?: number; costUsd?: number; isError?: boolean } {
   const mine = footers.filter((f) => f.afterId !== null && ids.includes(f.afterId));
   if (mine.length === 0) return {};
-  return { ms: mine.reduce((n, f) => n + f.durationMs, 0), costUsd: mine.reduce((n, f) => n + f.costUsd, 0) };
+  return { ms: mine.reduce((n, f) => n + f.durationMs, 0), costUsd: mine.reduce((n, f) => n + f.costUsd, 0), isError: mine.some((f) => f.isError) };
 }

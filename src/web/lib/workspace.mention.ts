@@ -111,23 +111,47 @@ export const canDragMentions = (): boolean => typeof matchMedia === "function" &
 /** A piece of sent text: plain text, or one `@path` mention. */
 export type MentionSegment = { kind: "text"; text: string } | { kind: "mention"; path: string; dir: boolean };
 
-/** `@"a b"` or `@path` at the start or after a space; `@name` without a dot or slash (a person, a bot) is not a path. */
+/** `@"a b"` or `@path` at the start or after a space. */
 const MENTION_RE = /(^|\s)@(?:"([^"\n]+)"|([^\s"]+))/g;
+const PUNCT = ".,;:!?)]";
 
-/** Sent text cut into text and the `@path` mentions it holds (the tokens `mentionToken` writes), so they show as file chips. */
-export function mentionSegments(text: string): MentionSegment[] {
+/** A bare `@token` split into the path and the sentence punctuation after it ("see @a.ts, then"); a loop, not a regex. */
+function splitTail(token: string): { raw: string; tail: string } {
+  let k = token.length;
+  while (k > 0 && PUNCT.includes(token[k - 1]!)) k--;
+  return { raw: token.slice(0, k), tail: token.slice(k) };
+}
+
+/** A bare token that reads as a file without checking: it ends in "/" (a folder) or its name has a dot. */
+const looksLikeFile = (raw: string) => raw.endsWith("/") || (raw.split("/").pop() ?? "").includes(".");
+
+/** Every `@path` of a text with its place: quoted ones and ones that look like files are `sure`, the rest need a check. */
+function scan(text: string): { start: number; end: number; path: string; dir: boolean; sure: boolean }[] {
+  const out: { start: number; end: number; path: string; dir: boolean; sure: boolean }[] = [];
+  for (const m of text.matchAll(MENTION_RE)) {
+    const { raw, tail } = m[2] !== undefined ? { raw: m[2], tail: "" } : splitTail(m[3]!);
+    const path = projectPath(raw);
+    if (!path) continue;
+    out.push({ start: m.index + m[1]!.length, end: m.index + m[0].length - tail.length, path, dir: raw.endsWith("/"), sure: m[2] !== undefined || looksLikeFile(raw) });
+  }
+  return out;
+}
+
+/** Bare `@name` paths of a text that are chips only if they exist (Makefile, `@scope/pkg`): the ones to look up. */
+export const mentionCandidates = (text: string): string[] => scan(text).filter((x) => !x.sure).map((x) => x.path);
+
+/**
+ * Sent text cut into text and the `@path` mentions it holds, so they show as file chips. A quoted path, a folder or a name with
+ * a dot is a chip; a bare name without one (Makefile, `@scope/pkg`, `@coder`) only when `known` says the path exists.
+ */
+export function mentionSegments(text: string, known?: (path: string) => boolean): MentionSegment[] {
   const out: MentionSegment[] = [];
   let at = 0;
-  for (const m of text.matchAll(MENTION_RE)) {
-    // Sentence punctuation after a bare path ("see @a.ts, then") stays text.
-    const tail = m[3] === undefined ? "" : (/[.,;:!?)\]]+$/.exec(m[3])?.[0] ?? "");
-    const raw = m[2] ?? m[3]!.slice(0, m[3]!.length - tail.length);
-    const path = projectPath(raw);
-    if (!path || (m[3] !== undefined && !/[./]/.test(raw))) continue;
-    const start = m.index + m[1]!.length;
-    if (start > at) out.push({ kind: "text", text: text.slice(at, start) });
-    out.push({ kind: "mention", path, dir: raw.endsWith("/") });
-    at = m.index + m[0].length - tail.length;
+  for (const x of scan(text)) {
+    if (!x.sure && !known?.(x.path)) continue;
+    if (x.start > at) out.push({ kind: "text", text: text.slice(at, x.start) });
+    out.push({ kind: "mention", path: x.path, dir: x.dir });
+    at = x.end;
   }
   if (at < text.length) out.push({ kind: "text", text: text.slice(at) });
   return out;

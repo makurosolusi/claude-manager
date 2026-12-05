@@ -99,8 +99,8 @@ export function MentionChips({ items, onRemove, onEmpty }: { items: readonly Men
 const INLINE_CHIP = "mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border bg-background/70 px-1.5 align-baseline font-mono text-[0.85em] leading-5";
 
 /** Sent text with each `@path` as a file chip; with `onOpen` a chip is a button that opens the file (a folder stays a label). */
-export function MentionText({ text, onOpen }: { text: string; onOpen?: (path: string) => void }) {
-  return mentionSegments(text).map((s, i) => {
+export function MentionText({ text, onOpen, known }: { text: string; onOpen?: (path: string) => void; known?: (path: string) => boolean }) {
+  return mentionSegments(text, known).map((s, i) => {
     if (s.kind === "text") return s.text;
     const shown = s.dir ? `${s.path}/` : s.path;
     const body = <><FileIcon name={s.path.split("/").pop() ?? s.path} kind={s.dir ? "dir" : "file"} /><span className="truncate">{middleEllipsis(shown, 32)}</span></>;

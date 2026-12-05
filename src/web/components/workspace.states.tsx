@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn.ts";
 import { listManagers, startHost, stop } from "@/lib/managers.client.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { Problem } from "@/lib/workspace.model.ts";
+import { announcement, type TurnSignal } from "@/lib/workspace.turn.ts";
 
 /** Placeholder shaped like a chat while it connects. */
 export function ConnectingSkeleton() {
@@ -100,15 +101,17 @@ export function CrashedStrip({ onResume, busy, readOnly }: { onResume: () => voi
   );
 }
 
-/** Screen-reader announcements, one per reply: "Claude is responding" when it starts, "Claude finished" when it ends. */
-export function LiveAnnouncer({ working }: { working: boolean }) {
-  const before = useRef(working);
+/** The page's one screen-reader voice for a turn: when it starts, the first "Waiting on N bots", and how it ended. */
+export function LiveAnnouncer({ name, signal }: { name: string; signal: TurnSignal }) {
+  const before = useRef(signal);
+  const waited = useRef(false);
   const [text, setText] = useState("");
   useEffect(() => {
-    if (working && !before.current) setText("Claude is responding");
-    else if (!working && before.current) setText("Claude finished");
-    before.current = working;
-  }, [working]);
+    if (signal.live && !before.current.live) waited.current = false;
+    const said = announcement(name, before.current, signal, waited.current);
+    if (said) { if (said.startsWith("Waiting")) waited.current = true; setText(said); }
+    before.current = signal;
+  }, [signal.live, signal.waiting, signal.outcome]);
   return <p role="status" aria-live="polite" className="sr-only">{text}</p>;
 }
 

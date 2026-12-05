@@ -53,6 +53,8 @@ export interface Crew extends CardContext {
   /** The manager's state while the last reply is live (its face reacts). */
   mood?: Mood;
   onAsk?: (text: string) => void;
+  /** True for a project path that exists, so a bare `@Makefile` shows as a chip. */
+  known?: (path: string) => boolean;
   entries?: readonly ChangeEntry[];
   pool?: readonly PoolAgent[];
 }
@@ -110,7 +112,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       )}
       {older.map((m) => (
         <li key={`t:${m.id}`} className={ROW}>
-          {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} /></UserBubble> : <div className="flex flex-col gap-2">{m.text && <Prose text={m.text} />}{m.tools.length > 0 && <p className="text-sm text-muted-foreground">Used {m.tools.length} {m.tools.length === 1 ? "tool" : "tools"}</p>}</div>}
+          {m.role === "user" ? <UserBubble><MentionText text={m.text || "(prompt text not stored)"} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble> : <div className="flex flex-col gap-2">{m.text && <Prose text={m.text} />}{m.tools.length > 0 && <p className="text-sm text-muted-foreground">Used {m.tools.length} {m.tools.length === 1 ? "tool" : "tools"}</p>}</div>}
         </li>
       ))}
       {chat.messages.map((m) => {
@@ -130,7 +132,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m.text)) ? (
               <SystemRow text={m.text} />
             ) : m.role === "user" ? (
-              <UserBubble><MentionText text={m.text} onOpen={crew.onOpenFile} /></UserBubble>
+              <UserBubble><MentionText text={m.text} onOpen={crew.onOpenFile} known={crew.known} /></UserBubble>
             ) : (
               <>
                 {first && <SpeakerLine speaker={crew.speaker} bots={botNamesOf(calls)} pool={crew.pool} mood={moodOf(reply)} />}
@@ -169,7 +171,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (
         <li key={p.key}>
-          <UserBubble><MentionText text={p.text} /></UserBubble>
+          <UserBubble><MentionText text={p.text} known={crew.known} /></UserBubble>
           <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
             {p.error ? <span className="text-tone-danger-fg">Not sent: {p.error} <button type="button" className="underline outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring" onClick={() => onDismissPending(p.key)}>Dismiss</button></span> : "Sending…"}
           </p>

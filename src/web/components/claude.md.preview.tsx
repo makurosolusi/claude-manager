@@ -1,25 +1,23 @@
-import { createElement, useState, type ReactNode } from "react";
+import { Component, createElement, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
+import { inlineTokens } from "@/lib/markdown.inline.ts";
 
-/** Inline tokens: `code`, **bold**, *italic*, [text](http(s) url). Anything else (including other link schemes) stays plain text. */
-const INLINE = /`([^`]+)`|\*\*(.+?)\*\*(?!\*)|\*([^*\s][^*]*)\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+/** Deepest bold/italic/link nesting parsed; deeper text is shown as it is. */
+const INLINE_DEPTH = 4;
+/** Deepest quote nesting rendered as quotes; deeper lines are shown as plain text. */
+export const QUOTE_DEPTH = 8;
 
-/** Inline markdown to React nodes; text is always a React string child, never HTML. Bold, italic and link text are parsed
- *  again inside, so `code` in a bold list item renders as code instead of showing its backticks. */
-export function renderInline(s: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  let at = 0;
-  for (const m of s.matchAll(INLINE)) {
-    if (m.index > at) out.push(s.slice(at, m.index));
-    const k = out.length;
-    if (m[1] !== undefined) out.push(<code key={k} className="rounded-sm bg-muted px-1 font-mono text-[0.85em]">{m[1]}</code>);
-    else if (m[2] !== undefined) out.push(<strong key={k}>{renderInline(m[2])}</strong>);
-    else if (m[3] !== undefined) out.push(<em key={k}>{renderInline(m[3])}</em>);
-    else out.push(<a key={k} href={m[5]} target="_blank" rel="noopener noreferrer" className="underline">{renderInline(m[4]!)}</a>);
-    at = m.index + m[0].length;
-  }
-  if (at < s.length) out.push(s.slice(at));
-  return out;
+/** Inline markdown (`code`, **bold**, *italic*, [text](http(s) url)) to React nodes; text is always a React string child, never
+ *  HTML. Bold, italic and link text are parsed again inside, so `code` in a bold list item renders as code, not backticks. */
+export function renderInline(s: string, depth = 0): ReactNode[] {
+  if (depth > INLINE_DEPTH) return [s];
+  return inlineTokens(s).map((t, k) => {
+    if (t.t === "text") return t.v;
+    if (t.t === "code") return <code key={k} className="rounded-sm bg-muted px-1 font-mono text-[0.85em]">{t.v}</code>;
+    if (t.t === "strong") return <strong key={k}>{renderInline(t.v, depth + 1)}</strong>;
+    if (t.t === "em") return <em key={k}>{renderInline(t.v, depth + 1)}</em>;
+    return <a key={k} href={t.href} target="_blank" rel="noopener noreferrer" className="underline">{renderInline(t.v, depth + 1)}</a>;
+  });
 }
 
 /** How long the code-block Copy button shows "Copied", in ms. */
@@ -45,18 +43,27 @@ export function CodeBlock({ code, lang }: { code: string; lang: string }) {
   );
 }
 
-const HEAD = /^(#{1,6})\s+(.+?)\s*#*$/;
+const HEAD = /^(#{1,6})[ \t]+(.*)$/;
 const BULLET = /^(\s*)[-*+]\s+(.*)$/;
 const NUMBER = /^(\s*)\d+[.)]\s+(.*)$/;
 const TASK = /^\[([ xX])\]\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const FENCE = /^\s*```\s*([\w+#.-]*)/;
+const FENCE = /^\s*(`{3,})\s*([\w+#.-]*)/;
+const FENCE_END = /^\s*(`{3,})\s*$/;
 const SIZE = ["", "text-xl", "text-lg", "text-base", "text-sm", "text-sm", "text-sm"];
 
 /** Id of the heading rendered from source line `line` (0-based); the outline scrolls to it. */
 export const headingId = (line: number): string => `md-line-${line}`;
+
+/** A heading's text without its optional closing #s ("## A ##" → "A"); a loop, so a long line costs one pass. */
+function headText(raw: string): string {
+  const t = raw.trimEnd();
+  let k = t.length;
+  while (k > 0 && t[k - 1] === "#") k--;
+  return k < t.length && (k === 0 || /\s/.test(t[k - 1]!)) ? t.slice(0, k).trimEnd() : t;
+}
 
 /** A table row's cells: outer pipes dropped, `\|` kept as a pipe inside a cell. */
 const cells = (line: string): string[] => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
@@ -81,7 +88,7 @@ function listItem(text: string, indent: number, key: number): ReactNode {
 
 /** Block-level markdown (headings, paragraphs, lists with task items, tables, quotes, rules, fenced code) to React nodes.
  *  ponytail: nested lists are indented items, not nested lists; table alignment is ignored. */
-export function renderMarkdown(text: string): ReactNode[] {
+export function renderMarkdown(text: string, depth = 0): ReactNode[] {
   const lines = text.split("\n");
   const out: ReactNode[] = [];
   let i = 0;
@@ -92,12 +99,14 @@ export function renderMarkdown(text: string): ReactNode[] {
     const fence = FENCE.exec(line);
     if (fence) {
       const code: string[] = [];
-      for (i++; i < lines.length && !lines[i]!.trimStart().startsWith("```"); i++) code.push(lines[i]!);
+      // Only a run of backticks at least as long as the opening one closes the block, so a ``` inside a ```` block stays code.
+      const closes = (l: string) => (FENCE_END.exec(l)?.[1]!.length ?? 0) >= fence[1]!.length;
+      for (i++; i < lines.length && !closes(lines[i]!); i++) code.push(lines[i]!);
       i++;
-      out.push(<CodeBlock key={out.length} code={code.join("\n")} lang={fence[1] ?? ""} />);
+      out.push(<CodeBlock key={out.length} code={code.join("\n")} lang={fence[2] ?? ""} />);
     } else if (h) {
       const n = h[1]!.length;
-      out.push(createElement(`h${n}`, { key: out.length, id: headingId(i), className: `${SIZE[n]} font-semibold` }, ...renderInline(h[2]!)));
+      out.push(createElement(`h${n}`, { key: out.length, id: headingId(i), className: `${SIZE[n]} font-semibold` }, ...renderInline(headText(h[2]!))));
       i++;
     } else if (isTable(lines, i)) {
       const head = cells(line);
@@ -121,7 +130,8 @@ export function renderMarkdown(text: string): ReactNode[] {
     } else if (QUOTE.test(line)) {
       const quote: string[] = [];
       for (; i < lines.length && QUOTE.test(lines[i]!); i++) quote.push(QUOTE.exec(lines[i]!)![1]!);
-      out.push(<blockquote key={out.length} className="flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground">{renderMarkdown(quote.join("\n"))}</blockquote>);
+      const inner = quote.join("\n");
+      out.push(<blockquote key={out.length} className="flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground">{depth + 1 < QUOTE_DEPTH ? renderMarkdown(inner, depth + 1) : <p className="whitespace-pre-wrap">{inner}</p>}</blockquote>);
     } else if (RULE.test(line)) {
       out.push(<hr key={out.length} className="border-border" />);
       i++;
@@ -135,7 +145,21 @@ export function renderMarkdown(text: string): ReactNode[] {
   return out;
 }
 
+/** Shows the text as plain preformatted text when rendering its markdown throws, so a bad reply never blanks the page. */
+export class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  override componentDidCatch(e: unknown) { console.warn(`markdown render failed for a ${this.props.text.length}-character text, shown as plain text: ${e instanceof Error ? e.message : String(e)}`); }
+  override componentDidUpdate(prev: { text: string }) { if (prev.text !== this.props.text && this.state.failed) this.setState({ failed: false }); }
+  override render() { return this.state.failed ? <pre className="font-sans whitespace-pre-wrap">{this.props.text}</pre> : this.props.children; }
+}
+
+const Rendered = ({ text }: { text: string }) => <>{renderMarkdown(text)}</>;
+
+/** Markdown rendered inside an error boundary (the way every view should show markdown). */
+export const Markdown = ({ text }: { text: string }) => <MarkdownBoundary text={text}><Rendered text={text} /></MarkdownBoundary>;
+
 /** Rendered view of a markdown text; scrollable, so the outline can scroll it to a heading. */
 export function Preview({ text, id }: { text: string; id?: string }) {
-  return <div id={id} aria-label="Preview" className="flex max-h-[32rem] min-h-64 flex-col gap-2 overflow-auto rounded-md border p-3 text-sm break-words">{renderMarkdown(text)}</div>;
+  return <div id={id} aria-label="Preview" className="flex max-h-[32rem] min-h-64 flex-col gap-2 overflow-auto rounded-md border p-3 text-sm break-words"><Markdown text={text} /></div>;
 }

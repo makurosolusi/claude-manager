@@ -7,7 +7,7 @@ import { ownerLabel, statusText } from "@/lib/agents.owner.ts";
 import { TONE_CLASSES, type RoleMeta } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
-import { personaOf } from "../../roles/roles.persona.ts";
+import { personaFor } from "@/lib/workspace.persona.ts";
 
 const attentionNote = (scopes: AgentRow["scopes"]) =>
   scopes.filter((s) => ATTENTION.includes(s.state)).map((s) => `${s.scope}: ${s.state} (${s.path})`).join("\n");
@@ -22,7 +22,7 @@ interface Props {
 /** Agent column: role badge plus Main and needs-attention markers, with the owner and status in words below. */
 export function AgentNameCell({ row, showMain }: Props) {
   const warn = attentionNote(row.scopes);
-  const nick = personaOf(row.name, row.kind).nickname;
+  const nick = personaFor(row.name, row.kind).nickname;
   return (
     <span className="block min-w-0">
       <span className="flex min-w-0 items-center gap-2">

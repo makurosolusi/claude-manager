@@ -1,9 +1,16 @@
-import { CircleCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleStop } from "lucide-react";
 import { Elapsed, Face } from "@/components/workspace.team.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import type { Speaker } from "@/lib/workspace.persona.ts";
-import type { ActiveBot, Mood } from "@/lib/workspace.turn.ts";
+import type { ActiveBot, Mood, Outcome } from "@/lib/workspace.turn.ts";
+
+/** The ended turn's line: a green check only when it really finished. */
+const ENDED: Record<Outcome, { icon: typeof CircleCheck; tone: string; word?: string }> = {
+  done: { icon: CircleCheck, tone: "text-tone-success-fg" },
+  stopped: { icon: CircleStop, tone: "text-muted-foreground", word: "Stopped" },
+  failed: { icon: CircleAlert, tone: "text-tone-danger-fg", word: "Ended with an error" },
+};
 
 /** DOM id of a delegation card, so the strip can jump to it. */
 export const delegationAnchor = (toolUseId: string): string => `delegation-${toolUseId}`;
@@ -24,23 +31,24 @@ interface Props {
   mood: Mood;
   label: string;
   bots: ActiveBot[];
-  /** The last turn in one line ("3 bots · 4m 12s · $0.38"), shown once nothing runs. */
+  /** The last turn in one line ("3 bots · 4m 12s · $0.38"), shown once nothing runs, with how it ended. */
   summary?: string;
+  outcome?: Outcome | null;
 }
 
 /**
  * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
- * card); after, the turn in one line. On phones the bots fold into their faces. Status changes are announced politely.
+ * card); after, the turn in one line and how it ended. On phones the bots fold into their faces. The page's one announcer speaks for it.
  */
-export function ActivityStrip({ speaker, live, mood, label, bots, summary }: Props) {
-  if (!live && !summary) return null;
+export function ActivityStrip({ speaker, live, mood, label, bots, summary, outcome }: Props) {
+  if (!live && (!summary || !outcome)) return null;
+  const end = ENDED[outcome ?? "done"];
   return (
     <section aria-label="Team activity" className="flex min-w-0 items-center gap-2 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
-      <p role="status" aria-live="polite" className="sr-only">{live ? `${speaker.nickname}: ${label}` : `Finished. ${summary}`}</p>
       {live ? (
         <>
           <SpeakerFace speaker={speaker} size={22} mood={mood} />
-          <span aria-hidden className="shrink-0 font-medium">{speaker.nickname}<span className="font-normal text-muted-foreground"> · {label}</span></span>
+          <span className="shrink-0 font-medium">{speaker.nickname}<span className="font-normal text-muted-foreground"> · {label}</span></span>
           {bots.length > 0 && (
             <ul aria-label="Bots working" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto max-sm:-space-x-1.5 max-sm:gap-0">
               {bots.map((b) => (
@@ -59,9 +67,9 @@ export function ActivityStrip({ speaker, live, mood, label, bots, summary }: Pro
           )}
         </>
       ) : (
-        <span aria-hidden className="flex min-w-0 items-center gap-1.5 text-muted-foreground tabular-nums">
-          <CircleCheck className="size-4 shrink-0 text-tone-success-fg" />
-          <span className="truncate">{summary}</span>
+        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground tabular-nums">
+          <end.icon aria-hidden className={`size-4 shrink-0 ${end.tone}`} />
+          <span className="truncate">{end.word && <span className={`font-medium ${end.tone}`}>{end.word} · </span>}{summary}</span>
         </span>
       )}
     </section>
