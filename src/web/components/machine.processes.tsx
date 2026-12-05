@@ -1,59 +1,169 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { ArrowDown, MonitorX } from "lucide-react";
+import type { ManagersList, ManagerRow } from "../../server/managers.types.ts";
 import type { ProcRow } from "../../server/machine.types.ts";
+import { BotIdentity } from "@/components/bot.identity.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { useApi } from "@/lib/api.client.ts";
+import { managerPersona, presenceOf } from "@/lib/bot.persona.ts";
+import { cn } from "@/lib/cn.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { fmtDuration } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtMb, groupProcs, stopAllLabel } from "@/lib/machine.ts";
+import { managerStatus } from "@/lib/managers.status.ts";
 
 const MS_PER_SEC = 1000;
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+/** Sortable columns: label and the value sorted on (largest first). */
+const SORTS = { cpu: ["CPU", (p: ProcRow) => p.cpu], mem: ["Memory", (p: ProcRow) => p.rssMb], age: ["Uptime", (p: ProcRow) => p.ageSec] } as const;
+export type ProcSort = keyof typeof SORTS;
+/** Text shown when the platform has no process list (Windows). */
+export const PROCS_UNSUPPORTED = "Listing processes isn't supported on Windows yet. Disk use, cleanup and the trash below still work.";
 
-function Row({ p, onStop, busy }: { p: ProcRow; onStop?: (p: ProcRow) => void; busy: boolean }) {
-  const label = p.managerId ? <a href={`#/managers/${encodeURIComponent(p.managerId)}`} className="underline-offset-2 hover:underline">{p.label}</a> : p.label;
+/** Rows largest first by `sort`; null keeps the scan order. */
+export const sortProcs = (rows: readonly ProcRow[], sort: ProcSort | null): ProcRow[] => (sort ? [...rows].sort((a, b) => SORTS[sort][1](b) - SORTS[sort][1](a)) : [...rows]);
+
+/** Manager processes per manager id, in first-seen order; processes without one come last under null. */
+export function byManager(rows: readonly ProcRow[]): [string | null, ProcRow[]][] {
+  const out = new Map<string | null, ProcRow[]>();
+  for (const p of rows) out.set(p.managerId, [...(out.get(p.managerId) ?? []), p]);
+  return [...out.entries()].sort((a, b) => Number(a[0] === null) - Number(b[0] === null));
+}
+
+const Metric = ({ children }: { children: ReactNode }) => <td className="hidden px-2 py-1.5 text-right text-xs tabular-nums text-muted-foreground sm:table-cell">{children}</td>;
+
+function Row({ p, onStop, busy, indent }: { p: ProcRow; onStop?: (p: ProcRow) => void; busy: boolean; indent?: boolean }) {
   return (
-    <li className="flex items-center gap-3 py-1.5">
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-mono text-xs" title={p.label}>{label}</span>
-        <span className="block text-xs text-muted-foreground">pid {p.pid} · {fmtMb(p.rssMb)} · {p.cpu.toFixed(1)}% CPU · up {fmtDuration(p.ageSec * MS_PER_SEC)}{p.why ? ` · ${p.why}` : ""}</span>
-      </span>
-      {onStop && <Button size="xs" variant="outline" disabled={busy} onClick={() => onStop(p)} className={TAP} aria-label={`Stop ${p.label}`}>Stop</Button>}
-    </li>
+    <tr className="border-t align-middle">
+      <td className={cn("min-w-0 py-1.5 pr-2", indent && "pl-10")}>
+        <span className="block truncate font-mono text-xs" title={p.label}>{p.label}</span>
+        <span className="block text-xs text-muted-foreground">
+          <span className="font-mono text-fg-subtle">pid {p.pid}</span>
+          <span className="sm:hidden"> · {p.cpu.toFixed(1)}% · {fmtMb(p.rssMb)} · up {fmtDuration(p.ageSec * MS_PER_SEC)}</span>
+          {p.why ? ` · ${p.why}` : ""}
+        </span>
+      </td>
+      <Metric>{p.cpu.toFixed(1)}%</Metric>
+      <Metric>{fmtMb(p.rssMb)}</Metric>
+      <Metric>{fmtDuration(p.ageSec * MS_PER_SEC)}</Metric>
+      <td className="py-1.5 pl-2 text-right">
+        {onStop && <Button size="xs" variant="outline" disabled={busy} onClick={() => onStop(p)} className={TAP} aria-label={`Stop ${p.label}`}>Stop</Button>}
+      </td>
+    </tr>
   );
 }
 
-function Group({ title, hint, icon, rows, action, onStop, busy }: { title: string; hint?: string; icon?: ReactNode; rows: ProcRow[]; action?: ReactNode; onStop?: (p: ProcRow) => void; busy: boolean }) {
+interface GroupProps { title: string; hint?: string; icon?: ReactNode; rows: ProcRow[]; action?: ReactNode; onStop?: (p: ProcRow) => void; busy: boolean; sort: ProcSort | null }
+
+function GroupHead({ title, hint, icon, action }: Pick<GroupProps, "title" | "hint" | "icon" | "action">) {
+  return (
+    <tr>
+      <th scope="colgroup" colSpan={5} className="pt-4 pb-1 text-left font-normal">
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-sm font-medium">{icon}{title}{hint && <span className="text-xs font-normal text-muted-foreground">{hint}</span>}</span>
+          {action}
+        </span>
+      </th>
+    </tr>
+  );
+}
+
+function Group({ rows, sort, onStop, busy, ...head }: GroupProps) {
   if (!rows.length) return null;
   return (
-    <section className="flex flex-col gap-1" aria-label={title}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-medium">{icon}{title}<span className="text-xs font-normal text-muted-foreground">{hint}</span></h3>
-        {action}
-      </div>
-      <ul className="flex flex-col divide-y">{rows.map((p) => <Row key={p.pid} p={p} onStop={onStop} busy={busy} />)}</ul>
-    </section>
+    <tbody>
+      <GroupHead {...head} />
+      {sortProcs(rows, sort).map((p) => <Row key={p.pid} p={p} onStop={onStop} busy={busy} />)}
+    </tbody>
   );
 }
 
-interface Props { procs: ProcRow[]; /** Privacy mode: the server sent no processes on purpose. */ hidden?: boolean; readOnly: boolean; busy: boolean; onStop: (p: ProcRow) => void; onStopAll: (rows: ProcRow[]) => void }
+/** "Which bots are running": each manager as face, nickname and project, with its processes indented under it. */
+function ManagerGroups({ rows, sort, busy }: { rows: ProcRow[]; sort: ProcSort | null; busy: boolean }) {
+  const list = useApi<ManagersList>(rows.length ? "/api/managers" : null);
+  if (!rows.length) return null;
+  const byId = new Map<string, ManagerRow>((list.data?.managers ?? []).map((m) => [m.id, m]));
+  const now = Date.now();
+  return (
+    <tbody>
+      <GroupHead title="Managers" hint=" · and the workers they started" />
+      {byManager(rows).map(([id, procs]) => {
+        const m = id ? byId.get(id) : undefined;
+        const who = managerPersona(m?.agent ?? "manager");
+        const project = m ? m.cwd.split("/").filter(Boolean).at(-1) ?? m.cwd : undefined;
+        return [
+          <tr key={`h-${id ?? "none"}`} className="border-t">
+            <td colSpan={5} className="py-2">
+              {id
+                ? <BotIdentity name="manager" manager size="md" presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
+                    line={[m?.name ?? who.title, project].filter(Boolean).join(" · ")} href={`#/managers/${encodeURIComponent(id)}`} />
+                : <span className="text-xs text-muted-foreground">Not tied to one manager</span>}
+            </td>
+          </tr>,
+          ...sortProcs(procs, sort).map((p) => <Row key={p.pid} p={p} busy={busy} indent={id !== null} />),
+        ];
+      })}
+    </tbody>
+  );
+}
 
-/** Process groups: claude-manager, Managers, Your sessions (locked), Leftovers (Stop), Zombies. Hook-free. */
-export function ProcessesPanel({ procs, hidden, readOnly, busy, onStop, onStopAll }: Props) {
+function SortHead({ id, sort, onSort }: { id: ProcSort; sort: ProcSort | null; onSort: (s: ProcSort | null) => void }) {
+  const on = sort === id;
+  return (
+    <th scope="col" aria-sort={on ? "descending" : "none"} className="hidden w-20 px-2 pb-1 text-right font-normal sm:table-cell">
+      <button type="button" onClick={() => onSort(on ? null : id)} className={cn("inline-flex items-center gap-1 rounded-sm text-xs hover:text-foreground", on ? "text-foreground" : "text-muted-foreground", FOCUS)}>
+        {SORTS[id][0]}{on && <ArrowDown aria-hidden className="size-3" />}
+      </button>
+    </th>
+  );
+}
+
+interface Props {
+  procs: ProcRow[];
+  /** Privacy mode: the server sent no processes on purpose. */
+  hidden?: boolean;
+  /** False on platforms without a process list (Windows). */
+  supported?: boolean;
+  readOnly: boolean;
+  busy: boolean;
+  onStop: (p: ProcRow) => void;
+  onStopAll: (rows: ProcRow[]) => void;
+}
+
+/** Process table: claude-manager, Managers (face per manager, workers indented), your sessions (protected), Leftovers (Stop), Zombies; CPU, memory and uptime sort. */
+export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy, onStop, onStopAll }: Props) {
+  const [sort, setSort] = useState<ProcSort | null>(null);
   if (hidden) return <Panel title="Processes"><p className="text-sm text-muted-foreground">{PRIVACY_HIDDEN}</p></Panel>;
+  if (!supported) return <Panel title="Processes"><EmptyState size="compact" icon={MonitorX} title="Not supported on Windows" line={PROCS_UNSUPPORTED} /></Panel>;
   const g = groupProcs(procs);
   const Lock = UI_ICON.lock;
   return (
     <Panel title="Processes" count={procs.length}>
-      {!procs.length && <p className="text-sm text-muted-foreground">No Claude Code or claude-manager processes are running. Start a session and it shows here.</p>}
-      <Group title="claude-manager" hint=" · host, dashboards, MCP" rows={g.cm} busy={busy} />
-      <Group title="Managers" rows={g.managers} busy={busy} />
-      <Group title="Your sessions" hint=" · never stopped here" icon={<Lock aria-hidden className="size-3.5 text-muted-foreground" />} rows={g.sessions} busy={busy} />
-      <Group
-        title="Leftovers" rows={g.leftovers} busy={busy} onStop={readOnly ? undefined : onStop}
-        action={!readOnly && g.leftovers.length > 0 ? <Button size="xs" variant="outline" disabled={busy} onClick={() => onStopAll(g.leftovers)} className={TAP}>{stopAllLabel(g.leftovers)}</Button> : undefined}
-      />
-      <Group title="Zombies" hint=" · already exited; their parent must reap them" rows={g.zombies} busy={busy} />
+      {!procs.length && <EmptyState size="compact" icon={UI_ICON.time} title="Nothing running" line="No Claude Code or claude-manager processes are running. Start a session and it shows here." />}
+      {procs.length > 0 && (
+        <table className="w-full table-fixed border-collapse text-sm">
+          <caption className="sr-only">Processes, grouped; CPU, memory and uptime can be sorted</caption>
+          <thead>
+            <tr className="text-xs text-muted-foreground">
+              <th scope="col" className="pb-1 text-left font-normal">Process</th>
+              {(Object.keys(SORTS) as ProcSort[]).map((id) => <SortHead key={id} id={id} sort={sort} onSort={setSort} />)}
+              <th scope="col" className="w-16 pb-1"><span className="sr-only">Action</span></th>
+            </tr>
+          </thead>
+          <Group title="claude-manager" hint=" · host, dashboards, MCP" rows={g.cm} busy={busy} sort={sort} />
+          <ManagerGroups rows={g.managers} sort={sort} busy={busy} />
+          <Group title="Protected: your terminal sessions" hint=" · never stopped here" icon={<span title="Sessions you opened yourself are never stopped from this page"><Lock aria-hidden className="size-3.5 text-muted-foreground" /></span>} rows={g.sessions} busy={busy} sort={sort} />
+          <Group
+            title="Leftovers" rows={g.leftovers} busy={busy} sort={sort} onStop={readOnly ? undefined : onStop}
+            action={!readOnly && g.leftovers.length > 0 ? <Button size="xs" variant="outline" disabled={busy} onClick={() => onStopAll(g.leftovers)} className={TAP}>{stopAllLabel(g.leftovers)}</Button> : undefined}
+          />
+          <Group title="Zombies" hint=" · already exited; their parent must reap them" rows={g.zombies} busy={busy} sort={sort} />
+        </table>
+      )}
     </Panel>
   );
 }

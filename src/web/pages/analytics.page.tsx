@@ -18,6 +18,8 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { CostChart, CostLegend, pivotCostByDay } from "@/components/cost.chart.tsx";
 import { ShareBar } from "@/components/share.bar.tsx";
 import { TierTable } from "@/components/tier.table.tsx";
+import { TeamSpendPanel } from "@/components/team.spend.tsx";
+import type { TeamSpendResponse } from "../../server/team.spend.api.ts";
 import { cn } from "@/lib/cn.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cacheHitRate, fmtDelta, fmtInt, fmtPct, fmtProject, fmtUsd, plural } from "@/lib/format.ts";
@@ -63,7 +65,7 @@ export const ViewAll = ({ href }: { href: string }) => (
 );
 const Skeleton = ({ className }: { className: string }) => <div aria-hidden className={`animate-pulse rounded-sm bg-muted ${className}`} />;
 
-/** `#/analytics`: 4 KPIs with deltas, stacked daily cost by model family, top projects/sessions, cost by tier. */
+/** `#/analytics`: 4 KPIs with deltas, a leftover-process warning, stacked daily cost by model family, spend by team, top projects/sessions, cost by tier. */
 export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const [retry, setRetry] = useState(0);
   const now = useNow(SECOND_TICK_MS);
@@ -72,10 +74,11 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const ov = useApi<Overview>("/api/overview", { since, range }, tick);
   const projects = useApi<Page<ProjectRow>>("/api/projects", { since, range, pageSize: TOP_N }, tick);
   const sessions = useApi<Page<SessionRow>>("/api/sessions", { since, range, sort: "cost", dir: "desc", pageSize: TOP_N }, tick);
+  const teams = useApi<TeamSpendResponse>("/api/usage/teams", { since }, tick);
   // An empty range only means "no usage at all" once the all-time totals are empty too; probe them just then.
   const emptyRange = ov.data?.total.requests === 0;
   const allTime = useApi<Overview>(emptyRange && range !== "all" ? "/api/overview" : null, { since: sinceFor("all"), range: "all" }, tick);
-  const stale = ov.stale || projects.stale || sessions.stale;
+  const stale = ov.stale || projects.stale || sessions.stale || teams.stale;
   const rangeParam = range === DEFAULT_RANGE ? undefined : range;
   const header = <PageHeader icon={NAV_ICON.overview} title="Usage" description={range === "all" ? PERIOD_TEXT.all : `${PERIOD_TEXT[range]} · all projects`} />;
 
@@ -115,7 +118,8 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
       {header}
       <SleepBanner tick={tick} />
       <div aria-busy={stale || undefined} className={cn("flex flex-col gap-6 transition-opacity", stale && "opacity-60")}>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {/* Phones: one swipeable row of KPIs instead of a tall 2x2 grid. */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 max-sm:-mx-4 max-sm:flex max-sm:snap-x max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[&>*]:min-w-[11rem] max-sm:[&>*]:snap-start">
         <KpiCard icon={KPI_ICON.cost} label="Cost (est.)" value={kpi(fmtUsd(totalCost))} delta={delta(deltas?.cost, "pct")} hint={d?.total.unpriced ? `${plural(d.total.unpriced, "request")} unpriced` : undefined} />
         <KpiCard icon={KPI_ICON.requests} label="Requests" value={kpi(fmtInt(d?.total.requests ?? 0))} delta={delta(deltas?.requests, "pct")} hint={d && d.total.rerouted > 0 ? <ReroutedLink count={d.total.rerouted} href={hashHref("/sessions", { range: rangeParam })} /> : undefined} />
         <KpiCard icon={KPI_ICON.sessions} label="Sessions" value={kpi(fmtInt(d?.total.sessions ?? 0))} delta={delta(deltas?.sessions, "pct")} />
@@ -125,6 +129,7 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
       <Panel title="Cost per day (est.)" action={chart && <CostLegend series={chart.series} />}>
         {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} /> : <Skeleton className="h-56 w-full" />}
       </Panel>
+      <TeamSpendPanel data={teams.data} loading={teams.loading} error={teams.error} range={rangeParam} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel title="Top projects" action={<ViewAll href={hashHref("/projects", { range: rangeParam })} />}>
           <DataTable label="Top projects" rows={projects.data?.items} columns={projectCols} rowKey={(r) => r.project} rowHref={(r) => hashHref("/sessions", { project: r.project, range: rangeParam })} loading={projects.loading} error={projects.error} onRetry={onRetry} skeletonRows={TOP_N} />

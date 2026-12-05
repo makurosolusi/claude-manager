@@ -15,9 +15,12 @@ const ROOT_LABEL = { home: "home", claude: "Claude", "claude-manager": "claude-m
 /** From this used share a volume bar turns warning, then danger. */
 const WARN_USED_PCT = 85;
 const DANGER_USED_PCT = 95;
+const FILL: Record<ToneKey, string> = { success: "bg-tone-success", warning: "bg-tone-warning", danger: "bg-tone-danger", info: "bg-tone-info", neutral: "bg-tone-neutral" };
+/** Threshold tone of a used share: ok, warning from 85 %, danger from 95 %. */
+export const usedTone = (pct: number): ToneKey => (pct >= DANGER_USED_PCT ? "danger" : pct >= WARN_USED_PCT ? "warning" : "success");
 
 /** Horizontal meter; `pct` is the filled share. */
-export function Bar({ pct, label, tone = "bg-tone-info" }: { pct: number; label: string; tone?: string }) {
+export function Bar({ pct, label, tone = FILL.success }: { pct: number; label: string; tone?: string }) {
   return (
     <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="h-2 w-full overflow-hidden rounded-full bg-muted">
       <div className={`h-full ${tone}`} style={{ width: `${pct}%` }} />
@@ -27,7 +30,7 @@ export function Bar({ pct, label, tone = "bg-tone-info" }: { pct: number; label:
 
 function DiskRow({ d }: { d: DiskFree }) {
   const used = pctOf(d.totalBytes - d.freeBytes, d.totalBytes);
-  const tone = used >= DANGER_USED_PCT ? "bg-tone-danger" : used >= WARN_USED_PCT ? "bg-tone-warning" : "bg-tone-info";
+  const tone = FILL[usedTone(used)];
   return (
     <li className="flex flex-col gap-1">
       <div className="flex flex-wrap justify-between gap-x-3 text-xs">
@@ -52,7 +55,7 @@ export function SystemPanel({ sys }: { sys: SystemView }) {
           <span>RAM</span>
           <span className="tabular-nums text-muted-foreground">{avail === null ? "—" : fmtBytes(avail)} available of {fmtBytes(mem.totalBytes)}</span>
         </div>
-        {used !== null && <Bar pct={used} label="RAM used" tone={mem.pressure === "critical" ? "bg-tone-danger" : mem.pressure === "warning" ? "bg-tone-warning" : "bg-tone-info"} />}
+        {used !== null && <Bar pct={used} label="RAM used" tone={FILL[mem.pressure === "unknown" ? "neutral" : p.tone]} />}
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
         <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Swap</dt><dd className="tabular-nums">{mem.swapUsedBytes === null || mem.swapTotalBytes === null ? "—" : `${fmtBytes(mem.swapUsedBytes)} of ${fmtBytes(mem.swapTotalBytes)}`}</dd></div>

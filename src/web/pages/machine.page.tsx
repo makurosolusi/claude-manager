@@ -54,7 +54,7 @@ export function MachinePage() {
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
       <Async state={sys} what="system load" reload={bumpSys}>{(s) => <SystemPanel sys={s} />}</Async>
       <Async state={procs} what="processes" reload={bumpSys}>
-        {(p) => <ProcessesPanel procs={p.procs ?? []} hidden={p.privacy === true} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], `Stop ${r.label}?`, stopText(r))} onStopAll={(rows) => stop(rows, "Stop all leftovers?", stopAllText(rows))} />}
+        {(p) => <ProcessesPanel procs={p.procs ?? []} hidden={p.privacy === true} supported={p.supported} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], `Stop ${r.label}?`, stopText(r))} onStopAll={(rows) => stop(rows, "Stop all leftovers?", stopAllText(rows))} />}
       </Async>
       <Async state={usage} what="disk use" reload={bumpUsage}>
         {(u) => <UsagePanel view={u} readOnly={readOnly} busy={busy} now={now} onScan={() => void act(async () => { await startScan(); return "Scan started."; })} onClean={clean.open} />}

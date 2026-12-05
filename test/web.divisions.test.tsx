@@ -90,8 +90,8 @@ describe("hire dialog body", () => {
 });
 
 describe("helpers and navigation", () => {
-  test("Divisions sits under Work and its page belongs to its nav item", () => {
-    expect(NAV_GROUPS.find((g) => g.id === "work")!.items.map((i) => i.path)).toContain("/divisions");
+  test("Divisions sits under Team and its page belongs to its nav item", () => {
+    expect(NAV_GROUPS.find((g) => g.id === "team")!.items.map((i) => i.path)).toContain("/divisions");
     expect(activeNav("/divisions")).toBe("/divisions");
     expect(crumbs("/divisions")).toEqual([{ label: "Divisions" }]);
   });

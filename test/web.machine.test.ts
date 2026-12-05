@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CleanupPreview, ProcRow, SystemView, TrashView, UsageView } from "../src/server/machine.types.ts";
 import { CleanupDialog, keepNote } from "../src/web/components/machine.cleanup.dialog.tsx";
-import { ProcessesPanel } from "../src/web/components/machine.processes.tsx";
+import { byManager, PROCS_UNSUPPORTED, ProcessesPanel, sortProcs } from "../src/web/components/machine.processes.tsx";
 import { SystemPanel } from "../src/web/components/machine.system.tsx";
 import { TrashPanel, trashConfirm } from "../src/web/components/machine.trash.tsx";
 import { UsagePanel } from "../src/web/components/machine.usage.tsx";
@@ -141,14 +141,32 @@ describe("machine processes", () => {
     const out = panel(mixed);
     expect(count(out, ">Stop<")).toBe(1);
     expect(out).toContain("Stop all leftovers (1 · 40 MB)");
-    expect(out).toContain("Your sessions");
+    expect(out).toContain("Protected: your terminal sessions");
     expect(out).toContain("never stopped here");
     expect(out).toContain('href="#/managers/m1"');
+    expect(out).toContain('data-bot="manager"'); // the manager shows as a face and nickname, not its process label
     expect(out).toContain("Zombies");
   });
 
-  test("read-only mode hides every button", () => {
-    expect(panel(mixed, true)).not.toContain("<button");
+  test("read-only mode hides every Stop button; the sort headers stay", () => {
+    const out = panel(mixed, true);
+    expect(out).not.toContain(">Stop");
+    expect(out).toContain('aria-sort="none"');
+  });
+
+  test("sorts largest first and groups manager processes by manager", () => {
+    const a = proc({ pid: 10, cpu: 1, rssMb: 300 }), b = proc({ pid: 11, cpu: 9, rssMb: 10 });
+    expect(sortProcs([a, b], "cpu").map((p) => p.pid)).toEqual([11, 10]);
+    expect(sortProcs([a, b], "mem").map((p) => p.pid)).toEqual([10, 11]);
+    expect(sortProcs([a, b], null).map((p) => p.pid)).toEqual([10, 11]);
+    const rows = [proc({ pid: 1, managerId: null }), proc({ pid: 2, managerId: "m1" }), proc({ pid: 3, managerId: "m1" })];
+    expect(byManager(rows).map(([id, ps]) => [id, ps.map((p) => p.pid)])).toEqual([["m1", [2, 3]], [null, [1]]]);
+  });
+
+  test("on Windows it says the list is not supported instead of looking empty", () => {
+    const out = html(createElement(ProcessesPanel, { procs: [], supported: false, readOnly: false, busy: false, onStop: noop, onStopAll: noop }));
+    expect(out).toContain("Not supported on Windows");
+    expect(out).toContain(PROCS_UNSUPPORTED.replace("isn't", "isn&#x27;t"));
   });
 });
 

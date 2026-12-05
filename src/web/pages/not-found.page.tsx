@@ -1,12 +1,14 @@
+import { EmptyState } from "@/components/empty.state.tsx";
+import { isMac } from "@/components/command.palette.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 
-/** Shown for an unknown route: says so and links back to Home. */
+/** Shown for an unknown route: a puzzled bot, the address that has no page, a way Home and the search shortcut. */
 export function NotFoundPage({ path }: { path: string }) {
   return (
-    <section aria-labelledby="not-found" className="flex flex-col items-start gap-3 py-8">
-      <h1 id="not-found" className="text-xl font-semibold">Page not found</h1>
-      <p className="text-sm text-muted-foreground">There is no page at <code className="font-mono break-all">{path}</code>. Check the address, or go back to the start.</p>
-      <a href={hashHref("/", {})} className="inline-flex min-h-9 items-center rounded-md border px-3 text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">Back to Home</a>
-    </section>
+    <div className="flex flex-col gap-3 py-8">
+      <h1 className="sr-only">Page not found</h1>
+      <EmptyState bot="researcher" title="Page not found" line={`Rita looked everywhere, but there is no page at ${path}. Check the address, or search with ${isMac() ? "⌘K" : "Ctrl K"}.`}
+        action={{ label: "Back to Home", href: hashHref("/", {}) }} className="[overflow-wrap:anywhere]" />
+    </div>
   );
 }

@@ -29,6 +29,21 @@ test("mergeItems orders Pages, Managers, Sessions and filters pages and managers
   expect(mergeItems("zzzz", [mgr("m1", "/w/api")], [])).toEqual([]);
 });
 
+test("⌘K finds agents, managers and divisions by persona nickname, never showing a path", () => {
+  const team = {
+    pool: [{ name: "coder", kind: "preset", disabled: false, description: "Builds", tier: "work", model: null }, { name: "Explore", kind: "builtin", disabled: false, description: "", tier: null, model: null }],
+    items: [{ id: "frontend", name: "Frontend", manager: "architect", roster: ["coder"], color: "blue" }],
+  } as never;
+  const cody = mergeItems("cody", [], [], team);
+  expect(cody[0]).toMatchObject({ group: "Agents", label: "Cody", hint: "coder", href: "#/agents/coder", face: { name: "coder" } });
+  expect(mergeItems("coder", [], [], team).some((i) => i.id === "a:coder")).toBe(true); // the role id still finds it
+  expect(mergeItems("explore", [], [], team).some((i) => i.group === "Agents")).toBe(false); // Claude Code built-ins stay out
+  expect(mergeItems("archie", [], [], team).map((i) => i.id)).toContain("d:frontend"); // a division by its manager's nickname
+  const max = mergeItems("max", [{ id: "m1", cwd: "/Users/me/w/shop-web", agent: "frontend-manager", division: "frontend" } as never], [], team);
+  expect(max.find((i) => i.id === "m:m1")).toMatchObject({ label: "Max · shop-web", hint: "frontend manager · shop-web", face: { name: "manager", manager: true } });
+  expect(JSON.stringify(max)).not.toContain("/Users/me");
+});
+
 test("groupItems keeps flat indexes and drops empty groups", () => {
   const g = groupItems(mergeItems("sess", [], [ses("s1", "a")]));
   expect(g.map((x) => x.group)).toEqual(["Pages", "Sessions"]);
@@ -61,8 +76,8 @@ test("drawer closes only when the media query starts matching", () => {
 });
 
 test("a session search success does not hide a managers load failure", () => {
-  let f = failReducer({ managers: false, sessions: false }, { src: "managers", failed: true });
+  let f = failReducer({ managers: false, sessions: false, team: false }, { src: "managers", failed: true });
   f = failReducer(f, { src: "sessions", failed: false });
   expect(f.managers).toBe(true);
-  expect(failReducer(f, { src: "sessions", failed: true })).toEqual({ managers: true, sessions: true });
+  expect(failReducer(f, { src: "sessions", failed: true })).toEqual({ managers: true, sessions: true, team: false });
 });

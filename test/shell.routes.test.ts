@@ -9,7 +9,7 @@ import { NAV_ICON } from "../src/web/lib/icon.map.ts";
 import { logsHrefFromActivity } from "../src/web/pages/logs.page.tsx";
 import { parseHash } from "../src/web/lib/hash.route.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
-import { activeNav, crumbs, NAV_GROUPS, showRange } from "../src/web/lib/shell.routes.ts";
+import { activeNav, crumbs, NAV_GROUPS, showCrumbs, showRange, showsCost } from "../src/web/lib/shell.routes.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // The managers socket (behind the nav badge) reads `location` when first created during render.
@@ -44,9 +44,11 @@ test("every old and new hash renders its own page, never the 404; an unknown one
     .toEqual(["HomePage", "HomePage", "AnalyticsPage", "MemoryPage", "MemoryPage", "BrainPage", "RolesPage"]);
 });
 
-test("nav groups are Work, Analytics, System (Protection and Claude moved into Settings); Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
+test("nav groups put Home first, then Team and Activity, Analytics, System; Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
-    ["Work", ["Workspace", "Home", "Managers", "Agents", "Divisions", "Market", "Logs", "Reminders", "Jobs", "Memory"]],
+    ["Work", ["Home", "Workspace"]],
+    ["Team", ["Managers", "Agents", "Divisions", "Market"]],
+    ["Activity", ["Logs", "Reminders", "Jobs", "Memory"]],
     ["Analytics", ["Usage", "Projects", "Sessions"]],
     ["System", ["Machine"]],
   ]);
@@ -79,8 +81,19 @@ test("the old Protection tabs activity and decisions redirect to Logs, keeping t
   expect((renderPage(parseHash("#/reminders"), ctx) as { type: { name: string } }).type.name).toBe("RemindersPage");
 });
 
-test("Reminders sits in Work with the bell icon, a due badge and a crumb", () => {
-  expect(NAV_GROUPS[0]!.items.find((i) => i.path === "/reminders")).toMatchObject({ label: "Reminders", badge: "reminders", icon: NAV_ICON.reminders });
+test("the breadcrumb shows on detail pages only (a list page's h1 already names it)", () => {
+  for (const p of ["/agents", "/managers", "/analytics", "/logs", "/"]) expect([p, showCrumbs(p)]).toEqual([p, false]);
+  for (const p of ["/agents/coder", "/sessions/abc", "/divisions/frontend", "/live", "/memory/proj"]) expect([p, showCrumbs(p)]).toEqual([p, true]);
+});
+
+test("the cost note shows on cost pages only", () => {
+  for (const p of ["/analytics", "/projects", "/sessions", "/sessions/abc", "/roles"]) expect([p, showsCost(p)]).toEqual([p, true]);
+  expect(showsCost("/agents", new URLSearchParams("tab=usage"))).toBe(true);
+  for (const p of ["/", "/agents", "/machine", "/logs", "/managers"]) expect([p, showsCost(p)]).toEqual([p, false]);
+});
+
+test("Reminders sits in Activity with the bell icon, a due badge and a crumb", () => {
+  expect(NAV_GROUPS.find((g) => g.id === "activity")!.items.find((i) => i.path === "/reminders")).toMatchObject({ label: "Reminders", badge: "reminders", icon: NAV_ICON.reminders });
   expect(crumbs("/reminders")).toEqual([{ label: "Reminders" }]);
   expect(showRange("/reminders")).toBe(false);
   expect(showRange("/logs", new URLSearchParams("source=reminders"))).toBe(false);
@@ -118,8 +131,8 @@ test("sidebar links keep a non-default range, mark the active link, and use the 
   expect(html).toContain('href="#/projects?range=7d"');
   expect(html).toMatch(/<a href="#\/sessions\?range=7d" aria-current="page"/);
   expect(html.match(/aria-current="page"/g)).toHaveLength(1);
-  expect(html.match(/<h2/g)).toHaveLength(3);
-  expect(html.match(/<ul aria-labelledby/g)).toHaveLength(3);
+  expect(html.match(/<h2/g)).toHaveLength(NAV_GROUPS.length);
+  expect(html.match(/<ul aria-labelledby/g)).toHaveLength(NAV_GROUPS.length);
   // The default range stays out of the URL.
   expect(renderToStaticMarkup(createElement(NavGroups, { path: "/", range: "30d" }))).toContain('href="#/projects"');
 });

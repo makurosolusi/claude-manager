@@ -3,17 +3,18 @@ import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { PrivacyChip, PrivacyToggle } from "@/components/privacy.control.tsx";
 import { RangePicker } from "@/components/range.picker.tsx";
 import { ReadOnlyChip } from "@/components/readonly.chip.tsx";
+import { PresencePill } from "@/components/presence.pill.tsx";
 import { Breadcrumb } from "@/components/shell.breadcrumb.tsx";
 import { StatusChips } from "@/components/shell.status.tsx";
 import type { SyncMeta } from "../../server/dashboard.types.ts";
 import { type Route, withParams } from "@/lib/hash.route.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
-import { showRange } from "@/lib/shell.routes.ts";
+import { showCrumbs, showRange } from "@/lib/shell.routes.ts";
 
 interface Props { route: Route; range: Range; meta: SyncMeta | undefined; dataVersion: number; menuOpen: boolean; onMenu: () => void; onSearch: () => void }
 
-/** 48px sticky top bar: menu button (below lg), breadcrumb, then range picker (analytics pages only), Read-only chip and status chips. */
+/** 48px sticky top bar: menu button (below lg), breadcrumb (detail pages only), the managers-on presence pill, search, range picker (analytics pages only), Read-only chip and status chips. */
 export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSearch }: Props) {
   return (
     <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur sm:px-6">
@@ -27,8 +28,9 @@ export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSe
         <SHELL_ICON.menu aria-hidden className="size-5" />
         <NeedsBadge className="absolute top-0.5 right-0.5" />
       </button>
-      <Breadcrumb path={route.path} range={range} version={dataVersion} />
+      {showCrumbs(route.path) ? <Breadcrumb path={route.path} range={range} version={dataVersion} /> : <span className="flex-1" />}
       <div className="ml-auto flex shrink-0 items-center gap-2">
+        <PresencePill />
         <SearchButton onClick={onSearch} />
         {showRange(route.path, route.params) && (
           <RangePicker

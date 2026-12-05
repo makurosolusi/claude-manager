@@ -9,12 +9,12 @@ import { useHashRoute } from "@/lib/hash.route.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
-import { shellShortcut } from "@/lib/shell.routes.ts";
+import { shellShortcut, showsCost } from "@/lib/shell.routes.ts";
 import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
 
-/** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, range, status), page switch, footer. The page scrolls on the window. */
+/** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, presence, range, status), page switch, footer (the cost note only on cost pages). The page scrolls on the window. */
 export function App() {
   const route = useHashRoute();
   const { path, params } = route;
@@ -53,7 +53,7 @@ export function App() {
         </main>
         {!full && <footer className="mt-auto border-t">
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
-            <span>Costs · {COST_NOTE}</span>
+            {showsCost(path, params) ? <span>Costs · {COST_NOTE}</span> : <span />}
             <span>{bindNote(location.hostname, location.port)}</span>
           </div>
         </footer>}
