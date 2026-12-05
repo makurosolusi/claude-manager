@@ -38,6 +38,10 @@ Without `--division`, `run` uses the project's default division.
 
 Start terminal managers with plain `claude`, not `claude --agent manager`. To switch division, ask the manager ("use the frontend division") or run `claude-manager switch frontend`. In the host the manager restarts after its turn. In your terminal the command makes Frontend the project's default and prints the one step left: type `/restart` in that session, and the conversation continues as Frontend's manager with its roster. A session started with `--agent` keeps that agent on `/restart`; type `/exit`, then run `claude --continue`. `/resume` inside the session does not switch.
 
+### /division in Claude Code
+
+`claude-manager install` adds a `/division` command to Claude Code (`~/.claude/commands/division.md`; uninstall removes it, and a copy you edited is left alone). `/division` alone lists the divisions: the manager's name, the division, how many bots it has, and `*` on this project's current one. `/division backend` runs `claude-manager switch backend` and shows its result; an unknown name lists the valid ones. Claude Code can't change a running session's agent from a command or hook, so a switch still ends with "type `/restart`". `/restart` needs a native install on macOS or Linux; elsewhere type `/exit`, then run `claude --continue`. Both use `claude-manager divisions --brief [<name>]`, which always exits 0 so the command never aborts. With more than one division the status line shows a dim `/division` hint after the division name; it is the first item dropped when the line is narrow.
+
 ## Templates
 
 software-delivery, frontend, backend, docs, ops-release, rnd and security. If a template names an agent you have not hired, `divisions add` prints `hire to fill: ...`.
