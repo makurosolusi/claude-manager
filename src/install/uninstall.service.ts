@@ -7,6 +7,7 @@ import { planRemoveSkill } from "../guide/guide.skill.ts";
 import { clearSleep, migratePolicy } from "../policy/policy.service.ts";
 import { sha256 } from "../storage/json.file.ts";
 import { loadManifest, saveManifest } from "./install.manifest.ts";
+import { planRemoveSlash } from "./install.slash.ts";
 import { getKey, pruneEmptySections, revertKey } from "./settings.merge.ts";
 import { hookPrunePaths, pruneEmpty, revertExtraHooks } from "./settings.hooks.ts";
 import { writeSettingsAtomic } from "./settings.atomic.ts";
@@ -70,10 +71,10 @@ export async function uninstall(target: Target, opts: { dryRun?: boolean } = {})
     });
   }
 
-  const skill = record.skill && (await planRemoveSkill(record.skill));
-  if (skill) {
-    ops.push(skill.op);
-    if (skill.write) writes.push(skill.write);
+  for (const owned of [record.skill && (await planRemoveSkill(record.skill)), record.slash && (await planRemoveSlash(record.slash))]) {
+    if (!owned) continue;
+    ops.push(owned.op);
+    if (owned.write) writes.push(owned.write);
   }
 
   if (raw !== undefined) {

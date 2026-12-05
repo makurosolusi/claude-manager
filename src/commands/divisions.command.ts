@@ -5,6 +5,7 @@ import { DEFAULT_DIVISION_ID, divisionAgentName, ROSTER_MAX, ROSTER_WARN } from 
 import { type Config, loadConfig } from "../config/config.store.ts";
 import { callerOf, withOwnerYes } from "../control/control.caller.ts";
 import { addDivision, assignAgents, defaultRoster, removeDivision, setProjectDefault, unassignAgents, updateDivision } from "../divisions/divisions.service.ts";
+import { runBrief } from "../divisions/divisions.brief.ts";
 import { DIVISION_TEMPLATES } from "../divisions/divisions.templates.ts";
 import { loadManifest } from "../install/install.manifest.ts";
 import { readText } from "../install/install.target.ts";
@@ -14,6 +15,8 @@ import { usageError } from "./command.usage.ts";
 const USAGE = `Usage: claude-manager divisions [subcommand]
 
   divisions [list]                            List divisions, rosters and project defaults
+  divisions --brief [<name>]                  One line per division (* = this project's); with a name, switch to it.
+                                              What the /division command in Claude Code runs; always exits 0
   divisions add <name> [--template <t>] [--purpose <text>] [--rules <text>] [--scope <text>]
                                               Create a division from a starter template or blank (its manager runs as <name>-manager)
   divisions edit <name> [--purpose <text>] [--rules <text>] [--scope <text>]
@@ -66,6 +69,7 @@ export const divisionsCommand: Command = {
   usage: USAGE,
   async run(args) {
     const [sub, id, ...rest] = args;
+    if (sub === "--brief") return runBrief(args.slice(1));
     if (!sub || sub === "list") {
       list(await loadConfig());
       return 0;

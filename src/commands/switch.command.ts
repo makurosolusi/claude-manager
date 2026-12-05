@@ -19,6 +19,9 @@ turn. For a session in your own terminal it makes the division this project's de
   --manager <id>  the manager to switch; default: this session, else the manager pinned to this directory
   --force         replace an "agent" you set yourself in .claude/settings.local.json (a backup is kept)`;
 
+/** The options of `switch`; `divisions --brief` parses the same ones. */
+export const SWITCH_OPTIONS = { manager: { type: "string" }, force: { type: "boolean", default: false } } as const;
+
 /** Seams for tests: the host, the config, the environment and the output. */
 export interface SwitchDeps {
   call?: (req: HostCall) => Promise<unknown>;
@@ -41,7 +44,7 @@ async function hostManagers(call: NonNullable<SwitchDeps["call"]>): Promise<Host
 
 /** Switches a host manager (after its turn), or sets the project's division for a terminal session and prints the /restart line. */
 export async function runSwitch(args: string[], d: SwitchDeps = {}): Promise<number> {
-  const { values, positionals } = parseArgs({ args, options: { manager: { type: "string" }, force: { type: "boolean", default: false } }, allowPositionals: true });
+  const { values, positionals } = parseArgs({ args, options: SWITCH_OPTIONS, allowPositionals: true });
   const name = positionals.join(" ").trim();
   if (!name) throw new CliError(`division is required\n${USAGE}`);
   const env = d.env ?? process.env;

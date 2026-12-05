@@ -15,6 +15,7 @@ import { defaultRoster } from "../divisions/divisions.service.ts";
 import type { Role } from "../roles/roles.presets.ts";
 import { builtinRole, divisionFiles } from "./install.divisions.ts";
 import { lifecycleHooks } from "./lifecycle.hooks.ts";
+import { planSlash } from "./install.slash.ts";
 import { writeSettingsAtomic } from "./settings.atomic.ts";
 import { planExtraHooks } from "./settings.hooks.ts";
 import { getKey, revertKey, setKey } from "./settings.merge.ts";
@@ -212,10 +213,14 @@ export async function install(target: Target, config: Config, opts: InstallOptio
     ops.push(skill.op);
     record.skill = skill.record;
     steps.push({ run: skill.write, done: (r) => void (r.skill = skill.record) });
+    const slash = await planSlash(target.settingsPath, prior?.slash);
+    ops.push(slash.op);
+    record.slash = slash.record;
+    steps.push({ run: slash.write, done: (r) => void (r.slash = slash.record) });
   }
 
   if (opts.dryRun) return ops;
-  await runSteps(steps, manifest, target.settingsPath, prior ?? { ...record, mainAgent: undefined, hooks: undefined, skill: undefined, files: {},settings: { keys: {} } });
+  await runSteps(steps, manifest, target.settingsPath, prior ?? { ...record, mainAgent: undefined, hooks: undefined, skill: undefined, slash: undefined, files: {}, settings: { keys: {} } });
   manifest.installs[target.settingsPath] = record;
   await saveManifest(manifest);
   return ops;

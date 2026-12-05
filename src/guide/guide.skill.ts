@@ -1,8 +1,6 @@
-import { mkdir, rm, rmdir } from "node:fs/promises";
-import { existsSync, lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Command } from "../commands/command.types.ts";
-import { sha256 } from "../storage/json.file.ts";
+import { type OwnedFileOp, type OwnedFileRecord, planOwnedFile, planRemoveOwnedFile } from "../install/install.owned.ts";
 import { absoluteCli } from "./guide.cli.ts";
 import { ACT_RULE, INTENTS, TOPICS } from "./guide.topics.ts";
 import { examples } from "./guide.usage.ts";
@@ -16,8 +14,7 @@ import { examples } from "./guide.usage.ts";
 export const SKILL_NAME = "claude-manager";
 export const SKILL_DESCRIPTION_MAX = 1536;
 /** What `install` recorded about the skill file it wrote; `madeRoot` = it also made the `skills` folder. */
-export interface SkillRecord { path: string; sha256: string; madeRoot?: true }
-type Op = { path: string; op: "create" | "update" | "unchanged" | "remove" | "keep-modified" };
+export type SkillRecord = OwnedFileRecord;
 
 export const SKILL_DESCRIPTION =
   "You are the manager of the workers you start, and claude-manager is your tool. Load this whenever the user or you mention claude-manager, " +
@@ -78,45 +75,14 @@ export function renderSkill(commands: readonly Command[], absolute: string): str
 }
 
 const skillPath = (settingsPath: string) => join(dirname(settingsPath), "skills", SKILL_NAME, "SKILL.md");
-const read = async (path: string) => ((await Bun.file(path).exists()) ? Bun.file(path).text() : undefined);
-/** A file, folder or link the owner made there: anything in the spot that isn't the file we recorded. */
-const occupied = (path: string) => lstatSync(dirname(path), { throwIfNoEntry: false }) !== undefined;
+const skillsRoot = (path: string) => dirname(dirname(path));
 
 /** What installing the skill would do now; `write` is absent when nothing is written. Never replaces a skill it didn't write. */
-export async function planSkill(settingsPath: string, prior: SkillRecord | undefined): Promise<{ op: Op; record?: SkillRecord; write?: () => Promise<void> }> {
+export async function planSkill(settingsPath: string, prior: SkillRecord | undefined): Promise<{ op: OwnedFileOp; record?: SkillRecord; write?: () => Promise<void> }> {
   const path = skillPath(settingsPath);
   const { commands } = await import("../commands/commands.registry.ts"); // the registry imports install
-  const text = renderSkill(commands, absoluteCli());
-  const onDisk = await read(path);
-  const madeRoot = prior ? prior.madeRoot : !existsSync(dirname(dirname(path))) || undefined;
-  const record: SkillRecord = { path, sha256: sha256(text), ...(madeRoot ? { madeRoot } : {}) };
-  if (onDisk === text && prior) return { op: { path, op: "unchanged" }, record };
-  const ours = prior !== undefined && onDisk !== undefined && sha256(onDisk) === prior.sha256;
-  if (!ours && (onDisk !== undefined || occupied(path))) return { op: { path, op: "keep-modified" }, ...(prior ? { record: prior } : {}) };
-  return {
-    op: { path, op: ours ? "update" : "create" }, record,
-    write: async () => {
-      await mkdir(dirname(path), { recursive: true });
-      await Bun.write(path, text);
-    },
-  };
+  return planOwnedFile(path, skillsRoot(path), renderSkill(commands, absoluteCli()), prior);
 }
 
 /** Removes the recorded skill file, and its folder when that leaves it empty; one the owner edited is kept. */
-export async function planRemoveSkill(rec: SkillRecord): Promise<{ op: Op; write?: () => Promise<void> } | undefined> {
-  const onDisk = await read(rec.path);
-  if (onDisk === undefined) return undefined;
-  if (sha256(onDisk) !== rec.sha256) return { op: { path: rec.path, op: "keep-modified" } };
-  return {
-    op: { path: rec.path, op: "remove" },
-    write: async () => {
-      await rm(rec.path, { force: true });
-      for (const dir of [dirname(rec.path), ...(rec.madeRoot ? [dirname(dirname(rec.path))] : [])]) {
-        if (!existsSync(dir)) continue;
-        await rmdir(dir).catch((err: NodeJS.ErrnoException) => {
-          if (err.code !== "ENOTEMPTY" && err.code !== "EEXIST") throw new Error(`remove skill folder ${dir}: ${err.message}`, { cause: err });
-        });
-      }
-    },
-  };
-}
+export const planRemoveSkill = (rec: SkillRecord) => planRemoveOwnedFile(rec, skillsRoot(rec.path));

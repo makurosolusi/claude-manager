@@ -20,7 +20,7 @@ describe("managers REST, happy path", () => {
     const r = await call(req("GET", "/api/managers"));
     warn.mockRestore();
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ managers: [record({ cwd: "/tmp/p" })].map((m) => ({ ...m, cwdMissing: true, stalledWorkers: 0, workers: 0 })), others: [], max: 4, hostHealth: [] });
+    expect(r.body).toEqual({ managers: [record({ cwd: "/tmp/p" })].map((m) => ({ ...m, cwdMissing: true, stalledWorkers: 0, workers: 0 })), others: [], max: 4, hostHealth: [], hostStartedAt: expect.any(String) });
   });
 
   test("GET /api/managers: stalledWorkers counts stalled workers of that manager, never ended ones", async () => {

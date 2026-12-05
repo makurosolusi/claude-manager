@@ -13,6 +13,7 @@ export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === i
 export interface Elsewhere { method: string; path: string; cli: string }
 export const ELSEWHERE: readonly Elsewhere[] = [
   { method: "POST", path: "/api/agents/hire", cli: "hire ref" },
+  { method: "POST", path: "/api/managers/host/restart", cli: "host restart" },
   { method: "POST", path: "/api/divisions", cli: "divisions add" },
   { method: "PATCH", path: "/api/divisions/:id", cli: "divisions edit" },
   { method: "DELETE", path: "/api/divisions/:id", cli: "divisions rm" },
@@ -72,6 +73,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/changes/undo", reason: "dashboard only: Undo restores the owner's files from the shadow history after the owner has seen the diff; an agent must not roll back files itself" },
   { method: "POST", path: "/api/workspace/open", reason: "dashboard only: the browser's Open folder dialog on this computer; from Terminal `claude-manager projects add <dir>` does the same" },
   { method: "POST", path: "/api/workspace/create", reason: "dashboard only: New project creates a folder the owner named and picked on this computer; an agent creates folders with its own tools" },
+  { method: "PUT", path: "/api/workspace/sidebar", reason: "dashboard only: the owner arranges the Workspace projects sidebar (groups, order, pins, unread); the route refuses agent callers" },
   { method: "POST", path: "/api/managers/:id/permission-mode", reason: "dashboard only in v1: the Workspace chat's mode chip; an agent session sets its own mode with Shift+Tab or --permission-mode" },
   { method: "POST", path: "/api/devices/pair-code", reason: "pairing: the code is a credential, shown only by `claude-manager devices pair`" },
   { method: "POST", path: "/api/managers/host/claude-update", reason: "dashboard only, this computer only: it installs software for the owner; from Terminal the owner runs `claude update`" },

@@ -205,7 +205,9 @@ describe("empty state and rail", () => {
       recents: { live: [live], past: [{ sessionId: "s9", title: "Old chat", cwd: "/p/acme", lastTs: null, continueOptions: ["resume"] } as never], loaded: true, more: false, loadMore: () => {} }, onNavigate: noop,
     }));
     expect(html).toContain("New chat");
-    expect(html).toContain("Project: acme");
+    expect(html).toContain('role="tree" aria-label="Projects"'); // the projects pane replaced the dropdown
+    expect(html).toMatch(/role="treeitem" aria-level="1" aria-label="acme[^"]*" aria-current="page"/);
+    expect(html).toContain("Chats in <span");
     expect(html).toContain("Fix login");
     expect(html).toContain("Old chat");
     expect(html).toContain('aria-current="page"');

@@ -1,0 +1,147 @@
+import type { ManagerRow } from "../../server/managers.types.ts";
+import type { GitChip } from "../../server/workspace.git.ts";
+import type { SidebarDoc, SidebarGroup } from "../../server/workspace.sidebar.types.ts";
+import { isUnread } from "./workspace.sidebar.ops.ts";
+import type { WorkspaceRoot } from "./workspace.client.ts";
+
+// The projects sidebar as rows: groups → projects (worktrees folded under their main checkout) → a few live chats, with the
+// state markers aggregated upward, plus the attention inbox. Pure, so the rail, the collapsed strip and tests share it.
+
+export type SortMode = "manual" | "recent" | "name";
+export type StatusFilter = "working" | "needs" | "idle";
+export interface Filters { status: StatusFilter[]; group: string | null; /** Hide projects idle longer than this many days; null = show all. */ idleDays: number | null }
+export const NO_FILTERS: Filters = { status: [], group: null, idleDays: null };
+/** Sub-rows shown under a project before "+N". */
+export const CHAT_LINES = 2;
+const DAY_MS = 86_400_000;
+
+/** What a row (or group header, or strip icon) signals. */
+export interface Markers { working: boolean; needs: boolean; unread: boolean }
+export interface ChatLine { id: string; title: string; status: ManagerRow["status"]; model?: string; at: string | null; unread: boolean; pinned: boolean }
+export interface ProjectNode {
+  root: WorkspaceRoot; group: string | null; pinned: boolean; markers: Markers; chats: ChatLine[];
+  /** Latest activity: a live chat's last event, else the last recorded request. */
+  at: string | null; git: GitChip | null; costToday: number; live: boolean; worktrees: ProjectNode[];
+}
+export interface GroupNode { group: SidebarGroup | null; projects: ProjectNode[]; markers: Markers; count: number }
+export interface AttentionItem { chat: string; root: string; project: string; title: string; kind: "needs" | "done"; at: string | null }
+export interface SidebarModel { groups: GroupNode[]; flat: ProjectNode[]; attention: AttentionItem[]; total: number }
+
+export interface ModelInput {
+  roots: readonly WorkspaceRoot[]; doc: SidebarDoc; managers: readonly ManagerRow[]; titleOf: (m: ManagerRow) => string;
+  git?: Readonly<Record<string, GitChip | null>>; cost?: Readonly<Record<string, number>>; lastActive?: Readonly<Record<string, string | null>>;
+  sort: SortMode; filters: Filters; query: string; now: number;
+}
+
+const WORKING: ReadonlySet<string> = new Set(["working", "starting"]);
+export const isWorking = (m: Pick<ManagerRow, "status" | "workers">): boolean => WORKING.has(m.status) || (m.workers ?? 0) > 0;
+const latest = (a: string | null, b: string | null) => (!a ? b : !b ? a : a > b ? a : b);
+export const anyOf = (list: readonly Markers[]): Markers => ({ working: list.some((m) => m.working), needs: list.some((m) => m.needs), unread: list.some((m) => m.unread) });
+
+/** The project a chat belongs to: the deepest root its folder is in (a worktree inside a repo goes to the worktree). */
+export function ownerOf(cwd: string, roots: readonly WorkspaceRoot[]): WorkspaceRoot | undefined {
+  let best: WorkspaceRoot | undefined;
+  for (const r of roots) if ((cwd === r.id || cwd.startsWith(`${r.id}/`)) && (!best || r.id.length > best.id.length)) best = r;
+  return best;
+}
+
+/** Case-insensitive match of the project search, on name and path. */
+export const matches = (r: WorkspaceRoot, q: string): boolean => !q || `${r.name}\n${r.path_display}`.toLowerCase().includes(q.toLowerCase());
+
+const chatRank = (c: ChatLine) => (c.pinned ? 0 : c.status === "needs_you" ? 1 : WORKING.has(c.status) ? 2 : 3);
+const statusOf = (m: Markers): StatusFilter => (m.needs ? "needs" : m.working ? "working" : "idle");
+
+function projectNode(r: WorkspaceRoot, chats: readonly ManagerRow[], i: ModelInput): ProjectNode {
+  const lines = chats.map((m): ChatLine => ({
+    id: m.id, title: i.titleOf(m), status: isWorking(m) ? "working" : m.status, model: m.model, at: m.lastEventAt ?? m.createdAt,
+    unread: !isWorking(m) && isUnread(i.doc, m.id, m.lastEventAt), pinned: i.doc.pinnedChats.includes(m.id),
+  })).sort((a, b) => chatRank(a) - chatRank(b) || (b.at ?? "").localeCompare(a.at ?? ""));
+  const markers = { working: lines.some((c) => c.status === "working"), needs: lines.some((c) => c.status === "needs_you"), unread: lines.some((c) => c.unread) };
+  const at = lines.reduce<string | null>((a, c) => latest(a, c.at), i.lastActive?.[r.id] ?? null);
+  return {
+    root: r, group: i.doc.member[r.id] ?? null, pinned: i.doc.pins.includes(r.id), markers, chats: lines, at,
+    git: i.git?.[r.id] ?? null, costToday: i.cost?.[r.id] ?? 0, live: chats.length > 0 || !!r.manager, worktrees: [],
+  };
+}
+
+function sorter(i: ModelInput): (a: ProjectNode, b: ProjectNode) => number {
+  const rank = new Map(i.doc.order.map((p, n) => [p, n]));
+  const recent = (a: ProjectNode, b: ProjectNode) => (b.at ?? "").localeCompare(a.at ?? "");
+  const byMode = i.sort === "name" ? (a: ProjectNode, b: ProjectNode) => a.root.name.localeCompare(b.root.name)
+    : i.sort === "recent" ? recent
+    : (a: ProjectNode, b: ProjectNode) => (rank.get(a.root.id) ?? Infinity) - (rank.get(b.root.id) ?? Infinity) || recent(a, b);
+  return (a, b) => Number(b.pinned) - Number(a.pinned) || byMode(a, b);
+}
+
+function keep(n: ProjectNode, i: ModelInput): boolean {
+  const all = anyOf([n.markers, ...n.worktrees.map((w) => w.markers)]);
+  if (i.filters.status.length && !i.filters.status.includes(statusOf(all))) return false;
+  if (i.filters.idleDays !== null && statusOf(all) === "idle" && !n.pinned && (!n.at || i.now - Date.parse(n.at) > i.filters.idleDays * DAY_MS)) return false;
+  return matches(n.root, i.query) || n.worktrees.some((w) => matches(w.root, i.query));
+}
+
+/** Builds the sidebar: groups in the owner's order then Ungrouped, each sorted (pinned first), filtered and searched. */
+export function buildSidebar(i: ModelInput): SidebarModel {
+  const byRoot = new Map<string, ManagerRow[]>();
+  for (const m of i.managers) {
+    const r = ownerOf(m.cwd, i.roots);
+    if (r) byRoot.set(r.id, [...(byRoot.get(r.id) ?? []), m]);
+  }
+  const nodes = new Map(i.roots.map((r) => [r.id, projectNode(r, byRoot.get(r.id) ?? [], i)]));
+  // A linked worktree folds under its main checkout when that is listed too.
+  for (const n of nodes.values()) {
+    const main = n.git && !n.git.main && n.git.repo ? nodes.get(n.git.repo) : undefined;
+    if (main && main !== n) { main.worktrees.push(n); nodes.delete(n.root.id); }
+  }
+  const sort = sorter(i);
+  for (const n of nodes.values()) n.worktrees.sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+  const shown = [...nodes.values()].filter((n) => keep(n, i));
+  const known = new Set(i.doc.groups.map((g) => g.id));
+  const lists: (SidebarGroup | null)[] = [...i.doc.groups, null];
+  const groups = lists
+    .filter((g) => i.filters.group === null || (g?.id ?? "") === i.filters.group)
+    .map((g): GroupNode => {
+      const projects = shown.filter((n) => (n.group && known.has(n.group) ? n.group : null) === (g?.id ?? null)).sort(sort);
+      return { group: g, projects, count: projects.length, markers: anyOf(projects.flatMap((p) => [p.markers, ...p.worktrees.map((w) => w.markers)])) };
+    })
+    // While searching or filtering, empty groups step aside; otherwise an empty group still shows (a drop target).
+    .filter((g) => g.count > 0 || (g.group !== null && !i.query && !i.filters.status.length));
+  const flat = groups.flatMap((g) => g.projects);
+  return { groups, flat, attention: attentionOf(i, nodes), total: i.roots.length };
+}
+
+/** The bell: chats waiting for the owner, then chats that finished while away, newest first. Derived, so an item leaves when its state resolves. */
+function attentionOf(i: ModelInput, nodes: Map<string, ProjectNode>): AttentionItem[] {
+  const all = [...nodes.values()].flatMap((n) => [n, ...n.worktrees]);
+  const items = all.flatMap((n) => n.chats.filter((c) => c.status === "needs_you" || c.unread).map((c): AttentionItem => ({
+    chat: c.id, root: n.root.id, project: n.root.name, title: c.title, kind: c.status === "needs_you" ? "needs" : "done", at: c.at,
+  })));
+  return items.sort((a, b) => Number(a.kind === "done") - Number(b.kind === "done") || (b.at ?? "").localeCompare(a.at ?? ""));
+}
+
+/** Short relative time, as Orca shows it: "now", "5m", "4h", "2d", "3w". */
+export function shortAgo(at: string | null, now: number): string {
+  if (!at) return "";
+  const s = Math.max(0, (now - Date.parse(at)) / 1000);
+  if (s < 60) return "now";
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}h`;
+  if (s < 604_800) return `${Math.floor(s / 86_400)}d`;
+  return `${Math.floor(s / 604_800)}w`;
+}
+
+/** Initials for the collapsed strip: "claude-smart-model" → "CS", "acme" → "AC". */
+export function initials(name: string): string {
+  const parts = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return (parts.length > 1 ? `${parts[0]![0]}${parts[1]![0]}` : (parts[0] ?? name).slice(0, 2)).toUpperCase();
+}
+
+/** The next chat waiting for the owner after `current` (wraps), for the "next needs-you" shortcut. */
+export function nextNeedsYou(items: readonly AttentionItem[], current: string | undefined): AttentionItem | undefined {
+  const needs = items.filter((a) => a.kind === "needs");
+  const at = needs.findIndex((a) => a.chat === current);
+  return needs[(at + 1) % Math.max(1, needs.length)];
+}
+
+/** How many filters are on, for the badge on the filter button. */
+export const filterCount = (f: Filters): number => f.status.length + Number(f.group !== null) + Number(f.idleDays !== null);

@@ -86,5 +86,6 @@ export async function readFacts(input: unknown, now = Date.now()): Promise<{ fac
     style === "standard" ? brainSaved(obj(i.workspace).project_dir ?? i.cwd, now) : false,
     readTeam(obj(i.agent).name),
   ]);
-  return { style, facts: { ...w, ...d, privacy: d.privacy || config.dashboardPrivacy === true, ...(typeof until === "string" ? { sleepUntil: until } : {}), needYou: need, brainSaved: saved, ...(team ? { team } : {}) } };
+  const list = obj(config.divisions).list;
+  return { style, facts: { ...w, ...d, divisions: 1 + (Array.isArray(list) ? list.length : 0), privacy: d.privacy || config.dashboardPrivacy === true, ...(typeof until === "string" ? { sleepUntil: until } : {}), needYou: need, brainSaved: saved, ...(team ? { team } : {}) } };
 }
