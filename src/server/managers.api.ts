@@ -9,9 +9,9 @@ import { divisionForStart } from "../divisions/divisions.service.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { HostDownError } from "../host/host.client.ts";
 import { ensureHost } from "../host/host.ensure.ts";
-import { restartHost } from "../host/host.restart.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { requestInfo } from "./access.guard.ts";
+import { beginRestart, refuseRestart, restartStatus } from "./host.restart.api.ts";
 import { actedBy } from "./devices.store.ts";
 import { bad, call, callRecord, fail, HTTP, idPath, isIdWriteRoute, routeIdAction, routeIdRead, trim } from "./managers.id.api.ts";
 import { dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, workerCounts } from "./managers.service.ts";
@@ -30,6 +30,7 @@ const DISMISS_PATH = `${HOST_PATH}/dismiss`;
 const CLAUDE_UPDATE_PATH = `${HOST_PATH}/claude-update`;
 const RESTART_PATH = `${HOST_PATH}/restart`;
 const FORBIDDEN = 403;
+const HTTP_ACCEPTED = 202;
 const OUTSIDE_PATH = `${BASE}/outside`;
 const CONTINUE_PATH = `${BASE}/continue`;
 /** Same shape as the hook's agent_type check; the host validates again before it reaches argv. */
@@ -50,6 +51,7 @@ export async function routeManagersRead(db: Database, url: URL): Promise<Respons
   const path = trim(url.pathname);
   try {
     if (path === OUTSIDE_PATH) return Response.json({ items: await outsideNow(db) });
+    if (path === RESTART_PATH) return Response.json(restartStatus(), { headers: { "Cache-Control": "no-store" } });
     if (path === BASE) {
       const [{ managers }, others, config, ping] = await Promise.all([call<{ managers: ManagerRow[] }>({ verb: "list", args: {} }), outsideNow(db), loadConfig(), hostPingNow()]);
       const now = Date.now();
@@ -130,8 +132,8 @@ export async function routeManagersWrite(req: Request, _db: Database, pathname: 
   const path = trim(pathname);
   try {
     if (path === HOST_PATH) return Response.json(await ensureHost({ allowStart: true, explicit: true }));
-    // Restart suspends every manager (each resumes on its next message); a host that was not running is started instead.
-    if (path === RESTART_PATH) return Response.json({ pid: (await restartHost()) ?? (await ensureHost({ allowStart: true, explicit: true })).pid });
+    // Restart suspends every manager (each resumes on its next message): answered 202 at once, GET the same path for the outcome.
+    if (path === RESTART_PATH) return refuseRestart(req, port) ?? Response.json(beginRestart(), { status: HTTP_ACCEPTED });
     if (req.method === "DELETE") return Response.json(await call({ verb: "forget", args: { managerId: idPath(path)!.id } }));
     const body = checked.body ?? {};
     if (!isObject(body)) return bad("body must be a JSON object");
