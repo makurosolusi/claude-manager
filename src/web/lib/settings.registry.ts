@@ -50,6 +50,7 @@ export const ENTRIES: readonly SettingEntry[] = [
 
   { id: "claude", section: "claude-code", label: "Claude Code", help: "Connection, location, status line, settings.json, plugins, MCP, hooks, skills, commands and CLAUDE.md.", keywords: ["path", "binary", "login", "plugins", "mcp", "hooks", "skills", "commands", "claude.md", "statusline"], store: "claude", scope: "machine", gate: "write", covers: ["claudePath"] },
 
+  cfg("protection", "logDetail", "Log detail", "What Logs records per action: full, basic (names only) or off (only who, what kind and the outcome).", ["audit", "logs", "record", "command"]),
   { id: "protection", section: "protection", label: "Protection", help: "Presets, mode, cells, sleep and authority.", keywords: ["policy", "preset", "sleep", "authority", "permissions"], store: "policy", scope: "machine", gate: "write" },
 
   { id: "budget", section: "budget", label: "Budget and routing", help: "Daily and weekly spend limits, subagent routing and the plan-mode guard.", keywords: ["spend", "limit", "usd", "cost", "routing", "plan guard"], store: "config", scope: "machine", gate: "write", covers: ["smart.routing", "smart.planGuard", "smart.budget.enabled", "smart.budget.dailyUsd", "smart.budget.weeklyUsd"] },

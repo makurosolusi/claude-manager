@@ -17,6 +17,7 @@ import { checkWrite } from "./write.guard.ts";
 
 export const CONFIG_API_PATH = "/api/config";
 const FORBIDDEN = 403;
+const OWN_ENDPOINT_KEY = "claudePath";
 const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
 
 /** One setting as the page may show it. `hidden`: its value holds a path and the request is not from this computer (value and default are then null). */
@@ -26,7 +27,7 @@ export interface ConfigRowView extends SettingRow {
   nullable: boolean;
   /** Written by its own section (budget, tiers, sessions), not by PUT /api/config. */
   op: boolean;
-  /** Only the owner on this computer sets it (a program to run): shown, never written here. */
+  /** Only the owner sets it, never an agent (the server refuses agent, MCP and CLAUDECODE callers). */
   ownerOnly: boolean;
   hidden: boolean;
 }
@@ -45,7 +46,7 @@ function rowView(s: Setting, row: SettingRow, local: boolean): ConfigRowView {
   return {
     ...row, value: show(row.value), default: show(row.default),
     ...(s.values ? { values: s.values } : {}), ...(s.range ? { range: s.range } : {}),
-    nullable: s.nullable === true, op: s.op !== undefined, ownerOnly: s.ownerOnly === true, hidden,
+    nullable: s.nullable === true, op: s.op !== undefined, ownerOnly: s.ownerOnly !== undefined, hidden,
   };
 }
 
@@ -73,7 +74,8 @@ export const configModule: ApiModule = {
     const [{ changeSetting }, { findSetting }] = await control();
     const s = findSetting(body.key);
     if (!s) return fail(STATUS.notFound, `no setting "${body.key}"`);
-    if (s.op || s.ownerOnly) return fail(STATUS.conflict, `${s.key} is changed in its own section of Settings, not here`);
+    // Owner-only keys (logDetail) pass the checks above; claudePath has its own endpoint and section.
+    if (s.op || s.key === OWN_ENDPOINT_KEY) return fail(STATUS.conflict, `${s.key} is changed in its own section of Settings, not here`);
     const reset = body.reset === true;
     if (!reset && !("value" in body)) return fail(STATUS.badRequest, `${s.key}: send { value } or { reset: true }`);
     const ifMatch = req.headers.get("if-match");

@@ -116,3 +116,12 @@ test("the update check compares versions, caches a good answer and never caches 
   expect(failed).toMatchObject({ latest: null, newer: false, url: null, error: expect.stringContaining("HTTP 503") });
   expect((await updateView(false, async () => ({ tag: "v0.0.1", body: "", sizes: {} }), 0)).newer).toBe(false);
 });
+
+test("logDetail is owner-only for agents but the owner may set it from this computer", async () => {
+  const ok = await put({ key: "logDetail", value: "basic" });
+  expect(ok.status).toBe(200);
+  expect(saved().logDetail).toBe("basic");
+  const agent = await put({ key: "logDetail", value: "off" }, { actor: "manager:abc" });
+  expect(agent.status).toBe(403);
+  expect(saved().logDetail).toBe("basic");
+});

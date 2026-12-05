@@ -10,10 +10,10 @@ describe("settings registry", () => {
     for (const h of homes) expect(keys).toContain(h);
   });
 
-  test("a generic row only ever shows a plain key the PUT accepts (no op, not owner-only)", () => {
+  test("a generic row only ever shows a plain key the PUT accepts (no op; owner-only keys are fine, except claudePath which has its own endpoint)", () => {
     for (const e of ENTRIES.filter((x) => x.configKey)) {
       const s = SETTINGS.find((x) => x.key === e.configKey)!;
-      expect({ key: s.key, op: s.op !== undefined, ownerOnly: s.ownerOnly === true }).toEqual({ key: s.key, op: false, ownerOnly: false });
+      expect({ key: s.key, op: s.op !== undefined, ownTable: s.key === "claudePath" }).toEqual({ key: s.key, op: false, ownTable: false });
     }
   });
 

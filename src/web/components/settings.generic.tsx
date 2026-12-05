@@ -53,7 +53,7 @@ export function GenericSettingRow({ entry, row, etag, canChange, onSaved }: Prop
   const [failure, setFailure] = useState<SaveFailure | null>(null);
   const [draft, setDraft] = useState(() => draftOf(row));
   const [invalid, setInvalid] = useState<string | null>(null);
-  const locked = !canChange || row.hidden === true || row.ownerOnly;
+  const locked = !canChange || row.hidden === true;
   const off = locked || busy;
 
   const save = async (change: SettingChange) => {
