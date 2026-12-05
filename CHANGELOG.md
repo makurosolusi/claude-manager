@@ -4,6 +4,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Publish to agent-market.** Share bots and divisions you built locally without rebuilding them on the market.
+  - **Connect:** add your market token once in Settings › Market. It is stored only for you and is never shown again.
+  - **Bots:** use "Publish to market" on an agent's page. You see lint results, a secret check and the exact file plus a diff before you confirm. After you edit the bot, "Publish update" bumps the version.
+  - **Divisions:** "Publish division" uploads the division as a pack with its members. If the market reviews them first, it waits and resumes later.
+  - **Existing listings:** "Link to existing" adopts a bot you had already rebuilt by hand on the market.
+  - **CLI:** `claude-manager market publish <agent> | --division <id> [--dry-run]` and `claude-manager market token set`. The token is read from stdin, never from an argument.
+  - Agents can't publish or read the token.
+- **Workspace projects sidebar.** The project dropdown is replaced by a sidebar you can collapse (⌘⇧\).
+  - **Groups:** create, rename and colour groups, and drag projects and groups to arrange them.
+  - **Markers:** each project shows when it is working, needs you, or has an unread reply. A bell collects everything waiting on you.
+  - **Organise and find:** pin projects and chats, filter by status or group, and jump with ⌥1–9. ⌥N opens the next chat that needs you.
+  - **At a glance:** each project shows its git branch, uncommitted changes, worktrees and today's cost.
+- **`/division` in Claude Code.** `/division` lists your divisions, and `/division backend` switches this project to Backend's manager. Then type `/restart`. The status line hints at it when you have more than one division.
+
+### Changed
+
+- **Sidebar footer:** engine and sync status are now one System card. Click it for details and actions: Restart engine, Sync now, Logs and Machine. The theme is one button that cycles System, Light and Dark.
+
+### Fixed
+
+- **"Sync stalled" false alarms:** the warning showed during normal, slower sync runs. It now shows "Syncing…", and only says "Stalled" when one step has been stuck for a minute or more (five for reading transcripts). It also names the stuck step.
+
 ## [3.14.0] - 2026-12-06
 
 ### Added
