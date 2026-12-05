@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig, saveConfig } from "../config/config.store.ts";
+import { removeMarketToken } from "./market.credentials.ts";
 import { normalizeMarketUrl } from "./market.fetch.ts";
 import type { MarketEntry } from "./market.types.ts";
 
@@ -28,7 +29,7 @@ export async function addMarketEntry(entry: MarketEntry): Promise<void> {
   });
 }
 
-/** Removes a market by URL or name and returns it; its cache stays on disk (cheap, and re-adding finds it). */
+/** Removes a market by URL or name and returns it, with its publish token; its cache stays on disk (cheap, and re-adding finds it). */
 export function removeMarketEntry(urlOrName: string): Promise<MarketEntry> {
   return withConfigLock(async () => {
     const { markets = [], ...rest } = await loadConfig();
@@ -36,6 +37,7 @@ export function removeMarketEntry(urlOrName: string): Promise<MarketEntry> {
     if (!hit) throw new CliError(`no market "${urlOrName}"`, 1, "not_found");
     const left = markets.filter((m) => m !== hit);
     await saveConfig({ ...rest, ...(left.length ? { markets: left } : {}) });
+    removeMarketToken(hit.url);
     return hit;
   });
 }
