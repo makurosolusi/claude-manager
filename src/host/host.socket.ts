@@ -47,7 +47,7 @@ export interface ServeOptions {
  * `{ type: "reply", id, ok, result | status+error }`. Malformed JSON and unknown verbs get an error reply; an oversize
  * line gets a 413 reply and the connection is closed. Handlers validate their own args (same-user trust, PLAN/10 §12).
  */
-export function serveHost(opts: ServeOptions): { stop(): void; path: string; ready: Promise<void> } {
+export function serveHost(opts: ServeOptions): { stop(): void | Promise<void>; path: string; ready: Promise<void> } {
   const path = opts.path ?? hostSockPath();
   const log = opts.log ?? ((l: string) => console.error(l));
   const problem = sockPathProblem(path);

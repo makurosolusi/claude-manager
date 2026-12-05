@@ -46,23 +46,38 @@ function wrap<T>(sock: NetSocket, h: HostSockHandlers<T>): HostSock<T> {
   return s;
 }
 
+/** How long a pipe name in use is retried, and how often. */
+const PIPE_BUSY_RETRY_MS = 2000;
+const PIPE_RETRY_STEP_MS = 50;
+
 /** Listens on the pipe `path`. `ready` rejects when it cannot be created (another host holds the name). */
-export function listenPipe<T>(path: string, h: HostSockHandlers<T>): { stop(): void; ready: Promise<void> } {
+export function listenPipe<T>(path: string, h: HostSockHandlers<T>): { stop(): Promise<void>; ready: Promise<void> } {
   const conns = new Set<NetSocket>();
   const server: Server = createServer((sock) => {
     conns.add(sock);
     sock.on("close", () => conns.delete(sock));
     h.open?.(wrap(sock, h));
   });
+  // A server that just stopped releases its pipe name a moment later (node closes asynchronously), so a name in use is
+  // retried for a short while before it counts as another host's.
   const ready = new Promise<void>((resolve, reject) => {
-    server.once("error", (err) => reject(new Error(`listen on host pipe ${path}: ${err.message}`, { cause: err })));
-    server.listen(path, () => resolve());
+    const deadline = Date.now() + PIPE_BUSY_RETRY_MS;
+    const attempt = () => {
+      server.once("error", (err: NodeJS.ErrnoException) => {
+        if (err.code === "EADDRINUSE" && Date.now() < deadline) return void setTimeout(attempt, PIPE_RETRY_STEP_MS);
+        reject(new Error(`listen on host pipe ${path}: ${err.message}`, { cause: err }));
+      });
+      server.listen(path, () => resolve());
+    };
+    attempt();
   });
   return {
     ready,
+    // Resolves once the server and every connection closed: only then is the pipe name free again.
     stop() {
-      server.close();
+      const closed = [new Promise<void>((r) => server.close(() => r())), ...[...conns].map((sock) => new Promise<void>((r) => sock.once("close", () => r())))];
       for (const sock of conns) sock.destroy();
+      return Promise.all(closed).then(() => undefined);
     },
   };
 }
