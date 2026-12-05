@@ -18,7 +18,7 @@ const FILL: Record<string, string> = {
   "divisions assign name": "frontend", "divisions unassign name": "frontend", "divisions default name": "frontend", "roles enable name": "writer",
   "roles set tier": "work", "roles add text": "Designs UI layouts", "grant revoke id": "11111111-2222-4333-8444-555555555555",
   "policy apply strict": "balanced", "decisions add granted": "declined", date: "2026-11-01","topic": "grants", "command": "grant", "topic|command": "grants", preset: "balanced", manager: "11111111-2222-4333-8444-555555555555", task: "task-1", "globs": "none", level: "low", tier: "think", port: "5757", division: "backend",
-  session: "11111111-2222-4333-8444-555555555555", c: "blue", m:"fable", path: "./prompt.md",
+  session: "11111111-2222-4333-8444-555555555555", c: "blue", m:"fable", path: "./prompt.md", "minutes east of UTC": "420",
   agent: "coder", op: "agents.list", "app change op": "claude.plugins-refresh", "dir,...": "./old-work", "id,...": "11111111-2222-4333-8444-555555555555", cursor: "100", time: "2026-11-01T10:00:00.000Z",
   key: "-work-shop", model: "claude-opus-5-5", color: "blue", code: "orphans-stopped", event: "Stop", "file id": "0123456789abcdef", "plugin@marketplace": "tool@market", NAME: "FOO",
   "claude set key": "language", "claude set value": "Indonesian", days: "90", batch: "all", "pid,...": "4242", "config key": "hostMaxManagers", "config path": "/bin/sh", "config value": "8", "agents create text": "Designs UI layouts", "agents create name": "ui-ux", "claude new name": "deploy",
