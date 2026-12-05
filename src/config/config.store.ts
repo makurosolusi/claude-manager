@@ -4,6 +4,7 @@ import { CliError } from "../cli.error.ts";
 import { appDir } from "../app.paths.ts";
 import { pickManagers, type ManagersSettings } from "./config.managers.ts";
 import { sanitizeHidden } from "../projects/projects.hidden.ts";
+import { DEFAULT_LOG_DETAIL, LOG_DETAILS, type LogDetail } from "../policy/audit.detail.ts";
 import type { PolicyConfig } from "../policy/policy.types.ts";
 import { writeJson } from "../storage/json.file.ts";
 import { DEFAULT_TIER_MODELS, type Tier } from "./config.tiers.ts";
@@ -68,10 +69,15 @@ export interface Config extends Partial<ManagersSettings> {
   statusLine?: { mode: StatusLineMode };
   /** Absolute path of the Claude Code binary the owner chose; absent = found automatically (src/claude/claude.bin.ts). */
   claudePath?: string;
+  /** How much the policy audit records per call (src/policy/audit.detail.ts); absent = "full". */
+  logDetail?: LogDetail;
 }
 
 export type StatusLineMode = "standard" | "minimal" | "off";
 const STATUS_LINE_MODES: readonly unknown[] = ["standard", "minimal", "off"];
+
+/** The effective `logDetail` (absent = "full"). The hook reads config.json itself, with the same rules (`readLogDetail`). */
+export const logDetailOf = (config: Config): LogDetail => config.logDetail ?? DEFAULT_LOG_DETAIL;
 
 /** The effective `archiveEmptySessions` (absent = true). */
 export const archivesEmpty = (config: Config): boolean => config.archiveEmptySessions ?? true;
@@ -98,6 +104,7 @@ function withDefaults(saved: Partial<Config>): Config {
     ...(saved.smart !== undefined ? { smart: saved.smart } : {}), // raw; `smartSettings` validates
     ...(STATUS_LINE_MODES.includes(saved.statusLine?.mode) ? { statusLine: { mode: saved.statusLine!.mode } } : {}),
     ...(typeof saved.claudePath === "string" && saved.claudePath.startsWith("/") ? { claudePath: saved.claudePath } : {}),
+    ...(LOG_DETAILS.includes(saved.logDetail as LogDetail) ? { logDetail: saved.logDetail } : {}),
     ...pickManagers(saved), // raw; `managersSettings` validates
   };
 }

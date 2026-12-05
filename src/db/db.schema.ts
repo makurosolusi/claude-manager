@@ -90,6 +90,16 @@ const MIGRATIONS: Migration[] = [
   -- DROP INDEX compactions_session plus PRAGMA user_version = 5 downgrades without losing data.
   CREATE INDEX IF NOT EXISTS compactions_session ON compactions(session_id);
   `,
+  (db) => {
+    // v3.13.0: "What happened" could not say which folder, project or command a notice was about. `detail` (JSON, NULL =
+    // not recorded: rows from before this version, or `logDetail` off) holds the project, target path and a redacted,
+    // capped command, at the owner's `logDetail` level. No backfill: old lines never carried it. No index: the column is
+    // only read with the row and searched under the same ts filter as role and rule.
+    // Rollback: binaries older than 3.13.0 refuse a schema v7 DB (guard in openDb); ALTER TABLE policy_decisions DROP
+    // COLUMN detail plus PRAGMA user_version = 6 downgrades, losing only the detail.
+    const has = db.query("SELECT 1 FROM pragma_table_info('policy_decisions') WHERE name = 'detail'").get();
+    if (!has) db.run("ALTER TABLE policy_decisions ADD COLUMN detail TEXT");
+  },
 ];
 /** Latest `user_version` after all migrations; tests use it instead of hardcoding a number. */
 export const SCHEMA_VERSION = MIGRATIONS.length;

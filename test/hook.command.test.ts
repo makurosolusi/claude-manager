@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HOOK_STDIN_MAX_BYTES } from "../src/commands/hook.command.ts";
 import { hookCommand } from "../src/policy/policy.hook.ts";
@@ -12,12 +12,14 @@ const SILENT = { stdout: "", stderr: "", code: 0 };
 let e: ReturnType<typeof hookEnv>;
 afterEach(() => e.cleanup());
 const call = (stdin: string) => runHookProc(CLI, e.env, stdin);
+const logDetail = (level: string) => writeFileSync(join(e.app, "config.json"), JSON.stringify({ logDetail: level }));
 const worker = (tool_name: string, tool_input: unknown) =>
   JSON.stringify({ session_id: "s-1", agent_id: "a-1", agent_type: "coder", tool_name, tool_input, cwd: e.project, permission_mode: "default" });
 
 describe("hook pre-tool-use: decisions", () => {
-  test("allow, deny and ask print the PreToolUse JSON and audit one line each, with no input in it", async () => {
+  test("allow, deny and ask print the PreToolUse JSON and audit one line each; with logDetail off, no input in it", async () => {
     e = hookEnv();
+    logDetail("off");
     const allow = await call(worker("Edit", { file_path: join(e.project, "src/very-private-name.ts"), command: "echo hunter2" }));
     const deny = await call(worker("Read", { file_path: join(e.project, ".env") }));
     const ask = await call(worker("WebFetch", { url: "https://example.com/secret-token" }));
@@ -41,16 +43,20 @@ describe("hook pre-tool-use: decisions", () => {
     expect(e.auditLines()).toEqual([]);
   });
 
-  test("MCP tool names are cut to the server", async () => {
+  test("MCP tool names are cut to the server; only the full detail names the tool", async () => {
     e = hookEnv(true, { matrix: { coder: { mcp: "deny" } } });
-    await call(worker("mcp__github__create_issue", { title: "private" }));
-    const [line] = e.auditLines();
-    expect(JSON.parse(line!)).toMatchObject({ tool: "mcp__github", cap: "mcp", decision: "deny", rule: "role:coder.mcp" });
-    expect(line).not.toContain("create_issue");
+    await call(worker("mcp__github__create_issue", { title: "issue-title-text" }));
+    logDetail("off");
+    await call(worker("mcp__github__create_issue", { title: "issue-title-text" }));
+    const [full, off] = e.auditLines();
+    expect(JSON.parse(full!)).toMatchObject({ tool: "mcp__github", cap: "mcp", decision: "deny", rule: "role:coder.mcp", detail: { tool: "mcp__github__create_issue" } });
+    expect(full).not.toContain("issue-title-text");
+    expect(off).not.toContain("create_issue");
   });
 
   test("a notice names the agent; a failing record changes nothing", async () => {
     e = hookEnv(true, { protect: "off", matrix: {} });
+    logDetail("off");
     const push = JSON.stringify({ session_id: "s", agent_id: "a", agent_type: "my-agent", tool_name: "Bash", tool_input: { command: "git push private-remote" } });
     expect(await call(push)).toEqual(SILENT);
     expect(JSON.parse(e.auditLines()[0]!)).toMatchObject({ decision: "notice", rule: "notice:push", cap: "push", role: "my-agent" });
@@ -59,6 +65,23 @@ describe("hook pre-tool-use: decisions", () => {
     e = hookEnv(true, { protect: "off", matrix: {} });
     mkdirSync(join(e.app, "policy-audit.jsonl")); // a directory there makes open() fail
     expect(await call(push)).toEqual(SILENT);
+  });
+
+  test("logDetail full (the default) records project, folder and a redacted command; basic names only; off nothing", async () => {
+    e = hookEnv(true, { protect: "off", matrix: {} });
+    const del = JSON.stringify({ session_id: "s", agent_id: "a", agent_type: "releaser", tool_name: "Bash", tool_input: { command: "GH_TOKEN=hunter2 rm -rf dist/qa" }, cwd: e.project });
+    for (const level of ["full", "basic", "off"]) {
+      logDetail(level);
+      expect(await call(del)).toEqual(SILENT);
+    }
+    rmSync(join(e.app, "config.json"));
+    await call(del);
+    const [full, basic, off, unset] = e.auditLines().map((l) => JSON.parse(l));
+    expect(full).toMatchObject({ decision: "notice", rule: "notice:delete", role: "releaser", detail: { project: e.project, target: "dist/qa", command: "GH_TOKEN=*** rm -rf dist/qa", tool: "Bash" } });
+    expect(basic.detail).toEqual({ project: "project", target: "qa", tool: "Bash" });
+    expect(off).not.toHaveProperty("detail");
+    expect(unset.detail).toEqual(full.detail);
+    expect(e.auditLines().join()).not.toContain("hunter2");
   });
 });
 

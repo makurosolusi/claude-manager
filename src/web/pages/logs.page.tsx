@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { AnswersList } from "@/components/needs.history.tsx";
+import { AnswersLog } from "@/components/answers.log.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ReminderHistoryList } from "@/components/reminder.history.tsx";
 import { PolicyDecisions } from "@/components/policy.decisions.tsx";
@@ -50,10 +50,10 @@ export function LogSources({ source, range }: { source: LogSource; range: Range 
   );
 }
 
-function Answers() {
+function Answers({ tick }: { tick: number }) {
   const inbox = useInbox();
   const names = useDeviceNames();
-  return <div className="rounded-lg border bg-card p-4"><AnswersList requests={inbox.requests} names={names} /></div>;
+  return <div className="rounded-lg border bg-card p-4"><AnswersLog requests={inbox.requests} names={names} tick={tick} /></div>;
 }
 
 /** `#/logs`: the one place for records, with a switch for what happened, manager decisions and your answers. The only page that reads the notices count. */
@@ -66,7 +66,7 @@ export function LogsPage(props: PageProps) {
       <LogSources source={source} range={props.range} />
       {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} seen />}
       {source === "decisions" && <PolicyDecisions tick={props.dataVersion} />}
-      {source === "answers" && <Answers />}
+      {source === "answers" && <Answers tick={props.dataVersion} />}
       {source === "reminders" && <div className="rounded-lg border bg-card p-4"><ReminderHistoryList tick={props.dataVersion} /></div>}
     </div>
   );

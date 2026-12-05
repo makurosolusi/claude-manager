@@ -7,6 +7,7 @@ import { ingestPolicyAudit, policyAuditPath } from "../src/ingest/policy.audit.i
 import { handleRequest } from "../src/server/dashboard.api.ts";
 import type { AuditResponse, PolicyResponse } from "../src/server/policy.types.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -81,6 +82,29 @@ describe("GET /api/policy/audit", () => {
     expect(cap.total).toBe(7);
     expect((await get<AuditResponse>("/api/policy/audit?cap=edit")).body.total).toBe(0);
     expect(cap.facets.capability).toEqual([{ value: "shell", count: 7 }]);  });
+
+  test("items carry their detail parsed (null when not recorded) and the logDetail in effect; project filters", async () => {
+    const project = `${ctx.home}/work/app`;
+    const d = { project, target: "dist/qa", command: "rm -rf /opt/build/cache dist/qa", tool: "Bash" };
+    appendFileSync(policyAuditPath(), `${JSON.stringify({ ...JSON.parse(line(0, "releaser", "notice")), rule: "notice:delete", cap: "delete", detail: d })}\n`);
+    await ingestPolicyAudit(db);
+    const { body } = await get<AuditResponse>("/api/policy/audit");
+    expect(body.logDetail).toBe("full");
+    expect(body.items.find((r) => r.role === "releaser")!.detail).toEqual(d);
+    expect(body.items.find((r) => r.role === "coder")!.detail).toBeNull();
+    expect((await get<AuditResponse>(`/api/policy/audit?project=${encodeURIComponent(project)}`)).body.total).toBe(1);
+    expect(body.facets.project).toEqual([{ value: project, count: 1 }]);
+    setPrivacy(true);
+    try {
+      const masked = (await get<AuditResponse>("/api/policy/audit")).body;
+      expect(masked.items.find((r) => r.role === "releaser")!.detail).toEqual({ ...d, project: "~/work/app", command: "rm -rf [path] dist/qa" });
+      expect(masked.facets.project).toEqual([{ value: "~/work/app", count: 1 }]);
+      expect(JSON.stringify(masked)).not.toContain(ctx.home);
+      expect((await get<AuditResponse>("/api/policy/audit?project=~/work/app")).body.total).toBe(1);
+    } finally {
+      setPrivacy(false);
+    }
+  });
 
   test("400 on size > 100, page 0 and a bad since", async () => {
     for (const q of ["size=101", "page=0", "since=yesterday"]) {

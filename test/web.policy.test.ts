@@ -7,7 +7,6 @@ import type { PolicyResponse, PolicyRow } from "../src/server/policy.types.ts";
 import { HandSetCells } from "../src/web/components/agent.permissions.tsx";
 import { ProtectionCard } from "../src/web/components/protection.card.tsx";
 import { NO_CELLS, ProtectionCells } from "../src/web/components/protection.cells.tsx";
-import { NOTICE_COLUMNS } from "../src/web/components/protection.notices.tsx";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import { markSeen, seenAt } from "../src/web/lib/notices.unread.ts";
 import { rowForAgent } from "../src/web/lib/policy.use.ts";
@@ -94,9 +93,6 @@ describe("What happened", () => {
     expect(n("coder", "deny", "web", "role:coder.web")).toBe("coder was not allowed to use the web");
     expect(n("coder", "allow", "push", "order-worker:push")).toBe("coder was allowed to push by your order");
     expect(n("unknown", "deny", null, "worker:drain")).toBe("An agent was stopped, as you asked");
-  });
-  test("two columns: what and when", () => {
-    expect(NOTICE_COLUMNS.map((c) => c.id)).toEqual(["what", "time"]);
   });
   test("a first look counts the last day; looking moves the mark forward, never back", () => {
     const now = Date.parse("2026-11-30T12:00:00.000Z");

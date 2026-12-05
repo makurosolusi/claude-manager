@@ -1,0 +1,71 @@
+import { describe, expect, test } from "bun:test";
+import { commandSummary, REDACTED, redactSecrets } from "../src/policy/secret.redact.ts";
+
+// test-only: every value below is a made-up credential shape, not a real one.
+const FAKE = {
+  sk: "sk-ant-api03-abcdefghijklmnopqrstuv",
+  ghp: "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+  pat: "github_pat_11ABCDEFG0123456789_abcdefghijkl",
+  glpat: "glpat-abcdefghij0123456789",
+  slack: "xoxb-1234567890-abcdefghij",
+  aws: "AKIAABCDEFGHIJKLMNOP",
+  google: "AIzaSyA1234567890abcdefghijklmnopqrstu",
+  jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+  random: "Zx9Qp2Lm7Rt4Vb8Nc1Kd6Hf3Jg5Ws0Ye",
+};
+
+describe("redactSecrets", () => {
+  test.each([
+    ["URL login", "git clone https://bob:hunter2pass@example.com/r.git", "https://***@example.com/r.git", "hunter2pass"],
+    ["secret-named assignment", "API_KEY=abc123 bun run x", "API_KEY=***", "abc123"],
+    ["exported token, quoted", 'export GH_TOKEN="tok en"; gh pr list', "GH_TOKEN=***", "tok en"],
+    ["password assignment, lower case", "db_password='p a s s' psql", "db_password=***", "p a s s"],
+    ["SECRET suffix", "CLIENT_SECRET=shh node app.js", "CLIENT_SECRET=***", "shh"],
+    ["--password flag", "mysql --password s3cr3t -u root", "--password ***", "s3cr3t"],
+    ["--api-key= flag", "tool --api-key=k3y-value run", "--api-key=***", "k3y-value"],
+    ["bearer header", 'curl -H "Authorization: Bearer abcdefgh12345678" x', "Bearer ***", "abcdefgh12345678"],
+    ["sk- key", `echo ${FAKE.sk}`, REDACTED, FAKE.sk],
+    ["GitHub token", `gh auth login --with-token ${FAKE.ghp}`, REDACTED, FAKE.ghp],
+    ["GitHub fine-grained token", `x ${FAKE.pat}`, REDACTED, FAKE.pat],
+    ["GitLab token", `x ${FAKE.glpat}`, REDACTED, FAKE.glpat],
+    ["Slack token", `x ${FAKE.slack}`, REDACTED, FAKE.slack],
+    ["AWS key id", `aws configure set aws_access_key_id ${FAKE.aws}`, REDACTED, FAKE.aws],
+    ["Google API key", `x ${FAKE.google}`, REDACTED, FAKE.google],
+    ["JWT", `x ${FAKE.jwt}`, REDACTED, "eyJzdWIiOiIxMjM0NTY3ODkwIn0"],
+    ["long random string", `x ${FAKE.random} y`, `x ${REDACTED} y`, FAKE.random],
+  ])("%s", (_name, input, shows, hidden) => {
+    const out = redactSecrets(input);
+    expect(out).toContain(shows);
+    expect(out).not.toContain(hidden);
+  });
+
+  test("leaves ordinary commands, paths and names alone", () => {
+    for (const cmd of [
+      "rm -rf dist/qa",
+      "git push origin feat/log-detail",
+      "bun test test/secret.redact.test.ts",
+      "ls /Users/someone/Documents/makuro-solusi/claude-smart-model/src/policy",
+      "cd claude-smart-model-feature-branch-with-a-long-name-2026 && bun run build",
+      "curl https://example.com/api/v1/items?page=2",
+      "git log --author=bip --oneline -5",
+      "echo PATH=$PATH",
+      "docker run -e NODE_ENV=production app:1.2.3",
+    ]) expect(redactSecrets(cmd)).toBe(cmd);
+  });
+});
+
+describe("commandSummary", () => {
+  test("one line, redacted, capped with an ellipsis", () => {
+    const s = commandSummary(`TOKEN=abc\n  echo   ${"x ".repeat(300)}`, 200);
+    expect(s.startsWith("TOKEN=*** echo x x")).toBe(true);
+    expect(s).toHaveLength(200);
+    expect(s.endsWith("…")).toBe(true);
+    expect(commandSummary("ls -la", 200)).toBe("ls -la");
+  });
+
+  test("a secret is redacted before the cut, so no half of it survives", () => {
+    const s = commandSummary(`${"a ".repeat(95)}${FAKE.ghp}`, 200);
+    expect(s).not.toContain("ghp_");
+    expect(s).toContain(REDACTED);
+  });
+});

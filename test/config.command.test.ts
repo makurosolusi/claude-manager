@@ -55,6 +55,9 @@ test("set writes a plain key, reset removes it, and both report from and to", as
   expect(raw()).not.toHaveProperty("hostMaxManagers");
   await cli(["set", "storePromptText", "off"]);
   expect(raw().storePromptText).toBe(false);
+  expect((await cli(["set", "logDetail", "basic", "--json"])).json).toMatchObject({ from: "full", to: "basic", applies: "now" });
+  expect(raw().logDetail).toBe("basic");
+  expect((await cli(["set", "logDetail", "everything"])).code).not.toBe(0);
 });
 
 test("tiers, routing, budget and archived sessions go through the page's operations", async () => {

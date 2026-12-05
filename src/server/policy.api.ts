@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { parseSince } from "../commands/stats.command.ts";
 import { StaleConfigError } from "../config/config.apply.ts";
-import { loadConfig } from "../config/config.store.ts";
+import { loadConfig, logDetailOf } from "../config/config.store.ts";
 import { auditPage } from "../db/policy.repository.ts";
 import { POLICY_AUDIT_DAYS } from "../ingest/policy.audit.ingest.ts";
 import { loadManifest, skippedPresets } from "../install/install.manifest.ts";
@@ -16,8 +16,9 @@ import { blockingKeys, managedSettingsPaths } from "../policy/policy.managed.ts"
 import { MAX_QUERY_CHARS } from "./dashboard.params.ts";
 import { bad, HttpError, listParam } from "./filter.params.ts";
 import { SLEEP_REPORT_PATH, sleepReport, sleepView } from "./policy.sleep.api.ts";
-import { isPrivacy, maskDeep, maskPaths, privatePath } from "./privacy.state.ts";
-import type { AuditResponse, PolicyConfig, PolicyResponse } from "./policy.types.ts";
+import { isPrivacy, maskDeep, maskPaths, pathFilter, privatePath } from "./privacy.state.ts";
+import type { AuditDetail } from "../policy/audit.detail.ts";
+import type { AuditResponse, AuditRow, PolicyConfig, PolicyResponse } from "./policy.types.ts";
 
 export const STATUS = { ok: 200, badRequest: 400, notFound: 404, conflict: 409, stale: 412, noEtag: 428, tooMany: 429, internal: 500 } as const;
 const POLICY_PATH = /^\/api\/policy(?:\/.*)?$/;
@@ -84,7 +85,21 @@ function size(url: URL): number {
   return +raw;
 }
 
-function audit(db: Database, url: URL): AuditResponse {
+/** A stored detail as the page may see it: parsed, its paths masked in privacy mode (a project-relative target has none). */
+function auditDetailView(raw: string | null): AuditDetail | null {
+  if (!raw) return null;
+  let d: AuditDetail;
+  try {
+    d = JSON.parse(raw) as AuditDetail;
+  } catch (err) {
+    throw new Error(`policy audit: stored detail is not JSON (${reason(err)})`, { cause: err });
+  }
+  if (!isPrivacy()) return d;
+  return { ...d, ...(d.project ? { project: d.project.startsWith("/") ? privatePath(d.project) : d.project } : {}),
+    ...(d.target ? { target: maskPaths(d.target) } : {}), ...(d.command ? { command: maskPaths(d.command) } : {}) };
+}
+
+async function audit(db: Database, url: URL): Promise<AuditResponse> {
   const page = url.searchParams.get("page") ?? "1";
   if (!/^\d+$/.test(page) || +page < 1) throw bad(`invalid page "${page}": use an integer from 1`);
   const q = url.searchParams.get("q")?.trim() || undefined;
@@ -95,10 +110,13 @@ function audit(db: Database, url: URL): AuditResponse {
   } catch (err) {
     throw bad(reason(err).replace("--since", "since"));
   }
-  const filter = { q, since, roles: listParam(url, "role"), decisions: listParam(url, "decision"), tools: listParam(url, "tool"), caps: listParam(url, "cap") };
+  const projects = listParam(url, "project")?.map(pathFilter);
+  const filter = { q, since, roles: listParam(url, "role"), decisions: listParam(url, "decision"), tools: listParam(url, "tool"), caps: listParam(url, "cap"), projects };
   const pq = { page: +page, pageSize: size(url) };
   const { items, total, facets } = auditPage(db, filter, pq);
-  return { items: items.map(({ agent_id: _a, ...row }) => row), total, page: pq.page, size: pq.pageSize, facets };
+  const shown = isPrivacy() ? { ...facets, project: facets.project.map((f) => ({ ...f, value: f.value.startsWith("/") ? privatePath(f.value) : f.value })) } : facets;
+  const rows = items.map(({ agent_id: _a, detail, ...row }): AuditRow => ({ ...row, detail: auditDetailView(detail) }));
+  return { items: rows, total, page: pq.page, size: pq.pageSize, facets: shown, logDetail: logDetailOf(await loadConfig()) };
 }
 
 /** GET /api/policy, /api/policy/audit and /api/policy/sleep/report; works in read-only mode. */
@@ -106,7 +124,7 @@ export async function routePolicyRead(db: Database, url: URL): Promise<Response>
   const path = trim(url.pathname);
   try {
     if (path === "/api/policy") return Response.json(await policyResponse(db));
-    if (path === "/api/policy/audit") return Response.json(audit(db, url));
+    if (path === "/api/policy/audit") return Response.json(await audit(db, url));
     if (path === SLEEP_REPORT_PATH) return Response.json(sleepReport(url, (await loadConfig()).policy));
     return fail(STATUS.notFound, `unknown endpoint ${path}`);
   } catch (err) {

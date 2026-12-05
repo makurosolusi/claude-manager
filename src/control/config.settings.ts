@@ -1,7 +1,8 @@
 import { MANAGERS_DEFAULTS, MANAGERS_RANGES, type ManagersSettings, managersSettings } from "../config/config.managers.ts";
 import { checkClaudeBin } from "../claude/claude.bin.ts";
 import { BUDGET_USD_RANGE, smartDefaults, smartSettings } from "../config/config.smart.ts";
-import { archivesEmpty, type Config, DEFAULT_TIER_MODELS, type Tier, TIERS } from "../config/config.store.ts";
+import { archivesEmpty, type Config, DEFAULT_TIER_MODELS, logDetailOf, type Tier, TIERS } from "../config/config.store.ts";
+import { DEFAULT_LOG_DETAIL, LOG_DETAILS } from "../policy/audit.detail.ts";
 import { DEFAULT_DASHBOARD_PORT } from "../server/dashboard.api.ts";
 
 // Every user-facing setting of config.json in one table: type, range, default, meaning, when it applies, and where a write
@@ -66,6 +67,7 @@ export const SETTINGS: readonly Setting[] = [
   { key: "smart.budget.weeklyUsd", type: "number", range: BUDGET_USD_RANGE, nullable: true, default: null, summary: "Weekly spend limit in USD (none = no limit)", applies: "now", get: (c) => smart(c).budget.weeklyUsd ?? null, op: budget("weeklyUsd") },
   { key: "archiveEmptySessions", type: "bool", default: true, summary: "Count sessions without requests as archived", applies: "now", get: archivesEmpty, op: (value) => ({ id: "sessions.set", values: { archiveEmptySessions: value } }) },
   { key: "storePromptText", type: "bool", default: true, summary: "Keep prompt text in the local database (off = metadata only)", applies: "now", get: (c) => c.storePromptText },
+  { key: "logDetail", type: "text", values: LOG_DETAILS, default: DEFAULT_LOG_DETAIL, summary: "What Logs › What happened records per action: full = project, file or folder and the command (secrets removed); basic = names only, no command; off = only who, what kind and the outcome", applies: "now", get: logDetailOf },
   { key: "dashboardPort", type: "int", range: [1, 65_535], default: DEFAULT_DASHBOARD_PORT, summary: "Port of the dashboard", applies: ON_DASHBOARD, get: (c) => c.dashboardPort ?? DEFAULT_DASHBOARD_PORT },
   { key: "dashboardPrivacy", type: "bool", default: false, summary: "Start the dashboard in privacy mode", applies: ON_DASHBOARD, get: (c) => c.dashboardPrivacy ?? false },
   { key: "claudePath", type: "text", nullable: true, default: null, summary: "Full path of the Claude Code program to run (none = find it automatically)", applies: "now", get: (c) => c.claudePath ?? null, check: checkClaudeBin, ownerOnly: true },

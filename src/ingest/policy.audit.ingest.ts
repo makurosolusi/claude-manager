@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, renameSync, statSync } from "node:fs";
+import { DETAIL_KEYS } from "../policy/audit.detail.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
 import { policyAuditFilePath } from "../policy/policy.paths.ts";
 import { readLines } from "./ingest.scanner.ts";
 
@@ -40,8 +42,8 @@ const SQL = {
   saveFile: `INSERT INTO files (path, size, mtime_ms, ino, offset, bad_lines) VALUES ($path, $size, $mtime_ms, $ino, $offset, $bad)
     ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms, ino = excluded.ino, offset = excluded.offset,
     bad_lines = CASE WHEN $reset THEN excluded.bad_lines ELSE files.bad_lines + excluded.bad_lines END`,
-  insert: `INSERT OR IGNORE INTO policy_decisions (line_hash, ts, session_id, agent_id, role, tool, cap, decision, rule, mode)
-    VALUES ($line_hash, $ts, $session_id, $agent_id, $role, $tool, $cap, $decision, $rule, $mode)`,
+  insert: `INSERT OR IGNORE INTO policy_decisions (line_hash, ts, session_id, agent_id, role, tool, cap, decision, rule, mode, detail)
+    VALUES ($line_hash, $ts, $session_id, $agent_id, $role, $tool, $cap, $decision, $rule, $mode, $detail)`,
   byAge: "DELETE FROM policy_decisions WHERE ts < $cutoff",
   byCap: `DELETE FROM policy_decisions WHERE line_hash IN
     (SELECT line_hash FROM policy_decisions ORDER BY ts DESC, line_hash LIMIT -1 OFFSET $max)`,
@@ -52,6 +54,18 @@ const str = (v: unknown, required: boolean): string | null | undefined => {
   if (typeof v === "string" && v.length > 0 && v.length <= FIELD_MAX) return v;
   return v === undefined || v === null ? (required ? undefined : null) : undefined;
 };
+
+/**
+ * The line's `detail` as stored JSON: known keys with valid strings only; null when absent or nothing is left. A bad detail
+ * never drops the line. The command is redacted again: the hook already did, but the file is plain text anyone with the
+ * owner's account could have appended to.
+ */
+function toDetail(v: unknown): string | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const kept = DETAIL_KEYS.flatMap((k) => (str(o[k], false) ? [[k, k === "command" ? redactSecrets(o[k] as string) : o[k]]] : []));
+  return kept.length ? JSON.stringify(Object.fromEntries(kept)) : null;
+}
 
 /** Whitelists the audit fields; anything else in the line (e.g. a stray tool_input) is dropped. undefined = invalid. */
 function toRow(line: string) {
@@ -71,7 +85,7 @@ function toRow(line: string) {
   if (!ts || !role || !tool || !rule || !decision || !DECISIONS.has(decision) || Number.isNaN(Date.parse(ts))) return undefined;
   if (Object.values(opt).includes(undefined)) return undefined;
   // undefined optionals were ruled out above
-  return { ts, role, tool, rule, decision, session_id: opt.session_id!, agent_id: opt.agent_id!, cap: opt.cap!, mode: opt.mode! };
+  return { ts, role, tool, rule, decision, session_id: opt.session_id!, agent_id: opt.agent_id!, cap: opt.cap!, mode: opt.mode!, detail: toDetail(o.detail) };
 }
 
 const hash = (line: string) => createHash("sha256").update(line).digest("hex").slice(0, 32);
