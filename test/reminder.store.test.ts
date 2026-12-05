@@ -91,6 +91,22 @@ describe("operations and history", () => {
     expect(e.notifiedAt).toBeUndefined();
     expect((await sweepDue(at(201))).map((x) => x.id)).toEqual([r.id]);
   });
+
+  test("the same due reopens a done reminder without re-arming it, so an undo never fires it twice", async () => {
+    const r = await add("undo");
+    await sweepDue(at(61));
+    await doneReminder(r.id, "owner", at(62));
+    const back = await editReminder(r.id, { due: r.due }, "owner", at(63));
+    expect(back).toMatchObject({ status: "open", due: r.due });
+    expect(back.notifiedAt).toBe(at(61).toISOString());
+    expect(await sweepDue(at(64))).toEqual([]);
+  });
+
+  test("edit moves a reminder between a project and global", async () => {
+    const r = await add("move");
+    expect(await editReminder(r.id, { scope: "global" }, "owner", at(1))).toMatchObject({ scope: "global" });
+    expect((await editReminder(r.id, { scope: "project", project: "/work/b" }, "owner", at(2))).project).toBe(projectRootOf("/work/b"));
+  });
 });
 
 describe("sweepDue", () => {

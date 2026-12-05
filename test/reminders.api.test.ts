@@ -84,6 +84,22 @@ describe("reminders API", () => {
     expect(reminderHistory({ id: "r1" }).items.some((h) => h.op === "edit")).toBe(true);
   });
 
+  test("undo of done: reopening with the same time keeps it, even when that time has passed", async () => {
+    await add({ text: "late", at: PAST });
+    await send("PATCH", "/api/reminders/r1", { status: "done" });
+    const back = await json(send("PATCH", "/api/reminders/r1", { status: "open", at: PAST }));
+    expect(back.reminder).toMatchObject({ status: "open", due: PAST });
+  });
+
+  test("PATCH moves a reminder to a project or to global, and refuses both at once", async () => {
+    await add({ text: "where", at: FUTURE });
+    expect((await json(send("PATCH", "/api/reminders/r1", { project: "/tmp/proj" }))).reminder).toMatchObject({ scope: "project", project: "/tmp/proj", text: "where", due: FUTURE });
+    expect((await json(send("PATCH", "/api/reminders/r1", { global: true }))).reminder.scope).toBe("global");
+    expect((await json(send("PATCH", "/api/reminders/r1", { global: true, project: "/tmp/proj" }))).error).toContain("not both");
+    expect((await send("PATCH", "/api/reminders/r1", { global: "yes" })).status).toBe(400);
+    expect((await json(send("PATCH", "/api/reminders/r1", {}))).error).toContain("send text, at, status, global or project");
+  });
+
   test("paging by cursor, newest first", async () => {
     for (const t of ["a", "b", "c"]) await add({ text: t, at: FUTURE });
     const p1 = await json(get("/api/reminders?limit=2"));
