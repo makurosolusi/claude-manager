@@ -72,9 +72,9 @@ describe("market credentials", () => {
 });
 
 describe("protection hook", () => {
-  const asks = (command: string) => {
+  const asks = (command: string, tool = "Bash") => {
     const snap = parseSnapshot(JSON.stringify({ version: 3, compiledBy: "t", configSha: "t", protect: "ask", matrix: { main: {} }, testCommands: ["bun test"], delegate: { caps: [], maxTtlMin: 60 } }));
-    return decide({ tool_name: "Bash", tool_input: { command }, session_id: "s", cwd: ctx.home } as never, snap, nodePolicyFs).decision === "ask";
+    return decide({ tool_name: tool, tool_input: { command }, session_id: "s", cwd: ctx.home } as never, snap, nodePolicyFs).decision === "ask";
   };
 
   test("market publish and market token ask; a dry run, reads and help stay free", () => {
@@ -83,6 +83,8 @@ describe("protection hook", () => {
   });
 
   test("the credentials file is a guarded secret path", () => {
-    expect(asks(`cat ${credentialsPath()}`)).toBe(true);
+    // Quoted: an unquoted `\` is an escape in a Bash command, so a bare Windows path names no such file there. PowerShell takes it bare.
+    expect(asks(`cat '${credentialsPath()}'`)).toBe(true);
+    expect(asks(`cat ${credentialsPath()}`, "PowerShell")).toBe(true);
   });
 });
