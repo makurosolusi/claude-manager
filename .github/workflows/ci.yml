@@ -75,3 +75,13 @@ jobs:
       # Built before the tests: test/windows.smoke.test.ts runs this exe.
       - run: bun run build ${{ matrix.target }} --out dist/qa/claude-manager.exe
       - run: bun test
+      # TEMP(win-ci): per-file run to list every failure past a crash; removed before merge.
+      - if: failure()
+        run: |
+          $bad = @()
+          foreach ($f in Get-ChildItem test -Filter *.test.ts* | Sort-Object Name) {
+            $out = bun test "test/$($f.Name)" 2>&1 | Out-String
+            if ($LASTEXITCODE -ne 0) { $bad += "$($f.Name) exit=$LASTEXITCODE"; Write-Output "=== FAIL $($f.Name) exit=$LASTEXITCODE"; Write-Output $out }
+          }
+          Write-Output "=== SUMMARY"; $bad | ForEach-Object { Write-Output $_ }
+          exit 1

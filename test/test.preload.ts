@@ -1,9 +1,10 @@
 import { afterEach, beforeEach } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { appDir, assertNotRealHome, claudeDir, TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { removeTempDir } from "./test.home.ts";
 
 /**
  * `bun test` preload (bunfig.toml). Two guards against a test process that outlives its run:
@@ -38,7 +39,7 @@ if (!inTmp(process.env.CLAUDE_MANAGER_HOME)) {
   process.env.HOME = home;
   process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
   process.env.CLAUDE_MANAGER_HOME = join(home, ".claude-manager");
-  process.on("exit", () => rmSync(home, { recursive: true, force: true }));
+  process.on("exit", () => removeTempDir(home));
 }
 assertNotRealHome(appDir()); // fail the whole run at once rather than let one test reach the owner's live state
 assertNotRealHome(claudeDir());

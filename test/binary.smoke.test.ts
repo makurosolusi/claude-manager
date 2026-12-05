@@ -12,7 +12,7 @@ let bin: string;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "cm-bin-"));
-  bin = join(dir, "claude-manager");
+  bin = join(dir, `claude-manager${process.platform === "win32" ? ".exe" : ""}`);
   await buildBinary(bin); // same path as `bun run build`, so the Tailwind plugin is included
 }, 60_000);
 
