@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { markActor } from "../src/server/access.guard.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
+import { branchOfHead, gitChips, readGit } from "../src/server/workspace.git.ts";
+import { sidebarModule, SIDEBAR_PATH, GIT_PATH } from "../src/server/workspace.sidebar.api.ts";
+import { LIMITS, parseDoc, sidebarPath } from "../src/server/workspace.sidebar.store.ts";
+import { BASE, get, makeProject, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+afterEach(() => setPrivacy(false));
+
+const doc = (over: Record<string, unknown> = {}) => ({ v: 1, groups: [{ id: "g1", name: "Work", color: "blue" }], order: [], member: {}, pins: [], pinnedChats: [], seen: {}, ...over });
+const request = (body: unknown, etag: string | null, o: { origin?: string; agent?: boolean } = {}) => {
+  const req = new Request(`${BASE}${SIDEBAR_PATH}`, {
+    method: "PUT", body: JSON.stringify(body),
+    headers: { origin: o.origin ?? BASE, "x-cm-token": TOKEN, "content-type": "application/json", ...(etag === null ? {} : { "if-match": etag }) },
+  });
+  if (o.agent) markActor(req, "manager:abc");
+  return req;
+};
+const put = async (body: unknown, etag: string | null, o: { origin?: string; agent?: boolean; session?: typeof RW } = {}) => {
+  const res = await sidebarModule.write(request(body, etag, o), undefined as never, SIDEBAR_PATH, o.session ?? RW, PORT);
+  return { status: res.status, body: (await res.json()) as any };
+};
+const read = async () => (await (await get(sidebarModule, undefined as never, SIDEBAR_PATH)).json()) as any;
+
+describe("PUT/GET /api/workspace/sidebar", () => {
+  test("an empty store reads as empty with etag none; a PUT with it saves, returns a new etag, and a stale etag is 412", async () => {
+    const first = await read();
+    expect(first).toEqual({ doc: { v: 1, groups: [], order: [], member: {}, pins: [], pinnedChats: [], seen: {} }, etag: "none" });
+    const saved = await put(doc(), "none");
+    expect(saved.status).toBe(200);
+    expect(saved.body.doc.groups).toEqual([{ id: "g1", name: "Work", color: "blue" }]);
+    expect(saved.body.etag).not.toBe("none");
+    expect((await read()).etag).toBe(saved.body.etag);
+    expect((await put(doc({ groups: [] }), "none")).status).toBe(412);
+    expect((await put(doc({ groups: [] }), `"${saved.body.etag}"`)).status).toBe(200); // a quoted ETag works as sent back
+    expect(statSync(sidebarPath()).mode & 0o777).toBe(0o600);
+  });
+
+  test("If-Match is required, writes need the token and origin, read-only refuses, and an agent may not change it", async () => {
+    expect((await put(doc(), null)).status).toBe(428);
+    expect((await put(doc(), "none", { origin: "https://evil.example.test" })).status).toBe(403); // test-only origin
+    expect((await put(doc(), "none", { session: RO })).status).toBe(403);
+    const agent = await put(doc(), "none", { agent: true });
+    expect(agent.status).toBe(403);
+    expect(agent.body.error).toContain("Only the owner");
+    expect((await read()).etag).toBe("none");
+  });
+
+  test("bad shapes are 400 with the field named; dangling group refs are dropped; seen is capped to the newest", async () => {
+    expect((await put({ groups: [{ id: "a b", name: "x", color: "blue" }] }, "none")).status).toBe(400);
+    const badColor = await put({ groups: [{ id: "g", name: "x", color: "plaid" }] }, "none");
+    expect(badColor.body.error).toContain("colour");
+    expect((await put({ groups: [{ id: "g", name: " ", color: "red" }] }, "none")).body.error).toContain("name");
+    expect((await put({ groups: [{ id: "g", name: "a", color: "red" }, { id: "g", name: "b", color: "red" }] }, "none")).body.error).toContain("twice");
+    expect((await put({ order: "x" }, "none")).status).toBe(400);
+    const ok = await put(doc({ member: { "/p/a": "g1", "/p/b": "gone" } }), "none");
+    expect(ok.body.doc.member).toEqual({ "/p/a": "g1" });
+    const seen = Object.fromEntries(Array.from({ length: LIMITS.seen + 5 }, (_, i) => [`c${i}`, new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()]));
+    const capped = parseDoc({ seen: { ...seen, unread: "" } }).seen;
+    expect(Object.keys(capped)).toHaveLength(LIMITS.seen);
+    expect(capped.unread).toBe(""); // marked unread is kept as newest
+    expect(capped.c0).toBeUndefined(); // oldest look dropped
+  });
+
+  test("privacy mode masks project paths on the way out and maps them back on PUT; group names show", async () => {
+    const real = join(ctx.home, "code", "acme");
+    const first = await put(doc({ order: [real], pins: [real], member: { [real]: "g1" } }), "none");
+    setPrivacy(true);
+    const masked = await read();
+    expect(masked.doc.order).toEqual(["~/code/acme"]);
+    expect(masked.doc.member).toEqual({ "~/code/acme": "g1" });
+    expect(masked.doc.groups[0].name).toBe("Work");
+    expect(JSON.stringify(masked)).not.toContain(ctx.home);
+    const back = await put({ ...masked.doc, pins: [] }, masked.etag);
+    expect(back.status).toBe(200);
+    expect(first.body.etag).not.toBe(back.body.etag);
+    const stored = JSON.parse(readFileSync(sidebarPath(), "utf8"));
+    expect(stored.order).toEqual([real]);
+    expect(stored.member).toEqual({ [real]: "g1" });
+  });
+
+  test("a broken file reads as empty instead of failing the Workspace", async () => {
+    mkdirSync(join(ctx.home, ".claude-manager"), { recursive: true });
+    writeFileSync(sidebarPath(), "{not json");
+    const r = await read();
+    expect(r.doc.groups).toEqual([]);
+    expect((await put(doc(), r.etag)).status).toBe(200);
+  });
+});
+
+describe("git chips", () => {
+  test("branch from HEAD, detached as a short sha, a linked worktree names its main checkout", () => {
+    expect(branchOfHead("ref: refs/heads/feat/x\n")).toBe("feat/x");
+    expect(branchOfHead("0123456789abcdef\n")).toBe("0123456");
+    expect(branchOfHead(null)).toBeNull();
+    const repo = join(ctx.home, "code", "repo");
+    mkdirSync(join(repo, ".git", "worktrees", "wt1"), { recursive: true });
+    writeFileSync(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(repo, ".git", "worktrees", "wt1", "HEAD"), "ref: refs/heads/feat/side\n");
+    const wt = join(ctx.home, "code", "wt1");
+    mkdirSync(wt, { recursive: true });
+    writeFileSync(join(wt, ".git"), `gitdir: ${join(repo, ".git", "worktrees", "wt1")}\n`);
+    expect(readGit(repo)).toEqual({ branch: "main", main: true, repo: null });
+    expect(readGit(wt)).toEqual({ branch: "feat/side", main: false, repo });
+    expect(readGit(join(ctx.home, "code"))).toBeNull();
+  });
+
+  test("GET /api/workspace/git returns a chip per known project, cached until fresh=1", async () => {
+    const { db, cwd } = makeProject(ctx.home, "chips");
+    writeFileSync(join(cwd, ".git", "HEAD"), "ref: refs/heads/main\n");
+    const body = (await (await get(sidebarModule, db, GIT_PATH)).json()) as any;
+    expect(body.chips[cwd]).toMatchObject({ branch: "main", main: true, repo: null });
+    writeFileSync(join(cwd, ".git", "HEAD"), "ref: refs/heads/next\n");
+    expect((await gitChips([cwd])).get(cwd)?.branch).toBe("main"); // cached
+    expect((await gitChips([cwd], true)).get(cwd)?.branch).toBe("next");
+  });
+});
