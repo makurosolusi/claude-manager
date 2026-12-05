@@ -10,6 +10,7 @@ import { makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
 import type { ClaudeProject, EffectiveKey, SettingsView } from "../src/server/claude.types.ts";
 import { get, makeProject, projectQuery, put } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { slash } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const managedPath = () => join(ctx.home, "managed", "managed-settings.json");
@@ -30,7 +31,7 @@ describe("GET /api/claude/projects", () => {
     db.run("INSERT INTO sessions (id, project_cwd, last_ts) VALUES ('s-tmp', '/tmp', ?)", [new Date().toISOString()]);
     const list = (await (await get(mod(), db, "/api/claude/projects")).json()) as ClaudeProject[];
     expect(list.map((p) => [p.cwd, p.manager])).toEqual([[mgr, true], [cwd, false]]);
-    expect(list[1]).toMatchObject({ name: "proj", path_display: "~/code/proj", root: cwd });
+    expect({ ...list[1], path_display: slash(list[1]!.path_display) }).toMatchObject({ name: "proj", path_display: "~/code/proj", root: cwd });
   });
 });
 

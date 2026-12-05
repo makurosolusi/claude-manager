@@ -6,6 +6,7 @@ import { CliError } from "../src/cli.error.ts";
 import { manifestIo } from "../src/machine/trash.manifest.ts";
 import { moveToTrash, trash, trashDir, underLock, type MoveEntry, type RenameFn } from "../src/machine/trash.store.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const DAY = 86_400_000;
@@ -122,7 +123,7 @@ describe("trash: restore", () => {
     });
   }
 
-  test("a failing entry is kept alone, with a reason, and restores once fixed", async () => {
+  posixOnly("chmod 500").test("a failing entry is kept alone, with a reason, and restores once fixed", async () => {
     const [a, b] = [entry("plans/a.md"), entry("plans/locked/b.md")];
     const r = await moveToTrash("plans", [a!, b!], new Date());
     chmodSync(at("plans/locked"), 0o500);

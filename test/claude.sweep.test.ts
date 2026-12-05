@@ -11,6 +11,7 @@ import { makeClaudeSettingsModule } from "../src/server/claude.settings.api.ts";
 import { sha256 } from "../src/storage/json.file.ts";
 import { makeProject, put, write } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
+import { slash } from "./test.platform.ts";
 
 // v0.8.0 sweep: user-scope dotfile links, outside skill files, 412 messages and the ancestor walk (PLAN/17 review).
 
@@ -29,7 +30,7 @@ describe("user-scope dotfile links", () => {
     expect(readFileSync(settings, "utf8")).toContain('"model": "m"');
     const md = put(join(ctx.home, "dotfiles", "claude", "CLAUDE.md"), "# mine\n");
     linkUser("CLAUDE.md", md);
-    const row = (await listMemory(null)).find((r) => r.path_display === "~/.claude/CLAUDE.md")!;
+    const row = (await listMemory(null)).find((r) => slash(r.path_display) === "~/.claude/CLAUDE.md")!;
     expect(row).toMatchObject({ flags: [], editable: true, description: "mine" });
     const res = await write(claudeMemoryModule, makeProject(ctx.home).db, "PUT", "/api/claude/memory", { id: row.id, text: "# new\n" }, { headers: { "if-match": etagOf("# mine\n") } });
     expect(res.status).toBe(200);
@@ -49,7 +50,7 @@ describe("user-scope dotfile links", () => {
       for (const target of cases) {
         rmSync(userMd(), { force: true });
         symlinkSync(target, userMd());
-        const row = (await listMemory(null)).find((r) => r.path_display === "~/.claude/CLAUDE.md")!;
+        const row = (await listMemory(null)).find((r) => slash(r.path_display) === "~/.claude/CLAUDE.md")!;
         expect(row).toMatchObject({ flags: ["outside-project"], editable: false, description: null });
         await expect(writeTextAtomic(userMd(), "# overwritten\n")).rejects.toThrow("link to somewhere else");
         expect(readFileSync(target, "utf8")).toBe("x\n");
@@ -117,11 +118,11 @@ describe("ancestor walk stops at HOME", () => {
     const cwd = join(fake, "code", "proj");
     mkdirSync(cwd, { recursive: true });
     const rows = (await listMemory(cwd)).filter((r) => r.scope !== "managed");
-    const shown = rows.map((r) => r.path_display);
+    const shown = rows.map((r) => slash(r.path_display));
     expect(shown).toContain("~/CLAUDE.md");
     expect(shown.every((p) => p.startsWith("~/"))).toBe(true);
-    const user = rows.filter((r) => r.path_display === "~/.claude/CLAUDE.md");
+    const user = rows.filter((r) => slash(r.path_display) === "~/.claude/CLAUDE.md");
     expect(user.map((r) => r.scope)).toEqual(["user"]);
-    expect(rows.find((r) => r.path_display === "~/CLAUDE.md")!.scope).toBe("ancestor");
+    expect(rows.find((r) => slash(r.path_display) === "~/CLAUDE.md")!.scope).toBe("ancestor");
   });
 });

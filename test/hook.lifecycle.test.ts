@@ -96,7 +96,7 @@ describe("session-start", () => {
     expect(Object.keys(out)).toEqual(["hookSpecificOutput"]);
     expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart");
     expect(out.hookSpecificOutput.additionalContext).toContain("- Ship v0.6.1");
-    expect(out.hookSpecificOutput.additionalContext).toContain(`brain/${key}/brain.md`);
+    expect(out.hookSpecificOutput.additionalContext).toContain(join("brain", key, "brain.md"));
     expect(readMeta(key).injected).toBeUndefined();
   });
 

@@ -11,6 +11,7 @@ import type { FileView, MdEntry } from "../src/server/claude.types.ts";
 import { claudeMemoryModule as mod } from "../src/server/claude.memory.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
+import { slash } from "./test.platform.ts";
 
 const home = useTempHome();
 const PORT = 5761;
@@ -43,8 +44,6 @@ const getJson = async <T>(path: string, project: string | null = cwd, extra = ""
   return { status: res.status, body: (await res.json()) as T };
 };
 const list = async (project: string | null = cwd) => (await getJson<MdEntry[]>("memory", project)).body;
-// Display paths keep the host separator (`~\proj\CLAUDE.md` on Windows); the expectations below are written with `/`.
-const slash = (p: string) => p.replaceAll("\\", "/");
 const names = (rows: MdEntry[]) => rows.filter((r) => r.scope !== "managed").map((r) => slash(r.path_display));
 const view = async (id: string) => (await getJson<FileView>("file", cwd, `&id=${id}`)).body;
 const idOf = async (path: string) => (await list()).find((e) => e.path_display === path.replace(home.home, "~"))!.id;

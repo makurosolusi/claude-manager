@@ -46,7 +46,7 @@ describe("compiled binary", () => {
     expect(build.exitCode).toBe(0);
     expect(existsSync(bin)).toBe(true);
     const port = 20000 + Math.floor(Math.random() * 20000);
-    const proc = Bun.spawn([bin, "dashboard", "--port", String(port)], { env: { ...process.env, HOME: out, CLAUDE_MANAGER_HOME: out }, stdout: "ignore", stderr: "ignore" });
+    const proc = Bun.spawn([bin, "dashboard", "--port", String(port)], { env: { ...process.env, HOME: out, USERPROFILE: out, CLAUDE_MANAGER_HOME: out, CLAUDE_CONFIG_DIR: join(out, ".claude") }, stdout: "ignore", stderr: "ignore" });
     try {
       let res: Response | null = null;
       for (let i = 0; i < 50 && !res; i++) {
@@ -57,6 +57,7 @@ describe("compiled binary", () => {
       await expectXterm(res!);
     } finally {
       proc.kill();
+      await proc.exited; // Windows can't delete a running exe: afterAll's rm would fail with EPERM
     }
   }, 120_000);
 });

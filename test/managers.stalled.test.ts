@@ -11,6 +11,7 @@ import { STALE_AFTER_MS, STALL_AFTER_MS, writeBeat } from "../src/policy/heartbe
 import { outsideNow, resetAgentsCache, stalledWorkers } from "../src/server/managers.service.ts";
 import { WorkerRow } from "../src/web/components/manager.session.worker.row.tsx";
 import { useTempHome } from "./test.home.ts";
+import { isWin } from "./test.platform.ts";
 
 // test-only fixtures: synthetic beats in a temp CLAUDE_MANAGER_HOME.
 useTempHome();
@@ -40,7 +41,8 @@ describe("stalledWorkers", () => {
     const rows = await outsideNow(db, NOW);
     expect(rows.map((r) => r.stalledWorkers)).toEqual(rows.map(() => 0));
     expect(rows.length).toBeGreaterThan(0);
-    expect(warn.mock.calls.some((c) => String(c[0]).includes("unreadable"))).toBe(true);
+    // Windows reports ENOENT, not ENOTDIR, under a file: that reads as "no beats", so there is nothing to warn about.
+    if (!isWin) expect(warn.mock.calls.some((c) => String(c[0]).includes("unreadable"))).toBe(true);
     warn.mockRestore();
   });
   test("no beats means zero", () => expect(stalledWorkers("22222222-2222-4222-8222-222222222222", NOW)).toBe(0));

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DEFAULT_WALK_CAPS, displayPath, walkSize } from "../src/machine/disk.walk.ts";
 import { usageJob } from "../src/machine/usage.job.ts";
 import { useTempHome } from "./test.home.ts";
-import { expectMode } from "./test.platform.ts";
+import { expectMode, slash } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const put = (path: string, bytes: number) => { mkdirSync(join(path, ".."), { recursive: true }); writeFileSync(path, "x".repeat(bytes)); };
@@ -77,7 +77,7 @@ describe("walkSize", () => {
 });
 
 test("displayPath hides the home dir", () => {
-  expect(displayPath(join(ctx.home, ".claude"))).toBe("~/.claude");
+  expect(displayPath(join(ctx.home, ".claude"))).toBe(join("~", ".claude"));
   expect(displayPath(ctx.home)).toBe("~");
   expect(displayPath("/var/other")).toBe("/var/other");
 });
@@ -109,7 +109,8 @@ describe("usageJob", () => {
     const v = usageJob.view();
     expect(v.status).toBe("idle");
     const row = (id: string) => v.rows.find((r) => r.id === id)!;
-    expect(row("transcripts")).toMatchObject({ group: "claude", cleanup: "transcripts", path_display: "~/.claude/projects" });
+    expect(row("transcripts")).toMatchObject({ group: "claude", cleanup: "transcripts" });
+    expect(slash(row("transcripts").path_display)).toBe("~/.claude/projects");
     expect(row("transcripts").bytes).toBeGreaterThanOrEqual(101_000);
     expect(row("debug-logs").cleanup).toBe("debug-logs");
     expect(row("history").cleanup).toBeNull();
@@ -120,7 +121,7 @@ describe("usageJob", () => {
     expect(row("hint-caches")).toMatchObject({ cleanup: null, path_display: "" });
     expect(v.rows.every((r) => !r.path_display.startsWith(ctx.home))).toBe(true);
     expect(v.projects.map((p) => [p.slug, p.sessions])).toEqual([["-big", 2], ["-small", 1]]);
-    expect(v.projects[0]!.path_display).toBe("~/.claude/projects/-big");
+    expect(slash(v.projects[0]!.path_display)).toBe("~/.claude/projects/-big");
     expect(v.totalBytes).toBe(v.rows.reduce((n, r) => n + r.bytes, 0));
     const file = join(ctx.app, "machine", "usage.json");
     expect(existsSync(file)).toBe(true);

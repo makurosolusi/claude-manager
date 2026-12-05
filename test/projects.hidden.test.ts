@@ -16,9 +16,9 @@ describe("normalizeHiddenPath", () => {
   });
 
   test("resolves . and .., drops trailing slashes, keeps symlinks unresolved", () => {
-    expect(normalizeHiddenPath("/a/b/")).toBe("/a/b");
-    expect(normalizeHiddenPath("/a/./b/../c//")).toBe("/a/c");
-    expect(normalizeHiddenPath("//a")).toBe("/a");
+    expect(normalizeHiddenPath("/a/b/", "linux")).toBe("/a/b");
+    expect(normalizeHiddenPath("/a/./b/../c//", "linux")).toBe("/a/c");
+    expect(normalizeHiddenPath("//a", "linux")).toBe("/a"); // POSIX rules: on Windows `//a` starts a UNC path
   });
   test("rejects relative, root, NUL, over-long and non-string input", () => {
     for (const bad of ["a/b", "", "/", "//", "/a/..", "/..", "/a\0b", `/${"x".repeat(4096)}`, 5, null]) {

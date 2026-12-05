@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { loadConfig, configPath } from "../src/config/config.store.ts";
 import { OPS } from "../src/control/ops.catalog.ts";
 import { openDb } from "../src/db/db.schema.ts";
@@ -12,7 +13,8 @@ import { useTempHome } from "./test.home.ts";
 
 useTempHome();
 const MID = "4b0cf840-1111-4222-8333-444455556666";
-const tools = appTools({ managerId: MID, project: "/w/app" });
+const APP = resolve("/w/app"); // D:\w\app on Windows: usage scopes are absolute folders
+const tools = appTools({ managerId: MID, project: APP });
 async function call(name: string, args: Record<string, unknown>) {
   const r = await tools.find((t) => t.name === name)!.handler(args);
   const text = r.content[0]!.text;
@@ -78,9 +80,9 @@ describe("app_read and app_change", () => {
 
 test("usage defaults to the manager's project and equals the command's numbers", async () => {
   const db = openDb();
-  seedUsage(db, [{ session: "s1", cwd: "/w/app", cost: 4 }, { session: "s2", cwd: "/w/other", cost: 9 }]);
+  seedUsage(db, [{ session: "s1", cwd: APP, cost: 4 }, { session: "s2", cwd: resolve("/w/other"), cost: 9 }]);
   db.close();
-  expect((await call("usage", {})).json).toMatchObject({ scope: { project: "/w/app" }, total: { requests: 1, input: 10 }, estimate: expect.stringContaining("Estimate") });
+  expect((await call("usage", {})).json).toMatchObject({ scope: { project: APP }, total: { requests: 1, input: 10 }, estimate: expect.stringContaining("Estimate") });
   expect((await call("usage", { allProjects: true, by: "project" })).json).toMatchObject({ total: { requests: 2 }, by: "project" });
   expect(await call("usage", { since: "soon" })).toMatchObject({ error: true });
 });

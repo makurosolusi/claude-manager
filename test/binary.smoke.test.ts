@@ -19,7 +19,9 @@ beforeAll(async () => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 test("compiled binary prints version and help", () => {
-  expect(Bun.spawnSync([bin, "-v"]).stdout.toString().trim()).toBe(pkg.version);
+  const v = Bun.spawnSync([bin, "-v"]);
+  // Exit code and stderr in the comparison: a binary that fails to start says why instead of printing nothing.
+  expect({ code: v.exitCode, out: v.stdout.toString().trim(), err: v.stderr.toString().slice(0, 2000) }).toEqual({ code: 0, out: pkg.version, err: "" });
   expect(Bun.spawnSync([bin, "--help"]).stdout.toString()).toContain("Usage:");
 });
 

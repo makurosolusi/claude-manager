@@ -7,6 +7,7 @@ import { openDb } from "../src/db/db.schema.ts";
 import { makeClaudePluginsModule } from "../src/server/claude.plugins.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const home = useTempHome();
 const PORT = 5759;
@@ -160,7 +161,7 @@ describe("plugin list", () => {
 describe("spawn runner", () => {
   const ARGV = (script: string) => [process.execPath, "-e", script]; // a throwaway bun child, never the real claude
 
-  test("SIGKILL follows the grace period when the child ignores SIGTERM", async () => {
+  posixOnly("a child cannot ignore a Windows terminate").test("SIGKILL follows the grace period when the child ignores SIGTERM", async () => {
     const run = makeSpawnRunner({ graceMs: 400 });
     const t0 = Date.now();
     const res = await run(ARGV('process.on("SIGTERM",()=>{});setInterval(()=>{},1000)'), { cwd: home.home, timeoutMs: 500 });

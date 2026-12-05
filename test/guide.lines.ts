@@ -44,7 +44,7 @@ export interface Found { where: string; text: string }
 async function scan(dir: string, glob: string, read: (t: string) => string[]): Promise<Found[]> {
   const out: Found[] = [];
   for await (const f of new Bun.Glob(glob).scan(join(ROOT, dir))) {
-    for (const text of read(await Bun.file(join(ROOT, dir, f)).text())) out.push({ where: join(dir, f), text });
+    for (const text of read(await Bun.file(join(ROOT, dir, f)).text())) out.push({ where: join(dir, f).replaceAll("\\", "/"), text }); // Bun.Glob yields `\` on Windows
   }
   return out;
 }

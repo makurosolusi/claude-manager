@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import {
   diskLabel, getSystem, groupDisks, resetSystemCache, SYSTEM_CACHE_MS, type Runner,
 } from "../src/machine/system.stats.ts";
@@ -65,7 +66,7 @@ describe("groupDisks", () => {
   });
   test("a label is never an absolute path: ~ under HOME, / for the root volume, else the basename", () => {
     expect(diskLabel(useHome.home)).toBe("~");
-    expect(diskLabel(`${useHome.home}/.claude`)).toBe("~/.claude");
+    expect(diskLabel(join(useHome.home, ".claude"))).toBe(join("~", ".claude"));
     expect(diskLabel("/var/folders/ab/xyz/T")).toBe("T");
     expect(diskLabel("/Volumes/My Disk")).toBe("My Disk");
     expect(diskLabel("/")).toBe("/");

@@ -45,7 +45,7 @@ describe("settings view tildify", () => {
     expect(view.effective.find((k) => k.key === "statusLine.command")!.value).toBe("~/bin/line.sh");
     expect(JSON.stringify(view.sources.map((s) => s.raw))).not.toContain(ctx.home);
     expect(view.effective.find((k) => k.key === "outputStyle")!.value).toBe(`${ctx.home}/s`);
-    expect(body.split(ctx.home).length - 1).toBe(1); // only the allowlisted outputStyle carries HOME
+    expect(body.split(JSON.stringify(ctx.home).slice(1, -1)).length - 1).toBe(1); // only the allowlisted outputStyle carries HOME (JSON-escaped)
 
     // Each allowlisted row saved back through the dialog's draft -> value is a no-op: the file is untouched.
     // outputStyle is left out: the temp HOME is longer than its 64-char limit, so the server refuses it either way.

@@ -13,6 +13,7 @@ import type { FileView, MdEntry } from "../src/server/claude.types.ts";
 import { claudeMemoryModule as mod } from "../src/server/claude.memory.api.ts";
 import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
+import { slash } from "./test.platform.ts";
 
 // PLAN/17 review: @imports and symlinks must not read or write outside the project, claudeDir() and plugin roots.
 
@@ -86,7 +87,7 @@ describe("symlinked CLAUDE.md", () => {
   test("a canonical CLAUDE.md linked outside is listed as outside-project, not served, and PUT is 409", async () => {
     const target = put(join(home.home, "outside", "CLAUDE.md"), `${LEAK}\n`);
     symlinkSync(target, join(cwd, "CLAUDE.md"));
-    const row = (await list()).find((r) => r.path_display === "~/code/proj/CLAUDE.md")!;
+    const row = (await list()).find((r) => slash(r.path_display) === "~/code/proj/CLAUDE.md")!;
     expect(row).toMatchObject({ flags: ["outside-project"], bytes: 0, lines: 0, description: null, editable: false });
     expect((await raw("file", `&id=${row.id}`)).status).toBe(404);
     const res = await putMemory(row.id, "# overwritten\n", sha256(`${LEAK}\n`));
@@ -112,7 +113,7 @@ describe("backups and messages", () => {
     expect(backupSuffixFor("md", "project", a)).not.toBe(backupSuffixFor("md", "project", b));
     const backup = (await backupFile(a, backupSuffixFor("md", "project", a)))!;
     expect(readFileSync(backup, "utf8")).toBe("a\n");
-    expect(readFileSync(`${backup}.source`, "utf8")).toBe("~/code/proj/CLAUDE.md\n");
+    expect(slash(readFileSync(`${backup}.source`, "utf8"))).toBe("~/code/proj/CLAUDE.md\n");
   });
 
   test("FileTooLargeError names only the basename", async () => {

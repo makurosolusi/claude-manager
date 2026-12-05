@@ -8,6 +8,7 @@ import { configPath, loadConfig, saveConfig, TIER_ENV } from "../src/config/conf
 import { addRole, enableRole, removeRole, setTierModel, updateRole } from "../src/roles/roles.service.ts";
 import type { AgentInput, AgentPatch } from "../src/server/agents.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { posixOnly } from "./test.platform.ts";
 
 const ctx = useTempHome();
 const agent = (name: string) => join(ctx.claude, "agents", `${name}.md`);
@@ -182,7 +183,7 @@ describe("applyConfig", () => {
     expect(readFileSync(agent("ui-ux"), "utf8")).toBe("original\n");
   });
 
-  test("a reapply I/O failure restores the previous config and wraps the cause", async () => {
+  posixOnly("chmod 555").test("a reapply I/O failure restores the previous config and wraps the cause", async () => {
     await seed();
     const before = readFileSync(configPath(), "utf8");
     const dir = join(ctx.claude, "agents");
