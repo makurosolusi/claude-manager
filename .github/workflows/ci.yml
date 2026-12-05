@@ -4,6 +4,12 @@ on:
   push:
     branches: [main, feat/win-ci]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      files:
+        description: "Windows: test files to run, space-separated (empty: the whole suite)"
+        required: false
+        default: ""
 
 # Read-only: CI never publishes anything.
 permissions:
@@ -49,29 +55,47 @@ jobs:
 
       - run: bun run build bun-linux-x64
 
-  # Windows 11 (arm64) and Windows Server (x64): tests, typecheck, the compiled exe and its smoke test.
+  # Windows 11 (arm64) and Windows Server (x64), each in 4 shards: tests, plus typecheck and the compiled exe in shard 1.
+  # A workflow_dispatch `files` input, or a `CI-Files: test/a.test.ts test/b.test.ts` trailer in the pushed commit's
+  # message, runs only those files (scripts/test.shard.ts).
   windows:
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, windows-11-arm]
+        shard: [1, 2, 3, 4]
         include:
           - os: windows-latest
             target: bun-windows-x64
           - os: windows-11-arm
             target: bun-windows-arm64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 15
     defaults:
       run:
         shell: pwsh
+    env:
+      CI_FILES: ${{ github.event.inputs.files }}
+      COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: package.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ matrix.os }}-${{ hashFiles('bun.lock') }}
 
       - run: bun install --frozen-lockfile
-      - run: bun run typecheck
+      - name: Files from a CI-Files commit trailer
+        if: github.event_name == 'push'
+        run: |
+          $line = ($env:COMMIT_MESSAGE -split "`n" | Where-Object { $_ -match '^CI-Files:' } | Select-Object -Last 1)
+          if ($line) { "CI_FILES=$(($line -replace '^CI-Files:', '').Trim())" >> $env:GITHUB_ENV }
+      - if: matrix.shard == 1
+        run: bun run typecheck
       # Built before the tests: test/windows.smoke.test.ts runs this exe.
-      - run: bun run build ${{ matrix.target }} --out dist/qa/claude-manager.exe
-      - run: bun test
+      - if: matrix.shard == 1
+        run: bun run build ${{ matrix.target }} --out dist/qa/claude-manager.exe
+      - run: bun scripts/test.shard.ts ${{ matrix.shard }} 4
