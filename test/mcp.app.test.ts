@@ -55,8 +55,12 @@ describe("app_read and app_change", () => {
     expect((await call("app_change", { op: "config.set", input: { key: "hostMaxManagers", value: 7 } })).json).toMatchObject({ from: 4, to: 7 });
     expect((await call("app_change", { op: "config.reset", input: { key: "hostMaxManagers" } })).json).toMatchObject({ to: 4 });
     expect(await call("app_change", { op: "config.set", input: { key: "hostMaxManagers", value: 99 } })).toMatchObject({ error: true });
-    expect((await call("app_change", { op: "config.set", input: { key: "notifyCommand", value: ["sh"] } })).json).toMatchObject({ ok: true });
-    expect(JSON.parse(readFileSync(configPath(), "utf8")).notifyCommand).toEqual(["sh"]);
+    expect((await call("app_change", { op: "config.set", input: { key: "terminalInput", value: "paired" } })).json).toMatchObject({ ok: true });
+    expect(JSON.parse(readFileSync(configPath(), "utf8")).terminalInput).toBe("paired");
+  });
+  test("notifyCommand runs a program, so a manager can't set it either", async () => {
+    expect(await call("app_change", { op: "config.set", input: { key: "notifyCommand", value: ["sh"] } })).toMatchObject({ error: true, text: expect.stringContaining("notifyCommand is owner-only") });
+    expect(existsSync(configPath()) ? JSON.parse(readFileSync(configPath(), "utf8")).notifyCommand : undefined).toBeUndefined();
   });
   test("logDetail is owner-only: a manager can't lower the audit trail", async () => {
     for (const args of [{ op: "config.set", input: { key: "logDetail", value: "off" } }, { op: "config.set", input: { key: "logDetail", value: "off" }, dryRun: true }, { op: "config.reset", input: { key: "logDetail" } }]) {
