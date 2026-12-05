@@ -109,7 +109,10 @@ export async function addReminder(input: ReminderInput, by: Actor, now: Date = n
   });
 }
 
-/** Edits text, due, scope or project. A new due re-arms the reminder (open again, not yet notified). */
+/**
+ * Edits text, due, scope or project. Any due reopens the reminder; a changed due also re-arms it (not yet notified), while
+ * the same due keeps its notification, so an undo of "done" does not fire it twice.
+ */
 export async function editReminder(id: string, patch: ReminderPatch, by: Actor, now: Date = new Date()): Promise<Reminder> {
   checkActor(by);
   return mutate((d) => {
@@ -120,9 +123,10 @@ export async function editReminder(id: string, patch: ReminderPatch, by: Actor, 
     checkScope(scope, project);
     if (patch.text !== undefined) r.text = cleanText(patch.text);
     if (patch.due !== undefined) {
-      r.due = checkDue(patch.due);
+      const due = checkDue(patch.due);
+      if (due !== r.due && Date.parse(due) !== Date.parse(r.due)) delete r.notifiedAt; // same instant in another ISO spelling = unchanged
+      r.due = due;
       r.status = "open";
-      delete r.notifiedAt;
     }
     r.scope = scope;
     if (scope === "project") r.project = rootOf(project!);

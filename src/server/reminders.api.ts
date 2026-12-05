@@ -7,11 +7,11 @@ import { DUE_FORMS, parseDue } from "../reminders/reminder.time.ts";
 import { NEXT_SESSION, type HistoryLine, type Reminder, type ReminderPage } from "../reminders/reminder.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isObject } from "./managers.service.ts";
-import { isPrivacy, privatePath } from "./privacy.state.ts";
+import { isPrivacy, pathOfId, privatePath } from "./privacy.state.ts";
 import { checkWrite } from "./write.guard.ts";
 
 // /api/reminders: GET list (?status=open|done|all&limit=&before=), GET /history (?id=&limit=&before=), POST add,
-// PATCH /:id {text?, at?, status?: done|open}, POST /:id/snooze {at}, DELETE /:id (soft). Every dashboard write is the owner's.
+// PATCH /:id {text?, at?, status?: done|open, global?, project?}, POST /:id/snooze {at}, DELETE /:id (soft). Every dashboard write is the owner's.
 
 const BASE = "/api/reminders";
 const HISTORY = `${BASE}/history`;
@@ -79,23 +79,32 @@ function history(q: URLSearchParams): Response {
   return Response.json({ ...page, items: page.items.map(shownLine) });
 }
 
-async function add(b: Record<string, unknown>): Promise<Reminder> {
-  if (typeof b.text !== "string") throw new CliError("text: expected a string");
+/**
+ * The scope of a write: `global: true`, or a `project`; nothing when neither is sent. A privacy-mode name (`~/…`,
+ * `[path …]`) is resolved to its folder, the way the managers API does, and one that leads to no single folder is refused.
+ */
+function scopeOf(b: Record<string, unknown>): Pick<ReminderPatch, "scope" | "project"> {
   if (b.global !== undefined && typeof b.global !== "boolean") throw new CliError("global: expected true or false");
-  if (b.project !== undefined && typeof b.project !== "string") throw new CliError("project: expected a folder path");
-  const global = b.global === true;
-  if (!global && !b.project) throw new CliError("pick a project, or tick Global to remind in every project");
-  const due = b.nextSession === true ? NEXT_SESSION : dueOf(b.at, "at");
-  return addReminder({ text: b.text, due, scope: global ? "global" : "project", ...(global ? {} : { project: b.project as string }) }, OWNER);
+  if (b.project !== undefined && (typeof b.project !== "string" || !b.project.trim())) throw new CliError("project: expected a folder path");
+  if (b.global === true && b.project !== undefined) throw new CliError("send either global or project, not both");
+  return b.global === true ? { scope: "global" } : typeof b.project === "string" ? { scope: "project", project: pathOfId(b.project.trim()) } : {};
 }
 
-/** PATCH: edit text and time, mark done, or reopen (keeps its time unless that has passed: then next session). */
+async function add(b: Record<string, unknown>): Promise<Reminder> {
+  if (typeof b.text !== "string") throw new CliError("text: expected a string");
+  const scope = scopeOf(b.global === true ? { global: true } : b); // Global wins over a project left in the form
+  if (!scope.scope) throw new CliError("pick a project, or tick Global to remind in every project");
+  return addReminder({ text: b.text, due: b.nextSession === true ? NEXT_SESSION : dueOf(b.at, "at"), scope: scope.scope, project: scope.project }, OWNER);
+}
+
+/** PATCH: edit text, time and scope, mark done, or reopen (keeps its time unless that has passed: then next session). */
 async function patch(id: string, b: Record<string, unknown>): Promise<Reminder> {
   const { text, at, status } = b;
-  if (text === undefined && at === undefined && status === undefined) throw new CliError("send text, at or status");
+  const scope = scopeOf(b);
+  if (text === undefined && at === undefined && status === undefined && !scope.scope) throw new CliError("send text, at, status, global or project");
   if (status !== undefined && status !== "done" && status !== "open") throw new CliError(`status: expected "done" or "open"`);
   if (text !== undefined && typeof text !== "string") throw new CliError("text: expected a string");
-  const edit: ReminderPatch = { ...(text !== undefined ? { text: text as string } : {}), ...(at !== undefined ? { due: dueOf(at, "at") } : {}) };
+  const edit: ReminderPatch = { ...(text !== undefined ? { text: text as string } : {}), ...(at !== undefined ? { due: dueOf(at, "at") } : {}), ...scope };
   if (status === "open" && edit.due === undefined) {
     const cur = (await everything()).find((r) => r.id === id);
     if (!cur) throw new CliError(`reminder ${id} not found`);

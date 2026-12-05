@@ -13,11 +13,11 @@ const USAGE = `Usage: claude-manager remind <subcommand> [--global] [--project <
   remind list [--all] [--json]                       Open reminders for this project and global ones
   remind done <id>                                   Mark a reminder handled
   remind rm <id>                                     Delete a reminder
-  remind edit <id> "<text>" [--at <when>]            Change the text, and optionally the time
+  remind edit <id> "<text>" [--at <when>] [--global|--project <dir>]  Change the text, and optionally the time and scope
   remind snooze <id> --at <when>                     Move a reminder to a later time
   remind history [<id>] [--json]                     What changed, newest first
 
-  --at <when>    in 30m | in 2h | in 3d | today 9am | tomorrow 9am | mon 9:30 | 2026-12-24 09:00 | next-session
+  --at <when>    in 30m | in 2h | tomorrow 9am | tonight | mon 9:30 | next mon | next week | 2026-12-24 09:00 | next-session
   --global       a reminder for every project
   --project <dir> the project (default: this directory)
   --all          include done reminders too (default: open and snoozed)
@@ -91,7 +91,9 @@ async function run(args: string[]): Promise<number> {
       return 0;
     case "edit": {
       const id = idOf(pos[0]);
-      const r = await editReminder(id, { text: textOf(pos.slice(1)), due: dueOf(v.at, v["next-session"]) }, actor);
+      if (v.global && v.project !== undefined) throw new CliError("use either --global or --project, not both");
+      const scope = v.global ? { scope: "global" as const } : v.project !== undefined ? { scope: "project" as const, project: v.project } : {};
+      const r = await editReminder(id, { text: textOf(pos.slice(1)), due: dueOf(v.at, v["next-session"]), ...scope }, actor);
       said(`edited ${brief(r)}`);
       return 0;
     }

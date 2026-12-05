@@ -1,100 +1,145 @@
-import { useState } from "react";
-import { BellRing, ListFilter, Plus } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { DataTable } from "@/components/data.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
-import { Panel } from "@/components/panel.tsx";
-import { ReminderDialog, type ReminderDialogMode, type ReminderForm } from "@/components/reminder.dialog.tsx";
+import { BulkBar, DueBanner } from "@/components/reminder.bars.tsx";
+import { AllDone, ReminderToastBar, RemindersEmpty } from "@/components/reminder.empty.tsx";
+import { ReminderFilters } from "@/components/reminder.filters.tsx";
 import { ReminderHistoryDialog } from "@/components/reminder.history.tsx";
-import { reminderColumns } from "@/components/reminders.columns.tsx";
-import type { ReminderAction } from "@/components/reminder.row.menu.tsx";
-import { TableToolbar } from "@/components/table.toolbar.tsx";
+import type { RowAction } from "@/components/reminder.item.tsx";
+import { ReminderList } from "@/components/reminder.list.tsx";
+import { QuickAdd } from "@/components/reminder.quick.add.tsx";
+import { ReminderSheet } from "@/components/reminder.sheet.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { couldnt } from "@/lib/error.copy.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fetchReminders, REMINDER_FILTERS, reminderFilter, REMINDERS_PATH, writeReminder, type Reminder, type ReminderList } from "@/lib/reminders.client.ts";
+import { useNow } from "@/lib/now.ts";
+import type { ReminderDraft } from "@/lib/reminder.form.model.ts";
+import { useReminderActions } from "@/lib/reminders.actions.ts";
+import { fetchReminders, isDueNow, REMINDERS_PATH, type Reminder, type ReminderList as Page } from "@/lib/reminders.client.ts";
+import { groupReminders, isFiltered, matches, paramsOf, projectsOf, queryOf, rangeIds, type ReminderQuery } from "@/lib/reminders.view.ts";
+import type { ManagersList } from "../../server/managers.types.ts";
 
 export const REMINDERS_ROUTE = "/reminders";
-export const NO_REMINDERS = "No reminders yet. Add one and claude-manager tells you when it is due, in the dashboard and at your next session.";
-const LABEL = { open: "Open", done: "Done", all: "All" } as const;
-const NO_MATCH = { open: "Nothing is waiting for you.", done: "Nothing is done yet.", all: NO_REMINDERS } as const;
+/** Open reminders the page loads at once; the API's own page cap. */
+const OPEN_LIMIT = 200;
+const DONE_LIMIT = 50;
 
-type Dialog = { mode: ReminderDialogMode; r?: Reminder } | null;
+type SheetState = { editing?: Reminder; initial?: Partial<ReminderDraft> } | null;
 
-/** `#/reminders`: add, edit, snooze, finish and delete reminders; every change is kept in the history. */
+/** `#/reminders`: open reminders grouped by time, quick add, snooze, bulk changes and the done ones; filters live in the URL. */
 export function RemindersPage({ dataVersion, params }: { dataVersion: number; params: URLSearchParams }) {
-  const filter = reminderFilter(params.get("status"));
+  const query = queryOf(params);
   const canWrite = useWriteStatus().status === "write";
+  const now = useNow();
   const [version, setVersion] = useState(0);
-  const key = `${filter}:${version}`;
-  const { data, error, loading } = useApi<ReminderList>(REMINDERS_PATH, { status: filter }, dataVersion + version);
-  const [more, setMore] = useState<{ key: string; items: Reminder[]; next?: number }>({ key: "", items: [] });
-  const [dialog, setDialog] = useState<Dialog>(null);
+  const tick = dataVersion + version;
+  const open = useApi<Page>(REMINDERS_PATH, { status: "open", limit: OPEN_LIMIT }, tick);
+  const done = useApi<Page>(REMINDERS_PATH, { status: "done", limit: DONE_LIMIT }, tick);
+  const [more, setMore] = useState<{ tick: number; items: Reminder[]; next?: number }>({ tick: -1, items: [] });
+  const managers = useApi<ManagersList>(open.data?.items.some((r) => r.author.startsWith("manager:")) ? "/api/managers" : null);
+  const [sheet, setSheet] = useState<SheetState>(null);
   const [history, setHistory] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<Reminder | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const extra = more.key === key ? more : { key, items: [] as Reminder[], next: undefined };
-  const rows = data ? [...data.items, ...extra.items] : undefined;
-  const next = extra.items.length ? extra.next : data?.next;
-
+  const [deleting, setDeleting] = useState<Reminder[] | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [seed, setSeed] = useState<{ text: string; n: number }>({ text: "", n: 0 });
   const refresh = () => setVersion((n) => n + 1);
-  const run = async (what: string, fn: () => Promise<unknown>, reload = true) => {
-    setBusy(true);
-    setProblem(null);
+  const act = useReminderActions(refresh);
+
+  const extra = more.tick === tick ? more : { tick, items: [] as Reminder[], next: undefined };
+  const openRows = useMemo(() => (open.data ? [...open.data.items, ...extra.items] : undefined), [open.data, extra.items]);
+  const next = extra.items.length ? extra.next : open.data?.next;
+  const doneRows = done.data?.items ?? [];
+  const source = query.status === "done" ? doneRows : [...(openRows ?? []), ...doneRows];
+  const shown = source.filter((r) => matches(r, query));
+  const groups = groupReminders(shown, now);
+  const liveGroups = groups.filter((g) => g.key !== "done");
+  const dueNow = (openRows ?? []).filter((r) => isDueNow(r, now));
+  const names = useMemo(() => new Map((managers.data?.managers ?? []).map((m) => [m.id, m.name ?? fmtProject(m.cwd)])), [managers.data]);
+  const byId = (ids: Iterable<string>) => [...ids].flatMap((id) => source.find((r) => r.id === id) ?? []);
+  const chosen = byId(selected);
+  const order = groups.flatMap((g) => g.items.map((r) => r.id));
+  const nothingAtAll = open.data && done.data && open.data.counts.all === 0;
+
+  const setQuery = (q: ReminderQuery) => location.replace(hashHref(REMINDERS_ROUTE, paramsOf(q)));
+  const clearSelection = () => { setSelected(new Set()); setAnchor(null); };
+  const select = (id: string, how: "toggle" | "range" | "only") => {
+    setSelected((s) => {
+      if (how === "only") return new Set([id]);
+      if (how === "range") return new Set([...s, ...rangeIds(order, anchor, id)]);
+      const n = new Set(s);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+    if (how !== "range") setAnchor(id);
+  };
+  const onAct = (a: RowAction, r: Reminder) => {
+    if (a === "edit") setSheet({ editing: r });
+    else if (a === "history") setHistory(r.id);
+    else if (a === "delete") setDeleting([r]);
+    else if (a === "select") select(r.id, "toggle");
+    else if (!navigator.clipboard) act.report(`copy reminder ${r.id}`, new Error("this browser blocks the clipboard here"));
+    else navigator.clipboard.writeText(r.text).then(() => act.notify("Copied to the clipboard"), (e: unknown) => act.report(`copy reminder ${r.id}`, e));
+  };
+  const toggleDone = (r: Reminder) => void (r.status === "done" ? act.reopen([r]) : act.complete([r]));
+  /** Runs a bulk change; only the reminders it could not change stay selected. */
+  const bulk = async (fn: (rs: Reminder[]) => Promise<Reminder[]>) => { setSelected(new Set((await fn(chosen)).map((r) => r.id))); setAnchor(null); };
+  const loadMore = async () => {
     try {
-      await fn();
-      if (reload) refresh();
+      const page = await fetchReminders("open", next);
+      setMore({ tick, items: [...extra.items, ...page.items], next: page.next });
     } catch (e) {
-      setProblem(couldnt(what, e instanceof Error ? e.message : String(e)));
-    } finally {
-      setBusy(false);
+      act.report("load more reminders", e);
     }
   };
-  const onAct = (a: ReminderAction, r: Reminder) => {
-    if (a === "history") setHistory(r.id);
-    else if (a === "delete") setDeleting(r);
-    else if (a === "toggle") void run(r.status === "done" ? "reopen the reminder" : "mark the reminder done", () => writeReminder("PATCH", `${REMINDERS_PATH}/${r.id}`, { status: r.status === "done" ? "open" : "done" }));
-    else setDialog({ mode: a, r });
-  };
-  const submit = async (f: ReminderForm) => {
-    const { mode, r } = dialog!;
-    if (mode === "add") await writeReminder("POST", REMINDERS_PATH, f);
-    else if (mode === "edit") await writeReminder("PATCH", `${REMINDERS_PATH}/${r!.id}`, { text: f.text, at: f.at });
-    else await writeReminder("POST", `${REMINDERS_PATH}/${r!.id}/snooze`, { at: f.at });
-    refresh();
-  };
-  const loadMore = () => run("load more reminders", async () => {
-    const page = await fetchReminders(filter, next);
-    setMore({ key, items: [...extra.items, ...page.items], next: page.next });
-  }, false);
+  const failed = (open.error && !open.data) || (done.error && !done.data);
+  const quickProject = query.scope !== "all" && query.scope !== "global" ? query.scope : undefined;
 
-  const facet = {
-    id: "status", label: "Status", icon: ListFilter, selected: [filter],
-    onChange: (v: string[]) => { location.hash = hashHref(REMINDERS_ROUTE, { status: v.at(-1) === "open" ? undefined : v.at(-1) }); },
-    options: REMINDER_FILTERS.map((f) => ({ value: f, label: LABEL[f], count: data?.counts[f] ?? 0 })),
-  };
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.reminders} title="Reminders" description="Things you asked to be reminded of, in the dashboard and at your next session."
-        actions={canWrite && <Button onClick={() => setDialog({ mode: "add" })}><Plus aria-hidden />Add reminder</Button>} />
-      <Panel title="Reminders">
-        <TableToolbar facets={[facet]} onReset={() => { location.hash = hashHref(REMINDERS_ROUTE); }}
-          summary={<span className="tabular-nums">{rows ? `${plural(rows.length, "reminder")}${next !== undefined ? ", more available" : ""}` : "Loading…"}</span>} />
-        <DataTable label="Reminders" rows={rows} columns={reminderColumns(canWrite, onAct)} rowKey={(r) => r.id} loading={loading && !data}
-          error={error && !data ? new Error(couldnt("load reminders", error.message)) : undefined} onRetry={refresh}
-          empty={<span className="inline-flex flex-col items-center gap-2"><BellRing aria-hidden className="size-5" />{NO_MATCH[filter]}</span>} />
-        {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-        {data && next !== undefined && <div><Button size="sm" variant="outline" disabled={busy} onClick={() => void loadMore()}>{busy ? "Loading…" : "Load more"}</Button></div>}
-      </Panel>
-      <ReminderDialog mode={dialog?.mode ?? "add"} reminder={dialog?.r} open={dialog !== null} onSubmit={submit} onClose={() => setDialog(null)} />
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-24">
+      <PageHeader icon={NAV_ICON.reminders} title="Reminders" description="Things to come back to, for you and your managers. Due ones show here and at your next session."
+        actions={canWrite && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />Add reminder</Button>} />
+      <DueBanner count={dueNow.length} canWrite={canWrite} busy={act.busy} onDone={() => void act.complete(dueNow)} onSnooze={(at, label) => void act.snooze(dueNow, at, label)} />
+      {canWrite && <QuickAdd key={seed.n} initial={seed.text} project={quickProject} onAdded={refresh} onMore={(text) => setSheet({ initial: { text } })} />}
+      {failed ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm">
+          <span className="flex-1">{couldnt("load reminders", (open.error ?? done.error)!.message)}</span>
+          <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={refresh}>Retry</Button>
+        </div>
+      ) : !openRows || !done.data ? (
+        <p className="px-2 text-sm text-muted-foreground" role="status">Loading reminders…</p>
+      ) : nothingAtAll ? (
+        <RemindersEmpty canWrite={canWrite} onExample={(text) => setSeed((s) => ({ text, n: s.n + 1 }))} onAdd={() => setSheet({})} />
+      ) : (
+        <>
+          <ReminderFilters query={query} projects={projectsOf(source)} counts={{ open: open.data?.counts.open, done: open.data?.counts.done }} onChange={setQuery} />
+          {query.status === "open" && !liveGroups.length && <AllDone filtered={isFiltered(query)} />}
+          {query.status === "done" && !groups.length && <AllDone filtered={isFiltered(query)} />}
+          <ReminderList groups={groups} now={now} names={names} canWrite={canWrite} selected={selected} doneOpen={query.status === "done"}
+            onSelect={select} onClearSelection={clearSelection} onComplete={toggleDone} onSnooze={(r, at, label) => void act.snooze([r], at, label)} onAct={onAct} />
+          {query.status === "open" && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => void loadMore()}>Load more</Button></div>}
+          <p className="px-2 text-xs text-muted-foreground max-sm:hidden">
+            <kbd className="font-sans">j</kbd>/<kbd className="font-sans">k</kbd> move · <kbd className="font-sans">x</kbd> select · Shift-click range · <kbd className="font-sans">e</kbd> edit · <kbd className="font-sans">Enter</kbd> complete · <kbd className="font-sans">/</kbd> new reminder
+          </p>
+        </>
+      )}
+      {act.problem && <p role="alert" className="text-sm text-tone-danger-fg">{act.problem}</p>}
+      <BulkBar count={chosen.length} canWrite={canWrite} busy={act.busy} onClear={clearSelection}
+        onComplete={() => void bulk((rs) => act.complete(rs.filter((r) => r.status !== "done")))}
+        onSnooze={(at, label) => void bulk((rs) => act.snooze(rs.filter((r) => r.status !== "done"), at, label))}
+        onDelete={() => setDeleting(chosen)} />
+      <ReminderToastBar toast={act.toast} onClose={act.closeToast} lifted={chosen.length > 0} />
+      <ReminderSheet open={sheet !== null} editing={sheet?.editing} initial={sheet?.initial} onClose={() => setSheet(null)} onDone={() => { setSheet(null); refresh(); }} />
       <ReminderHistoryDialog id={history} onClose={() => setHistory(null)} />
-      <ConfirmDialog open={deleting !== null} title="Delete this reminder?" destructive busy={busy} confirmLabel="Delete" body={<>"{deleting?.text}" leaves the list. Its history stays.</>}
-        onConfirm={() => void run("delete the reminder", () => writeReminder("DELETE", `${REMINDERS_PATH}/${deleting!.id}`)).then(() => setDeleting(null))} onCancel={() => setDeleting(null)} />
+      <ConfirmDialog open={deleting !== null} destructive busy={act.busy} confirmLabel="Delete"
+        title={deleting?.length === 1 ? "Delete this reminder?" : `Delete ${deleting?.length ?? 0} reminders?`}
+        body={deleting?.length === 1 ? <>"{deleting[0]!.text}" leaves the list. Its history stays.</> : "They leave the list. Their history stays."}
+        onConfirm={() => void act.remove(deleting ?? []).then((failed) => { setDeleting(null); setSelected(new Set(failed.map((r) => r.id))); })} onCancel={() => setDeleting(null)} />
     </div>
   );
 }
