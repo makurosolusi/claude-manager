@@ -124,6 +124,22 @@ export interface BrainListRow {
   cwd?: string;
   updatedAt: string;
   counts: Record<BrainSectionId, number>;
+  /** Set by the API (`describeRow`): readable name (last two path segments), the real path, and whether its folder is gone. */
+  name?: string;
+  path?: string;
+  missing?: true;
+  /** Claude Code auto memory holds a copy of this brain. */
+  mirrored?: true;
+  /** Worker worktree brains folded under this project (`foldWorktrees`). */
+  worktrees?: BrainListRow[];
+}
+
+/** One hit of a search across every brain; `key` is "_global" for a global note. */
+export interface BrainSearchHit {
+  key: string;
+  id: string;
+  text: string;
+  section?: BrainSectionId;
 }
 
 /** Caps (§7.4 "Content"). */

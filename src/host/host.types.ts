@@ -167,8 +167,8 @@ export interface HostVerbs extends ChangesVerbs {
   "brain.history": { args: { key: string; limit?: number }; result: { items: BrainHistoryLine[] } };
   /** Replaces every section, as the owner unless `by` names a manager. 412 stale etag, 400 over the caps. */
   "brain.put": { args: { key: string; sections: unknown; etag: string; by?: string }; result: BrainView };
-  /** `pin`/`unpin` take `id`; `undo` takes the history line's `ts`. 404 unknown id or ts, 409 nothing to undo. */
-  "brain.item": { args: { key: string; id?: string; action: "pin" | "unpin" | "undo"; ts?: string; by?: string }; result: BrainView };
+  /** `pin`/`unpin`/`done` (open tasks only) take `id`; `undo` takes the history line's `ts`. 404 unknown id or ts, 409 nothing to undo. */
+  "brain.item": { args: { key: string; id?: string; action: "pin" | "unpin" | "done" | "undo"; ts?: string; by?: string }; result: BrainView };
   /**
    * Continue an outside session here (§6.5). `resume` adopts it under its own id; `fork` branches it under a new id
    * (`forkedFrom` = `sessionId`). `cwd` defaults to the transcript's. 404 unknown session; 409 alive in `claude agents`,

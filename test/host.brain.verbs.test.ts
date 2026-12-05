@@ -55,6 +55,17 @@ describe("brain verbs", () => {
     expect(() => h["brain.item"]({ key: KEY, action: "undo" }, CTX)).toThrow(expect.objectContaining({ reason: "invalid" }));
   });
 
+  test("item done finishes an open task and can be undone; a non-task is refused", async () => {
+    const { h } = setup();
+    const first = await seed(h);
+    const id = first.sections.tasks[0]!.id;
+    expect((await h["brain.item"]({ key: KEY, id, action: "done" }, CTX)).sections.tasks).toEqual([]);
+    const [line] = (await h["brain.history"]({ key: KEY, limit: 1 }, CTX)).items;
+    expect(line!.ops).toEqual([{ op: "done", id }]);
+    expect((await h["brain.item"]({ key: KEY, action: "undo", ts: line!.ts }, CTX)).sections.tasks.map((i) => i.id)).toEqual([id]);
+    expect(() => h["brain.item"]({ key: KEY, id: first.sections.goal[0]!.id, action: "done" }, CTX)).toThrow(/done applies to tasks only/);
+  });
+
   test("checkpoint queues a forced run; no transcript yet and unknown managers say why", async () => {
     const { h, recs, idle, calls } = setup();
     recs.push(rec(), rec({ id: "m-none", transcriptPath: null }));

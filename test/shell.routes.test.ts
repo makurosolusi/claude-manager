@@ -41,7 +41,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
   const page = (hash: string) => (renderPage(parseHash(hash), ctx) as { type: { name: string } }).type.name;
   for (const [path, nav] of ROUTES) expect([path, page(`#${path}?range=7d`) === "NotFoundPage"]).toEqual([path, nav === undefined]);
   expect([page(""), page("#/"), page("#/analytics"), page("#/memory/proj"), page("#/memory/_global"), page("#/managers/brain/proj"), page("#/roles")])
-    .toEqual(["HomePage", "HomePage", "AnalyticsPage", "BrainPage", "MemoryGlobalPage", "BrainPage", "RolesPage"]);
+    .toEqual(["HomePage", "HomePage", "AnalyticsPage", "MemoryPage", "MemoryPage", "BrainPage", "RolesPage"]);
 });
 
 test("nav groups are Work, Analytics, System (Protection and Claude moved into Settings); Managers counts what waits, Logs the unread notices, Reminders the due ones", () => {

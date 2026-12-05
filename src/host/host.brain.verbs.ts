@@ -64,11 +64,11 @@ export function brainHandlers(d: { now: () => number; checkpoint: (managerId: st
       if (typeof args.ts !== "string" || !args.ts) throw new CliError("ts must be a non-empty string");
       return store.undo(key, args.ts, new Date(d.now()), sourceOf(actorOfBy(args.by)).session);
     }
-    if (args.action !== "pin" && args.action !== "unpin") throw new CliError('action must be "pin", "unpin" or "undo"');
+    if (args.action !== "pin" && args.action !== "unpin" && args.action !== "done") throw new CliError('action must be "pin", "unpin", "done" or "undo"');
     if (typeof args.id !== "string" || !args.id) throw new CliError("id must be a non-empty string");
     const cur = store.readBrain(key);
     if (!BRAIN_SECTIONS.some((s) => cur.sections[s].some((i) => i.id === args.id))) throw new CliError(`no brain item ${args.id}`, 1, "not_found");
-    return write(key, [{ op: "pin", id: args.id, pinned: args.action === "pin" }], args.by);
+    return write(key, [args.action === "done" ? { op: "done", id: args.id } : { op: "pin", id: args.id, pinned: args.action === "pin" }], args.by);
   };
   return {
     checkpoint: (args) => d.checkpoint(String((args as { managerId?: unknown })?.managerId ?? "")),

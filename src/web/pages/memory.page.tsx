@@ -1,70 +1,118 @@
-import { useState } from "react";
-import type { BrainListRow } from "../../brain/brain.types.ts";
+import { useEffect, useState } from "react";
+import type { BrainListRow, BrainSearchHit } from "../../brain/brain.types.ts";
+import type { GlobalView } from "@/lib/brain.global.client.ts";
 import { GlobalNotes } from "@/components/brain.global.tsx";
+import { BackToList, MemoryDetail } from "@/components/memory.detail.tsx";
+import { MemoryListControls, MemoryProjectList, SEARCH_ID } from "@/components/memory.list.tsx";
+import { MemorySearchHits } from "@/components/memory.search.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
-import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
+import { memoryApi } from "@/lib/brain.client.ts";
+import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
-import { fmtProject, plural } from "@/lib/format.ts";
-import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
+import { GLOBAL_KEY, isTyping, memoryHref, visibleRows, type MemorySort } from "@/lib/memory.model.ts";
 
-/** `#/memory/_global`; a project key has no underscore, so it never collides. */
-export const GLOBAL_KEY = "_global";
-const ROW = "flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5 outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
-const href = (key: string) => hashHref(`/memory/${encodeURIComponent(key)}`);
-const notesOf = (r: BrainListRow) => Object.values(r.counts).reduce((a, b) => a + b, 0);
+/** Shortest query that also searches note text (one letter would match nearly every note). */
+const NOTE_SEARCH_MIN = 2;
+const SEARCH_DEBOUNCE_MS = 200;
 
-/** Global first, then one row per project with notes (newest change first, as the server sends them). */
-export function MemoryList({ items }: { items: readonly BrainListRow[] }) {
-  return (
-    <ul className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
-      <li>
-        <a href={href(GLOBAL_KEY)} className={ROW}>
-          <span className="flex min-w-0 flex-1 flex-col"><span className="text-sm font-medium">Global</span><span className="text-xs text-muted-foreground">Notes for every project</span></span>
-        </a>
-      </li>
-      {items.map((r) => (
-        <li key={r.key}>
-          <a href={href(r.key)} className={ROW}>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-sm font-medium">{r.cwd ? fmtProject(r.cwd) : r.key}</span>
-              {r.cwd && <span className="truncate font-mono text-xs text-muted-foreground" title={r.cwd}>{r.cwd}</span>}
-            </span>
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{plural(notesOf(r), "note")} · <RelativeTime iso={r.updatedAt} /></span>
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
+/** Every note matching `q` across all brains, debounced; undefined while a search runs. */
+function useNoteSearch(q: string): { hits: BrainSearchHit[] | undefined; error: string | null } {
+  const [state, setState] = useState<{ hits: BrainSearchHit[] | undefined; error: string | null }>({ hits: undefined, error: null });
+  useEffect(() => {
+    const query = q.trim();
+    setState({ hits: undefined, error: null });
+    if (query.length < NOTE_SEARCH_MIN) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      memoryApi.search(query).then((r) => alive && setState({ hits: r.items, error: null }), (e: unknown) => alive && setState({ hits: [], error: couldnt("search the notes", (e as Error).message) }));
+    }, SEARCH_DEBOUNCE_MS);
+    return () => { alive = false; clearTimeout(t); };
+  }, [q]);
+  return state;
 }
 
-/** `#/memory`: what managers remember. Reads the files through the server, so it works with the host down. */
-export function MemoryPage({ dataVersion }: { dataVersion: number }) {
-  const [retry, setRetry] = useState(0);
-  const { data, error } = useApi<{ items: BrainListRow[] }>("/api/brain", {}, dataVersion + retry);
+/** What memory is and how it fills in: the right pane with nothing open, and the whole page while no project has notes. */
+function MemoryIntro({ empty }: { empty: boolean }) {
   return (
-    <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.memory} title="Memory" description="What your managers remember about each project." />
-      {error && !data && (
-        <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the memory", error.message)} <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)}>Try again</Button></p>
-      )}
-      {!data && !error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-      {(data || error) && <MemoryList items={data?.items ?? []} />}
-      {data?.items.length === 0 && <p className="text-sm text-muted-foreground">No project notes yet. They fill in as managers work.</p>}
+    <div className="flex max-w-prose flex-col gap-3 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+      <h2 className="text-base font-semibold text-foreground">{empty ? "No project memory yet" : "Pick a project"}</h2>
+      <p>Memory is what your managers remember about each project: its goal, where it stands, the decisions made and why, open tasks, conventions, don'ts and risks. A manager reads it at the start of every session, so work picks up where it stopped.</p>
+      <p>Managers write to it as they work, at each checkpoint and with BRAIN-UPDATE notes; workers' notes stay in their worktree until you merge them. You can add, edit, pin or delete any note, and every change can be undone.</p>
+      <p className="text-xs">Keys: <kbd className="rounded border px-1 font-mono">/</kbd> search · <kbd className="rounded border px-1 font-mono">↑</kbd><kbd className="rounded border px-1 font-mono">↓</kbd> move between projects · <kbd className="rounded border px-1 font-mono">n</kbd> new note</p>
     </div>
   );
 }
 
-/** `#/memory/_global`: the notes every project starts with; no project is open, so nothing can be moved into one. */
-export function MemoryGlobalPage() {
-  const readOnly = useWriteMode() !== true;
+/** `#/memory[/<key>][?s=<section>&n=<note>]`: projects on the left, the open one's notes on the right; stacked on phones. */
+export function MemoryPage({ dataVersion, selected = null, params = new URLSearchParams() }: { dataVersion: number; selected?: string | null; params?: URLSearchParams }) {
+  const readOnly = useWriteMode() === false;
+  const [tick, setTick] = useState(0);
+  const list = useApi<{ items: BrainListRow[] }>("/api/brain", {}, dataVersion + tick);
+  const global = useApi<GlobalView>("/api/brain/_global", {}, dataVersion + tick);
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<MemorySort>("recent");
+  const [hideEmpty, setHideEmpty] = useState(true);
+  const all = list.data?.items ?? [];
+  const rows = visibleRows(all, { q, sort, hideEmpty });
+  const hidden = visibleRows(all, { q, sort, hideEmpty: false }).length - rows.length;
+  const search = useNoteSearch(q);
+  const row = all.find((r) => r.key === selected) ?? all.flatMap((r) => r.worktrees ?? []).find((w) => w.key === selected);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || document.querySelector("dialog[open]")) return;
+      if (e.key === "/") { e.preventDefault(); document.getElementById(SEARCH_ID)?.focus(); return; }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const keys = [GLOBAL_KEY, ...rows.map((r) => r.key)];
+      const at = selected ? keys.indexOf(selected) : -1;
+      const next = keys[Math.max(0, Math.min(keys.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]!;
+      e.preventDefault();
+      location.hash = memoryHref(next);
+      document.querySelector<HTMLElement>(`[data-memory-key="${CSS.escape(next)}"]`)?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [rows, selected]);
+
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.memory} title="Global memory" description="Notes every project starts with." />
-      <GlobalNotes brainKey={null} readOnly={readOnly} />
+      <div className={cn(selected && "max-md:hidden")}>
+        <PageHeader icon={NAV_ICON.memory} title="Memory" description="What your managers remember about each project." />
+      </div>
+      {list.error && !list.data && (
+        <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the memory", list.error.message)} <Button size="xs" variant="outline" onClick={() => setTick((n) => n + 1)}>Try again</Button></p>
+      )}
+      <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
+        <aside aria-label="Project list" className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:overflow-y-auto md:pr-1", selected && "max-md:hidden")}>
+          <MemoryListControls c={{ q, setQ, sort, setSort, hideEmpty, setHideEmpty }} hidden={hidden} />
+          {!list.data && !list.error && <p role="status" className="px-1 text-sm text-muted-foreground">Loading projects…</p>}
+          {list.data && <MemoryProjectList rows={rows} selected={selected} globalCount={global.data?.items.length} />}
+          {list.data && q && !rows.length && <p role="status" className="px-1 text-sm text-muted-foreground">No project name matches “{q}”.</p>}
+          {q.trim().length >= NOTE_SEARCH_MIN && <MemorySearchHits q={q} hits={search.hits} error={search.error} rows={all} />}
+        </aside>
+        <section className={cn("min-w-0", !selected && all.length > 0 && "max-md:hidden")} aria-label="Notes">
+          {selected === GLOBAL_KEY ? (
+            <div className="flex flex-col gap-3">
+              <header className="flex items-start gap-1">
+                <BackToList />
+                <div className="flex flex-col gap-0.5">
+                  <h2 className="text-lg font-semibold tracking-[-0.01em]">Global</h2>
+                  <p className="text-xs text-muted-foreground">Notes every project starts with.</p>
+                </div>
+              </header>
+              <GlobalNotes brainKey={null} readOnly={readOnly} />
+            </div>
+          ) : selected ? (
+            <MemoryDetail key={selected} brainKey={selected} row={row} readOnly={readOnly} params={params} refresh={dataVersion} onListChanged={() => setTick((n) => n + 1)} />
+          ) : (
+            <MemoryIntro empty={!!list.data && all.length === 0} />
+          )}
+        </section>
+      </div>
     </div>
   );
 }

@@ -1,13 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { appendHistory, readBrain, writeBrain } from "../src/brain/brain.store.ts";
-import { emptyBrain } from "../src/brain/brain.types.ts";
+import { encodePath } from "../src/brain/brain.names.ts";
+import { emptyBrain, type BrainListRow } from "../src/brain/brain.types.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { type BrainHostCaller, makeBrainModule } from "../src/server/brain.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { useTempHome } from "./test.home.ts";
 
-useTempHome();
+const home = useTempHome();
+afterEach(() => setPrivacy(false));
 const PORT = 5757;
 const BASE = `http://127.0.0.1:${PORT}`;
 const TOKEN = "t".repeat(64); // test-only token
@@ -133,6 +138,52 @@ describe("brain writes (guard, then host)", () => {
     expect((await send(mod, "POST", "/api/brain/proj-a/items/i1", { action: "undo" })).status).toBe(400);
     expect((await send(mod, "POST", "/api/brain/proj-a/undo", {})).status).toBe(400);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("Memory page reads", () => {
+  const task = (key: string, text: string) => {
+    const b = emptyBrain();
+    b.sections.tasks = [{ id: "b1", text, src: "update", at: "2026-12-01T00:00:00.000Z" }];
+    writeBrain(key, b, readBrain(key).etag);
+  };
+  test("the list names projects from their folders and folds worker worktrees under them", async () => {
+    const path = join(home.home, "code", "bun-pm-dashboard");
+    mkdirSync(path, { recursive: true });
+    const key = encodePath(path);
+    task(key, "Ship it");
+    task(`${key}--claude-worktrees-agent-a1`, "Worker note");
+    const { mod } = fakeHost();
+    const { items } = (await (await get(mod, "/api/brain")).json()) as { items: BrainListRow[] };
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ key, name: "code/bun-pm-dashboard", path });
+    expect(items[0]!.missing).toBeUndefined();
+    expect(items[0]!.worktrees!.map((w) => [w.name, w.counts.tasks])).toEqual([["agent-a1", 1]]);
+    setPrivacy(true);
+    const hidden = (await (await get(mod, "/api/brain")).json()) as { items: BrainListRow[] };
+    expect(hidden.items[0]).toMatchObject({ name: "code/bun-pm-dashboard", path: "~/code/bun-pm-dashboard" });
+    expect(JSON.stringify(hidden)).not.toContain(home.home);
+  });
+  test("_search finds notes in every brain; an empty query is 400", async () => {
+    task("-p-one", "Fix the login redirect");
+    task("-p-two", "Write docs");
+    const { mod } = fakeHost();
+    const res = (await (await get(mod, "/api/brain/_search?q=login")).json()) as { items: unknown[] };
+    expect(res.items).toEqual([{ key: "-p-one", id: "b1", text: "Fix the login redirect", section: "tasks" }]);
+    for (const q of ["%20", "%21%21"]) expect((await get(mod, `/api/brain/_search?q=${q}`)).status).toBe(400);
+  });
+  test("archive lists the notes that rolled out of a brain", async () => {
+    const key = seed();
+    appendHistory(key, { ts: "2026-11-28T00:00:02.000Z", source: "checkpoint", ops: [], rolled: [{ id: "b9", text: "Old risk", src: "model", at: "2026-11-01T00:00:00.000Z", section: "risks" }] });
+    const { mod } = fakeHost();
+    const res = (await (await get(mod, `/api/brain/${key}/archive`)).json()) as { items: unknown[] };
+    expect(res.items).toEqual([expect.objectContaining({ id: "b9", text: "Old risk", section: "risks" })]);
+  });
+  test("done reaches the host as a brain.item action; an unknown action is 400", async () => {
+    const { sent, mod } = fakeHost();
+    expect((await send(mod, "POST", "/api/brain/proj-a/items/b3", { action: "done" })).status).toBe(200);
+    expect((await send(mod, "POST", "/api/brain/proj-a/items/b3", { action: "finish" })).status).toBe(400);
+    expect(sent).toEqual([{ verb: "brain.item", args: { key: "proj-a", id: "b3", action: "done" } }]);
   });
 });
 
