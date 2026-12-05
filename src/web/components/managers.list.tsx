@@ -1,10 +1,17 @@
+import { MessageSquare, PanelRightOpen } from "lucide-react";
+import type { WorkerView } from "../../host/workers.types.ts";
+import type { DivisionView } from "../../server/divisions.types.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
+import { FaceStack } from "@/components/face.stack.tsx";
 import { costText, ReasonLine } from "@/components/managers.cells.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
 import { RowMenu } from "@/components/managers.row.menu.tsx";
-import { DivisionCell, ProjectCell, SourceBadge, StatusDot, TerminalMenu } from "@/components/managers.unified.cells.tsx";
+import { teamOf } from "@/components/managers.persona.ts";
+import { ManagerCell, SourceBadge, StatusDot, TeamChip, TerminalMenu } from "@/components/managers.unified.cells.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table.tsx";
+import { cn } from "@/lib/cn.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { OtherRow } from "@/lib/managers.attention.ts";
@@ -25,6 +32,23 @@ export interface ManagerListProps {
   /** Session a Continue in dashboard runs for. */
   busyId: string | null;
   onContinue: (o: OtherRow, opts?: ContinueOpts) => void;
+  /** Divisions, for faces, colours and rosters; empty until loaded. */
+  teams?: readonly DivisionView[];
+  /** Live workers per host manager id, for the face stack; a row without falls back to the count. */
+  workersOf?: Record<string, readonly WorkerView[] | undefined>;
+  /** Opens the peek panel; without it a row click opens the manager's page. */
+  onPeek?: (r: UnifiedRow) => void;
+}
+
+const LIVE: readonly WorkerView["status"][] = ["running", "stopping", "paused"];
+/** Workers of a row that still run. */
+export const liveWorkers = (list: readonly WorkerView[] | undefined): WorkerView[] => (list ?? []).filter((w) => LIVE.includes(w.status));
+
+/** Faces of the workers running for a row (pulsing), the count when only that is known, "—" when none. */
+export function WorkersCell({ r, workers }: { r: UnifiedRow; workers?: readonly WorkerView[] }) {
+  const live = liveWorkers(workers as WorkerView[] | undefined);
+  if (live.length) return <FaceStack bots={live.map((w) => ({ name: w.type, presence: w.status === "running" ? "working" as const : "waiting" as const }))} label={`Working for ${r.name}`} live={live.some((w) => w.status === "running")} size={24} />;
+  return <span className="text-muted-foreground">{r.workers ? r.workersText : "—"}</span>;
 }
 
 const LINK = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring rounded-sm";
@@ -44,18 +68,29 @@ function Menu({ r, p, className }: { r: UnifiedRow; p: ManagerListProps; classNa
   return r.o ? <TerminalMenu o={r.o} name={r.name} busy={p.busyId === r.o.sessionId} onContinue={p.onContinue} className={className} /> : null;
 }
 
+/** Hover and focus actions: peek, and Open chat for a dashboard manager. */
+function Quick({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
+  return (
+    <span className="flex items-center justify-end gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+      {r.m && <a href={hashHref(r.href)} aria-label={`Open chat with ${r.name}`} title="Open chat" className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "max-sm:size-11")}><MessageSquare aria-hidden /></a>}
+      {p.onPeek && <Button size="icon-sm" variant="ghost" data-peek aria-label={`Peek at ${r.name}`} title="Peek" className="max-sm:size-11" onClick={() => p.onPeek!(r)}><PanelRightOpen aria-hidden /></Button>}
+    </span>
+  );
+}
+
 function Row({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
   const href = hashHref(r.href);
+  const team = teamOf(r.agent, p.teams);
   return (
-    <TableRow className="cursor-pointer" onClick={() => { location.hash = href; }}>
-      <TableCell className="max-w-[18rem]"><a href={href} onClick={stop} className={`block min-w-0 ${LINK}`}><ProjectCell r={r} /></a></TableCell>
-      <TableCell className="max-w-[10rem]"><DivisionCell r={r} /></TableCell>
+    <TableRow className="group cursor-pointer" onClick={() => (p.onPeek ? p.onPeek(r) : (location.hash = href))}>
+      <TableCell className="max-w-[20rem]"><a href={href} onClick={stop} className={`block min-w-0 ${LINK}`}><ManagerCell r={r} teams={p.teams ?? []} /></a></TableCell>
+      <TableCell className="max-w-[10rem]"><TeamChip name={r.division} team={team} /></TableCell>
       <TableCell onClick={stop} className="cursor-default"><span className="flex flex-col items-start gap-0.5"><StatusDot r={r} pending={r.m ? p.ctl.pending[r.m.id] : undefined} /><Reason r={r} p={p} /></span></TableCell>
-      <TableCell className="tabular-nums whitespace-nowrap">{r.workersText}</TableCell>
+      <TableCell className="tabular-nums whitespace-nowrap"><WorkersCell r={r} workers={r.m ? p.workersOf?.[r.m.id] : undefined} /></TableCell>
       <TableCell className="tabular-nums whitespace-nowrap">{costText(r.costUsd)}</TableCell>
       <TableCell><RelativeTime iso={r.lastActivity} /></TableCell>
       <TableCell onClick={stop} className="cursor-default"><SourceBadge source={r.source} /></TableCell>
-      <TableCell onClick={stop} className="cursor-default text-right"><Menu r={r} p={p} /></TableCell>
+      <TableCell onClick={stop} className="cursor-default text-right"><span className="flex items-center justify-end gap-0.5"><Quick r={r} p={p} /><Menu r={r} p={p} /></span></TableCell>
     </TableRow>
   );
 }
@@ -64,12 +99,12 @@ function Card({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
   return (
     <li className="flex items-start gap-1 rounded-lg border bg-card p-3 text-card-foreground">
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <a href={hashHref(r.href)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><ProjectCell r={r} /><span className="shrink-0 pt-0.5"><StatusDot r={r} pending={r.m ? p.ctl.pending[r.m.id] : undefined} /></span></a>
+        <a href={hashHref(r.href)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><ManagerCell r={r} teams={p.teams ?? []} /><span className="shrink-0 pt-0.5"><StatusDot r={r} pending={r.m ? p.ctl.pending[r.m.id] : undefined} /></span></a>
         <Reason r={r} p={p} />
-        <span className="flex flex-wrap items-center gap-1.5"><SourceBadge source={r.source} />{r.division && <span className="inline-flex h-5 items-center rounded-full border bg-muted px-2 text-xs font-medium">{r.division}</span>}</span>
-        <span className="text-xs text-muted-foreground tabular-nums">{r.workersText} · {costText(r.costUsd)} · <RelativeTime iso={r.lastActivity} /></span>
+        <span className="flex flex-wrap items-center gap-1.5"><TeamChip name={r.division} team={teamOf(r.agent, p.teams)} /><SourceBadge source={r.source} /><WorkersCell r={r} workers={r.m ? p.workersOf?.[r.m.id] : undefined} /></span>
+        <span className="text-xs text-muted-foreground tabular-nums">{costText(r.costUsd)} · <RelativeTime iso={r.lastActivity} /></span>
       </div>
-      <Menu r={r} p={p} className="shrink-0" />
+      <span className="flex shrink-0 flex-col items-center">{p.onPeek && <Button size="icon-sm" variant="ghost" aria-label={`Peek at ${r.name}`} className="size-11" onClick={() => p.onPeek!(r)}><PanelRightOpen aria-hidden /></Button>}<Menu r={r} p={p} /></span>
     </li>
   );
 }
@@ -82,7 +117,7 @@ export function ManagerList(p: ManagerListProps) {
         <Table aria-label={p.caption}>
           <TableHeader>
             <TableRow>
-              <TableHead>Project</TableHead><TableHead>Division</TableHead><TableHead>Status</TableHead><TableHead>Workers</TableHead>
+              <TableHead>Manager</TableHead><TableHead>Division</TableHead><TableHead>Status</TableHead><TableHead>Workers</TableHead>
               <TableHead>Cost</TableHead><TableHead>Last activity</TableHead><TableHead>Source</TableHead><TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>

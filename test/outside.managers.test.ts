@@ -70,8 +70,9 @@ describe("terminal rows in the unified list", () => {
   const html = (canWrite: boolean) => renderToStaticMarkup(createElement(ManagerList, { rows, caption: "Running", canWrite, ctl: { busyId: null } as never, ask: () => {}, health: {}, selfWork: {}, busyId: null, onContinue: () => {} }));
   test("project, division chip, status, cost, workers, source and the session link", () => {
     const h = html(false);
-    for (const s of ["makuro-space", "~/makuro-space", "Terminal", "Working", "Idle", "Web", "web-manager", "Default", "est. $0.42 today", "2 running", "#/sessions/a"]) expect(h).toContain(s);
-    expect(h).not.toContain(">t-a<"); // the session title is not the row name: the project is
+    for (const s of ["makuro-space", "~/makuro-space", "Terminal", "Working", "Idle", "Web", "Max", "Default", "est. $0.42 today", "2 running", "#/sessions/a"]) expect(h).toContain(s);
+    expect(h).not.toContain(">t-a<"); // the session title is not the row name: the persona and project are
+    expect(h).not.toContain(">web-manager<"); // no raw role id
     expect(h).not.toContain("More actions");
   });
   test("the menu offers Open, Continue in dashboard and the copy commands; no Stop or Resume", () => {

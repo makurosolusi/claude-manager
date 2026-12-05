@@ -2,8 +2,8 @@ import { useState } from "react";
 import { MANAGER_NAME_MAX } from "../../host/host.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Field, Modal } from "@/components/managers.dialog.tsx";
+import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { FORGET_BODY, FORGET_LABEL, FORGET_TITLE, STOP_LABEL, STOP_TITLE, stopBody } from "@/lib/managers.actions.ts";
@@ -49,12 +49,12 @@ export function RowDialogs({ asking, ctl, onClose }: { asking: Asking | null; ct
   );
 }
 
-/** "Done · Undo" or "Stopped · Resume": the result of the last row action. */
+/** "Done · Undo" or "Stopped · Resume": the result of the last row action, as a toast in the shared stack. */
 export function RowNoticeBar({ notice: n, onClose }: { notice: RowNotice; onClose: () => void }) {
   return (
-    <NoticeBar tone={n.tone} onClose={onClose}>
+    <Toast tone={n.tone} onClose={onClose}>
       {n.text}
       {n.action && <> · <button type="button" onClick={() => { onClose(); n.action!.run(); }} className="font-medium underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">{n.action.label}</button></>}
-    </NoticeBar>
+    </Toast>
   );
 }

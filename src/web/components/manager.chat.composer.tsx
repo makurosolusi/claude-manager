@@ -59,7 +59,7 @@ export function Composer({ onSend, sending, fill }: Props) {
   };
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex gap-1.5 overflow-x-auto" role="group" aria-label="Message templates">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Message templates">
         {TEMPLATES.map((t) => (
           <Button key={t.label} type="button" size="xs" variant="outline" className="rounded-full" title={t.tip} onClick={() => insert(t.text)}>{t.label}</Button>
         ))}

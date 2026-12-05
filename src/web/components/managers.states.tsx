@@ -1,5 +1,6 @@
-import { Bot, Lock, ServerOff, WifiOff } from "lucide-react";
+import { Lock, ServerOff, WifiOff } from "lucide-react";
 import { ClaudeLocation } from "@/components/claude.location.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { Button } from "@/components/ui/button.tsx";
 
 /** Hint a read-only dashboard shows in place of every button. */
@@ -41,14 +42,9 @@ export function ReconnectBanner() {
   );
 }
 
+/** No manager yet: Max's face, one line and New manager. */
 export function EmptyManagers({ canWrite, onNew }: { canWrite: boolean; onNew: () => void }) {
-  return (
-    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-      <Bot aria-hidden className="size-5" />
-      <p>No managers yet. Start one to plan work and hand it to workers.</p>
-      {canWrite && <Button onClick={onNew} className="min-h-11 sm:min-h-0">New manager</Button>}
-    </div>
-  );
+  return <EmptyState bot="manager" title="No managers yet" line="Start one to plan work and hand it to workers." action={canWrite ? { label: "New manager", onClick: onNew } : undefined} />;
 }
 
 /** Read-only: no buttons, only the way to start a manager from a terminal. */
