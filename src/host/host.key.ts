@@ -76,7 +76,7 @@ export function checkKeyAcl(path: string, run: AclRun = runSync): void {
     throw new Error(`check host key ${path}: Get-Acl output is not JSON: ${(err as Error).message}`, { cause: err });
   }
   const sids = typeof acl.sids === "string" ? acl.sids.split(",").filter(Boolean) : [];
-  if (typeof acl.user !== "string" || !sids.length) throw new Error(`check host key ${path}: Get-Acl gave no owner or entries`);
+  if (typeof acl.user !== "string" || !sids.length) throw new Error(`check host key ${path}: Get-Acl gave no owner or entries (${r.stdout.trim().slice(0, 300)})`);
   const problem = aclProblem(sids, acl.user);
   if (problem) throw new Error(`host key ${path}: ${problem}; keep the state folder private to you (CLAUDE_MANAGER_HOME) and start again`);
 }
