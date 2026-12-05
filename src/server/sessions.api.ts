@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { applyConfig, assertEtag, configEtag, type ConfigBuild } from "../config/config.apply.ts";
@@ -43,7 +44,7 @@ export function sessionsResponse(db: Database, url: URL, now = Date.now()): Sess
 /** GET /api/sessions/groups: same filters (archived included) as the list. */
 export function sessionGroupsResponse(db: Database, url: URL, now = Date.now()): SessionGroups {
   const found = sessionGroups(db, sessionGroupBy(url), sessionFilter(url, configuredArchiveEmpty()), sessionQuery(url).q, now);
-  return found.by === "project" ? { ...found, groups: found.groups.map((g) => ({ ...g, key: g.key.startsWith("/") ? privatePath(g.key) : g.key })) } : found;
+  return found.by === "project" ? { ...found, groups: found.groups.map((g) => ({ ...g, key: isAbsolute(g.key) ? privatePath(g.key) : g.key })) } : found;
 }
 
 /** GET /api/sessions/settings: the effective flag and the config etag for If-Match; works read-only. Archive and forget are write-only. */
