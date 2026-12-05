@@ -24,6 +24,10 @@ export function liveMeta(state: SyncMeta, load: () => Config = loadConfigSync): 
       const config = `${e instanceof Error ? e.message : String(e)} — fix it or run claude-manager doctor`;
       error = state.error ? `${config}; sync also failed: ${state.error}` : config;
     }
-    return { ...state, error, ...last, privacy: isPrivacy() };
+    // Ages are measured here, so the page never compares server timestamps with its own clock.
+    const now = Date.now();
+    const busy = state.busy && { ...state.busy, age_ms: now - Date.parse(state.busy.since) };
+    const synced_age_ms = state.synced_at ? now - Date.parse(state.synced_at) : undefined;
+    return { ...state, ...(busy ? { busy } : {}), ...(synced_age_ms === undefined ? {} : { synced_age_ms }), error, ...last, privacy: isPrivacy() };
   };
 }

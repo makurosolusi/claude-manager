@@ -30,6 +30,8 @@ export interface ManagersList {
   max: number;
   /** Host-level warnings from `ping` (state-corrupt, orphans-stopped); each is dismissed with POST /api/managers/host/dismiss. */
   hostHealth?: Warning[];
+  /** When the running host started (its uptime); absent from older dashboards. */
+  hostStartedAt?: string;
   /** The owner ran `host stop`; the UI shows "Host stopped by you" and never auto-starts. */
   hostStoppedByOwner?: true;
 }

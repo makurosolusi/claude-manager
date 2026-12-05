@@ -28,7 +28,7 @@ export function trackVersion(t: VersionTracker, changedAt: string | null): Versi
   return changedAt === t.changedAt ? t : { seen: true, changedAt, version: t.version + 1 };
 }
 
-/** Meta for SyncIndicator with a failed poll folded into `error`, so it shows "Sync failed" even before the first success. */
+/** Meta for the System card with a failed poll folded into `error`, so it shows "Sync failed" even before the first success. */
 export function withPollError(meta: SyncMeta | undefined, error: Error | undefined): SyncMeta | undefined {
   if (!error) return meta;
   return { synced_at: null, changed_at: null, warnings: [], interval_ms: META_POLL_FALLBACK_MS, ...meta, error: error.message };
@@ -39,6 +39,10 @@ function pollError(err: unknown): Error {
   if (err instanceof Error && err.message.startsWith(`GET ${META_PATH}`)) return err;
   return new Error(`GET ${META_PATH} failed: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
 }
+
+let pollNow: (() => void) | null = null;
+/** Re-polls `/api/meta` now (the footer's "Check again"); a no-op while no `useSyncMeta` is mounted. */
+export const refreshMeta = (): void => pollNow?.();
 
 /** Polls `/api/meta` every `interval_ms`; exposes the latest meta, the last poll error, and `dataVersion` for `useApi` ticks. */
 export function useSyncMeta(): SyncMetaState {
@@ -52,7 +56,7 @@ export function useSyncMeta(): SyncMetaState {
         const meta = await getJson<DashboardMeta>(META_PATH, {}, ctrl.signal);
         tracker.current = trackVersion(tracker.current, meta.changed_at);
         delay = meta.interval_ms > 0 ? meta.interval_ms : META_POLL_FALLBACK_MS;
-        setState({ meta, error: undefined, dataVersion: tracker.current.version });
+        setState({ meta: { ...meta, received_at: Date.now() }, error: undefined, dataVersion: tracker.current.version });
       } catch (err) {
         if (ctrl.signal.aborted) return; // unmounted; nothing to report
         // Keep the last good meta so the header still shows when we last synced.
@@ -60,10 +64,12 @@ export function useSyncMeta(): SyncMetaState {
       }
     };
     void poll();
+    pollNow = () => void poll();
     const stop = startVisiblePoll(poll, () => delay); // no polling in a hidden tab; one refresh on return
     return () => {
       ctrl.abort();
       stop();
+      pollNow = null;
     };
   }, []);
   return state;

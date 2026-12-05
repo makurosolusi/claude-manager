@@ -7,7 +7,7 @@ import { canApplyHook } from "../policy/policy.hook.ts";
 import { finalizeExpiredSleep } from "../policy/policy.service.ts";
 import { clockOf } from "../policy/policy.sleep.ts";
 import { SYNC_INTERVAL_MS } from "../server/dashboard.api.ts";
-import type { SyncMeta } from "../server/dashboard.types.ts";
+import type { SyncMeta, SyncStep } from "../server/dashboard.types.ts";
 import { budgetTick } from "./dashboard.budget.tick.ts";
 import { managersTick } from "./dashboard.managers.tick.ts";
 import { watcherTick } from "./dashboard.watcher.tick.ts";
@@ -62,10 +62,14 @@ const once = <T>(fn: () => T): (() => T) => {
  * budget state to it. The later steps run even when the sync throws. `syncFn` is injectable for tests.
  * config.json and host/state.json are read once per tick and shared; each step still reports its own read failure. The
  * sleep finalizer rewrites only `policy.sleep`, which the budget doesn't read.
+ * `state.busy` names the step running now, so the page can say what holds up the next ingest instead of "stalled".
  */
 export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean, syncFn: typeof sync = sync, now = new Date()): Promise<void> {
   const config = once(loadConfig);
   const managers = once(() => loadState().managers);
+  let steps: (string | null)[] = [];
+  const step = (s: SyncStep) => { state.busy = { step: s, since: new Date().toISOString() }; };
+  step("ingest");
   try {
     recordSync(state, await syncFn(db, { config: await config() }), now.getTime());
   } catch (err) {
@@ -73,11 +77,17 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
     state.error = (err as Error).message;
     console.error(`dashboard: background sync failed: ${state.error}`);
   }
-  const steps = [
-    await finalizeSleepTick(readOnly, now, config),
-    await managersTick(db, readOnly, now, { managerCount: () => managers().length, watcher: (d, at) => watcherTick(d, at) }),
-    await budgetTick(db, readOnly, now, { managerIds: () => managers().map((m) => m.id), loadConfig: config }),
-  ];
+  try {
+    step("sleep");
+    const sleep = await finalizeSleepTick(readOnly, now, config);
+    step("engine");
+    const engine = await managersTick(db, readOnly, now, { managerCount: () => managers().length, watcher: (d, at) => watcherTick(d, at) });
+    step("budget");
+    const budget = await budgetTick(db, readOnly, now, { managerIds: () => managers().map((m) => m.id), loadConfig: config });
+    steps = [sleep, engine, budget];
+  } finally {
+    delete state.busy;
+  }
   for (const warning of steps) {
     if (warning) state.warnings = [...state.warnings, warning];
   }
