@@ -16,6 +16,7 @@ import { MarketWelcome } from "../src/web/components/market.welcome.tsx";
 import { RoleCell } from "../src/web/components/roles.columns.tsx";
 import { MarketPage } from "../src/web/pages/market.page.tsx";
 import { liveByAgent, liveLine } from "../src/web/lib/agents.live.ts";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { cardProps } from "./web.agents.fixture.ts";
 import { accentEdge, accentKey, accentTile } from "../src/web/lib/division.accent.ts";
 
@@ -51,7 +52,7 @@ describe("live bots", () => {
   });
   test("lines read as sentences with the persona, never the raw role", () => {
     const live = liveByAgent([mgr()], { m1: [worker("coder")] }, NOW);
-    expect(liveLine("coder", live.get("coder"))).toBe("Working for Max on proj/shop-web");
+    expect(liveLine("coder", live.get("coder"))).toBe(`Working for ${managerPersona("frontend-manager").nickname} on proj/shop-web`);
     expect(liveLine("frontend-manager", live.get("frontend-manager"))).toBe("Idle on proj/shop-web");
     expect(liveLine("coder", undefined)).toBeNull();
   });
