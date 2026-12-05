@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { loadConfig, saveConfig } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
-import { setPrivacy } from "../src/server/privacy.state.ts";
+import { privatePath, setPrivacy } from "../src/server/privacy.state.ts";
 import { MAX_TEAM_GROUPS, OTHER_AGENT, TEAM_TOP_AGENTS, type TeamSpendResponse } from "../src/server/team.spend.api.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -72,6 +72,19 @@ describe("GET /api/usage/teams", () => {
     const { items } = await body();
     expect(items.find((t) => t.id === "default")!.agents.map((a) => a.name)).toEqual([OTHER_AGENT, "coder"]);
     expect(JSON.stringify(items)).not.toContain("my-plugin");
+  });
+
+  test("?project= narrows to exact projects, and in privacy mode takes the masked name the page shows", async () => {
+    session("a", "manager", "/srv/secret/app"); session("b", "manager", "/srv/other/web");
+    req("a", null, 2); req("b", null, 5);
+    expect((await body(`?project=${encodeURIComponent("/srv/secret/app")}`)).total_cost).toBe(2);
+    setPrivacy(true);
+    const masked = privatePath("/srv/secret/app");
+    expect(masked).toMatch(/^\[path [0-9a-f]{8}\]$/);
+    const res = await body(`?project=${encodeURIComponent(masked)}`);
+    expect(res.total_cost).toBe(2);
+    expect(JSON.stringify(res)).not.toContain("/srv/");
+    expect((await body(`?project=${encodeURIComponent("[path 00000000]")}`)).items).toEqual([]); // an unknown name matches nothing, never a guess
   });
 
   test("a bad since is 400 and writes are refused", async () => {

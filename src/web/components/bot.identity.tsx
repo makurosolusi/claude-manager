@@ -1,6 +1,6 @@
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { botName, PRESENCE, type Presence } from "@/lib/bot.persona.ts";
+import { botIcon, botName, PRESENCE, type Presence } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 
 /** Face size in px and the text classes per BotIdentity size. */
@@ -47,7 +47,7 @@ export function BotIdentity({ name, line, size = "md", presence, manager, icon, 
   return (
     <span className={cn("inline-flex min-w-0 items-center", s.gap, className)} data-bot={name}>
       <span className="relative inline-flex shrink-0">
-        <AgentAvatar role={name} size={s.face} manager={manager} icon={icon} decorative
+        <AgentAvatar role={name} size={s.face} manager={manager} icon={icon ?? botIcon(name)} decorative
           className={cn("rounded-full", presence && "ring-2 ring-offset-1 ring-offset-background", presence && RING[presence])} />
         {presence === "working" && <span aria-hidden className="absolute -inset-1 rounded-full ring-2 ring-tone-info/50 motion-safe:animate-pulse motion-reduce:hidden" />}
       </span>

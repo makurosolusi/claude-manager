@@ -14,6 +14,7 @@ import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { fmtDuration } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtMb, groupProcs, stopAllLabel } from "@/lib/machine.ts";
+import { baseName } from "@/lib/palette.sources.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
 
 const MS_PER_SEC = 1000;
@@ -94,12 +95,12 @@ function ManagerGroups({ rows, sort, busy }: { rows: ProcRow[]; sort: ProcSort |
       {byManager(rows).map(([id, procs]) => {
         const m = id ? byId.get(id) : undefined;
         const who = managerPersona(m?.agent ?? "manager");
-        const project = m ? m.cwd.split("/").filter(Boolean).at(-1) ?? m.cwd : undefined;
+        const project = m ? baseName(m.cwd) : undefined;
         return [
           <tr key={`h-${id ?? "none"}`} className="border-t">
             <td colSpan={5} className="py-2">
               {id
-                ? <BotIdentity name="manager" manager size="md" presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
+                ? <BotIdentity name={m?.agent ?? "manager"} manager size="md" presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
                     line={[m?.name ?? who.title, project].filter(Boolean).join(" · ")} href={`#/managers/${encodeURIComponent(id)}`} />
                 : <span className="text-xs text-muted-foreground">Not tied to one manager</span>}
             </td>

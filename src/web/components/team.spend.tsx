@@ -3,7 +3,7 @@ import type { TeamSpend, TeamSpendResponse } from "../../server/team.spend.api.t
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { Panel } from "@/components/panel.tsx";
-import { botName } from "@/lib/bot.persona.ts";
+import { botName, managerPersona } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { clampShare } from "@/components/share.bar.tsx";
 import { fmtPct, fmtUsd, plural } from "@/lib/format.ts";
@@ -37,13 +37,15 @@ function ShareStrip({ items, fills, total }: { items: TeamSpend[]; fills: string
 
 function AgentChip({ a, team, total }: { a: TeamSpend["agents"][number]; team: TeamSpend; total: number }) {
   const href = a.manager && team.id ? teamHref(team) : hashHref(`/agents/${encodeURIComponent(a.name)}`, { tab: "usage" });
+  const lead = a.manager && team.id ? managerPersona(team.id) : null;
+  const name = lead?.nickname ?? botName(a.name);
   const share = team.cost_usd ? a.cost_usd / team.cost_usd : 0;
   return (
     <li>
-      <a href={href} title={`${botName(a.name)}: ${fmtUsd(a.cost_usd)} · ${fmtPct(clampShare(a.cost_usd / total))} of all spend`}
+      <a href={href} title={`${name}: ${fmtUsd(a.cost_usd)} · ${fmtPct(clampShare(a.cost_usd / total))} of all spend`}
         className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 text-xs hover:bg-surface-hover max-sm:min-h-11", FOCUS)}>
-        <AgentAvatar role={a.name} manager={a.manager} size={24} decorative />
-        <span className="font-medium">{botName(a.name)}</span>
+        <AgentAvatar role={a.name} manager={a.manager} icon={lead?.icon} size={24} decorative />
+        <span className="font-medium">{name}</span>
         {a.manager && <span className="text-muted-foreground">manager</span>}
         <span className="tabular-nums text-muted-foreground">{fmtUsd(a.cost_usd)}</span>
         <span className="sr-only">, {fmtPct(clampShare(share))} of the team</span>
@@ -60,12 +62,12 @@ function TeamRow({ t, fill, total, range }: { t: TeamSpend; fill: string; total:
         <span aria-hidden className={cn("h-9 w-1 shrink-0 rounded-full", fill)} />
         <span className="flex min-w-0 flex-1 items-center gap-2.5">
           {t.manager
-            ? <AgentAvatar role={t.manager} manager size={32} decorative />
+            ? <AgentAvatar role={t.manager} manager icon={managerPersona(t.id ?? "default").icon} size={32} decorative />
             : <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"><Users className="size-4" /></span>}
           <span className="flex min-w-0 flex-col leading-tight">
             <a href={teamHref(t, range)} className={cn("truncate rounded-sm text-sm font-medium underline-offset-2 hover:underline", FOCUS)}>{t.name}</a>
             <span className="truncate text-xs text-muted-foreground">
-              {t.manager ? `Led by ${botName(t.manager)}` : "Sessions no team manager ran"}{t.unpriced ? ` · ${plural(t.unpriced, "request")} unpriced` : ""}
+              {t.manager ? `Led by ${managerPersona(t.id ?? "default").nickname}` : "Sessions no team manager ran"}{t.unpriced ? ` · ${plural(t.unpriced, "request")} unpriced` : ""}
             </span>
           </span>
         </span>

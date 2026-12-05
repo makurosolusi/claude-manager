@@ -26,7 +26,7 @@ export interface Hero {
   name: string;
   purpose: string;
   /** Absent for plain Claude. */
-  manager?: { role: string; nickname: string; title: string };
+  manager?: { role: string; nickname: string; title: string; /** A division manager's own face. */ icon?: string | null };
   /** Agent the chat runs as (`manager`, `<id>-manager`); absent for plain Claude. */
   agent?: string;
   bots: HeroBot[];
@@ -52,10 +52,10 @@ export const PLAIN: Hero = { key: "claude", name: "Plain Claude", purpose: "One 
 
 /** A division as a hero; disabled agents keep their roster place but do not run, so they are left out. */
 export function heroOfDivision(d: DivisionView, pool: readonly PoolAgent[]): Hero {
-  const { role, nickname, title } = speakerOf(d);
+  const { role, nickname, title, icon } = speakerOf(d);
   return {
     key: keyOfDivision(d), name: d.name, purpose: d.purpose || "Your general team for any kind of work.", agent: d.agent,
-    manager: { role, nickname, title },
+    manager: { role, nickname, title, icon },
     bots: d.roster.filter((n) => !pool.find((p) => p.name === n)?.disabled).map((n) => botOf(n, pool)),
   };
 }

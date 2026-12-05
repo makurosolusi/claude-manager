@@ -23,7 +23,7 @@ export function SearchButton({ onClick }: { onClick: () => void }) {
 
 /** The row's lead: a bot face, a tinted division tile, or the page/session icon. */
 function Lead({ item }: { item: PaletteItem }) {
-  if (item.face) return <AgentAvatar role={item.face.name} manager={item.face.manager} size={24} decorative />;
+  if (item.face) return <AgentAvatar role={item.face.name} manager={item.face.manager} icon={item.face.icon} size={24} decorative />;
   const Icon = item.group === "Divisions" ? NAV_ICON.divisions : item.group === "Sessions" ? NAV_ICON.sessions : item.icon ?? UI_ICON.search;
   return (
     <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", item.group === "Divisions" ? colorOf(item) : "text-muted-foreground")}>

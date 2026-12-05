@@ -260,7 +260,7 @@ describe("claude page, sessions, projects, devices, machine, privacy", () => {
     expect(await cli(["privacy", "set", "--on", "true"])).toMatchObject({ code: 1, text: expect.stringContaining("claude-manager dashboard") });
   });
   test("project brains, budget and decisions read without the host or a dashboard", async () => {
-    for (const id of ["brain.projects", "budget.show", "decisions.list", "service.show", "policy.show", "usage.overview", "usage.meta", "machine.system", "claude.settings", "claude.hooks", "claude.skills", "claude.mcp"]) {
+    for (const id of ["brain.projects", "budget.show", "decisions.list", "service.show", "policy.show", "usage.overview", "usage.teams", "usage.meta", "machine.system", "claude.settings", "claude.hooks", "claude.skills", "claude.mcp"]) {
       const group = id.split(".")[0]!;
       const args = group === "claude" || group === "machine" ? [group, id.split(".")[1]!] : ["app", "read", id];
       expect([id, (await cli([...args, "--json"])).json?.ok]).toEqual([id, true]);

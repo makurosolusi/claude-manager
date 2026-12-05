@@ -75,7 +75,7 @@ export function TeamBadge({ team, speaker, bots, managerId, workers, readOnly, o
       <button type="button" aria-haspopup="dialog" aria-label={`Team: ${team.name}, ${speaker.nickname} and ${plural(bots.length, "bot")}${busy ? `, ${busy} working` : ""}`} {...p}
         className={`inline-flex h-8 max-w-72 flex-none items-center gap-1.5 rounded-full border bg-card py-0.5 pr-2.5 pl-0.5 text-[13px] hover:bg-accent aria-expanded:bg-accent max-sm:min-h-11 max-sm:pr-1 ${FOCUS}`}>
         <span aria-hidden className="relative flex flex-none -space-x-1.5">
-          <AgentAvatar role={speaker.role} size={24} manager decorative className="rounded-full ring-2 ring-card" />
+          <AgentAvatar role={speaker.role} icon={speaker.icon} size={24} manager decorative className="rounded-full ring-2 ring-card" />
           {bots.slice(0, 3).map((b) => <AgentAvatar key={b.name} role={b.name} size={24} decorative className="rounded-full ring-2 ring-card max-sm:hidden" />)}
           {busy > 0 && <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card bg-tone-info-fg motion-safe:animate-pulse" />}
         </span>

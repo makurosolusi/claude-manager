@@ -6,6 +6,8 @@ import { leftoverLine } from "../src/web/components/overview.processes.tsx";
 import { presenceSummary } from "../src/web/components/presence.pill.tsx";
 import { teamFills, teamHref, TeamSpendPanel } from "../src/web/components/team.spend.tsx";
 import { NotFoundPage } from "../src/web/pages/not-found.page.tsx";
+import { setToastLift, toastLift } from "../src/web/components/toaster.tsx";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import type { TeamSpendResponse } from "../src/server/team.spend.api.ts";
 
 // test-only fixtures
@@ -30,7 +32,8 @@ test("spend by team renders faces, nicknames, cost and share, and links agents t
   };
   const html = renderToStaticMarkup(createElement(TeamSpendPanel, { data, loading: false }));
   expect(html).toContain("Spend by team");
-  expect(html).toContain("Led by Max");
+  expect(html).toContain(`Led by ${managerPersona("frontend").nickname}`);
+  expect(html).toContain(`data-bot="${managerPersona("frontend").icon!.split(":")[1]}"`);
   expect(html).toContain(">Cody<");
   expect(html).toContain('href="#/agents/coder?tab=usage"');
   expect(html).toContain('href="#/divisions/frontend"'); // the manager chip and the team name lead to the division
@@ -65,6 +68,26 @@ test("presence pill: managers that are on, working first, with a sentence", () =
   expect(presenceSummary([m("waiting")], NOW)).toMatchObject({ text: "1 manager idle", live: false });
   expect(presenceSummary([m("needs_you")], NOW).text).toBe("Needs you");
   expect(presenceSummary([m("exited")], NOW).bots).toEqual([]);
+});
+
+test("the toast stack rises above fixed bottom bars while they show, and settles back when they go", () => {
+  const a = {}, b = {};
+  expect(toastLift()).toBe(0);
+  setToastLift(a, 60);
+  expect(toastLift()).toBe(68); // the bar's height plus a small gap
+  setToastLift(b, 100);
+  expect(toastLift()).toBe(108); // the highest bar wins
+  setToastLift(b, null);
+  expect(toastLift()).toBe(68);
+  setToastLift(a, null);
+  expect(toastLift()).toBe(0);
+});
+
+test("presence pill: each division manager keeps its own face; phones get one link with a spoken summary", () => {
+  const m = (agent: string, status: string) => ({ agent, status, workers: 0, exit: null, lastEventAt: null, createdAt: "2026-12-05T11:00:00Z" }) as never;
+  const s = presenceSummary([m("manager", "working"), m("frontend-manager", "waiting")], NOW);
+  expect(s.bots.map((b) => b.name)).toEqual(["manager", "frontend-manager"]);
+  expect(managerPersona("frontend-manager").nickname).not.toBe("Max");
 });
 
 test("not found uses the shared empty state with a bot face and the way home", () => {

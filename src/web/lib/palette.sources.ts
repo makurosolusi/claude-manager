@@ -21,7 +21,7 @@ export interface PaletteItem {
   /** Extra words the query also matches (role id, project, manager nickname); never shown. */
   keywords?: string;
   /** A bot face for the row: agent or role name, and whether it runs as a manager. */
-  face?: { name: string; manager?: boolean };
+  face?: { name: string; manager?: boolean; icon?: string | null };
   /** Icon for rows without a face (pages). */
   icon?: LucideIcon;
   /** Division colour key, tinting the division icon. */
@@ -35,7 +35,9 @@ const GROUP_MAX: Record<PaletteGroup, number> = { Pages: 6, Managers: 5, Agents:
 /** Wait after the last keystroke before asking the server for sessions. */
 export const SESSION_DEBOUNCE_MS = 200;
 
-const base = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
+/** Last folder of a path, POSIX or Windows (`C:\\work\\shop` → shop). */
+export const baseName = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+const base = baseName;
 
 /** Pages with no sidebar row of their own; `hint` is the row they open under. */
 const HIDDEN_PAGES = [
@@ -55,7 +57,7 @@ const managerItems = (ms: ManagerRow[]): PaletteItem[] =>
     const project = base(m.cwd);
     return {
       id: `m:${m.id}`, group: "Managers", label: m.name ?? `${who.nickname} · ${project}`, hint: `${m.division ? `${m.division} manager` : who.title} · ${project}`,
-      href: `#/managers/${encodeURIComponent(m.id)}`, keywords: [who.nickname, project, m.division, m.agent].filter(Boolean).join(" "), face: { name: "manager", manager: true },
+      href: `#/managers/${encodeURIComponent(m.id)}`, keywords: [who.nickname, project, m.division, m.agent].filter(Boolean).join(" "), face: { name: m.agent ?? "manager", manager: true, icon: who.icon },
     };
   });
 /** Agents by nickname (Cody), found by their role id too; Claude Code's own built-ins are left out. */

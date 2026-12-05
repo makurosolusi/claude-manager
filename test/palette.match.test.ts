@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { closeWhenWide } from "../src/web/components/shell.drawer.tsx";
 import { fuzzyScore } from "../src/web/lib/palette.match.ts";
-import { failReducer, groupItems, mergeItems, PALETTE_INIT, paletteReducer } from "../src/web/lib/palette.sources.ts";
+import { baseName, failReducer, groupItems, mergeItems, PALETTE_INIT, paletteReducer } from "../src/web/lib/palette.sources.ts";
+import { managerPersona } from "../src/web/lib/bot.persona.ts";
 
 const mgr = (id: string, cwd: string, name?: string) => ({ id, cwd, name }) as never;
 const ses = (id: string, title: string | null) => ({ id, title, project_cwd: "/work/app" }) as never;
@@ -40,8 +41,13 @@ test("⌘K finds agents, managers and divisions by persona nickname, never showi
   expect(mergeItems("explore", [], [], team).some((i) => i.group === "Agents")).toBe(false); // Claude Code built-ins stay out
   expect(mergeItems("archie", [], [], team).map((i) => i.id)).toContain("d:frontend"); // a division by its manager's nickname
   const max = mergeItems("max", [{ id: "m1", cwd: "/Users/me/w/shop-web", agent: "frontend-manager", division: "frontend" } as never], [], team);
-  expect(max.find((i) => i.id === "m:m1")).toMatchObject({ label: "Max · shop-web", hint: "frontend manager · shop-web", face: { name: "manager", manager: true } });
-  expect(JSON.stringify(max)).not.toContain("/Users/me");
+  const fe = managerPersona("frontend-manager");
+  expect(max).toEqual([]); // a division manager no longer goes by Max
+  const own = mergeItems(fe.nickname.toLowerCase(), [{ id: "m1", cwd: "/Users/me/w/shop-web", agent: "frontend-manager", division: "frontend" } as never], [], team);
+  expect(own.find((i) => i.id === "m:m1")).toMatchObject({ label: `${fe.nickname} · shop-web`, hint: "frontend manager · shop-web", face: { name: "frontend-manager", manager: true, icon: fe.icon } });
+  expect(mergeItems("max", [{ id: "m2", cwd: "/w/api", agent: "manager" } as never], []).find((i) => i.id === "m:m2")?.label).toBe("Max · api");
+  expect([baseName("C:\\work\\shop-web\\"), baseName("/Users/me/w/app/"), baseName("app")]).toEqual(["shop-web", "app", "app"]);
+  expect(JSON.stringify(own)).not.toContain("/Users/me");
 });
 
 test("groupItems keeps flat indexes and drops empty groups", () => {
