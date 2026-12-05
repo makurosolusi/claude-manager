@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { LoaderCircle } from "lucide-react";
+import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { DeleteChatDialog, FOCUS } from "@/components/workspace.header.tsx";
@@ -18,25 +19,34 @@ export function stateOf(status: ManagerRow["status"]): { label: string; dot: str
   return null;
 }
 
+/** The manager's face on a chat a team runs. */
+const TeamMark = () => <AgentAvatar role="manager" size={16} manager className="flex-none" />;
+
+/** The time that tells apart chats with the same title; it never truncates (hidden while the hover time shows). */
+const Stamp = ({ text }: { text?: string | null }) =>
+  text ? <span className="flex-none text-xs text-fg-subtle [@media(hover:hover)]:group-focus-within/row:hidden [@media(hover:hover)]:group-hover/row:hidden">{text}</span> : null;
+
 /** Time on hover or focus (always on touch), so the title gets the width. */
 const Time = ({ iso }: { iso: string | null }) =>
   iso ? <span className="flex-none text-xs text-fg-subtle [@media(hover:hover)]:hidden [@media(hover:hover)]:group-focus-within/row:inline [@media(hover:hover)]:group-hover/row:inline"><RelativeTime iso={iso} /></span> : null;
 
-interface LiveProps { m: ManagerRow; title: string; href: string; current: boolean; onNavigate: () => void; onRename: (name: string) => void; onDelete: () => void; select: Select }
+interface LiveProps { m: ManagerRow; title: string; /** The time shown after the title when another chat has the same one. */ stamp?: string | null; /** Run by a team: the manager's face leads the row. */ team?: boolean; href: string; current: boolean; onNavigate: () => void; onRename: (name: string) => void; onDelete: () => void; select: Select }
 
 /** An open chat: state dot, title, time on hover, and a ⋮ menu with Rename, Select and Delete. */
-export function LiveRow({ m, title, href, current, onNavigate, onRename, onDelete, select }: LiveProps) {
+export function LiveRow({ m, title, stamp, team, href, current, onNavigate, onRename, onDelete, select }: LiveProps) {
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   const state = stateOf(m.status);
   if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename(name); }} />;
   return (
     <li className="group/row relative">
-      <a href={href} role={select.mode ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode ? select.on : undefined} title={title} className={cn(ROW, "pr-9", (current || select.on) && "bg-accent", current && "font-medium")}
+      <a href={href} role={select.mode ? "button" : undefined} aria-current={current ? "page" : undefined} aria-pressed={select.mode ? select.on : undefined} title={stamp ? `${title} · ${stamp}` : title} className={cn(ROW, "pr-9", (current || select.on) && "bg-accent", current && "font-medium")}
         onClick={(e) => { if (select.mode || isSelectClick(e)) { e.preventDefault(); select.pick(e.shiftKey); } else onNavigate(); }}>
         {select.mode && <SelectMark on={select.on} />}
         {state && <span role="img" aria-label={state.label} className={cn("size-1.5 flex-none rounded-full", state.dot)} />}
+        {team && <TeamMark />}
         <span className="min-w-0 flex-1 truncate">{title}{m.status === "suspended" && <span className="text-fg-subtle"> · paused</span>}</span>
+        <Stamp text={stamp} />
         <Time iso={m.lastEventAt ?? m.createdAt} />
       </a>
       <RowMenu title={title} onRename={() => setEditing(true)} onSelect={() => select.pick(false)} onDelete={() => setAsking(true)} />
@@ -45,19 +55,21 @@ export function LiveRow({ m, title, href, current, onNavigate, onRename, onDelet
   );
 }
 
-interface PastProps { title: string; lastTs: string | null; busy: boolean; disabled: boolean; onOpen: () => void; onRename: (name: string) => void; onDelete: () => void; select: Select }
+interface PastProps { title: string; stamp?: string | null; team?: boolean; lastTs: string | null; busy: boolean; disabled: boolean; onOpen: () => void; onRename: (name: string) => void; onDelete: () => void; select: Select }
 
 /** A past chat: no process behind it. A click reopens it; the ⋮ menu renames it (kept on this device) or archives it out of Recents. */
-export function PastRow({ title, lastTs, busy, disabled, onOpen, onRename, onDelete, select }: PastProps) {
+export function PastRow({ title, stamp, team, lastTs, busy, disabled, onOpen, onRename, onDelete, select }: PastProps) {
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   if (editing) return <RenameField title={title} onDone={(name) => { setEditing(false); if (name) onRename(name); }} />;
   return (
     <li className="group/row relative">
-      <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} title={title} className={cn(ROW, "pr-9 disabled:opacity-60", select.on && "bg-accent")}
+      <button type="button" disabled={disabled} aria-pressed={select.mode ? select.on : undefined} title={stamp ? `${title} · ${stamp}` : title} className={cn(ROW, "pr-9 disabled:opacity-60", select.on && "bg-accent")}
         onClick={(e) => { if (select.mode || isSelectClick(e)) select.pick(e.shiftKey); else onOpen(); }}>
         {select.mode && <SelectMark on={select.on} />}
+        {team && <TeamMark />}
         <span className="min-w-0 flex-1 truncate">{title}</span>
+        <Stamp text={stamp} />
         {busy ? <LoaderCircle aria-label="Opening" className="size-3.5 flex-none motion-safe:animate-spin" /> : <Time iso={lastTs} />}
       </button>
       <RowMenu title={title} onRename={() => setEditing(true)} onSelect={() => select.pick(false)} onDelete={() => setAsking(true)} />
