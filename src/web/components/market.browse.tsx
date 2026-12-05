@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { ArrowDownUp, SearchX, Search, WifiOff } from "lucide-react";
 import type { AgentCard, CatalogueResponse } from "../../server/market.types.ts";
+import { ChoiceMenu } from "@/components/choice.menu.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { CardSkeleton, MarketCard } from "@/components/market.card.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { getJson, useApi } from "@/lib/api.client.ts";
@@ -33,11 +35,8 @@ export function Catalogue({ items, market, stale, q, filtered, next, busy, onMor
       {stale && <StaleBanner />}
       {items.length === 0
         ? (
-            <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
-              <SearchX aria-hidden className="size-8 text-muted-foreground" />
-              <p className="font-medium">{filtered ? (q ? `No agents match “${q}”` : "No agents match these filters") : "This market lists no agents yet"}</p>
-              {filtered && <><p className="text-sm text-muted-foreground">Try a shorter search or another category.</p><a className="inline-flex min-h-11 items-center text-sm underline" href={hashHref(MARKET_PATH, { market })}>Clear search and filters</a></>}
-            </div>
+            <EmptyState icon={SearchX} title={filtered ? (q ? `No agents match “${q}”` : "No agents match these filters") : "This market lists no agents yet"}
+              line={filtered ? "Try a shorter search or another category." : undefined} action={filtered ? { label: "Clear search and filters", href: hashHref(MARKET_PATH, { market }) } : undefined} />
           )
         : <ul aria-label="Agents" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><MarketCard card={c} market={market} onHire={onHire} hiring={hiring === c.id} /></li>)}</ul>}
       {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={onMore}>{busy ? "Loading…" : "Load more"}</Button>}
@@ -104,16 +103,11 @@ export function Browse({ market, params, dataVersion, onHire, hiring }: BrowsePr
     <div className="flex flex-col gap-4">
       <SearchBox q={q} onSearch={(v) => go({ q: v || undefined })} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="group" aria-label="Category" className="-mx-4 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        <div role="group" aria-label="Category" className="-mx-4 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 pb-1 max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_80%,transparent)] sm:mx-0 sm:flex-wrap sm:px-0">
           {chip("", "All")}
           {categoriesOf(items, category).map((c) => chip(c, c))}
         </div>
-        <label className="flex items-center gap-1.5 text-sm text-muted-foreground">
-          <ArrowDownUp aria-hidden className="size-4" /><span className="sr-only sm:not-sr-only">Sort</span>
-          <select aria-label="Sort" className="h-9 rounded-md border border-input bg-transparent px-2 text-sm text-foreground max-sm:min-h-11 dark:bg-input/30" value={sort} onChange={(e) => go({ sort: e.target.value === "downloads" ? undefined : e.target.value })}>
-            {MARKET_SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-        </label>
+        <ChoiceMenu label="Sort" showLabel icon={ArrowDownUp} value={sort} options={MARKET_SORTS.map((o) => ({ value: o.id, label: o.label }))} onChange={(v) => go({ sort: v === "downloads" ? undefined : v })} />
       </div>
       {first.loading && !first.data && <div role="status" aria-label="Loading agents" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
       {first.error && !first.data && <Err what="the catalogue" error={first.error} />}

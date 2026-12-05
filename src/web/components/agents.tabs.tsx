@@ -1,8 +1,11 @@
+import { Ellipsis, Puzzle } from "lucide-react";
+import { Popover } from "@/components/ui/popover.tsx";
 import { AGENT_TABS, type AgentTab } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH } from "@/lib/agents.table.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { NAV_ICON } from "@/lib/icon.map.ts";
 
 interface Props {
   tab: AgentTab;
@@ -28,5 +31,25 @@ export function AgentsTabs({ tab, params, counts }: Props) {
         </a>
       ))}
     </nav>
+  );
+}
+
+const MENU_ITEM = "flex min-h-11 items-center gap-2 rounded-sm px-2 text-sm outline-hidden hover:bg-accent focus-visible:bg-accent";
+
+/** Phones only: the secondary header actions (market, plugin hire) in one "⋯" menu, so "New agent" stays on one row. */
+export function AgentsMoreMenu({ hireHref }: { hireHref: string }) {
+  return (
+    <span className="sm:hidden">
+      <Popover label="More ways to add agents" align="end" trigger={(t) => (
+        <button type="button" {...t} aria-label="More ways to add agents" className="inline-flex size-11 items-center justify-center rounded-md border outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+          <Ellipsis aria-hidden className="size-4" />
+        </button>
+      )}>
+        <div role="menu" aria-label="More ways to add agents" className="flex flex-col p-1">
+          <a role="menuitem" href="#/market" className={MENU_ITEM}><NAV_ICON.market aria-hidden className="size-4" />Browse market</a>
+          <a role="menuitem" href={hireHref} className={MENU_ITEM}><Puzzle aria-hidden className="size-4" />Hire from a plugin</a>
+        </div>
+      </Popover>
+    </span>
   );
 }

@@ -26,7 +26,7 @@ describe("agent hero", () => {
   test("h1 carries the nickname and the role", () => {
     const out = html(<AgentHero agent={detail()} />);
     expect(out).toMatch(/<h1[^>]*aria-label="Cody, coder"[^>]*>.*Cody.*coder/s);
-    expect(out).toContain("Effort: high");
+    expect(out).not.toContain("Effort: high"); // model and effort live on their own tab now
     expect(out).toContain('data-avatar');
   });
   test("a custom agent's h1 is just its name", () => {

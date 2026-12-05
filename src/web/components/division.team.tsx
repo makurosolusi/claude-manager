@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Plus, Search, X } from "lucide-react";
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
+import type { ManagersList } from "../../server/managers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { DataTable } from "@/components/data.table.tsx";
@@ -10,9 +11,11 @@ import { MemberCard, memberColumns } from "@/components/division.member.tsx";
 import { Modal } from "@/components/managers.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { useLiveBots } from "@/lib/agents.live.ts";
+import { useApi } from "@/lib/api.client.ts";
 import { changeRoster, type DivisionWrite } from "@/lib/divisions.client.ts";
 import { agentHref, DEFAULT_MEMBER_SORT, filterMembers, membersOf, removeConfirm, removeMembers, sortMembers, type MemberSort, type MemberSortKey } from "@/lib/divisions.team.ts";
-import { agentsText, DEFAULT_NOTE } from "@/lib/divisions.view.ts";
+import { agentsText, DEFAULT_NOTE, managerRows } from "@/lib/divisions.view.ts";
 import { useLayoutPref } from "@/lib/use.layout.pref.ts";
 
 /** Card grid of the Team tab: two columns on phones, 220 px cards above. */
@@ -30,6 +33,7 @@ interface Props {
 /** The Team tab: search, Grid (default) or List, per-member menu, multi-select with bulk Remove; every remove asks first and offers Undo. */
 export function DivisionTeam({ division: d, data, editable, busy, onWrite }: Props) {
   const [layout, setLayout] = useLayoutPref("division-team");
+  const live = useLiveBots(managerRows(useApi<ManagersList>("/api/managers")));
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<MemberSort>(DEFAULT_MEMBER_SORT);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -85,7 +89,7 @@ export function DivisionTeam({ division: d, data, editable, busy, onWrite }: Pro
         <ul aria-label={`Team of ${d.name}`} className={MEMBER_GRID}>
           {rows.map((m) => (
             <li key={m.name} className="grid min-w-0">
-              <MemberCard m={m} selected={selected.has(m.name)} onSelect={editable ? () => toggle(m.name) : undefined} onRemove={ask && (() => ask([m.name]))} />
+              <MemberCard m={m} live={live.get(m.name)} selected={selected.has(m.name)} onSelect={editable ? () => toggle(m.name) : undefined} onRemove={ask && (() => ask([m.name]))} />
             </li>
           ))}
         </ul>

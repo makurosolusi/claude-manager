@@ -3,6 +3,7 @@ import { Plus, Puzzle } from "lucide-react";
 import type { PageProps } from "@/lib/page.props.ts";
 import type { AgentRow, AgentsResponse, AgentUseResponse } from "../../server/agents.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
+import type { ManagersList } from "../../server/managers.types.ts";
 import type { InstalledResponse } from "../../server/market.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
 import { AgentBanner } from "@/components/agent.banner.tsx";
@@ -20,7 +21,7 @@ import { AgentsHierarchy } from "@/components/agents.hierarchy.tsx";
 import { AgentsInsight } from "@/components/agents.insight.tsx";
 import { AgentsList, useAgentsView } from "@/components/agents.list.tsx";
 import { AgentsTeamHeader, TeamEmpty } from "@/components/agents.team.header.tsx";
-import { AgentsTabs } from "@/components/agents.tabs.tsx";
+import { AgentsMoreMenu, AgentsTabs } from "@/components/agents.tabs.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -29,11 +30,13 @@ import { TierEditorHost } from "@/components/tier.editor.host.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { holdNotice, useNotice, useWriteMode, READ_ONLY_REASON } from "@/lib/agent.write.ts";
 import { divisionIdsOf, marketByName, runAgents, type AgentsCtx } from "@/lib/agents.facets.ts";
+import { useLiveBots } from "@/lib/agents.live.ts";
 import { builtinInsight } from "@/lib/agents.insight.ts";
 import { useBudget } from "@/lib/smart.client.ts";
 import { AGENT_TABS, hiredAsMap, routedText, MAX_COMPARE, openTab, parseCompare, poolRows, tabRows, tabTotals, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
 import { useApi } from "@/lib/api.client.ts";
+import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
@@ -62,6 +65,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const tiersApi = useApi<TiersResponse>("/api/tiers", {}, tick);
   const divisionsApi = useApi<DivisionsResponse>("/api/divisions", {}, tick);
   const marketApi = useApi<InstalledResponse>("/api/market/installed", {}, tick);
+  const live = useLiveBots(useApi<ManagersList>("/api/managers", {}, tick).data?.managers);
   const privacy = usePrivacy(tick);
   const routing = useBudget().view?.smart.routing;
   const [editing, setEditing] = useState<{ tier: Tier; preselect?: string } | null>(null);
@@ -98,7 +102,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
     const ref = hireRefOf(r);
     return (
       <AgentCard row={r} write={write === true} ops={ops} market={market} compare={compareOf(r)} divisions={divisionsOf(r.name)}
-        selected={selected.includes(r.name)} onSelect={selectable ? (on) => pick(r.name, on) : undefined} routed={routedText(r, routing, data?.tiers)} hiredAs={hiredAs.get(r.name)}
+        selected={selected.includes(r.name)} onSelect={selectable ? (on) => pick(r.name, on) : undefined} routed={routedText(r, routing, data?.tiers)} hiredAs={hiredAs.get(r.name)} live={live.get(r.name)}
         action={write === true && ref && data ? <HireButton row={r} ref_={ref} etag={data.etag} onNotice={setNotice} onReload={reload} /> : undefined} />
     );
   };
@@ -112,8 +116,9 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
         ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel="Agents" title="New agent" />
         : <PageHeader title="Agents" icon={NAV_ICON.agents} description={AGENT_TABS.find((t) => t.id === tab)!.about}
             actions={<>
-              <a href="#/market" className={buttonVariants({ variant: "outline" })}><NAV_ICON.market aria-hidden />Browse market</a>
-              <a href={hireHref} className={buttonVariants({ variant: "outline" })}><Puzzle aria-hidden />Hire from a plugin</a>
+              <a href="#/market" className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><NAV_ICON.market aria-hidden />Browse market</a>
+              <a href={hireHref} className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><Puzzle aria-hidden />Hire from a plugin</a>
+              <AgentsMoreMenu hireHref={hireHref} />
               {write === false ? <ReadOnlyBadge /> : write ? <a href="#/agents?new=1" className={buttonVariants()}><Plus aria-hidden />New agent</a> : undefined}
             </>} />}
       {!creating && <AgentsTabs tab={tab} params={params} counts={counts} />}
@@ -137,7 +142,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
       : tab === "usage" ? <RolesPage since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} path={AGENTS_PATH} />
       : <>
           {data && <AgentsCompare names={compare} items={data.items} write={write === true} usesOf={usesOf} onRemove={(n) => setCompare(toggleCompare(compare, n))} onClear={() => setCompare([])} />}
-          {tab === "team" && pool.length > 0 && <AgentsTeamHeader rows={pool} />}
+          {tab === "team" && pool.length > 0 && <AgentsTeamHeader rows={pool} divisions={divisions} live={live} />}
           {tab === "available" && data && <AgentsInsight insight={builtinInsight(data.items)} write={write === true} onNotice={setNotice} />}
           <AgentsBulkBar rows={data?.items.filter((r) => selected.includes(r.name)) ?? []} shown={shown} ops={ops} onSelect={setSelected} />
           <AgentsList tab={tab} params={params} view={view} rows={rows} data={data} ctx={ctx} divisions={divisions} roles={roles} policy={policy} empty={empty} summary={summary}

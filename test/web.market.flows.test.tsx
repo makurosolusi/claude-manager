@@ -31,7 +31,7 @@ describe("First run", () => {
   });
   test("a market detected on this machine gets a one-click connect that opens the trust step with its fingerprint", () => {
     const html = welcome({ url: "http://localhost:3000", candidate, added: false });
-    expect(html).toContain("Found a market on this machine");
+    expect(html).toContain("found on this machine");
     expect(html).toContain("Connect to local market (localhost:3000)");
     expect(html).toContain("12 agents");
     const dialog = renderToStaticMarkup(<AddMarketDialog open candidate={candidate} etag="e" onClose={noop} onNotice={noop} onReload={noop} />);

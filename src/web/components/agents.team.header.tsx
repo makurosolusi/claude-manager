@@ -1,39 +1,66 @@
 import type { AgentRow } from "../../server/agents.types.ts";
-import { AgentStatus } from "@/components/agent.card.tsx";
+import type { DivisionView } from "../../server/divisions.types.ts";
 import { CopyButton } from "@/components/agent.copy.tsx";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { BotIdentity } from "@/components/bot.identity.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { FaceStack } from "@/components/face.stack.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { statusText } from "@/lib/agents.owner.ts";
+import type { LiveBot } from "@/lib/agents.live.ts";
+import { accentEdge } from "@/lib/division.accent.ts";
+import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { personaFor } from "@/lib/workspace.persona.ts";
+import { statusText } from "@/lib/agents.owner.ts";
 
 export const INSTALL_COMMAND = "claude-manager install";
+/** Faces per team before "+N". */
+const TEAM_FACES = 5;
+/** BotIdentity links get a 44 px tap target on phones (the primitive leaves the name link text-sized). */
+export const TAP_LINKS = "max-sm:[&_a]:inline-flex max-sm:[&_a]:min-h-11 max-sm:[&_a]:min-w-11 max-sm:[&_a]:items-center";
+const LINK = "rounded-sm text-sm font-medium outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
 
-/** Max (the manager) on the left, one summary line on the right: workers, how many are on, and the 30-day estimate. */
-export function AgentsTeamHeader({ rows }: { rows: readonly AgentRow[] }) {
+/** Props of the org header on My team. */
+export interface AgentsTeamHeaderProps {
+  /** The pool (manager and workers). */
+  rows: readonly AgentRow[];
+  /** Teams, Default first; each shows its roster as faces. */
+  divisions?: readonly DivisionView[];
+  /** Live bots by agent name; drives rings and "working now". */
+  live?: ReadonlyMap<string, LiveBot>;
+}
+
+/** The team as an org chart: Max (the manager) leads, each team's faces follow (working ones ringed), then the 30-day summary. */
+export function AgentsTeamHeader({ rows, divisions = [], live = new Map() }: AgentsTeamHeaderProps) {
   const manager = rows.find((r) => r.name === "manager" && r.kind === "preset");
   const workers = rows.filter((r) => r !== manager);
   const active = workers.filter((r) => statusText(r).word === "Active").length;
+  const working = workers.filter((r) => live.get(r.name)?.presence === "working").length;
   const cost = rows.reduce((a, r) => a + r.usage.cost_usd, 0);
   const unpriced = rows.reduce((a, r) => a + r.usage.unpriced, 0);
-  const max = personaFor("manager", "preset");
+  const kind = new Map(rows.map((r) => [r.name, r]));
+  const teams = divisions.filter((d) => d.roster.length > 0);
   return (
-    <section aria-label="Your team" className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-lg border bg-card p-4">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="shrink-0 rounded-full bg-muted p-1.5 max-sm:hidden"><AgentAvatar role="manager" manager size={96} decorative /></span>
-        <span className="shrink-0 rounded-full bg-muted p-1.5 sm:hidden"><AgentAvatar role="manager" manager size={64} decorative /></span>
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <p className="text-xs text-muted-foreground">Your manager</p>
-          <p className="text-lg font-semibold">
-            {manager ? <a href={hashHref("/agents/manager")} className="rounded-sm hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">{max.nickname}</a> : max.nickname}
-          </p>
-          {manager ? <div><AgentStatus row={manager} /></div> : <div><ToneBadge tone="warning">Not installed</ToneBadge></div>}
-        </div>
+    <section aria-label="Your team" className="flex flex-col gap-4 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:gap-6">
+      <div className="flex min-w-0 shrink-0 flex-col gap-2">
+        <BotIdentity name="manager" manager size="lg" presence={live.get("manager")?.presence} href={manager ? hashHref("/agents/manager") : undefined} line="Your manager · leads every team" className={TAP_LINKS} />
+        {!manager && <ToneBadge tone="warning">Not installed</ToneBadge>}
       </div>
-      <p className="min-w-0 text-sm text-muted-foreground">
-        {plural(workers.length, "worker")} · {active} active · est. <CostCell usd={cost} unpriced={unpriced} /> in 30 days
+      {teams.length > 0 && (
+        <ul aria-label="Teams" className="flex min-w-0 flex-1 flex-wrap gap-2 sm:border-l sm:pl-6">
+          {teams.map((d) => {
+            const bots = d.roster.map((name) => ({ name, icon: kind.get(name)?.icon, from: kind.get(name)?.kind, presence: live.get(name)?.presence }));
+            return (
+              <li key={d.id} className={cn("flex min-w-0 items-center gap-3 rounded-lg border border-l-4 py-2 pr-3 pl-2.5", accentEdge(d))}>
+                <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={LINK}>{d.name}</a>
+                <FaceStack bots={bots} label={`${d.name} team`} max={TEAM_FACES} size={24} live={bots.some((b) => b.presence === "working")} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="min-w-0 text-sm text-muted-foreground sm:max-w-48">
+        {plural(workers.length, "worker")} · {active} active{working > 0 && <> · <span className="text-tone-info-fg">{working} working now</span></>} · est. <CostCell usd={cost} unpriced={unpriced} /> in 30 days
       </p>
     </section>
   );
@@ -42,10 +69,9 @@ export function AgentsTeamHeader({ rows }: { rows: readonly AgentRow[] }) {
 /** Empty team: the manager's face and the command that installs the team. */
 export function TeamEmpty() {
   return (
-    <div className="flex flex-col items-center gap-3 p-6 text-center text-sm text-muted-foreground">
-      <AgentAvatar role="manager" manager size={96} decorative />
-      <p className="text-base font-semibold text-foreground">No agents yet</p>
-      <div className="flex items-center gap-1">
+    <div className="flex flex-col items-center gap-3">
+      <EmptyState bot="manager" title="No agents yet" line="Install the team and Max gets coders, reviewers and testers to hand work to." size="compact" />
+      <div className="flex items-center gap-1 text-sm">
         <code className="rounded-md bg-muted px-2 py-1 font-mono text-foreground">{INSTALL_COMMAND}</code>
         <CopyButton text={INSTALL_COMMAND} label="Copy install command" />
       </div>

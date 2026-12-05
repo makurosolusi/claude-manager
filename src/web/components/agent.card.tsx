@@ -1,8 +1,10 @@
-import type { ReactNode } from "react";
-import { ArrowUpCircle, Ban, CircleCheck, CircleHelp, GitPullRequestArrow, Plus, ShieldAlert } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowUpCircle, Ban, CircleCheck, CircleHelp, GitPullRequestArrow, PanelRightOpen, Plus, ShieldAlert } from "lucide-react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { AgentMenu, inPool, type MenuProps } from "@/components/agent.menu.tsx";
+import { AgentPeek } from "@/components/agent.peek.tsx";
+import { StatusPill } from "@/components/status.pill.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -12,7 +14,8 @@ import { chainSegments, TIER_PINNED } from "@/lib/agents.table.ts";
 import { cn } from "@/lib/cn.ts";
 import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { personaFor } from "@/lib/workspace.persona.ts";
+import { liveLine, type LiveBot } from "@/lib/agents.live.ts";
+import { personaFor } from "@/lib/bot.persona.ts";
 
 /** Owner badge: whose agent this is. */
 export const OwnerBadge = ({ row }: { row: Parameters<typeof ownerLabel>[0] }) => <ToneBadge>{ownerLabel(row)}</ToneBadge>;
@@ -81,35 +84,54 @@ export interface AgentCardProps extends Omit<MenuProps, "here"> {
   hiredAs?: string;
   /** Extra action in the footer (Hire on Available). */
   action?: ReactNode;
+  /** What it is doing right now (`useLiveBots`); absent = not live. */
+  live?: LiveBot;
 }
 
 const CHIP = "relative z-10 inline-flex h-7 items-center gap-1 rounded-full border bg-card px-2.5 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11";
+const RING = { idle: "ring-tone-success", working: "ring-tone-info", waiting: "ring-tone-warning", offline: "ring-transparent" } as const;
+const ICON_BTN = "relative z-10 inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
+
+/** Presence line of a card: live work first ("Working for Max on shop-web"), else Off/Unknown when it can't run, else when it last worked. */
+function StateLine({ row, live }: { row: AgentRow; live?: LiveBot }) {
+  const s = statusText(row);
+  const line = liveLine(row.name, live);
+  if (line && live) return <p className="flex min-w-0 items-center gap-2 text-[13px]"><StatusPill status={live.presence} /><span className="truncate text-muted-foreground" title={live.task}>{line}</span></p>;
+  if (s.word !== "Active") return <p className="flex min-w-0 items-center gap-2 text-[13px]"><AgentStatus row={row} /><span className="truncate text-muted-foreground">{s.why}</span></p>;
+  return <p className="text-[13px] text-muted-foreground">{row.usage.last_ts ? <>Last worked <RelativeTime iso={row.usage.last_ts} /></> : "Ready, not used in 30 days"}</p>;
+}
 
 /**
- * One agent as a bot: big face, nickname and role, tagline, state, source, model, change badges and division chips.
- * The name's link covers the whole card; the checkbox, chips, "⋯" and the footer action sit above it, so no control is nested in a link.
+ * One agent as a bot: face with a presence ring, nickname, role, tagline, what it is doing now and its division chips. Model, cost
+ * and permissions live in the peek panel. The name's link covers the card; the checkbox, chips, peek, "⋯" and the action sit above it.
  */
-export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, routed, hiredAs, action }: AgentCardProps) {
+export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, routed, hiredAs, action, live }: AgentCardProps) {
+  const [peek, setPeek] = useState(false);
   const persona = personaFor(row.name, row.kind);
   const off = statusText(row).word === "Off";
-  const edit = editAnswer(row, write);
-  const goodFor = persona.goodFor[0];
   const href = hashHref(`/agents/${encodeURIComponent(row.name)}`);
   const u = row.usage;
   const hired = sourceKey(row) === "market" || sourceKey(row) === "plugin";
-  const face = (size: number, cls: string) => <span className={cn("shrink-0 items-center justify-center rounded-full bg-muted p-1.5", cls, off && "opacity-70 grayscale")}><AgentAvatar role={row.name} icon={row.icon} size={size} decorative /></span>;
+  const ring = live && live.presence !== "offline" ? cn("ring-2 ring-offset-2 ring-offset-card", RING[live.presence]) : "";
   return (
-    <article aria-label={persona.nickname} data-off={off ? "" : undefined} data-selected={selected ? "" : undefined}
-      className={cn("relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-ring/50 focus-within:border-ring/60", selected && "border-ring ring-2 ring-ring/30")}>
+    <article aria-label={persona.nickname} data-off={off ? "" : undefined} data-selected={selected ? "" : undefined} data-live={live?.presence}
+      className={cn("group relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-ring/50 focus-within:border-ring/60", selected && "border-ring ring-2 ring-ring/30")}>
       <header className="flex items-start gap-3">
-        {face(96, "hidden sm:flex")}{face(64, "flex sm:hidden")}
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className={cn("relative flex shrink-0 rounded-full bg-muted p-1", ring, off && "opacity-70 grayscale")}>
+          <span className="max-sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={72} decorative /></span>
+          <span className="sm:hidden"><AgentAvatar role={row.name} icon={row.icon} size={56} decorative /></span>
+          {live?.presence === "working" && <span aria-hidden className="absolute -inset-1.5 rounded-full ring-2 ring-tone-info/40 motion-safe:animate-pulse motion-reduce:hidden" />}
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-lg leading-snug font-semibold break-words">
             <a href={href} className="rounded-sm outline-hidden after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:underline focus-visible:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{persona.nickname}</a>
             {persona.nickname !== row.name && <code className="font-mono text-xs font-normal text-muted-foreground">{row.name}</code>}
           </h3>
-          {row.kind === "preset" && persona.title && <p className="text-xs text-muted-foreground">{persona.title}</p>}
-          <p className="line-clamp-2 text-sm break-words text-muted-foreground">{row.kind === "preset" ? persona.tagline : purposeText(row)}</p>
+          <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {row.kind === "preset" && persona.title && <span>{persona.title}</span>}
+            <span className={cn("truncate rounded-sm border px-1 text-[11px]", hired && "border-tone-info-border text-tone-info-fg")}>{sourceBadge(row)}</span>
+          </p>
+          <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{row.kind === "preset" ? persona.tagline : purposeText(row)}</p>
         </div>
         <div className="-mt-1 -mr-1 flex shrink-0 items-center gap-0.5">
           {onSelect && (
@@ -120,33 +142,30 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
           <AgentMenu row={row} write={write} ops={ops} market={market} compare={compare} />
         </div>
       </header>
-      <div className="flex min-w-0 flex-wrap gap-1.5">
-        <AgentStatus row={row} />
-        <ToneBadge tone={hired ? "info" : "neutral"}>{sourceBadge(row)}</ToneBadge>
-        <ToneBadge><span className="font-mono">{modelBadge(row)}</span></ToneBadge>
+      <StateLine row={row} live={live} />
+      <div className="flex min-w-0 flex-wrap gap-1.5 empty:hidden">
         {row.main_agent && row.kind !== "external" && <ToneBadge tone="info">Main agent</ToneBadge>}
         <ChangeBadges row={row} market={market} />
         {hiredAs && <ToneBadge tone="info">Hired as {hiredAs}</ToneBadge>}
       </div>
-      {goodFor && <p className="text-[13px]"><span className="text-muted-foreground">Good for: </span>{goodFor}</p>}
       {inPool(row) && (divisions.length > 0 || write) && (
-        <ul aria-label={`Divisions of ${row.name}`} className="flex min-w-0 flex-wrap gap-1.5">
+        <ul aria-label={`Teams of ${persona.nickname}`} className="flex min-w-0 flex-wrap gap-1.5">
           {divisions.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}>{d.name}</a></li>)}
           {write && (
             <li><button type="button" className={cn(CHIP, "border-dashed text-muted-foreground")} onClick={() => ops.askDivisions([row.name])}>
-              <Plus aria-hidden className="size-3" />{divisions.length ? "Division" : "Add to division"}<span className="sr-only"> for {row.name}</span>
+              <Plus aria-hidden className="size-3" />{divisions.length ? "Team" : "Add to a team"}<span className="sr-only"> for {row.name}</span>
             </button></li>
           )}
         </ul>
       )}
-      {!edit.yes && row.kind === "external" && <p className="text-xs text-muted-foreground">Can't edit: {edit.why}.</p>}
-      {routed && <p className="text-xs text-muted-foreground">{routed}</p>}
       <footer className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-        <span>Model: <span className="text-foreground">{modelText(row)}</span></span>
-        <span>Last used: {u.last_ts ? <RelativeTime iso={u.last_ts} /> : "not in the last 30 days"}</span>
-        <span>30 days: {u.requests ? <>{plural(u.requests, "request")}, est. <CostCell usd={u.cost_usd} unpriced={u.unpriced} /></> : "not used"}</span>
-        {action && <span className="relative z-10 ml-auto">{action}</span>}
+        <span>{u.requests ? <>{plural(u.requests, "request")} · est. <CostCell usd={u.cost_usd} unpriced={u.unpriced} /> in 30 days</> : "Not used in 30 days"}</span>
+        <span className="ml-auto flex items-center gap-1">
+          {action && <span className="relative z-10">{action}</span>}
+          <button type="button" className={ICON_BTN} aria-label={`Peek at ${persona.nickname}`} title="Peek" onClick={() => setPeek(true)}><PanelRightOpen aria-hidden className="size-4" /></button>
+        </span>
       </footer>
+      <AgentPeek open={peek} onClose={() => setPeek(false)} row={row} write={write} live={live} divisions={divisions} routed={routed} href={href} />
     </article>
   );
 }

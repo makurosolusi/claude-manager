@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AgentRow } from "../src/server/agents.types.ts";
 import { AgentCard } from "../src/web/components/agent.card.tsx";
+import { AgentPeek } from "../src/web/components/agent.peek.tsx";
 import { cardProps } from "./web.agents.fixture.ts";
 import { UpstreamBanner } from "../src/web/components/agent.default.banner.tsx";
 import { UsedBy } from "../src/web/components/agent.usedby.tsx";
@@ -186,18 +187,23 @@ describe("hired agents in the pool", () => {
 describe("card", () => {
   const card = (row: AgentRow, write = true, compareFull = false) => renderToStaticMarkup(
     <AgentCard {...cardProps(row)} write={write} compare={{ on: false, full: compareFull, toggle: () => {} }} />);
-  test("a built-in explains itself and offers no write action", () => {
+  const peek = (row: AgentRow, write = true) => renderToStaticMarkup(<AgentPeek open onClose={() => {}} row={row} write={write} divisions={[{ id: "frontend", name: "Frontend" }]} href="#/agents/x" />);
+  test("a built-in shows its source on the card; the peek explains it and offers no write action", () => {
     const html = card(builtin);
-    for (const s of ["Claude Code", "Active", "Can&#x27;t edit: it is part of Claude Code.", "Same model as the session that starts it"]) expect(html).toContain(s);
+    expect(html).toContain("Built-in");
     for (const s of ["Disable", "Enable", "Remove…", "?edit=1"]) expect(html).not.toContain(s);
     expect(html).not.toContain("—");
+    const p = peek(builtin);
+    for (const s of ["it is part of Claude Code", "Same model as the session that starts it", "Open profile", 'href="#/divisions/frontend"']) expect(p).toContain(s);
   });
-  test("a preset shows nickname, role, status, tagline and three facts", () => {
+  test("a preset card: nickname, role, tagline, a quiet state line and change badges; the model lives in the peek", () => {
     const html = card({ ...preset, customized: ["prompt"], default_changed: true });
-    for (const s of ["Cody", ">coder<", "Active", "Ships the smallest change that works, with tests.", "Good for: ", "Model", "Last used", "30 days", "Edited by you", "New default available"]) expect(html).toContain(s);
-    expect(html).not.toContain("Used by");
+    for (const s of ["Cody", ">coder<", "Ships the smallest change that works, with tests.", "Edited by you", "New default available", 'aria-label="Peek at Cody"']) expect(html).toContain(s);
+    // Active is the normal case, so it is not a badge; the model is not repeated on the card.
+    for (const s of [">Active<", "Model", "Used by"]) expect(html).not.toContain(s);
     expect(html).toContain('data-avatar="coder"');
     expect(card({ ...preset, customized: ["prompt"] })).not.toContain("New default available");
+    for (const s of ["Good for", "Model", "Last used", "30 days"]) expect(peek(preset)).toContain(s);
   });
   test("a custom agent shows its own name and description, no persona facts", () => {
     const html = card({ ...custom, description: "Reviews UI copy" });
@@ -239,7 +245,9 @@ describe("used by", () => {
     expect(rows.map((r) => r.session_id)).toEqual(["s1", "s2", "s3"]);
     const html = renderToStaticMarkup(<UsedBy uses={{ rows }} requests={3} />);
     expect(html).toContain("and 1 more session");
-    expect(html).toContain("by manager");
+    expect(html).toContain('data-bot="manager"'); // the manager by face and nickname, never the raw role
+    expect(html).toContain(">Max<");
+    expect(html).toContain("Untitled · w/app");
   });
   test("empty states tell unused from cut off, and errors are announced", () => {
     const text = (p: Parameters<typeof UsedBy>[0]) => renderToStaticMarkup(<UsedBy {...p} />);

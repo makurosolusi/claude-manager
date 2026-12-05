@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowUpCircle, PackageOpen, RefreshCw } from "lucide-react";
 import type { InstalledView, MarketView } from "../../server/market.types.ts";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { ClaudeRowMenu, type RowMenuItem } from "@/components/claude.row.menu.tsx";
 import { useMarketChange } from "@/components/market.actions.tsx";
 import { RevokedBanner } from "@/components/market.detail.tsx";
@@ -74,12 +75,7 @@ export function InstalledTab({ items, markets, etag, write, onNotice, onReload }
   }
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed p-10 text-center">
-        <PackageOpen aria-hidden className="size-8 text-muted-foreground" />
-        <p className="font-medium">Nothing hired from a market yet</p>
-        <p className="text-sm text-muted-foreground">Agents you hire show up here with their updates and any revocation.</p>
-        <a href={hashHref(MARKET_PATH)} className="inline-flex min-h-11 items-center text-sm underline">Browse agents</a>
-      </div>
+      <EmptyState icon={PackageOpen} title="Nothing hired from a market yet" line="Agents you hire show up here with their updates and any revocation." action={{ label: "Browse agents", href: hashHref(MARKET_PATH) }} />
     );
   }
   const updates = items.filter((i) => i.update).length, revoked = items.filter((i) => i.revoked).length;

@@ -5,7 +5,8 @@ import { DivisionStart } from "@/components/division.start.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { DIVISION_TABS, type DivisionTab } from "@/lib/divisions.list.ts";
-import { agentsText, colorOf, iconOf } from "@/lib/divisions.view.ts";
+import { accentTile } from "@/lib/division.accent.ts";
+import { agentsText, iconOf } from "@/lib/divisions.view.ts";
 import { plural } from "@/lib/format.ts";
 import { packHref, packIdOfRef } from "@/lib/market.packs.ts";
 
@@ -35,7 +36,7 @@ export function DivisionHeader({ division: d, running, tab, tabHref, write, busy
     <div className="z-10 -mx-4 flex flex-col gap-3 border-b bg-background/95 px-4 pt-2 backdrop-blur sm:sticky sm:top-12 sm:-mx-6 sm:px-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex w-full min-w-0 items-start gap-3 sm:w-auto sm:flex-1">
-          <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", colorOf(d))}><Icon className="size-5" /></span>
+          <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", accentTile(d))}><Icon className="size-5" /></span>
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="text-xl font-semibold tracking-[-0.01em] break-words">{d.name}</h1>
             <p className="line-clamp-2 text-[13px] break-words text-muted-foreground">{d.purpose || "No purpose written yet."}</p>
