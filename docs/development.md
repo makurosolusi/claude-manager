@@ -34,7 +34,7 @@ If the scan reports a finding:
 2. Add a `CHANGELOG.md` entry for that version. The release notes are taken from it.
 3. Push a tag named `v<version>`, for example `git tag v0.1.0 && git push origin v0.1.0`.
 
-The `release` workflow checks that the tag matches `package.json`, runs tests, the typecheck and `build:all`, then publishes the binaries, `SHA256SUMS` and `install.sh` as a GitHub release.
+The `release` workflow checks that the tag matches `package.json`, runs tests, the typecheck and `build:all`, then publishes the binaries (including `claude-manager-windows-x64.exe` and `-arm64.exe`), `SHA256SUMS`, `install.sh` and `install.ps1` as a GitHub release. `install.ps1` is listed in `SHA256SUMS`. After a tag push, the `windows-smoke` job downloads each Windows build, checks its sha256, runs `install.ps1` and checks that the hook denies with `BUN_OPTIONS` set, on `windows-latest` (x64) and `windows-11-arm`.
 
 When you release several versions in a row:
 
