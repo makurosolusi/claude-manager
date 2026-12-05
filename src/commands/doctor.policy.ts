@@ -1,7 +1,8 @@
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
-import type { Config } from "../config/config.store.ts";
+import { type Config, configPath } from "../config/config.store.ts";
+import { DEFAULT_LOG_DETAIL, isLogDetail, LOG_DETAILS } from "../policy/audit.detail.ts";
 import { type Manifest, type PolicyRecord, skippedPresets } from "../install/install.manifest.ts";
 import { isPlainHook, unwrapHook } from "../install/hook.command.form.ts";
 import { liveHookCheck, liveInfo, liveVersionCheck } from "../install/live.binary.ts";
@@ -93,6 +94,20 @@ async function checkLocalIgnored(settingsPath: string): Promise<DoctorCheck[]> {
     return [{ ok: "warn", label: `${settingsPath} is not gitignored: it holds this machine's hook path. ${fixRun(`echo .claude/${LOCAL_SETTINGS} >> ${ignore}`)}` }];
   }
   return [{ ok: true, label: `git check-ignore could not decide (exit ${code}): skipped the gitignore check for ${settingsPath}` }];
+}
+
+/** A warn when config.json holds a `logDetail` no reader takes (both the hook and the page then use the default); else nothing. */
+export async function checkLogDetail(path = configPath()): Promise<DoctorCheck[]> {
+  const file = Bun.file(path);
+  if (!(await file.exists())) return [];
+  let raw: unknown;
+  try {
+    raw = (JSON.parse(await file.text()) as { logDetail?: unknown }).logDetail;
+  } catch {
+    return []; // a broken config.json fails doctor's config load first, with its own message
+  }
+  if (raw === undefined || isLogDetail(raw)) return [];
+  return [{ ok: "warn", label: `logDetail ${JSON.stringify(raw)} in config.json is not ${LOG_DETAILS.join(", ")}: recording as "${DEFAULT_LOG_DETAIL}". ${fixRun("claude-manager config set logDetail full")}` }];
 }
 
 /**

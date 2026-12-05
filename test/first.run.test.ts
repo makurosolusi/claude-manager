@@ -184,8 +184,15 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     }
   }, 30_000);
 
-  test("off: the three are recorded as notices, without command text or paths", async () => {
-    expect(await wrong(Object.values(THREE).flat(), ["main", "coder", "Explore"], ["default"], "")).toEqual([]);
+  test("off: the three are recorded as notices; with logDetail off, without command text or paths", async () => {
+    const config = join(app, "config.json");
+    const saved = readFileSync(config, "utf8");
+    writeFileSync(config, JSON.stringify({ ...JSON.parse(saved), logDetail: "off" }));
+    try {
+      expect(await wrong(Object.values(THREE).flat(), ["main", "coder", "Explore"], ["default"], "")).toEqual([]);
+    } finally {
+      writeFileSync(config, saved);
+    }
     const text = readFileSync(join(app, "policy-audit.jsonl"), "utf8");
     const lines = text.trim().split("\n").map((l) => JSON.parse(l));
     for (const cap of ["push", "delete", "secrets"]) {
@@ -193,6 +200,10 @@ describe.skipIf(process.platform === "win32")("first run", () => {
     }
     expect(text).not.toMatch(/origin|\.env|id_rsa|project/);
     expect(lines.every((l) => l.decision === "notice")).toBe(true);
+    // The default (full) names the command, so the owner can tell which push it was.
+    rmSync(join(app, "policy-audit.jsonl"));
+    expect(await wrong(THREE.push, ["coder"], ["default"], "")).toEqual([]);
+    expect(readFileSync(join(app, "policy-audit.jsonl"), "utf8")).toContain("origin");
   });
 
   test("off: a filling context is told to nobody", async () => {

@@ -38,15 +38,35 @@ describe("migration 4", () => {
     }
   });
 
-  test("table has no input/path/command columns", () => {
+  test("table has no raw input columns: paths and the redacted command live only in `detail` (migration 7)", () => {
     const db = openDb();
     const cols = db.query<{ name: string }, []>("SELECT name FROM pragma_table_info('policy_decisions')").all().map((c) => c.name);
-    expect(cols.sort()).toEqual(["agent_id", "cap", "decision", "line_hash", "mode", "role", "rule", "session_id", "tool", "ts"]);
+    expect(cols.sort()).toEqual(["agent_id", "cap", "decision", "detail", "line_hash", "mode", "role", "rule", "session_id", "tool", "ts"]);
     for (const bad of ["tool_input", "input", "path", "command", "cwd", "prompt", "url"]) expect(cols).not.toContain(bad);
   });
 });
 
 describe("ingest", () => {
+  test("keeps a line's detail (known keys, valid strings only) as JSON; no detail = NULL; a bad detail never drops the line", async () => {
+    const db = openDb();
+    const detail = { project: "/p/claude-smart-model", target: "https://bob:hunter2@x.test/qa", command: "API_KEY=abc123 rm -rf dist/qa", tool: "Bash", extra: "dropped", manager: 7 };
+    append(policyAuditPath(), ev({ ts: iso(3), detail }), ev({ ts: iso(2) }), ev({ ts: iso(1), detail: "nope" }));
+    expect((await run(db)).added).toBe(3);
+    const rows = auditPage(db, { since: "" }, page).items;
+    expect(rows.map((r) => r.detail && JSON.parse(r.detail))).toEqual([null, null, { project: "/p/claude-smart-model", tool: "Bash", target: "https://***@x.test/qa", command: "API_KEY=*** rm -rf dist/qa" }]);
+  });
+
+  test("search covers target and command; project filters and is a facet", async () => {
+    const db = openDb();
+    append(policyAuditPath(), ev({ ts: iso(3), detail: { project: "/p/a", target: "dist/qa" } }), ev({ ts: iso(2), detail: { project: "/p/b", command: "git push origin main" } }), ev({ ts: iso(1) }));
+    await run(db);
+    expect(auditPage(db, { since: "", q: "DIST/QA" }, page).items).toHaveLength(1);
+    expect(auditPage(db, { since: "", q: "push origin" }, page).items).toHaveLength(1);
+    const b = auditPage(db, { since: "", projects: ["/p/b"] }, page);
+    expect(b.total).toBe(1);
+    expect(b.facets.project).toEqual([{ value: "/p/a", count: 1 }, { value: "/p/b", count: 1 }]);
+  });
+
   test("re-ingest adds nothing; appended lines are picked up", async () => {
     const db = openDb();
     append(policyAuditPath(), ev({ ts: iso(3) }), ev({ ts: iso(2), decision: "deny", rule: "secret" }));

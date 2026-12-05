@@ -15,7 +15,7 @@ import type { Command } from "./command.types.ts";
 import { checkBrain } from "./doctor.brain.ts";
 import { checkHost } from "./doctor.host.ts";
 import { pathHint } from "./doctor.path.ts";
-import { checkPolicy } from "./doctor.policy.ts";
+import { checkLogDetail, checkPolicy } from "./doctor.policy.ts";
 import { checkQaBrowsers } from "./doctor.qa.ts";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
 import { checkRouting } from "./doctor.routing.ts";
@@ -123,7 +123,7 @@ export const doctorCommand: Command = {
       ["Claude Code", [await checkClaude(claudeVersion), checkProvider()]],
       ["Install", [{ ok: true, label: `${roles.length} roles enabled` }, ...(await checkInstalls()), ...pathHint()]],
       ["Model routing", await checkRouting(Object.values(manifest.installs), roles.map((r) => r.name))],
-      ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion })), ...(await checkHookRuns(manifest.policy))]],
+      ["Protection", [...(await checkPolicy(config, manifest, { claudeVersion })), ...(await checkHookRuns(manifest.policy)), ...(await checkLogDetail())]],
       ["Manager host", [...(await checkHost(config)), ...checkDocumentsAccess()]],
       ["Smart", await checkSmart(config, { runVersion: claudeVersion })],
       ["Brain", checkBrain()],

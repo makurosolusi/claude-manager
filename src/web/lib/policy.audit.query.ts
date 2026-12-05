@@ -7,13 +7,13 @@ import { tableParams, type TableSpec, type TableState } from "@/lib/table.query.
 
 const NOTICES_PATH = "/logs";
 /** Facet ids; each is the URL key and the API param (`cap` is served from `facets.capability`). */
-export const AUDIT_FACET_IDS = ["decision", "role", "cap"] as const;
+export const AUDIT_FACET_IDS = ["decision", "role", "cap", "project"] as const;
 export const AUDIT_DECISIONS = ["notice", "allow", "ask", "deny", "error", "block"] as const;
 
 /** URL contract of the audit table (no sorting or grouping: the server orders by time). */
 export const AUDIT_SPEC: TableSpec = {
   sorts: [], defaultSort: "ts", defaultDir: "desc", groups: [],
-  facets: { decision: AUDIT_DECISIONS, role: "free", cap: "free" },
+  facets: { decision: AUDIT_DECISIONS, role: "free", cap: "free", project: "free" },
 };
 
 /** `/api/policy/audit` request for the table state; the endpoint takes `size`, not `pageSize`. `range` is ignored by the server and keeps a range change a new resource. */

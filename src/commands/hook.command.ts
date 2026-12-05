@@ -7,6 +7,7 @@ import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { noteTaskStop } from "../policy/heartbeat.stop.ts";
 import { drainResult } from "../policy/policy.drain.ts";
 import { decideInProcess } from "../policy/policy.eval.process.ts";
+import { type AuditDetail, auditDetail, readLogDetail } from "../policy/audit.detail.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
 import { appendAudit, auditLine, safe } from "./hook.audit.ts";
 import { loadSnapshot } from "./hook.snapshot.blocks.ts";
@@ -29,10 +30,11 @@ function beat(input: HookInput): void {
   if (key) writeBeat(key, input.agent_id as string, hookBeat("tool", input, process.env));
 }
 
-/** The call's record: a decision, or a notice (`notice:push`) naming the agent; a failed write never changes the call. */
-function record(input: HookInput, r: PolicyResult): void {
-  if (r.notice) appendAudit({ ...auditLine(input, { ...r, decision: "notice" }), role: safe(input.agent_type) ?? r.row });
-  else if (r.decision !== "default") appendAudit(auditLine(input, r));
+/** The call's record: a decision, or a notice (`notice:push`) naming the agent; a failed write never changes the call. A failed `detail` drops only the detail. */
+function record(input: HookInput, r: PolicyResult, detail: (row: string) => AuditDetail | null): void {
+  if (!r.notice && r.decision === "default") return;
+  const role = r.notice ? safe(input.agent_type) ?? r.row : r.row;
+  appendAudit({ ...auditLine(input, { ...r, decision: r.notice ? "notice" : r.decision }, detail(role)), role });
 }
 
 /**
@@ -75,7 +77,7 @@ export async function runPreToolUse(): Promise<number> {
   const result = attempt("drain check", () => drainResult(input, process.env)) ?? (snap && attempt("policy check", () => decideInProcess(input, snap)));
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   process.stdout.write(await withEvents(input, result));
-  if (result) attempt("audit", () => record(input, result));
+  if (result) attempt("audit", () => record(input, result, (row) => attempt("audit detail", () => auditDetail(input, row, readLogDetail(), process.env))));
   return 0;
 }
 
