@@ -34,6 +34,7 @@ export type SocketEvent = ServerFrame["type"] | "connection" | "terror";
 export type TermSend = Exclude<TermFrame, { type: "tsub" | "tunsub" }>;
 type Listener = (frame: any) => void;
 
+/** Read at connect time, never at construction: the socket is built during render, where `location` may not exist. */
 const defaultUrl = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${WS_PATH}`;
 const defaultToken = async (fresh: boolean) => (fresh || !getSession() ? await loadSession() : getSession()!).token;
 
@@ -56,7 +57,7 @@ export class ManagersSocket {
 
   constructor(opts: SocketOptions = {}) {
     this.o = {
-      url: opts.url ?? defaultUrl(),
+      url: opts.url ?? "",
       createSocket: opts.createSocket ?? ((u) => new WebSocket(u) as unknown as SocketLike),
       getToken: opts.getToken ?? defaultToken,
       setTimer: opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms)),
@@ -127,7 +128,7 @@ export class ManagersSocket {
       return this.retryLater();
     }
     if (this.closed) return;
-    const ws = this.o.createSocket(this.o.url);
+    const ws = this.o.createSocket(this.o.url || defaultUrl());
     this.ws = ws;
     ws.onopen = () => ws.send(JSON.stringify({ type: "hello", token }));
     ws.onmessage = (ev) => this.onFrame(ev.data);

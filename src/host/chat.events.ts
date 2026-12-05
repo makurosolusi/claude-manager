@@ -60,7 +60,7 @@ export type UiEvent =
   | { type: "task"; phase: TaskPhase; taskId: string; runId?: string; toolUseId?: string; agentId?: string; status?: TaskStatus; summary?: string }
   /** A turn or worker entry of the Undo history closed (`changes.list` is the source on reload; never stored in the ring). */
   | { type: "changes"; entry: ChangeEntry }
-  | { type: "retry"; attempt: number; max: number; delayMs: number; error: string }
+  | { type: "retry"; attempt: number; max: number; delayMs: number; error: string; status?: number }
   | { type: "denied"; tool: string }
   /**
    * Chat notes. `restored`/`restarted`/`host-restart`/`brain` are made by the host (a vault restore, a crash, a host
@@ -132,13 +132,19 @@ function mapSystem(m: Json, st: MapState): UiEvent | null {
     case "compact_boundary":
       return mapCompactBoundary(m, st);
     case "api_retry":
+    case "api_error": {
+      // api_error nests the cause: { status, error: { type } }; api_retry has { error_status, error: "code" }.
+      const nested = typeof m.error === "object" && m.error !== null ? (m.error as { type?: unknown }) : null;
+      const status = num(m.error_status ?? m.status);
       return {
         type: "retry",
         attempt: num(m.attempt),
         max: num(m.max_retries),
         delayMs: num(m.retry_delay_ms),
-        error: typeof m.error === "string" ? m.error : JSON.stringify(m.error ?? m.error_status ?? null),
+        error: typeof m.error === "string" ? m.error : typeof nested?.type === "string" ? nested.type : JSON.stringify(m.error ?? m.error_status ?? null),
+        ...(status ? { status } : {}),
       };
+    }
     case "permission_denied":
       return { type: "denied", tool: str(m.tool_name) };
     default:
