@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 
-/** Id of the implicit division: every enabled role, rendered into `manager.md` exactly as before divisions existed. */
+/** Id of the built-in division whose manager is `manager.md`; its team is `defaultRoster` (every pool role until the first save). */
 export const DEFAULT_DIVISION_ID = "default";
 /** Agent file suffix: division `frontend` runs as `--agent frontend-manager`. */
 export const DIVISION_MANAGER_SUFFIX = "-manager";
@@ -56,6 +56,8 @@ export interface DivisionsConfig {
   list: Division[];
   /** Normalized project path -> division id used when a manager starts there without --division. */
   projectDefaults?: Record<string, string>;
+  /** The Default division's team; absent = not snapshotted yet (every pool role but `manager`, see withDefaultSnapshot). */
+  defaultRoster?: string[];
 }
 
 const bad = (message: string): never => {
@@ -74,11 +76,11 @@ export function assertDivisionId(id: unknown): asserts id is string {
   if (id === DEFAULT_DIVISION_ID) bad(`division id "${DEFAULT_DIVISION_ID}" is reserved for the implicit Default division`);
 }
 
-/** Roster names: unique non-empty strings, at most ROSTER_MAX. */
-export function parseRoster(value: unknown): string[] {
+/** Roster names: unique non-empty strings, at most `max` (Default has none: its legacy team may be bigger). */
+export function parseRoster(value: unknown, max = ROSTER_MAX): string[] {
   if (!Array.isArray(value) || value.some((n) => typeof n !== "string" || !n)) return bad("roster must be an array of agent names");
   const names = [...new Set(value as string[])];
-  if (names.length > ROSTER_MAX) bad(`roster has ${names.length} agents; the limit is ${ROSTER_MAX}`);
+  if (names.length > max) bad(`roster has ${names.length} agents; the limit is ${max}`);
   return names;
 }
 
@@ -115,12 +117,12 @@ export function parseDivision(raw: unknown): Division {
   return d;
 }
 
-/** Validates the `divisions` key of config.json; a broken value is the server's own state (HTTP 500). Absent/empty list = undefined (implicit Default only). */
+/** Validates the `divisions` key of config.json; a broken value is the server's own state (HTTP 500). Absent/empty = undefined (Default only, not snapshotted). */
 export function pickDivisions(raw: unknown): DivisionsConfig | undefined {
   if (raw === undefined) return undefined;
   try {
     if (typeof raw !== "object" || raw === null || !Array.isArray((raw as DivisionsConfig).list)) bad("divisions.list must be an array");
-    const { list, projectDefaults } = raw as DivisionsConfig;
+    const { list, projectDefaults, defaultRoster } = raw as DivisionsConfig;
     const parsed = list.map(parseDivision);
     const ids = new Set<string>();
     for (const d of parsed) if (ids.size === ids.add(d.id).size) bad(`duplicate division id "${d.id}"`);
@@ -129,7 +131,8 @@ export function pickDivisions(raw: unknown): DivisionsConfig | undefined {
       if (typeof id !== "string" || (id !== DEFAULT_DIVISION_ID && !ids.has(id))) bad(`projectDefaults["${path}"] names unknown division "${String(id)}"`);
       (out.projectDefaults ??= {})[path] = id;
     }
-    return parsed.length || out.projectDefaults ? out : undefined;
+    if (defaultRoster !== undefined) out.defaultRoster = parseRoster(defaultRoster, Infinity); // [] stays []: an emptied Default team
+    return parsed.length || out.projectDefaults || out.defaultRoster ? out : undefined;
   } catch (err) {
     if (err instanceof CliError) throw new CliError(`config.json divisions: ${err.message}`, 1, "server");
     throw err;

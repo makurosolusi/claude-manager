@@ -3,11 +3,11 @@ import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { applyConfig, configEtag, StaleConfigError } from "../config/config.apply.ts";
 import { DEFAULT_DIVISION_ID, divisionAgentName, ROSTER_MAX, ROSTER_WARN, rosterWarning } from "../config/config.divisions.ts";
 import { type Config, configPath, loadConfig } from "../config/config.store.ts";
-import { addDivision, assignAgents, clearProjectDefault, removeDivision, setProjectDefault, unassignAgents, updateDivision } from "../divisions/divisions.service.ts";
+import { addDivision, assignAgents, clearProjectDefault, defaultRoster, removeDivision, setProjectDefault, unassignAgents, updateDivision } from "../divisions/divisions.service.ts";
 import { DIVISION_TEMPLATES } from "../divisions/divisions.templates.ts";
 import { readText } from "../install/install.target.ts";
 import { BUILTIN_AGENT_INFO } from "../roles/roles.builtins.ts";
-import { allRoles, BUILTIN_AGENTS, resolveRoles } from "../roles/roles.registry.ts";
+import { allRoles, BUILTIN_AGENTS } from "../roles/roles.registry.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import type { DivisionCreateBody, DivisionsResponse, DivisionView, PoolAgent } from "./divisions.types.ts";
@@ -55,8 +55,8 @@ function viewOf(config: Config): DivisionView[] {
   const defaults = config.divisions?.projectDefaults ?? {};
   const projectsOf = (id: string) => Object.entries(defaults).filter(([, v]) => v === id).map(([p]) => p);
   const implicit: DivisionView = {
-    id: DEFAULT_DIVISION_ID, name: "Default", purpose: "Every enabled agent in your pool: the team a manager has always had.",
-    manager: "manager", agent: divisionAgentName(DEFAULT_DIVISION_ID), implicit: true, roster: resolveRoles(config).map((r) => r.name),
+    id: DEFAULT_DIVISION_ID, name: "Default", purpose: "The team of the plain manager. Add or remove agents like any division.",
+    manager: "manager", agent: divisionAgentName(DEFAULT_DIVISION_ID), implicit: true, roster: defaultRoster(config),
     rules: "", scope: "", labels: {}, template: null, icon: null, color: null, pack: null, scope_missing: false, warning: null,
     projects: projectsOf(DEFAULT_DIVISION_ID),
   };

@@ -12,6 +12,7 @@ import { withFileLock } from "../storage/file.lock.ts";
 import { sha256, writeJson } from "../storage/json.file.ts";
 import { appendEvent } from "../events/events.log.ts";
 import { assertNoForeignAgents, desiredProjectAgents, planProjectAgents, syncProjectAgents } from "../divisions/divisions.agent.ts";
+import { withDefaultSnapshot } from "../divisions/divisions.service.ts";
 import { configEvents } from "./config.events.ts";
 import { type Config, configPath, loadConfig } from "./config.store.ts";
 
@@ -149,8 +150,11 @@ export function applyConfig(build: ConfigBuild, opts: ApplyOptions = {}): Promis
     const before = await readText(path);
     if (opts.expectedEtag !== undefined && configEtag(before) !== opts.expectedEtag) throw new StaleConfigError();
     const config = await loadConfig();
-    const next = await build(config, await loadManifest());
-    if (opts.skipUnchanged && JSON.stringify(next) === JSON.stringify(config)) return { applied: 0, config, etag: configEtag(before) };
+    // A legacy config gets Default's team stored before the change, so an agent this write adds joins no team by itself.
+    // A no-op write still writes nothing: the snapshot alone is not a change.
+    const snapped = withDefaultSnapshot(config);
+    const next = await build(snapped, await loadManifest());
+    if (opts.skipUnchanged && JSON.stringify(next) === JSON.stringify(snapped)) return { applied: 0, config, etag: configEtag(before) };
     await assertOwnerLoosens(config, next, opts.caller);
     await assertNoConflicts(next);
     // Only a default this apply changes may refuse; one the owner overrode earlier is left alone by the sync.

@@ -8,9 +8,9 @@ export interface DivisionView {
   manager: string;
   /** Agent file the division's manager runs as: `manager` for Default, else `<id>-manager`. */
   agent: string;
-  /** The implicit Default division: roster follows the pool, cannot be edited or deleted. */
+  /** The built-in Default division: its name and manager are fixed and it cannot be deleted; its roster is edited like any other. */
   implicit: boolean;
-  /** Enabled agents for Default; the stored roster otherwise (a disabled role keeps its place but does not run). */
+  /** The stored roster, Default's too (a disabled role keeps its place but does not run). */
   roster: string[];
   rules: string;
   /** Owner-approved written scope for red-team work; "" when none. */
