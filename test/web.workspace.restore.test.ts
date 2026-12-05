@@ -1,0 +1,56 @@
+import { describe, expect, test } from "bun:test";
+import { lastChatKey, LAST_ROOT_KEY, pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot, workspaceNavHref } from "../src/web/lib/workspace.restore.ts";
+
+// test-only fixtures
+const store = () => {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+};
+const roots = [{ id: "zoomin" }, { id: "nguirim" }];
+const broken = { getItem: () => { throw new Error("denied"); }, setItem: () => { throw new Error("denied"); }, removeItem: () => { throw new Error("denied"); } };
+
+describe("pickRoot precedence", () => {
+  test("a deep link wins over the last used", () => expect(pickRoot(roots, "zoomin", "nguirim")?.id).toBe("zoomin"));
+  test("no link: the last used wins over the first", () => expect(pickRoot(roots, null, "nguirim")?.id).toBe("nguirim"));
+  test("nothing remembered: the first", () => expect(pickRoot(roots, null, undefined)?.id).toBe("zoomin"));
+  test("a removed last project falls back to the first", () => expect(pickRoot(roots, null, "gone")?.id).toBe("zoomin"));
+  test("a removed linked project falls back to the last used", () => expect(pickRoot(roots, "gone", "nguirim")?.id).toBe("nguirim"));
+  test("roots not loaded yet or empty: none", () => { expect(pickRoot(undefined, null, "x")).toBeUndefined(); expect(pickRoot([], null, "x")).toBeUndefined(); });
+  test("a privacy-masked id works like any other", () => expect(pickRoot([{ id: "~/a1b2" }, { id: "~/c3d4" }], null, "~/c3d4")?.id).toBe("~/c3d4"));
+});
+
+describe("remembering", () => {
+  test("project and per-project chat round-trip, a new chat replaces the old", () => {
+    const s = store();
+    rememberRoot("nguirim", s); rememberChat("nguirim", "m1", s); rememberChat("zoomin", "z1", s);
+    expect(readLastRoot(s)).toBe("nguirim");
+    expect(readLastChat("nguirim", s)).toBe("m1");
+    rememberChat("nguirim", "m2", s);
+    expect(readLastChat("nguirim", s)).toBe("m2");
+    expect(readLastChat("zoomin", s)).toBe("z1");
+  });
+  test("null forgets the chat", () => {
+    const s = store();
+    rememberChat("p", "m1", s); rememberChat("p", null, s);
+    expect(readLastChat("p", s)).toBeUndefined();
+  });
+  test("unavailable storage loses the memory without throwing", () => {
+    expect(() => rememberRoot("p", broken)).not.toThrow();
+    expect(readLastRoot(broken)).toBeUndefined();
+  });
+});
+
+describe("sidebar link", () => {
+  test("keeps the last project and chat, and other params", () => {
+    const s = store();
+    rememberRoot("nguirim", s); rememberChat("nguirim", "m1", s);
+    expect(workspaceNavHref({ range: "7d" }, s)).toBe("#/workspace?range=7d&root=nguirim&chat=m1");
+  });
+  test("a masked id is encoded", () => {
+    const s = store();
+    rememberRoot("~/a b", s);
+    expect(workspaceNavHref({}, s)).toBe("#/workspace?root=%7E%2Fa+b");
+  });
+  test("nothing remembered: bare link", () => expect(workspaceNavHref({}, store())).toBe("#/workspace"));
+  test("keys are stable", () => { expect(LAST_ROOT_KEY).toBe("cm-workspace-last-root"); expect(lastChatKey("p")).toBe("cm-workspace-last-chat:p"); });
+});

@@ -22,6 +22,7 @@ import { mentionToken } from "@/lib/workspace.mention.ts";
 import { usePanelController } from "@/lib/workspace.panel.ts";
 import { classifyProblem, isAgentKey, readLastAgent, rememberAgent, type AgentKey } from "@/lib/workspace.model.ts";
 import { chatTitle, useRecents, useRoots } from "@/lib/workspace.use.ts";
+import { pickRoot, readLastChat, readLastRoot, rememberChat, rememberRoot } from "@/lib/workspace.restore.ts";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
@@ -31,8 +32,20 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const { roots, error, reload } = useRoots();
   const rootId = params.get("root");
   const chat = params.get("chat") ?? undefined;
-  const root = roots?.find((r) => r.id === rootId) ?? roots?.[0];
+  // Where to land: the link's project, else the last used, else the first. A bare `#/workspace` also reopens that project's last chat.
+  const root = pickRoot(roots, rootId, readLastRoot());
+  const bare = !rootId && !chat;
   const recents = useRecents(root?.id);
+  const lastChat = bare && root ? readLastChat(root.id) : undefined;
+  const restoring = !!lastChat && !recents.loaded;
+  useEffect(() => {
+    if (!root || !roots) return;
+    if (!bare) { rememberRoot(root.id); rememberChat(root.id, chat ?? null); return; }
+    if (!lastChat || !recents.loaded) return;
+    // A chat that was deleted since is forgotten instead of opened.
+    if (recents.live.some((m) => m.id === lastChat)) location.replace(workspaceHref(root.id, lastChat));
+    else rememberChat(root.id, null);
+  }, [root?.id, roots, bare, chat, lastChat, recents.loaded]);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
@@ -106,7 +119,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
-  else if (!roots) body = <ConnectingSkeleton />;
+  else if (!roots || restoring) body = <ConnectingSkeleton />;
   else if (chat) body = <ActiveChat key={chat} id={chat} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
