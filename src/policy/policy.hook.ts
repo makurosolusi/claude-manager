@@ -38,7 +38,8 @@ export const canApplyHook = (): boolean => hookSource() === "binary" || devHookA
 
 /**
  * Hook command for the running process (§2.4), always absolute and exec form (no shell, no PATH lookup).
- * Compiled binary: `/usr/bin/env -u … <live binary> hook pre-tool-use` (or `<binary>` before the first install; hook.command.form.ts). From source: 409 unless the dev opt-in (`devHook` = `--dev-hook`), then
+ * Compiled binary: `/usr/bin/env -u … <live binary> hook pre-tool-use`, on Windows `cmd.exe /d /s /v:off /c set … "<live binary>" hook pre-tool-use`
+ * (or `<binary>` before the first install; hook.command.form.ts). From source: 409 unless the dev opt-in (`devHook` = `--dev-hook`), then
  * `<bun> --config=/dev/null --no-env-file <abs src/cli.ts> hook pre-tool-use`. Doctor reports a source hook as FAIL:
  * whoever can edit the checkout can change its decisions.
  */
@@ -52,10 +53,15 @@ export function hookCommand(execPath = process.execPath, devHook = false, tail: 
   return { command: execPath, args: [...DEV_BUN_FLAGS, resolve(import.meta.dir, "..", "cli.ts"), ...tail] };
 }
 
-/** The PreToolUse hook group registered in settings. */
-export function hookGroup(execPath?: string, devHook?: boolean): HookGroup {
+/**
+ * The PreToolUse hook group registered in settings. On Windows a hook that fails to start (its cmd.exe wrapper,
+ * hook.command.form.ts) must block, not let the call through: `onFailure` needs Claude Code 2.1.295, below the floor
+ * this project supports (MIN_CLAUDE, host/health.context.ts). Elsewhere the group stays as it was written before.
+ */
+export function hookGroup(execPath?: string, devHook?: boolean, platform: string = process.platform): HookGroup {
   const { command, args } = hookCommand(execPath, devHook);
-  return { matcher: HOOK_MATCHER, hooks: [{ type: "command", command, args, timeout: HOOK_TIMEOUT_SECONDS }] };
+  const onFailure = platform === "win32" ? { onFailure: "block" as const } : {};
+  return { matcher: HOOK_MATCHER, hooks: [{ type: "command", command, args, timeout: HOOK_TIMEOUT_SECONDS, ...onFailure }] };
 }
 
 export const SLEEP_HOOK_ARGS: readonly string[] = ["hook", "sleep"];

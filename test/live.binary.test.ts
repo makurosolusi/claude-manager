@@ -119,3 +119,11 @@ test("install (goLive) promotes, and every hook it writes points at the live pat
   expect(unwrapHook(hookGroup(dist).hooks[0]!).command).toBe(liveBinPath());
   for (const h of sleepHooks(dist)) expect(unwrapHook(h.group.hooks[0]!).command).toBe(liveBinPath());
 });
+
+test("Windows (injected platform): the live binary is claude-manager.exe; only the policy hook blocks on failure there", () => {
+  expect(liveBinPath("win32")).toBe(join(ctx.app, "bin", "claude-manager.exe"));
+  expect(liveBinPath("darwin")).toBe(join(ctx.app, "bin", "claude-manager"));
+  const dist = standIn("win", "1.2.3");
+  expect(hookGroup(dist, false, "win32").hooks[0]!.onFailure).toBe("block");
+  expect(hookGroup(dist, false, "darwin").hooks[0]).not.toHaveProperty("onFailure");
+});

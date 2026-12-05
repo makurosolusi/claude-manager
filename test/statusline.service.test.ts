@@ -213,3 +213,12 @@ describe("status, API and operation", () => {
     }
   });
 });
+
+describe("Windows form (injected platform)", () => {
+  test("a bare word Git Bash and PowerShell both run: forward slashes, the home as ~, no env guard", () => {
+    const exe = join(ctx.home, ".claude-manager", "bin", "claude-manager.exe");
+    expect(ownStatusLine(exe, "win32")).toEqual({ type: "command", command: "~/.claude-manager/bin/claude-manager.exe statusline", refreshInterval: 10 });
+    // Outside the home a path with a space falls back to a quoted word (Git Bash).
+    expect(ownStatusLine("/opt/my apps/claude-manager.exe", "win32").command).toBe("'/opt/my apps/claude-manager.exe' statusline");
+  });
+});

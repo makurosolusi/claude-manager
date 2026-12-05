@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { appDir } from "../app.paths.ts";
+import { appDir, home } from "../app.paths.ts";
 import { userSettingsPath } from "../claude/claude.paths.ts";
 import { patchSettingsFile, StaleSettingsError } from "../claude/settings.write.ts";
 import { backupSuffixFor, etagOf, readTextCapped, sameFile, writeTextAtomic } from "../claude/text.file.ts";
@@ -21,17 +21,30 @@ const MAX_BYTES = 1024 * 1024;
 const REFRESH_SECONDS = 10;
 const NOT_INSTALLED = "claude-manager is not installed for this user. Run: claude-manager install";
 
-/** The word as the shell reads it back; Windows paths get forward slashes (Git Bash eats backslashes). */
-function shellWord(word: string): string {
-  const w = process.platform === "win32" ? word.replaceAll("\\", "/") : word;
-  return /^[\w@%+:,./-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`;
+/**
+ * The word as the shell reads it back. Windows (statusline docs, "Windows configuration", checked 2026-12-05): the line
+ * runs in Git Bash, or PowerShell without it, and has no exec form. Forward slashes (Git Bash eats backslashes) and the
+ * home folder as `~` (both shells expand it) leave a bare word both read alike, even for a home with a space.
+ */
+function shellWord(word: string, platform: string): string {
+  let w = word;
+  if (platform === "win32") {
+    w = w.replaceAll("\\", "/");
+    const h = home().replaceAll("\\", "/");
+    if (w.toLowerCase().startsWith(`${h.toLowerCase()}/`)) w = `~${w.slice(h.length)}`;
+  }
+  return /^~?[\w@%+:,./-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`;
 }
 
-/** The value written to `statusLine`. It names no style: the command reads that, so changing it needs no settings write. */
-export function ownStatusLine(execPath?: string): Record<string, unknown> {
+/**
+ * The value written to `statusLine`. It names no style: the command reads that, so changing it needs no settings write.
+ * Windows gets no env guard: one string can't clear variables in both Git Bash and PowerShell, and the status line
+ * only prints (it decides nothing, unlike the policy hook).
+ */
+export function ownStatusLine(execPath?: string, platform: string = process.platform): Record<string, unknown> {
   const plain = hookCommand(execPath, false, ["statusline"]);
-  const { command, args } = hookSource(execPath) === "binary" ? wrapHook(plain.command, plain.args) : plain;
-  return { type: "command", command: [command, ...args].map(shellWord).join(" "), refreshInterval: REFRESH_SECONDS };
+  const { command, args } = hookSource(execPath) === "binary" && platform !== "win32" ? wrapHook(plain.command, plain.args, platform) : plain;
+  return { type: "command", command: [command, ...args].map((w) => shellWord(w, platform)).join(" "), refreshInterval: REFRESH_SECONDS };
 }
 
 const recordOf = (m: Manifest): InstallRecord | undefined => Object.values(m.installs).find((r) => r.scope === "user" && sameFile(r.settingsPath, userSettingsPath()));

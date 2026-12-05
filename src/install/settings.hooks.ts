@@ -8,7 +8,7 @@ export type HookEvent = "PreToolUse" | "Stop" | "SessionStart" | "UserPromptSubm
 /** One hook group (exec form when `args` is set); `matcher` omitted = fires on every occurrence of the event. */
 export interface HookGroup {
   matcher?: string;
-  hooks: { type: "command"; command: string; args?: string[]; timeout?: number; async?: boolean }[];
+  hooks: { type: "command"; command: string; args?: string[]; timeout?: number; async?: boolean; onFailure?: "block" | "continue" }[];
 }
 
 /** A hook group placed under an event other than (or besides) the main policy PreToolUse group. */
