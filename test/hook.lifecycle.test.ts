@@ -165,7 +165,8 @@ describe("resume capsule", () => {
   test("stays under 3000 characters, keeps the workers and is empty without content", () => {
     const b = emptyBrain();
     b.sections.tasks = Array.from({ length: 30 }, (_, n) => item(n + 1, `${n} ${"x".repeat(250)}`));
-    const out = capsule(b, new Map(Array.from({ length: 60 }, (_, n) => [`ag${n}`, beat("tool")])), Date.now());
+    const now = Date.now(); // one ts for all: the capsule sorts newest first, so ms ticks between beats would reorder them
+    const out = capsule(b, new Map(Array.from({ length: 60 }, (_, n) => [`ag${n}`, { ...beat("tool"), ts: now }])), now);
     expect(out.length).toBeLessThanOrEqual(CAPSULE_MAX);
     for (const s of ["- ag0 (coder)", "- 29 x", "/w/tree-a", " more)"]) expect(out).toContain(s);
     expect(capsule(emptyBrain(), new Map(), 0)).toBe("");

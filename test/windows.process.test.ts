@@ -95,7 +95,7 @@ describe("crash recovery on Windows", () => {
     mkdirSync(dir, { recursive: true });
     for (const id of ["a", "b"]) writeFileSync(join(dir, `${id}.jsonl`), `${JSON.stringify({ type: "user", cwd: "C:\\work" })}\n`);
     const ours = (id: string) => `claude.exe --resume ${id} --mcp-config ${mcpConfigPath(id)}`; // a bare name: isClaude reads paths with the runtime path rules
-    const before = Date.now() - 60_000; // started before this host process: test-only
+    const before = Date.now() - process.uptime() * 1000 - 60_000; // started before this host (test) process: test-only
     const scan = () => [
       { pid: 101, ppid: 9999, command: ours("a"), createdMs: before }, // its host 9999 is gone
       { pid: 102, ppid: 9998, command: "claude.exe --resume b", createdMs: before }, // parent gone, but no marker: the owner's own
@@ -121,7 +121,7 @@ describe("crash recovery on Windows", () => {
   test("the boot reap on Windows leaves an owner's claude --resume alone and kills only our marked child", async () => {
     const mine = Bun.spawn(["sleep", "30"]); // test-only stand-ins, both spawned here
     const owners = Bun.spawn(["sleep", "30"]);
-    const created = Date.now() - 60_000;
+    const created = Date.now() - process.uptime() * 1000 - 60_000; // before this host (test) process started
     const rows = new Map([
       [mine.pid, { command: `claude.exe --resume m1 --mcp-config ${mcpConfigPath("m1")}`, createdMs: created }],
       [owners.pid, { command: "claude.exe --resume m2", createdMs: created }],
