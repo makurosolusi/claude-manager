@@ -21,7 +21,7 @@ export function ManagersPage({ since, range }: PageProps) {
   const socket = useManagersSocket();
   const live = useManagersLive(socket);
   // Workers of every running host manager, refetched on its events: the faces in rows, the summary and the peek.
-  const detail = useHomeDetail(socket, sortManagers(live.data?.managers ?? []).filter((m) => m.status !== "suspended" && m.status !== "exited"));
+  const detail = useHomeDetail(socket, sortManagers(live.data?.managers ?? []).filter((m) => m.status !== "suspended" && m.status !== "exited"), { workersOnly: true });
   const workersOf = Object.fromEntries(Object.entries(detail).map(([id, d]) => [id, d.workers]));
   const inbox = useInbox();
   const deviceNames = useDeviceNames();

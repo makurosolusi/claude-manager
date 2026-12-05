@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { FailurePanel } from "@/components/managers.failure.tsx";
 import { OtherSessions, type OtherRow } from "@/components/managers.others.tsx";
@@ -7,6 +8,16 @@ import { useContinue } from "@/lib/continue.session.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 import { useSelfWork } from "@/lib/selfwork.ts";
+
+/** From `sm` the Live table has the Continue column; below it the outside sessions keep their own list, help text included. */
+const WIDE = "(min-width: 40rem)";
+const isWide = () => typeof matchMedia !== "function" || matchMedia(WIDE).matches;
+function onWidth(changed: () => void): () => void {
+  if (typeof matchMedia !== "function") return () => {};
+  const mq = matchMedia(WIDE);
+  mq.addEventListener("change", changed);
+  return () => mq.removeEventListener("change", changed);
+}
 
 /** Plain sessions only: managers have their own page, so a `manager` row never shows here. */
 export const plainSessions = <T extends Pick<OutsideSession, "kind">>(items: readonly T[]): T[] => items.filter((o) => o.kind === "session");
@@ -38,9 +49,10 @@ export function ContinueCell({ id, outside: x }: { id: string; outside: Outside 
   );
 }
 
-/** A failed Continue (409 offers Copy to a new manager or Suspend), then outside sessions the table does not already show. */
+/** A failed Continue (409 offers Copy to a new manager or Suspend), then outside sessions the table does not already show; on phones (no Continue column) every outside session, with its help text. */
 export function LiveOutside({ outside: x, tableIds }: { outside: Outside; tableIds: ReadonlySet<string> }) {
-  const rest = notInTable(x.rows, tableIds);
+  const wide = useSyncExternalStore(onWidth, isWide, isWide);
+  const rest = wide ? notInTable(x.rows, tableIds) : x.rows;
   const work = useSelfWork(rest.map((r) => r.sessionId));
   const fail = x.cont.fail;
   const failed = fail ? x.rows.find((o) => o.sessionId === fail.sessionId) : undefined;

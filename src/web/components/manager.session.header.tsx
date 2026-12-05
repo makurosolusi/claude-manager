@@ -6,7 +6,7 @@ import { DivisionSwitch } from "@/components/manager.session.division.tsx";
 import { SessionMenu } from "@/components/manager.session.menu.tsx";
 import { RenamedNotice, RenameDialog } from "@/components/manager.session.rename.tsx";
 import { costText } from "@/components/managers.cells.tsx";
-import { managerFace, useTeams } from "@/components/managers.persona.ts";
+import { managerFace, projectOf, useTeams } from "@/components/managers.persona.ts";
 import { FaceRing } from "@/components/managers.unified.cells.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { UsageChips } from "@/components/usage.chips.tsx";
@@ -19,7 +19,6 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { contextLevel } from "@/lib/context.level.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { projectLabel } from "@/lib/managers.list.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
 import type { ChatState } from "@/lib/managers.model.ts";
@@ -73,8 +72,8 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
   const [renamed, setRenamed] = useState<{ was: string | undefined; now: string | null } | null>(null);
   const status = managerStatus(m, useNow(), workers);
   const teams = useTeams();
-  const folder = projectLabel(m.cwd, null).name;
-  const f = managerFace(m.agent, m.name ? `${m.name} (${folder})` : folder, teams);
+  const folder = projectOf(m.cwd);
+  const f = managerFace(m.agent, m.name && folder ? `${m.name} (${folder})` : m.name ?? folder, teams);
   const ModeIcon = m.mode === "terminal" ? SquareTerminal : MessageSquare;
   const save = (name: string | null) => { setRenamed({ was: m.name, now: name }); setRenaming(false); onRename(name); };
   return (
@@ -113,7 +112,7 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
       {smart?.modelError && <span role="alert" className="min-w-0 text-xs break-words text-tone-danger-fg">Model not changed: {smart.modelError}</span>}
     </div>
     {renamed && <RenamedNotice was={renamed.was} now={renamed.now} onUndo={() => { onRename(renamed.was ?? null); setRenamed(null); }} onClose={() => setRenamed(null)} />}
-    <RenameDialog open={renaming} name={m.name} fallback={folder} busy={busy === "rename"} onSave={save} onClose={() => setRenaming(false)} />
+    <RenameDialog open={renaming} name={m.name} fallback={folder ?? "this project"} busy={busy === "rename"} onSave={save} onClose={() => setRenaming(false)} />
     </>
   );
 }

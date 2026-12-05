@@ -6,7 +6,7 @@ import { BotIdentity } from "@/components/bot.identity.tsx";
 import { FaceStack } from "@/components/face.stack.tsx";
 import { ReasonLine } from "@/components/managers.cells.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
-import { managerFace } from "@/components/managers.persona.ts";
+import { managerFace, projectOf } from "@/components/managers.persona.ts";
 import { TeamChip } from "@/components/managers.unified.cells.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -51,14 +51,15 @@ export const openHref = (m: Pick<ManagerRow, "id" | "cwd" | "mode">): string => 
 export function HomeCard({ m, name, detail, activity, health, spentUsd, canWrite, ctl, ask, teams = [] }: CardProps) {
   const status = managerStatus(m, useNow(), runningOf(detail?.workers));
   const workers = (detail?.workers ?? []).filter((w) => LIVE.includes(w.status));
-  const f = managerFace(m.agent, name, teams, m.division);
+  const hidden = !m.name && projectOf(m.cwd) === null; // privacy mode hid the folder: name the bot only
+  const f = managerFace(m.agent, hidden ? null : name, teams, m.division);
   const a = actionsFor(m, status);
   const busy = ctl.busyId === m.id;
   const doing = status.key === "working" ? activity?.doing : null;
   const last = activity?.last ?? detail?.last;
   const busyTypes = new Set(workers.filter((w) => w.status === "running").map((w) => w.type));
   const roster = f.team?.roster ?? [];
-  const label = `${f.nickname} (${name})`;
+  const label = hidden ? f.nickname : `${f.nickname} (${name})`;
   return (
     <li className={cn("relative flex min-w-0 flex-col gap-3 overflow-hidden rounded-xl border bg-card p-4 text-card-foreground", workers.length > 0 && "border-tone-info-border")}>
       {workers.length > 0 && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-tone-info-fg/60 motion-safe:animate-pulse" />}

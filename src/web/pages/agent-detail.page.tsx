@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Pencil, TriangleAlert } from "lucide-react";
 import type { PageProps } from "@/lib/page.props.ts";
 import type { AgentDetail, AgentsResponse } from "../../server/agents.types.ts";
-import type { DivisionsResponse } from "../../server/divisions.types.ts";
+import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
 import type { InstalledResponse } from "../../server/market.types.ts";
 import { AgentForm } from "@/components/agent.form.tsx";
 import { AgentFormHeader } from "@/components/agent.form.header.tsx";
@@ -54,6 +54,12 @@ function Failure({ name, error, onRetry }: { name: string; error: Error; onRetry
       <Button size="xs" variant="outline" onClick={onRetry}>Retry</Button>
     </div>
   );
+}
+
+/** The division whose manager `name` is, when the agent API has no such agent (404); undefined for a real agent or any other name. */
+export function managerProfileTeam(name: string, data: AgentDetail | undefined, error: Error | undefined, teams: readonly DivisionView[] | undefined): DivisionView | undefined {
+  if (data || !error || !isNotFound(error)) return undefined;
+  return teams?.find((d) => d.agent === name && !d.implicit);
 }
 
 /** Tabs that have nothing for this agent: built-ins and plugin agents have no prompt to show and nothing to remove. */
@@ -112,9 +118,10 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
   const apiPath = `/api/agents/${encodeURIComponent(name)}`;
   const { data, error } = useApi<AgentDetail>(apiPath, {}, tick);
   const editing = editParam && write === "write" && !!data && data.kind !== "external";
-  const list = useApi<AgentsResponse>("/api/agents", {}, tick);
+  // The pool list and market only serve a real agent: a division manager's profile (404 here) never fetches them.
+  const list = useApi<AgentsResponse>(data ? "/api/agents" : null, {}, tick);
   const divisions = useApi<DivisionsResponse>("/api/divisions", {}, tick);
-  const marketApi = useApi<InstalledResponse>("/api/market/installed", {}, tick);
+  const marketApi = useApi<InstalledResponse>(data ? "/api/market/installed" : null, {}, tick);
   const market = useMemo(() => marketByName(marketApi.data?.items), [marketApi.data]);
   const taken = useMemo(() => new Set(list.data?.items.map((r) => r.name)), [list.data]);
   const { ops, dialogs } = useAgentOps({ etag: data?.etag, taken, market, onNotice: setNotice, onReload: reload, onRemoved: backToList });
@@ -139,7 +146,8 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
   const tab = detailTab(params);
   const onNotice = (n: Notice) => setNotice(n);
   // A division's manager (`<id>-manager`) is no pool agent: it gets its own read-only profile instead of "Agent not found".
-  const managerTeam = divisions.data?.items.find((d) => d.agent === name && !d.implicit);
+  // A real agent of that name (the API answers) wins.
+  const managerTeam = managerProfileTeam(name, data, error, divisions.data?.items);
   if (managerTeam) return <ManagerProfile team={managerTeam} teams={divisions.data!.items} tick={tick} />;
   return (
     <div className="flex flex-col gap-4">

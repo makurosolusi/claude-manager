@@ -124,6 +124,8 @@ describe("manager cards and feed", () => {
   test("an unknown cost is a dash; a suspended manager offers Resume; what it was doing is not shown once idle", () => {
     const html = view({ live: liveOf([rec("app", { status: "suspended" })], { activity: { app: { doing: "Using Read", last: null } } }) });
     expect(html).not.toContain("today"); // no estimate shown until it is known
+    expect(html).toContain("<time"); // the last activity still shows
+    expect(view({ budget: { perManager: { app: { level: "ok", spentTodayUsd: 0.25 } } } })).toContain("est. $0.25 today ·");
     expect(html).toContain('aria-label="Resume Max (app)"');
     expect(html).not.toContain("Using Read");
   });

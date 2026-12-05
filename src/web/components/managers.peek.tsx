@@ -4,7 +4,7 @@ import { BotIdentity } from "@/components/bot.identity.tsx";
 import { openHref } from "@/components/home.card.tsx";
 import { costText } from "@/components/managers.cells.tsx";
 import { liveWorkers } from "@/components/managers.list.tsx";
-import { managerFace } from "@/components/managers.persona.ts";
+import { managerFace, projectOf } from "@/components/managers.persona.ts";
 import { SourceBadge, StatusDot, TeamChip } from "@/components/managers.unified.cells.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
@@ -12,6 +12,7 @@ import { buttonVariants } from "@/components/ui/button.tsx";
 import { presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import type { UnifiedRow } from "@/lib/managers.unified.ts";
 
 const LINK = "rounded-sm text-sm underline underline-offset-4 outline-hidden max-sm:inline-flex max-sm:min-h-11 max-sm:items-center focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -57,7 +58,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
           </section>
         )}
         <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Project</dt><dd className="min-w-0 break-words">{r.name}{r.path && <span className="block font-mono text-xs break-all text-muted-foreground">{r.path}</span>}</dd>
+          <dt className="text-muted-foreground">Project</dt><dd className="min-w-0 break-words">{r.cwd && !projectOf(r.cwd) ? <span className="text-muted-foreground">{PRIVACY_HIDDEN}</span> : <>{r.name}{r.path && <span className="block font-mono text-xs break-all text-muted-foreground">{r.path}</span>}</>}</dd>
           <dt className="text-muted-foreground">Cost today</dt><dd className="tabular-nums">{costText(r.costUsd)}</dd>
           <dt className="text-muted-foreground">Last activity</dt><dd><RelativeTime iso={r.lastActivity} /></dd>
         </dl>

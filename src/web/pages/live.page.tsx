@@ -28,7 +28,7 @@ import type { ContextLevel } from "@/lib/context.level.ts";
 
 const STATUS_LABEL = { live: "Live", idle: "Idle", ended: "Ended" } as const;
 const LEVEL_NAME = { ok: "OK", warn: "Warning", danger: "Critical" } as const;
-/** A session's status in the one vocabulary the Managers pages use (idle is calm, never amber). */
+/** A session's status colour in the one vocabulary the Managers pages use (idle is calm, never amber); the words stay the facet's (Live, Idle, Ended). */
 const PRESENCE_OF: Record<(typeof SESSION_STATUSES)[number], Presence> = { live: "working", idle: "idle", ended: "offline" };
 const LEVELS: ContextLevel[] = ["ok", "warn", "danger"];
 const LEVEL_ORDER = Object.fromEntries(LEVELS.map((l, i) => [l, i]));
@@ -61,8 +61,8 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
   const outside = useOutside(dataVersion + retry);
   const hasOutside = outside.rows.length > 0;
   const columns = useMemo<Column<LiveSession>[]>(() => [
-    ...liveColumns(now).map((c) => (c.id === "status" ? { ...c, cell: (s: LiveSession) => <StatusPill status={PRESENCE_OF[sessionStatus(s.last_ts, now)]} variant="dot" /> } : c)),
-    ...(hasOutside ? [{ id: "continue", header: <span className="sr-only">Actions</span>, cell: (s: LiveSession) => <ContinueCell id={s.id} outside={outside} />, align: "right" as const, hideable: false, width: "w-48" }] : []),
+    ...liveColumns(now).map((c) => (c.id === "status" ? { ...c, cell: (s: LiveSession) => { const st = sessionStatus(s.last_ts, now); return <StatusPill status={PRESENCE_OF[st]} pending={STATUS_LABEL[st]} variant="dot" />; } } : c)),
+    ...(hasOutside ? [{ id: "continue", header: <span className="sr-only">Actions</span>, cell: (s: LiveSession) => <ContinueCell id={s.id} outside={outside} />, align: "right" as const, hideable: false, hideBelow: "sm" as const, width: "w-48" }] : []),
   ], [now, hasOutside, outside.cont.busyId, outside.canWrite, outside.rows]);
   const tableIds = useMemo(() => new Set((data ?? []).map((s) => s.id)), [data]);
   const set = (id: string) => (next: string[]) => view.go({ filters: { ...state.filters, [id]: next } });

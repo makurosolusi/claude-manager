@@ -4,7 +4,7 @@ import type { ManagersList } from "../../server/managers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { managerFace } from "@/components/managers.persona.ts";
+import { managerFace, projectOf } from "@/components/managers.persona.ts";
 import { TeamChip } from "@/components/managers.unified.cells.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -12,7 +12,7 @@ import { buttonVariants } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { botName, personaFor, presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
-import { fmtProject } from "@/lib/format.ts";
+import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
@@ -62,7 +62,7 @@ export function ManagerProfile({ team, teams, tick }: Props) {
                   const s = managerStatus(m, now, m.workers ?? 0);
                   return (
                     <li key={m.id} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-                      <BotIdentity name={f.role} manager size="md" line={m.name ?? fmtProject(m.cwd)} presence={presenceOf(s.key)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
+                      <BotIdentity name={f.role} manager size="md" line={m.name ?? projectOf(m.cwd) ?? PRIVACY_HIDDEN} presence={presenceOf(s.key)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
                       <StatusPill status={s} />
                     </li>
                   );

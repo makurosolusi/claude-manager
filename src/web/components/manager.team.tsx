@@ -5,11 +5,10 @@ import { BotIdentity } from "@/components/bot.identity.tsx";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import { WorkersList } from "@/components/manager.session.workers.tsx";
-import { managerFace, useTeams } from "@/components/managers.persona.ts";
+import { managerFace, projectOf, useTeams } from "@/components/managers.persona.ts";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { botName, presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
-import { projectLabel } from "@/lib/managers.list.ts";
 import type { ToolCall } from "@/lib/managers.model.ts";
 import { managerStatus, runningOf } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
@@ -68,7 +67,7 @@ function Roster({ roster, busy, lead }: { roster: readonly string[]; busy: Recor
 export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, readOnly, onPrefill }: Props) {
   const status = managerStatus(m, useNow(), runningOf(workerViews));
   const teams = useTeams();
-  const f = managerFace(m.agent, m.name ?? projectLabel(m.cwd, null).name, teams);
+  const f = managerFace(m.agent, m.name ?? projectOf(m.cwd), teams);
   return (
     <div aria-label="Team" role="group" className="flex flex-col">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b px-4 py-4">

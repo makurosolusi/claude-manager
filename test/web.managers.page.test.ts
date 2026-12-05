@@ -260,6 +260,8 @@ describe("managers page", () => {
     expect(html).toContain("host did not start: port busy");
     expect(html).toContain("Start host");
     expect(html).not.toContain(">Stopped<"); // the host state lives in the sidebar, not in the summary
+    expect(html).toContain("Working now"); // its cell now says who works
+    expect(html).toContain("No bots working");
     const ro = renderToStaticMarkup(createElement(HostDownPanel, { cause: "x", canWrite: false, busy: false, onStart: noop }));
     expect(ro).not.toContain("Start host");
     expect(ro).toContain("claude-manager run");
