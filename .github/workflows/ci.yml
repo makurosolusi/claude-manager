@@ -17,7 +17,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Never on main: a cancelled main run would skip that push's secret scan.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -56,8 +57,8 @@ jobs:
       - run: bun run build bun-linux-x64
 
   # Windows 11 (arm64) and Windows Server (x64), each in 4 shards: tests, plus typecheck and the compiled exe in shard 1.
-  # A workflow_dispatch `files` input, or a `CI-Files: test/a.test.ts test/b.test.ts` trailer in the pushed commit's
-  # message, runs only those files (scripts/test.shard.ts).
+  # Off main, a workflow_dispatch `files` input, or a `CI-Files: test/a.test.ts test/b.test.ts` trailer in the head
+  # commit's message, runs only those files (scripts/test.shard.ts).
   windows:
     strategy:
       fail-fast: false
@@ -76,7 +77,6 @@ jobs:
         shell: pwsh
     env:
       CI_FILES: ${{ github.event.inputs.files }}
-      COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -88,11 +88,12 @@ jobs:
           key: bun-${{ matrix.os }}-${{ hashFiles('bun.lock') }}
 
       - run: bun install --frozen-lockfile
+      # Off main only: a push to main always runs the whole suite. A dispatch `files` input wins over the trailer.
       - name: Files from a CI-Files commit trailer
-        if: github.event_name == 'push'
+        if: github.ref != 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
-          $line = ($env:COMMIT_MESSAGE -split "`n" | Where-Object { $_ -match '^CI-Files:' } | Select-Object -Last 1)
-          if ($line) { "CI_FILES=$(($line -replace '^CI-Files:', '').Trim())" >> $env:GITHUB_ENV }
+          $line = (git log -1 --format=%B | Where-Object { $_ -match '^CI-Files:' } | Select-Object -Last 1)
+          if ($line -and -not $env:CI_FILES) { "CI_FILES=$(($line -replace '^CI-Files:', '').Trim())" >> $env:GITHUB_ENV }
       - if: matrix.shard == 1
         run: bun run typecheck
       # Built before the tests: test/windows.smoke.test.ts runs this exe.
