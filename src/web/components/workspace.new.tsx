@@ -12,7 +12,7 @@ import { useAttachments } from "@/lib/workspace.attach.ts";
 import { sendWorkspaceMessage, setPermissionMode, startChat, type PermissionMode, type WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { classifyProblem, readLastModel, rememberModel, type AgentKey } from "@/lib/workspace.model.ts";
 import { EMPTY_META } from "@/lib/workspace.meta.ts";
-import { heroOf, placeholderFor, sendLabelFor, startersFor, teamCards, teamSpend } from "@/lib/workspace.hero.ts";
+import { heroOf, pendingReason, placeholderFor, sendLabelFor, startersFor, teamCards, teamSpend } from "@/lib/workspace.hero.ts";
 import { useHeroData } from "@/lib/workspace.hero.use.ts";
 
 /** The composer this page had is replaced by the opened chat's: focus the new one as soon as it exists (a chat loads in well under 3 s). */
@@ -75,7 +75,7 @@ export function NewChat({ root, agent, readOnly, insert, onAgent, onChat, onBrow
         <WorkspaceComposer
           onSend={(t, i) => void start(t, i)}
           working={false}
-          starting={starting}
+          starting={starting || hero.pending === "loading"}
           onStop={() => {}}
           onNewChat={() => put("")}
           meta={EMPTY_META}
@@ -85,7 +85,7 @@ export function NewChat({ root, agent, readOnly, insert, onAgent, onChat, onBrow
           placeholder={placeholderFor(hero, root.name)}
           sendLabel={sendLabelFor(hero)}
           onBrowse={onBrowse}
-          blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : undefined}
+          blockedReason={readOnly ? "This dashboard is read-only, so chats cannot be started here." : hero.pending === "unknown" ? pendingReason(hero) : undefined}
           chips={<><ModelChip model={model} busy={false} onPick={(m) => { setModel(m ?? undefined); rememberModel(root.id, m); }} /><ModeChip mode={mode} onPick={setMode} /></>}
         />
         <TeamStarters starters={startersFor(hero, root.name)} onPick={put} />

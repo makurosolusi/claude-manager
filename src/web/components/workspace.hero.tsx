@@ -14,17 +14,18 @@ const PILL = `inline-flex h-8 flex-none items-center gap-1.5 rounded-full border
 /** localStorage key: the "How it works" strip was dismissed. */
 export const HOW_DISMISSED_KEY = "cm-workspace-how-dismissed";
 
-/** One bot in the face row: hover tells what it is good for, a click opens its card with "Ask <bot> directly". */
+/** One bot in the face row: hover tells what it is good for, a click or tap opens its card with "Ask <bot> directly". On phones only the face shows, 44 px. */
 function BotButton({ bot: b, busy, onAsk }: { bot: HeroBot; busy: boolean; onAsk: (text: string) => void }) {
   return (
     <li className="min-w-0">
       <Popover label={`${b.nickname}, ${b.name}`} trigger={(p) => (
         <Tooltip side="top" content={b.goodFor ? `Good for: ${b.goodFor}` : b.name}>
           <button type="button" aria-haspopup="dialog" aria-label={`${b.nickname}, ${b.name}${busy ? ", busy in another chat" : ""}`} {...p}
-            className={`group flex w-24 flex-col items-center gap-1 rounded-xl px-1 py-2 text-center hover:bg-accent aria-expanded:bg-accent motion-safe:transition-colors ${FOCUS}`}>
-            <Face role={b.name} size={40} working={busy} className="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5" />
-            <span className="w-full truncate text-xs font-medium">{b.nickname}</span>
-            <span className="w-full truncate text-[11px] text-muted-foreground">{b.nickname === b.name ? fmtModel(b.model) : `${b.name} · ${fmtModel(b.model)}`}</span>
+            className={`group flex w-24 flex-col items-center gap-1 rounded-xl px-1 py-2 text-center hover:bg-accent aria-expanded:bg-accent motion-safe:transition-colors max-sm:size-11 max-sm:justify-center max-sm:p-0 ${FOCUS}`}>
+            <span className="max-sm:hidden"><Face role={b.name} size={40} working={busy} className="motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5" /></span>
+            <span className="sm:hidden"><Face role={b.name} size={32} working={busy} /></span>
+            <span className="w-full truncate text-xs font-medium max-sm:hidden">{b.nickname}</span>
+            <span className="w-full truncate text-[11px] text-muted-foreground max-sm:hidden">{b.nickname === b.name ? fmtModel(b.model) : `${b.name} · ${fmtModel(b.model)}`}</span>
           </button>
         </Tooltip>
       )}>
@@ -65,33 +66,28 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
   const m = hero.manager;
   const busyBots = hero.bots.filter((b) => busy.has(b.name)).length + (hero.agent && busy.has(hero.agent) ? 1 : 0);
   return (
-    <section aria-label={m ? `Your team: ${hero.name}` : "Plain Claude"} className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm max-sm:gap-3 max-sm:p-3">
+    <section aria-label={m ? `Your team: ${hero.name}` : hero.pending ? "Your team" : "Plain Claude"} aria-busy={hero.pending === "loading" || undefined} className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm max-sm:gap-3 max-sm:p-3">
       <div className="flex items-start gap-4 max-sm:items-center max-sm:gap-3">
         <span className="max-sm:hidden"><TeamFace hero={hero} size={72} /></span>
         <span className="sm:hidden"><TeamFace hero={hero} size={40} /></span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase max-sm:hidden">{m ? "Your team" : "No team"}</p>
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase max-sm:hidden">{m || hero.pending ? "Your team" : "No team"}</p>
           <h2 className="truncate text-xl font-semibold tracking-tight max-sm:text-base">{m ? `${m.nickname} · ${hero.name}` : hero.name}</h2>
-          <p className="text-sm text-muted-foreground max-sm:hidden">{m ? `${m.title}. ${MANAGER_LINE}` : hero.purpose}</p>
+          {(m || hero.purpose) && <p className="text-sm text-muted-foreground max-sm:hidden">{m ? `${m.title}. ${MANAGER_LINE}` : hero.purpose}</p>}
           {m && <p className="truncate text-xs text-muted-foreground sm:hidden">{plural(hero.bots.length, "bot")}{busyBots > 0 && ` · ${busyBots} busy`}</p>}
         </div>
         <Popover align="end" label="Choose a team" trigger={(p) => (
           <button type="button" aria-haspopup="dialog" aria-label={`Team: ${hero.name}. Switch team`} {...p} className={PILL}>
-            <ArrowRightLeft aria-hidden className="size-3.5" /><span className="max-sm:sr-only">{m ? "Switch team" : "Pick a team"}</span>
+            <ArrowRightLeft aria-hidden className="size-3.5" /><span className="max-sm:sr-only">{m || hero.pending ? "Switch team" : "Pick a team"}</span>
           </button>
         )}>
           <TeamSwitcher cards={cards} value={hero.key} onPick={onPick} />
         </Popover>
       </div>
       {m && hero.bots.length > 0 && (
-        <>
-          <ul aria-label="Bots on this team" className="-mx-1 flex flex-wrap gap-1 max-sm:hidden">
+          <ul aria-label="Bots on this team" className="-mx-1 flex flex-wrap gap-1 max-sm:gap-0">
             {hero.bots.map((b) => <BotButton key={b.name} bot={b} busy={busy.has(b.name)} onAsk={onAsk} />)}
           </ul>
-          <ul aria-label="Bots on this team" className="flex -space-x-1.5 sm:hidden">
-            {hero.bots.slice(0, 8).map((b) => <li key={b.name}><Face role={b.name} size={28} working={busy.has(b.name)} className="rounded-full ring-2 ring-card" /></li>)}
-          </ul>
-        </>
       )}
       {m && hero.bots.length === 0 && <p className="text-sm text-muted-foreground">This team has no bots yet. Add some on the <a href="#/divisions" className="underline underline-offset-2">Divisions page</a>.</p>}
       {m && (

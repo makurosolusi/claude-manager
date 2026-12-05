@@ -6,9 +6,9 @@ import { plural } from "@/lib/format.ts";
 import type { AgentKey } from "@/lib/workspace.model.ts";
 import type { Hero } from "@/lib/workspace.hero.ts";
 
-/** The face of a team card: its manager's bot, or a spark for plain Claude. */
-export function TeamFace({ hero, size }: { hero: Pick<Hero, "manager">; size: number }) {
-  if (hero.manager) return <AgentAvatar role={hero.manager.role} size={size} manager decorative />;
+/** The face of a team card: its manager's bot (faded while the team is not known yet), or a spark for plain Claude. */
+export function TeamFace({ hero, size }: { hero: Pick<Hero, "manager" | "pending">; size: number }) {
+  if (hero.manager || hero.pending) return <AgentAvatar role={hero.manager?.role ?? "manager"} size={size} manager decorative className={hero.pending === "loading" ? "opacity-40 motion-safe:animate-pulse" : hero.pending ? "opacity-40" : undefined} />;
   return (
     <span aria-hidden style={{ width: size, height: size }} className="flex flex-none items-center justify-center rounded-full bg-primary/10 text-primary">
       <Sparkles className="size-1/2" />

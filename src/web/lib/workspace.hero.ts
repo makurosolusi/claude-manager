@@ -30,6 +30,8 @@ export interface Hero {
   /** Agent the chat runs as (`manager`, `<id>-manager`); absent for plain Claude. */
   agent?: string;
   bots: HeroBot[];
+  /** A team is picked but not known yet: `loading` until the divisions list arrives, `unknown` when it is not in it. Send stays off. */
+  pending?: "loading" | "unknown";
 }
 
 /** The agent choice that starts a chat with this division: Default is the `manager` preset. */
@@ -60,11 +62,19 @@ export function heroOfDivision(d: DivisionView, pool: readonly PoolAgent[]): Her
   };
 }
 
-/** The hero for an agent choice; plain Claude while the snapshot is loading or the division is gone. */
+/** The hero for an agent choice. A picked team is never shown as plain Claude: while the list loads, or when the team is not in it, the hero says so. */
 export function heroOf(key: AgentKey, snap: Pick<DivisionsResponse, "items" | "pool"> | undefined): Hero {
-  const d = key === "claude" ? undefined : snap?.items.find((x) => keyOfDivision(x) === key);
-  return d ? heroOfDivision(d, snap!.pool) : PLAIN;
+  if (key === "claude") return PLAIN;
+  const d = snap?.items.find((x) => keyOfDivision(x) === key);
+  if (d) return heroOfDivision(d, snap!.pool);
+  return snap
+    ? { key, name: "Unknown team", purpose: "This team is not in your divisions any more. Pick another team.", bots: [], pending: "unknown" }
+    : { key, name: "Loading your team…", purpose: "", bots: [], pending: "loading" };
 }
+
+/** Why Send is off for a team that is not known; undefined once it is (or for plain Claude). */
+export const pendingReason = (hero: Pick<Hero, "pending">): string | undefined =>
+  hero.pending === "loading" ? "Loading your team…" : hero.pending === "unknown" ? "This team is not available. Pick another team to send." : undefined;
 
 /** The switcher's cards: Default, each division, then plain Claude. */
 export const teamCards = (snap: Pick<DivisionsResponse, "items" | "pool"> | undefined): Hero[] =>
@@ -91,6 +101,7 @@ const hintOf = (needs: readonly string[]) => (needs.length > 1 ? `Manager splits
 
 /** Starters for a team, from its roles (and a direct one per custom bot no recipe covers); plain Claude gets the generic three. */
 export function startersFor(hero: Hero, project: string): Starter[] {
+  if (hero.pending) return [];
   if (!hero.manager) return STARTERS.map((s) => ({ label: s.label, hint: "Claude", prompt: s.prompt, faces: [] }));
   const roles = new Set(hero.bots.map((b) => b.name));
   const out: Starter[] = [];
@@ -107,10 +118,11 @@ export function startersFor(hero: Hero, project: string): Starter[] {
 }
 
 /** The composer's placeholder: it names the manager who reads it. */
-export const placeholderFor = (hero: Hero, project: string): string => (hero.manager ? `Tell ${hero.manager.nickname} what you need…` : `Ask Claude about ${project}`);
+export const placeholderFor = (hero: Hero, project: string): string =>
+  hero.manager ? `Tell ${hero.manager.nickname} what you need…` : hero.pending ? "Tell your team what you need…" : `Ask Claude about ${project}`;
 /** The Send button's words when a team answers; plain Claude keeps the bare arrow. */
 export const SEND_TO_TEAM = "Send to team";
-export const sendLabelFor = (hero: Pick<Hero, "manager">): string | undefined => (hero.manager ? SEND_TO_TEAM : undefined);
+export const sendLabelFor = (hero: Pick<Hero, "manager" | "pending">): string | undefined => (hero.manager || hero.pending ? SEND_TO_TEAM : undefined);
 /** Text that asks one bot directly; the manager hands it straight over. */
 export const askDirectly = (bot: Pick<HeroBot, "name">): string => `Ask the ${bot.name} agent directly: `;
 

@@ -15,17 +15,29 @@ const ROLES_PAGE = 200;
 
 const isBusy = (m: Pick<ManagerRow, "status">) => m.status === "working" || m.status === "starting";
 
-/** Agents busy right now in any chat: working managers by their agent, and the type of every running worker. */
-export async function busyAgents(d: { list: typeof listManagers; workers: typeof listWorkers } = { list: listManagers, workers: listWorkers }): Promise<Set<string>> {
+/** Most running chats whose workers are read per poll (the most recently active ones). */
+export const BUSY_CHATS_MAX = 5;
+/** Workers calls in flight at once. */
+export const BUSY_CONCURRENCY = 2;
+
+const recent = (m: Pick<ManagerRow, "lastEventAt" | "createdAt">) => m.lastEventAt ?? m.createdAt ?? "";
+
+/**
+ * Agents busy right now: working managers by their agent, and the type of every running worker of the BUSY_CHATS_MAX most
+ * recently active running chats (the list's `workers` count comes from heartbeats, which background workers may not send).
+ * Failed reads are logged once per call, with their count.
+ */
+// ponytail: capped per-chat reads, not a host-wide route; add a host `workers.all` verb if busy bots in older chats matter.
+export async function busyAgents(d: { list: typeof listManagers; workers: typeof listWorkers; warn?: (msg: string) => void } = { list: listManagers, workers: listWorkers }): Promise<Set<string>> {
   const { managers } = await d.list();
   const out = new Set(managers.filter(isBusy).map((m) => m.agent));
-  // Every running chat is asked: the list's `workers` count comes from heartbeats, which a chat's background workers may not send.
-  // ponytail: one workers call per running chat; fine for a handful of chats, a host-wide workers route if it grows.
-  const lists = await Promise.all(managers.filter((m) => m.status !== "exited" && m.status !== "suspended").map((m) => d.workers(m.id).then((r) => r.workers, (e: unknown) => {
-    console.warn(`workers of chat ${m.id} unavailable: ${whyOf(e)}`);
-    return [];
-  })));
-  for (const w of lists.flat()) if (w.status === "running" || w.status === "stopping") out.add(w.type);
+  const running = managers.filter((m) => m.status !== "exited" && m.status !== "suspended").toSorted((a, b) => recent(b).localeCompare(recent(a))).slice(0, BUSY_CHATS_MAX);
+  const failed: string[] = [];
+  for (let i = 0; i < running.length; i += BUSY_CONCURRENCY) {
+    const lists = await Promise.all(running.slice(i, i + BUSY_CONCURRENCY).map((m) => d.workers(m.id).then((r) => r.workers, (e: unknown) => { failed.push(`${m.id}: ${whyOf(e)}`); return []; })));
+    for (const w of lists.flat()) if (w.status === "running" || w.status === "stopping") out.add(w.type);
+  }
+  if (failed.length) (d.warn ?? console.warn)(`workers unavailable for ${failed.length} chat(s): ${failed.join("; ")}`);
   return out;
 }
 
@@ -44,7 +56,7 @@ export function useHeroData(): HeroData {
       getJson<Page<RoleRow>>("/api/roles", { since: startOfDay(new Date()), page: 1, pageSize: ROLES_PAGE })
         .then((r) => alive && setRoles(r.items), (e: unknown) => console.warn(`today's team spend unavailable: ${whyOf(e)}`)),
     ]);
-    void live();
+    if (document.visibilityState === "visible") void live(); // a hidden tab reads on becoming visible (the poll does that)
     const stop = startVisiblePoll(live, HERO_POLL_MS);
     return () => { alive = false; stop(); };
   }, []);

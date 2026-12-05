@@ -7,10 +7,11 @@ import type { WorkerView } from "../src/host/workers.types.ts";
 import { TeamHero } from "../src/web/components/workspace.hero.tsx";
 import { TeamStarters } from "../src/web/components/workspace.starters.tsx";
 import { TeamSwitcher } from "../src/web/components/workspace.team.switcher.tsx";
-import { authStatus, CONNECTION_TEXT } from "../src/web/components/workspace.rail.tsx";
+import { authStatus, CONNECTION_TEXT, WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
+import { PastRow } from "../src/web/components/workspace.recents.tsx";
 import { STARTERS } from "../src/web/lib/workspace.model.ts";
-import { askDirectly, heroOf, isTeamAgent, placeholderFor, sendLabelFor, startersFor, STARTERS_MAX, startOfDay, teamCards, teamSpend } from "../src/web/lib/workspace.hero.ts";
-import { busyAgents } from "../src/web/lib/workspace.hero.use.ts";
+import { askDirectly, heroOf, pendingReason, isTeamAgent, placeholderFor, sendLabelFor, startersFor, STARTERS_MAX, startOfDay, teamCards, teamSpend } from "../src/web/lib/workspace.hero.ts";
+import { BUSY_CHATS_MAX, busyAgents } from "../src/web/lib/workspace.hero.use.ts";
 import { duplicateStamps } from "../src/web/lib/workspace.recents.ts";
 
 // test-only fixtures
@@ -42,12 +43,30 @@ describe("hero view model", () => {
     expect(h.manager?.title).toBe("Frontend manager");
     expect(h.bots.find((b) => b.name === "scraper")).toMatchObject({ nickname: "scraper", job: "Pulls pages from the web", goodFor: "Pulls pages from the web" });
   });
-  test("plain Claude, a deleted division and a snapshot still loading are all plain Claude", () => {
-    for (const h of [heroOf("claude", snap), heroOf("division:gone", snap), heroOf("manager", undefined)]) {
-      expect(h.key).toBe("claude");
-      expect(h.manager).toBeUndefined();
-      expect(h.bots).toEqual([]);
+  test("plain Claude is only ever the plain choice", () => {
+    const h = heroOf("claude", snap);
+    expect(h).toMatchObject({ key: "claude", name: "Plain Claude", bots: [] });
+    expect(h.pending).toBeUndefined();
+    expect(heroOf("claude", undefined).name).toBe("Plain Claude");
+  });
+  test("a picked team still loading, or missing from the list, is never shown as plain Claude and keeps Send off", () => {
+    const loading = heroOf("manager", undefined);
+    const gone = heroOf("division:gone", snap);
+    expect(loading).toMatchObject({ key: "manager", pending: "loading", name: "Loading your team…" });
+    expect(gone).toMatchObject({ key: "division:gone", pending: "unknown", name: "Unknown team" });
+    for (const h of [loading, gone]) {
+      expect(h.name).not.toBe("Plain Claude");
+      expect(placeholderFor(h, "zoomin")).toBe("Tell your team what you need…");
+      expect(sendLabelFor(h)).toBe("Send to team");
+      expect(startersFor(h, "zoomin")).toEqual([]);
+      expect(pendingReason(h)).toBeTruthy();
     }
+    expect(pendingReason(heroOf("manager", snap))).toBeUndefined();
+    const html = renderToStaticMarkup(createElement(TeamHero, { hero: loading, cards: teamCards(undefined), onPick: () => {}, busy: new Set<string>(), onAsk: () => {} }));
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toMatch(/<h2[^>]*>Loading your team…<\/h2>/);
+    expect(html).toContain('aria-label="Your team"');
+    expect(html).not.toContain('aria-label="Plain Claude"');
   });
   test("switcher cards: Default first, then divisions, then plain Claude", () => {
     expect(teamCards(snap).map((c) => c.key)).toEqual(["manager", "division:frontend", "claude"]);
@@ -98,16 +117,37 @@ describe("live state", () => {
     expect(teamSpend(rows, heroOf("claude", snap))).toBe(0);
     expect(startOfDay(new Date(2026, 11, 5, 15, 30))).toBe(new Date(2026, 11, 5).toISOString());
   });
-  test("busy agents: working managers by agent and running workers by type, asking only running chats", async () => {
+  test("busy agents: working managers by agent and running workers of running chats; failures logged once", async () => {
     const asked: string[] = [];
-    const m = (id: string, status: ManagerRow["status"], workers: number, a = "manager") => ({ id, status, workers, agent: a }) as ManagerRow;
+    const warns: string[] = [];
+    const m = (id: string, status: ManagerRow["status"], a = "manager") => ({ id, status, agent: a, createdAt: "2026-12-05T10:00:00Z", lastEventAt: null }) as ManagerRow;
     const w = (type: string, status: WorkerView["status"]) => ({ type, status }) as WorkerView;
     const busy = await busyAgents({
-      list: async () => ({ managers: [m("a", "working", 2), m("b", "exited", 0, "frontend-manager"), m("c", "waiting", 0)], others: [], max: 4 }),
-      workers: async (id) => { asked.push(id); return { workers: id === "a" ? [w("coder", "running"), w("tester", "completed")] : [w("reviewer", "stopping")] }; },
+      list: async () => ({ managers: [m("a", "working"), m("b", "exited", "frontend-manager"), m("c", "waiting"), m("d", "waiting"), m("e", "waiting")], others: [], max: 4 }),
+      workers: async (id) => {
+        asked.push(id);
+        if (id === "d" || id === "e") throw new Error("host busy");
+        return { workers: id === "a" ? [w("coder", "running"), w("tester", "completed")] : [w("reviewer", "stopping")] };
+      },
+      warn: (msg) => warns.push(msg),
     });
     expect([...busy].sort()).toEqual(["coder", "manager", "reviewer"]);
-    expect(asked.sort()).toEqual(["a", "c"]);
+    expect(asked.sort()).toEqual(["a", "c", "d", "e"]);
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toContain("2 chat(s)");
+  });
+  test("busy agents: only the most recently active running chats are read, at most two at a time", async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const asked: string[] = [];
+    const managers = Array.from({ length: 8 }, (_, i) => ({ id: `m${i}`, status: "waiting", agent: "manager", createdAt: "2026-12-01T00:00:00Z", lastEventAt: `2026-12-05T10:0${i}:00Z` }) as ManagerRow);
+    await busyAgents({
+      list: async () => ({ managers, others: [], max: 8 }),
+      workers: async (id) => { asked.push(id); peak = Math.max(peak, ++inFlight); await new Promise((r) => setTimeout(r, 5)); inFlight--; return { workers: [] }; },
+    });
+    expect(asked).toHaveLength(BUSY_CHATS_MAX);
+    expect(asked.sort()).toEqual(["m3", "m4", "m5", "m6", "m7"]);
+    expect(peak).toBeLessThanOrEqual(2);
   });
 });
 
@@ -122,6 +162,9 @@ describe("components", () => {
     expect(html).toContain("1 busy in other chats right now");
     expect(html).toContain("$1.75 spent by this team today");
     expect(html).toContain("Ask Cody directly");
+    // Phones get the same buttons (face only, 44 px), so a tap opens the same card.
+    expect(html.match(/aria-haspopup="dialog" aria-label="Cody, coder/g)).toHaveLength(1);
+    expect(html).toContain("max-sm:size-11");
   });
   test("switcher: one radio per card, the current one checked", () => {
     const html = renderToStaticMarkup(createElement(TeamSwitcher, { cards: teamCards(snap), value: "division:frontend", onPick: () => {} }));
@@ -168,5 +211,16 @@ describe("rail", () => {
     expect(s.text).toBe("Claude connected · via custom endpoint");
     expect(s.tip).toContain("Settings › Claude Code");
     expect(s.sheet).toBe(false);
+    const html = renderToStaticMarkup(createElement(WorkspaceRail, { roots: [], root: undefined, chatId: undefined, recents: { live: [], past: [], loaded: true, more: false, loadMore: () => {}, titles: {} }, onNavigate: () => {}, auth: { view, err: null } }));
+    expect(html).toContain('role="tooltip"');
+    expect(html).toContain("Change it in Settings › Claude Code.");
+  });
+  test("a team chat row: decorative face, the words on the row, and the stamp instead of the hover time", () => {
+    const html = renderToStaticMarkup(createElement(PastRow, { title: "Fix login", stamp: "3:05 PM", team: true, lastTs: "2026-12-05T15:05:00Z", busy: false, disabled: false, onOpen: () => {}, onRename: () => {}, onDelete: () => {}, select: { mode: false, on: false, pick: () => {} } }));
+    expect(html).toContain('data-avatar="manager"');
+    expect(html).not.toMatch(/data-avatar="manager"[^>]*role="img"/);
+    expect(html).toContain("Team chat: ");
+    expect(html).toContain("3:05 PM");
+    expect(html).not.toContain("<time");
   });
 });

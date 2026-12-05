@@ -107,7 +107,9 @@ function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSi
   const body = <><span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} /><span className="min-w-0 flex-1 truncate">{s.text}</span></>;
   return s.sheet && onSignIn
     ? <button type="button" onClick={onSignIn} className={cn(ROW, "text-xs text-foreground")}>{body}</button>
-    : <a href={settingsHref("claude-code")} title={s.tip ?? "Claude connection settings"} className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
+    : s.tip
+      ? <Tooltip side="top" content={s.tip} className="w-full"><a href={settingsHref("claude-code")} aria-label={`${s.text}. ${s.tip}`} className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a></Tooltip>
+      : <a href={settingsHref("claude-code")} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
 }
 
 /** Runs a rail action, then reads Recents again. Also after a failure: chats stopped before the error did change. */

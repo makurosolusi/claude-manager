@@ -19,12 +19,11 @@ export function stateOf(status: ManagerRow["status"]): { label: string; dot: str
   return null;
 }
 
-/** The manager's face on a chat a team runs. */
-const TeamMark = () => <AgentAvatar role="manager" size={16} manager className="flex-none" />;
+/** The manager's face on a chat a team runs; the face is decorative, the row's text says it is a team chat. */
+const TeamMark = () => <><AgentAvatar role="manager" size={16} manager decorative className="flex-none" /><span className="sr-only">Team chat: </span></>;
 
-/** The time that tells apart chats with the same title; it never truncates (hidden while the hover time shows). */
-const Stamp = ({ text }: { text?: string | null }) =>
-  text ? <span className="flex-none text-xs text-fg-subtle [@media(hover:hover)]:group-focus-within/row:hidden [@media(hover:hover)]:group-hover/row:hidden">{text}</span> : null;
+/** The time that tells apart chats with the same title; it never truncates and stands in for the hover time. */
+const Stamp = ({ text }: { text: string }) => <span className="flex-none text-xs text-fg-subtle">{text}</span>;
 
 /** Time on hover or focus (always on touch), so the title gets the width. */
 const Time = ({ iso }: { iso: string | null }) =>
@@ -46,8 +45,7 @@ export function LiveRow({ m, title, stamp, team, href, current, onNavigate, onRe
         {state && <span role="img" aria-label={state.label} className={cn("size-1.5 flex-none rounded-full", state.dot)} />}
         {team && <TeamMark />}
         <span className="min-w-0 flex-1 truncate">{title}{m.status === "suspended" && <span className="text-fg-subtle"> · paused</span>}</span>
-        <Stamp text={stamp} />
-        <Time iso={m.lastEventAt ?? m.createdAt} />
+        {stamp ? <Stamp text={stamp} /> : <Time iso={m.lastEventAt ?? m.createdAt} />}
       </a>
       <RowMenu title={title} onRename={() => setEditing(true)} onSelect={() => select.pick(false)} onDelete={() => setAsking(true)} />
       <DeleteChatDialog open={asking} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDelete(); }} />
@@ -69,8 +67,7 @@ export function PastRow({ title, stamp, team, lastTs, busy, disabled, onOpen, on
         {select.mode && <SelectMark on={select.on} />}
         {team && <TeamMark />}
         <span className="min-w-0 flex-1 truncate">{title}</span>
-        <Stamp text={stamp} />
-        {busy ? <LoaderCircle aria-label="Opening" className="size-3.5 flex-none motion-safe:animate-spin" /> : <Time iso={lastTs} />}
+        {busy ? <LoaderCircle aria-label="Opening" className="size-3.5 flex-none motion-safe:animate-spin" /> : stamp ? <Stamp text={stamp} /> : <Time iso={lastTs} />}
       </button>
       <RowMenu title={title} onRename={() => setEditing(true)} onSelect={() => select.pick(false)} onDelete={() => setAsking(true)} />
       <ConfirmDialog open={asking} destructive title="Delete this chat?" confirmLabel="Delete chat" onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); onDelete(); }}

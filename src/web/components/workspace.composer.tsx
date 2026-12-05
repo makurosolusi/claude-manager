@@ -104,7 +104,8 @@ export function WorkspaceComposer({ onSend, working, onStop, onNewChat, meta, at
   useEffect(() => {
     if (!fill) return;
     setText(fill.text);
-    ref.current?.focus();
+    // After the frame: a popover that filled the box hands focus back to its trigger as it closes.
+    requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   }, [fill?.n]);
   // A mention made before this composer existed (another chat's) is not inserted again.
   const inserted = useRef(insert?.n);
