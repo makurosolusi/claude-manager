@@ -45,7 +45,14 @@ function walk(dir: string, rest: string): { dir: string; rest: string } {
  * The real path behind `key`. When no folder matches all of it, the deepest existing folder is kept and the rest is
  * one last segment (its dashes can't be told apart from slashes), with `exists: false`.
  */
-export function decodeKey(key: string, root = "/"): { path: string; exists: boolean } {
+export function decodeKey(key: string, root = "/", platform: string = process.platform): { path: string; exists: boolean } {
+  // Windows: `C:\work` is keyed `C--work`, so the drive is the root and the rest decodes as on Unix.
+  const drive = platform === "win32" && root === "/" ? /^([a-zA-Z])-(-.*)?$/.exec(key) : null;
+  if (drive) {
+    root = `${drive[1]}:\\`;
+    key = drive[2] ?? "";
+    if (!key) return { path: root, exists: existsSync(root) };
+  }
   if (!key.startsWith("-")) return { path: key, exists: false };
   const { dir, rest } = walk(root, key.slice(1));
   return rest ? { path: join(dir, rest.replace(/^-+/, "")), exists: false } : { path: dir, exists: true };
@@ -58,7 +65,7 @@ export function worktreeOf(key: string): { parent: string; name: string } | null
 }
 
 /** The last two segments of a path: "makuro-solusi/claude-smart-model". */
-export const shortName = (path: string) => path.split("/").filter(Boolean).slice(-2).join("/") || path;
+export const shortName = (path: string) => path.split(/[\\/]/).filter(Boolean).slice(-2).join("/") || path;
 
 /** How long a decoded name is reused; the brains dir changing (a brain added or removed) drops the cache sooner. */
 export const DECODE_TTL_MS = 30_000;
