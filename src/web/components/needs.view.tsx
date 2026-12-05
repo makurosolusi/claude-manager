@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { ApprovalCard } from "@/components/approval.card.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { PolicyRequestCard } from "@/components/policy.request.card.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 import { PolicyRequestGroup } from "@/components/policy.request.group.tsx";
@@ -20,7 +21,7 @@ interface Props {
 /** Pending items grouped per manager, oldest first; each group links to its session. */
 export function NeedsView({ groups, cwds, names, deviceNames, readOnly }: Props) {
   const label = (id: string) => names?.[id] ?? managerLabel(id, cwds[id]);
-  if (!groups.length) return <p className="rounded-lg border bg-card px-4 py-6 text-center text-sm text-muted-foreground">Nothing is waiting for you.</p>;
+  if (!groups.length) return <EmptyState bot="manager" title="Nothing is waiting for you" line="When a manager or an agent needs your answer, it shows here." />;
   return (
     <div className="flex flex-col gap-6">
       {groups.map((g) => (

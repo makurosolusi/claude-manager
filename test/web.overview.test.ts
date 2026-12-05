@@ -113,7 +113,8 @@ test("Overview with no usage at all shows the three getting-started steps", () =
 
 test("Overview with usage outside the range keeps the range note and a longer-range hint", () => {
   const html = emptyHtml(false);
-  expect(html).toContain("No usage in this range. Try a longer range.");
+  expect(html).toContain("No usage in this range");
+  expect(html).toContain("Try a longer range");
   expect(html).not.toContain("Get started");
 });
 

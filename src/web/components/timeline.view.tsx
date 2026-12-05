@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Loader2, TriangleAlert } from "lucide-react";
 import type { Page, TimelineItem } from "../../server/dashboard.types.ts";
 import { Badge } from "@/components/ui/badge.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { NAV_ICON } from "@/lib/icon.map.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { ModelBadge } from "@/components/model.badge.tsx";
@@ -54,7 +56,7 @@ export function Timeline({ sessionId, tick = 0 }: { sessionId: string; tick?: nu
       )
     );
   }
-  if (d.items.length === 0) return <p className="p-6 text-center text-sm text-muted-foreground">No prompts yet. They appear after you send one in this session.</p>;
+  if (d.items.length === 0) return <EmptyState size="compact" icon={NAV_ICON.sessions} title="No prompts yet" line="They appear after you send one in this session." />;
   return (
     <>
       <ol className="flex flex-col divide-y">

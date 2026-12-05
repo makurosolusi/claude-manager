@@ -11,7 +11,8 @@ import { Timeline } from "@/components/timeline.view.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { SESSIONS_PATH } from "@/lib/sessions.query.ts";
-import { KPI_ICON, UI_ICON } from "@/lib/icon.map.ts";
+import { KPI_ICON, NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
+import { EmptyState } from "@/components/empty.state.tsx";
 import { parseTab, tabHref } from "@/lib/session.tabs.ts";
 
 /** Marker `getJson` puts in the error message of a 404 response. */
@@ -53,7 +54,7 @@ export function SessionDetailPage({ id, dataVersion, roles, params }: Props) {
       <div className="flex flex-col gap-4">
         <BackLink />
         {isNotFound(error) ? (
-          <p className="p-6 text-center text-sm text-muted-foreground">Session not found. <a href="#/sessions" className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Back to sessions</a></p>
+          <EmptyState icon={NAV_ICON.sessions} title="Session not found" line="It may have been forgotten, or the link is wrong." action={{ label: "Back to sessions", href: "#/sessions" }} />
         ) : (
           <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">
             <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />

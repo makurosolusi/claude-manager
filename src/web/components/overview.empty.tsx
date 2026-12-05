@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { OverviewError } from "@/components/overview.error.tsx";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { NAV_ICON } from "@/lib/icon.map.ts";
 
 /** Overview when the first load failed: header plus the retry error. */
 export function OverviewFailed({ header, message, onRetry }: { header: ReactNode; message: string; onRetry: () => void }) {
@@ -42,7 +44,7 @@ export function OverviewEmpty({ header, tick, noUsageAtAll }: { header: ReactNod
     <>
       {header}
       <SleepBanner tick={tick} />
-      {noUsageAtAll ? <GettingStarted /> : <p className="rounded-lg border bg-card p-12 text-center text-[13px] text-muted-foreground">No usage in this range. Try a longer range.</p>}
+      {noUsageAtAll ? <GettingStarted /> : <EmptyState icon={NAV_ICON.overview} title="No usage in this range" line="Try a longer range in the picker above." />}
     </>
   );
 }

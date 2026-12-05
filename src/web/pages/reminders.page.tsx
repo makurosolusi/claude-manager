@@ -133,7 +133,7 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
         onComplete={() => void bulk((rs) => act.complete(rs.filter((r) => r.status !== "done")))}
         onSnooze={(at, label) => void bulk((rs) => act.snooze(rs.filter((r) => r.status !== "done"), at, label))}
         onDelete={() => setDeleting(chosen)} />
-      <ReminderToastBar toast={act.toast} onClose={act.closeToast} lifted={chosen.length > 0} />
+      <ReminderToastBar toast={act.toast} onClose={act.closeToast} />
       <ReminderSheet open={sheet !== null} editing={sheet?.editing} initial={sheet?.initial} onClose={() => setSheet(null)} onDone={() => { setSheet(null); refresh(); }} />
       <ReminderHistoryDialog id={history} onClose={() => setHistory(null)} />
       <ConfirmDialog open={deleting !== null} destructive busy={act.busy} confirmLabel="Delete"

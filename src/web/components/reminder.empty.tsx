@@ -1,5 +1,6 @@
 import { BellRing, CircleCheckBig, CornerDownLeft, Plus } from "lucide-react";
-import { NoticeBar } from "@/components/notice.bar.tsx";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { QUICK_EXAMPLES } from "@/lib/reminder.form.model.ts";
 import type { ReminderToast } from "@/lib/reminders.actions.ts";
@@ -37,25 +38,20 @@ export function RemindersEmpty({ canWrite, onExample, onAdd }: { canWrite: boole
 /** Nothing open: a calm "all done" (the Done section stays below it). */
 export function AllDone({ filtered }: { filtered: boolean }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-8 text-center">
-      <CircleCheckBig aria-hidden className="size-7 text-tone-success-fg" />
-      <p className="font-medium">{filtered ? "Nothing matches these filters" : ALL_DONE}</p>
-      <p className="text-sm text-muted-foreground">{filtered ? "Clear a filter to see more." : "Nothing is waiting for you. Add one above when something comes up."}</p>
-    </div>
+    <EmptyState icon={CircleCheckBig} title={filtered ? "Nothing matches these filters" : ALL_DONE}
+      line={filtered ? "Clear a filter to see more." : "Nothing is waiting for you. Add one above when something comes up."} />
   );
 }
 
-/** Floating result of a change, with Undo when it can be taken back; `lifted` keeps it above the selection bar. */
-export function ReminderToastBar({ toast, onClose, lifted }: { toast: ReminderToast | null; onClose: () => void; lifted?: boolean }) {
+/** Result of a change in the shared toast stack, with Undo when it can be taken back. */
+export function ReminderToastBar({ toast, onClose }: { toast: ReminderToast | null; onClose: () => void }) {
   if (!toast) return null;
   return (
-    <div className={`fixed inset-x-4 ${lifted ? "bottom-24" : "bottom-4"} z-50 sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg`}>
-      <NoticeBar tone="success" onClose={onClose}>
-        <div className="flex items-center gap-2">
-          <p className="min-w-0 flex-1 truncate">{toast.text}</p>
-          {toast.undo && <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => { toast.undo!(); onClose(); }}>Undo</Button>}
-        </div>
-      </NoticeBar>
-    </div>
+    <Toast tone="success" onClose={onClose}>
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 truncate">{toast.text}</p>
+        {toast.undo && <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => { toast.undo!(); onClose(); }}>Undo</Button>}
+      </div>
+    </Toast>
   );
 }
