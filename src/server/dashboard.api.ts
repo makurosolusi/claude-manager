@@ -4,7 +4,7 @@ import * as repo from "../db/dashboard.repository.ts";
 import { costByDayModel, prevFilter, totals, usageBy, type StatsFilter } from "../db/stats.repository.ts";
 import { contextWindow } from "./context.window.ts";
 import { filter, HTTP, HttpError, pageQuery } from "./dashboard.params.ts";
-import type { ApiError, DashboardMeta, LiveSession, Overview } from "./dashboard.types.ts";
+import { LIVE_LIMIT, LIVE_WINDOW_MIN, type ApiError, type DashboardMeta, type LiveSession, type Overview } from "./dashboard.types.ts";
 import { sessionGroupsResponse, sessionsResponse } from "./sessions.api.ts";
 import { sessionsSummaryResponse } from "./sessions.summary.api.ts";
 import { FAVICON_PATHS, faviconResponse } from "./favicon.ts";
@@ -20,10 +20,6 @@ import { privateSession } from "./privacy.state.ts";
 export const DEFAULT_DASHBOARD_PORT = 5757;
 /** How often the running dashboard re-imports new transcript bytes. */
 export const SYNC_INTERVAL_MS = 5000;
-/** Max sessions returned by /api/live. */
-export const LIVE_LIMIT = 20;
-/** A session is live if its last entry is at most this many minutes old. */
-export const LIVE_WINDOW_MIN = 15;
 
 const DAY_LIMIT = 90;
 const BREAKDOWN_LIMIT = 50;
