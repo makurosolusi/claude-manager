@@ -2,7 +2,7 @@ import type { ProjectRow } from "../../server/dashboard.types.ts";
 import { SESSION_STATUSES } from "../../server/dashboard.types.ts";
 import { PROJECT_KINDS } from "../../server/project.path.ts";
 import { cacheHitRate } from "@/lib/format.ts";
-import { sessionStatus } from "@/lib/status.level.ts";
+import { cacheLevel, sessionStatus } from "@/lib/status.level.ts";
 import { groupBy, type ClientTableOptions } from "@/lib/table.client.ts";
 import { NO_GROUP, type TableSpec } from "@/lib/table.query.ts";
 
@@ -21,13 +21,20 @@ export const groupFromUrl = (g: string): ProjectGroup => (g === NO_GROUP ? "fold
 /** Effective grouping -> URL group value. */
 export const groupToUrl = (g: string): string => (g === "folder" ? NO_GROUP : g === GROUP_KIND ? GROUP_KIND : GROUP_FLAT);
 
-/** URL spec of the Projects table: default order is cost, highest first; default grouping is Folder. */
+/** Cache-hit health buckets of the `cache` facet, worst last (thresholds in status.level.ts). */
+export const CACHE_HEALTH = ["good", "fair", "poor"] as const;
+export type CacheHealth = (typeof CACHE_HEALTH)[number];
+const HEALTH_OF = { success: "good", warning: "fair", danger: "poor" } as const;
+/** Cache-hit health of a project's usage. */
+export const cacheHealth = (r: Pick<ProjectRow, "input" | "cache_read" | "cache_write">): CacheHealth => HEALTH_OF[cacheLevel(cacheHitRate(r)) as keyof typeof HEALTH_OF];
+
+/** URL spec of the Projects page: default order is most recent activity first; default grouping (List) is Folder. */
 export const PROJECTS_SPEC: TableSpec = {
-  sorts: ["cost", "sessions", "requests", "tokens", "last"],
-  defaultSort: "cost",
+  sorts: ["last", "cost", "name", "sessions", "requests", "tokens"],
+  defaultSort: "last",
   defaultDir: "desc",
   groups: [NO_GROUP, GROUP_KIND, GROUP_FLAT],
-  facets: { status: SESSION_STATUSES, kind: PROJECT_KINDS },
+  facets: { status: SESSION_STATUSES, kind: PROJECT_KINDS, cache: CACHE_HEALTH },
 };
 
 /** Total tokens of a usage row (input + output + both cache kinds). */
@@ -68,9 +75,10 @@ export function orderGroups(rows: ProjectRow[], key: (r: ProjectRow) => string):
 export function projectTableOptions(now: number): ClientTableOptions<ProjectRow> {
   return {
     text: (r) => `${r.path_display} ${r.name}`,
-    facets: { status: (r) => sessionStatus(r.last_ts, now), kind: (r) => r.kind },
+    facets: { status: (r) => sessionStatus(r.last_ts, now), kind: (r) => r.kind, cache: cacheHealth },
     sort: {
       cost: (r) => r.cost_usd,
+      name: (r) => r.name.toLowerCase(),
       sessions: (r) => r.sessions,
       requests: (r) => r.requests,
       tokens: tokensOf,
@@ -79,15 +87,23 @@ export function projectTableOptions(now: number): ClientTableOptions<ProjectRow>
   };
 }
 
-/** Page layout read from the URL: `view=list` (default tree), `temp=1` shows temp dirs, `hidden=1` lists hidden projects. */
-export interface ProjectsMode { view: "tree" | "list"; temp: boolean; hidden: boolean }
-export const parseProjectsMode = (p: URLSearchParams): ProjectsMode => ({ view: p.get("view") === "list" ? "list" : "tree", temp: p.get("temp") === "1", hidden: p.get("hidden") === "1" });
+/** Page layouts: cards (default), the dense table, or the folder tree. */
+export const PROJECT_VIEWS = ["grid", "list", "tree"] as const;
+export type ProjectsView = (typeof PROJECT_VIEWS)[number];
+
+/** Page layout read from the URL: `view=list|tree` (default grid), `temp=1` shows temp dirs, `hidden=1` lists hidden projects, `open=<path>` opens a project's panel. */
+export interface ProjectsMode { view: ProjectsView; temp: boolean; hidden: boolean; open: string | null }
+export const parseProjectsMode = (p: URLSearchParams): ProjectsMode => {
+  const v = p.get("view");
+  return { view: v === "list" || v === "tree" ? v : "grid", temp: p.get("temp") === "1", hidden: p.get("hidden") === "1", open: p.get("open") || null };
+};
 /** URL params for a mode change; defaults are left out. */
 export const projectsModeParams = (m: Partial<ProjectsMode>): Record<string, string | undefined> => {
   const out: Record<string, string | undefined> = {};
-  if (m.view !== undefined) out.view = m.view === "list" ? "list" : undefined;
+  if (m.view !== undefined) out.view = m.view === "grid" ? undefined : m.view;
   if (m.temp !== undefined) out.temp = m.temp ? "1" : undefined;
   if (m.hidden !== undefined) out.hidden = m.hidden ? "1" : undefined;
+  if (m.open !== undefined) out.open = m.open ?? undefined;
   return out;
 };
 

@@ -65,7 +65,7 @@ export const TreeRow = memo(function TreeRow({ r, i, focused, ctx, onFocusRow }:
       </td>
       {ctx.columns.map((c) => (
         // Phones: cost / last-active shrink to their content so the name keeps the remaining width.
-        <td key={c.id} role="gridcell" className={cn("px-3 text-[13px] max-sm:px-1.5 max-sm:text-xs", colClass(c), MOBILE_COL_W[c.id], !node.row && "font-medium")}>{c.cell(r)}</td>
+        <td key={c.id} role="gridcell" className={cn("px-3 text-[13px] max-sm:px-1.5 max-sm:text-xs", colClass(c), MOBILE_COL_W[c.id], !node.row && "text-xs text-muted-foreground")}>{c.cell(r)}</td>
       ))}
       <td role="gridcell" className="w-20 px-2 max-sm:w-9 max-sm:px-0">
         <span className="flex items-center justify-end gap-0.5">

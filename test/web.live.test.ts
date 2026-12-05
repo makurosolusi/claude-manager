@@ -81,11 +81,13 @@ test("kind facet filters and search matches name and display path", () => {
   expect(runClientTable(rows, parseTableQuery(new URLSearchParams("q=~/a"), PROJECTS_SPEC), o).total).toBe(1);
 });
 
-test("projects default to cost desc, search matches the full path, status facet applies", () => {
+test("projects default to most recent first, sort by cost or name, search matches the full path, status facet applies", () => {
   const rows = [proj("/w/acme/web", 5, 2), proj("/w/acme/api", 9, 60), proj("/w/zed/cli", 1, 10)];
   const o = projectTableOptions(NOW);
   const d = parseTableQuery(new URLSearchParams(), PROJECTS_SPEC);
-  expect(runClientTable(rows, d, o).filtered.map((r) => r.cost_usd)).toEqual([9, 5, 1]);
+  expect(runClientTable(rows, d, o).filtered.map((r) => r.cost_usd)).toEqual([5, 1, 9]);
+  expect(runClientTable(rows, parseTableQuery(new URLSearchParams("sort=cost"), PROJECTS_SPEC), o).filtered.map((r) => r.cost_usd)).toEqual([9, 5, 1]);
+  expect(runClientTable(rows, parseTableQuery(new URLSearchParams("sort=name&dir=asc"), PROJECTS_SPEC), o).filtered.map((r) => r.name)).toEqual(["api", "cli", "web"]);
   expect(runClientTable(rows, parseTableQuery(new URLSearchParams("q=/w/zed"), PROJECTS_SPEC), o).total).toBe(1);
   expect(runClientTable(rows, parseTableQuery(new URLSearchParams("status=live"), PROJECTS_SPEC), o).filtered).toHaveLength(1);
 });

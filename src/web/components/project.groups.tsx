@@ -1,4 +1,4 @@
-import { FolderTree, Hourglass, House, Folder } from "lucide-react";
+import { FolderTree, Gauge, Hourglass, House, Folder } from "lucide-react";
 import type { ProjectRow } from "../../server/dashboard.types.ts";
 import { SESSION_STATUSES } from "../../server/dashboard.types.ts";
 import { PROJECT_KINDS } from "../../server/project.path.ts";
@@ -13,7 +13,7 @@ import { CacheText } from "@/components/projects.columns.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt, fmtTokens } from "@/lib/format.ts";
-import { bucketOf, projectTotals, type ProjectGroup } from "@/lib/projects.table.ts";
+import { bucketOf, CACHE_HEALTH, projectTotals, type ProjectGroup } from "@/lib/projects.table.ts";
 
 /** Group dropdown choices, in resolved values (the page maps them to and from URL values). */
 export const PROJECT_GROUP_OPTIONS: { value: ProjectGroup; label: string }[] = [
@@ -23,8 +23,10 @@ export const PROJECT_GROUP_OPTIONS: { value: ProjectGroup; label: string }[] = [
 ];
 
 const STATUS_LABEL = { live: "Live", idle: "Idle", ended: "Ended" } as const;
+const CACHE_LABEL = { good: "Good", fair: "Fair", poor: "Poor" } as const;
+const CACHE_TONE = { good: "success", fair: "warning", poor: "danger" } as const;
 
-/** Status and Kind facets of the Projects toolbar (both layouts), with counts from the client table run. */
+/** Status, Kind and Cache hit facets of the Projects toolbar (every layout), with counts from the client table run. */
 export function projectFacets(view: TableView, counts: Record<string, Map<string, number>> | undefined): FacetDef[] {
   const { filters } = view.state;
   return [{
@@ -41,6 +43,13 @@ export function projectFacets(view: TableView, counts: Record<string, Map<string
     options: facetOptions(PROJECT_KINDS.map((v) => ({ value: v, label: KIND_META[v].label, icon: KIND_META[v].icon, tone: KIND_META[v].tone })), counts?.kind),
     selected: filters.kind ?? [],
     onChange: (next: string[]) => view.go({ filters: { ...filters, kind: next } }),
+  }, {
+    id: "cache",
+    label: "Cache hit",
+    icon: Gauge,
+    options: facetOptions(CACHE_HEALTH.map((v) => ({ value: v, label: CACHE_LABEL[v], tone: CACHE_TONE[v] })), counts?.cache),
+    selected: filters.cache ?? [],
+    onChange: (next: string[]) => view.go({ filters: { ...filters, cache: next } }),
   }];
 }
 

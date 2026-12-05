@@ -71,15 +71,20 @@ describe("tree build", () => {
     expect(buildTree(rows, COST, true)[0]!.children.map((n) => n.label)).toEqual(["x", "y"]);
     expect(buildTree(rows, { key: "sessions", dir: "desc" }, true)[0]!.children.map((n) => n.label)).toEqual(["y", "x"]);
     expect(buildTree(rows, { key: "cost", dir: "asc" }, true)[0]!.children.map((n) => n.label)).toEqual(["y", "x"]);
+    expect(buildTree([row(`${HOME}/a/b`, 9), row(`${HOME}/a/a`, 1)], { key: "name", dir: "asc" }, true)[0]!.children.map((n) => n.label)).toEqual(["a", "b"]);
   });
 });
 
 describe("expansion and search", () => {
   const t = buildTree(ROWS, COST, true);
-  test("default opens two levels, buckets stay closed", () => {
+  test("default opens the top level; plain folders below it and buckets stay closed", () => {
     const ids = flattenTree(t, DEFAULT_EXPANSION, false).map((r) => r.node.id);
-    expect(ids).toContain(`${HOME}/w/acme/web`); // level 2 visible
-    expect(ids).not.toContain(`${HOME}/w/acme/web/.claude/worktrees/t1`); // level 3 hidden
+    expect(ids).toContain(`${HOME}/w/acme`); // the folder row shows, collapsed
+    expect(ids).toContain(`${HOME}/Documents/spawn`); // a project at level 1
+    expect(ids).not.toContain(`${HOME}/w/acme/web`); // inside a closed folder
+    const folder = flattenTree(t, toggleExpansion(DEFAULT_EXPANSION, `${HOME}/w/acme`), false).map((r) => r.node.id);
+    expect(folder).toContain(`${HOME}/w/acme/web`);
+    expect(folder).not.toContain(`${HOME}/w/acme/web/.claude/worktrees/t1`); // a project at level 2 stays closed
     expect(ids).not.toContain("/opt/svc");
     const opened = flattenTree(t, toggleExpansion(DEFAULT_EXPANSION, "bucket:other"), false).map((r) => r.node.id);
     expect(opened).toContain("/opt/svc");
@@ -144,7 +149,7 @@ describe("selection", () => {
 });
 
 describe("tree keys", () => {
-  const flat = flattenTree(buildTree(ROWS, COST, true), DEFAULT_EXPANSION, false);
+  const flat = flattenTree(buildTree(ROWS, COST, true), toggleExpansion(DEFAULT_EXPANSION, `${HOME}/w/acme`), false);
   const web = flat.findIndex((r) => r.node.id === `${HOME}/w/acme/web`);
   test("arrows move, expand and climb", () => {
     expect(treeKey(flat, 0, "ArrowDown")).toEqual({ focus: 1 });
@@ -158,10 +163,12 @@ describe("tree keys", () => {
 });
 
 test("projects mode round-trips through the URL with defaults left out", () => {
-  expect(parseProjectsMode(new URLSearchParams())).toEqual({ view: "tree", temp: false, hidden: false });
-  expect(parseProjectsMode(new URLSearchParams("view=list&temp=1&hidden=1"))).toEqual({ view: "list", temp: true, hidden: true });
-  expect(projectsModeParams({ view: "tree", temp: false })).toEqual({ view: undefined, temp: undefined });
-  expect(projectsModeParams({ hidden: true })).toEqual({ hidden: "1" });
+  expect(parseProjectsMode(new URLSearchParams())).toEqual({ view: "grid", temp: false, hidden: false, open: null });
+  expect(parseProjectsMode(new URLSearchParams("view=list&temp=1&hidden=1&open=~/w/a"))).toEqual({ view: "list", temp: true, hidden: true, open: "~/w/a" });
+  expect(parseProjectsMode(new URLSearchParams("view=tree")).view).toBe("tree");
+  expect(parseProjectsMode(new URLSearchParams("view=bogus")).view).toBe("grid");
+  expect(projectsModeParams({ view: "grid", temp: false, open: null })).toEqual({ view: undefined, temp: undefined, open: undefined });
+  expect(projectsModeParams({ view: "tree", hidden: true, open: "~/w/a" })).toEqual({ view: "tree", hidden: "1", open: "~/w/a" });
 });
 
 test("500 projects build and flatten fast", () => {

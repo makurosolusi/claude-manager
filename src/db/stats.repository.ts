@@ -104,6 +104,13 @@ export function usageBy(db: Database, by: GroupBy, f: StatsFilter, limit: number
     .all({ ...filterParams(f), limit });
 }
 
+/** Window `since..until` of equal length right before `f.since`; null for all-time (since = epoch 0). */
+export function prevFilter(f: StatsFilter, now: number): StatsFilter | null {
+  const since = Date.parse(f.since);
+  if (since <= 0) return null;
+  return { ...f, since: new Date(since - (now - since)).toISOString(), until: f.since };
+}
+
 /** Whole-window totals including the distinct session count. */
 export function totals(db: Database, f: StatsFilter): Totals {
   return db

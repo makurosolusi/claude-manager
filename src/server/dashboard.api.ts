@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { DEFAULT_TIER_MODELS } from "../config/config.store.ts";
 import * as repo from "../db/dashboard.repository.ts";
-import { costByDayModel, totals, usageBy, type StatsFilter } from "../db/stats.repository.ts";
+import { costByDayModel, prevFilter, totals, usageBy, type StatsFilter } from "../db/stats.repository.ts";
 import { contextWindow } from "./context.window.ts";
 import { filter, HTTP, HttpError, pageQuery } from "./dashboard.params.ts";
 import type { ApiError, DashboardMeta, LiveSession, Overview } from "./dashboard.types.ts";
@@ -13,7 +13,7 @@ import { API_MODULES, isWriteRoute } from "./api.routes.ts";
 import { LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
 import { routeSessionDetail } from "./session.detail.api.ts";
 import { PRESET_ROLES } from "../roles/roles.presets.ts";
-import { projectsResponse } from "./projects.api.ts";
+import { projectInsightsResponse, projectsResponse } from "./projects.api.ts";
 import { privateSession } from "./privacy.state.ts";
 /** Port the dashboard listens on unless config or --port says otherwise. */
 export const DEFAULT_DASHBOARD_PORT = 5757;
@@ -35,13 +35,6 @@ const NO_META: MetaProvider = () => ({ synced_at: null, changed_at: null, error:
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const fail = (status: number, error: string) => json({ error } satisfies ApiError, status);
-
-/** Window `since..until` of equal length right before `f.since`; null for all-time (since = epoch 0). */
-function prevFilter(f: StatsFilter, now: number): StatsFilter | null {
-  const since = Date.parse(f.since);
-  if (since <= 0) return null;
-  return { ...f, since: new Date(since - (now - since)).toISOString(), until: f.since };
-}
 
 /** Overview for the filter window, with the previous window's totals for deltas. */
 export function overview(db: Database, f: StatsFilter, now = Date.now()): Overview {
@@ -75,6 +68,7 @@ function route(db: Database, url: URL, meta: MetaProvider): unknown {
   const path = url.pathname.replace(/\/+$/, "");
   if (path === "/api/overview") return overview(db, filter(url));
   if (path === "/api/projects") return projectsResponse(db, url);
+  if (path === "/api/projects/insights") return projectInsightsResponse(db, url);
   if (path === "/api/sessions") return sessionsResponse(db, url);
   if (path === "/api/sessions/groups") return sessionGroupsResponse(db, url); // before /api/sessions/:id, which would read "groups" as an id
   if (path === "/api/roles") return repo.rolesPage(db, filter(url), pageQuery(url));
