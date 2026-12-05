@@ -4,9 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SyncMeta } from "../src/server/dashboard.types.ts";
 import { Sidebar } from "../src/web/components/shell.sidebar.tsx";
 import { systemActions } from "../src/web/components/shell.system.details.tsx";
-import { runSystemAction } from "../src/web/components/shell.system.tsx";
+import { RESTART_POLL_MS, RESTART_WAIT_MS, runSystemAction } from "../src/web/components/shell.system.tsx";
+import type { RestartStatus } from "../src/server/host.restart.api.ts";
 import { ThemeToggle } from "../src/web/components/theme.toggle.tsx";
-import { SYNC_STEP_STUCK_MS, syncExplain, syncState, syncSummary, systemStatus } from "../src/web/lib/system.status.ts";
+import { SYNC_IDLE_STALL_MS, SYNC_INGEST_STUCK_MS, SYNC_STEP_STUCK_MS, syncExplain, syncState, syncSummary, systemStatus } from "../src/web/lib/system.status.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // The sidebar footer's System card: engine + sync status, its popover actions, the rail, and the theme button.
@@ -20,7 +21,23 @@ describe("sync state", () => {
     expect(syncState(meta(), NOW)).toBe("ok");
     expect(syncState(meta({ synced_at: ago(20_000), busy: { step: "engine", since: ago(8_000) } }), NOW)).toBe("syncing");
     expect(syncState(meta({ synced_at: ago(90_000), busy: { step: "engine", since: ago(SYNC_STEP_STUCK_MS + 1) } }), NOW)).toBe("stalled");
-    expect(syncState(meta({ synced_at: ago(20_000) }), NOW)).toBe("stalled");
+    expect(syncState(meta({ synced_at: ago(20_000) }), NOW)).toBe("ok"); // nothing running, under a minute: not a stall yet
+    expect(syncState(meta({ synced_at: ago(SYNC_IDLE_STALL_MS + 1) }), NOW)).toBe("stalled");
+  });
+
+  test("ingest may run up to five minutes (a first run) before it counts as stuck", () => {
+    const ingest = (ms: number) => meta({ synced_at: ago(ms + 1_000), busy: { step: "ingest", since: ago(ms) } });
+    expect(syncState(ingest(4 * 60_000), NOW)).toBe("syncing");
+    expect(syncState(ingest(SYNC_INGEST_STUCK_MS + 1), NOW)).toBe("stalled");
+  });
+
+  test("ages come from the server plus time since receipt, so a skewed client clock changes nothing", () => {
+    // The server says 10 s since the last sync; the client clock is an hour ahead of the server's timestamps.
+    const skewed = meta({ synced_at: ago(3_600_000), synced_age_ms: 10_000, received_at: NOW - 2_000 });
+    expect(syncState(skewed, NOW)).toBe("ok");
+    expect(syncSummary(skewed, NOW)).toBe("Synced 12s ago");
+    const stuck = meta({ synced_at: ago(0), synced_age_ms: 90_000, busy: { step: "engine", since: ago(0), age_ms: 70_000 }, received_at: NOW });
+    expect(syncState(stuck, NOW)).toBe("stalled");
   });
 
   test("stalled is explained in plain words with the step that holds it up", () => {
@@ -28,7 +45,7 @@ describe("sync state", () => {
     expect(syncSummary(stuck, NOW)).toBe("Sync stalled · 1m");
     expect(syncExplain(stuck, NOW)).toContain("Stuck checking the managers engine for 1m");
     expect(syncExplain(stuck, NOW)).toContain("restarting the engine");
-    expect(syncExplain(meta({ synced_at: ago(20_000) }), NOW)).toContain("none is running");
+    expect(syncExplain(meta({ synced_at: ago(SYNC_IDLE_STALL_MS + 5_000) }), NOW)).toContain("none is running");
     expect(syncExplain(meta({ error: "disk full" }), NOW)).toContain("The last sync failed: disk full");
     expect(syncSummary(meta(), NOW)).toBe("Synced 2s ago");
   });
@@ -58,12 +75,32 @@ describe("popover actions", () => {
     expect(systemActions("up", "ok").slice(2).map((a) => a.href)).toEqual(["#/logs", "#/machine"]);
   });
 
-  test("each action calls its API", async () => {
+  // test-only fakes of the client calls; a restart answers "restarting" and is then polled.
+  const fakes = (states: RestartStatus["state"][], error?: string) => {
     const calls: string[] = [];
-    const fake = { startHost: async () => void calls.push("start"), restartHost: async () => (calls.push("restart"), { pid: 1 }), refreshMeta: () => void calls.push("meta") };
+    const fake = {
+      startHost: async () => void calls.push("start"),
+      restartHost: async (): Promise<RestartStatus> => (calls.push("restart"), { state: "restarting", at: null }),
+      getRestartStatus: async (): Promise<RestartStatus> => (calls.push("status"), { state: states.shift() ?? "restarting", at: null, ...(error ? { error } : {}) }),
+      refreshMeta: () => void calls.push("meta"),
+      sleep: async () => {},
+    };
+    return { calls, fake };
+  };
+
+  test("each action calls its API; Restart polls the status until the engine is back", async () => {
+    const { calls, fake } = fakes(["restarting", "done"]);
     for (const a of systemActions("down", "ok").slice(0, 2)) await runSystemAction(a, fake);
     expect(await runSystemAction(systemActions("up", "ok")[0]!, fake)).toContain("Managers resume");
-    expect(calls).toEqual(["start", "meta", "restart"]);
+    expect(calls).toEqual(["start", "meta", "restart", "status", "status"]);
+  });
+
+  test("a failed restart throws its reason; one that never ends gives up with a pointer to Machine", async () => {
+    const restart = systemActions("up", "ok")[0]!;
+    await expect(runSystemAction(restart, fakes(["failed"], "host pid 4 is still stopping").fake)).rejects.toThrow("host pid 4 is still stopping");
+    const { calls, fake } = fakes([]);
+    await expect(runSystemAction(restart, fake)).rejects.toThrow("check it on Machine");
+    expect(calls.filter((c) => c === "status").length).toBe(RESTART_WAIT_MS / RESTART_POLL_MS);
   });
 });
 
@@ -90,6 +127,7 @@ describe("footer rendering", () => {
     expect(html).toMatch(/<kbd[^>]*>(⌘,|Ctrl\+,)<\/kbd>/);
     expect(html).toContain('aria-label="Theme: System theme. Activate for Light theme"');
     expect(html).not.toContain("Host running");
+    expect(html).toMatch(/role="tooltip"[^>]*>Starting · Synced 2s ago</); // the full text, for a truncated row
   });
 
   test("collapsed: icons only, with the status dot, tooltips and the same popover", () => {

@@ -97,7 +97,8 @@ test("syncState: connecting, ok, stalled, failed", () => {
   const meta = { synced_at: ago(10 * S), changed_at: null, error: null, warnings: [], interval_ms: 5 * S };
   expect(syncState(undefined, NOW)).toBe("connecting");
   expect(syncState(meta, NOW)).toBe("ok");
-  expect(syncState({ ...meta, synced_at: ago(16 * S) }, NOW)).toBe("stalled");
+  expect(syncState({ ...meta, synced_at: ago(16 * S) }, NOW)).toBe("ok"); // late, but under a minute with nothing running
+  expect(syncState({ ...meta, synced_at: ago(61 * S) }, NOW)).toBe("stalled");
   expect(syncState({ ...meta, error: "disk full" }, NOW)).toBe("failed");
 });
 

@@ -54,3 +54,12 @@ describe("liveMeta", () => {
     expect(meta().error).toBe("boom");
   });
 });
+
+test("meta carries server-measured ages of the last sync and of the running step", () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const m = liveMeta({ ...state, synced_at: ago(30_000), busy: { step: "engine", since: ago(12_000) } })();
+  expect(m.synced_age_ms).toBeGreaterThanOrEqual(30_000);
+  expect(m.synced_age_ms).toBeLessThan(31_000);
+  expect(m.busy?.age_ms).toBeGreaterThanOrEqual(12_000);
+  expect(liveMeta(state)().synced_age_ms).toBeUndefined();
+});

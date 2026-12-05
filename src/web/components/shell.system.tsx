@@ -9,7 +9,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { SHELL_ICON } from "@/lib/icon.map.ts";
-import { listManagers, restartHost, startHost, whyOf } from "@/lib/managers.client.ts";
+import { getRestartStatus, listManagers, restartHost, startHost, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { refreshMeta } from "@/lib/sync.meta.ts";
 import { hostState, syncState, syncSummary, systemStatus } from "@/lib/system.status.ts";
@@ -19,13 +19,31 @@ import { refreshInbox, useInbox } from "@/lib/use.managers.ts";
 const INFO_TOAST_MS = 4000;
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
 
+/** How often the card asks how a restart is going, and how long it waits before giving up on it. */
+export const RESTART_POLL_MS = 1000;
+export const RESTART_WAIT_MS = 120_000;
+/** Above this many characters the status word is dropped from the row (the age stays; the tooltip has both). */
+const ROW_TEXT_MAX = 24;
+
 /** The client calls an action may make; tests pass fakes. */
-export const SYSTEM_CALLS = { startHost, restartHost, refreshMeta };
+export const SYSTEM_CALLS = { startHost, restartHost, getRestartStatus, refreshMeta, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) };
+
+/** Starts a restart (answered at once) and polls it until the engine is back or the restart failed. */
+async function restartAndWait(calls: typeof SYSTEM_CALLS): Promise<void> {
+  if ((await calls.restartHost()).state === "done") return;
+  for (let waited = 0; waited < RESTART_WAIT_MS; waited += RESTART_POLL_MS) {
+    await calls.sleep(RESTART_POLL_MS);
+    const s = await calls.getRestartStatus();
+    if (s.state === "done") return;
+    if (s.state === "failed") throw new Error(s.error ?? "the engine did not come back");
+  }
+  throw new Error(`still restarting after ${RESTART_WAIT_MS / 1000}s; check it on Machine`);
+}
 
 /** Runs a popover action's call; resolves to the toast text. */
 export async function runSystemAction(a: SystemAction, calls: typeof SYSTEM_CALLS = SYSTEM_CALLS): Promise<string> {
   if (a.run === "startHost") { await calls.startHost(); return "Engine started"; }
-  if (a.run === "restartHost") { await calls.restartHost(); return "Engine restarted. Managers resume on their next message."; }
+  if (a.run === "restartHost") { await restartAndWait(calls); return "Engine restarted. Managers resume on their next message."; }
   calls.refreshMeta();
   return "Checking the sync…";
 }
@@ -40,7 +58,9 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
   const { error, loaded } = useInbox();
   const now = useNow(SECOND_TICK_MS);
   const host = hostState(error, loaded);
-  const st = systemStatus(host, syncState(meta, now), !!meta?.warnings.length);
+  const [restarting, setRestarting] = useState(false);
+  const health = systemStatus(host, syncState(meta, now), !!meta?.warnings.length);
+  const st = restarting ? { key: "starting" as const, label: "Restarting…", tone: "info" as const, live: false } : health;
   const summary = syncSummary(meta, now);
   const [engine, setEngine] = useState<EngineInfo | null>(null);
   const [opened, setOpened] = useState(0);
@@ -62,6 +82,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
 
   const run = async (a: SystemAction) => {
     setBusy(true);
+    setRestarting(a.run === "restartHost");
     try {
       const text = await runSystemAction(a);
       setNote({ tone: a.run === "refreshMeta" ? "info" : "success", text });
@@ -70,6 +91,7 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
       setNote({ tone: "danger", text: `${a.label.replace("…", "")} failed: ${whyOf(e)}` });
     } finally {
       setBusy(false);
+      setRestarting(false);
     }
   };
   const onAction = (a: SystemAction) => (a.confirm ? setConfirm(true) : void run(a));
@@ -97,14 +119,14 @@ export function SystemCard({ meta, rail, tall }: { meta: SyncMeta | undefined; r
             ) : (
               <>
                 <span className="flex size-4 shrink-0 items-center justify-center">{dot}</span>
-                <span className="font-medium text-foreground">{st.label}</span>
+                {st.label.length + summary.length <= ROW_TEXT_MAX && <span className="shrink-0 font-medium text-foreground">{st.label}</span>}
                 <span className="min-w-0 truncate text-xs tabular-nums">{summary}</span>
                 <ChevronsUpDown aria-hidden className="ml-auto size-3.5 shrink-0 opacity-60 group-hover:opacity-100" />
               </>
             )}
           </button>
         );
-        return rail ? <Tooltip side="right" content={`${st.label} · ${summary}`}>{button}</Tooltip> : button;
+        return <Tooltip side={rail ? "right" : "top"} className={rail ? undefined : "w-full"} content={`${st.label} · ${summary}`}>{button}</Tooltip>;
       }}>
         <SystemDetails status={st} host={host} meta={meta} now={now} engine={engine} busy={busy} onAction={onAction} />
       </Popover>

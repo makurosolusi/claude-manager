@@ -56,7 +56,7 @@ export function useSyncMeta(): SyncMetaState {
         const meta = await getJson<DashboardMeta>(META_PATH, {}, ctrl.signal);
         tracker.current = trackVersion(tracker.current, meta.changed_at);
         delay = meta.interval_ms > 0 ? meta.interval_ms : META_POLL_FALLBACK_MS;
-        setState({ meta, error: undefined, dataVersion: tracker.current.version });
+        setState({ meta: { ...meta, received_at: Date.now() }, error: undefined, dataVersion: tracker.current.version });
       } catch (err) {
         if (ctrl.signal.aborted) return; // unmounted; nothing to report
         // Keep the last good meta so the header still shows when we last synced.

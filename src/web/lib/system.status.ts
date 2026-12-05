@@ -5,10 +5,14 @@ import { ManagersApiError } from "./managers.client.ts";
 
 // The sidebar's System card: one status for the managers engine (host) and the dashboard's background sync. Pure: `now` is passed in.
 
-/** Sync counts as stalled after this many missed intervals with no step running. */
+/** A late sync is "syncing" (not "ok") after this many missed intervals. */
 export const SYNC_STALL_FACTOR = 3;
+/** With no step running, a sync this old (or 3 intervals, if longer) counts as stalled. */
+export const SYNC_IDLE_STALL_MS = 60_000;
 /** A tick step running this long counts as stuck: it holds up every ingest behind it. */
 export const SYNC_STEP_STUCK_MS = 60_000;
+/** Ingest gets longer: a first run, or a large backlog of transcripts, can take minutes. */
+export const SYNC_INGEST_STUCK_MS = 5 * 60_000;
 
 export type HostState = "checking" | "up" | "down" | "stopped" | "error";
 
@@ -28,8 +32,14 @@ export const STEP_TEXT: Record<SyncStep, string> = {
   budget: "sending budget limits to the engine",
 };
 
-const ageOf = (meta: SyncMeta | undefined, now: number) => (meta?.synced_at ? now - Date.parse(meta.synced_at) : NaN);
-const stepAge = (meta: SyncMeta | undefined, now: number) => (meta?.busy ? now - Date.parse(meta.busy.since) : NaN);
+/**
+ * A server-measured age plus the time since the page received it (both on one clock each), so a skewed client clock
+ * changes nothing. An older server without the ages falls back to its timestamp against the client clock.
+ */
+const aged = (meta: SyncMeta, serverMs: number | undefined, iso: string, now: number) =>
+  serverMs !== undefined && meta.received_at !== undefined ? serverMs + Math.max(0, now - meta.received_at) : now - Date.parse(iso);
+const ageOf = (meta: SyncMeta | undefined, now: number) => (meta?.synced_at ? aged(meta, meta.synced_age_ms, meta.synced_at, now) : NaN);
+const stepAge = (meta: SyncMeta | undefined, now: number) => (meta?.busy ? aged(meta, meta.busy.age_ms, meta.busy.since, now) : NaN);
 
 /**
  * State of the background sync for `meta` at `now`. A late sync while a step is still running (and not stuck) is
@@ -41,7 +51,8 @@ export function syncState(meta: SyncMeta | undefined, now: number): SyncState {
   const age = ageOf(meta, now);
   if (Number.isNaN(age)) return "connecting";
   if (age <= SYNC_STALL_FACTOR * meta.interval_ms) return "ok";
-  return stepAge(meta, now) < SYNC_STEP_STUCK_MS ? "syncing" : "stalled";
+  if (meta.busy) return stepAge(meta, now) < (meta.busy.step === "ingest" ? SYNC_INGEST_STUCK_MS : SYNC_STEP_STUCK_MS) ? "syncing" : "stalled";
+  return age < Math.max(SYNC_IDLE_STALL_MS, SYNC_STALL_FACTOR * meta.interval_ms) ? "ok" : "stalled";
 }
 
 /** One short line for the card and the rail tooltip: "Synced 20s ago", "Sync stalled · 2m". */
