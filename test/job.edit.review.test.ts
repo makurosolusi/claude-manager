@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { eventsPath } from "../src/events/events.log.ts";
-import { createJob, editJob, expireJobs, getJob, pauseJob, rebaseDue, resumeJob, runJobNow, startRun } from "../src/jobs/job.store.ts";
+import { createJob, editJob, expireJobs, extendJob, getJob, pauseJob, rebaseDue, resumeJob, runJobNow, startRun } from "../src/jobs/job.store.ts";
 import { isWaitingForOk } from "../src/jobs/job.types.ts";
 import type { JobInput } from "../src/jobs/job.validate.ts";
 import { useTempHome } from "./test.home.ts";
@@ -66,7 +66,39 @@ describe("run now", () => {
   });
 });
 
+describe("run now: no stale catch-up", () => {
+  test("expire, extend, resume, then a host restart: the old Run now is gone and the missed slot moves on", async () => {
+    const j = await createJob({ ...sched, expiresAt: at(30).toISOString() }, "owner", T0);
+    await runJobNow(j.id, "owner", at(5));
+    expect((await expireJobs(at(31)))[0]!.runNowAt).toBeUndefined();
+    await extendJob(j.id, 3, "owner", at(32));
+    const on = await resumeJob(j.id, "owner", at(33));
+    expect(on.runNowAt).toBeUndefined();
+    expect(on.nextDueAt).toBe(at(93).toISOString());
+    expect(await rebaseDue(at(200))).toBe(1); // the slot is rebased, not fired as a catch-up
+    expect(Date.parse((await getJob(j.id)).nextDueAt!)).toBeGreaterThan(at(200).getTime());
+  });
+
+  test("resume drops a Run now left on a job that was paused by hand", async () => {
+    const j = await createJob(sched, "owner", T0);
+    await runJobNow(j.id, "owner", at(5));
+    await pauseJob(j.id, "owner", "owner", at(6));
+    expect((await resumeJob(j.id, "owner", at(7))).runNowAt).toBeUndefined();
+  });
+});
+
 describe("manager edits", () => {
+  test("the owner's edit of a manager-edited job keeps the needs-OK badge until the owner resumes it", async () => {
+    const j = await createJob(sched, MGR, T0);
+    await resumeJob(j.id, "owner", at(1));
+    await startRun(j.id, "s1", at(61));
+    await editJob(j.id, { brief: "manager tweak" }, MGR, at(62));
+    const owned = await editJob(j.id, { brief: "owner tidy-up" }, "owner", at(63));
+    expect(owned.needsOk).toBe(true);
+    expect(isWaitingForOk(owned)).toBe(true);
+    expect(isWaitingForOk(await resumeJob(j.id, "owner", at(64)))).toBe(false);
+  });
+
   test("a manager's edit of a job that already ran waits for the owner's OK again; resume clears it", async () => {
     const j = await createJob(sched, MGR, T0);
     await resumeJob(j.id, "owner", at(1));

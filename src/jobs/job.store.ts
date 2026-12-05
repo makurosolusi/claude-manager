@@ -137,6 +137,7 @@ export async function resumeJob(id: string, by: JobActor, now: Date = new Date()
     Object.assign(x, { status: "active", failStreak: 0, nextDueAt: dueFrom(x, now), updatedAt: now.toISOString(), approvedAt: x.approvedAt ?? now.toISOString() });
     delete x.pauseReason;
     delete x.needsOk;
+    delete x.runNowAt; // resume sets its own next run; an old Run now must not survive a later boot rebase
     return { result: { ...x } };
   });
 }
@@ -172,7 +173,10 @@ export async function removeJob(id: string, by: JobActor, now: Date = new Date()
 export async function expireJobs(now: Date = new Date()): Promise<Job[]> {
   const hit = await mutate((d) => {
     const jobs = d.items.filter((j) => (j.status === "active" || j.status === "paused") && Date.parse(j.expiresAt) <= now.getTime());
-    for (const j of jobs) Object.assign(j, { status: "expired", updatedAt: now.toISOString() });
+    for (const j of jobs) {
+      Object.assign(j, { status: "expired", updatedAt: now.toISOString() });
+      delete j.runNowAt; // an expired job's Run now is void
+    }
     return { save: jobs.length > 0, result: jobs.map((j) => ({ ...j })) };
   });
   for (const j of hit) await note("job.expired", j, now);

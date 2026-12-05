@@ -138,7 +138,7 @@ export function applyEdit(j: Job, patch: JobPatch, by: JobActor, now: Date, runn
   const out: Job = {
     ...next, status, runs: j.runs, failStreak: j.failStreak, createdBy: j.createdBy, createdAt: j.createdAt, updatedAt: now.toISOString(),
     ...(j.lastRunId ? { lastRunId: j.lastRunId } : {}), ...(j.lastResult ? { lastResult: j.lastResult } : {}),
-    ...(owner && j.approvedAt ? { approvedAt: j.approvedAt } : {}), ...(owner ? {} : { needsOk: true as const }),
+    ...(owner && j.approvedAt ? { approvedAt: j.approvedAt } : {}), ...(!owner || j.needsOk ? { needsOk: true as const } : {}), // only the owner's resume clears it
     ...(pauseReason ? { pauseReason } : {}),
   };
   delete out.nextDueAt;

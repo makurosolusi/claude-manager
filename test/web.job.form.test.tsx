@@ -234,4 +234,7 @@ test("Run now says when it has to wait: host down, budget paused, or the job's o
   expect(runWait("up", "paused", job)).toBe("budget");
   expect(runWait("up", "runaway", job)).toBe("budget");
   expect(runWait("up", "warn", { ...job, spentToday: 1 })).toBe("cap");
+  // Until both are known the toast stays neutral ("Run requested").
+  expect(runWait("checking", "ok", job)).toBe("pending");
+  expect(runWait("up", undefined, job, false)).toBe("pending");
 });

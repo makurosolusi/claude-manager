@@ -13,8 +13,9 @@ import type { BudgetView } from "../../server/smart.budget.api.ts";
 /** Why a Run now cannot start yet: the host is not running, or a budget (the global one, or the job's own day cap) holds it. */
 export type RunWait = "host" | "budget" | "cap" | null;
 
-/** The wait of a Run now; null when the host's next tick can start it. */
-export function runWait(host: ReturnType<typeof hostState>, level: BudgetLevel | undefined, job: Pick<JobDone["job"], "spentToday" | "caps">): RunWait {
+/** The wait of a Run now; null when the host's next tick can start it, "pending" until the host and the budget are known. */
+export function runWait(host: ReturnType<typeof hostState>, level: BudgetLevel | undefined, job: Pick<JobDone["job"], "spentToday" | "caps">, budgetKnown = true): RunWait | "pending" {
+  if (host === "checking" || !budgetKnown) return "pending"; // neutral first, so the toast never flips from "starts" to "waiting"
   if (host === "down" || host === "stopped") return "host";
   if (level === "paused" || level === "runaway") return "budget";
   if (job.spentToday >= job.caps.usdPerDay) return "cap";
@@ -39,14 +40,16 @@ export function doneText({ job, how }: JobDone, wait: RunWait = null): string {
 /** Floating toast after a create, an edit or a Run now; says plainly when a Run now has to wait, and a warning keeps it open. */
 export function JobToast({ done, onClose, link = true }: { done: JobDone | null; onClose: () => void; link?: boolean }) {
   const { error, loaded } = useInbox();
-  const budget = useApi<BudgetView>(done?.how === "started" ? "/api/budget" : null).data;
+  const budget = useApi<BudgetView>(done?.how === "started" ? "/api/budget" : null);
   if (!done) return null;
-  const wait = done.how === "started" ? runWait(hostState(error, loaded), budget?.state.level, done.job) : null;
+  const state = done.how === "started" ? runWait(hostState(error, loaded), budget.data?.state.level, done.job, !!(budget.data || budget.error)) : null;
+  const pending = state === "pending";
+  const wait = pending ? null : state;
   return (
     <div className="fixed inset-x-4 bottom-4 z-50 sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg">
-      <NoticeBar tone={done.warning || wait ? "warning" : "success"} onClose={onClose}>
-        <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />Job {done.job.id} {wait ? WAIT_TITLE[wait] : TITLE[done.how]}</p>
-        <p className="text-xs">{doneText(done, wait)}</p>
+      <NoticeBar tone={done.warning || wait ? "warning" : pending ? "info" : "success"} onClose={onClose}>
+        <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />{pending ? `Run requested for job ${done.job.id}` : `Job ${done.job.id} ${wait ? WAIT_TITLE[wait] : TITLE[done.how]}`}</p>
+        <p className="text-xs">{pending ? "Checking the host and the budget…" : doneText(done, wait)}</p>
         {done.warning && <p className="mt-1 text-xs">{done.warning}</p>}
         {link && <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={hashHref(`/jobs/${done.job.id}`)}>Open job</a>}
       </NoticeBar>
