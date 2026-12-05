@@ -78,10 +78,21 @@ export async function endSession(d: JobRunnerDeps, id: string, now: boolean): Pr
   }
 }
 
+/**
+ * How a checkCmd is run: `sh -c`, or on Windows `cmd.exe /d /s /c "<cmd>"` passed verbatim (cmd does not understand the
+ * \" escaping a quoted argument would get; /s strips exactly the outer quotes added here).
+ */
+export function checkSpawn(cmd: string, platform: string = process.platform): { argv: string[]; opts: { windowsHide?: true; windowsVerbatimArguments?: true } } {
+  return platform === "win32"
+    ? { argv: ["cmd.exe", "/d", "/s", "/c", `"${cmd}"`], opts: { windowsHide: true, windowsVerbatimArguments: true } }
+    : { argv: ["sh", "-c", cmd], opts: {} };
+}
+
 /** Runs a loop's checkCmd in the project (shell, 120 s limit); only the exit code and duration are kept. */
 export async function runCheck(cmd: string, cwd: string, timeoutMs = CHECK_TIMEOUT_MS): Promise<{ exit: number; ms: number }> {
   const t0 = Date.now();
-  const proc = Bun.spawn(["sh", "-c", cmd], { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  const { argv, opts } = checkSpawn(cmd);
+  const proc = Bun.spawn(argv, { cwd, stdin: "ignore", stdout: "ignore", stderr: "ignore", ...opts });
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; proc.kill("SIGKILL"); }, timeoutMs);
   try {

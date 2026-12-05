@@ -1,3 +1,4 @@
+import { hidden } from "./process.group.ts";
 /** One row of `ps` output; `command` is truncated and never carries environment variables. */
 export interface ProcInfo {
   pid: number;
@@ -98,7 +99,7 @@ export function parsePsRows(text: string, uid: number | null): PsRow[] {
 
 /** Runs `ps` with a minimal env (ps needs only PATH; nothing of ours should reach a child that lists other processes) and a timeout. */
 export const spawnPs: PsRunner = async (argv) => {
-  const proc = Bun.spawn(argv, { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: PS_TIMEOUT_MS });
+  const proc = Bun.spawn(argv, { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: PS_TIMEOUT_MS, ...hidden() });
   const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
   return { code, out, err, signal: proc.signalCode === null ? null : String(proc.signalCode) };
 };

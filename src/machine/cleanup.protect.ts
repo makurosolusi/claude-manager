@@ -1,3 +1,4 @@
+import { hidden } from "./process.group.ts";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { claudeDir } from "../app.paths.ts";
@@ -113,7 +114,7 @@ export function parseLiveClaude(out: string, now: number): LiveClaude[] {
  */
 export async function psClaude(now = Date.now()): Promise<LiveClaude[]> {
   const flag = process.platform === "linux" ? "-eo" : "-axo";
-  const proc = Bun.spawn(["ps", flag, "etime=,command="], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: PS_TIMEOUT_MS });
+  const proc = Bun.spawn(["ps", flag, "etime=,command="], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LC_ALL: "C" }, stdout: "pipe", stderr: "pipe", timeout: PS_TIMEOUT_MS, ...hidden() });
   const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   if (code !== 0 || proc.signalCode) throw new Error(`ps exited ${code}${proc.signalCode ? ` (${proc.signalCode})` : ""}; can't tell which sessions run`);
   return parseLiveClaude(out, now);

@@ -1,6 +1,7 @@
 import { claudeBin, resetAuthCache } from "./claude.auth.ts";
 import { LOGIN_TIMEOUT_MS, SIGN_IN_URL_HOSTS, type AuthView } from "./claude.auth.types.ts";
 import { withConnection } from "./connection.env.ts";
+import { ownGroup, signalGroup } from "../machine/process.group.ts";
 import { readConnection } from "./connection.store.ts";
 
 // The `claude auth login` child. It opens the owner's browser itself; we only surface the sign-in URL it prints. Its
@@ -25,14 +26,8 @@ export class LoginRefused extends Error {
 }
 
 const spawnChild: LoginSpawn = (cmd, env) => {
-  const proc = Bun.spawn(cmd, { env, stdin: "pipe", stdout: "pipe", stderr: "ignore", detached: true });
-  const signal = (sig: NodeJS.Signals) => {
-    try {
-      process.kill(-proc.pid, sig); // the group
-    } catch {
-      // already gone
-    }
-  };
+  const proc = Bun.spawn(cmd, { env, stdin: "pipe", stdout: "pipe", stderr: "ignore", ...ownGroup() });
+  const signal = (sig: NodeJS.Signals) => void signalGroup(proc.pid, sig); // false when already gone
   let grace: ReturnType<typeof setTimeout> | undefined;
   // Once the child is gone its group id may be reused, so the pending SIGKILL must not fire at it.
   void proc.exited.then(() => clearTimeout(grace), () => clearTimeout(grace));

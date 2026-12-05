@@ -1,4 +1,5 @@
 import { withConnection } from "./connection.env.ts";
+import { ownGroup, signalGroup } from "../machine/process.group.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,8 +64,8 @@ export const oneshotArgs = (o: { model: string; systemPrompt: string; schema: ob
 ];
 
 export const defaultRun: OneshotRun = async (argv, o) => {
-  // detached: the child leads its own process group, so a timeout can kill grandchildren that hold the pipes.
-  const child = Bun.spawn(argv, { cwd: o.cwd, env: o.env, stdin: new Blob([o.stdin]), stdout: "pipe", stderr: "pipe", detached: true });
+  // Its own process group, so a timeout can kill grandchildren that hold the pipes.
+  const child = Bun.spawn(argv, { cwd: o.cwd, env: o.env, stdin: new Blob([o.stdin]), stdout: "pipe", stderr: "pipe", ...ownGroup() });
   const outP = new Response(child.stdout).text();
   const errP = new Response(child.stderr).text();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -73,11 +74,7 @@ export const defaultRun: OneshotRun = async (argv, o) => {
   try {
     const first = await Promise.race([child.exited, timeout]);
     if (first === "timeout") {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        child.kill("SIGKILL"); // the group is already gone or not ours; kill the child itself
-      }
+      signalGroup(child.pid, "SIGKILL"); // falls back to the child itself when the group is gone
       await grace(child.exited, null);
       throw new OneshotError(`timed out after ${o.timeoutMs} ms`);
     }

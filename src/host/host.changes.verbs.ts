@@ -1,6 +1,6 @@
 import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "./host.socket.ts";
-import { GIT_MISSING_GUIDANCE } from "./shadow.git.ts";
+import { gitMissingGuidance } from "./shadow.git.ts";
 import { pageOf } from "./shadow.ledger.ts";
 import type { Begun, Project, Projects } from "./shadow.project.ts";
 import { closedRow, undoEntry } from "./shadow.undo.ts";
@@ -29,7 +29,7 @@ export function changesHandlers(projects: Projects, log: (m: string) => void, be
   const marks = new Map<string, { project: Project; begun: Begun }>();
   const needGit = async (cwd: string): Promise<Project> => {
     const p = await projects.get(cwd);
-    if (!p) throw new CliError(GIT_MISSING_GUIDANCE, 1, "conflict", "git-missing");
+    if (!p) throw new CliError(gitMissingGuidance(), 1, "conflict", "git-missing");
     return p;
   };
   return {
@@ -39,7 +39,7 @@ export function changesHandlers(projects: Projects, log: (m: string) => void, be
       if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > LIST_MAX) throw new CliError(`limit must be an integer from 1 to ${LIST_MAX}`);
       const before = opt<string>(args, "before", "string");
       const p = await projects.get(cwd);
-      if (!p) return { available: false, reason: "git-missing", guidance: GIT_MISSING_GUIDANCE };
+      if (!p) return { available: false, reason: "git-missing", guidance: gitMissingGuidance() };
       return { available: true, ...pageOf(p.rows(), limit, before) };
     },
     "changes.diff": async (args) => {

@@ -1,3 +1,4 @@
+import { ownGroup } from "./process.group.ts";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
@@ -26,5 +27,5 @@ export function touchHousekeepStamp(): void {
 /** Starts `claude-manager housekeep --force` detached and returns at once (the caller stamps first, so the child must not be throttled by it). */
 export function spawnHousekeep(): void {
   const { command, args } = hookCommand(process.execPath, false, ["housekeep", "--force"]);
-  Bun.spawn([command, ...args], { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore", env: process.env }).unref();
+  Bun.spawn([command, ...args], { stdin: "ignore", stdout: "ignore", stderr: "ignore", env: process.env, ...ownGroup() }).unref();
 }

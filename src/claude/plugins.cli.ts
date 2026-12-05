@@ -1,3 +1,4 @@
+import { hidden } from "../machine/process.group.ts";
 import { join } from "node:path";
 import { pluginsRoot } from "../app.paths.ts";
 import { withConfigLock } from "../config/config.apply.ts";
@@ -52,7 +53,7 @@ export class PluginError extends HttpError {
  */
 export function makeSpawnRunner({ graceMs = KILL_GRACE_MS, maxBytes = MAX_STDOUT_BYTES } = {}): Runner {
   return async (argv, { cwd, timeoutMs }) => {
-    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const proc = Bun.spawn(argv, { cwd, stdout: "pipe", stderr: "pipe", stdin: "ignore", ...hidden() });
     const errTail = readTail(proc.stderr).catch(() => ""); // only a masked 200-char tail ever leaves plugins.stderr.ts
     let timedOut = false;
     let hard: ReturnType<typeof setTimeout> | undefined;

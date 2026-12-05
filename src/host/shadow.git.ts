@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { devNull } from "node:os";
 import { join } from "node:path";
+import { hidden } from "../machine/process.group.ts";
 import type { ChangedFile } from "./shadow.types.ts";
 
 // Shadow git for the Undo history: a private repo (`--git-dir` outside the project, `--work-tree` the project) that only
@@ -11,12 +13,16 @@ export interface RunOptions { env?: Record<string, string>; stdin?: string; cwd?
 export type Runner = (cmd: string[], o?: RunOptions) => Promise<RunResult>;
 
 export const bunRunner: Runner = async (cmd, o = {}) => {
-  const p = Bun.spawn(cmd, { env: o.env, cwd: o.cwd, stdin: o.stdin === undefined ? "ignore" : Buffer.from(o.stdin), stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(cmd, { env: o.env, cwd: o.cwd, stdin: o.stdin === undefined ? "ignore" : Buffer.from(o.stdin), stdout: "pipe", stderr: "pipe", ...hidden() });
   const [out, err, code] = await Promise.all([new Response(p.stdout).bytes(), new Response(p.stderr).text(), p.exited]);
   return { code, out, err };
 };
 
 export const GIT_MISSING_GUIDANCE = "Undo needs Apple's Command Line Tools. In Terminal run: xcode-select --install";
+/** The same on Windows, where git comes with Git for Windows. */
+export const GIT_MISSING_GUIDANCE_WIN = "Undo needs git. Install Git for Windows (https://git-scm.com/downloads/win), then restart claude-manager.";
+/** What to tell the owner when git is missing on `platform`. */
+export const gitMissingGuidance = (platform: string = process.platform) => (platform === "win32" ? GIT_MISSING_GUIDANCE_WIN : GIT_MISSING_GUIDANCE);
 /** Texts above this are not read into a diff. */
 export const DIFF_TEXT_MAX = 2 * 1024 * 1024;
 const NUL_SCAN = 8 * 1024;
@@ -52,7 +58,7 @@ export class Shadow {
   private async g(args: string[], stdin?: string): Promise<RunResult> {
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("GIT_")) env[k] = v; // no inherited repo or index from a hook
-    Object.assign(env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: join(this.dir, "xdg"), GIT_INDEX_FILE: join(this.dir, "index"), GIT_LITERAL_PATHSPECS: "1", GIT_OPTIONAL_LOCKS: "0" });
+    Object.assign(env, { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: "1", XDG_CONFIG_HOME: join(this.dir, "xdg"), GIT_INDEX_FILE: join(this.dir, "index"), GIT_LITERAL_PATHSPECS: "1", GIT_OPTIONAL_LOCKS: "0" });
     const r = await this.run([this.git, `--git-dir=${this.gitDir}`, `--work-tree=${this.root}`, ...args], { env, cwd: this.root, ...(stdin === undefined ? {} : { stdin }) });
     if (r.code !== 0) throw new Error(`git ${args[0]} in ${this.root} exited ${r.code}: ${r.err.trim().slice(0, 300)}`);
     return r;
@@ -72,7 +78,7 @@ export class Shadow {
       await this.g(["init", "--quiet"]);
       await this.g(["config", "gc.auto", "0"]);
       await this.g(["config", "core.bare", "false"]);
-      await this.g(["config", "core.excludesFile", "/dev/null"]); // the user's global ignore file would drop files from every snapshot, and so from Undo
+      await this.g(["config", "core.excludesFile", devNull]); // the user's global ignore file would drop files from every snapshot, and so from Undo
       mkdirSync(join(this.gitDir, "info"), { recursive: true });
       writeFileSync(join(this.gitDir, "info", "exclude"), "node_modules/\n.DS_Store\n");
     }

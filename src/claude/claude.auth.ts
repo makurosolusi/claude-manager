@@ -1,3 +1,4 @@
+import { hidden } from "../machine/process.group.ts";
 import { resolveClaudeBin } from "./claude.bin.ts";
 import type { AuthState } from "./claude.auth.types.ts";
 import { withConnection } from "./connection.env.ts";
@@ -18,7 +19,7 @@ export interface StatusDeps { run?: StatusRun; now?: () => Date; bin?: string; e
 export const claudeBin = (): string => resolveClaudeBin().path;
 
 const runChild: StatusRun = async (cmd, env, timeoutMs) => {
-  const proc = Bun.spawn(cmd, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const proc = Bun.spawn(cmd, { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", ...hidden() });
   // Our own flag: Bun's `proc.killed` is also true after a normal exit, which would make every status a timeout.
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; proc.kill(); }, timeoutMs);

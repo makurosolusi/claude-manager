@@ -1,3 +1,4 @@
+import { hidden } from "../machine/process.group.ts";
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import pkg from "../../package.json" with { type: "json" };
@@ -82,7 +83,7 @@ async function checkLocalIgnored(settingsPath: string): Promise<DoctorCheck[]> {
   const repo = dirname(dirname(settingsPath));
   let code: number;
   try {
-    const proc = Bun.spawn(["git", "-C", repo, "check-ignore", "-q", settingsPath], { env: process.env, stdout: "ignore", stderr: "ignore", timeout: GIT_CHECK_TIMEOUT_MS });
+    const proc = Bun.spawn(["git", "-C", repo, "check-ignore", "-q", settingsPath], { env: process.env, stdout: "ignore", stderr: "ignore", timeout: GIT_CHECK_TIMEOUT_MS, ...hidden() });
     code = await proc.exited;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new Error(`doctor: git check-ignore ${settingsPath}: ${(err as Error).message}`, { cause: err });
