@@ -19,7 +19,8 @@ import { plural } from "@/lib/format.ts";
 import { rangeIds, toggleIds } from "@/lib/sessions.archive.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { groupRecents } from "@/lib/workspace.model.ts";
-import { clearTitle, removeChats, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
+import { isTeamAgent } from "@/lib/workspace.hero.ts";
+import { clearTitle, duplicateStamps, removeChats, usePastNames, type ChatPick } from "@/lib/workspace.recents.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { chatTitle, type PastChat, type Recents } from "@/lib/workspace.use.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -87,12 +88,14 @@ function ProjectSwitcher({ roots, root, onNavigate, onFolder }: Pick<Props, "roo
 }
 
 /** The rail's bottom line for a sign-in state: text, dot tone, and whether a click opens the sign-in sheet (else the Claude page). */
-export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean } {
+export const CONNECTION_TEXT = "Claude connected · via custom endpoint";
+const CONNECTION_TIP = "Claude Code talks to an API endpoint you set instead of your Claude sign-in. Change it in Settings › Claude Code.";
+export function authStatus(auth: Pick<Auth, "view" | "err">): { text: string; dot: string; sheet: boolean; tip?: string } {
   const v = auth.view;
   if (!v) return auth.err ? { text: "Sign-in status unknown", dot: "bg-tone-warning", sheet: false } : { text: "Checking sign-in…", dot: "bg-muted", sheet: false };
   if (v.login.state === "waiting") return { text: "Signing in…", dot: "bg-primary motion-safe:animate-pulse", sheet: true };
   if (v.state === "signed-in") return { text: "Signed in to Claude", dot: "bg-tone-success", sheet: false };
-  if (v.state === "connection") return { text: "Custom connection", dot: "bg-tone-success", sheet: false };
+  if (v.state === "connection") return { text: CONNECTION_TEXT, dot: "bg-tone-success", sheet: false, tip: CONNECTION_TIP };
   if (v.state === "signed-out") return { text: "Not signed in · Sign in", dot: "bg-tone-warning", sheet: true };
   if (v.state === "missing") return { text: "Claude Code is not installed", dot: "bg-tone-danger", sheet: true };
   return { text: "Sign-in status unknown", dot: "bg-tone-warning", sheet: false };
@@ -104,7 +107,9 @@ function AuthStatus({ auth, onSignIn }: { auth: Pick<Auth, "view" | "err">; onSi
   const body = <><span aria-hidden className={cn("size-1.5 flex-none rounded-full", s.dot)} /><span className="min-w-0 flex-1 truncate">{s.text}</span></>;
   return s.sheet && onSignIn
     ? <button type="button" onClick={onSignIn} className={cn(ROW, "text-xs text-foreground")}>{body}</button>
-    : <a href={settingsHref("claude-code")} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
+    : s.tip
+      ? <Tooltip side="top" content={s.tip} className="w-full"><a href={settingsHref("claude-code")} aria-label={`${s.text}. ${s.tip}`} className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a></Tooltip>
+      : <a href={settingsHref("claude-code")} title="Claude connection settings" className={cn(ROW, "text-xs text-muted-foreground")}>{body}</a>;
 }
 
 /** Runs a rail action, then reads Recents again. Also after a failure: chats stopped before the error did change. */
@@ -142,10 +147,12 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
     setFailure(null);
     void settle(run, { onChanged, then, onFail: (e) => setFailure(`Could not ${what}: ${whyOf(e)}`) });
   };
-  const items: Item[] = [
+  const raw: Item[] = [
     ...recents.live.map((m): Item => ({ kind: "live", m, title: chatTitle(m, recents.titles), at: m.lastEventAt ?? m.createdAt })),
     ...recents.past.map((o): Item => ({ kind: "past", o, title: names[o.sessionId] ?? o.title ?? "Earlier chat", at: o.lastTs })),
   ];
+  const stamps = duplicateStamps(raw, new Date());
+  const items = raw.map((i, n) => ({ ...i, stamp: stamps[n] }));
   const needle = q.trim().toLowerCase();
   const groups = groupRecents(needle ? items.filter((i) => i.title.toLowerCase().includes(needle)) : items, (i) => i.at, new Date());
   const order = groups.flatMap((g) => g.items.map(keyOf));
@@ -201,10 +208,10 @@ export function WorkspaceRail({ roots, root, chatId, recents, onNavigate, onChan
                   const k = keyOf(i);
                   const select = { mode: picked.size > 0, on: picked.has(k), pick: (range: boolean) => pick(k, range) };
                   return i.kind === "live"
-                    ? <LiveRow key={k} m={i.m} title={i.title} href={workspaceHref(root?.id, i.m.id)} current={i.m.id === chatId} onNavigate={onNavigate} select={select}
+                    ? <LiveRow key={k} m={i.m} title={i.title} stamp={i.stamp} team={isTeamAgent(i.m.agent)} href={workspaceHref(root?.id, i.m.id)} current={i.m.id === chatId} onNavigate={onNavigate} select={select}
                         onRename={(name) => act("rename the chat", () => rename(i.m.id, name))}
                         onDelete={() => remove([pickOf(i)])} />
-                    : <PastRow key={k} title={i.title} lastTs={i.o.lastTs} busy={busyId === k} disabled={busyId !== null} select={select} onOpen={() => void resume(i.o)}
+                    : <PastRow key={k} title={i.title} stamp={i.stamp} team={isTeamAgent(i.o.agent)} lastTs={i.o.lastTs} busy={busyId === k} disabled={busyId !== null} select={select} onOpen={() => void resume(i.o)}
                         onRename={(name) => setName(k, name)} onDelete={() => remove([pickOf(i)])} />;
                 })}
               </ul>
