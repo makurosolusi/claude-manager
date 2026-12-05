@@ -1,0 +1,71 @@
+import type { WorkerView } from "../../host/workers.types.ts";
+import type { DivisionView } from "../../server/divisions.types.ts";
+import { BotIdentity } from "@/components/bot.identity.tsx";
+import { openHref } from "@/components/home.card.tsx";
+import { costText } from "@/components/managers.cells.tsx";
+import { liveWorkers } from "@/components/managers.list.tsx";
+import { managerFace } from "@/components/managers.persona.ts";
+import { SourceBadge, StatusDot, TeamChip } from "@/components/managers.unified.cells.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
+import { SidePanel } from "@/components/side.panel.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
+import { presenceOf } from "@/lib/bot.persona.ts";
+import { cn } from "@/lib/cn.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import type { UnifiedRow } from "@/lib/managers.unified.ts";
+
+const LINK = "rounded-sm text-sm underline underline-offset-4 outline-hidden max-sm:inline-flex max-sm:min-h-11 max-sm:items-center focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+interface Props {
+  /** The row to show; null keeps the panel closed. */
+  row: UnifiedRow | null;
+  teams: readonly DivisionView[];
+  /** Live workers of the row's host manager, when known. */
+  workers?: readonly WorkerView[];
+  onClose: () => void;
+}
+
+/** A manager at a glance without leaving the list: who it is, what it does now, who works for it, its team, and the way in. */
+export function ManagerPeek({ row: r, teams, workers, onClose }: Props) {
+  if (!r) return <SidePanel open={false} title="Manager" onClose={onClose}>{null}</SidePanel>;
+  const f = managerFace(r.agent, r.name, teams, r.division);
+  const live = liveWorkers(workers as WorkerView[] | undefined);
+  const roster = f.team?.roster ?? [];
+  const busy = new Set(live.filter((w) => w.status === "running").map((w) => w.type));
+  return (
+    <SidePanel open title={f.nickname} description={f.line} onClose={onClose}>
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="flex flex-col gap-3">
+          <BotIdentity name={f.role} manager size="lg" line={r.status.reason} presence={presenceOf(r.status.key)} />
+          <span className="flex flex-wrap items-center gap-2"><StatusDot r={r} /><TeamChip name={r.division} team={f.team} /><SourceBadge source={r.source} /></span>
+        </div>
+        <section aria-labelledby="peek-now" className="flex flex-col gap-2">
+          <h3 id="peek-now" className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Working now</h3>
+          {live.length === 0
+            ? <p className="text-sm text-muted-foreground">{r.workers ? r.workersText : `No workers right now. ${f.nickname} hands work out when you ask for something.`}</p>
+            : <ul className="flex flex-col gap-3">
+                {live.map((w) => <li key={w.taskId}><BotIdentity name={w.type} line={w.description || w.status} presence={w.status === "running" ? "working" : "waiting"} /></li>)}
+              </ul>}
+        </section>
+        {roster.length > 0 && (
+          <section aria-labelledby="peek-team" className="flex flex-col gap-2">
+            <h3 id="peek-team" className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Team</h3>
+            <ul aria-label={`${f.team!.implicit ? "Default" : f.team!.name} team`} className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+              {roster.map((n) => <li key={n} className={busy.has(n) ? undefined : "opacity-75"}><BotIdentity name={n} size="sm" presence={busy.has(n) ? "working" : "idle"} /></li>)}
+            </ul>
+            <a href={hashHref(`/divisions/${encodeURIComponent(f.team!.id)}`)} className={cn(LINK, "w-fit")}>See the team</a>
+          </section>
+        )}
+        <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-muted-foreground">Project</dt><dd className="min-w-0 break-words">{r.name}{r.path && <span className="block font-mono text-xs break-all text-muted-foreground">{r.path}</span>}</dd>
+          <dt className="text-muted-foreground">Cost today</dt><dd className="tabular-nums">{costText(r.costUsd)}</dd>
+          <dt className="text-muted-foreground">Last activity</dt><dd><RelativeTime iso={r.lastActivity} /></dd>
+        </dl>
+      </div>
+      <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6">
+        {r.m && r.m.mode !== "terminal" && <a href={openHref(r.m)} className={cn(buttonVariants({ variant: "outline" }), "max-sm:min-h-11")}>Open in Workspace</a>}
+        <a href={hashHref(r.href)} className={cn(buttonVariants(), "max-sm:min-h-11")}>Open {f.nickname}</a>
+      </footer>
+    </SidePanel>
+  );
+}

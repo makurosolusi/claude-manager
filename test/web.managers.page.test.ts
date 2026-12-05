@@ -89,7 +89,8 @@ describe("managers page", () => {
 
   test("renders the table and the phone cards from fixtures, pinned first", () => {
     const html = view({ live: live(list([rec("alpha"), rec("beta", { pinned: true, status: "working" })]), { summaries: { beta: { costUsd: 0, workers: 2 } } }), spent: { beta: { level: "ok", spentTodayUsd: 0.42 } } });
-    expect(html).toContain("2 running · est. $0.42 today ·");
+    expect(html).toContain("2 running");
+    expect(html).toContain("est. $0.42 today ·");
     expect(html).toContain("Managers plan work and hand it to workers. Your main Claude session is one too.");
     expect(html).toContain("Running now");
     expect(html.indexOf('href="#/managers/beta"')).toBeLessThan(html.indexOf('href="#/managers/alpha"')); // working before idle
@@ -129,7 +130,7 @@ describe("managers page", () => {
   test("each session appears once, and plain sessions stay off the Managers tab", () => {
     const html = view({}, list([rec("alpha")], [outside({ sessionId: "p1", cwd: "/Users/dev/code/plainproj" }), outside({ sessionId: "t1", kind: "manager", cwd: "/Users/dev/code/termproj", agentId: "ab12" })]));
     expect(html).not.toContain("plainproj");
-    expect(html.split('title="/Users/dev/code/termproj"').length - 1).toBe(2); // once in the table (md+), once in the card list (phone)
+    expect(html.split("Manager · termproj").length - 1).toBe(2); // once in the table (md+), once in the card list (phone)
     expect(html).toContain("Terminal");
     expect(html).toContain("Continue in dashboard");
     expect(html).toContain("so we start a new manager with a copy of its conversation"); // still open in a terminal: a copy, never two writers
@@ -230,7 +231,8 @@ describe("managers page", () => {
 
   test("empty state offers New manager", () => {
     const html = view();
-    expect(html).toContain("No managers yet. Start one to plan work and hand it to workers.");
+    expect(html).toContain("No managers yet");
+    expect(html).toContain("Start one to plan work and hand it to workers.");
     expect(html).toContain("New manager");
   });
 
@@ -257,7 +259,7 @@ describe("managers page", () => {
     const html = view({ live });
     expect(html).toContain("host did not start: port busy");
     expect(html).toContain("Start host");
-    expect(html).toContain("Stopped");
+    expect(html).not.toContain(">Stopped<"); // the host state lives in the sidebar, not in the summary
     const ro = renderToStaticMarkup(createElement(HostDownPanel, { cause: "x", canWrite: false, busy: false, onStart: noop }));
     expect(ro).not.toContain("Start host");
     expect(ro).toContain("claude-manager run");

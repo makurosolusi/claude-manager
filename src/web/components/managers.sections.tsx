@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Activity, ChevronRight, Layers, MessageSquare, Radio, SquareTerminal, Users } from "lucide-react";
+import { Activity, ChevronRight, Layers, MessageSquare, Radio, SearchX, SquareTerminal, Users } from "lucide-react";
+import { EmptyState } from "@/components/empty.state.tsx";
 import type { FacetDef } from "@/components/facet.filter.tsx";
 import { ManagerList, type ManagerListProps } from "@/components/managers.list.tsx";
 import { TableToolbar } from "@/components/table.toolbar.tsx";
-import { Button } from "@/components/ui/button.tsx";
 import { plural } from "@/lib/format.ts";
 import { filterRows, GROUP_LABEL, isFiltered, NO_FILTERS, optionsOf, SOURCE_LABEL, type Filters, type Source, type StatusGroup, type UnifiedRow } from "@/lib/managers.unified.ts";
 
@@ -33,7 +33,7 @@ export function RunningSection({ rows, ...p }: Base & { rows: readonly UnifiedRo
     <section aria-labelledby="running-h" className="flex flex-col gap-3">
       <h2 id="running-h" className="flex items-baseline gap-2 text-base font-semibold">Running now<span className="text-sm font-normal text-muted-foreground tabular-nums">{rows.length}</span></h2>
       {rows.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">{RUNNING_EMPTY}</p>
+        <EmptyState bot="manager" title="Nothing running" line={RUNNING_EMPTY} size="compact" className="rounded-lg border border-dashed" />
       ) : (
         <>
           <TableToolbar
@@ -43,7 +43,7 @@ export function RunningSection({ rows, ...p }: Base & { rows: readonly UnifiedRo
             summary={isFiltered(f) ? `${shown.length} of ${plural(rows.length, "manager")}` : undefined}
           />
           {shown.length === 0
-            ? <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-sm text-muted-foreground"><p>No running managers match these filters.</p><Button size="sm" variant="outline" onClick={() => setF(NO_FILTERS)} className="max-sm:min-h-11">Clear filters</Button></div>
+            ? <EmptyState icon={SearchX} title="No running managers match these filters" action={{ label: "Clear filters", onClick: () => setF(NO_FILTERS) }} size="compact" className="rounded-lg border border-dashed" />
             : <ManagerList {...p} rows={shown} caption="Running managers" />}
         </>
       )}
