@@ -127,6 +127,19 @@ test("MCP tools: add, list, edit with a bad time, and the owner-only refusal", a
   expect((await tools.remind_done!.handler({ id: "nope" })).isError).toBe(true);
 });
 
+test("MCP remind_edit changes scope like `remind edit --global | --project`", async () => {
+  const tools = Object.fromEntries(reminderTools({ managerId: MGR_ID, project: process.cwd() }).map((t) => [t.name, t]));
+  const r = JSON.parse((await tools.remind_add!.handler({ text: "move me", at: "2030-05-05 08:00" })).content[0]!.text) as { id: string };
+  const global = await tools.remind_edit!.handler({ id: r.id, global: true });
+  expect(JSON.parse(global.content[0]!.text)).toMatchObject({ scope: "global" });
+  expect(JSON.parse(global.content[0]!.text).project).toBeUndefined();
+  const back = await tools.remind_edit!.handler({ id: r.id, project: process.cwd() });
+  expect(JSON.parse(back.content[0]!.text)).toMatchObject({ scope: "project" });
+  const both = await tools.remind_edit!.handler({ id: r.id, global: true, project: "/x" });
+  expect(both.isError).toBe(true);
+  expect(both.content[0]!.text).toContain("not both");
+});
+
 test("the manager preset teaches reminders", () => {
   const p = PRESET_ROLES.find((r) => r.name === "manager")!.prompt;
   expect(p).toContain("## Reminders");

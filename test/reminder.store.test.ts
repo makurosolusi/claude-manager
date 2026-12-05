@@ -102,6 +102,14 @@ describe("operations and history", () => {
     expect(await sweepDue(at(64))).toEqual([]);
   });
 
+  test("the same instant in another ISO spelling counts as unchanged", async () => {
+    const r = await add("spelling");
+    await sweepDue(at(61));
+    const other = r.due.replace(".000Z", "Z"); // same instant, different text
+    expect(other).not.toBe(r.due);
+    expect((await editReminder(r.id, { due: other }, "owner", at(62))).notifiedAt).toBe(at(61).toISOString());
+  });
+
   test("edit moves a reminder between a project and global", async () => {
     const r = await add("move");
     expect(await editReminder(r.id, { scope: "global" }, "owner", at(1))).toMatchObject({ scope: "global" });

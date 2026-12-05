@@ -19,7 +19,8 @@ export function SnoozeMenu({ trigger, onPick, label = "Snooze until" }: { trigge
   const [when, setWhen] = useState("");
   const now = new Date();
   const pick = (at: string) => onPick(at, snoozeLabel(at, Date.now()));
-  const custom = fromLocalInput(when);
+  const picked = fromLocalInput(when);
+  const custom = picked && Date.parse(picked) > Date.now() ? picked : null; // a passed time is no snooze
   return (
     <Popover label={label} align="end" trigger={trigger}>
       {picking ? (

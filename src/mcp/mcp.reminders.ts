@@ -15,6 +15,14 @@ const ID = { type: "string", description: "reminder id like r3" };
 const WHEN = { type: "string", description: 'when: "in 2h", "tomorrow 9am", "mon 9:30", "2026-12-24 09:00" or "next-session"' };
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 
+/** The scope part of remind_edit, like `remind edit --global | --project <dir>`; nothing when neither is given. */
+function scopeOf(a: Record<string, unknown>): { scope?: "global" | "project"; project?: string } {
+  if (a.global !== undefined && typeof a.global !== "boolean") throw new Error("global must be true or false");
+  if (a.global === true && a.project !== undefined) throw new Error("use either global or project, not both");
+  if (a.global === true) return { scope: "global" };
+  return str(a.project)?.trim() ? { scope: "project", project: str(a.project)!.trim() } : {};
+}
+
 /** Runs a store call; its error (bad time, unknown id, owner-only) becomes the tool's error text. */
 async function guarded(what: string, fn: () => Promise<unknown> | unknown): Promise<ToolResult> {
   try {
@@ -48,7 +56,9 @@ export function reminderTools(d: RemindToolDeps): McpTool[] {
     },
     byId("remind_done", "Mark a reminder handled.", (id) => doneReminder(id, actor)),
     byId("remind_remove", "Delete a reminder you wrote. Reminders the owner or another manager wrote are not yours to remove.", (id) => removeReminder(id, actor)),
-    byId("remind_edit", "Change a reminder's text and/or time. Reminders the owner wrote are owner-only.", (id, a) => editReminder(id, { ...(str(a.text) === undefined ? {} : { text: str(a.text) }), ...(a.at === undefined ? {} : { due: parseDue(String(a.at)) }) }, actor), { text: { type: "string" }, at: WHEN }),
+    byId("remind_edit", "Change a reminder's text, time and/or scope (global=true for every project, or project=<dir>). Reminders the owner wrote are owner-only.",
+      (id, a) => editReminder(id, { ...(str(a.text) === undefined ? {} : { text: str(a.text) }), ...(a.at === undefined ? {} : { due: parseDue(String(a.at)) }), ...scopeOf(a) }, actor),
+      { text: { type: "string" }, at: WHEN, global: { type: "boolean" }, project: { type: "string", description: "project folder; the store keys it by its git root" } }),
     byId("remind_snooze", "Move a reminder to a later time.", (id, a) => snoozeReminder(id, parseDue(String(a.at ?? "")), actor), { at: WHEN }, ["at"]),
     {
       name: "remind_history",

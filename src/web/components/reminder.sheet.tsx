@@ -42,7 +42,7 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
   const [failure, setFailure] = useState<string | null>(null);
   const projects = useApi<ClaudeProject[]>(d.global ? null : "/api/claude/projects");
   const set = <K extends keyof ReminderDraft>(k: K, v: ReminderDraft[K]) => setD((x) => ({ ...x, [k]: v }));
-  const errors = tried ? draftErrors(d) : {};
+  const errors = tried ? draftErrors(d, new Date(), editing) : {};
   const due = draftDue(d);
   const options = projectOptions(projects.data ?? [], editing?.project ? [editing.project] : []);
   if (d.project && !options.some((o) => o.value === d.project)) options.unshift({ value: d.project, label: d.project.split("/").at(-1) ?? d.project, hint: d.project, search: d.project });
@@ -50,7 +50,7 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (Object.keys(draftErrors(d)).length) return;
+    if (Object.keys(draftErrors(d, new Date(), editing)).length) return;
     setBusy(true);
     setFailure(null);
     try {

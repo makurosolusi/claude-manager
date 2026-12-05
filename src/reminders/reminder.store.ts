@@ -124,7 +124,7 @@ export async function editReminder(id: string, patch: ReminderPatch, by: Actor, 
     if (patch.text !== undefined) r.text = cleanText(patch.text);
     if (patch.due !== undefined) {
       const due = checkDue(patch.due);
-      if (due !== r.due) delete r.notifiedAt;
+      if (due !== r.due && Date.parse(due) !== Date.parse(r.due)) delete r.notifiedAt; // same instant in another ISO spelling = unchanged
       r.due = due;
       r.status = "open";
     }

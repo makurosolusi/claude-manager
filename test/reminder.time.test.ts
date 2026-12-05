@@ -10,7 +10,8 @@ describe("parseDue", () => {
     ["in 30m", new Date(NOW.getTime() + 30 * 60_000).toISOString()],
     ["in 2h", new Date(NOW.getTime() + 2 * 3_600_000).toISOString()],
     ["in 3d", local(2026, 12, 5, 10, 0)],
-    ["today", local(2026, 12, 2)],
+    ["today", local(2026, 12, 3)], // 09:00 has passed today: tomorrow's, like a bare 09:00
+    ["today 6pm", local(2026, 12, 2, 18)],
     ["today 9:30pm", local(2026, 12, 2, 21, 30)],
     ["tomorrow", local(2026, 12, 3)],
     ["Tomorrow 9am", local(2026, 12, 3, 9)],
@@ -22,6 +23,8 @@ describe("parseDue", () => {
     ["sunday 12am", local(2026, 12, 6, 0)],
     ["18:00", local(2026, 12, 2, 18)],
     ["08:00", local(2026, 12, 3, 8)], // already passed: tomorrow
+    ["9am", local(2026, 12, 3, 9)],
+    ["today 9am", local(2026, 12, 3, 9)],
     ["2027-01-15", local(2027, 1, 15)],
     ["2027-01-15 14:05", local(2027, 1, 15, 14, 5)],
     ["next-session", "next-session"],
@@ -66,6 +69,21 @@ describe("parseDue: the forms quick add and the snooze menu use", () => {
   });
 });
 
+describe("parseDue refuses the past and the absurd", () => {
+  test("an explicit date that has passed says so", () => {
+    expect(() => parseDue("2026-12-01", NOW)).toThrow("2026-12-01 has already passed; pick a time ahead");
+    expect(() => parseDue("2026-12-02 09:59", NOW)).toThrow(/already passed/);
+    expect(parseDue("2026-12-02 10:01", NOW)).toBe(local(2026, 12, 2, 10, 1));
+  });
+
+  test("in N past the cap is a CliError, not an overflow", () => {
+    expect(() => parseDue("in 99999999999999d", NOW)).toThrow(/more than 3650 days ahead/);
+    expect(() => parseDue("in 9999999999 hours", NOW)).toThrow(/more than 3650 days ahead/);
+    expect(() => parseDue("in 3651d", NOW)).toThrow(/more than 3650 days ahead/);
+    expect(parseDue("in 3650d", NOW)).toBe(local(2036, 11, 29, 10, 0));
+  });
+});
+
 describe("parseDue across timezones and DST", () => {
   // Deleting TZ does not bring the system zone back in Bun, so restore the zone this process started in by name.
   const home = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -99,6 +117,13 @@ describe("splitQuickAdd", () => {
     ["Call Bob tomorrow 9am", "Call Bob", local(2026, 12, 3, 9)],
     ["Call Bob at 5pm", "Call Bob", local(2026, 12, 2, 17)],
     ["Deploy on fri", "Deploy", local(2026, 12, 4)],
+    ["buy ticket for sat", "buy ticket for", local(2026, 12, 5)],
+    ["call Bob fri 9am", "call Bob", local(2026, 12, 4, 9)],
+    ["Sun cream", "Sun cream", null], // a bare weekday that starts the text is a word
+    ["Pack sun cream for the trip", "Pack sun cream for the trip", null],
+    ["Clean the patio sun", "Clean the patio sun", null], // a trailing weekday with nothing introducing it
+    ["Sat down with Bob tomorrow", "Sat down with Bob", local(2026, 12, 3)],
+    ["Meet in the lobby", "Meet in the lobby", null],
     ["Check the build in 2h", "Check the build", new Date(NOW.getTime() + 2 * 3_600_000).toISOString()],
     ["Rotate keys next mon 9:30", "Rotate keys", local(2026, 12, 7, 9, 30)],
     ["Ask about the budget next session", "Ask about the budget", "next-session"],

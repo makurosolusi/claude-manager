@@ -4,6 +4,7 @@ import { DueChip, ScopeChip } from "@/components/reminder.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { useNow } from "@/lib/now.ts";
+import { quickBody } from "@/lib/reminder.form.model.ts";
 import { REMINDERS_PATH, writeReminder, type Reminder } from "@/lib/reminders.client.ts";
 import { splitQuickAdd } from "../../reminders/reminder.time.ts";
 import { NEXT_SESSION, REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
@@ -54,8 +55,7 @@ export function QuickAdd({ initial = "", project, onAdded, onMore }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const body = { text, ...(due === NEXT_SESSION ? { nextSession: true } : { at: due }), ...(project ? { project } : { global: true }) };
-      onAdded((await writeReminder("POST", REMINDERS_PATH, body)).reminder);
+      onAdded((await writeReminder("POST", REMINDERS_PATH, quickBody(text, due, project))).reminder);
       setValue("");
     } catch (err) {
       setError(couldnt("add the reminder", err instanceof Error ? err.message : String(err)));

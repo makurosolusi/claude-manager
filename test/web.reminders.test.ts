@@ -7,7 +7,7 @@ import { ReminderItem } from "../src/web/components/reminder.item.tsx";
 import { ReminderList } from "../src/web/components/reminder.list.tsx";
 import { QUICK_PLACEHOLDER, QuickAdd } from "../src/web/components/reminder.quick.add.tsx";
 import { ReminderSheet } from "../src/web/components/reminder.sheet.tsx";
-import { draftBody, draftDue, draftErrors, draftOf, fromLocalInput, PICK, snoozePresets, toLocalInput } from "../src/web/lib/reminder.form.model.ts";
+import { draftBody, draftDue, draftErrors, draftOf, fromLocalInput, PICK, quickBody, snoozePresets, toLocalInput } from "../src/web/lib/reminder.form.model.ts";
 import { eachReminder } from "../src/web/lib/reminders.actions.ts";
 import { describeChange, whoLabel, type HistoryLine, type Reminder } from "../src/web/lib/reminders.client.ts";
 import { authorOf, dueChip, groupOf, groupReminders, matches, paramsOf, projectsOf, queryOf, rangeIds } from "../src/web/lib/reminders.view.ts";
@@ -125,6 +125,23 @@ describe("form model", () => {
     expect(draftBody({ ...draftOf(masked), text: "Edited" }, masked, now)).toEqual({ text: "Edited" });
   });
 
+  test("a picked time that has passed is refused, except an edit keeping its own time", () => {
+    const past = { ...draftOf(), text: "x", when: PICK, pick: "2026-12-02T09:00" };
+    expect(draftErrors(past, now).when).toBe("That time has passed. Pick a time ahead.");
+    expect(draftErrors(past, now, rem({ due: at(2, 9) })).when).toBeUndefined();
+    expect(draftErrors({ ...past, pick: "2026-12-02T11:00" }, now).when).toBeUndefined();
+  });
+
+  test("an edit treats the same instant in another ISO spelling as unchanged", () => {
+    const r = rem({ due: at(5, 14).replace(".000Z", "Z") });
+    expect(draftBody({ ...draftOf(r), text: "t" }, r, now)).toEqual({ text: "t" });
+  });
+
+  test("quick add posts the page's project filter as the API showed it, else Global", () => {
+    expect(quickBody("Ship", at(3), "[path 1a2b3c4d]")).toEqual({ text: "Ship", at: at(3), project: "[path 1a2b3c4d]" });
+    expect(quickBody("Ship", "next-session")).toEqual({ text: "Ship", nextSession: true, global: true });
+  });
+
   test("snooze presets drop This evening once the evening is close", () => {
     expect(snoozePresets(new Date(2026, 11, 2, 10)).map((p) => p.label)).toEqual(["1 hour", "This evening", "Tomorrow", "Next week"]);
     expect(snoozePresets(new Date(2026, 11, 2, 17)).map((p) => p.label)).toEqual(["1 hour", "Tomorrow", "Next week"]);
@@ -208,12 +225,15 @@ describe("rendering", () => {
   });
 });
 
-test("a bulk write names every reminder it could not change and still does the rest", async () => {
+test("a bulk write splits what it changed from what failed, with every reason", async () => {
   const seen: string[] = [];
   const write = async (r: Reminder) => { seen.push(r.id); if (r.id === "r2") throw new Error("reminder r2 not found"); };
-  const err = await eachReminder([rem(), rem({ id: "r2" }), rem({ id: "r3" })], write).catch((e: Error) => e);
+  const res = await eachReminder([rem(), rem({ id: "r2" }), rem({ id: "r3" })], write);
   expect(seen).toEqual(["r1", "r2", "r3"]);
-  expect((err as Error).message).toBe("1 of 3 failed: r2 (reminder r2 not found)");
+  expect(res.done.map((r) => r.id)).toEqual(["r1", "r3"]); // these get the toast and its Undo
+  expect(res.failed.map((r) => r.id)).toEqual(["r2"]); // only these stay selected
+  expect(res.error).toBe("1 of 3 failed: r2 (reminder r2 not found)");
+  expect((await eachReminder([rem()], async () => {})).error).toBeNull();
 });
 
 test("history lines say who, what and before to after; an add lists its fields; a delete shows the status change", () => {

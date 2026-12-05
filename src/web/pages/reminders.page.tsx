@@ -87,7 +87,8 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
     else navigator.clipboard.writeText(r.text).then(() => act.notify("Copied to the clipboard"), (e: unknown) => act.report(`copy reminder ${r.id}`, e));
   };
   const toggleDone = (r: Reminder) => void (r.status === "done" ? act.reopen([r]) : act.complete([r]));
-  const bulk = async (fn: (rs: Reminder[]) => Promise<boolean>) => { if (await fn(chosen)) clearSelection(); };
+  /** Runs a bulk change; only the reminders it could not change stay selected. */
+  const bulk = async (fn: (rs: Reminder[]) => Promise<Reminder[]>) => { setSelected(new Set((await fn(chosen)).map((r) => r.id))); setAnchor(null); };
   const loadMore = async () => {
     try {
       const page = await fetchReminders("open", next);
@@ -132,13 +133,13 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
         onComplete={() => void bulk((rs) => act.complete(rs.filter((r) => r.status !== "done")))}
         onSnooze={(at, label) => void bulk((rs) => act.snooze(rs.filter((r) => r.status !== "done"), at, label))}
         onDelete={() => setDeleting(chosen)} />
-      <ReminderToastBar toast={chosen.length ? null : act.toast} onClose={act.closeToast} />
+      <ReminderToastBar toast={act.toast} onClose={act.closeToast} lifted={chosen.length > 0} />
       <ReminderSheet open={sheet !== null} editing={sheet?.editing} initial={sheet?.initial} onClose={() => setSheet(null)} onDone={() => { setSheet(null); refresh(); }} />
       <ReminderHistoryDialog id={history} onClose={() => setHistory(null)} />
       <ConfirmDialog open={deleting !== null} destructive busy={act.busy} confirmLabel="Delete"
         title={deleting?.length === 1 ? "Delete this reminder?" : `Delete ${deleting?.length ?? 0} reminders?`}
         body={deleting?.length === 1 ? <>"{deleting[0]!.text}" leaves the list. Its history stays.</> : "They leave the list. Their history stays."}
-        onConfirm={() => void act.remove(deleting ?? []).then((ok) => { setDeleting(null); if (ok) clearSelection(); })} onCancel={() => setDeleting(null)} />
+        onConfirm={() => void act.remove(deleting ?? []).then((failed) => { setDeleting(null); setSelected(new Set(failed.map((r) => r.id))); })} onCancel={() => setDeleting(null)} />
     </div>
   );
 }

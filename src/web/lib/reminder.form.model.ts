@@ -56,13 +56,16 @@ export function draftDue(d: ReminderDraft, now: Date = new Date()): string | nul
   return p ? presetDue(p, now) : null;
 }
 
-/** Per-field problems; empty when the draft can be sent. */
-export function draftErrors(d: ReminderDraft, now: Date = new Date()): DraftErrors {
+/** Per-field problems; empty when the draft can be sent. `editing` lets an edit keep its own time even when it has passed. */
+export function draftErrors(d: ReminderDraft, now: Date = new Date(), editing?: Pick<Reminder, "due">): DraftErrors {
   const e: DraftErrors = {};
   const text = d.text.trim();
   if (!text) e.text = "Write what to be reminded of.";
   else if (text.length > REMINDER_TEXT_MAX) e.text = `Keep it under ${REMINDER_TEXT_MAX} characters (now ${text.length}).`;
-  if (!draftDue(d, now)) e.when = "Pick a date and time, or choose a preset.";
+  const due = draftDue(d, now);
+  if (!due) e.when = "Pick a date and time, or choose a preset.";
+  // A picked time that has passed would fire at once; an edit may keep its own (overdue) time.
+  else if (d.when === PICK && Date.parse(due) <= now.getTime() && !(editing && toLocalInput(editing.due) === d.pick)) e.when = "That time has passed. Pick a time ahead.";
   if (!d.global && !d.project) e.project = "Pick a project, or choose Global.";
   return e;
 }
@@ -72,10 +75,14 @@ export function draftBody(d: ReminderDraft, editing?: Pick<Reminder, "due" | "sc
   const at = draftDue(d, now)!;
   const scope = d.global ? { global: true } : { project: d.project };
   if (!editing) return { text: d.text.trim(), ...(at === NEXT_SESSION ? { nextSession: true } : { at }), ...scope };
-  const sameTime = at === editing.due || (d.when === PICK && toLocalInput(editing.due) === d.pick);
+  const sameTime = at === editing.due || Date.parse(at) === Date.parse(editing.due) || (d.when === PICK && toLocalInput(editing.due) === d.pick);
   const sameScope = d.global ? editing.scope === "global" : editing.project === d.project;
   return { text: d.text.trim(), ...(sameTime ? {} : { at }), ...(sameScope ? {} : scope) };
 }
+
+/** The POST body of a quick add: the page's project filter (as the API showed it, so a privacy-mode name the API resolves), else Global. */
+export const quickBody = (text: string, due: string, project?: string): Record<string, unknown> =>
+  ({ text, ...(due === NEXT_SESSION ? { nextSession: true } : { at: due }), ...(project ? { project } : { global: true }) });
 
 /** Quick-add examples for the empty state; each one reads as a task plus a time. */
 export const QUICK_EXAMPLES = ["Review the release notes tomorrow 9am", "Check the deploy in 2h", "Rotate the API keys next mon", "Ask about the budget next session"];

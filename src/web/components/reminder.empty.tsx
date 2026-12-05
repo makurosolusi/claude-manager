@@ -45,11 +45,11 @@ export function AllDone({ filtered }: { filtered: boolean }) {
   );
 }
 
-/** Floating result of a change, with Undo when it can be taken back. */
-export function ReminderToastBar({ toast, onClose }: { toast: ReminderToast | null; onClose: () => void }) {
+/** Floating result of a change, with Undo when it can be taken back; `lifted` keeps it above the selection bar. */
+export function ReminderToastBar({ toast, onClose, lifted }: { toast: ReminderToast | null; onClose: () => void; lifted?: boolean }) {
   if (!toast) return null;
   return (
-    <div className="fixed inset-x-4 bottom-4 z-50 sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg">
+    <div className={`fixed inset-x-4 ${lifted ? "bottom-24" : "bottom-4"} z-50 sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg`}>
       <NoticeBar tone="success" onClose={onClose}>
         <div className="flex items-center gap-2">
           <p className="min-w-0 flex-1 truncate">{toast.text}</p>
