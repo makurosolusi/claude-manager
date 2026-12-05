@@ -41,7 +41,9 @@ export async function binaryView(local: boolean): Promise<ClaudeBinView> {
     }
   }
   const path = local && bin.source ? privatePath(bin.path) : null;
-  return { found: bin.found, path, source: bin.source, version, problem: problem && (local ? maskPaths(problem) : "the saved path does not run Claude Code"), custom: bin.source === "config", local };
+  // No check ran but the resolver knows why nothing usable was found (an npm .cmd launcher on Windows).
+  const shown = problem ? (local ? maskPaths(problem) : "the saved path does not run Claude Code") : bin.hint && local ? maskPaths(bin.hint) : null;
+  return { found: bin.found, path, source: bin.source, version, problem: shown, custom: bin.source === "config", local };
 }
 
 const reply = (error: string, status: number, code?: string) => Response.json({ error, ...(code ? { code } : {}) }, { status });

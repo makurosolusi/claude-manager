@@ -1,5 +1,6 @@
 import type { Subprocess } from "bun";
 import { existsSync } from "node:fs";
+import { DEFAULT_CLAUDE_BIN, resolveClaudeBin } from "../claude/claude.bin.ts";
 import { CliError } from "../cli.error.ts";
 import { ownGroup } from "../machine/process.group.ts";
 
@@ -19,7 +20,9 @@ const errCode = (err: unknown) => (err as NodeJS.ErrnoException)?.code;
  * fault, so it is a 409 with the same message instead of a 500.
  */
 export function spawnFailure(what: "chat" | "pty", cmd: string[], cwd: string, err: unknown): Error {
-  const text = `${what}: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}`;
+  // The bare name means the resolver found nothing; its hint (an npm .cmd launcher on Windows) says how to fix that.
+  const hint = errCode(err) === "ENOENT" && cmd[0] === DEFAULT_CLAUDE_BIN ? resolveClaudeBin().hint : undefined;
+  const text = `${what}: failed to start ${cmd[0]} in ${cwd}: ${msg(err)}${hint ? `. ${hint}` : ""}`;
   // The folder exists, so the missing thing is the binary: the UI offers "install Claude Code" from this code.
   return errCode(err) === "ENOENT" ? new CliError(text, 1, "conflict", existsSync(cwd) ? CLAUDE_MISSING : undefined) : new Error(text);
 }

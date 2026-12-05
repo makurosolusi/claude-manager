@@ -71,12 +71,20 @@ export function nativeForShim(shim: string, exists: (p: string) => boolean = isE
 
 interface Probe { platform: string; env: NodeJS.ProcessEnv; exists: (p: string) => boolean; shims: string[] }
 
+/** PATH's folders; on Windows a folder may be written in quotes ("C:\\Program Files\\x"), which are not part of it. */
+const pathDirs = (q: Probe): string[] =>
+  (q.env.PATH ?? "").split(pathApi(q.platform).delimiter).map((d) => (q.platform === "win32" ? d.trim().replace(/^"(.*)"$/, "$1") : d));
+
+/** The names to try for `base`: as given, or on Windows with each PATHEXT extension when it has none. */
+const namesFor = (base: string, q: Probe): string[] =>
+  (q.platform === "win32" && !win32.extname(base) ? claudeNames(q.platform, q.env).map((n) => base + n.slice(DEFAULT_CLAUDE_BIN.length)) : [base]);
+
 /** The first usable `claude` in `dirs`; a batch launcher is swapped for its native binary, or skipped and remembered. */
-function firstIn(dirs: string[], q: Probe): string | null {
+function firstIn(dirs: string[], q: Probe, base: string = DEFAULT_CLAUDE_BIN): string | null {
   const P = pathApi(q.platform);
   for (const dir of dirs) {
     if (!dir) continue;
-    for (const name of claudeNames(q.platform, q.env)) {
+    for (const name of namesFor(base, q)) {
       const cand = P.join(dir, name);
       if (!q.exists(cand)) continue;
       if (q.platform !== "win32" || !isBatchShim(cand)) return cand;
@@ -92,7 +100,6 @@ function firstIn(dirs: string[], q: Probe): string | null {
 export function findClaudeBin(o: { claudePath?: string | null; env?: NodeJS.ProcessEnv; home?: string; platform?: string; exists?: (p: string) => boolean } = {}): ClaudeBin {
   const q: Probe = { platform: o.platform ?? process.platform, env: o.env ?? process.env, exists: o.exists ?? isExecutable, shims: [] };
   const win = q.platform === "win32";
-  const P = pathApi(q.platform);
   // An explicit choice is final: a broken one is reported as not found, never silently swapped for another install.
   const explicit = (path: string, source: ClaudeSource): ClaudeBin =>
     win && isBatchShim(path) ? { path, source, found: false, hint: shimHint(path) } : { path, source, found: q.exists(path) };
@@ -100,10 +107,11 @@ export function findClaudeBin(o: { claudePath?: string | null; env?: NodeJS.Proc
   const given = q.env[CLAUDE_BIN_ENV];
   if (given) {
     const isPath = win ? /[\\/]/.test(given) : given.includes("/");
-    const named = () => (q.env.PATH ?? "").split(P.delimiter).flatMap((d) => (d ? [P.join(d, given)] : [])).find(q.exists);
-    return explicit(isPath ? given : named() ?? given, "env");
+    if (isPath) return explicit(given, "env");
+    const named = firstIn(pathDirs(q), q, given);
+    return named ? { path: named, source: "env", found: true } : { path: given, source: "env", found: false, ...(q.shims[0] ? { hint: shimHint(q.shims[0]) } : {}) };
   }
-  const fromPath = firstIn((q.env.PATH ?? "").split(P.delimiter), q);
+  const fromPath = firstIn(pathDirs(q), q);
   if (fromPath) return { path: fromPath, source: "path", found: true };
   const known = firstIn(claudeKnownDirs(q.env, o.home ?? home(), q.platform), q);
   if (known) return { path: known, source: "known", found: true };

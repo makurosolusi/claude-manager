@@ -1,5 +1,5 @@
 import { isClaude } from "../machine/orphans.ts";
-import { listWinProcs, winProcess } from "../machine/process.list.win.ts";
+import { winProcess, winProcs, type WinProc } from "../machine/process.list.win.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import { shellCalls } from "../policy/policy.shell.ts";
 import { pushes } from "../policy/policy.three.ts";
@@ -10,7 +10,7 @@ import type { Ring } from "./chat.ring.ts";
 import type { ToolUse, UiEvent } from "./chat.events.ts";
 import { readOwned, type OwnedMap } from "./host.owned.ts";
 import { transcriptCwd } from "./manager.continue.ts";
-import { DEFAULT_AGENT, newRecord } from "./manager.spawn.ts";
+import { DEFAULT_AGENT, mcpConfigPath, newRecord } from "./manager.spawn.ts";
 import { safeTool } from "./workers.text.ts";
 
 // Crash recovery: classifying a child's exit and the note it gets (§7.3), and cleaning up after a host crash at boot.
@@ -129,19 +129,36 @@ function exists(pid: number): boolean {
   }
 }
 
-/** The command line of `pid`, or null when `ps` doesn't list it (or, on Windows, the listing failed: nothing is killed on a guess). */
+/** The command line of `pid`, or null when `ps` doesn't list it. */
 export function processCommand(pid: number): string | null {
-  if (process.platform === "win32") {
-    try {
-      return winProcess(pid)?.command || null;
-    } catch (err) {
-      console.error(`boot: pid ${pid} not verified, left alone: ${msg(err)}`);
-      return null;
-    }
-  }
   const r = Bun.spawnSync(["ps", "-o", "command=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" });
   const text = r.stdout.toString().trim();
   return r.exitCode === 0 && text ? text : null;
+}
+
+type Row = Pick<WinProc, "command" | "createdMs">;
+/** When this host process started (epoch ms). */
+const hostStartedMs = () => Date.now() - process.uptime() * 1000;
+
+/**
+ * Windows has neither process groups nor reparenting to init to vouch for a leftover, and an owner's own
+ * `claude --resume <id>` names the id too. So a Windows leftover must carry our spawn marker (the manager's
+ * `--mcp-config` file, which only the host passes), and must have started before this host and not before `notBefore`
+ * (its manager record's creation). A process without a creation time is never ours.
+ */
+export function isOurLeftover(p: Row, id: string, notBefore: number | null, hostStart = hostStartedMs()): boolean {
+  const at = p.createdMs;
+  return p.command.includes(mcpConfigPath(id)) && typeof at === "number" && at < hostStart && (notBefore === null || Number.isNaN(notBefore) || at >= notBefore);
+}
+
+/** `pid`'s Windows row from the shared listing, or null (logged) when the listing fails: nothing is killed on a guess. */
+function winRow(pid: number): Row | null {
+  try {
+    return winProcess(pid);
+  } catch (err) {
+    console.error(`boot: pid ${pid} not verified, left alone: ${msg(err)}`);
+    return null;
+  }
 }
 
 /**
@@ -150,14 +167,21 @@ export function processCommand(pid: number): string | null {
  * at boot, so no resume can race it. Returns the ids whose child was killed.
  */
 export function reapOrphans(
-  records: Pick<ManagerRecord, "id" | "pid">[], o: { log: (line: string) => void; waitMs?: number; command?: (pid: number) => string | null },
+  records: (Pick<ManagerRecord, "id" | "pid"> & { createdAt?: string })[],
+  o: { log: (line: string) => void; waitMs?: number; command?: (pid: number) => string | null; platform?: string; row?: (pid: number) => Row | null },
 ): string[] {
   const hits: { id: string; pid: number }[] = [];
-  for (const { id, pid } of records) {
+  const win = (o.platform ?? process.platform) === "win32";
+  for (const { id, pid, createdAt } of records) {
     if (pid === null || pid === process.pid || !exists(pid)) continue;
-    const cmd = (o.command ?? processCommand)(pid);
-    // The session id guards against a reused pid: only our own child for this manager carries it in its argv.
-    if (!cmd || !/claude/.test(cmd) || !cmd.includes(id)) continue;
+    if (win) {
+      const row = (o.row ?? winRow)(pid); // one shared listing for every record (process.list.win.ts)
+      if (!row || !isClaude(row.command) || !isOurLeftover(row, id, createdAt ? Date.parse(createdAt) : null)) continue;
+    } else {
+      const cmd = (o.command ?? processCommand)(pid);
+      // The session id guards against a reused pid: only our own child for this manager carries it in its argv.
+      if (!cmd || !/claude/.test(cmd) || !cmd.includes(id)) continue;
+    }
     signalGroup(pid, "SIGTERM");
     hits.push({ id, pid });
   }
@@ -170,9 +194,9 @@ export function reapOrphans(
   return hits.map((h) => h.id);
 }
 
-/** `pid ppid command` of every process, from `ps` (Windows: Win32_Process); throws when the listing fails. */
-export function listProcesses(): { pid: number; ppid: number; command: string }[] {
-  if (process.platform === "win32") return listWinProcs();
+/** `pid ppid command` of every process, from `ps` (Windows: Win32_Process, with creation times); throws when the listing fails. */
+export function listProcesses(): { pid: number; ppid: number; command: string; createdMs?: number | null }[] {
+  if (process.platform === "win32") return winProcs({ fresh: true });
   const r = Bun.spawnSync(["ps", "-axo", "pid=,ppid=,command="], { stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`ps exited ${r.exitCode}: ${r.stderr.toString().trim()}`);
   return r.stdout.toString().split("\n").flatMap((line) => {
@@ -184,8 +208,9 @@ export function listProcesses(): { pid: number; ppid: number; command: string }[
 /**
  * Pid of the previous host's leftover child for each id, so `reapOrphans` can kill it once state.json (which held the
  * pids) is gone. Only a Claude Code process (`isClaude`) whose argv names the id and whose parent is init counts: the
- * dead host's detached children are reparented there (Windows does not reparent: there the parent pid must no longer exist), while an owner's terminal `claude --resume <id>` keeps its shell
- * as parent and is never matched. A failed `ps` finds none (logged): nothing is killed on a guess.
+ * dead host's detached children are reparented there, while an owner's terminal `claude --resume <id>` keeps its shell
+ * as parent and is never matched. Windows does not reparent: there the parent pid must no longer exist and the process
+ * must pass `isOurLeftover`. A failed `ps` finds none (logged): nothing is killed on a guess.
  */
 // ponytail: init (pid 1) only; a Linux subreaper (systemd --user) adopting the orphan hides it. Match the subreaper pid if that bites.
 function leftoverPids(ids: string[], o: { log: (line: string) => void; scan?: typeof listProcesses; platform?: string }): Map<string, number> {
@@ -198,11 +223,11 @@ function leftoverPids(ids: string[], o: { log: (line: string) => void; scan?: ty
     o.log(`rebuild: listing processes failed, leftover children are not reaped: ${msg(err)}`);
     return found;
   }
+  const win = (o.platform ?? process.platform) === "win32";
   const live = new Set(procs.map((p) => p.pid));
-  const orphaned = (ppid: number) => ((o.platform ?? process.platform) === "win32" ? !live.has(ppid) : ppid === 1);
   for (const p of procs) {
-    if (!orphaned(p.ppid) || !isClaude(p.command)) continue;
-    const id = ids.find((i) => p.command.includes(i));
+    if (!(win ? !live.has(p.ppid) : p.ppid === 1) || !isClaude(p.command)) continue;
+    const id = ids.find((i) => p.command.includes(i) && (!win || isOurLeftover({ command: p.command, createdMs: p.createdMs ?? null }, i, null)));
     if (id && !found.has(id)) found.set(id, p.pid);
   }
   return found;
