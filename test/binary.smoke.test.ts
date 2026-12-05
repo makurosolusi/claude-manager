@@ -157,7 +157,7 @@ describe("compiled dashboard", () => {
       proc.kill("SIGINT");
       const code = await proc.exited;
       proc = undefined;
-      expect(code).toBe(process.platform === "win32" ? 1 : 0); // clean shutdown on Ctrl+C; Windows: kill is TerminateProcess, exit 1
+      expect(code).toBe(process.platform === "win32" ? 130 : 0); // clean shutdown on Ctrl+C; Windows: Bun terminates it with 128 + SIGINT
     }
     rmSync(home, { recursive: true, force: true });
   });

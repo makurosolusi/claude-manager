@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdirSync, openSync, readdirSync, readFileSync, closeSync } from "node:fs";
 import { join } from "node:path";
 import { checkLifecycle } from "../src/commands/doctor.command.ts";
@@ -11,9 +11,10 @@ import { resolveTarget } from "../src/install/install.target.ts";
 import { exeSuffix, liveBinPath, liveExecPath, liveInfo, promoteBinary } from "../src/install/live.binary.ts";
 import { hookCommand, hookGroup, sleepHooks } from "../src/policy/policy.hook.ts";
 import { useTempHome } from "./test.home.ts";
-import { expectMode, scriptBin } from "./test.platform.ts";
+import { expectMode, isWin, scriptBin } from "./test.platform.ts";
 
 const ctx = useTempHome();
+if (isWin) setDefaultTimeout(60_000); // each stand-in is compiled to an .exe there (scriptBin), several per test
 
 /** A stand-in "binary": an executable bun script that prints `out` for --version and exits `code`. */
 function standIn(name: string, out: string, code = 0): Promise<string> {

@@ -28,7 +28,8 @@ afterEach(async () => void (await Promise.all(servers.splice(0).map((s) => s.sto
 /** A process whose command line reads like the host's ("… host serve"); host.pid names it and the marker says it was already seen silent 2 min ago. */
 function silentHost(): Bun.Subprocess {
   ensureHostDir();
-  const p = Bun.spawn(["bash", "-c", "sleep 30; true", "host", "serve"], { stdout: "ignore", stderr: "ignore" });
+  // A process whose command line says `host serve` (bun, not bash: a runner's `bash` may be WSL's, which exits at once).
+  const p = Bun.spawn([process.execPath, "-e", "setTimeout(() => {}, 30000)", "host", "serve"], { stdout: "ignore", stderr: "ignore" });
   procs.push(p);
   writeFileSync(hostPidPath(), `${p.pid}\n`);
   writeFileSync(markerPath(), `${p.pid} ${Date.now() - HOST_WEDGED_MS - 1} 1\n`);

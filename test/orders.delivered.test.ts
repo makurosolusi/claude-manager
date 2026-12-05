@@ -22,7 +22,6 @@ import { stopDecision } from "../src/policy/policy.sleep.ts";
 import { snapshotFor } from "./policy.eval.fixture.ts";
 import { termSetup } from "./manager.terminal.fixture.ts";
 import { useTempHome } from "./test.home.ts";
-import { isWin } from "./test.platform.ts";
 
 // Nothing the app pastes or sends is ever an owner order or revoke: real registry, real paste, real prompt hook.
 
@@ -86,7 +85,7 @@ describe("app turns are no owner words", () => {
       for (const [what, text] of evil(bad)) {
         const from = s.typed().length;
         await s.reg.workerControl(m.id).note(text);
-        await s.until(() => s.typed().slice(from).endsWith("\x1b[201~\r"), what, isWin ? 20_000 : undefined); // ConPTY echoes a long paste slowly
+        await s.until(() => s.typed().slice(from).endsWith("\x1b[201~\r"), what);
         const prompt = s.typed().slice(from).replace("\x1b[200~", "").replace("\x1b[201~\r", "");
         expect(prompt).toStartWith("[claude-manager]");
         await inert(m.id, prompt);
@@ -95,7 +94,7 @@ describe("app turns are no owner words", () => {
         expect(detectOrder(prompt)).toEqual([]); // the mark alone is enough for orders
       }
     }
-  }, 90_000);
+  }, 30_000);
 
   test("terminal: a hostile note queued while the turn runs rides ahead of the owner's text and still counts for nothing", async () => {
     const s = termSetup(regs, home.home);

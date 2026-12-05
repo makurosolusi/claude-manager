@@ -1,17 +1,18 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { goLive } from "../src/commands/install.command.ts";
 import { liveBinPath, promoteBinary } from "../src/install/live.binary.ts";
 import { isOurLink, linkDir, linkLive, unlinkLive, unlinkLiveWindows } from "../src/install/live.link.ts";
 import { useTempHome } from "./test.home.ts";
-import { expectMode, posixOnly, scriptBin } from "./test.platform.ts";
+import { expectMode, isWin, posixOnly, scriptBin } from "./test.platform.ts";
 
 // Unix installs link ~/.local/bin/claude-manager to the live binary; Windows puts the live folder on the user PATH
 // instead (the injected-platform tests below), so the link tests would edit the runner's real user PATH there.
 const linkTest = posixOnly("symlink in ~/.local/bin; Windows uses the user PATH").test;
 
 const ctx = useTempHome();
+if (isWin) setDefaultTimeout(60_000); // each stand-in is compiled to an .exe there (scriptBin), several per test
 
 /** A stand-in binary that answers like claude-manager: bare semver for --version, the banner line for --help. */
 function standIn(name: string, version = "1.2.3"): Promise<string> {

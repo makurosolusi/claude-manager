@@ -76,16 +76,18 @@ describe("workspace wiring on the real registry", () => {
   test("bypassPermissions needs a confirm; when Claude Code refuses it live, the verb is a conflict with its reason and nothing is kept", async () => {
     const s = setup();
     await s.reg.resume(s.rec.id);
-    await s.setMode("plan");
+    const plan = await s.setMode("plan");
+    expect(plan.applied, JSON.stringify(plan)).toBe("live");
     await expect(s.setMode("bypassPermissions")).rejects.toThrow("Confirm to use it");
-    const refused = s.setMode("bypassPermissions", true);
-    await expect(refused).rejects.toMatchObject({ reason: "conflict" });
-    await expect(refused).rejects.toThrow("disabled by settings");
+    // Settled first, so a failure shows what came back instead of only "resolved".
+    const refused = await s.setMode("bypassPermissions", true).then((v) => v, (e: unknown) => e);
+    expect(refused, JSON.stringify(refused)).toMatchObject({ reason: "conflict" });
+    expect((refused as Error).message).toContain("disabled by settings");
     expect(s.reg.list()[0]!.permissionMode).toBe("plan");
     await s.reg.stop(s.rec.id);
     expect(await s.setMode("bypassPermissions", true)).toMatchObject({ applied: "next-start", manager: { permissionMode: "bypassPermissions" } }); // no child: kept
     expect(await s.setMode("bypassPermissions")).toMatchObject({ manager: { permissionMode: "bypassPermissions" } }); // already confirmed for this chat
-  });
+   }, 25_000); // over the 10 s ack wait, so a missing ack fails with its reason, not the test timeout
 
   test("a confirmed bypass stays for the chat across restarts; a resume Claude Code starts without it falls back to default with a notice", async () => {
     const s = setup();

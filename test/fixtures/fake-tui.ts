@@ -35,7 +35,8 @@ process.stdin.on("data", (d: Buffer) => {
     if (got >= sink) out(`GOT ${got} ${sum}`);
     return;
   }
-  out(`IN ${d.toString("hex")}`);
+  // Short lines: ConPTY re-renders the screen and wraps a line past the terminal width, which would split one hex run.
+  for (let i = 0; i < d.length; i += 48) out(`IN ${d.subarray(i, i + 48).toString("hex")}`);
   for (const b of d) if (b === 0x03 && !stubborn && ++ctrlC >= 2) process.exit(0);
 });
 size();

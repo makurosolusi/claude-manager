@@ -6,6 +6,8 @@ import { isPrivacy, setPrivacy } from "../src/server/privacy.state.ts";
 import { FALLBACK } from "../src/statusline/statusline.render.ts";
 import { hookEnv } from "./hook.fixture.ts";
 import { exeSuffix } from "../src/install/live.binary.ts";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { posixOnly } from "./test.platform.ts";
 
 // The compiled binary as Claude Code runs it.
 const RUNS = 40;
@@ -57,7 +59,7 @@ test("reads the small files, shows only what is true, writes nothing", async () 
   put("heartbeat/s1/torn.json", "{");
   put("run/dashboards/1.json", { pid: process.pid, port: 5999, startedAt: "x", agentSession: null });
   put("run/dashboards/2.json", "junk");
-  put(`brain/-w-shop/meta.json`, { lastCheckpointAt: new Date(Date.now() - 1000).toISOString() });
+  put(`brain/${projectKeyOf("/w/shop")}/meta.json`, { lastCheckpointAt: new Date(Date.now() - 1000).toISOString() });
   const before = tree();
   const r = await run(JSON.stringify(INPUT));
   expect(Bun.stripANSI(r.out)).toMatch(/^Opus · shop · Sleep until \d\d:\d\d\nContext 12% █░+ · 1 worker · 2 need you · Notes saved\n$/);
@@ -74,7 +76,8 @@ test("reads the small files, shows only what is true, writes nothing", async () 
   expect((await run(JSON.stringify(INPUT))).out).toStartWith("Opus · shop\n");
 }, 60_000);
 
-test("the installed command line runs through a shell, in a path with spaces and quotes", async () => {
+// The /usr/bin/env form through /bin/sh; Windows wraps it in cmd.exe (hook.command.form.test.ts).
+posixOnly("the /usr/bin/env command line").test("the installed command line runs through a shell, in a path with spaces and quotes", async () => {
   const proc = Bun.spawnSync(["bun", "-e", `const m = await import(${JSON.stringify(join(import.meta.dir, "../src/statusline/statusline.service.ts"))}); console.log(m.ownStatusLine("/x y/o'k/claude-manager").command)`], { env: { ...e.env, CLAUDE_MANAGER_HOME: join(e.root, "none") }, cwd: e.project });
   expect(proc.stdout.toString().trim()).toBe(`/usr/bin/env -u BUN_BE_BUN -u BUN_OPTIONS '/x y/o'\\''k/claude-manager' statusline`);
   expect((await run(JSON.stringify(INPUT), {}, ["/bin/sh", "-c", `/usr/bin/env -u BUN_BE_BUN '${bin}' statusline`])).out).toContain("Opus");

@@ -60,7 +60,8 @@ describe.skipIf(process.platform !== "win32")("the Windows hook form, compiled a
   }
 
   test("the fixture does attack the plain form", () => {
-    expect(call({ command: bin, args: TAIL }, attack).ran).toBe(true);
+    const r = call({ command: bin, args: TAIL }, attack);
+    expect(r, JSON.stringify(r)).toMatchObject({ ran: true }); // the message shows what the plain form did instead
   });
 
   test("the installed form: exit 0, the decision is deny, the preload never ran", () => {
