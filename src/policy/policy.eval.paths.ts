@@ -9,6 +9,7 @@ const HARMLESS_RE = /\.(?:example|sample|template|dist|pub)$/;
 const SECRET_RE =
   /^\.env(?:rc)?(?:[.*~_-].*)?$|^[\w-]+\.env$|\.(?:pem|key|p12|pfx)$|^id_(?:rsa|dsa|ecdsa|ed25519)(?:[._-].*)?$|^[\w.-]*credentials[\w.-]*\.json$|^service-account[\w.-]*\.json$|^\.netrc$|^\.pgpass$/;
 const SECRET_DIRS = [".ssh", ".aws", ".gcp"];
+const SHORT_NAME_RE = /^[^.~]{1,6}~\d+(?:\.[^.]{1,3})?$/;
 const DIR_HARMLESS_RE = /^(?:config|known_hosts(?:\.old)?)$/;
 
 /** True for a path that holds a secret: `.env` files, private keys, credential files. Name only, the file is not read. */
@@ -17,7 +18,8 @@ export function isSecretPath(p: string): boolean {
   const parts = p.toLowerCase().split(/[\\/]+/).map((s) => s.replace(/:.*$/, "").replace(/[. ]+$/, ""));
   const base = parts.at(-1)!;
   if (HARMLESS_RE.test(base)) return false;
-  return SECRET_RE.test(base) || (parts.some((s) => SECRET_DIRS.includes(s)) && !DIR_HARMLESS_RE.test(base));
+  // An 8.3 short name (`ENV~1`, `SSH~1`) can be any file: ask.
+  return SECRET_RE.test(base) || (parts.some((s) => SECRET_DIRS.includes(s)) && !DIR_HARMLESS_RE.test(base)) || parts.some((s) => SHORT_NAME_RE.test(s));
 }
 
 /** ENOENT-like errors mean "not there"; anything else is rethrown with the operation and path. */

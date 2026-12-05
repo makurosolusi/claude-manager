@@ -1,5 +1,7 @@
 import { agentCli } from "./policy.cli.command.ts";
 import { inHostManager, isCmTool } from "./policy.agents.ts";
+import { basename, dirname, join } from "node:path";
+import { appDir } from "../app.paths.ts";
 import { absDir, isSecretPath, nodePolicyFs } from "./policy.eval.paths.ts";
 import { orderedCaps } from "./policy.orders.ts";
 import { activeOverlays, managerOf, type Overlay, OWNER_BY } from "./policy.overlays.ts";
@@ -53,8 +55,27 @@ function shellCaps(calls: Call[], testCommands: readonly string[]): Capability[]
   return caps.size ? [...caps] : ["shell"];
 }
 
+/** The real path of `p`, through its nearest existing parent when it doesn't exist yet; null when nothing resolves. */
+function realOf(fs: PolicyFs, p: string): string | null {
+  for (let at = p, rest = ""; ; rest = join(basename(at), rest), at = dirname(at)) {
+    const real = fs.realpath(at);
+    if (real !== null) return rest ? join(real, rest) : real;
+    if (dirname(at) === at) return null;
+  }
+}
+
+/** Edit/Write to a protection file, by name or through a link (a symlink or junction into the state folder). */
+function editsProtection(fs: PolicyFs, paths: string[], cwd: string | undefined): boolean {
+  if (paths.some((p) => isProtectionFile(p, cwd))) return true;
+  const dir = fs.realpath(appDir()) ?? appDir();
+  return paths.some((p) => {
+    const real = absDir(p) ? realOf(fs, p) : null;
+    return real !== null && isProtectionFile(real, cwd, undefined, undefined, dir);
+  });
+}
+
 /** What one call touches, read from the tool name and input. */
-function touches(input: HookInput, snap: PolicySnapshot): Capability[] {
+function touches(input: HookInput, snap: PolicySnapshot, fs: PolicyFs): Capability[] {
   const tool = typeof input.tool_name === "string" ? input.tool_name : "";
   const ti = isRecord(input.tool_input) ? input.tool_input : {};
   const worker = !isMainSession(input);
@@ -76,7 +97,7 @@ function touches(input: HookInput, snap: PolicySnapshot): Capability[] {
   if (caps[0] !== "read" && caps[0] !== "edit") return caps;
   const paths = PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string");
   if (paths.some(isSecretPath)) caps.push("secrets");
-  if (guard && caps[0] === "edit" && paths.some((p) => isProtectionFile(p, cwd))) caps.push("control");
+  if (guard && caps[0] === "edit" && editsProtection(fs, paths, cwd)) caps.push("control");
   return caps;
 }
 
@@ -89,7 +110,8 @@ function toManager(row: string, cap: Capability, rule: string): PolicyResult {
 }
 
 /**
- * PreToolUse decision for one hook input. No I/O except through `fs`, and none unless something asks. `default` = no
+ * PreToolUse decision for one hook input. No I/O except through `fs`: realpaths for an Edit or Write while protection is
+ * on, else none unless something asks. `default` = no
  * hook output. `notice` names a push, recursive delete or secret access that nothing decided, for the audit log.
  * An owner order, an owner overlay or (workers, protect "manager") their manager's grant lifts an ask, never a deny.
  */
@@ -108,7 +130,7 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   });
   let caps: Capability[];
   try {
-    caps = touches(input, snap);
+    caps = touches(input, snap, fs);
   } catch (err) {
     // A broken check decides nothing, except an owner Deny that needs no check.
     const own = SHELL_TOOLS.includes(tool) ? "shell" : tool.startsWith("mcp__") ? "mcp" : TOOL_CAP[tool];

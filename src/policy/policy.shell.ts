@@ -1,7 +1,8 @@
 // One pass over a shell command: the simple commands it runs, with quotes resolved. Text is never a command: heredoc
 // bodies, comments, quoted words. Hook fast path: no imports.
 // ponytail: a seat belt, not a sandbox. Variables (`$x`, `%x%`, `$env:x`), aliases, functions, scripts on disk, stdin fed
-// to a shell, here-strings and `Start-Process -ArgumentList` are not followed.
+// to a shell, here-strings and `Start-Process -ArgumentList` are not followed; policy.three asks when such a call names
+// the binary or the state folder. PowerShell `&`, `.` and `iex` given an expression are unreadable (opaque).
 
 /** One simple command: its words, and the files it redirects from or to. `raw` words keep launchers and assignments. */
 export interface Call {
@@ -117,6 +118,22 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
       } else if (dialect === "ps" && text.startsWith("<#", i)) {
         const close = text.indexOf("#>", i + 2);
         i = close < 0 ? text.length : close + 2;
+      } else if (dialect === "ps" && text.startsWith("${", i)) {
+        const close = text.indexOf("}", i);
+        add(text.slice(i, close < 0 ? text.length : close + 1)); // `${env:USERPROFILE}` is one word
+        i = close < 0 ? text.length : close + 1;
+      } else if (dialect === "ps" && word === null && /^--%(?:\s|$)/.test(text.slice(i, i + 4))) {
+        // Stop-parsing: the rest of the line goes to the program as plain words.
+        const stop = text.slice(i + 3).search(/[\n|]/);
+        const rest = stop < 0 ? text.slice(i + 3) : text.slice(i + 3, i + 3 + stop);
+        call.raw.push(...rest.split(/\s+/).filter(Boolean));
+        i += 3 + rest.length;
+      } else if (dialect === "ps" && c === "&" && text[i + 1] !== "&" && word === null && !call.raw.length) {
+        call.raw.push("&"); // the call operator, read in unwrap
+        i++;
+      } else if (dialect === "ps" && c === "(" && word !== null && /\]::\w+$/.test(word)) {
+        endWord(); // `[IO.File]::ReadAllText('.env')`: the arguments are this call's words
+        i++;
       } else if (c === "'" && dialect !== "cmd") {
         const close = text.indexOf("'", i + 1);
         add(text.slice(i + 1, close < 0 ? text.length : close));
@@ -167,7 +184,7 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
   };
 
   while (i < text.length) run("", 0);
-  return depth > MAX_DEPTH ? out : out.flatMap((c) => unwrap(c, depth));
+  return depth > MAX_DEPTH ? out : out.flatMap((c) => unwrap(c, depth, dialect));
 }
 
 /** `cmd /c …` and `/k …` (also `/r`, glued `/c…`, other switches first, `//c` from Git Bash): the script, or null. */
@@ -194,7 +211,7 @@ function psScript(a: string[]): string | "opaque" | null {
 }
 
 /** The call with assignments, keywords and launchers removed; `sh -c` and `eval` become the calls of their script. */
-function unwrap(call: Call, depth: number): Call[] {
+function unwrap(call: Call, depth: number, dialect: Dialect): Call[] {
   let a = call.raw;
   for (;;) {
     const head = a[0];
@@ -205,7 +222,16 @@ function unwrap(call: Call, depth: number): Call[] {
       continue;
     }
     if (name === "eval") return shellCalls(a.slice(1).join(" "), "sh", depth + 1);
-    if (name === "iex" || name === "invoke-expression") return shellCalls(a.slice(1).join(" "), "ps", depth + 1);
+    // PowerShell runs what `&`, `.` or `iex` are given; anything but plain text (an expression, `$x`, `$(…)`, a pipe) is unreadable.
+    if (dialect === "ps" && (head === "&" || head === ".")) {
+      if (a[1] === undefined || a[1].includes("$")) return [{ ...call, argv: a, opaque: true }];
+      a = a.slice(1);
+      continue;
+    }
+    if (name === "iex" || name === "invoke-expression") {
+      if (a.length < 2 || a.slice(1).some((w) => w.includes("$"))) return [{ ...call, argv: a, opaque: true }];
+      return shellCalls(a.slice(1).join(" "), "ps", depth + 1);
+    }
     if (SHELL_RE.test(name)) {
       const c = a.findIndex((w, n) => n > 0 && /^-[a-z]*c$/.test(w));
       if (c > 0 && a[c + 1]) return [...shellCalls(a[c + 1]!, "sh", depth + 1), { ...call, argv: [name] }];
@@ -222,7 +248,7 @@ function unwrap(call: Call, depth: number): Call[] {
     if (name === "start" && depth < START_DEPTH) {
       // cmd `start ["title"] [/b …] prog args`: the title can't be told from the program once quotes are gone, so read both.
       const first = noSwitches(a.slice(1));
-      return [...unwrap({ ...call, raw: first }, depth + 1), ...unwrap({ ...call, raw: noSwitches(first.slice(1)) }, depth + 1)];
+      return [...unwrap({ ...call, raw: first }, depth + 1, dialect), ...unwrap({ ...call, raw: noSwitches(first.slice(1)) }, depth + 1, dialect)];
     }
     const values = Object.hasOwn(LAUNCHERS, name) ? LAUNCHERS[name]! : null;
     if (!values) break;
