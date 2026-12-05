@@ -1,6 +1,6 @@
 import { BRIEF_MAX, CAP_CEILINGS, CHECK_CMD_MAX, DAY_MS, DEFAULT_CAPS, DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS, MIN_GAP_MIN } from "../../jobs/job.limits.ts";
-import type { JobType } from "../../jobs/job.types.ts";
-import { scheduleOf, type SchedulePreset } from "./job.schedule.ts";
+import type { Job, JobType } from "../../jobs/job.types.ts";
+import { MON_FRI, scheduleOf, type SchedulePreset } from "./job.schedule.ts";
 
 // The job form's model: fields as typed, validation per field, the POST body, a session draft, and server errors mapped
 // back to the field they are about. Pure, so the sections stay presentational.
@@ -100,6 +100,24 @@ export const limitsSummary = (f: JobForm): string =>
 export function worstCase(f: JobForm): number | null {
   const usd = num(f.usdPerDay), days = num(f.expiresDays);
   return usd > 0 && days > 0 ? usd * days : null;
+}
+
+const HOUR_MIN = 60;
+const MAX_HOURLY = 24;
+/** The form filled from a job, for Edit: the schedule as the closest preset (minute intervals become a cron line). */
+export function formOf(j: Job, now: number = Date.now()): JobForm {
+  const s = j.schedule;
+  const when: Partial<JobForm> = !s ? {}
+    : s.every !== undefined ? (s.every % HOUR_MIN === 0 && s.every / HOUR_MIN <= MAX_HOURLY ? { preset: "hourly", hours: String(s.every / HOUR_MIN) } : { preset: "custom", cron: `*/${s.every} * * * *` })
+    : !s.days?.length ? { preset: "daily", at: s.at! }
+    : s.days.join() === MON_FRI.join() ? { preset: "weekdays", at: s.at! }
+    : { preset: "weekly", at: s.at!, days: [...s.days] };
+  return {
+    ...EMPTY_FORM, ...when, type: j.type, agent: j.agent, project: j.project, brief: j.brief,
+    checkCmd: j.loop?.checkCmd ?? "", gap: String(j.loop?.gapMin ?? EMPTY_FORM.gap),
+    maxRuns: String(j.caps.maxRuns), maxRuntimeMin: String(j.caps.maxRuntimeMin), usdPerDay: String(j.caps.usdPerDay), failPause: String(j.caps.failPause),
+    expiresDays: String(Math.max(1, Math.ceil((Date.parse(j.expiresAt) - now) / DAY_MS))),
+  };
 }
 
 /** True when `f` differs from where the form started. */

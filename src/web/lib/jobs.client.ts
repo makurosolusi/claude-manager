@@ -13,7 +13,7 @@ export type { JobRun, JobView };
 export const fetchJobs = (before?: number) => getJson<JobListResponse>(JOBS_PATH, { before });
 export const fetchJobRuns = (id: string, before?: number) => getJson<JobRunsResponse>(`${JOBS_PATH}/${id}/runs`, { before });
 /** One write to /api/jobs; the store has no etag, so If-Match is the wildcard the header check needs. */
-export const writeJob = (method: "POST" | "DELETE", path: string, body?: unknown) => sendJson<{ job: JobView }>(method, path, body, "*");
+export const writeJob = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => sendJson<{ job: JobView }>(method, path, body, "*");
 
 export const TYPE_LABEL: Record<JobType, string> = { schedule: "Schedule", loop: "Loop" };
 
@@ -50,7 +50,7 @@ export function runTook(r: JobRun): string {
 
 const EXTEND_DAYS = 7;
 /** Runs a row action against the API. */
-export const jobAction = (a: "pause" | "resume" | "extend" | "delete", id: string) =>
+export const jobAction = (a: "pause" | "resume" | "extend" | "run" | "delete", id: string) =>
   a === "delete" ? writeJob("DELETE", `${JOBS_PATH}/${id}`) : writeJob("POST", `${JOBS_PATH}/${id}/${a}`, a === "extend" ? { days: EXTEND_DAYS } : {});
 
 /** "Schedule: Mon-Fri 09:00" or "Loop until `bun test` passes, gap 5m". */

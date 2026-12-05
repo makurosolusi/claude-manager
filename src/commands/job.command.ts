@@ -4,9 +4,9 @@ import { CliError } from "../cli.error.ts";
 import { callerOf } from "../control/control.caller.ts";
 import { listRuns } from "../jobs/job.ledger.ts";
 import { DAY_MS } from "../jobs/job.limits.ts";
-import { createJob, extendJob, getJob, listJobs, pauseJob, removeJob, resumeJob } from "../jobs/job.store.ts";
-import type { JobCaps } from "../jobs/job.types.ts";
-import type { JobInput } from "../jobs/job.validate.ts";
+import { createJob, editJob, extendJob, getJob, listJobs, pauseJob, removeJob, resumeJob, runJobNow } from "../jobs/job.store.ts";
+import type { Job, JobCaps } from "../jobs/job.types.ts";
+import type { JobInput, JobPatch } from "../jobs/job.validate.ts";
 import type { Command } from "./command.types.ts";
 import { jobDetail, jobLine, parseDays, parseDuration, runLine, statusLabel } from "./job.format.ts";
 
@@ -15,6 +15,8 @@ const USAGE = `Usage: claude-manager jobs <subcommand>
   jobs add <agent> --every 60m --brief "<text>"                    Run an agent every hour (15m or more: 30m, 2h, 1d)
   jobs add <agent> --at 08:00 [--days mon-fri] --brief "<text>"    Run it daily at a time, on chosen weekdays
   jobs add <agent> --loop [--gap 5m] --brief "<text>"              Run it again and again (--check <cmd> stops it when it passes)
+  jobs edit <id> [same flags as add]  Change a job: only the flags given (a manager's edit waits for the owner's OK again)
+  jobs run <id>                       Run it on the host's next tick (within a minute); only the owner, never while a run is open
   jobs list [--all] [--json]          Jobs of this project (--all: every project)
   jobs show <id> [--json]             One job and its last result
   jobs runs <id> [--limit 20] [--json]  Run history: status, time, cost, summary
@@ -72,6 +74,33 @@ export function inputOf(agent: string | undefined, v: Flags, brief: string, now:
   return { ...base, type: "schedule", schedule: { ...(v.every ? { every: parseDuration(v.every, "--every") } : { at: v.at!, ...(v.days ? { days: parseDays(v.days) } : {}) }), ...(v.tz ? { tz: v.tz } : {}) } };
 }
 
+/** The change a `jobs edit` line asks for: only the flags given; a loop's --gap and --check keep the other loop value. */
+export function patchOf(j: Job, v: Flags, now: Date = new Date()): JobPatch {
+  const p: JobPatch = {};
+  if (v.brief !== undefined) p.brief = v.brief;
+  if (v.project !== undefined) p.project = v.project;
+  if (v.division !== undefined) p.division = v.division;
+  if (v.days && !v.at) throw new CliError("--days goes with --at");
+  if (v.every !== undefined || v.at !== undefined) {
+    if (v.loop) throw new CliError("use either --loop or a schedule (--every / --at), not both");
+    if (v.every !== undefined && v.at !== undefined) throw new CliError("pick one: --every <30m|2h> or --at <HH:MM>");
+    p.type = "schedule";
+    p.schedule = { ...(v.every ? { every: parseDuration(v.every, "--every") } : { at: v.at!, ...(v.days ? { days: parseDays(v.days) } : {}) }), tz: v.tz ?? j.schedule?.tz };
+  } else if (v.tz !== undefined) {
+    if (!j.schedule) throw new CliError("--tz goes with a schedule job");
+    p.schedule = { ...j.schedule, tz: v.tz };
+  }
+  if (v.loop || v.gap !== undefined || v.check !== undefined) {
+    p.type = "loop";
+    p.loop = { ...j.loop, ...(v.check === undefined ? {} : { checkCmd: v.check }), ...(v.gap ? { gapMin: parseDuration(v.gap, "--gap") } : {}) };
+  }
+  const caps = capsOf(v);
+  if (Object.keys(caps).length) p.caps = caps;
+  if (v.expires) p.expiresAt = new Date(now.getTime() + parseDuration(v.expires, "--expires") * MIN_MS).toISOString();
+  if (!Object.keys(p).length) throw new CliError(`jobs edit needs something to change, such as --brief or --at\n${USAGE}`);
+  return p;
+}
+
 async function run(args: string[]): Promise<number> {
   const [sub, ...rest] = args;
   const { values: v, positionals: pos } = parse(rest);
@@ -104,6 +133,13 @@ async function run(args: string[]): Promise<number> {
       else for (const r of runs) console.log(runLine(r));
       return 0;
     }
+    case "edit": {
+      const id = idOf(pos[0]);
+      const j = await editJob(id, patchOf(await getJob(id), v), by);
+      said(`edited ${j.id} (${statusLabel(j)})${j.status === "paused" && j.createdBy !== "owner" ? `; the owner turns it on with: claude-manager jobs resume ${j.id}` : ""}`);
+      return 0;
+    }
+    case "run": said(`${(await runJobNow(idOf(pos[0]), by)).id} runs on the host's next tick (within a minute)`); return 0;
     case "pause": said(`paused ${(await pauseJob(idOf(pos[0]), by)).id}`); return 0;
     case "resume": said(`resumed ${(await resumeJob(idOf(pos[0]), by)).id}`); return 0;
     case "rm": said(`removed ${(await removeJob(idOf(pos[0]), by)).id}`); return 0;
@@ -122,11 +158,11 @@ async function runChecked(args: string[]): Promise<number> {
   try {
     return await run(args);
   } catch (err) {
-    if (err instanceof CliError && err.reason === "invalid" && (/^job j\d+ not found$/.test(err.message) || /^\S+ cannot \w+ job j\d+:/.test(err.message))) {
+    if (err instanceof CliError && err.reason === "invalid" && (/^job j\d+ not found$/.test(err.message) || /^\S+ cannot \w+ job j\d+/.test(err.message))) {
       throw new CliError(err.message, err.exitCode, / not found$/.test(err.message) ? "not_found" : "conflict");
     }
     throw err;
   }
 }
 
-export const jobsCommand: Command = { name: "jobs", summary: "Agents on a schedule or in a loop: add, list, pause, resume", usage: USAGE, run: runChecked };
+export const jobsCommand: Command = { name: "jobs", summary: "Agents on a schedule or in a loop: add, edit, run, list, pause, resume", usage: USAGE, run: runChecked };

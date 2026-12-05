@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { CircleCheck, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { DataTable } from "@/components/data.table.tsx";
 import { JobsEmpty } from "@/components/job.empty.tsx";
-import { JobSheet } from "@/components/job.form.tsx";
+import { JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { jobColumns, type JobAction } from "@/components/job.row.tsx";
-import { NoticeBar } from "@/components/notice.bar.tsx";
+import { JobToast } from "@/components/job.toast.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -16,8 +16,7 @@ import { plural } from "@/lib/format.ts";
 import { hashHref, useHashRoute } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
-import { browserTimeZone, fmtRun } from "@/lib/job.schedule.ts";
-import { fetchJobs, jobAction, JOBS_PATH, kindLabel, type JobView } from "@/lib/jobs.client.ts";
+import { fetchJobs, jobAction, JOBS_PATH, type JobView } from "@/lib/jobs.client.ts";
 import type { JobListResponse } from "../../server/jobs.types.ts";
 
 export const NO_JOBS = "No jobs. Schedule an agent here, or from its page, and it runs on its own within the limits you set.";
@@ -26,15 +25,15 @@ const HIGHLIGHT_MS = 6000;
 /** `#/jobs?new=<agent>` opens the sheet with that agent picked (the agent page's "Schedule a job" link). */
 const NEW_PARAM = "new";
 
-/** `#/jobs`: agents on a schedule or in a loop; add, pause, resume, extend and delete. */
+/** `#/jobs`: agents on a schedule or in a loop; add, edit, run now, pause, resume, extend and delete. */
 export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const canWrite = useWriteStatus().status === "write";
   const route = useHashRoute();
   const [version, setVersion] = useState(0);
   const { data, error, loading } = useApi<JobListResponse>(JOBS_PATH, {}, dataVersion + version);
   const [more, setMore] = useState<{ version: number; items: JobView[]; next?: number }>({ version: -1, items: [] });
-  const [sheet, setSheet] = useState<{ initial?: Partial<JobForm> } | null>(null);
-  const [created, setCreated] = useState<JobView | null>(null);
+  const [sheet, setSheet] = useState<{ initial?: Partial<JobForm>; editing?: JobView } | null>(null);
+  const [done, setDone] = useState<JobDone | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<JobView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,19 +69,21 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   };
   const onAct = (a: JobAction, j: JobView) => {
     if (a === "delete") setDeleting(j);
+    else if (a === "edit") setSheet({ editing: j });
+    else if (a === "run") void run(`start job ${j.id} now`, async () => setDone({ job: (await jobAction("run", j.id)).job, how: "started" }));
     else void run(`${a} the job`, () => jobAction(a, j.id));
   };
   const loadMore = () => run("load more jobs", async () => {
     const page = await fetchJobs(next);
     setMore({ version, items: [...extra.items, ...page.items], next: page.next });
   }, false);
-  const onCreated = (job: JobView) => {
+  const onDone = (d: JobDone) => {
     setSheet(null);
-    setCreated(job);
-    setHighlight(job.id);
+    setDone(d);
+    setHighlight(d.job.id);
     refresh();
   };
-  const closeToast = useCallback(() => setCreated(null), []);
+  const closeToast = useCallback(() => setDone(null), []);
   const empty = rows?.length === 0 && next === undefined;
 
   return (
@@ -98,16 +99,8 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
           {data && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void loadMore()}>{busy ? "Loading…" : "Load more"}</Button></div>}
         </Panel>
       )}
-      <JobSheet open={sheet !== null} initial={sheet?.initial} usedProjects={rows?.map((j) => j.project) ?? []} onCreated={onCreated} onClose={() => setSheet(null)} />
-      {created && (
-        <div className="fixed inset-x-4 bottom-4 z-50 sm:left-auto sm:w-96 [&>div]:bg-card [&>div]:shadow-lg">
-          <NoticeBar tone="success" onClose={closeToast}>
-            <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />Job {created.id} created</p>
-            <p className="text-xs">{created.agent}: {kindLabel(created)}.{created.nextDueAt ? ` First run ${fmtRun(new Date(created.nextDueAt), browserTimeZone())}.` : ""}</p>
-            <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={hashHref(`/jobs/${created.id}`)}>Open job</a>
-          </NoticeBar>
-        </div>
-      )}
+      <JobSheet open={sheet !== null} initial={sheet?.initial} editing={sheet?.editing} usedProjects={rows?.map((j) => j.project) ?? []} onDone={onDone} onClose={() => setSheet(null)} />
+      <JobToast done={done} onClose={closeToast} />
       <ConfirmDialog open={deleting !== null} title="Delete this job?" destructive busy={busy} confirmLabel="Delete" body={<>The {deleting?.agent} job {deleting?.id} stops and leaves the list. Its run history stays.</>}
         onConfirm={() => void run("delete the job", () => jobAction("delete", deleting!.id)).then(() => setDeleting(null))} onCancel={() => setDeleting(null)} />
     </div>

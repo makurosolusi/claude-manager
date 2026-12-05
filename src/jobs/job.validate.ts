@@ -96,3 +96,38 @@ export function buildJob(input: JobInput, by: JobActor, id: string, now: Date): 
     createdBy: by, createdAt: at, updatedAt: at,
   };
 }
+
+/** What an edit may change: any create field; absent ones keep the job's value (caps merge per field). */
+export type JobPatch = Partial<JobInput>;
+
+/**
+ * The job after `patch`, validated exactly like a create (same caps, ceilings and owner-only check command). Counters,
+ * history and the author stay. A manager edits only a job it wrote, and the edit waits for the owner's OK again, like a
+ * job it creates. An owner's edit keeps the status; an active schedule's next run is worked out again from `now`.
+ */
+export function applyEdit(j: Job, patch: JobPatch, by: JobActor, now: Date): Job {
+  checkActor(by);
+  if (by !== "owner" && j.createdBy !== by) fail(`${by} cannot edit job ${j.id}: it was written by ${j.createdBy}`);
+  if (j.status === "done") fail(`job ${j.id} is done; add a new job instead`);
+  const type = patch.type ?? j.type;
+  const input: JobInput = {
+    type, agent: patch.agent ?? j.agent, project: patch.project ?? j.project, division: patch.division ?? j.division, brief: patch.brief ?? j.brief,
+    ...(type === "schedule" ? { schedule: patch.schedule ?? j.schedule } : { loop: patch.loop ?? j.loop }),
+    caps: { ...j.caps, ...patch.caps }, expiresAt: patch.expiresAt ?? j.expiresAt,
+  };
+  const next = buildJob(input, by, j.id, now);
+  if (next.caps.maxRuns <= j.runs) fail(`caps.maxRuns is ${next.caps.maxRuns} but job ${j.id} has already run ${j.runs} times; set at least ${j.runs + 1}`);
+  const owner = by === "owner";
+  const status = owner ? j.status : "paused";
+  const out: Job = {
+    ...next, status, runs: j.runs, failStreak: j.failStreak, createdBy: j.createdBy, createdAt: j.createdAt, updatedAt: now.toISOString(),
+    ...(j.lastRunId ? { lastRunId: j.lastRunId } : {}), ...(j.lastResult ? { lastResult: j.lastResult } : {}),
+    ...(owner && j.approvedAt ? { approvedAt: j.approvedAt } : {}),
+    ...(owner ? (j.pauseReason ? { pauseReason: j.pauseReason } : {}) : { pauseReason: "owner" as const }),
+  };
+  delete out.nextDueAt;
+  // A loop keeps its pending slot (none while a run is open: the report sets it); a job that just became a loop starts now.
+  const due = status !== "active" ? undefined : out.schedule ? nextDue(out.schedule, now).toISOString() : j.type === "loop" ? j.nextDueAt : now.toISOString();
+  if (due) out.nextDueAt = due;
+  return out;
+}

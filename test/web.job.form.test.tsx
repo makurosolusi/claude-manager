@@ -6,7 +6,7 @@ import { stepValue } from "../src/web/components/job.form.limits.tsx";
 import { WhenSection } from "../src/web/components/job.form.when.tsx";
 import { filterOptions } from "../src/web/components/job.picker.tsx";
 import { projectOptions } from "../src/web/components/job.form.what.tsx";
-import { blockedReason, EMPTY_FORM, isDirty, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
+import { blockedReason, EMPTY_FORM, formOf, isDirty, jobBody, limitError, limitsSummary, serverField, validateForm, worstCase, type JobForm } from "../src/web/lib/job.form.model.ts";
 import { fmtRun, nextRuns, parseCron, scheduleOf, scheduleSummary } from "../src/web/lib/job.schedule.ts";
 
 const TZ = "Asia/Jakarta"; // UTC+7, no DST
@@ -156,4 +156,20 @@ test("the empty state invites a first job with two examples", () => {
   expect(html).toContain("Morning PR review");
   expect(html).toContain("Fix until the tests pass");
   expect(renderToStaticMarkup(createElement(JobsEmpty, { canWrite: false, onStart: () => {} }))).not.toContain("<button");
+});
+
+test("Edit fills the form from the job: the closest preset, the caps and the days left", () => {
+  const job = (over: object) => ({ id: "j1", type: "schedule", agent: "coder", project: "/w/a", brief: "b", caps: { maxRuns: 9, maxRuntimeMin: 45, usdPerDay: 2.5, failPause: 3 },
+    expiresAt: new Date(NOW + 2.5 * 86_400_000).toISOString(), status: "active", runs: 0, failStreak: 0, createdBy: "owner", createdAt: "", updatedAt: "", ...over }) as Parameters<typeof formOf>[0];
+  const f = formOf(job({ schedule: { at: "09:00", days: [1, 2, 3, 4, 5], tz: TZ } }), NOW);
+  expect(f).toMatchObject({ preset: "weekdays", at: "09:00", agent: "coder", maxRuns: "9", maxRuntimeMin: "45", usdPerDay: "2.5", failPause: "3", expiresDays: "3" });
+  expect(formOf(job({ schedule: { at: "07:00", tz: TZ } }), NOW).preset).toBe("daily");
+  expect(formOf(job({ schedule: { at: "07:00", days: [0, 6], tz: TZ } }), NOW)).toMatchObject({ preset: "weekly", days: [0, 6] });
+  expect(formOf(job({ schedule: { every: 120, tz: TZ } }), NOW)).toMatchObject({ preset: "hourly", hours: "2" });
+  expect(formOf(job({ schedule: { every: 45, tz: TZ } }), NOW)).toMatchObject({ preset: "custom", cron: "*/45 * * * *" });
+  expect(formOf(job({ type: "loop", loop: { checkCmd: "bun test", gapMin: 4 } }), NOW)).toMatchObject({ type: "loop", checkCmd: "bun test", gap: "4" });
+  // Round trip: an untouched edit form is valid and sends the same schedule back.
+  const back = jobBody(f, TZ, NOW) as { schedule: unknown };
+  expect(validateForm(f)).toEqual({});
+  expect(back.schedule).toEqual({ at: "09:00", days: [1, 2, 3, 4, 5], tz: TZ });
 });

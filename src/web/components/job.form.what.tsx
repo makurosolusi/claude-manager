@@ -36,10 +36,12 @@ export function projectOptions(projects: readonly ClaudeProject[], usedByJobs: r
 interface Props {
   f: JobForm; set: <K extends keyof JobForm>(k: K, v: JobForm[K]) => void; errors: FieldErrors;
   agents: PickerOption[]; projects: PickerOption[]; loading: boolean;
+  /** What Cmd/Ctrl+Enter does: "creates the job" or "saves your changes". */
+  submitHint: string;
 }
 
 /** Section 1: who runs, where, and what they do each time. */
-export function WhatSection({ f, set, errors, agents, projects, loading }: Props) {
+export function WhatSection({ f, set, errors, agents, projects, loading, submitHint }: Props) {
   const len = f.brief.trim().length;
   const describe = (id: string, err?: string) => (err ? fieldIds(id).error : fieldIds(id).hint);
   return (
@@ -54,7 +56,7 @@ export function WhatSection({ f, set, errors, agents, projects, loading }: Props
       </Field>
       <Field id="job-brief" label="Brief" error={errors.brief}
         aside={<span aria-live="polite" className={`text-xs tabular-nums ${len > BRIEF_MAX * 0.9 ? "text-tone-warning-fg" : "text-muted-foreground"}`}>{len} / {BRIEF_MAX}</span>}
-        hint={<>Be specific: what to look at, what to produce, what not to touch. <kbd className="font-sans">{isMac() ? "⌘" : "Ctrl"}↵</kbd> creates the job.</>}>
+        hint={<>Be specific: what to look at, what to produce, what not to touch. <kbd className="font-sans">{isMac() ? "⌘" : "Ctrl"}↵</kbd> {submitHint}.</>}>
         <textarea id="job-brief" value={f.brief} onChange={(e) => set("brief", e.target.value)} rows={4} placeholder="What the agent should do on every run"
           aria-invalid={!!errors.brief || undefined} aria-describedby={describe("job-brief", errors.brief)} className={`${INPUT} resize-y leading-relaxed`} />
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Brief templates">

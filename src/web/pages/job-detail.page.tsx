@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { JobRuns } from "@/components/job.runs.tsx";
+import { JobToast } from "@/components/job.toast.tsx";
 import { JobStatus, type JobAction } from "@/components/job.row.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -17,7 +19,7 @@ const Fact = ({ label, children }: { label: string; children: React.ReactNode })
   <div className="flex flex-col gap-0.5"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-words text-sm">{children}</dd></div>
 );
 
-/** `#/jobs/<id>`: one job, its limits and its run history. */
+/** `#/jobs/<id>`: one job, its limits and its run history; edit it in the job sheet, or run it now. */
 export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: number }) {
   const canWrite = useWriteStatus().status === "write";
   const [version, setVersion] = useState(0);
@@ -25,14 +27,19 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const { data, error } = useApi<{ job: JobView }>(`${JOBS_PATH}/${id}`, {}, tick);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [done, setDone] = useState<JobDone | null>(null);
+  const closeToast = useCallback(() => setDone(null), []);
   const now = useNow();
   const j = data?.job;
 
   const act = async (a: JobAction, job: JobView) => {
+    if (a === "edit") return setEditing(true);
     setBusy(true);
     setProblem(null);
     try {
-      await jobAction(a, job.id);
+      const res = await jobAction(a, job.id);
+      if (a === "run") setDone({ job: res.job, how: "started" });
       if (a === "delete") location.hash = "#/jobs";
       else setVersion((n) => n + 1);
     } catch (e) {
@@ -48,6 +55,8 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
     <div className="flex flex-col gap-4">
       <PageHeader icon={NAV_ICON.jobs} title={`Job ${j.id}`} description={<span className="inline-flex items-center gap-2"><AgentAvatar role={j.agent} size={20} decorative />{j.agent}. {kindLabel(j)}</span>}
         actions={canWrite && <div className="flex flex-wrap gap-2">
+          {j.status !== "done" && btn("edit", "Edit")}
+          {j.status === "active" && btn("run", "Run now")}
           {j.status === "active" && btn("pause", "Pause")}
           {j.status === "paused" && btn("resume", "Resume")}
           {(j.status === "active" || j.status === "paused" || j.status === "expired") && btn("extend", "Extend 7 days")}
@@ -70,6 +79,9 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
         </dl>
       </Panel>
       <Panel title="Runs"><JobRuns id={j.id} tick={tick} /></Panel>
+      <JobSheet open={editing} editing={j} usedProjects={[j.project]} onClose={() => setEditing(false)}
+        onDone={(d) => { setEditing(false); setDone(d); setVersion((n) => n + 1); }} />
+      <JobToast done={done} onClose={closeToast} link={false} />
     </div>
   );
 }

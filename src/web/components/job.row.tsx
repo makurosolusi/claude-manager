@@ -13,7 +13,7 @@ import { useNow } from "@/lib/now.ts";
 
 const ITEM = "flex min-h-11 w-full items-center px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
 
-export type JobAction = "pause" | "resume" | "extend" | "delete";
+export type JobAction = "edit" | "run" | "pause" | "resume" | "extend" | "delete";
 /** A job that can still be paused, resumed or extended (not done or deleted). */
 const open = (j: JobView) => j.status === "active" || j.status === "paused" || j.status === "expired";
 
@@ -27,6 +27,8 @@ export function JobRowMenu({ j, canWrite, onAct }: { j: JobView; canWrite: boole
       trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={`More actions for job ${j.id}`} className="max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>}>
       <div role="menu" className="flex w-48 flex-col py-1">
         <a role="menuitem" href={hashHref(`/jobs/${j.id}`)} className={ITEM}>Runs and details</a>
+        {canWrite && j.status !== "done" && item("edit", "Edit")}
+        {canWrite && j.status === "active" && item("run", "Run now")}
         {canWrite && j.status === "active" && item("pause", "Pause")}
         {canWrite && j.status === "paused" && item("resume", "Resume")}
         {canWrite && open(j) && item("extend", "Extend 7 days")}

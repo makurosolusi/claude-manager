@@ -10,7 +10,7 @@ import { DAY_MS, MAX_EXPIRY_DAYS, RESULT_MAX } from "./job.limits.ts";
 import { appendRun, getRun, jobsDir } from "./job.ledger.ts";
 import { nextDue, nextLoopDue } from "./job.next.ts";
 import { JOB_STATUSES, type Job, type JobActor, type JobPage, type JobRun, type JobStatus, type PauseReason } from "./job.types.ts";
-import { buildJob, checkActor, type JobInput } from "./job.validate.ts";
+import { applyEdit, buildJob, checkActor, type JobInput, type JobPatch } from "./job.validate.ts";
 
 // Jobs: a JSON file (same pattern as reminders) plus the run ledger. Every change runs under one file lock; a delete is
 // soft (status "deleted"). The host's tick and the MCP `job_report` tool both go through here, so the rules live once.
@@ -78,6 +78,34 @@ export async function listJobs(f: JobFilter = {}): Promise<JobPage> {
     .sort((a, b) => idNum(b) - idNum(a));
   const items = all.slice(0, limit);
   return { items, ...(all.length > limit ? { next: idNum(items[items.length - 1]!) } : {}) };
+}
+
+/** Changes a job with the create rules (see `applyEdit`). */
+export async function editJob(id: string, patch: JobPatch, by: JobActor, now: Date = new Date()): Promise<Job> {
+  return mutate((d) => {
+    const i = d.items.indexOf(find(d, id));
+    d.items[i] = applyEdit(d.items[i]!, patch, by, now);
+    return { result: { ...d.items[i]! } };
+  });
+}
+
+/**
+ * Owner-only: makes an active job due now, so the host's next tick starts it through the usual path (runs at once, daily
+ * spend, budget pause and failure count all apply). Refused while its last run is still open or its runs are used up.
+ */
+export async function runJobNow(id: string, by: JobActor, now: Date = new Date()): Promise<Job> {
+  checkActor(by);
+  if (by !== "owner") fail(`${by} cannot run job ${id} now: only the owner starts a run by hand`);
+  return mutate((d) => {
+    const x = find(d, id);
+    if (x.status !== "active") fail(`job ${id} is ${x.status}; ${x.status === "paused" ? "resume it first" : "only an active job can run"}`);
+    const open = x.lastRunId ? getRun(x.lastRunId) : undefined;
+    // A conflict (409), not bad input: the same request works once the open run is closed.
+    if (open?.status === "running") throw new CliError(`job ${id} is already running (run ${open.n}, started ${open.startedAt}); wait for it to finish`, 1, "conflict");
+    if (x.runs >= x.caps.maxRuns) fail(`job ${id} has used its ${x.caps.maxRuns} runs; raise max runs first`);
+    Object.assign(x, { nextDueAt: now.toISOString(), updatedAt: now.toISOString() });
+    return { result: { ...x } };
+  });
 }
 
 /** Pauses an active job. Anyone may pause (the safe direction); `reason` is "owner" unless the host pauses it. */
