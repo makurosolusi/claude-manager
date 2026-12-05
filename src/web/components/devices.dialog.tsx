@@ -1,31 +1,13 @@
 import { useEffect, useState } from "react";
 import type { DeviceView } from "../../server/devices.store.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { isLoopbackHost, PairPhone } from "@/components/devices.pair.tsx";
-import { Modal } from "@/components/managers.dialog.tsx";
+import { PairPhone } from "@/components/devices.pair.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { couldnt } from "@/lib/error.copy.ts";
 import { listDevices, revokeDevice } from "@/lib/managers.client.ts";
 
-interface Props {
-  open: boolean;
-  onClose: () => void;
-  canWrite: boolean;
-  /** Test hook; defaults to the page's own hostname. */
-  loopback?: boolean;
-}
-
-/** Paired devices with revoke (confirmed) and Pair a phone. No test-notification button: the server has no endpoint for it. */
-export function DevicesDialog({ open, onClose, canWrite, loopback }: Props) {
-  return (
-    <Modal open={open} title="Devices" onClose={onClose}>
-      <DevicesBody canWrite={canWrite} loopback={loopback ?? isLoopbackHost(location.hostname)} />
-    </Modal>
-  );
-}
-
-/** Paired devices list with revoke and Pair a phone; shared by the dialog and Settings › Access. */
+/** Paired devices list with revoke and Pair a phone; shown in Settings › Access. */
 export function DevicesBody({ canWrite, loopback }: { canWrite: boolean; loopback: boolean }) {
   const [devices, setDevices] = useState<DeviceView[] | null>(null);
   const [error, setError] = useState<string | null>(null);

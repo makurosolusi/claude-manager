@@ -4,7 +4,6 @@ import type { AgentCard, DetailResponse, InstalledResponse, LocalMarketResponse,
 import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import { MarketActions } from "@/components/market.actions.tsx";
-import { AddMarketButton } from "@/components/market.add.dialog.tsx";
 import { Browse, Err } from "@/components/market.browse.tsx";
 import { MarketDetail } from "@/components/market.detail.tsx";
 import { HireDialog, type Hired, type HireTarget } from "@/components/market.hire.flow.tsx";
@@ -18,6 +17,7 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { useWriteMode, type Notice } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { MARKET_API, MARKET_PATH, MARKET_TABS, agentApiPath, detailTabOf, hireBlockedReason, isMarketTab, pickMarketView } from "@/lib/market.view.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 
@@ -106,7 +106,7 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
               {list.map((m) => <option key={m.url} value={m.name}>{m.name}</option>)}
             </select>
           )}
-          {canWrite && list.length > 0 && <AddMarketButton etag={etag} onNotice={setNotice} onReload={reload} />}
+          {list.length > 0 && <a href={settingsHref("market")} className="text-sm underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Manage markets</a>}
         </>}
       />
       {!firstRun && (

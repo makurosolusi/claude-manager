@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Bot, Search, Server, Shield, SlidersHorizontal, Smartphone, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
-import { hashHref } from "@/lib/hash.route.ts";
+import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { SECTIONS, searchSettings, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
 
 const ICON: Record<SectionId, LucideIcon> = {
@@ -9,9 +10,7 @@ const ICON: Record<SectionId, LucideIcon> = {
 };
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
 
-/** `#/settings/<section>` with an optional entry to scroll to. */
-export const settingsLink = (section: SectionId, focus?: string): string => hashHref(`/settings/${section}`, { focus });
-const entryLink = (e: SettingEntry) => settingsLink(e.section, e.id);
+const entryLink = (e: SettingEntry) => settingsHref(e.section, { focus: e.id });
 
 interface Props {
   active: SectionId;
@@ -23,7 +22,12 @@ interface Props {
 export function SettingsNav({ active, rows }: Props) {
   const [q, setQ] = useState("");
   const results = searchSettings(q, rows);
-  const go = (e: SettingEntry) => { setQ(""); location.hash = entryLink(e); };
+  const go = (e: SettingEntry) => {
+    setQ("");
+    const to = entryLink(e);
+    // Same address: no hashchange, so ask the page to scroll again.
+    if (location.hash === to) window.dispatchEvent(new Event(REFOCUS_EVENT)); else location.hash = to;
+  };
   return (
     <div className="flex min-w-0 flex-col gap-3 md:sticky md:top-16">
       <div role="search" className="relative">
@@ -50,7 +54,7 @@ export function SettingsNav({ active, rows }: Props) {
             const Icon = ICON[s.id];
             const on = s.id === active;
             return (
-              <a key={s.id} href={settingsLink(s.id)} aria-current={on ? "page" : undefined}
+              <a key={s.id} href={settingsHref(s.id)} aria-current={on ? "page" : undefined}
                 className={cn(
                   "flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap md:min-h-8 md:rounded-md md:px-2.5",
                   "max-md:-mb-px max-md:border-b-2",

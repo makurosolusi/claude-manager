@@ -9,6 +9,7 @@ import { openDb } from "../src/db/db.schema.ts";
 import { saveState, loadState } from "../src/host/host.state.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { parseHash } from "../src/web/lib/hash.route.ts";
+import { SECTIONS } from "../src/web/lib/settings.registry.ts";
 import { tabOf } from "../src/web/lib/manager.tabs.ts";
 import { logSource } from "../src/web/pages/logs.page.tsx";
 import { seedUsage } from "./control.fixture.ts";
@@ -39,14 +40,16 @@ test("the map has every page app.routes.tsx renders, each with a place (sidebar,
   const params = [...src.matchAll(/path\.match\(\/\^([^(]+)\(/g)].map((m) => m[1]!.replaceAll("\\/", "/"));
   const rows = await linkMap();
   expect(rendered.filter((p) => !rows.some((r) => r.path === p))).toEqual([]);
-  expect(params.filter((p) => !rows.some((r) => r.path.startsWith(`${p}:`)))).toEqual([]);
+  // Settings sections are fixed ids, so each has its own row (`/settings/<section>`) instead of one `:param` row.
+  expect(params.filter((p) => !rows.some((r) => r.path.startsWith(p === "/settings/" ? p : `${p}:`)))).toEqual([]);
+  expect(rows.filter((r) => r.path.startsWith("/settings/")).map((r) => r.path.slice("/settings/".length))).toEqual(SECTIONS.map((s) => s.id).filter((id) => id !== "general"));
   expect(params.length).toBeGreaterThan(3);
   for (const r of rows) {
     const [, cmd, sub] = r.command.split(" ");
     expect([r.path, !!r.what, r.sidebar.includes(" > "), new RegExp(`\\b${sub ?? cmd}\\b`).test(commands.find((c) => c.name === cmd)?.usage ?? "")]).toEqual([r.path, true, true, true]);
   }
   expect(rows.find((r) => r.path === "/faces")!.sidebar).toBe("Palette > Bot faces");
-  expect(Object.keys(PAGE_INFO).filter((p) => !p.includes(":") && !rendered.includes(p))).toEqual([]);
+  expect(Object.keys(PAGE_INFO).filter((p) => !p.includes(":") && !p.startsWith("/settings") && !rendered.includes(p))).toEqual([]);
 });
 
 test("every ?tab= and --show the map offers is one the page reads", async () => {

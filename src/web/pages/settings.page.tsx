@@ -5,6 +5,7 @@ import { useWriteStatus } from "@/lib/agent.write.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useConfig } from "@/lib/settings.client.ts";
 import { isSettingsSection } from "@/lib/settings.registry.ts";
+import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
 import { NotFoundPage } from "@/pages/not-found.page.tsx";
 
 const FIND_FOR_MS = 3000;
@@ -13,6 +14,12 @@ const FLASH_MS = 2000;
 
 /** Scrolls to `setting-<focus>` and highlights it briefly. The entry may render only after its data loads, so it is looked for a few seconds. */
 export function useFocusEntry(section: string, focus: string | null): void {
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    const bump = () => setAgain((n) => n + 1);
+    window.addEventListener(REFOCUS_EVENT, bump);
+    return () => window.removeEventListener(REFOCUS_EVENT, bump);
+  }, []);
   useEffect(() => {
     if (!focus) return;
     let flashTimer: ReturnType<typeof setTimeout> | undefined;
@@ -28,7 +35,7 @@ export function useFocusEntry(section: string, focus: string | null): void {
       flashTimer = setTimeout(() => delete el.dataset.flash, FLASH_MS);
     }, FIND_EVERY_MS);
     return () => { clearInterval(finder); clearTimeout(flashTimer); };
-  }, [section, focus]);
+  }, [section, focus, again]);
 }
 
 /** `#/settings/<section>?focus=<entry>`: every setting in one place, with search. No section opens General; an unknown one is not found. */

@@ -4,6 +4,9 @@ import { hashHref, type ParamValue } from "./hash.route.ts";
 /** `#/settings` opens the General section; `#/settings/<id>` opens another. */
 export const SETTINGS_PATH = "/settings";
 
+/** Sent when a search result is picked that is already the current address, so the page scrolls to it again. */
+export const REFOCUS_EVENT = "settings:refocus";
+
 /** Hash link to Settings, or to one of its sections (`?focus=<entryId>` scrolls to an entry). */
 export const settingsHref = (section?: string, params: Record<string, ParamValue> = {}): string =>
   hashHref(section ? `${SETTINGS_PATH}/${section}` : SETTINGS_PATH, params);

@@ -26,7 +26,7 @@ import { MachinePage } from "@/pages/machine.page.tsx";
 import { ManagersPage } from "@/pages/managers.page.tsx";
 import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
 import { WorkspacePage } from "@/pages/workspace.page.tsx";
-import { SettingsPage } from "@/pages/settings.page.tsx";
+import SettingsPage from "@/pages/settings.page.tsx";
 import { isSettingsSection } from "@/lib/settings.registry.ts";
 import { settingsRedirect, SettingsRedirect, SETTINGS_PATH } from "@/lib/settings.routes.ts";
 
