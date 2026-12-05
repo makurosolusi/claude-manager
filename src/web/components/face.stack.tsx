@@ -1,3 +1,4 @@
+import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -14,6 +15,8 @@ export interface StackBot {
   manager?: boolean;
   /** Shown as a ring in the "+N" list. */
   presence?: Presence;
+  /** Pool or kind, so a custom agent named like a preset keeps its own name. */
+  from?: readonly PoolAgent[] | "preset" | "custom" | "external";
 }
 
 /** Props of overlapping faces. */
@@ -35,7 +38,7 @@ export function FaceStack({ bots, label, max = 4, size = 24, live, className }: 
   if (!bots.length) return null;
   const shown = bots.slice(0, Math.max(1, max));
   const rest = bots.length - shown.length;
-  const names = shown.map((b) => botName(b.manager && b.name === "main" ? "manager" : b.name));
+  const names = shown.map((b) => botName(b.manager && b.name === "main" ? "manager" : b.name, b.from));
   const spoken = `${label}: ${andList(rest > 0 ? [...names, `${rest} more`] : names)}`;
   return (
     <span role="group" aria-label={spoken} className={cn("relative inline-flex items-center", className)}>
@@ -57,7 +60,7 @@ export function FaceStack({ bots, label, max = 4, size = 24, live, className }: 
         )}>
           <p className="border-b px-3 py-2 text-xs font-medium text-muted-foreground">{label}</p>
           <ul className="flex max-h-72 flex-col gap-2 overflow-auto p-3">
-            {bots.map((b, i) => <li key={`${b.name}-${i}`}><BotIdentity name={b.name} icon={b.icon} manager={b.manager} presence={b.presence} size="sm" /></li>)}
+            {bots.map((b, i) => <li key={`${b.name}-${i}`}><BotIdentity name={b.name} icon={b.icon} manager={b.manager} presence={b.presence} from={b.from} size="sm" /></li>)}
           </ul>
         </Popover>
       )}

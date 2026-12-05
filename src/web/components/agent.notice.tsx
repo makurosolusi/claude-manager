@@ -14,5 +14,5 @@ export function AgentNotice({ notice, onClose, toast }: { notice: Notice | null;
       {notice.live && <span className="mt-0.5 block text-xs opacity-80">{AGENT_LIVE_NOTE}</span>}
     </>
   );
-  return toast ? <Toast tone={notice.tone} onClose={onClose}>{body}</Toast> : <NoticeBar tone={notice.tone} onClose={onClose}>{body}</NoticeBar>;
+  return toast ? <Toast tone={notice.tone} onClose={onClose} wide>{body}</Toast> : <NoticeBar tone={notice.tone} onClose={onClose}>{body}</NoticeBar>;
 }

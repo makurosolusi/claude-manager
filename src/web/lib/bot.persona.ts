@@ -36,6 +36,15 @@ export const andList = (items: readonly string[]): string => (items.length < 2 ?
 /** The name a bot goes by everywhere: its persona nickname (a division's manager is its manager role's, never "manager" or a path). */
 export const botName = (name: string, from: readonly PoolAgent[] | Kind = []): string => personaFor(name, from).nickname;
 
+/** A manager as people know it: the manager persona's nickname and which manager it is ("frontend manager"). */
+export interface ManagerPersona { nickname: string; title: string; division: string | null }
+
+/** The persona of a manager from its division id or agent id: `frontend` / `frontend-manager` → Max, "frontend manager"; `manager`, `main` or `default` → Max, "Default manager". */
+export function managerPersona(id: string): ManagerPersona {
+  const division = ["", "manager", "main", "default"].includes(id) ? null : id.replace(/-manager$/, "");
+  return { nickname: personaOf("manager").nickname, title: division ? `${division} manager` : "Default manager", division };
+}
+
 /** What a bot is doing right now, for its ring and pill. Managers map their status onto it with `presenceOf`. */
 export type Presence = "idle" | "working" | "waiting" | "offline";
 

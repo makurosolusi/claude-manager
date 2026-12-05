@@ -46,6 +46,8 @@ describe("What happened rows", () => {
     expect(whoOf(row())).toEqual({ name: "Rex", face: "releaser" });
     expect(whoOf(row({ role: "unknown", detail: { agent: "general-purpose" } }))).toEqual({ name: "general-purpose", face: "general-purpose", role: "not in your agents" });
     expect(whoOf(row({ role: "unknown", detail: null })).name).toBe(UNKNOWN_AGENT);
+    expect(whoOf(row({ role: "manager", rule: "manager-change:managers.start", detail: { agent: "frontend-manager" } }))).toEqual({ name: "Max (frontend manager)", face: "manager" });
+    expect(whoOf(row({ role: "manager", rule: "manager-change:managers.start", detail: null })).name).toBe("A manager");
   });
 
   test("Open chat goes to the manager when there is one, else the session", () => {
