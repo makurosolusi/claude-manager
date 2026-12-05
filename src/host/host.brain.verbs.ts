@@ -47,6 +47,12 @@ export function diffOps(cur: BrainView, sections: unknown): BrainOp[] {
   return ops;
 }
 
+/** The first error code along `err`'s cause chain ("write failed" when there is none). */
+function errCode(err: unknown): string {
+  for (let e = err as NodeJS.ErrnoException | undefined; e; e = e.cause as NodeJS.ErrnoException | undefined) if (typeof e.code === "string") return e.code;
+  return "write failed";
+}
+
 /** The `ts` of the newest history line of `key`: the one the write just made (the host serializes brain writes). */
 const lineTs = (key: string): string | null => store.readHistory(key, 1)[0]?.ts ?? null;
 
@@ -95,7 +101,15 @@ export function brainHandlers(d: { now: () => number; checkpoint: (managerId: st
     }
     const ids = BRAIN_SECTIONS.flatMap((s) => wt.sections[s].map((i) => i.id));
     const tsKey = adds.length ? (write(key, adds, undefined), lineTs(key)) : null;
-    const tsFrom = ids.length ? (write(from, ids.map((id) => ({ op: "remove", id }) as BrainOp), undefined), lineTs(from)) : null;
+    let tsFrom: string | null = null;
+    try {
+      if (ids.length) tsFrom = (write(from, ids.map((id) => ({ op: "remove", id }) as BrainOp), undefined), lineTs(from));
+    } catch (err) {
+      // A store error's message holds the file path; say only its code (a CliError's own message names no path).
+      const why = err instanceof CliError ? err.message : errCode(err);
+      console.warn(`brain merge: copied ${adds.length} notes into ${key} but could not empty ${from}: ${why}`);
+      throw new CliError(`Copied ${adds.length} notes into the project but couldn't remove them from the worktree (${why}). Undo the copy, or delete the worktree's notes.${tsKey ? ` Copy ts: ${tsKey}` : ""}`);
+    }
     return { moved: adds.length, skipped, ts: { key: tsKey, from: tsFrom } };
   };
   return {

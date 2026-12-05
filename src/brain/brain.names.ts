@@ -85,7 +85,9 @@ export function decodeKeyCached(key: string, now = Date.now()): { path: string; 
     try {
       hit = decodeKey(key);
     } catch (err) {
-      console.warn(`brain name: decoding ${key.slice(0, 60)} failed, shown as missing: ${(err as Error).message}`);
+      // The code only: the message holds the folder path, which a log must not carry.
+      const code = ((err as Error).cause as NodeJS.ErrnoException | undefined)?.code ?? "unknown";
+      console.warn(`brain name: decoding a brain key failed (${code}), shown as missing`);
       hit = { path: `/${key.split("-").filter(Boolean).join("/")}`, exists: false }; // a guess, but never the raw key as a name
     }
     cache.names.set(key, hit);

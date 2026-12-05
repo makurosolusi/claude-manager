@@ -21,11 +21,12 @@ async function undoRemoval(api: BrainApi, key: string, id: string): Promise<void
 
 /**
  * Empties a worktree brain and returns the `ts` of that exact delete: the history line that removed every one of its
- * notes, so Undo never reverts a newer change by someone else.
+ * notes, so Undo never reverts a newer change by someone else. Null when there was nothing to delete.
  */
-export async function deleteWorktree(api: Pick<BrainApi, "get" | "put" | "history">, key: string): Promise<string> {
+export async function deleteWorktree(api: Pick<BrainApi, "get" | "put" | "history">, key: string): Promise<string | null> {
   const wt = await api.get(key);
   const ids = BRAIN_SECTIONS.flatMap((s) => wt.sections[s].map((i) => i.id));
+  if (!ids.length) return null; // already empty: nothing written, nothing to undo
   await api.put(key, emptySections(), wt.etag);
   const line = (await api.history(key, 10)).items.find((l) => ids.every((id) => l.ops.some((op) => op.op === "remove" && op.id === id)));
   if (!line) throw new Error(`deleted the notes of ${key} but found no history line to undo it with`);
@@ -97,6 +98,7 @@ export function useMemoryDetail(key: string, api: BrainApi = brainApi, mem: Memo
       void run(`delete the notes of ${name}`, async () => {
         const ts = await deleteWorktree(api, wtKey);
         after();
+        if (ts === null) return setNotice({ text: `${name} has no notes left to delete` });
         setNotice({ text: `Deleted the notes of ${name}`, undo: () => void run("undo the delete", async () => { await api.undo(wtKey, ts); after(); }) });
       }),
   };

@@ -1,6 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdirSync } from "node:fs";
 import { BRAIN_STALE_CODE, readBrain, writeBrain } from "../src/brain/brain.store.ts";
 import { emptyBrain } from "../src/brain/brain.types.ts";
+import { brainFile } from "../src/brain/brain.paths.ts";
 import { brainFixture, CTX, disposers, KEY, sectionsOf, seed } from "./host.brain.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -89,6 +91,28 @@ describe("brain verbs", () => {
     expect(readBrain(WT).sections.risks.map((i) => i.text)).toEqual(["Flaky upload test"]);
     expect(() => h["brain.merge"]({ key: KEY, from: "-other--claude-worktrees-x" }, CTX)).toThrow(/not a worker worktree/);
     expect(() => h["brain.merge"]({ key: KEY, from: WT, by: "manager:m1" }, CTX)).toThrow(/only the owner/);
+  });
+
+  test("a merge whose second write fails says so, warns with both keys and no path, and keeps the copy undoable", async () => {
+    const { h } = setup();
+    await seed(h);
+    const WT = `${KEY}--claude-worktrees-agent-2`;
+    const b = emptyBrain();
+    b.sections.risks = [{ id: "b1", text: "Disk fills up", src: "update", at: "2026-11-20T00:00:00.000Z" }];
+    b.seq = 1;
+    writeBrain(WT, b, readBrain(WT).etag);
+    mkdirSync(`${brainFile(WT)}.${process.pid}.tmp`); // the atomic write's tmp path is taken: the write fails
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(() => h["brain.merge"]({ key: KEY, from: WT }, CTX)).toThrow(/Copied 1 notes into the project but couldn't remove them from the worktree \((E|ERR_)[A-Z_]+\)/);
+      const line = String(warn.mock.calls[0]?.[0]);
+      expect(line).toContain(KEY);
+      expect(line).toContain(WT);
+      expect(line).not.toContain("/");
+    } finally {
+      warn.mockRestore();
+    }
+    expect(readBrain(KEY).sections.risks.map((i) => i.text)).toEqual(["Disk fills up"]);
   });
 
   test("checkpoint queues a forced run; no transcript yet and unknown managers say why", async () => {

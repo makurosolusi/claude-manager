@@ -101,6 +101,10 @@ describe("worktree delete and merge undo", () => {
     expect(await deleteWorktree(api, "wt")).toBe("t-delete");
     expect(puts).toEqual(["wt:e1"]);
     await expect(deleteWorktree({ ...api, history: async () => ({ items: [history[0]!] }) }, "wt")).rejects.toThrow(/no history line/);
+    puts.length = 0;
+    const empty = { ...api, get: async () => ({ ...view, sections: emptySections() }) };
+    expect(await deleteWorktree(empty, "wt")).toBeNull(); // nothing to delete: no write, no Undo
+    expect(puts).toEqual([]);
   });
   test("undoing a merge undoes both sides by their own ts", async () => {
     const calls: string[] = [];
