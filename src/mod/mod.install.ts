@@ -33,17 +33,19 @@ export function installMod(): { dir: string; sha256: string } {
 }
 
 const mode = (path: string) => statSync(path).mode & 0o777;
+// Windows has no POSIX modes (stat reports 0666 whatever was chmod-ed), so only content is checked there.
+const checksModes = process.platform !== "win32";
 
 /** Why the installed plugin differs from the embedded one, or null when it matches (content and modes). */
 export function checkMod(): string | null {
   const dir = modPluginDir();
   const dirs = [modRootDir(), dir, join(dir, ".claude-plugin"), join(dir, "hooks")];
   try {
-    for (const d of dirs) if (mode(d) !== MOD_DIR_MODE) return `${d} has mode ${mode(d).toString(8)}, want 700`;
+    for (const d of dirs) if (checksModes && mode(d) !== MOD_DIR_MODE) return `${d} has mode ${mode(d).toString(8)}, want 700`;
     const onDisk: [string, string][] = [];
     for (const [rel] of MOD_FILES) {
       const path = join(dir, rel);
-      if (mode(path) !== MOD_FILE_MODE) return `${path} has mode ${mode(path).toString(8)}, want 600`;
+      if (checksModes && mode(path) !== MOD_FILE_MODE) return `${path} has mode ${mode(path).toString(8)}, want 600`;
       onDisk.push([rel, readFileSync(path, "utf8")]);
     }
     return hashOf(onDisk) === MOD_SHA256 ? null : `${dir} content differs from this build (sha256 mismatch)`;

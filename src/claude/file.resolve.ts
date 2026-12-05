@@ -39,7 +39,7 @@ export async function resolveFile(project: ClaudeProject | null, id: string): Pr
   for (const list of [listSkills, listCommands]) {
     const entry = (await list(project)).find((e) => e.id === id);
     if (!entry) continue;
-    const path = entry.path_display.startsWith("~/") ? join(home(), entry.path_display.slice(2)) : entry.path_display;
+    const path = /^~[\\/]/.test(entry.path_display) ? join(home(), entry.path_display.slice(2)) : entry.path_display; // displayPath: `~\` on Windows
     const roots = [claudeDir(), ...(project ? [project.root, project.cwd] : []), ...(await enabledPluginRoots(project)).map((p) => p.installPath)];
     // `servable` only picks the answer; fileView judges the descriptor it reads from.
     return { path, entry: answerable(path, entry), canonical: false, servable: readableFile(path, roots), judge: (pin) => readableFile(path, roots, pin) };

@@ -25,7 +25,9 @@ const same = (a: string, b: string) => a === b || (real(a) !== null && real(a) =
 /** The state dir `execPath` is the live binary of (`<dir>/bin/claude-manager` beside `live.json`), with its record; else null. */
 export function liveHome(execPath: string): { dir: string; paths: InstallPaths } | null {
   const bin = dirname(execPath);
-  if (basename(execPath) !== "claude-manager" || basename(bin) !== "bin") return null;
+  // The live binary is claude-manager.exe on Windows (liveBinPath in live.binary.ts).
+  const name = process.platform === "win32" ? basename(execPath, ".exe") : basename(execPath);
+  if (name !== "claude-manager" || basename(bin) !== "bin") return null;
   let text: string;
   try {
     text = readFileSync(join(bin, "live.json"), "utf8");
