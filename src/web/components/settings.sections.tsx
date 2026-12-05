@@ -1,0 +1,189 @@
+import { useState, type ReactNode } from "react";
+import type { AgentsResponse } from "../../server/agents.types.ts";
+import type { MarketsResponse } from "../../server/market.types.ts";
+import type { TiersResponse } from "../../server/tiers.types.ts";
+import { AgentNotice } from "@/components/agent.notice.tsx";
+import { DevicesBody } from "@/components/devices.dialog.tsx";
+import { isLoopbackHost } from "@/components/devices.pair.tsx";
+import { AutopilotSetting } from "@/components/managers.autopilot.tsx";
+import { Err } from "@/components/market.browse.tsx";
+import { MarketsTab } from "@/components/market.markets.tab.tsx";
+import { NoticeBar } from "@/components/notice.bar.tsx";
+import { PageHeader } from "@/components/page.header.tsx";
+import { PrivacyToggle } from "@/components/privacy.control.tsx";
+import { ServiceCard } from "@/components/service.card.tsx";
+import { ArchiveSettings } from "@/components/session.archive.bar.tsx";
+import { AboutBlock } from "@/components/settings.about.tsx";
+import { GenericSettingRow, REMOTE_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
+import { ThemeToggle } from "@/components/theme.toggle.tsx";
+import { TierEditorHost } from "@/components/tier.editor.host.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import type { Notice } from "@/lib/agent.write.ts";
+import { useApi } from "@/lib/api.client.ts";
+import { MARKET_API } from "@/lib/market.view.ts";
+import type { Tier } from "@/lib/model.tier.ts";
+import type { PageProps } from "@/lib/page.props.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
+import type { ConfigView } from "@/lib/settings.client.ts";
+import { ENTRIES, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
+import { TIER_LIVE_NOTE, tierSavedText } from "@/lib/tier.write.ts";
+import { BudgetPage } from "@/pages/budget.page.tsx";
+import { ClaudePage } from "@/pages/claude.page.tsx";
+import { PolicyPage } from "@/pages/policy.page.tsx";
+
+/** What every section gets from the page: the shell's props, the loaded config and who may change it. */
+export interface SectionProps {
+  ctx: PageProps;
+  config: { view: ConfigView | undefined; error: Error | undefined; reload: () => void };
+  /** A writable dashboard (not started with --read-only). */
+  write: boolean;
+}
+
+const entry = (id: string): SettingEntry => ENTRIES.find((e) => e.id === id)!;
+const entriesOf = (section: SectionId, group?: string) => ENTRIES.filter((e) => e.section === section && e.configKey && e.group === group);
+
+function Header({ id }: { id: SectionId }) {
+  const s = sectionOf(id);
+  return <PageHeader title={s.label} description={s.description} />;
+}
+
+/** A whole existing page as one entry: the anchor `?focus=` scrolls to. */
+const Whole = ({ id, children }: { id: string; children: ReactNode }) => (
+  <div id={`setting-${id}`} className="scroll-mt-20 rounded-lg transition-colors duration-700 data-[flash]:bg-tone-info-bg">{children}</div>
+);
+
+/** Generic rows for plain config.json keys; disabled with a note on a read-only or remote dashboard. */
+function ConfigRows({ entries, config, write }: { entries: SettingEntry[] } & Pick<SectionProps, "config" | "write">) {
+  const { view, error, reload } = config;
+  if (!view) {
+    return error
+      ? <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg">Couldn't load settings. {error.message}<Button size="xs" variant="outline" onClick={reload}>Retry</Button></p>
+      : <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>;
+  }
+  const canChange = write && view.local;
+  return entries.map((e) => {
+    const row = view.settings.find((r) => r.key === e.configKey);
+    return row && <GenericSettingRow key={`${row.key}:${JSON.stringify(row.value)}`} entry={e} row={row} etag={view.etag} canChange={canChange} onSaved={reload} />;
+  });
+}
+
+function General({ config, write }: SectionProps) {
+  const privacy = usePrivacy();
+  const [archiveTick, setArchiveTick] = useState(0);
+  return (
+    <>
+      <Header id="general" />
+      <SettingGroup title="Appearance">
+        <SettingBlock entry={entry("theme")}><ThemeToggle /></SettingBlock>
+      </SettingGroup>
+      <SettingGroup title="Privacy">
+        <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{REMOTE_NOTE}</span>}>
+          <span className="flex items-center gap-2 text-sm text-muted-foreground">{privacy ? "On" : "Off"}<PrivacyToggle on={privacy === true} /></span>
+        </SettingBlock>
+        <ConfigRows entries={entriesOf("general")} config={config} write={write} />
+      </SettingGroup>
+      <SettingGroup title="Sessions">
+        <SettingBlock entry={entry("archive")}><ArchiveSettings tick={archiveTick} onSaved={() => setArchiveTick((t) => t + 1)} /></SettingBlock>
+      </SettingGroup>
+      <SettingGroup title="About">
+        <AboutBlock entry={entry("about")} />
+      </SettingGroup>
+    </>
+  );
+}
+
+/** Settings › Budget › Models: the model behind each tier; Edit opens the tier editor. */
+function ModelsPanel({ write }: { write: boolean }) {
+  const [tick, setTick] = useState(0);
+  const [editing, setEditing] = useState<Tier | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const tiers = useApi<TiersResponse>("/api/tiers", {}, tick);
+  const agents = useApi<AgentsResponse>(editing ? "/api/agents" : null, {}, tick);
+  const reload = () => setTick((t) => t + 1);
+  return (
+    <SettingGroup title="Models">
+      <div id="setting-models" className="flex scroll-mt-20 flex-col divide-y transition-colors duration-700 data-[flash]:bg-tone-info-bg">
+        {saved && <div className="p-3"><NoticeBar tone="success" onClose={() => setSaved(null)}>{saved}<span className="mt-0.5 block text-xs opacity-80">{TIER_LIVE_NOTE}</span></NoticeBar></div>}
+        {tiers.error && !tiers.data && <p role="alert" className="px-4 py-3 text-sm text-tone-danger-fg">Couldn't load the models. {tiers.error.message}</p>}
+        {!tiers.data && !tiers.error && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p>}
+        {tiers.data?.tiers.map((t) => (
+          <div key={t.tier} className="flex min-h-11 items-center justify-between gap-3 px-4 py-2">
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm font-medium capitalize">{t.tier}</span>
+              <span className="truncate font-mono text-xs text-muted-foreground">{t.model}</span>
+            </span>
+            {write && <Button type="button" size="sm" variant="outline" onClick={() => setEditing(t.tier)} aria-label={`Edit the ${t.tier} model`}>Edit</Button>}
+          </div>
+        ))}
+      </div>
+      {editing && tiers.data && agents.data && (
+        <TierEditorHost tier={editing} data={tiers.data} items={agents.data.items} onClose={() => setEditing(null)} onReload={reload}
+          onSaved={(r) => { setEditing(null); setSaved(tierSavedText(r)); reload(); }} />
+      )}
+    </SettingGroup>
+  );
+}
+
+function Managers({ config, write }: SectionProps) {
+  return (
+    <>
+      <Header id="managers" />
+      <SettingGroup>
+        <SettingBlock entry={entry("autopilot")}><AutopilotSetting readOnly={!write} /></SettingBlock>
+        <ConfigRows entries={entriesOf("managers")} config={config} write={write} />
+      </SettingGroup>
+      <SettingGroup title="Notifications">
+        <ConfigRows entries={entriesOf("managers", "Notifications")} config={config} write={write} />
+      </SettingGroup>
+    </>
+  );
+}
+
+function Market({ write }: SectionProps) {
+  const [tick, setTick] = useState(0);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const markets = useApi<MarketsResponse>(`${MARKET_API}/markets`, {}, tick);
+  const reload = () => setTick((t) => t + 1);
+  return (
+    <>
+      <Header id="market" />
+      <AgentNotice notice={notice} onClose={() => setNotice(null)} />
+      <SettingGroup>
+        <SettingBlock entry={entry("markets")} stack>
+          {markets.data
+            ? <MarketsTab markets={markets.data.markets} etag={markets.data.etag} write={write} onNotice={setNotice} onReload={reload} />
+            : markets.error ? <Err what="markets" error={markets.error} /> : <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+        </SettingBlock>
+      </SettingGroup>
+    </>
+  );
+}
+
+function Access({ config, write }: SectionProps) {
+  const loopback = typeof location !== "undefined" && isLoopbackHost(location.hostname);
+  return (
+    <>
+      <Header id="access" />
+      <SettingGroup>
+        <SettingBlock entry={entry("devices")} stack><div className="flex flex-col gap-3"><DevicesBody canWrite={write} loopback={loopback} /></div></SettingBlock>
+      </SettingGroup>
+      <SettingGroup title="Dashboard">
+        <ConfigRows entries={entriesOf("access")} config={config} write={write} />
+      </SettingGroup>
+    </>
+  );
+}
+
+/** The body of one Settings section. Existing pages and components are mounted unchanged. */
+export function SettingsSection({ id, ...p }: SectionProps & { id: SectionId }) {
+  switch (id) {
+    case "general": return <General {...p} />;
+    case "claude-code": return <Whole id="claude"><ClaudePage params={p.ctx.params} /></Whole>;
+    case "protection": return <Whole id="protection"><PolicyPage {...p.ctx} /></Whole>;
+    case "budget": return <><Whole id="budget"><BudgetPage /></Whole><ModelsPanel write={p.write} /></>;
+    case "managers": return <Managers {...p} />;
+    case "market": return <Market {...p} />;
+    case "access": return <Access {...p} />;
+    case "service": return <><Header id="service" /><Whole id="service"><ServiceCard readOnly={!p.write} /></Whole></>;
+  }
+}

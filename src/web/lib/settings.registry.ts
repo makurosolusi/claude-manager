@@ -1,0 +1,98 @@
+import { TIER_ORDER } from "@/lib/model.tier.ts";
+
+// Settings hub (PLAN/plan.settings.md): its sections and every entry in them. Type, range and default of a config.json key
+// come from GET /api/config; this file only says where a setting lives on the page and how to find it.
+
+export const SECTIONS = [
+  { id: "general", label: "General", description: "Appearance, privacy, stored data and updates." },
+  { id: "claude-code", label: "Claude Code", description: "The Claude Code program, its settings and its library." },
+  { id: "protection", label: "Protection", description: "What Claude does by itself and what it asks you first." },
+  { id: "budget", label: "Budget", description: "Spend limits, routing and the models behind each tier." },
+  { id: "managers", label: "Managers", description: "How managers run, recover and notify you." },
+  { id: "market", label: "Market", description: "The markets you trust for agents." },
+  { id: "access", label: "Access", description: "Paired devices and who may reach the dashboard." },
+  { id: "service", label: "Service", description: "Keep the dashboard and managers running in the background." },
+] as const;
+
+export type SectionId = (typeof SECTIONS)[number]["id"];
+
+export interface SettingEntry {
+  /** Stable id, used in `?focus=` and as the element id `setting-<id>`. */
+  id: string;
+  section: SectionId;
+  label: string;
+  help: string;
+  keywords?: readonly string[];
+  /** Where the value lives. */
+  store: "config" | "browser" | "dashboard" | "claude" | "policy" | "devices" | "markets" | "service" | "release";
+  /** Who sees a change: everyone using this computer, or this browser only. */
+  scope: "machine" | "browser";
+  /** What a change needs: nothing, a writable dashboard, or a writable dashboard opened on this computer. */
+  gate: "none" | "write" | "local";
+  /** A plain config.json key shown with the generic row. */
+  configKey?: string;
+  /** config.json keys an existing component changes. */
+  covers?: readonly string[];
+  /** Sub-heading inside the section. */
+  group?: string;
+}
+
+const cfg = (section: SectionId, configKey: string, label: string, help: string, keywords?: readonly string[], group?: string): SettingEntry =>
+  ({ id: configKey, section, label, help, keywords, store: "config", scope: "machine", gate: "local", configKey, group });
+
+export const ENTRIES: readonly SettingEntry[] = [
+  { id: "theme", section: "general", label: "Theme", help: "Light, dark, or follow the system.", keywords: ["dark", "light", "appearance", "mode"], store: "browser", scope: "browser", gate: "none" },
+  { id: "privacy", section: "general", label: "Privacy mode", help: "Hide machine details now, for screenshots. Ends when the dashboard restarts.", keywords: ["screenshot", "hide"], store: "dashboard", scope: "machine", gate: "write" },
+  cfg("general", "dashboardPrivacy", "Start in privacy mode", "Turn privacy mode on every time the dashboard starts.", ["screenshot", "hide"]),
+  cfg("general", "storePromptText", "Keep prompt text", "Store the text of prompts in the local database; off keeps metadata only.", ["privacy", "database"]),
+  { id: "archive", section: "general", label: "Archive empty sessions", help: "Count sessions without requests as archived.", keywords: ["sessions"], store: "config", scope: "machine", gate: "write", covers: ["archiveEmptySessions"] },
+  { id: "about", section: "general", label: "About and updates", help: "Versions of claude-manager and Claude Code, and whether a newer release exists.", keywords: ["version", "update", "release"], store: "release", scope: "machine", gate: "none" },
+
+  { id: "claude", section: "claude-code", label: "Claude Code", help: "Connection, location, status line, settings.json, plugins, MCP, hooks, skills, commands and CLAUDE.md.", keywords: ["path", "binary", "login", "plugins", "mcp", "hooks", "skills", "commands", "claude.md", "statusline"], store: "claude", scope: "machine", gate: "write", covers: ["claudePath"] },
+
+  { id: "protection", section: "protection", label: "Protection", help: "Presets, mode, cells, sleep and authority.", keywords: ["policy", "preset", "sleep", "authority", "permissions"], store: "policy", scope: "machine", gate: "write" },
+
+  { id: "budget", section: "budget", label: "Budget and routing", help: "Daily and weekly spend limits, subagent routing and the plan-mode guard.", keywords: ["spend", "limit", "usd", "cost", "routing", "plan guard"], store: "config", scope: "machine", gate: "write", covers: ["smart.routing", "smart.planGuard", "smart.budget.enabled", "smart.budget.dailyUsd", "smart.budget.weeklyUsd"] },
+  { id: "models", section: "budget", label: "Models", help: "The model behind each tier.", keywords: ["tier", "opus", "sonnet", "haiku", "model"], store: "config", scope: "machine", gate: "write", covers: TIER_ORDER.filter((t) => t !== "other").map((t) => `tiers.${t}`) },
+
+  { id: "autopilot", section: "managers", label: "Autopilot", help: "Managers recover by themselves and clean up after agents.", keywords: ["recover", "resume"], store: "config", scope: "machine", gate: "write", covers: ["autopilot"] },
+  cfg("managers", "hostMaxManagers", "Managers at once", "How many managers may run at the same time.", ["limit", "concurrency"]),
+  cfg("managers", "hostIdleSuspendMin", "Suspend when idle", "Minutes a manager may sit idle before it is suspended.", ["idle"]),
+  cfg("managers", "workspaceIdleStopMin", "Pause quiet chats", "Minutes a quiet Workspace chat runs before it pauses; the next message resumes it.", ["workspace", "idle"]),
+  cfg("managers", "approvalTimeoutMin", "Approval wait", "Minutes an approval waits for you; 0 waits forever.", ["timeout"]),
+  cfg("managers", "crashMaxResumes", "Resumes after a crash", "Automatic resumes within the crash window.", ["crash", "restart"]),
+  cfg("managers", "crashWindowMin", "Crash window", "Minutes counted for the resume limit.", ["crash"]),
+  cfg("managers", "brainCheckpointMinIntervalMin", "Brain checkpoints", "Minutes between automatic brain checkpoints.", ["brain", "memory"]),
+  cfg("managers", "brainMirrorToAutoMemory", "Mirror brain to auto memory", "Copy a project's brain into Claude Code's auto memory.", ["brain", "memory"]),
+  cfg("managers", "notifyCommand", "Notification command", "Program and arguments run for a notification; none turns it off.", ["notify", "alert"], "Notifications"),
+
+  { id: "markets", section: "market", label: "Markets", help: "Trusted markets and the key pinned for each.", keywords: ["agents", "signature", "key"], store: "markets", scope: "machine", gate: "write" },
+
+  { id: "devices", section: "access", label: "Paired devices", help: "Phones and computers that may use this dashboard.", keywords: ["phone", "pair", "revoke"], store: "devices", scope: "machine", gate: "write" },
+  cfg("access", "dashboardHost", "Dashboard address", "Address the dashboard binds; 0.0.0.0 reaches every interface and phones must pair.", ["host", "bind", "network"]),
+  cfg("access", "dashboardPort", "Dashboard port", "Port of the dashboard.", ["port"]),
+  cfg("access", "allowedHosts", "Allowed host names", "Extra Host names the dashboard answers to, such as a proxy's name.", ["proxy", "host"]),
+  cfg("access", "allowedOrigins", "Allowed origins", "Extra origins that may write.", ["cors", "origin"]),
+  cfg("access", "terminalInput", "Terminal input", "Who may type into a terminal manager: this computer only, or paired devices too.", ["terminal", "typing"]),
+
+  { id: "service", section: "service", label: "Background service", help: "Start claude-manager at login and keep it running.", keywords: ["launchd", "login", "restart", "daemon"], store: "service", scope: "machine", gate: "write" },
+];
+
+export const isSettingsSection = (x: string | null | undefined): x is SectionId => SECTIONS.some((s) => s.id === x);
+
+export const sectionOf = (id: SectionId) => SECTIONS.find((s) => s.id === id)!;
+
+/** Every config.json key an entry gives a home to. */
+export const keysOf = (e: SettingEntry): readonly string[] => [...(e.configKey ? [e.configKey] : []), ...(e.covers ?? [])];
+
+/** Entries whose label, help, keywords or keys, or a server row's key and summary, hold every word of `q`. */
+export function searchSettings(q: string, rows: readonly { key: string; summary: string }[] = []): SettingEntry[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const summary = new Map(rows.map((r) => [r.key, r.summary]));
+  return ENTRIES.filter((e) => {
+    const keys = keysOf(e);
+    const hay = [e.label, e.help, sectionOf(e.section).label, ...(e.keywords ?? []), ...keys, ...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}

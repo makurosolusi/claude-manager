@@ -20,12 +20,13 @@ interface Props {
 export function DevicesDialog({ open, onClose, canWrite, loopback }: Props) {
   return (
     <Modal open={open} title="Devices" onClose={onClose}>
-      <Body canWrite={canWrite} loopback={loopback ?? isLoopbackHost(location.hostname)} />
+      <DevicesBody canWrite={canWrite} loopback={loopback ?? isLoopbackHost(location.hostname)} />
     </Modal>
   );
 }
 
-function Body({ canWrite, loopback }: { canWrite: boolean; loopback: boolean }) {
+/** Paired devices list with revoke and Pair a phone; shared by the dialog and Settings › Access. */
+export function DevicesBody({ canWrite, loopback }: { canWrite: boolean; loopback: boolean }) {
   const [devices, setDevices] = useState<DeviceView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<DeviceView | null>(null);
