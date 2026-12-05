@@ -1,0 +1,85 @@
+import { useState } from "react";
+import { Bot, Search, Server, Shield, SlidersHorizontal, Smartphone, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
+import { cn } from "@/lib/cn.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { SECTIONS, searchSettings, sectionOf, type SectionId, type SettingEntry } from "@/lib/settings.registry.ts";
+
+const ICON: Record<SectionId, LucideIcon> = {
+  general: SlidersHorizontal, "claude-code": Sparkles, protection: Shield, budget: Wallet, managers: Bot, market: Store, access: Smartphone, service: Server,
+};
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring";
+
+/** `#/settings/<section>` with an optional entry to scroll to. */
+export const settingsLink = (section: SectionId, focus?: string): string => hashHref(`/settings/${section}`, { focus });
+const entryLink = (e: SettingEntry) => settingsLink(e.section, e.id);
+
+interface Props {
+  active: SectionId;
+  /** Server rows, so search also matches keys and summaries. */
+  rows?: readonly { key: string; summary: string }[];
+}
+
+/** Settings search and section list: a left column on wide screens, a search field over a horizontal tab row on phones. */
+export function SettingsNav({ active, rows }: Props) {
+  const [q, setQ] = useState("");
+  const results = searchSettings(q, rows);
+  const go = (e: SettingEntry) => { setQ(""); location.hash = entryLink(e); };
+  return (
+    <div className="flex min-w-0 flex-col gap-3 md:sticky md:top-16">
+      <div role="search" className="relative">
+        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <input
+          type="search" value={q} placeholder="Search settings" aria-label="Search settings" aria-controls="settings-results"
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && results[0]) { e.preventDefault(); go(results[0]); }
+            if (e.key === "Escape") setQ("");
+          }}
+          className="h-11 w-full rounded-md border border-input bg-transparent pr-9 pl-8 text-sm outline-hidden placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-8 dark:bg-input/30 [&::-webkit-search-cancel-button]:hidden"
+        />
+        {q && (
+          <button type="button" aria-label="Clear search" onClick={() => setQ("")}
+            className={cn("absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground md:size-8", FOCUS)}>
+            <X aria-hidden className="size-4" />
+          </button>
+        )}
+      </div>
+      {q ? <Results q={q} results={results} onPick={go} /> : (
+        <nav aria-label="Settings sections" className="-mx-4 flex gap-1 overflow-x-auto border-b px-4 md:mx-0 md:flex-col md:gap-0.5 md:overflow-visible md:border-0 md:px-0">
+          {SECTIONS.map((s) => {
+            const Icon = ICON[s.id];
+            const on = s.id === active;
+            return (
+              <a key={s.id} href={settingsLink(s.id)} aria-current={on ? "page" : undefined}
+                className={cn(
+                  "flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap md:min-h-8 md:rounded-md md:px-2.5",
+                  "max-md:-mb-px max-md:border-b-2",
+                  on ? "font-medium text-foreground max-md:border-foreground md:bg-surface-hover" : "text-muted-foreground hover:text-foreground max-md:border-transparent md:hover:bg-surface-hover/60",
+                  FOCUS,
+                )}>
+                <Icon aria-hidden className="size-4 shrink-0" />{s.label}
+              </a>
+            );
+          })}
+        </nav>
+      )}
+    </div>
+  );
+}
+
+function Results({ q, results, onPick }: { q: string; results: SettingEntry[]; onPick: (e: SettingEntry) => void }) {
+  if (!results.length) return <p id="settings-results" role="status" className="px-1 text-sm text-muted-foreground">No setting matches “{q}”.</p>;
+  return (
+    <ul id="settings-results" aria-label="Matching settings" className="flex flex-col gap-0.5">
+      {results.map((e) => (
+        <li key={e.id}>
+          <a href={entryLink(e)} onClick={(ev) => { ev.preventDefault(); onPick(e); }}
+            className={cn("flex min-h-11 flex-col justify-center rounded-md px-2.5 py-1.5 hover:bg-surface-hover md:min-h-8", FOCUS)}>
+            <span className="text-sm text-foreground">{e.label}</span>
+            <span className="text-xs text-muted-foreground">{sectionOf(e.section).label}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}

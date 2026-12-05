@@ -1,4 +1,4 @@
-import { ChevronLeft, Wallet } from "lucide-react";
+import { Wallet } from "lucide-react";
 import type { ManagersList } from "../../server/managers.types.ts";
 import { BudgetLimits } from "@/components/budget.limits.tsx";
 import { RoutingSettings } from "@/components/budget.routing.tsx";
@@ -8,10 +8,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { budgetLine } from "@/lib/budget.model.ts";
 import { fmtProject } from "@/lib/format.ts";
-import { hashHref } from "@/lib/hash.route.ts";
 import { useBudget, useSmartSave, type BudgetView } from "@/lib/smart.client.ts";
-
-const BACK = "inline-flex min-h-11 items-center gap-1 self-start rounded-sm text-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-0";
 
 /** The settings forms for one loaded view. Keyed by the saved settings so the drafts restart after every save. */
 export function BudgetSettings({ view, managers, readOnly, busy, save }: {
@@ -33,7 +30,7 @@ export function BudgetSettings({ view, managers, readOnly, busy, save }: {
   );
 }
 
-/** `#/managers/budget`: limits, routing and plan guard. Saves go through PUT /api/smart with the etag the page loaded. */
+/** Settings › Budget: limits, routing and plan guard. Saves go through PUT /api/smart with the etag the page loaded. */
 export function BudgetPage() {
   const live = useBudget();
   const { busy, failure, warnings, save, reload } = useSmartSave(live);
@@ -41,7 +38,6 @@ export function BudgetPage() {
   const managers = useApi<ManagersList>("/api/managers");
   return (
     <div className="flex flex-col gap-4">
-      <a href={hashHref("/managers")} className={BACK}><ChevronLeft aria-hidden className="size-4" />Managers</a>
       <PageHeader title="Budget" icon={Wallet} description="Daily spend limits and subagent routing." />
       {readOnly && <p className="text-xs text-muted-foreground">Read-only dashboard: settings show but cannot be changed.</p>}
       {failure && (
