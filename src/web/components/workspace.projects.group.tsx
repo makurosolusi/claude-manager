@@ -3,7 +3,7 @@ import { ChevronRight, Ellipsis } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { LIMITS } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode } from "@/lib/workspace.sidebar.model.ts";
-import { DropLine, StatusGlyph, SWATCH, TREE_ROW, UnreadDot, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { DropLine, StatusGlyph, SWATCH, TREE_ITEM, TREE_ROW, UnreadDot, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 
 // A group header of the sidebar tree: colour dot, bold name, count, aggregate markers; click or ←/→ folds it, double-click
 // or F2 renames it inline, and it is both a drag handle (reorder groups) and a drop target (move a project into it).
@@ -43,20 +43,21 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
   const name = g.group?.name ?? UNGROUPED;
   const st = drag?.stateOf(key) ?? { edge: null, into: false };
   if (single) return <>{children}</>;
+  const hint = `${id}-hint`;
   return (
-    <li role="none" className={cn("rounded-lg", st.into && "bg-primary/10 ring-2 ring-primary/50")}>
-      <div role="treeitem" aria-level={1} aria-expanded={open} aria-label={`${name}, ${g.count} project${g.count === 1 ? "" : "s"}${g.markers.needs ? ", needs you" : g.markers.working ? ", working" : ""}`}
-        data-tree-id={id} tabIndex={h.focusId === id ? 0 : -1} onFocus={() => h.onFocusItem(id)}
-        draggable={!!drag?.draggable && !!g.group && !renaming} onDragStart={drag && ((e) => drag.onDragStart(e, key))} onDragOver={drag && ((e) => drag.onDragOver(e, key))}
+    <li role="treeitem" aria-level={1} aria-expanded={open} aria-label={`${name}, ${g.count} project${g.count === 1 ? "" : "s"}${g.markers.needs ? ", needs you" : g.markers.working ? ", working" : ""}`}
+      aria-describedby={open && g.count === 0 ? hint : undefined} data-tree-id={id} tabIndex={h.focusId === id ? 0 : -1} onFocus={(e) => { if (e.target === e.currentTarget) h.onFocusItem(id); }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); }
+        else if (e.key === "F2" && g.group && editable) { e.preventDefault(); onStartRename(); }
+        else if (g.group && editable && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); onMenu({ x: r.left + 24, y: r.top + 32 }); }
+      }}
+      className={cn(TREE_ITEM, "rounded-lg", st.into && "bg-primary/10 ring-2 ring-primary/50")}>
+      <div draggable={!!drag?.draggable && !!g.group && !renaming} onDragStart={drag && ((e) => drag.onDragStart(e, key))} onDragOver={drag && ((e) => drag.onDragOver(e, key))}
         onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
         onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
         onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
-        onKeyDown={(e) => {
-          if (e.target !== e.currentTarget) return;
-          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(); }
-          else if (e.key === "F2" && g.group && editable) { e.preventDefault(); onStartRename(); }
-          else if (g.group && editable && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); onMenu({ x: r.left + 24, y: r.bottom }); }
-        }}
         className={cn(TREE_ROW, "mt-1 font-semibold")}>
         <DropLine edge={st.edge} />
         <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
@@ -71,12 +72,9 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
             className="hidden size-6 flex-none items-center justify-center rounded group-hover/row:inline-flex hover:bg-accent max-sm:inline-flex"><Ellipsis aria-hidden className="size-3.5" /></button>
         )}
       </div>
-      {open && (
-        <ul role="group" className="flex flex-col gap-px pl-2">
-          {children}
-          {g.count === 0 && <li role="none" className="px-3 py-1.5 text-xs text-muted-foreground">{editable ? "Drag a project here, or use a project's menu › Move to group." : "No projects in this group."}</li>}
-        </ul>
-      )}
+      {open && g.count > 0 && <ul role="group" className="flex flex-col gap-px pl-2">{children}</ul>}
+      {/* An empty group has no children to list: the hint describes the group item instead of posing as one. */}
+      {open && g.count === 0 && <p id={hint} className="px-3 py-1.5 pl-8 text-xs text-muted-foreground">{editable ? "Drag a project here, or use a project's menu › Move to group." : "No projects in this group."}</p>}
     </li>
   );
 }

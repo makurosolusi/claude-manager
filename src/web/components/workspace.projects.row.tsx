@@ -14,7 +14,9 @@ export const SWATCH: Record<GroupColor, string> = {
   teal: "bg-teal-500", blue: "bg-blue-500", violet: "bg-violet-500", pink: "bg-pink-500",
 };
 /** Row base: 32 px (44 px touch), a left accent bar when selected. */
-export const TREE_ROW = "group/row relative flex h-8 w-full cursor-default select-none items-center gap-2 rounded-md px-2 text-[13px] outline-hidden hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11";
+export const TREE_ROW = "group/row relative flex h-8 w-full cursor-default select-none items-center gap-2 rounded-md px-2 text-[13px] hover:bg-surface-hover max-sm:h-11";
+/** A treeitem `li` holds focus; its own row (first child) shows the ring, never a nested item's row. */
+export const TREE_ITEM = "outline-hidden [&:focus-visible>div:first-child]:ring-2 [&:focus-visible>div:first-child]:ring-ring";
 const SPIN = "size-3.5 flex-none text-amber-500 motion-safe:animate-spin";
 
 /** The marker glyph of a project, group or strip icon: spinner = working, amber dot = needs you, green dot = live, branch = idle repo. */
@@ -54,22 +56,23 @@ const menuAt = (e: MouseEvent | KeyboardEvent): { x: number; y: number } => {
   return { x: r.left + 24, y: r.bottom };
 };
 
-function Item({ id, level, label, current, expanded, h, children, className, onActivate, onMenu, extra }: {
-  id: string; level: number; label: string; current?: boolean; expanded?: boolean; h: RowHandlers; children: ReactNode; className?: string;
-  onActivate: () => void; onMenu?: (at: { x: number; y: number }) => void; extra?: Record<string, unknown>;
+/** One treeitem: the `li` takes focus, ARIA state and keys; the row inside it is what you see and click; `group` nests its children (`role="group"` inside the treeitem). */
+export function Item({ id, level, label, current, expanded, h, children, className, itemClass, onActivate, onMenu, extra, group, describedBy }: {
+  id: string; level: number; label: string; current?: boolean; expanded?: boolean; h: Pick<RowHandlers, "focusId" | "onFocusItem">; children: ReactNode; className?: string; itemClass?: string;
+  onActivate: () => void; onMenu?: (at: { x: number; y: number }) => void; extra?: Record<string, unknown>; group?: ReactNode; describedBy?: string;
 }) {
   return (
-    <div role="treeitem" aria-level={level} aria-label={label} aria-current={current ? "page" : undefined} aria-selected={current ?? false} aria-expanded={expanded}
-      data-tree-id={id} tabIndex={h.focusId === id ? 0 : -1} onFocus={() => h.onFocusItem(id)} onClick={onActivate}
+    <li role="treeitem" aria-level={level} aria-label={label} aria-current={current ? "page" : undefined} aria-selected={current ?? false} aria-expanded={expanded} aria-describedby={describedBy}
+      data-tree-id={id} tabIndex={h.focusId === id ? 0 : -1} onFocus={(e) => { if (e.target === e.currentTarget) h.onFocusItem(id); }}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onActivate(); }
         else if (onMenu && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { e.preventDefault(); onMenu(menuAt(e)); }
       }}
-      onContextMenu={onMenu && ((e) => { e.preventDefault(); onMenu(menuAt(e)); })}
-      className={cn(TREE_ROW, className)} {...extra}>
-      {children}
-    </div>
+      className={cn(TREE_ITEM, itemClass)}>
+      <div onClick={onActivate} onContextMenu={onMenu && ((e) => { e.preventDefault(); onMenu(menuAt(e)); })} className={cn(TREE_ROW, className)} {...extra}>{children}</div>
+      {group}
+    </li>
   );
 }
 
@@ -86,10 +89,27 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
   } : {};
   const name = worktree && git?.branch ? git.branch : root.name;
   const hasKids = node.chats.length > 0 || node.worktrees.length > 0;
+  const kids = hasKids ? (
+      <ul role="group" className="flex flex-col pb-0.5">
+        {node.chats.slice(0, CHAT_LINES).map((c) => (
+            <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={(at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
+              {chatGlyph(c)}
+              <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>{c.title}</span>
+              {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
+              {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
+              <span className="flex-1" />
+              <span className="flex-none text-[11px] text-muted-foreground tabular-nums">{shortAgo(c.at, now)}</span>
+            </Item>
+        ))}
+        {extraChats > 0 && (
+          <Item id={`more:${id}`} level={level + 1} label={`${extraChats} more chats in ${root.name}`} h={h} onActivate={() => h.onOpen(id)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">+{extraChats} more</Item>
+        )}
+        {node.worktrees.map((w) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />)}
+      </ul>
+  ) : undefined;
   return (
-    <li role="none" className={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")}>
-      <Item id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel}
-        expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(id)} onMenu={(at) => h.onMenu(at, node)} extra={dragProps}
+    <Item itemClass={cn("relative", isSel && "rounded-lg border bg-card shadow-xs")} id={id} level={level} label={`${name}${markers.needs ? ", needs you" : markers.working ? ", working" : ""}${markers.unread ? ", unread" : ""}`} current={isSel}
+        expanded={hasKids ? true : undefined} h={h} onActivate={() => h.onOpen(id)} onMenu={(at) => h.onMenu(at, node)} extra={dragProps} group={kids}
         className={cn(worktree && "pl-6", isSel && "bg-accent/60 before:absolute before:inset-y-1.5 before:-left-px before:w-0.5 before:rounded-full before:bg-primary")}>
         <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
         <StatusGlyph m={markers} live={node.live} repo={!!git} />
@@ -105,33 +125,13 @@ export function ProjectRow({ node, level, selected, chatId, now, h, worktree }: 
         <span className="flex-1" />
         {node.live && <Plug role="img" aria-label="Manager connected" className="size-3 flex-none text-muted-foreground group-hover/row:hidden" />}
         {markers.unread && <UnreadDot />}
-        <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden group-focus-visible/row:hidden">{shortAgo(node.at, now)}</span>
-        <span className="hidden flex-none items-center gap-0.5 group-hover/row:flex group-focus-visible/row:flex">
+        <span className="flex-none text-[11px] text-muted-foreground tabular-nums group-hover/row:hidden">{shortAgo(node.at, now)}</span>
+        <span className="hidden flex-none items-center gap-0.5 group-hover/row:flex">
           {node.costToday > 0 && <span className="text-[11px] text-muted-foreground tabular-nums" title="Spent today">{fmtUsd(node.costToday)}</span>}
           <button type="button" tabIndex={-1} aria-label={`New chat in ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onNewChat(id); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><SquarePen aria-hidden className="size-3.5" /></button>
           <button type="button" tabIndex={-1} aria-label={`More for ${root.name}`} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className="inline-flex size-6 items-center justify-center rounded hover:bg-accent"><Ellipsis aria-hidden className="size-3.5" /></button>
         </span>
-      </Item>
-      {hasKids && (
-        <ul role="group" className="flex flex-col pb-0.5">
-          {node.chats.slice(0, CHAT_LINES).map((c) => (
-            <li role="none" key={c.id}>
-              <Item id={`chat:${c.id}`} level={level + 1} label={`${c.title}${c.unread ? ", unread" : ""}`} current={c.id === chatId} h={h} onActivate={() => h.onOpen(id, c.id)} onMenu={(at) => h.onChatMenu(at, c)} className="h-7 pl-6 max-sm:h-11">
-                {chatGlyph(c)}
-                <span className={cn("min-w-0 truncate", c.unread ? "font-semibold text-foreground" : "text-muted-foreground")}>{c.title}</span>
-                {c.pinned && <Pin role="img" aria-label="Pinned" className="size-3 flex-none text-muted-foreground" />}
-                {c.model && <span title={c.model} className="flex-none text-[11px] text-fg-subtle">{modelShort(c.model)}</span>}
-                <span className="flex-1" />
-                <span className="flex-none text-[11px] text-muted-foreground tabular-nums">{shortAgo(c.at, now)}</span>
-              </Item>
-            </li>
-          ))}
-          {extraChats > 0 && (
-            <li role="none"><Item id={`more:${id}`} level={level + 1} label={`${extraChats} more chats in ${root.name}`} h={h} onActivate={() => h.onOpen(id)} className="h-6 pl-6 text-[11px] text-muted-foreground max-sm:h-11">+{extraChats} more</Item></li>
-          )}
-          {node.worktrees.map((w) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} chatId={chatId} now={now} h={h} worktree />)}
-        </ul>
-      )}
-    </li>
+    </Item>
   );
 }
+

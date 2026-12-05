@@ -3,7 +3,7 @@ import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import { cn } from "@/lib/cn.ts";
 import {
-  GROUP_COLORS, markSeen, markUnread, moveGroup, moveProjectBy, recolorGroup, setGroup, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
+  GROUP_COLORS, markSeen, markUnread, moveGroupBy, moveProjectBy, recolorGroup, setGroup, togglePin, togglePinChat, type Edit, type SidebarDoc, type SidebarGroup,
 } from "@/lib/workspace.sidebar.ops.ts";
 import type { ChatLine, GroupNode, ProjectNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 
@@ -66,13 +66,13 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
     ] : [];
   } else if (menu.kind === "group" && menu.g.group) {
     const g = menu.g.group;
-    const at = doc.groups.findIndex((x) => x.id === g.id);
+    const shownGroups = model.groups.flatMap((x) => (x.group ? [x.group.id] : []));
     label = `Group ${g.name} actions`;
     items = [
       { id: "rename", label: "Rename", icon: <Pencil />, hint: "F2", onSelect: () => onRename(g.id) },
       { id: "color", label: "Change colour…", icon: <Palette />, onSelect: sub(() => setMenu({ kind: "color", at: menu.at, g })) },
-      { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => apply(moveGroup(g.id, at - 1)) },
-      { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => apply(moveGroup(g.id, at + 1)) },
+      { id: "up", label: "Move up", icon: <ArrowUp />, hint: "⌥↑", onSelect: () => apply(moveGroupBy(g.id, -1, shownGroups)) },
+      { id: "down", label: "Move down", icon: <ArrowDown />, hint: "⌥↓", onSelect: () => apply(moveGroupBy(g.id, 1, shownGroups)) },
       { id: "delete", label: "Delete group…", icon: <Trash2 />, danger: true, onSelect: () => onDelete(g) },
     ];
   } else if (menu.kind === "color") {

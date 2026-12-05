@@ -3,10 +3,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProjectsStrip } from "../src/web/components/workspace.projects.strip.tsx";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
-import { sidebarKey } from "../src/web/lib/workspace.sidebar.keys.ts";
+import { placeOf, SIDEBAR_ATTR, sidebarKey } from "../src/web/lib/workspace.sidebar.keys.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import {
-  addGroup, deleteGroup, dropEdit, emptySidebar, isUnread, markSeen, markUnread, moveGroup, moveProjectBy, nextColor, placeProject, recolorGroup, renameGroup,
+  addGroup, deleteGroup, dropEdit, LIMITS, mergeOrder, moveGroupBy, emptySidebar, isUnread, markSeen, markUnread, moveGroup, moveProjectBy, nextColor, placeProject, recolorGroup, renameGroup,
   restoreGroup, setGroup, togglePin, togglePinChat,
 } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, filterCount, initials, NO_FILTERS, nextNeedsYou, ownerOf, shortAgo, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
@@ -198,7 +198,7 @@ describe("sidebar rendering and keys", () => {
   });
 
   test("shortcuts: Cmd/Ctrl+P finds, Cmd+\\ collapses, Alt or Cmd+digit jumps, Alt+N next needs-you; others pass", () => {
-    const k = (o: Partial<KeyboardEvent>) => sidebarKey({ key: "", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o });
+    const k = (o: Partial<KeyboardEvent>) => sidebarKey({ key: "", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false, ...o }, { editable: false, inSidebar: true });
     expect(k({ key: "p", metaKey: true })).toEqual({ kind: "find" });
     expect(k({ key: "P", ctrlKey: true })).toEqual({ kind: "find" });
     expect(k({ key: "\\", metaKey: true })).toEqual({ kind: "collapse" });
@@ -208,5 +208,72 @@ describe("sidebar rendering and keys", () => {
     expect(k({ key: "p", metaKey: true, shiftKey: true })).toBeNull();
     expect(k({ key: "1", code: "Digit1" })).toBeNull();
     expect(k({ key: "0", code: "Digit0", altKey: true })).toBeNull();
+  });
+});
+
+describe("review fixes", () => {
+  const base = { key: "", code: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, isComposing: false };
+  test("Alt shortcuts never take a character typed in a field, outside the sidebar or while composing; Cmd ones still work there", () => {
+    const body = {};
+    const input = { tagName: "INPUT", closest: () => ({}) };
+    const textarea = { tagName: "TEXTAREA", closest: () => null };
+    const editable = { tagName: "DIV", isContentEditable: true, closest: () => ({}) };
+    const row = { tagName: "LI", closest: (sel: string) => (sel === `[${SIDEBAR_ATTR}]` ? {} : null) };
+    const chat = { tagName: "DIV", closest: () => null };
+    const altN = { ...base, key: "˜", code: "KeyN", altKey: true };
+    const alt1 = { ...base, key: "¡", code: "Digit1", altKey: true };
+    expect(placeOf(input, body)).toEqual({ editable: true, inSidebar: true });
+    expect(placeOf(body as never, body).inSidebar).toBe(true);
+    for (const t of [input, textarea, editable, chat]) {
+      expect(sidebarKey(altN, placeOf(t, body))).toBeNull();
+      expect(sidebarKey(alt1, placeOf(t, body))).toBeNull();
+    }
+    expect(sidebarKey(altN, placeOf(row, body))).toEqual({ kind: "next-needs" });
+    expect(sidebarKey(alt1, placeOf(body as never, body))).toEqual({ kind: "jump", n: 1 });
+    expect(sidebarKey({ ...alt1, isComposing: true }, placeOf(row, body))).toBeNull();
+    expect(sidebarKey({ ...base, key: "[", code: "Digit5", altKey: true }, placeOf(textarea, body))).toBeNull(); // German ⌥5 = [
+    expect(sidebarKey({ ...base, key: "p", metaKey: true }, placeOf(textarea, body))).toEqual({ kind: "find" });
+    expect(sidebarKey({ ...base, key: "1", code: "Digit1", metaKey: true }, placeOf(textarea, body))).toEqual({ kind: "jump", n: 1 });
+  });
+
+  test("seen stays at the cap on the page too: marking one more drops the oldest look", () => {
+    const seen = Object.fromEntries(Array.from({ length: LIMITS.seen }, (_, i) => [`c${i}`, new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()]));
+    const d = markSeen("new", "2026-12-06T00:00:00.000Z")({ ...emptySidebar(), seen });
+    expect(Object.keys(d.seen)).toHaveLength(LIMITS.seen);
+    expect(d.seen.c0).toBeUndefined();
+    expect(d.seen.new).toBeDefined();
+    expect(Object.keys(markUnread("other")(d).seen)).toHaveLength(LIMITS.seen);
+  });
+
+  test("group Alt+Up/Down moves next to the shown neighbour when a filter hides groups in between", () => {
+    const X = { id: "x", name: "X", color: "red" as const };
+    const d = addGroup(X)(addGroup(P)(addGroup(W)(emptySidebar()))); // work, play, x
+    expect(moveGroupBy("work", 1, ["work", "x"])(d).groups.map((g) => g.id)).toEqual(["play", "x", "work"]);
+    expect(moveGroupBy("x", -1, ["work", "x"])(d).groups.map((g) => g.id)).toEqual(["x", "work", "play"]);
+    expect(moveGroupBy("x", 1, ["work", "x"])(d)).toBe(d);
+  });
+
+  test("placing a project while a filter hides others keeps the hidden ones in their places", () => {
+    const d = { ...emptySidebar(), order: ["/a", "/h1", "/b", "/h2", "/c"] };
+    expect(mergeOrder(d.order, ["/c", "/a", "/b"])).toEqual(["/c", "/h1", "/a", "/h2", "/b"]);
+    expect(placeProject("/c", null, "/a", ["/a", "/b", "/c"])(d).order).toEqual(["/c", "/a", "/h1", "/b", "/h2"]);
+    expect(moveProjectBy("/b", -1, ["/a", "/b", "/c"], ["/a", "/b", "/c"])(d).order).toEqual(["/b", "/a", "/h1", "/h2", "/c"]);
+  });
+
+  test("each role=group sits inside its treeitem; an empty group describes itself with a hint instead of a fake child", () => {
+    const roots = ["/p/api", "/p/web"].map(root);
+    const model = buildSidebar({
+      roots, doc: addGroup(P)(addGroup(W, ["/p/api"])(emptySidebar())), titleOf: (m) => `chat ${m.id}`, sort: "manual", filters: NO_FILTERS, query: "", now: NOW,
+      managers: [mgr("c1", "/p/api", "working")],
+    });
+    const noop = () => {};
+    const html = renderToStaticMarkup(createElement(ProjectsTree, {
+      model, selected: undefined, chatId: undefined, now: NOW, editable: true, folded: new Set<string>(), onFold: noop, renaming: null, setRenaming: noop, apply: noop, onReorder: noop, onGroupMenu: noop,
+      handlers: { onOpen: noop, onNewChat: noop, onMenu: noop, onChatMenu: noop },
+    }));
+    expect(html).not.toContain('role="none"');
+    expect(html).toMatch(/<li role="treeitem" aria-level="1"[^>]*aria-label="Work[^>]*><div[^]*?<ul role="group"[^]*?<li role="treeitem" aria-level="2"[^>]*aria-label="api, working"[^>]*><div[^]*?<ul role="group"[^]*?aria-level="3"/);
+    expect(html).toMatch(/aria-label="Play, 0 projects" aria-describedby="group:play-hint"/);
+    expect(html).toContain('<p id="group:play-hint"');
   });
 });

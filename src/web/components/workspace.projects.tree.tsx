@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";
 import { ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
-import { dropEdit, moveGroup, moveProjectBy, renameGroup, type DragItem, type DropOver, type Edit } from "@/lib/workspace.sidebar.ops.ts";
+import { dropEdit, moveGroupBy, moveProjectBy, renameGroup, type DragItem, type DropOver, type Edit } from "@/lib/workspace.sidebar.ops.ts";
 import type { GroupNode, SidebarModel } from "@/lib/workspace.sidebar.model.ts";
 
 // The projects tree (role="tree"): groups → projects → chats and worktrees. Keyboard: ↑/↓/Home/End move, ←/→ fold or go to
@@ -77,7 +77,7 @@ export function ProjectsTree({ model, selected, chatId, now, editable, folded, o
       if (!editable) return;
       e.preventDefault();
       const delta = e.key === "ArrowUp" ? -1 : 1;
-      if (isGroup && group?.group) { const at = model.groups.findIndex((g) => g === group); apply(moveGroup(group.group.id, at + delta)); focusTo(id); }
+      if (isGroup && group?.group) { apply(moveGroupBy(group.group.id, delta, model.groups.flatMap((g) => (g.group ? [g.group.id] : [])))); focusTo(id); }
       else if (!isGroup && group) { apply(moveProjectBy(id, delta, group.projects.map((p) => p.root.id), model.flat.map((p) => p.root.id))); onReorder(); focusTo(id); }
       return;
     }

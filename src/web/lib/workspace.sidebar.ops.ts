@@ -1,4 +1,4 @@
-import { GROUP_COLORS, LIMITS, type GroupColor, type SidebarDoc, type SidebarGroup } from "../../server/workspace.sidebar.types.ts";
+import { GROUP_COLORS, LIMITS, trimSeen, type GroupColor, type SidebarDoc, type SidebarGroup } from "../../server/workspace.sidebar.types.ts";
 
 export { GROUP_COLORS, LIMITS };
 export type { GroupColor, SidebarDoc, SidebarGroup };
@@ -44,6 +44,15 @@ export const moveGroup = (id: string, to: number): Edit => (doc) => {
   return { ...doc, groups };
 };
 
+/** Alt+↑/↓ on a group: moves it to its neighbour's place among `shown` (the groups as shown, filters on). Unchanged at either end. */
+export const moveGroupBy = (id: string, delta: -1 | 1, shown: readonly string[]): Edit => (doc) => {
+  const i = shown.indexOf(id);
+  const neighbour = shown[i + delta];
+  if (i < 0 || !neighbour) return doc;
+  const to = doc.groups.findIndex((g) => g.id === neighbour);
+  return to < 0 ? doc : moveGroup(id, to)(doc);
+};
+
 /** Moves a project into a group (null = Ungrouped). */
 export const setGroup = (project: string, group: string | null): Edit => (doc) => {
   const { [project]: _old, ...rest } = doc.member;
@@ -55,13 +64,24 @@ export const togglePin = (project: string): Edit => (doc) => ({ ...doc, pins: to
 export const togglePinChat = (chat: string): Edit => (doc) => ({ ...doc, pinnedChats: toggle(doc.pinnedChats, chat) });
 
 /**
+ * The full manual order with the shown projects in their display order: each slot a shown project holds is refilled in
+ * display order, so projects hidden by a filter or search keep their places; shown projects never placed go at the end.
+ */
+export function mergeOrder(order: readonly string[], shown: readonly string[]): string[] {
+  const vis = new Set(shown);
+  const full = [...new Set([...order, ...shown])];
+  let next = 0;
+  return full.map((p) => (vis.has(p) ? shown[next++]! : p));
+}
+
+/**
  * Drops `project` into `group` just before `before` (a project id; null = at the end of that group). `shown` is every
  * project in its current display order: the manual order is rebuilt from it, so projects that were never placed keep
  * where they show now instead of jumping.
  */
 export const placeProject = (project: string, group: string | null, before: string | null, shown: readonly string[]): Edit => (doc) => {
   const grouped = setGroup(project, group)(doc);
-  const order = [...new Set([...shown, ...doc.order])].filter((p) => p !== project);
+  const order = mergeOrder(doc.order, shown).filter((p) => p !== project);
   let at = before === null ? -1 : order.indexOf(before);
   if (at < 0) {
     const last = order.findLastIndex((p) => (grouped.member[p] ?? null) === group);
@@ -85,9 +105,9 @@ export const moveProjectBy = (project: string, delta: -1 | 1, siblings: readonly
 /** Remembers that the owner saw a chat up to `at`; never moves the time back. */
 export const markSeen = (chat: string, at: string): Edit => (doc) => {
   const was = doc.seen[chat];
-  return was && was >= at ? doc : { ...doc, seen: { ...doc.seen, [chat]: at } };
+  return was && was >= at ? doc : { ...doc, seen: trimSeen({ ...doc.seen, [chat]: at }) };
 };
-export const markUnread = (chat: string): Edit => (doc) => ({ ...doc, seen: { ...doc.seen, [chat]: "" } });
+export const markUnread = (chat: string): Edit => (doc) => ({ ...doc, seen: trimSeen({ ...doc.seen, [chat]: "" }) });
 
 /**
  * A chat is unread when it was marked so, or moved after the owner last looked. A chat never looked at here counts as read:

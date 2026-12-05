@@ -49,18 +49,53 @@ async function isDirty(cwd: string): Promise<boolean> {
   }
 }
 
-const cache = new Map<string, { at: number; chip: GitChip | null }>();
+/** `fresh` (the page regained focus) re-reads only chips older than this. */
+export const FRESH_MIN_AGE_MS = 5_000;
+/** At most this many `git status` processes at once, across all requests. */
+export const GIT_CONCURRENCY = 6;
+/** Folders asked about per request; the known-projects list is capped near this anyway. */
+export const MAX_CHIP_PATHS = 200;
 
-/** Chips of many folders, each cached for CHIP_TTL_MS; `fresh` skips the cache (the page regained focus). */
+const cache = new Map<string, { at: number; chip: GitChip | null }>();
+const inflight = new Map<string, Promise<GitChip | null>>();
+let running = 0;
+const waiting: (() => void)[] = [];
+
+/** Runs `fn` when one of the GIT_CONCURRENCY slots is free. */
+async function limited<T>(fn: () => Promise<T>): Promise<T> {
+  if (running >= GIT_CONCURRENCY) await new Promise<void>((r) => waiting.push(r));
+  running++;
+  try {
+    return await fn();
+  } finally {
+    running--;
+    waiting.shift()?.();
+  }
+}
+
+async function readChip(p: string, now: number): Promise<GitChip | null> {
+  const facts = readGit(p);
+  const dirty = facts ? await limited(() => isDirty(p)).catch((err: unknown) => { console.warn(`workspace: git status in a project failed: ${(err as Error).message}`); return false; }) : false;
+  const chip = facts && { ...facts, dirty };
+  cache.set(p, { at: now, chip });
+  return chip;
+}
+
+/** Chips of many folders (the first MAX_CHIP_PATHS), each cached for CHIP_TTL_MS; `fresh` re-reads those older than FRESH_MIN_AGE_MS. Concurrent asks for one folder share one read. */
 export async function gitChips(paths: readonly string[], fresh = false, now = Date.now()): Promise<Map<string, GitChip | null>> {
   const out = new Map<string, GitChip | null>();
-  await Promise.all(paths.map(async (p) => {
+  await Promise.all(paths.slice(0, MAX_CHIP_PATHS).map(async (p) => {
     const hit = cache.get(p);
-    if (hit && !fresh && now - hit.at < CHIP_TTL_MS) { out.set(p, hit.chip); return; }
-    const facts = readGit(p);
-    const chip = facts && { ...facts, dirty: await isDirty(p).catch((err: unknown) => { console.warn(`workspace: git status in a project failed: ${(err as Error).message}`); return false; }) };
-    cache.set(p, { at: now, chip });
-    out.set(p, chip);
+    if (hit && now - hit.at < (fresh ? FRESH_MIN_AGE_MS : CHIP_TTL_MS)) { out.set(p, hit.chip); return; }
+    let read = inflight.get(p);
+    if (!read) {
+      read = readChip(p, now).finally(() => inflight.delete(p));
+      inflight.set(p, read);
+    }
+    out.set(p, await read);
   }));
   return out;
 }
+
+/** Test hook: how many git processes run now (never above GIT_CONCURRENCY). */
+export const gitRunning = (): number => running;

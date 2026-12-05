@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { atomicWrite } from "./workspace.atomic.ts";
-import { GROUP_COLORS, GROUP_ID, ISO_MAX, LIMITS, type GroupColor, type SidebarDoc, type SidebarGroup } from "./workspace.sidebar.types.ts";
+import { GROUP_COLORS, GROUP_ID, ISO_MAX, LIMITS, trimSeen, type GroupColor, type SidebarDoc, type SidebarGroup } from "./workspace.sidebar.types.ts";
 
-export { GROUP_COLORS, LIMITS };
+export { GROUP_COLORS, LIMITS, trimSeen };
 export type { GroupColor, SidebarDoc, SidebarGroup };
 
 // The Workspace projects sidebar's shared state (PLAN/workspace.projects-sidebar §6): groups, membership, manual order, pins and
@@ -22,8 +22,8 @@ const bad = (why: string): never => { throw new CliError(`workspace sidebar: ${w
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const strList = (v: unknown, what: string, max: number, len: number): string[] => {
   if (v === undefined) return [];
-  if (!Array.isArray(v) || v.length > max || v.some((s) => typeof s !== "string" || !s || s.length > len)) bad(`${what} must be at most ${max} non-empty strings`);
-  return [...new Set(v as string[])];
+  if (!Array.isArray(v) || v.some((s) => typeof s !== "string" || !s || s.length > len)) bad(`${what} must be a list of non-empty strings up to ${len} characters`);
+  return [...new Set(v as string[])].slice(0, max); // over the cap: the first ones stay (an older version allowed more)
 };
 
 /** Checks a document from the page or the file; throws a 400 CliError naming the first bad field. Dangling group refs are dropped. */
@@ -43,13 +43,11 @@ export function parseDoc(raw: unknown): SidebarDoc {
   if (raw.member !== undefined && !isObj(raw.member)) bad("member must be an object of project to group id");
   const ids = new Set(groups.map((g) => g.id));
   const memberIn = Object.entries((raw.member as Record<string, unknown> | undefined) ?? {});
-  if (memberIn.length > LIMITS.projects) bad(`member holds at most ${LIMITS.projects} projects`);
-  const member = Object.fromEntries(memberIn.filter(([k, g]) => k && k.length <= LIMITS.key && typeof g === "string" && ids.has(g))) as Record<string, string>;
+  const member = Object.fromEntries(memberIn.filter(([k, g]) => k && k.length <= LIMITS.key && typeof g === "string" && ids.has(g)).slice(0, LIMITS.projects)) as Record<string, string>;
   if (raw.seen !== undefined && !isObj(raw.seen)) bad("seen must be an object of chat id to time");
   const seenIn = Object.entries((raw.seen as Record<string, unknown> | undefined) ?? {});
   if (seenIn.some(([k, t]) => !k || k.length > LIMITS.chat || typeof t !== "string" || t.length > ISO_MAX)) bad("seen: chat ids up to 128 characters, times as ISO text");
-  // Oldest look first out: the newest LIMITS.seen chats keep their state ("" = marked unread sorts as newest).
-  const seen = Object.fromEntries(seenIn.sort(([, a], [, b]) => { const x = (a as string) || "~", y = (b as string) || "~"; return x < y ? 1 : x > y ? -1 : 0; }).slice(0, LIMITS.seen)) as Record<string, string>;
+  const seen = trimSeen(Object.fromEntries(seenIn) as Record<string, string>); // oldest look first out
   return {
     v: 1, groups, member, seen,
     order: strList(raw.order, "order", LIMITS.projects, LIMITS.key),

@@ -12,7 +12,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { plural } from "@/lib/format.ts";
 import { addGroup, deleteGroup, markSeen, newGroupId, nextColor, restoreGroup, type Edit, type SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, isWorking, nextNeedsYou } from "@/lib/workspace.sidebar.model.ts";
-import { sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
+import { placeOf, SIDEBAR_ATTR, sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
 import { useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
@@ -81,7 +81,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
   const collapsed = prefs.collapsed && wide;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const k = sidebarKey(e);
+      const k = sidebarKey(e, placeOf(e.target as HTMLElement | null, document.body));
       if (!k || document.querySelector("dialog[open]")) return;
       const { model: m, collapsed, chatId: cur } = latest.current;
       e.preventDefault();
@@ -113,7 +113,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
 
   if (collapsed) {
     return (
-      <div className="flex h-full min-h-0 w-full">
+      <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full">
         {mounted && <LiveStatus onStatus={onStatus} />}
         <ProjectsStrip model={model} selected={root?.id} onOpen={(r) => open(r)} onExpand={() => collapse(false)}
           onInbox={() => { const a = model.attention[0]; if (a) open(a.root, a.chat); else collapse(false); }} />
@@ -122,7 +122,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, onNavigat
     );
   }
   return (
-    <div className="flex h-full min-h-0 w-full flex-col">
+    <div {...{ [SIDEBAR_ATTR]: "" }} className="flex h-full min-h-0 w-full flex-col">
       {mounted && <LiveStatus onStatus={onStatus} />}
       <section aria-label="Projects" className="flex max-h-[58%] min-h-0 flex-none flex-col border-b">
         <ProjectsHeader attention={model.attention} now={now} filters={prefs.filters} sort={prefs.sort} groups={doc.groups} editable={editable}

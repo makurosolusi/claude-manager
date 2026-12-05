@@ -3,9 +3,10 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { markActor } from "../src/server/access.guard.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
-import { branchOfHead, gitChips, readGit } from "../src/server/workspace.git.ts";
+import { branchOfHead, GIT_CONCURRENCY, gitChips, gitRunning, readGit } from "../src/server/workspace.git.ts";
 import { sidebarModule, SIDEBAR_PATH, GIT_PATH } from "../src/server/workspace.sidebar.api.ts";
 import { LIMITS, parseDoc, sidebarPath } from "../src/server/workspace.sidebar.store.ts";
+import { SIDEBAR_MAX_BYTES } from "../src/server/workspace.sidebar.types.ts";
 import { BASE, get, makeProject, PORT, RO, RW, TOKEN } from "./claude.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -117,6 +118,57 @@ describe("git chips", () => {
     expect(body.chips[cwd]).toMatchObject({ branch: "main", main: true, repo: null });
     writeFileSync(join(cwd, ".git", "HEAD"), "ref: refs/heads/next\n");
     expect((await gitChips([cwd])).get(cwd)?.branch).toBe("main"); // cached
-    expect((await gitChips([cwd], true)).get(cwd)?.branch).toBe("next");
+    expect((await gitChips([cwd], true, Date.now() + 6_000)).get(cwd)?.branch).toBe("next"); // fresh re-reads chips older than 5 s
+  });
+});
+
+describe("size caps", () => {
+  const long = (i: number, len = LIMITS.key) => `/p/${String(i).padStart(6, "0")}`.padEnd(len, "x");
+  test("a document at every limit with the longest keys still saves under the body cap; past the cap is 413", async () => {
+    const groups = Array.from({ length: LIMITS.groups }, (_, i) => ({ id: `g${i}`, name: "N".repeat(LIMITS.name), color: "blue" }));
+    const projects = Array.from({ length: LIMITS.projects }, (_, i) => long(i));
+    const seen = Object.fromEntries(Array.from({ length: LIMITS.seen }, (_, i) => [`c${i}`.padEnd(LIMITS.chat, "c"), new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()]));
+    const big = { v: 1, groups, order: projects, member: Object.fromEntries(projects.map((p) => [p, "g0"])), pins: projects.slice(0, LIMITS.pins),
+      pinnedChats: Object.keys(seen).slice(0, LIMITS.pins), seen };
+    const size = JSON.stringify(big).length;
+    expect(size).toBeLessThan(SIDEBAR_MAX_BYTES);
+    expect(size).toBeGreaterThan(256 * 1024); // the old 64 KB default would have refused it
+    const saved = await put(big, "none");
+    expect(saved.status).toBe(200);
+    expect(Object.keys(saved.body.doc.seen)).toHaveLength(LIMITS.seen);
+    const tooBig = await put({ ...big, junk: "x".repeat(SIDEBAR_MAX_BYTES) }, saved.body.etag);
+    expect(tooBig.status).toBe(413);
+  });
+
+  test("past the caps old entries are trimmed instead of refused: seen keeps the newest looks, lists the first entries", async () => {
+    const seen = Object.fromEntries(Array.from({ length: LIMITS.seen + 50 }, (_, i) => [`c${i}`, new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString()]));
+    const order = Array.from({ length: LIMITS.projects + 20 }, (_, i) => `/p/${i}`);
+    const r = await put(doc({ seen, order, pins: order }), "none");
+    expect(r.status).toBe(200);
+    expect(Object.keys(r.body.doc.seen)).toHaveLength(LIMITS.seen);
+    expect(r.body.doc.seen.c0).toBeUndefined();
+    expect(r.body.doc.seen[`c${LIMITS.seen + 49}`]).toBeDefined();
+    expect(r.body.doc.order).toHaveLength(LIMITS.projects);
+    expect(r.body.doc.pins).toHaveLength(LIMITS.pins);
+  });
+});
+
+describe("git refresh limits", () => {
+  test("at most GIT_CONCURRENCY git processes at once; one read per folder shared by concurrent asks; fresh skips chips under 5 s", async () => {
+    const repos = Array.from({ length: 14 }, (_, i) => {
+      const r = join(ctx.home, "repos", `r${i}`);
+      mkdirSync(join(r, ".git"), { recursive: true });
+      writeFileSync(join(r, ".git", "HEAD"), "ref: refs/heads/main\n");
+      return r;
+    });
+    let peak = 0;
+    const timer = setInterval(() => { peak = Math.max(peak, gitRunning()); }, 1);
+    const [a, b] = await Promise.all([gitChips(repos, true), gitChips(repos, true)]);
+    clearInterval(timer);
+    expect(peak).toBeLessThanOrEqual(GIT_CONCURRENCY);
+    expect(a.get(repos[0]!)).toBe(b.get(repos[0]!)!); // the same object: one shared read
+    writeFileSync(join(repos[0]!, ".git", "HEAD"), "ref: refs/heads/next\n");
+    expect((await gitChips([repos[0]!], true)).get(repos[0]!)?.branch).toBe("main"); // read under 5 s ago
+    expect((await gitChips([repos[0]!], true, Date.now() + 6_000)).get(repos[0]!)?.branch).toBe("next");
   });
 });

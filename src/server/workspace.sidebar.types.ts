@@ -4,7 +4,10 @@
 export const GROUP_COLORS = ["gray", "red", "orange", "amber", "green", "teal", "blue", "violet", "pink"] as const;
 export type GroupColor = (typeof GROUP_COLORS)[number];
 
-export const LIMITS = { groups: 100, name: 60, projects: 1000, pins: 500, seen: 2000, key: 4096, chat: 128 } as const;
+/** Caps of one document. Lists over a cap are trimmed, not refused, so a document saved by an older version still loads. */
+export const LIMITS = { groups: 100, name: 60, projects: 300, pins: 100, seen: 500, key: 1024, chat: 128 } as const;
+/** PUT body cap: a document at every limit with the longest keys is about 850 KB, so 1 MiB leaves headroom. */
+export const SIDEBAR_MAX_BYTES = 1024 * 1024;
 export const GROUP_ID = /^[A-Za-z0-9_-]{1,40}$/;
 export const ISO_MAX = 40;
 
@@ -24,3 +27,11 @@ export interface SidebarDoc {
   seen: Record<string, string>;
 }
 
+
+/** The newest `LIMITS.seen` entries of `seen` ("" = marked unread counts as newest). Server and page both trim with it before a write. */
+export function trimSeen(seen: Readonly<Record<string, string>>): Record<string, string> {
+  const all = Object.entries(seen);
+  if (all.length <= LIMITS.seen) return { ...seen };
+  const key = (t: string) => t || "~"; // "~" sorts after every ISO time
+  return Object.fromEntries(all.sort(([, a], [, b]) => (key(a) < key(b) ? 1 : key(a) > key(b) ? -1 : 0)).slice(0, LIMITS.seen));
+}

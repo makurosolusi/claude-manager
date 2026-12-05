@@ -5,7 +5,8 @@ import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { pathOfId, privatePath } from "./privacy.state.ts";
-import { gitChips, type GitChip } from "./workspace.git.ts";
+import { gitChips, MAX_CHIP_PATHS, type GitChip } from "./workspace.git.ts";
+import { SIDEBAR_MAX_BYTES } from "./workspace.sidebar.types.ts";
 import { loadSidebar, parseDoc, saveSidebar, StaleSidebarError, type SidebarDoc } from "./workspace.sidebar.store.ts";
 import { checkWrite } from "./write.guard.ts";
 
@@ -40,7 +41,7 @@ const view = (doc: SidebarDoc, etag: string) => Response.json({ doc: mapKeys(doc
 const unquote = (s: string) => s.replace(/^W\//, "").replace(/^"|"$/g, "");
 
 async function put(req: Request, session: Parameters<ApiModule["write"]>[3], port: number): Promise<Response> {
-  const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
+  const checked = await checkWrite(req, { ...session, port, isWriteRoute: true, maxBytes: SIDEBAR_MAX_BYTES });
   if (!checked.ok) return checked.res;
   if (callerOfRequest(req)?.agent) return fail(STATUS.forbidden, "Only the owner arranges the Workspace sidebar; an agent may not change it");
   const ifMatch = req.headers.get("if-match");
@@ -65,7 +66,7 @@ export const sidebarModule: ApiModule = {
       const { doc, etag } = loadSidebar();
       return view(doc, etag);
     }
-    const ids = knownProjects(db).map((p) => p.cwd);
+    const ids = knownProjects(db).map((p) => p.cwd).slice(0, MAX_CHIP_PATHS);
     const chips = await gitChips(ids.map(pathOfId), url.searchParams.get("fresh") === "1");
     const out = Object.fromEntries(ids.map((id) => {
       const c = chips.get(pathOfId(id)) ?? null;

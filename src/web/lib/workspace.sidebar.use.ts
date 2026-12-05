@@ -18,6 +18,8 @@ const STALE = 412;
 export const ACTIVE_LOOKBACK_DAYS = 30;
 const PROJECTS_PAGE = 200;
 const DAY_MS = 86_400_000;
+/** Least time between two focus refreshes of the project facts. */
+export const FOCUS_REFRESH_MS = 15_000;
 
 interface View { doc: SidebarDoc; etag: string }
 
@@ -77,7 +79,9 @@ export function useProjectFacts(): ProjectFacts {
       });
     };
     read(false);
-    const onFocus = () => read(true);
+    let last = Date.now();
+    // Focus comes often (every window switch): re-read at most once per FOCUS_REFRESH_MS.
+    const onFocus = () => { if (Date.now() - last < FOCUS_REFRESH_MS) return; last = Date.now(); read(true); };
     window.addEventListener("focus", onFocus);
     return () => { alive = false; window.removeEventListener("focus", onFocus); };
   }, []);
