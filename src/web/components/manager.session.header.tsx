@@ -1,21 +1,25 @@
 import { useState } from "react";
-import { ChevronLeft, MessageSquare, Pencil, Play, Radio, Square, SquareTerminal, Star } from "lucide-react";
+import { ChevronLeft, MessageSquare, Pencil, Play, Square, SquareTerminal, Star } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
-import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { StopButton } from "@/components/manager.session.stop.tsx";
 import { DivisionSwitch } from "@/components/manager.session.division.tsx";
 import { SessionMenu } from "@/components/manager.session.menu.tsx";
 import { RenamedNotice, RenameDialog } from "@/components/manager.session.rename.tsx";
 import { costText } from "@/components/managers.cells.tsx";
+import { managerFace, useTeams } from "@/components/managers.persona.ts";
+import { FaceRing } from "@/components/managers.unified.cells.tsx";
+import { StatusPill } from "@/components/status.pill.tsx";
 import { UsageChips } from "@/components/usage.chips.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { contextLevel } from "@/lib/context.level.ts";
-import { fmtProject, fmtUsd } from "@/lib/format.ts";
+import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { projectLabel } from "@/lib/managers.list.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
 import type { ChatState } from "@/lib/managers.model.ts";
@@ -24,23 +28,19 @@ import type { SessionSmart } from "@/lib/smart.client.ts";
 import { LEVEL_TONE } from "@/lib/status.level.ts";
 
 export { closeMenu } from "@/components/manager.session.menu.tsx";
-
 interface Props {
-  manager: ManagerRecord;
-  costUsd: number;
+  manager: ManagerRecord; costUsd: number;
   /** A turn is running: Interrupt shows. */
   running: boolean;
   /** Dashboard is read-only: no buttons. */
   readOnly: boolean;
-  busy: string | null;
-  onInterrupt: () => void;
+  busy: string | null; onInterrupt: () => void;
   onStop: () => void; workers?: number; // workers running now: a stop that cuts them short asks first
-  onResume: () => void;
+  onResume: () => void; onForget: () => void;
   /** Make default: pins this manager for its project. */
   onPin: (on: boolean) => void;
   /** Sets (null clears) the display name. */
   onRename: (name: string | null) => void;
-  onForget: () => void;
   /** Restarts the manager in the other mode (after the confirm dialog). */
   onMode: (mode: Mode) => void;
   /** Context window used (percent) from the last turn end; the meter is hidden until the host reports one. */
@@ -67,34 +67,30 @@ export function ContextPct({ pct }: { pct: number }) {
   );
 }
 
-/** Back link, name (renamable), status, mode, model, cost; Stop or Resume in view, everything else under "More actions". */
+/** Back link, the manager as a bot (face, persona nickname, "Frontend manager · shop-web"), one meta row (status, division, context, cost, model); Stop or Resume in view, the rest under "More actions". */
 export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, running, readOnly, busy, onInterrupt, onStop, workers, onResume, onPin, onRename, onForget, onMode }: Props) {
   const [renaming, setRenaming] = useState(false);
   const [renamed, setRenamed] = useState<{ was: string | undefined; now: string | null } | null>(null);
   const status = managerStatus(m, useNow(), workers);
-  const project = fmtProject(m.cwd);
+  const teams = useTeams();
+  const folder = projectLabel(m.cwd, null).name;
+  const f = managerFace(m.agent, m.name ? `${m.name} (${folder})` : folder, teams);
   const ModeIcon = m.mode === "terminal" ? SquareTerminal : MessageSquare;
   const save = (name: string | null) => { setRenamed({ was: m.name, now: name }); setRenaming(false); onRename(name); };
   return (
     <>
-    <header className="flex min-w-0 items-center gap-2 max-sm:flex-wrap border-b bg-background/95 px-3 py-2 backdrop-blur sm:px-4">
+    <header className="flex min-w-0 items-center gap-3 max-sm:flex-wrap border-b bg-background/95 px-3 py-3 backdrop-blur sm:px-4">
       <a href="#/managers" aria-label="Back to managers" className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
         <ChevronLeft aria-hidden className="size-4" />
       </a>
-      <AgentAvatar role={m.agent} manager size={32} decorative />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-          <span className="truncate" title={m.cwd}>{m.name ?? project}</span>
+      <FaceRing role={f.role} presence={presenceOf(status.key)} />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <h1 className="flex min-w-0 items-center gap-1.5 text-base font-semibold">
+          <span className="truncate">{f.nickname}</span>
           {!readOnly && <Button size="icon-xs" variant="ghost" aria-label="Rename manager" className="max-sm:size-11" onClick={() => setRenaming(true)}><Pencil aria-hidden /></Button>}
-          {/* On a phone the badge left no room for the name. */}
           {m.pinned && <span className="max-sm:hidden"><ToneBadge icon={Star}>Default for this project</ToneBadge></span>}
         </h1>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-          <span title={status.reason}><ToneBadge tone={status.tone} icon={Radio}>{status.label}</ToneBadge></span>
-          <Tooltip content={MODE_TIP[m.mode]} focusable side="bottom"><span className="inline-flex items-center gap-1"><ModeIcon aria-hidden className="size-3.5" />Runs in: {m.mode === "terminal" ? "Terminal" : "Chat"}</span></Tooltip>
-          <span className="shrink-0 tabular-nums">{smart ? costText(smart.spentTodayUsd) : fmtUsd(costUsd)}</span>
-          {contextPct !== null && contextPct !== undefined && <ContextPct pct={contextPct} />}
-        </div>
+        <p className="truncate text-xs text-muted-foreground" title={m.cwd}>{f.line}</p>
       </div>
       {!readOnly && (
         <div className="flex shrink-0 items-center gap-1 max-sm:w-full max-sm:justify-end">
@@ -106,14 +102,18 @@ export function SessionHeader({ manager: m, costUsd, contextPct, chat, smart, ru
         </div>
       )}
     </header>
-    {/* Own row: in the title column at 390px the chips truncated to "Ro…". */}
-    <div className="flex flex-wrap items-center gap-1.5 border-b bg-background/95 px-3 py-1.5 sm:px-4">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b bg-background/95 px-3 py-1.5 text-xs text-muted-foreground sm:px-4">
+      <span title={status.reason}><StatusPill status={status} /></span>
+      <DivisionSwitch manager={m} teams={teams} readOnly={readOnly} />
+      {contextPct !== null && contextPct !== undefined && <ContextPct pct={contextPct} />}
+      <span className="shrink-0 tabular-nums">{smart ? costText(smart.spentTodayUsd) : fmtUsd(costUsd)}</span>
+      <Tooltip content={MODE_TIP[m.mode]} focusable side="bottom"><span className="inline-flex items-center gap-1"><ModeIcon aria-hidden className="size-3.5" />Runs in: {m.mode === "terminal" ? "Terminal" : "Chat"}</span></Tooltip>
       <UsageChips manager={m} chat={chat} />
-      <span className="text-xs text-muted-foreground">Role: {m.agent}{m.agent === "manager" ? " (preset)" : ""} · <a href={hashHref("/agents")} className={cn(LINK, "max-sm:min-h-11")}>Agents</a></span>{!readOnly && <DivisionSwitch manager={m} />}
+      <a href={hashHref(`/agents/${encodeURIComponent(m.agent)}`)} className={cn(LINK, "max-sm:min-h-11")}>{f.nickname}'s profile</a>
       {smart?.modelError && <span role="alert" className="min-w-0 text-xs break-words text-tone-danger-fg">Model not changed: {smart.modelError}</span>}
     </div>
     {renamed && <RenamedNotice was={renamed.was} now={renamed.now} onUndo={() => { onRename(renamed.was ?? null); setRenamed(null); }} onClose={() => setRenamed(null)} />}
-    <RenameDialog open={renaming} name={m.name} fallback={project} busy={busy === "rename"} onSave={save} onClose={() => setRenaming(false)} />
+    <RenameDialog open={renaming} name={m.name} fallback={folder} busy={busy === "rename"} onSave={save} onClose={() => setRenaming(false)} />
     </>
   );
 }

@@ -19,6 +19,7 @@ import { DangerPanel, SourcePanel } from "@/components/agent.source.panel.tsx";
 import { UsedByPanel } from "@/components/agent.usedby.tsx";
 import { FilesPanel, ModelPanel, OwnerPanel, ToolsPanel, UsagePanel, WarningsPanel } from "@/components/agent.panels.tsx";
 import { PermissionsPanel } from "@/components/agent.permissions.tsx";
+import { ManagerProfile } from "@/components/managers.profile.tsx";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
@@ -137,12 +138,15 @@ export function AgentDetailPage({ name, dataVersion, params, tiers, roles }: Pag
     : <Skeleton />) : undefined;
   const tab = detailTab(params);
   const onNotice = (n: Notice) => setNotice(n);
+  // A division's manager (`<id>-manager`) is no pool agent: it gets its own read-only profile instead of "Agent not found".
+  const managerTeam = divisions.data?.items.find((d) => d.agent === name && !d.implicit);
+  if (managerTeam) return <ManagerProfile team={managerTeam} teams={divisions.data!.items} tick={tick} />;
   return (
     <div className="flex flex-col gap-4">
       {form ? <AgentFormHeader backHref={`#${path}`} backLabel={name} title={`Edit ${name}`} /> : <BackLink />}
       {!form && <SleepBanner tick={tick} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} toast={!form} />
-      {!data && error ? <Failure name={name} error={error} onRetry={reload} />
+      {!data && error && (divisions.data || divisions.error || !isNotFound(error)) ? <Failure name={name} error={error} onRetry={reload} />
         : !data ? <Skeleton />
         : form ?? <>
           <AgentHero agent={data} roles={roles} actions={<HeaderActions agent={data} write={write} onRetryWrite={retryWrite} market={market} ops={ops} />} />
