@@ -4,6 +4,44 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.13.0] - 2026-12-05
+
+### Added
+
+- **Windows 10 (1809 or later) and Windows 11, x64 and arm64.** Install in PowerShell with `irm https://github.com/makurosolusi/claude-manager/releases/latest/download/install.ps1 | iex`. No admin rights are needed. The binary's folder is added to your user PATH, and `claude-manager update` replaces the running `.exe` safely.
+  - The Protection hook clears `BUN_OPTIONS` and `BUN_BE_BUN`, and blocks when it fails.
+  - The dashboard and engine run without console windows.
+  - The engine talks over a named pipe, and each side proves it holds a key only you can read.
+  - Builds are unsigned for now, so SmartScreen asks once ("More info → Run anyway").
+  - The native Windows app comes in a later release. See [docs/install.md](docs/install.md#windows).
+- **Settings** gathers every setting in one place: General, Claude Code, Protection, Budget, Managers, Market, Access and Service. It has search, deep links and ⌘, (Ctrl+,). The sidebar's Collapse button moved to the top (⌘\).
+- **Workspace leads with your team.** A new chat shows the manager, its bots and starter tasks that use them. In a running chat:
+  - every reply shows who answered and which bots took the work;
+  - a live strip shows what each bot is doing;
+  - plans appear as a checklist;
+  - delegation cards show the files touched and the result;
+  - each turn ends with a recap and a footer (model, time, Copy, Retry, Ask a bot).
+- **Files panel:** select several files or folders (⌘/Shift-click, ⌘A) and drag them into the chat as `@` mentions. You can also delete several at once, with a confirm.
+- **Jobs:** edit a job and run it now, from the side sheet, the API or the CLI.
+- **Logs** say what each notice was about in plain words; you can turn the detail level down (`logDetail`). Secrets are masked.
+- **Redesigned pages:**
+  - Reminders: a grouped, keyboard-first list with quick add like "tomorrow 9am".
+  - Memory: two panes, readable names and search.
+  - Projects: cards, list and tree views, with insights.
+  - Sessions: readable titles, a summary strip and a side panel.
+
+### Changed
+
+- **New agents join no team until you pick one.** Before, created, hired and market agents all landed on Default. Default now keeps its own team list; your current Default team was kept as it was.
+- The Home quick-send box is gone; start chats from Workspace.
+- Managers and workers installed by claude-manager now keep their test and CI loops short: they run targeted tests while iterating, use one blocking CI watch and set timeouts. Updating rewrites the agent files, but files you edited by hand are left alone.
+
+### Fixed
+
+- **Security:** local-only dashboard routes now require a real loopback connection with no proxy headers. Before, a request through a reverse proxy could pass as local. This affects 3.12.x only when the dashboard is exposed beyond this computer.
+- Protection now reads Windows program names (`claude-manager.exe`), and cmd and PowerShell commands, on every platform.
+- Chat Markdown renders inline code inside bold text and lists correctly, and very large or hostile replies can no longer freeze the page.
+
 ## [3.12.2] - 2026-12-04
 
 ### Added
